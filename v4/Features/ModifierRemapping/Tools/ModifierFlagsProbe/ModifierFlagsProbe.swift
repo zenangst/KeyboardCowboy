@@ -11,8 +11,22 @@ struct ModifierFlagsProbe {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments == ["--tap-hold"] {
+      do {
+        try ModifierTapHoldProbe.run()
+        say("Modifier tap and hold probe passed.")
+        exit(0)
+      } catch {
+        say("Modifier tap and hold probe did not pass: \(error).")
+        exit(1)
+      }
+    }
     guard arguments.isEmpty || arguments == ["--control"] else {
-      print("Usage: ModifierFlagsProbe [--control]\nChecks Shift by default. Observes modifier changes without changing or posting events.")
+      print("""
+        Usage: ModifierFlagsProbe [--control | --tap-hold]
+        Default and --control observe flags without modifying events.
+        --tap-hold remaps Left Shift in its disposable foreground window only.
+        """)
       exit(arguments == ["--help"] ? 0 : 2)
     }
     do {
@@ -80,7 +94,7 @@ struct ModifierFlagsProbe {
     return passed ? 0 : 1
   }
 
-  private static func say(_ message: String) {
+  static func say(_ message: String) {
     FileHandle.standardError.write(Data("\(message)\n".utf8))
     let speech = Process()
     speech.executableURL = URL(filePath: "/usr/bin/say")
