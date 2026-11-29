@@ -8,12 +8,16 @@ enum ModifierTapHoldProbe {
   private typealias Remap = ModifierRemapping
 
   private enum Failure: Error {
-    case inputMonitoringUnavailable, accessibilityUnavailable, fixtureNotActive
+    case launchWithProbeScript, inputMonitoringUnavailable, accessibilityUnavailable, fixtureNotActive
+    case fixtureDidNotBecomeKey(active: Bool)
     case releaseShiftAndEscapeBeforeStarting, ambiguousShiftFlags, tapDisrupted
     case tapWasNotDelivered, holdWasNotDelivered, cleanupWasNotDelivered, physicalReleaseNotObserved
   }
 
   static func run() throws {
+    guard Bundle.main.bundleIdentifier == "org.keyboardcowboy.modifier-tap-hold-probe" else {
+      throw Failure.launchWithProbeScript
+    }
     guard CGPreflightListenEventAccess() else { throw Failure.inputMonitoringUnavailable }
     guard CGPreflightPostEventAccess() else { throw Failure.accessibilityUnavailable }
     let modifier = Remap.Modifier.leftShift
@@ -31,7 +35,11 @@ enum ModifierTapHoldProbe {
     window.makeKeyAndOrderFront(nil)
     app.activate()
     defer { window.close() }
-    guard wait(for: .seconds(3), until: { app.isActive && window.isKeyWindow }) else { throw Failure.fixtureNotActive }
+    guard wait(for: .seconds(4), until: {
+      guard app.isActive else { return false }
+      if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+      return window.isKeyWindow
+    }) else { throw Failure.fixtureDidNotBecomeKey(active: app.isActive) }
     guard !CGEventSource.keyState(.hidSystemState, key: modifier.keyCode),
           !CGEventSource.keyState(.hidSystemState, key: escape) else { throw Failure.releaseShiftAndEscapeBeforeStarting }
 

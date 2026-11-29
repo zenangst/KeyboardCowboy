@@ -11,24 +11,37 @@ struct ModifierFlagsProbe {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
-    if arguments == ["--tap-hold"] {
+    if arguments.first == "--tap-hold", arguments.count <= 2 {
+      let result: String
+      let code: Int32
       do {
         try ModifierTapHoldProbe.run()
-        say("Modifier tap and hold probe passed.")
-        exit(0)
+        result = "PASS: one Escape pair; logical Shift released before the physical release."
+        code = 0
       } catch {
-        say("Modifier tap and hold probe did not pass: \(error).")
-        exit(1)
+        result = "FAIL: \(error)"
+        code = 1
       }
+      if arguments.count == 2 {
+        do { try (result + "\n").write(to: URL(fileURLWithPath: arguments[1]),
+                                       atomically: true,
+                                       encoding: .utf8) } catch {
+          say("Could not write the probe result: \(error).")
+          exit(2)
+        }
+      }
+      say(result)
+      exit(code)
     }
     guard arguments.isEmpty || arguments == ["--control"] else {
       print("""
-        Usage: ModifierFlagsProbe [--control | --tap-hold]
-        Default and --control observe flags without modifying events.
-        --tap-hold remaps Left Shift in its disposable foreground window only.
-        """)
+      Usage: ModifierFlagsProbe [--control | --tap-hold]
+      Default and --control observe flags without modifying events.
+      Launch tap-hold with Tools/run-tap-hold-probe.sh to register its disposable app.
+      """)
       exit(arguments == ["--help"] ? 0 : 2)
     }
+
     do {
       exit(try check(useControl: arguments == ["--control"]))
     } catch {
@@ -42,6 +55,7 @@ struct ModifierFlagsProbe {
       say("Input Monitoring is unavailable. No modifier tap was started.")
       return 2
     }
+
     let left: Modifier = useControl ? .leftControl : .leftShift
     let right: Modifier = useControl ? .rightControl : .rightShift
     let name = useControl ? "Control" : "Shift"
@@ -80,6 +94,7 @@ struct ModifierFlagsProbe {
       say("Modifier flags probe timed out after \(samples.count) of four edges.")
       return 2
     }
+
     var passed = true
     for ((code, flags), step) in zip(samples, expected) {
       let leftPhase = Modifier.transition(keyCode: left.keyCode, flags: flags)?.phase
