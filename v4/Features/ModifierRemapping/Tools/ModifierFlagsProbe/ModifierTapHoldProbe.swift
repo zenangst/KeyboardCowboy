@@ -22,7 +22,11 @@ enum ModifierTapHoldProbe {
     guard CGPreflightPostEventAccess() else { throw Failure.accessibilityUnavailable }
     let modifier = Remap.Modifier.leftShift
     let escape = UInt16(kVK_Escape)
-    guard let rule = Remap.Rule(modifier: modifier, tapKeyCode: escape, holdDuration: .milliseconds(350)) else { return }
+    let letter = UInt16(kVK_ANSI_A)
+    guard let rule = Remap.Rule(modifier: modifier, tapKeyCode: escape, holdDuration: .milliseconds(350)),
+          let chordRule = Remap.Rule(modifier: modifier, tapKeyCode: escape, holdDuration: .seconds(3)) else {
+      preconditionFailure("Probe rules must be valid")
+    }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
@@ -54,6 +58,9 @@ enum ModifierTapHoldProbe {
     var failure: (any Error)?
     let start = ContinuousClock.now
     var trace: [String] = []
+    var checkingChord = false
+    var committedBeforeDeadline = false
+    var shiftedLetters: [Remap.Event.Phase] = []
 
     func record(_ entry: String) {
       if trace.count < 24 { trace.append(entry) }
@@ -70,6 +77,15 @@ enum ModifierTapHoldProbe {
     let localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
       if event.keyCode == escape || event.keyCode == modifier.keyCode {
         record("window \(event.keyCode == escape ? "Escape" : "Shift") type=\(event.type.rawValue)")
+      }
+      if checkingChord, event.keyCode == letter, event.type == .keyDown || event.type == .keyUp {
+        let shifted = event.modifierFlags.contains(.shift)
+        record("window A type=\(event.type.rawValue) shifted=\(shifted)")
+        if shifted, shiftedLetters.count < 3 {
+          shiftedLetters.append(event.type == .keyUp ? .up : event.isARepeat ? .repeated : .down)
+        } else {
+          failure = deliveryFailure("Shift+A flags")
+        }
       }
       return event
     }
@@ -115,7 +131,12 @@ enum ModifierTapHoldProbe {
       } else {
         event = .init(keyCode: code, phase: input.isRepeat ? .repeated : input.type == .keyUp ? .up : .down)
       }
-      let decision = session.receive(event, at: start.duration(to: .now))
+      let time = start.duration(to: .now)
+      let wasPending = session.holdDeadline.map { time < $0 } ?? false
+      let decision = session.receive(event, at: time)
+      if checkingChord, code == letter, event.phase == .down {
+        committedBeforeDeadline = wasPending && decision.output.contains(.init(keyCode: modifier.keyCode, phase: .down))
+      }
       do {
         try delivery.send(decision.output, using: submit)
       } catch {
@@ -193,8 +214,24 @@ enum ModifierTapHoldProbe {
       throw deliveryFailure("Physical release")
     }
     if let failure { throw failure }
+    guard app.isActive && window.isKeyWindow else { throw Failure.fixtureNotActive }
     guard delivered == tapPair + [shiftDown, shiftUp], !physicalShift else { throw deliveryFailure("Physical release") }
-    print("Observed exactly one Escape pair and a balanced Shift hold. The logical Shift release preceded physical release.")
+
+    trace.removeAll(keepingCapacity: true)
+    checkingChord = true
+    _ = session.updateRule(chordRule)
+    ModifierFlagsProbe.say("Hold Left Shift, tap A right away, then release Left Shift.")
+    let completedChord = wait(for: .seconds(20)) {
+      failure != nil || !app.isActive || !window.isKeyWindow
+        || (shiftedLetters.count >= 2 && delivered.count >= 6 && !physicalShift)
+    }
+    if let failure { throw failure }
+    guard app.isActive && window.isKeyWindow else { throw Failure.fixtureNotActive }
+    guard completedChord, committedBeforeDeadline, shiftedLetters == [.down, .up],
+          delivered == tapPair + [shiftDown, shiftUp, shiftDown, shiftUp], !logicalShift else {
+      throw deliveryFailure("Early Shift+A chord")
+    }
+    print("Observed one Escape pair, logical Shift cleanup before physical release, and one shifted A pair from an early chord.")
   }
 
   private static func wait(for duration: Duration, until ready: () -> Bool) -> Bool {

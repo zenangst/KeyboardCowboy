@@ -16,7 +16,7 @@ struct ModifierFlagsProbe {
       let code: Int32
       do {
         try ModifierTapHoldProbe.run()
-        result = "PASS: one Escape pair; logical Shift released before the physical release."
+        result = "PASS: one Escape pair; logical Shift released before the physical release; early Shift+A delivered once."
         code = 0
       } catch {
         result = "FAIL: \(error)"
