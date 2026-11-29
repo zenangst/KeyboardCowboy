@@ -11,7 +11,7 @@ enum ModifierTapHoldProbe {
     case launchWithProbeScript, inputMonitoringUnavailable, accessibilityUnavailable, fixtureNotActive
     case fixtureDidNotBecomeKey(active: Bool)
     case releaseShiftAndEscapeBeforeStarting, ambiguousShiftFlags, tapDisrupted
-    case tapWasNotDelivered, holdWasNotDelivered, cleanupWasNotDelivered, physicalReleaseNotObserved
+    case deliveryCheckFailed(stage: String, trace: String)
   }
 
   static func run() throws {
@@ -53,6 +53,27 @@ enum ModifierTapHoldProbe {
     var flags: CGEventFlags = []
     var failure: (any Error)?
     let start = ContinuousClock.now
+    var trace: [String] = []
+
+    func record(_ entry: String) {
+      if trace.count < 24 { trace.append(entry) }
+    }
+
+    func deliveryFailure(_ stage: String) -> Failure {
+      .deliveryCheckFailed(stage: stage, trace: trace.isEmpty ? "no probe edges" : trace.joined(separator: "; "))
+    }
+
+    func describe(_ key: UInt16, phase: Remap.Event.Phase) -> String {
+      "\(key == escape ? "Escape" : "Shift") \(phase)"
+    }
+
+    let localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
+      if event.keyCode == escape || event.keyCode == modifier.keyCode {
+        record("window \(event.keyCode == escape ? "Escape" : "Shift") type=\(event.type.rawValue)")
+      }
+      return event
+    }
+    defer { if let localMonitor { NSEvent.removeMonitor(localMonitor) } }
 
     func submit(_ event: Remap.Event) throws {
       let isModifier = event.keyCode == modifier.keyCode
@@ -67,6 +88,7 @@ enum ModifierTapHoldProbe {
       // Post after HID ingress: these are replacements for session-level events.
       try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
                       flags: projected, tapLocation: .cgSessionEventTap)
+      record("submitted \(describe(event.keyCode, phase: event.phase))")
       logicalShift = nextShift
     }
 
@@ -86,7 +108,10 @@ enum ModifierTapHoldProbe {
       if input.type == .flagsChanged {
         guard let transition = Remap.Modifier.transition(keyCode: code, flags: flags) else { return .passThrough }
         event = transition
-        if code == modifier.keyCode { physicalShift = event.phase == .down }
+        if code == modifier.keyCode {
+          physicalShift = event.phase == .down
+          record("physical \(describe(code, phase: event.phase))")
+        }
       } else {
         event = .init(keyCode: code, phase: input.isRepeat ? .repeated : input.type == .keyUp ? .up : .down)
       }
@@ -110,7 +135,10 @@ enum ModifierTapHoldProbe {
     let witness = MachPortSystem.EventTap(
       configuration: .init(placement: .tailAppendEventTap), syntheticSignature: signature + 1,
     ) { input in
-      guard input.event.getIntegerValueField(.eventSourceUserData) == signature else { return .passThrough }
+      guard input.keyCode == Int64(escape) || input.keyCode == Int64(modifier.keyCode) else { return .passThrough }
+      let tagged = input.event.getIntegerValueField(.eventSourceUserData) == signature
+      record("witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : "Shift") type=\(input.type.rawValue)")
+      guard tagged else { return .passThrough }
       if input.type == .flagsChanged, input.keyCode == Int64(modifier.keyCode),
          let transition = Remap.Modifier.transition(keyCode: modifier.keyCode, flags: input.event.flags) {
         delivered.append(transition)
@@ -134,7 +162,7 @@ enum ModifierTapHoldProbe {
     let shiftDown = Remap.Event(keyCode: modifier.keyCode, phase: .down)
     let shiftUp = Remap.Event(keyCode: modifier.keyCode, phase: .up)
 
-    func awaitEdges(_ count: Int, failure onTimeout: Failure) throws {
+    func awaitEdges(_ count: Int, stage: String) throws {
       let ready = wait(for: .seconds(20)) {
         guard failure == nil, app.isActive && window.isKeyWindow else { return true }
         do { try delivery.send(session.advance(to: start.duration(to: .now)), using: submit) }
@@ -143,25 +171,29 @@ enum ModifierTapHoldProbe {
       }
       if let failure { throw failure }
       guard app.isActive && window.isKeyWindow else { throw Failure.fixtureNotActive }
-      guard ready && delivered.count >= count else { throw onTimeout }
+      guard ready && delivered.count >= count else { throw deliveryFailure(stage) }
     }
 
     ModifierFlagsProbe.say("Probe ready. Tap Left Shift once, quickly, then wait.")
-    try awaitEdges(2, failure: .tapWasNotDelivered)
-    guard delivered == tapPair, !physicalShift else { throw Failure.tapWasNotDelivered }
+    try awaitEdges(2, stage: "Escape tap")
+    guard delivered == tapPair, !physicalShift else { throw deliveryFailure("Escape tap") }
 
     ModifierFlagsProbe.say("Escape received. Hold Left Shift until told to release it.")
-    try awaitEdges(3, failure: .holdWasNotDelivered)
-    guard delivered == tapPair + [shiftDown], physicalShift else { throw Failure.holdWasNotDelivered }
+    try awaitEdges(3, stage: "Shift hold")
+    guard delivered == tapPair + [shiftDown], physicalShift else { throw deliveryFailure("Shift hold") }
 
     try delivery.send(session.updateRule(nil), using: submit)
-    try awaitEdges(4, failure: .cleanupWasNotDelivered)
-    guard delivered == tapPair + [shiftDown, shiftUp], physicalShift, !logicalShift else { throw Failure.cleanupWasNotDelivered }
+    try awaitEdges(4, stage: "Disable cleanup")
+    guard delivered == tapPair + [shiftDown, shiftUp], physicalShift, !logicalShift else {
+      throw deliveryFailure("Disable cleanup")
+    }
 
     ModifierFlagsProbe.say("Remapping disabled and Shift released logically. Release Left Shift now.")
-    guard wait(for: .seconds(20), until: { !physicalShift || failure != nil }) else { throw Failure.physicalReleaseNotObserved }
+    guard wait(for: .seconds(20), until: { !physicalShift || failure != nil }) else {
+      throw deliveryFailure("Physical release")
+    }
     if let failure { throw failure }
-    guard delivered == tapPair + [shiftDown, shiftUp], !physicalShift else { throw Failure.cleanupWasNotDelivered }
+    guard delivered == tapPair + [shiftDown, shiftUp], !physicalShift else { throw deliveryFailure("Physical release") }
     print("Observed exactly one Escape pair and a balanced Shift hold. The logical Shift release preceded physical release.")
   }
 

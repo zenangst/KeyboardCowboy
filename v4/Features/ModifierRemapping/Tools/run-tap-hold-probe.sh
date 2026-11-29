@@ -35,9 +35,11 @@ printf '%s\n' "$app"
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/kc-modifier-tap.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-/usr/bin/open -n -W "$app" --args --tap-hold "$scratch/result"
+open_status=0
+# A quick app exit can make open's wait fail even though the app wrote its result.
+/usr/bin/open -n -W "$app" --args --tap-hold "$scratch/result" || open_status=$?
 if [ ! -f "$scratch/result" ]; then
-  echo "Modifier probe exited without a result." >&2
+  echo "Modifier probe exited without a result (open status: $open_status)." >&2
   exit 1
 fi
 cat "$scratch/result"
