@@ -89,10 +89,16 @@ private final class KeyboardHandoff {
     input.setIntegerValueField(.keyboardEventAutorepeat, value: phase == .repeated ? 1 : 0)
     var decision: ModifierRemapping.Decision?
     let routed = router.route(input, type: input.type) { event in
-      // The fixture supplies the physical edge; decoding flagsChanged is separate.
-      let physical = ModifierRemapping.Event(
-        keyCode: UInt16(event.keyCode), phase: event.isRepeat ? .repeated : phase,
-      )
+      guard let keyCode = UInt16(exactly: event.keyCode) else { return .passThrough }
+      let physical: ModifierRemapping.Event
+      if event.type == .flagsChanged {
+        guard let transition = ModifierRemapping.Modifier.transition(keyCode: keyCode, flags: event.event.flags) else {
+          return .passThrough
+        }
+        physical = transition
+      } else {
+        physical = .init(keyCode: keyCode, phase: event.isRepeat ? .repeated : event.type == .keyUp ? .up : .down)
+      }
       let step = remapper.receive(physical, at: time)
       decision = step
       return step.forwardsInput ? .passThrough : .suppress
@@ -102,10 +108,10 @@ private final class KeyboardHandoff {
       if output.keyCode == control {
         logicalControl = output.phase == .down
       } else {
-        match(output.keyCode, output.phase, flags: logicalFlags(flags), at: time)
+        match(output.keyCode, output.phase, flags: try logicalFlags(flags), at: time)
       }
       let tagged = try poster.createEvent(
-        keyCode: output.keyCode, action: output.phase == .up ? .up : .down, flags: logicalFlags(flags),
+        keyCode: output.keyCode, action: output.phase == .up ? .up : .down, flags: try logicalFlags(flags),
       )
       let bypassed = router.route(tagged, type: tagged.type) { _ in
         Issue.record("Tagged output re-entered the remapper and matcher")
@@ -115,14 +121,11 @@ private final class KeyboardHandoff {
       taggedTypes.append(tagged.type)
       taggedFlags.append(tagged.flags)
     }
-    if routed != nil { match(code, phase, flags: logicalFlags(flags), at: time) }
+    if routed != nil { match(code, phase, flags: try logicalFlags(flags), at: time) }
   }
 
-  private func logicalFlags(_ raw: CGEventFlags) -> CGEventFlags {
-    var flags = raw.subtracting([.maskControl, leftControl])
-    if logicalControl { flags.insert(leftControl) }
-    if flags.contains(leftControl) || flags.contains(rightControl) { flags.insert(.maskControl) }
-    return flags
+  private func logicalFlags(_ raw: CGEventFlags) throws -> CGEventFlags {
+    try #require(ModifierRemapping.Modifier.leftControl.replacingPressedState(in: raw, with: logicalControl))
   }
 
   private func match(_ code: UInt16, _ phase: ModifierRemapping.Event.Phase, flags: CGEventFlags, at time: Duration) {
