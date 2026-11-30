@@ -15,7 +15,10 @@ struct NextWindowSmokeFixture {
     let crossApp = arguments.count == 4 && arguments[3] == "--cross-app"
     let spaceRing = arguments.count == 4 && arguments[3] == "--space-ring"
     let spaceSwitch = arguments.count == 4 && arguments[3] == "--space-switch"
-    guard arguments.count == 3 || spatial || multiDisplay || crossApp || spaceRing || spaceSwitch else { exit(2) }
+    let stack = arguments.count == 4 && arguments[3] == "--stack"
+    let mode = stack ? "stack" : spaceSwitch ? "space-switch" : spaceRing ? "space-ring" : nil
+    guard arguments.count == 3 || spatial || multiDisplay || crossApp || spaceRing || spaceSwitch || stack
+    else { exit(2) }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
@@ -28,9 +31,9 @@ struct NextWindowSmokeFixture {
       app.terminate(nil)
     }
     Task { @MainActor in
-      let message = if crossApp || spaceRing || spaceSwitch {
+      let message = if crossApp || spaceRing || spaceSwitch || stack {
         await checkCrossApp(app, service: service, directory: result.deletingLastPathComponent(),
-                            ringMode: spaceSwitch ? "space-switch" : (spaceRing ? "space-ring" : nil))
+                            mode: mode)
       } else if multiDisplay {
         await checkDisplayEdges(app, service: service)
       } else if spatial {
@@ -56,6 +59,7 @@ struct NextWindowSmokeFixture {
   private final class PeerKeyReporter: NSObject, NSWindowDelegate {
     let state: URL
     let trace: URL
+    var onKey: ((NSWindow) -> Void)?
 
     init(state: URL, trace: URL? = nil) {
       self.state = state
@@ -67,6 +71,7 @@ struct NextWindowSmokeFixture {
       try? window.title.write(to: state, atomically: true, encoding: .utf8)
       let previous = (try? String(contentsOf: trace, encoding: .utf8)) ?? ""
       try? (previous + window.title + "\n").write(to: trace, atomically: true, encoding: .utf8)
+      onKey?(window)
     }
   }
 
@@ -100,19 +105,28 @@ struct NextWindowSmokeFixture {
     withExtendedLifetime((target, decoy, reporter)) { app.run() }
   }
 
-  private static func checkCrossApp(_ app: NSApplication, service: String, directory: URL, ringMode: String?) async -> String {
+  private static func checkCrossApp(_ app: NSApplication, service: String, directory: URL, mode: String?) async -> String {
     guard let screen = NSScreen.main, screen.visibleFrame.width >= 920, screen.visibleFrame.height >= 590 else {
       return "FAIL: cross-app fixture requires a 920×590 visible display"
     }
     let visible = screen.visibleFrame
-    let origin = CGPoint(x: visible.minX + 45, y: visible.minY + 45)
+    let stack = mode == "stack"
+    let origin = stack ? CGPoint(x: visible.minX + visible.width / 7, y: visible.minY + visible.height / 5)
+      : CGPoint(x: visible.minX + 45, y: visible.minY + 45)
+    // Open the rear member before launching the peer, then bring only the anchor forward.
+    let rear = stack ? crossAppWindow("Fixture rear", at: origin) : nil
     let anchor = crossAppWindow("Fixture anchor", at: origin)
-    defer { anchor.close() }
+    defer {
+      if rear?.isVisible == true { rear?.close() }
+      anchor.close()
+    }
     let state = directory.appendingPathComponent("peer-key")
     let peerURL = directory.appendingPathComponent("Next Window Peer.app")
     let options = NSWorkspace.OpenConfiguration()
     options.createsNewApplicationInstance = true
-    options.arguments = ["--peer", state.path, String(Double(origin.x + 470)), String(Double(origin.y)), String(getpid())]
+    options.arguments = [
+      "--peer", state.path, String(Double(origin.x + (stack ? 40 : 470))), String(Double(origin.y)), String(getpid()),
+    ]
     func waitForFocus(_ predicate: () -> Bool) async throws -> Bool {
       for _ in 0 ..< 20 {
         if predicate() { return true }
@@ -135,7 +149,32 @@ struct NextWindowSmokeFixture {
       guard try await waitForFocus({ app.isActive && anchor.isKeyWindow }) else { throw Failure.fixtureInactive }
       let a = String(getpid())
       let b = String(peer.processIdentifier)
-      if let ringMode {
+      if stack, let rear {
+        let trace = state.appendingPathExtension("trace")
+        try "".write(to: trace, atomically: true, encoding: .utf8)
+        let reporter = PeerKeyReporter(state: directory.appendingPathComponent("anchor-key"), trace: trace)
+        anchor.delegate = reporter
+        rear.delegate = reporter
+        var closedRear = false
+        reporter.onKey = { window in
+          if window === anchor, !closedRear {
+            closedRear = true
+            rear.close()
+          }
+        }
+        defer {
+          anchor.delegate = nil
+          rear.delegate = nil
+        }
+        try await launchService(service, command: ["--smoke-spatial-focus", a, "stack", b])
+        let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
+        guard observed == ["Peer target", "Fixture rear", "Fixture anchor", "Peer target", "Fixture anchor"],
+              closedRear, !rear.isVisible, app.isActive, anchor.isKeyWindow else {
+          return "FAIL: unexpected stack key trace: \(observed); rear closed: \(closedRear)"
+        }
+        return "PASS: cross-app stack preserved its order, wrapped, and skipped a window closed mid-cycle"
+      }
+      if let mode {
         let minimized = crossAppWindow("Minimized decoy", at: CGPoint(x: origin.x, y: origin.y + 270))
         defer { minimized.close() }
         minimized.miniaturize(nil)
@@ -148,8 +187,8 @@ struct NextWindowSmokeFixture {
         let reporter = PeerKeyReporter(state: anchorState, trace: trace)
         anchor.delegate = reporter
         defer { anchor.delegate = nil }
-        try await launchService(service, command: ["--smoke-spatial-focus", a, ringMode, b])
-        if ringMode == "space-switch" {
+        try await launchService(service, command: ["--smoke-spatial-focus", a, mode, b])
+        if mode == "space-switch" {
           // AX's focused window can be readable before AppKit delivers the key event.
           guard try await waitForFocus({ NSWorkspace.shared.frontmostApplication == peer && peerKey() == "Peer target" })
           else {
@@ -158,7 +197,7 @@ struct NextWindowSmokeFixture {
           }
         }
         let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
-        if ringMode == "space-switch" {
+        if mode == "space-switch" {
           // Returning to the original Space can deliver another key event for the anchor.
           let distinct = observed.enumerated().compactMap { index, title in
             index == 0 || title != observed[index - 1] ? title : nil

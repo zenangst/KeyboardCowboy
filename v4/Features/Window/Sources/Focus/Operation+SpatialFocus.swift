@@ -11,6 +11,7 @@ extension Operation {
       case quarter(WindowFocus.Quarter, CGRect, CGFloat)
       case directional(DirectionalFocus)
       case spaceRing(WindowFocus.SpaceRing.Direction)
+      case stack
 
       var usesSpaceRing: Bool {
         if case .spaceRing = self { return true }
@@ -23,6 +24,7 @@ extension Operation {
     private var center = WindowFocus.CenterCycle()
     private var quarter = WindowFocus.QuarterCycle()
     private var spaceRing = WindowFocus.SpaceRing()
+    private var stack = WindowFocus.StackCycle()
     private var running = false
     private let revision = OSAllocatedUnfairLock(initialState: 0)
 
@@ -35,6 +37,7 @@ extension Operation {
       revision.withLock { $0 &+= 1 }
       resetCycles()
       spaceRing.reset()
+      stack.reset()
     }
 
     func callAsFunction(_ selection: Selection) async throws -> Bool {
@@ -91,6 +94,8 @@ extension Operation {
         spaceRing.update(eligible)
         spaceRing.observeFocus(windowID: focused, owner: source.processIdentifier)
         id = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
+      case .stack:
+        id = stack.select(windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
       }
       guard let id, let candidate = eligible.first(where: { $0.id == id }),
             let target = NSRunningApplication(processIdentifier: candidate.owner) else { return false }

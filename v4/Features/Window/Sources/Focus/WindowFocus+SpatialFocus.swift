@@ -27,7 +27,7 @@ public extension WindowFocus {
       try await operation(.center(display, visibleFrame, spacing))
     }
 
-    /// Repeating a quarter uses the same cycle; there is no separate Focus Behind operation.
+    /// Repeating a quarter cycles eligible windows in that quarter.
     public func quarter(_ quarter: Quarter, in display: CGRect, spacing: CGFloat = 0) async throws -> Bool {
       try await operation(.quarter(quarter, display, spacing))
     }
@@ -51,6 +51,12 @@ public extension WindowFocus {
     /// for successive calls so Previous can prefer confirmed focus history.
     public func cycleInCurrentSpace(_ direction: SpaceRing.Direction) async throws -> Bool {
       try await operation(.spaceRing(direction))
+    }
+
+    /// Cycles overlapping windows behind the focused window, independent of
+    /// quarter and center focus. Returns true only when the exact target gains focus.
+    public func cycleWindowStack() async throws -> Bool {
+      try await operation(.stack)
     }
 
     /// Call on Space changes or when discarding focus history.
