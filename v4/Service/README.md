@@ -47,6 +47,27 @@ The parent directory must exist. The Service reads and watches that file,
 retains its last good snapshot on a failed reload, and opens the Editor with
 the same override from **Edit Configuration…**.
 
+### CLI status
+
+With the v4 Service running, query it from the repository root:
+
+```sh
+swift run --package-path v4/CLI kc status
+swift run --package-path v4/CLI kc status --json
+```
+
+`kc` connects to a Unix-domain socket in the macOS per-user temporary
+directory. Both ends verify the peer user ID. Other processes under the
+same macOS user can query this read-only endpoint. It reports the Service
+version and whether configuration is loading, missing, loaded, or has a
+reload error; it does not expose configuration contents or run commands.
+
+For isolated tests, set `KC_SOCKET_DIRECTORY` to the same absolute path in
+both processes. Its parent must exist; the endpoint directory must be
+private to the current user. `--json` emits one response on stdout. Exit
+codes: `0` for success, `2` for invalid arguments, `3` for an unavailable
+Service, and `4` for other IPC failures. The client never launches the Service.
+
 ### Live keyboard layout refresh smoke test
 
 No manual layout setup is needed. From the repository root, run:

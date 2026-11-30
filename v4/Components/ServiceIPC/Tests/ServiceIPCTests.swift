@@ -1,0 +1,76 @@
+import Darwin
+import Dispatch
+import Foundation
+@testable import ServiceIPC
+import Testing
+
+private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
+
+@Test func exchangesStatusAndRejectsUnknownRequests() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint) { status }
+  defer { server.stop() }
+
+  let response = try ServiceIPC.status(at: endpoint)
+  #expect(response.protocolVersion == ServiceIPC.protocolVersion)
+  #expect(response.requestID != nil)
+  #expect(response.status == status)
+  #expect(response.error == nil)
+
+  for (version, method, error) in [
+    (ServiceIPC.protocolVersion + 1, "status", ServiceIPC.Failure.protocolMismatch),
+    (ServiceIPC.protocolVersion, "workflow.run", ServiceIPC.Failure.unsupportedMethod),
+  ] {
+    let descriptor = try ServiceIPC.Socket.open()
+    defer { close(descriptor) }
+    let deadline = DispatchTime.now() + .seconds(2)
+    try ServiceIPC.Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
+    let request = ServiceIPC.Request(protocolVersion: version, requestID: UUID(), method: method)
+    try ServiceIPC.Socket.send(request, to: descriptor, deadline: deadline)
+    let bytes = try ServiceIPC.Socket.receive(descriptor, deadline: deadline)
+    let reply = try JSONDecoder().decode(ServiceIPC.Response.self, from: bytes)
+    #expect(reply.requestID == request.requestID)
+    #expect(reply.status == nil)
+    #expect(reply.error == error)
+  }
+
+  #expect(throws: ServiceIPC.Failure.self) {
+    try ServiceIPC.Server(at: endpoint) { status }
+  }
+  #expect(try ServiceIPC.status(at: endpoint).status == status)
+}
+
+@Test func missingAndNonPrivateDirectoriesAreRejected() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  #expect(throws: ServiceIPC.Failure.unavailable) {
+    try ServiceIPC.status(at: endpoint)
+  }
+  try FileManager.default.createDirectory(at: endpoint.directory, withIntermediateDirectories: false)
+  try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: endpoint.directory.path)
+  #expect(throws: ServiceIPC.Failure.accessDenied) {
+    try ServiceIPC.status(at: endpoint)
+  }
+  #expect(throws: ServiceIPC.Failure.accessDenied) {
+    try ServiceIPC.Server(at: endpoint) { status }
+  }
+}
+
+@Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  try endpoint.validateDirectory(create: true)
+  let marker = Data("keep me".utf8)
+  try marker.write(to: endpoint.socket)
+  #expect(throws: ServiceIPC.Failure.accessDenied) {
+    try ServiceIPC.Server(at: endpoint) { status }
+  }
+  #expect(try Data(contentsOf: endpoint.socket) == marker)
+}
+
+private func temporaryEndpoint() -> ServiceIPC.Endpoint {
+  // Use the OS's short per-user temp path; sockaddr_un has a 104-byte limit.
+  let name = "kc-" + UUID().uuidString.prefix(12)
+  return ServiceIPC.Endpoint(directory: URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: String(name)))
+}
