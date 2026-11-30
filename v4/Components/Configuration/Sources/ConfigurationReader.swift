@@ -7,12 +7,14 @@ public enum ConfigurationReader {
     case missingFile(URL)
     case unreadableFile(URL, String)
     case invalidDocument(String)
+    case watchFailed(String)
 
     public var errorDescription: String? {
       switch self {
       case let .missingFile(url): "Configuration file not found: \(url.lastPathComponent)"
       case let .unreadableFile(url, reason): "Could not read \(url.lastPathComponent): \(reason)"
       case let .invalidDocument(reason): "Invalid workflow configuration: \(reason)"
+      case let .watchFailed(reason): "Could not watch configuration: \(reason)"
       }
     }
   }

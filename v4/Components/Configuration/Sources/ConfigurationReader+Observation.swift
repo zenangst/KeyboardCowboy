@@ -5,7 +5,7 @@ public extension ConfigurationReader {
   enum Update: Sendable {
     case snapshot(ConfigurationDocument)
     /// The last successfully delivered snapshot, if any, remains current.
-    case failure(String)
+    case failure(ReadError)
     /// A read succeeded again without changing the last good snapshot.
     case recovered
   }
@@ -32,7 +32,7 @@ public extension ConfigurationReader {
     do {
       observer = try .init(at: url)
     } catch {
-      onUpdate(.failure("Could not watch configuration: \(error.localizedDescription)"))
+      onUpdate(.failure(.watchFailed(error.localizedDescription)))
       return
     }
     defer { observer.cancel() }
@@ -56,7 +56,7 @@ public extension ConfigurationReader {
         let message = error.localizedDescription
         guard message != lastError else { return }
         lastError = message
-        onUpdate(.failure(message))
+        onUpdate(.failure(error))
       }
     }
 
@@ -73,10 +73,14 @@ public extension ConfigurationReader {
 
   @concurrent private static func readChangedDocument(
     from url: URL, ignoring lastSource: Data?,
-  ) async -> Result<ConfigurationDocument?, any Error> {
-    Result {
+  ) async -> Result<ConfigurationDocument?, ReadError> {
+    do {
       let data = try read(from: url)
-      return data == lastSource ? nil : try parse(data)
+      return .success(data == lastSource ? nil : try parse(data))
+    } catch let error as ReadError {
+      return .failure(error)
+    } catch {
+      return .failure(.invalidDocument(error.localizedDescription))
     }
   }
 }

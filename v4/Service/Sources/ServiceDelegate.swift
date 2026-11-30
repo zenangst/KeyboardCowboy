@@ -6,7 +6,7 @@ import OSLog
 final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
-  private(set) var configurationURL: URL?
+  private(set) var configurationOverrideURL: URL?
   private(set) var configuration: ConfigurationDocument?
   private(set) var configurationError: String?
 
@@ -16,15 +16,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     if runSmokeIfRequested(arguments) { return }
     #endif
     do {
-      guard let url = try ConfigurationReader.overrideURL(in: arguments) else { return }
-      configurationURL = url
+      let location = try ConfigurationLocation.resolve(in: arguments)
+      try location.prepareForObservation()
+      if !location.isDefault { configurationOverrideURL = location.url }
       watch = Task { [weak self] in
-        await ConfigurationReader.observe(from: url) { update in
-          self?.apply(update)
+        await ConfigurationReader.observe(from: location.url) { update in
+          self?.apply(update, usingDefault: location.isDefault)
         }
       }
     } catch {
-      apply(.failure(error.localizedDescription))
+      reportConfigurationError(error.localizedDescription)
     }
   }
 
@@ -32,7 +33,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     watch?.cancel()
   }
 
-  private func apply(_ update: ConfigurationReader.Update) {
+  private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
     switch update {
     case let .snapshot(document):
       configuration = document
@@ -47,12 +48,18 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         \(groups.count, privacy: .public) groups, \(workflows.count, privacy: .public) workflows, \
         \(unsupported, privacy: .public) unsupported commands, \(invalid, privacy: .public) invalid commands
         """)
-    case let .failure(message):
-      configurationError = message
-      log.error("Configuration reload failed; previous snapshot unchanged: \(message, privacy: .private)")
+    case .failure(.missingFile) where usingDefault && configuration == nil:
+      configurationError = nil
+    case let .failure(error):
+      reportConfigurationError(error.localizedDescription)
     case .recovered:
       configurationError = nil
       log.notice("Configuration recovered with the same snapshot")
     }
+  }
+
+  private func reportConfigurationError(_ message: String) {
+    configurationError = message
+    log.error("Configuration reload failed; previous snapshot unchanged: \(message, privacy: .private)")
   }
 }

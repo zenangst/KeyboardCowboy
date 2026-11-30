@@ -18,6 +18,8 @@ final class EditorConfiguration {
   private(set) var selectedWorkflowID: String?
   private(set) var reloadError: String?
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
+  @ObservationIgnored private var hasUserSnapshot = false
+  @ObservationIgnored private var isShowingSample = false
 
   var configurations: [ConfigurationDocument.Configuration] {
     guard case let .loaded(document) = state else { return [] }
@@ -56,35 +58,41 @@ final class EditorConfiguration {
     selectedWorkflowID = id
   }
 
-  func loadSampleIfNeeded() {
-    guard !arguments.contains("--configuration"), case .loading = state else { return }
+  private func loadSampleIfNeeded() {
+    if reloadError != nil { reloadError = nil }
+    guard !isShowingSample else { return }
     guard let url = Bundle.module.url(forResource: "WorkflowSample", withExtension: "json") else {
       state = .failed("The bundled workflow sample is missing.")
       return
     }
     do {
       apply(try ConfigurationReader.load(from: url))
+      isShowingSample = true
     } catch {
       reportError(error.localizedDescription)
     }
   }
 
-  func watchConfigurationOverride() async {
-    let url: URL
+  func watchConfiguration() async {
+    let location: ConfigurationLocation
     do {
-      guard let override = try ConfigurationReader.overrideURL(in: arguments) else { return }
-      url = override
+      location = try ConfigurationLocation.resolve(in: arguments)
+      try location.prepareForObservation()
     } catch {
       reportError(error.localizedDescription)
       return
     }
-    await ConfigurationReader.observe(from: url) { update in
+    await ConfigurationReader.observe(from: location.url) { update in
       switch update {
       case let .snapshot(document):
+        hasUserSnapshot = true
+        isShowingSample = false
         if reloadError != nil { reloadError = nil }
         apply(document)
-      case let .failure(message):
-        reportError(message)
+      case .failure(.missingFile) where location.isDefault && !hasUserSnapshot:
+        loadSampleIfNeeded()
+      case let .failure(error):
+        reportError(error.localizedDescription)
       case .recovered:
         if reloadError != nil { reloadError = nil }
       }

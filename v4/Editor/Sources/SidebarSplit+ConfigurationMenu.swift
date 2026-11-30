@@ -43,7 +43,6 @@ extension SidebarSplit {
             .foregroundStyle(.secondary)
         }
       }
-      .task { configuration.loadSampleIfNeeded() }
     }
 
     private var title: String {

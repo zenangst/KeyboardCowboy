@@ -13,6 +13,6 @@ struct MainContentView: View {
       DetailSplit.ContentView()
     })
     .environment(configuration)
-    .task { await configuration.watchConfigurationOverride() }
+    .task { await configuration.watchConfiguration() }
   }
 }

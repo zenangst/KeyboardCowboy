@@ -49,10 +49,9 @@ import Testing
 
   try Data("{".utf8).write(to: file, options: .atomic)
   try await waitForUpdates(2)
-  if case let .failure(message) = updates[1] {
-    #expect(message.hasPrefix("Invalid workflow configuration:"))
-  } else {
+  guard case .failure(.invalidDocument) = updates[1] else {
     Issue.record("Invalid JSON should leave the previous snapshot current")
+    return
   }
 
   try first.write(to: file, options: .atomic)
@@ -81,4 +80,29 @@ import Testing
   #expect(throws: ConfigurationReader.MissingOverridePath.self) {
     try ConfigurationReader.overrideURL(in: ["--configuration", "--other"])
   }
+}
+
+@Test func sharedLocationPreparesOnlyItsDefaultDirectory() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: root)
+  let legacy = root.appendingPathComponent(".config/keyboardcowboy/config.json")
+  try FileManager.default.createDirectory(at: legacy.deletingLastPathComponent(), withIntermediateDirectories: true)
+  let legacyBytes = Data("legacy configuration".utf8)
+  try legacyBytes.write(to: legacy)
+  #expect(location.isDefault)
+  #expect(location.url.path == "\(root.path)/.config/keyboardcowboy/v4/workflows.json")
+  try location.prepareForObservation()
+  #expect(FileManager.default.fileExists(atPath: location.url.deletingLastPathComponent().path))
+  #expect(!FileManager.default.fileExists(atPath: location.url.path))
+  #expect(try Data(contentsOf: legacy) == legacyBytes)
+
+  let explicit = root.appendingPathComponent("Other Folder/Test Workflows.json")
+  let override = try ConfigurationLocation.resolve(
+    in: ["--configuration", explicit.path], homeDirectory: root,
+  )
+  #expect(!override.isDefault)
+  #expect(override.url.path == explicit.path)
+  try override.prepareForObservation()
+  #expect(!FileManager.default.fileExists(atPath: explicit.deletingLastPathComponent().path))
 }

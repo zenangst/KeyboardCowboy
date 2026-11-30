@@ -10,7 +10,7 @@ struct ServiceApp: App {
       Button("Edit Configuration…") {
         Task {
           do {
-            let arguments = delegate.configurationURL.map { ["--configuration", $0.path] } ?? []
+            let arguments = delegate.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
             try await EditorLauncher.open(arguments: arguments)
           } catch {
             NSAlert(error: error).runModal()
