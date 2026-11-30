@@ -10,7 +10,8 @@ extension DetailSplit {
       ScrollView {
         VStack(alignment: .leading) {
           if let workflow = configuration.selectedWorkflow {
-            Text(workflow.name).font(.title2)
+            WorkflowName(title: workflow.name)
+              .id(configuration.workflowAddress)
             Text(workflow.isEnabled ? "Enabled" : "Disabled").foregroundStyle(.secondary)
             Divider()
             if workflow.commands.isEmpty {

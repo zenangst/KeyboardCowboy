@@ -5,6 +5,11 @@ import Observation
 @MainActor
 @Observable
 final class EditorConfiguration {
+  struct RenameDraft {
+    let address: ConfigurationWriter.WorkflowAddress
+    let snapshot: ConfigurationDocument
+  }
+
   enum State {
     case loading
     case loaded(ConfigurationDocument)
@@ -17,8 +22,10 @@ final class EditorConfiguration {
   private(set) var selectedGroupID: String?
   private(set) var selectedWorkflowID: String?
   private(set) var reloadError: String?
+  private var location: ConfigurationLocation?
+  private var hasUserSnapshot = false
+  @ObservationIgnored private let baseline = ConfigurationReader.Baseline()
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
-  @ObservationIgnored private var hasUserSnapshot = false
   @ObservationIgnored private var isShowingSample = false
 
   var configurations: [ConfigurationDocument.Configuration] {
@@ -36,6 +43,55 @@ final class EditorConfiguration {
 
   var selectedWorkflow: ConfigurationDocument.Workflow? {
     selectedGroup?.workflows.first { $0.id == selectedWorkflowID }
+  }
+
+  var workflowAddress: ConfigurationWriter.WorkflowAddress? {
+    guard let configurationID = selectedConfigurationID,
+          let groupID = selectedGroupID,
+          let workflowID = selectedWorkflowID else { return nil }
+    return .init(configurationID: configurationID, groupID: groupID, workflowID: workflowID)
+  }
+
+  var canRenameWorkflow: Bool {
+    guard location?.isDefault == true, hasUserSnapshot, case let .loaded(snapshot) = state else { return false }
+    return snapshot.file != nil && selectedWorkflow != nil
+  }
+
+  var canImportLegacy: Bool {
+    location?.isDefault == true
+  }
+
+  func importLegacy(_ preview: ConfigurationWriter.LegacyImport) throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    try ConfigurationWriter.saveImport(preview, at: location)
+    hasUserSnapshot = true
+    isShowingSample = false
+    acceptSave(preview.document)
+  }
+
+  func renameDraft() -> RenameDraft? {
+    guard canRenameWorkflow, let address = workflowAddress, case let .loaded(snapshot) = state else { return nil }
+    return RenameDraft(address: address, snapshot: snapshot)
+  }
+
+  func saveRename(_ draft: RenameDraft, name: String) async throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    let edit = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
+      try file.editWorkflow(at: draft.address) { $0.name = name }
+    }
+    try Task.checkCancellation()
+    guard workflowAddress == draft.address, case let .loaded(current) = state,
+          current.source == draft.snapshot.source else { throw ConfigurationWriter.SaveError.conflict }
+
+    // Commit and advance the baseline without yielding to the watch task.
+    try ConfigurationWriter.save(edit, at: location)
+    acceptSave(edit.document)
+  }
+
+  private func acceptSave(_ document: ConfigurationDocument) {
+    baseline.acceptLocalSave(document)
+    if reloadError != nil { reloadError = nil }
+    apply(document)
   }
 
   func selectConfiguration(_ id: String) {
@@ -82,7 +138,8 @@ final class EditorConfiguration {
       reportError(error.localizedDescription)
       return
     }
-    await ConfigurationReader.observe(from: location.url) { update in
+    self.location = location
+    await ConfigurationReader.observe(from: location.url, baseline: baseline) { update in
       switch update {
       case let .snapshot(document):
         hasUserSnapshot = true

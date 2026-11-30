@@ -29,6 +29,14 @@ They create the containing directory if needed, never the configuration
 file. Until a user file exists, the Editor shows the bundled sample and the
 Service has no snapshot. The v3 configuration is not opened automatically.
 
+In the Editor, choose **Import v3 Configuration…**, select the legacy
+`~/.config/keyboardcowboy/config.json` or an exported v3 JSON file, review
+the preview, then confirm. Import leaves v3 untouched and refuses to replace
+an existing v4 file. Legacy JSON arrays remain browse-only; versioned v4
+files at the default location support editing. To undo an import, close
+the v4 apps and move the v4 file out of its default location. The original
+v3 installation can continue using its own file.
+
 To use a different test file, launch a fresh Service instance:
 
 ```sh

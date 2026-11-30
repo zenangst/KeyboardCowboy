@@ -10,6 +10,20 @@ public extension ConfigurationReader {
     case recovered
   }
 
+  @MainActor
+  final class Baseline {
+    fileprivate var source: Data?
+    fileprivate var revision = 0
+
+    public init() {}
+
+    /// Call after a successful local save, before yielding to the watcher.
+    public func acceptLocalSave(_ document: ConfigurationDocument) {
+      source = document.source
+      revision &+= 1
+    }
+  }
+
   struct MissingOverridePath: LocalizedError {
     public var errorDescription: String? { "Usage: --configuration <path>" }
   }
@@ -26,7 +40,7 @@ public extension ConfigurationReader {
 
   /// Observes one read-only configuration until the owning task is cancelled.
   @MainActor
-  static func observe(from url: URL, onUpdate: (Update) -> Void) async {
+  static func observe(from url: URL, baseline: Baseline? = nil, onUpdate: (Update) -> Void) async {
     guard !Task.isCancelled else { return }
     let observer: FileSystem.FileObserver
     do {
@@ -37,26 +51,42 @@ public extension ConfigurationReader {
     }
     defer { observer.cancel() }
 
-    var lastSource: Data?
+    let baseline = baseline ?? Baseline()
     var lastError: String?
     func reload() async {
-      let result = await readChangedDocument(from: url, ignoring: lastSource)
-      guard !Task.isCancelled else { return }
-      switch result {
-      case let .success(document):
-        let recovered = lastError != nil
-        lastError = nil
-        if let document {
-          lastSource = document.source
-          onUpdate(.snapshot(document))
-        } else if recovered {
-          onUpdate(.recovered)
+      while !Task.isCancelled {
+        let revision = baseline.revision
+        let readResult = await perform { try read(from: url) }
+        guard !Task.isCancelled else { return }
+        if revision != baseline.revision { continue }
+
+        let result: Result<ConfigurationDocument?, ReadError>
+        switch readResult {
+        case let .failure(error): result = .failure(error)
+        case let .success(data) where data == baseline.source: result = .success(nil)
+        case let .success(data):
+          result = await perform { try parse(data) }.map(Optional.some)
         }
-      case let .failure(error):
-        let message = error.localizedDescription
-        guard message != lastError else { return }
-        lastError = message
-        onUpdate(.failure(error))
+        guard !Task.isCancelled else { return }
+        if revision != baseline.revision { continue }
+
+        switch result {
+        case let .success(document):
+          let recovered = lastError != nil
+          lastError = nil
+          if let document {
+            baseline.source = document.source
+            onUpdate(.snapshot(document))
+          } else if recovered {
+            onUpdate(.recovered)
+          }
+        case let .failure(error):
+          let message = error.localizedDescription
+          guard message != lastError else { return }
+          lastError = message
+          onUpdate(.failure(error))
+        }
+        return
       }
     }
 
@@ -71,12 +101,11 @@ public extension ConfigurationReader {
     }
   }
 
-  @concurrent private static func readChangedDocument(
-    from url: URL, ignoring lastSource: Data?,
-  ) async -> Result<ConfigurationDocument?, ReadError> {
+  @concurrent private static func perform<Value: Sendable>(
+    _ work: @Sendable () throws -> Value,
+  ) async -> Result<Value, ReadError> {
     do {
-      let data = try read(from: url)
-      return .success(data == lastSource ? nil : try parse(data))
+      return .success(try work())
     } catch let error as ReadError {
       return .failure(error)
     } catch {

@@ -42,6 +42,9 @@ extension SidebarSplit {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        if configuration.canImportLegacy {
+          ImportLegacyConfiguration()
+        }
       }
     }
 

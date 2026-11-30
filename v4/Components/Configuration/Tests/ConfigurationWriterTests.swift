@@ -1,0 +1,238 @@
+import Configuration
+import Foundation
+import Testing
+
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config", groupID: "group", workflowID: "second",
+)
+
+private let source = #"""
+  [{"id":"config","name":"Config","userModes":[],"groups":[{"id":"group","name":"Group","rule":{"kind":"all"},"workflows":[
+    {"id":"first","name":"Before"},
+    {"id":"second","na\u006de":"Before","execution":"serial","trigger":{"a":[{"b":"\"],}"}]},
+     "futureField":0.000000000000000000000000000000000000000000000001234567890,
+     "commands":[{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}]}
+  ]}]}]
+  """#
+
+@Test func codableEditPreservesDirectLegacyFieldsAndOpaquePayloads() async throws {
+  let snapshot = try await imported(source)
+  let name = #"After "quoted" す"#
+  let rename = try await renamed(snapshot, to: name)
+  let file = try #require(rename.document.file)
+  let configuration = try #require(file.configurations.first)
+  let group = try #require(configuration.groups.first)
+  let workflow = try #require(group.workflows.last)
+  #expect(file.schemaVersion == ConfigurationFile.currentVersion)
+  #expect(file.requiresActivationReview)
+  #expect(configuration.userModes?.source == "[]")
+  #expect(group.rule?.source == #"{"kind":"all"}"#)
+  #expect(group.workflows.map(\.id) == ["first", "second"])
+  #expect(group.workflows.map(\.name) == ["Before", name])
+  #expect(workflow.execution == "serial")
+  #expect(workflow.trigger?.source == #"{"a":[{"b":"\"],}"}]}"#)
+  #expect(workflow.legacyFields?["futureField"]?.source == "0.000000000000000000000000000000000000000000000001234567890")
+  let command = try #require(workflow.commands.first)
+  #expect(command.legacyPayload?.source == #"{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}"#)
+  guard case .unsupported = command.content else {
+    Issue.record("Preserving an unsupported command must not make it runnable")
+    return
+  }
+}
+
+@Test func renameRejectsAnEmptyNameOrAmbiguousSource() async throws {
+  let snapshot = try await imported(source)
+  await #expect(throws: ConfigurationWriter.SaveError.invalidName) {
+    try await renamed(snapshot, to: " \n")
+  }
+  let duplicate = source.replacingOccurrences(of: #""id":"first""#, with: #""id":"second""#)
+  let overlapping = try await imported(duplicate)
+  await #expect(throws: ConfigurationWriter.SaveError.workflowNotFound) {
+    try await renamed(overlapping, to: "After")
+  }
+  let duplicateField = source.replacingOccurrences(of: #""na\u006de":"Before""#,
+                                                    with: #""name":"Extra","na\u006de":"Before""#)
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try await imported(duplicateField)
+  }
+}
+
+@Test func saveRejectsStaleBytesAndKeepsOverrideAndV3ReadOnly() async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let legacy = location.url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("config.json")
+  let legacyBytes = Data(source.utf8)
+  try legacyBytes.write(to: legacy)
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+  let snapshot = preview.document
+  let rename = try await renamed(snapshot, to: "After")
+  let override = try ConfigurationLocation.resolve(in: ["--configuration", legacy.path], homeDirectory: home)
+
+  #expect(throws: ConfigurationWriter.SaveError.readOnlyLocation) {
+    try ConfigurationWriter.save(rename, at: override)
+  }
+  try FileManager.default.createSymbolicLink(at: location.url, withDestinationURL: legacy)
+  #expect(throws: ConfigurationWriter.SaveError.readOnlyLocation) {
+    try ConfigurationWriter.save(rename, at: location)
+  }
+  try FileManager.default.removeItem(at: location.url)
+  #expect(try Data(contentsOf: legacy) == legacyBytes)
+
+  let external = snapshot.source + Data("\n".utf8)
+  try external.write(to: location.url)
+  #expect(throws: ConfigurationWriter.SaveError.conflict) {
+    try ConfigurationWriter.save(rename, at: location)
+  }
+  #expect(try Data(contentsOf: location.url) == external)
+
+  try FileManager.default.removeItem(at: location.url)
+  try ConfigurationWriter.saveImport(preview, at: location)
+  try ConfigurationWriter.save(rename, at: location)
+  #expect(try Data(contentsOf: location.url) == rename.document.source)
+  #expect(try Data(contentsOf: legacy) == legacyBytes)
+}
+
+@Test @MainActor func localSaveDoesNotEchoButAnotherObserverAndExternalEditsStillUpdate() async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let snapshot = try await imported(source)
+  let initial = snapshot.source
+  try initial.write(to: location.url)
+  let rename = try await renamed(snapshot, to: "After")
+
+  let baseline = ConfigurationReader.Baseline()
+  var local: [Data] = []
+  var remote: [Data] = []
+  let editor = Task {
+    await ConfigurationReader.observe(from: location.url, baseline: baseline) {
+      if case let .snapshot(document) = $0 { local.append(document.source) }
+    }
+  }
+  let service = Task {
+    await ConfigurationReader.observe(from: location.url) {
+      if case let .snapshot(document) = $0 { remote.append(document.source) }
+    }
+  }
+  defer {
+    editor.cancel()
+    service.cancel()
+  }
+  func waitFor(_ ready: () -> Bool) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(3)
+    while !ready() && clock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try #require(ready())
+  }
+
+  try await waitFor { local.count == 1 && remote.count == 1 }
+  try ConfigurationWriter.save(rename, at: location)
+  baseline.acceptLocalSave(rename.document)
+  try await waitFor { remote.contains(rename.document.source) }
+
+  let external = initial + Data("\n".utf8)
+  try external.write(to: location.url, options: .atomic)
+  try await waitFor { local.contains(external) && remote.contains(external) }
+  #expect(local == [initial, external])
+  #expect(remote == [initial, rename.document.source, external])
+  editor.cancel()
+  service.cancel()
+  await editor.value
+  await service.value
+}
+
+@Test func importsOldGroupOnlyFilesWithoutCreatingOrOverwritingDestinationDuringPreview() async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let legacy = home.appendingPathComponent("groups.json")
+  let original = Data(#"[{"id":"group","name":"Group","workflows":[{"id":"workflow","name":"Example"}]}]"#.utf8)
+  try original.write(to: legacy)
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+  #expect(!FileManager.default.fileExists(atPath: location.url.path))
+  #expect(preview.document.configurations.first?.groups.first?.id == "group")
+  try ConfigurationWriter.saveImport(preview, at: location)
+  #expect(try ConfigurationReader.load(from: location.url).source == preview.document.source)
+  let existing = Data("[]".utf8)
+  try existing.write(to: location.url, options: .atomic)
+  #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
+    try ConfigurationWriter.saveImport(preview, at: location)
+  }
+  #expect(try Data(contentsOf: location.url) == existing)
+  #expect(try Data(contentsOf: legacy) == original)
+}
+
+@Test func refusesToEditLegacyOrDropUnknownVersionedFields() async throws {
+  let legacy = try ConfigurationReader.parse(Data(source.utf8))
+  await #expect(throws: ConfigurationWriter.SaveError.importRequired) {
+    try await renamed(legacy, to: "After")
+  }
+  let snapshot = try await imported(source)
+  let text = String(decoding: snapshot.source, as: UTF8.self)
+  let extended = Data(("{\"requiresUpgrade\":true," + text.dropFirst()).utf8)
+  let document = try ConfigurationReader.parse(extended)
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try await renamed(document, to: "After")
+  }
+}
+
+@Test func importsCheckedInV3FixtureWithoutTouchingIt() async throws {
+  let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent("../../../../Fixtures/json/designTime.json")
+  let original = try Data(contentsOf: fixture)
+  let legacy = try ConfigurationReader.parse(original)
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixture)
+  let file = try #require(preview.document.file)
+  let groups = file.configurations.flatMap(\.groups)
+  let workflows = groups.flatMap(\.workflows)
+  #expect(groups.map(\.id) == legacy.configurations.flatMap(\.groups).map(\.id))
+  #expect(workflows.map(\.id) == legacy.configurations.flatMap(\.groups).flatMap(\.workflows).map(\.id))
+  #expect(workflows.contains { $0.trigger != nil })
+  #expect(workflows.flatMap(\.commands).allSatisfy { $0.legacyPayload != nil })
+  #expect(file.requiresActivationReview)
+  #expect(try Data(contentsOf: fixture) == original)
+}
+
+@Test func failedImportDoesNotCreateTheDestinationOrChangeTheSource() async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let legacy = home.appendingPathComponent("broken.json")
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  let malformed = Data("{".utf8)
+  try malformed.write(to: legacy)
+  await #expect(throws: ConfigurationReader.ReadError.self) {
+    try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+  }
+  #expect(try Data(contentsOf: legacy) == malformed)
+  #expect(!FileManager.default.fileExists(atPath: location.url.path))
+
+  let original = Data(source.utf8)
+  try original.write(to: legacy)
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+  // The destination directory was not prepared. Publishing must fail cleanly.
+  #expect(throws: (any Error).self) {
+    try ConfigurationWriter.saveImport(preview, at: location)
+  }
+  #expect(!FileManager.default.fileExists(atPath: location.url.path))
+  #expect(try Data(contentsOf: legacy) == original)
+}
+
+private func imported(_ json: String) async throws -> ConfigurationDocument {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try Data(json.utf8).write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  return try await ConfigurationWriter.prepareLegacyImport(from: url).document
+}
+
+private func renamed(_ snapshot: ConfigurationDocument, to name: String) async throws -> ConfigurationWriter.Edit {
+  try await ConfigurationWriter.prepareEdit(in: snapshot) { file in
+    try file.editWorkflow(at: address) { $0.name = name }
+  }
+}

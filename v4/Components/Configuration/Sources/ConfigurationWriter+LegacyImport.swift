@@ -1,0 +1,120 @@
+import Darwin
+import Foundation
+
+public extension ConfigurationWriter {
+  struct LegacyImport: Sendable {
+    public let document: ConfigurationDocument
+    public let sourceName: String
+  }
+
+  @concurrent static func prepareLegacyImport(from url: URL) async throws -> LegacyImport {
+    let data = try ConfigurationReader.read(from: url)
+    let root = try ConfigurationReader.jsonObject(data)
+    let groupOnly = ConfigurationReader.isGroupOnly(root)
+    var configurations = try ConfigurationReader.parseLegacy(root, source: data, groupOnly: groupOnly).configurations
+    var importer = LegacyImporter(source: LegacyJSONSource(data))
+    try importer.fill(&configurations, groupOnly: groupOnly)
+    let file = ConfigurationFile(configurations: configurations)
+    return LegacyImport(document: try ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)
+  }
+
+  /// Publish the completed file only if the destination still does not exist.
+  static func saveImport(_ preview: LegacyImport, at location: ConfigurationLocation) throws {
+    guard location.isDefault else { throw SaveError.readOnlyLocation }
+    let staging = location.url.deletingLastPathComponent().appending(path: ".import-\(UUID().uuidString)")
+    try preview.document.source.write(to: staging, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    guard link(staging.path, location.url.path) == 0 else {
+      if errno == EEXIST { throw SaveError.importDestinationExists }
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: location.url.path])
+    }
+  }
+}
+
+extension ConfigurationWriter {
+  private struct LegacyImporter {
+    var source: LegacyJSONSource
+
+    mutating func fill(_ configurations: inout [ConfigurationDocument.Configuration], groupOnly: Bool) throws {
+      guard let root = source.root() else { throw SaveError.unsupportedSource }
+      if groupOnly {
+        try fillGroups(&configurations[0].groups, in: root)
+        return
+      }
+      typealias Keys = ConfigurationDocument.Configuration.LegacyKeys
+      let ranges = try elements(in: root, count: configurations.count)
+      for index in configurations.indices {
+        let fields = try object(in: ranges[index])
+        configurations[index].userModes = try fragment(fields[Keys.userModes.stringValue])
+        configurations[index].legacyFields = try extras(fields, excluding: Keys.allCases)
+        try fillGroups(&configurations[index].groups, in: fields[Keys.groups.stringValue])
+      }
+    }
+
+    private mutating func fillGroups(_ groups: inout [ConfigurationDocument.Group], in range: Range<Int>?) throws {
+      typealias Keys = ConfigurationDocument.Group.LegacyKeys
+      let ranges = try elements(in: range, count: groups.count)
+      for index in groups.indices {
+        let fields = try object(in: ranges[index])
+        groups[index].rule = try fragment(fields[Keys.rule.stringValue])
+        groups[index].userModes = try fragment(fields[Keys.userModes.stringValue])
+        groups[index].legacyFields = try extras(fields, excluding: Keys.allCases)
+        try fillWorkflows(&groups[index].workflows, in: fields[Keys.workflows.stringValue])
+      }
+    }
+
+    private mutating func fillWorkflows(
+      _ workflows: inout [ConfigurationDocument.Workflow], in range: Range<Int>?,
+    ) throws {
+      typealias Keys = ConfigurationDocument.Workflow.LegacyKeys
+      let ranges = try elements(in: range, count: workflows.count)
+      for index in workflows.indices {
+        let fields = try object(in: ranges[index])
+        if let execution = try fragment(fields[Keys.execution.stringValue]) {
+          workflows[index].execution = try JSONDecoder().decode(String?.self, from: Data(execution.source.utf8))
+        }
+        workflows[index].trigger = try fragment(fields[Keys.trigger.stringValue])
+        workflows[index].keyboardShortcuts = try fragment(fields[Keys.keyboardShortcuts.stringValue])
+        workflows[index].metadata = try fragment(fields[Keys.metadata.stringValue])
+        workflows[index].legacyFields = try extras(fields, excluding: Keys.allCases)
+        let commands = try elements(in: fields[Keys.commands.stringValue], count: workflows[index].commands.count)
+        for command in commands.indices {
+          workflows[index].commands[command].legacyPayload = try fragment(commands[command])
+        }
+      }
+    }
+
+    private mutating func elements(in range: Range<Int>?, count: Int) throws -> [Range<Int>] {
+      if count == 0 {
+        let value = try fragment(range)?.source
+        if value == nil || value == "null" { return [] }
+      }
+      guard let range, let values = source.array(in: range), values.count == count else {
+        throw SaveError.unsupportedSource
+      }
+      return values
+    }
+
+    private mutating func object(in range: Range<Int>) throws -> [String: Range<Int>] {
+      guard let fields = source.object(in: range) else { throw SaveError.unsupportedSource }
+      return fields
+    }
+
+    private func extras<Key: CodingKey>(
+      _ fields: [String: Range<Int>], excluding keys: [Key],
+    ) throws -> [String: LegacyJSON]? {
+      let known = Set(keys.map(\.stringValue))
+      let remaining = fields.filter { !known.contains($0.key) }
+      return remaining.isEmpty ? nil : try remaining.mapValues { range in
+        guard let value = source.fragment(range) else { throw SaveError.unsupportedSource }
+        return value
+      }
+    }
+
+    private func fragment(_ range: Range<Int>?) throws -> LegacyJSON? {
+      guard let range else { return nil }
+      guard let value = source.fragment(range) else { throw SaveError.unsupportedSource }
+      return value
+    }
+  }
+}
