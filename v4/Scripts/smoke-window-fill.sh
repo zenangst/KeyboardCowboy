@@ -36,5 +36,5 @@ if [[ "$display" == system ]]; then
   exit
 fi
 KC_FILL_SMOKE_FIXTURE="$fixture" KC_FILL_SMOKE_DISPLAY="$display" \
-  swift test --package-path "$root/Features/WindowManagement" \
+  swift test --package-path "$root/Features/Window" \
     --configuration "${CONFIGURATION:-debug}" --filter liveFillTiming

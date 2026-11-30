@@ -7,7 +7,7 @@ import Commands
 import SystemFeature
 import Testing
 import UserSpace
-import WindowTilingFeature
+import WindowFeature
 import WorkspacesFeature
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_WORKSPACES_FIXTURES"] != nil))
@@ -104,7 +104,7 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
         return (try #require(try session.windowIDCandidate(for: window)), try session.frame(of: window))
       }
       try #require(abs(before.width - 420) <= 1, "Fixture window must start untiled.")
-      try #require(try await WindowTiling.execute(.fill, onFocusedWindow: id, of: target, using: accessibility))
+      try #require(try await WindowFeature.Window.Tiling.execute(.fill, onFocusedWindow: id, of: target, using: accessibility))
       let primary = try #require(NSScreen.screens.first)
       let screen = try #require(NSScreen.screens.first { screen in
         let frame = screen.frame
@@ -120,10 +120,10 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
           try #require(try session.windowIDCandidate(for: window) == id)
           return try session.frame(of: window)
         }
-        if WindowTiling.classify(after, in: visible, margin: 8) == .fill { break }
+        if WindowFeature.Window.Tiling.classify(after, in: visible, margin: 8) == .fill { break }
         try await Task.sleep(for: .milliseconds(100))
       }
-      try #require(after.width > before.width && WindowTiling.classify(after, in: visible, margin: 8) == .fill,
+      try #require(after.width > before.width && WindowFeature.Window.Tiling.classify(after, in: visible, margin: 8) == .fill,
                    "The exact fixture window must settle in Fill.")
       verifiedEffects.append("fill")
     },

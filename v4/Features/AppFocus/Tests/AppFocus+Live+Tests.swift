@@ -6,7 +6,7 @@ import ApplicationServices
 import Commands
 import SystemFeature
 import Testing
-import WindowTilingFeature
+import WindowFeature
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_WORKSPACES_FIXTURES"] != nil))
 @MainActor func liveAppFocus() async throws {
@@ -87,7 +87,7 @@ import WindowTilingFeature
     },
     tile: { action, target in
       try #require(action == .fill && target.pid == b.processIdentifier)
-      try #require(try await WindowTiling.execute(action, onFocusedWindow: initial.id, of: b, using: client))
+      try #require(try await WindowFeature.Window.Tiling.execute(action, onFocusedWindow: initial.id, of: b, using: client))
       effects.append("fill")
     },
   )
@@ -100,9 +100,9 @@ import WindowTilingFeature
   var actual: CGRect?
   for _ in 0 ..< 20 {
     actual = snapshot().windows.first { $0.id == initial.id && $0.owner == b.processIdentifier }?.frame
-    if actual.map({ WindowTiling.classify($0, in: visible, margin: 8) == .fill }) == true { break }
+    if actual.map({ WindowFeature.Window.Tiling.classify($0, in: visible, margin: 8) == .fill }) == true { break }
     try await Task.sleep(for: .milliseconds(100))
   }
-  #expect(actual.map { WindowTiling.classify($0, in: visible, margin: 8) } == .fill)
+  #expect(actual.map { WindowFeature.Window.Tiling.classify($0, in: visible, margin: 8) } == .fill)
   #expect(a.isHidden && !b.isHidden && NSWorkspace.shared.frontmostApplication == b)
 }

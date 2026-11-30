@@ -23,7 +23,7 @@ let package = Package(
     .package(path: "../Features/Mouse"),
     .package(path: "../Features/Text"),
     .package(path: "../Features/UIAutomation"),
-    .package(path: "../Features/WindowFocus"),
+    .package(path: "../Features/Window"),
   ],
   targets: [
     .executableTarget(
@@ -47,7 +47,7 @@ let package = Package(
         .product(name: "MouseFeature", package: "Mouse"),
         .product(name: "TextFeature", package: "Text"),
         .product(name: "UIAutomationFeature", package: "UIAutomation"),
-        .product(name: "WindowFocusFeature", package: "WindowFocus"),
+        .product(name: "WindowFeature", package: "Window"),
       ],
       path: "RuntimeInput",
     ),

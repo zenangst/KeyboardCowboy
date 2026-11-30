@@ -1,16 +1,16 @@
 import ApplicationCatalog
-import WindowTilingFeature
+import WindowFeature
 
 public extension AppFocus {
   struct Request: Sendable {
     public let bundleIdentifier: String
     public let createNewWindow: Bool
     public let hideOtherApps: Bool
-    public let tiling: WindowTiling.Action?
+    public let tiling: WindowFeature.Window.Tiling.Action?
 
     public init(
       bundleIdentifier: String, createNewWindow: Bool = true, hideOtherApps: Bool = false,
-      tiling: WindowTiling.Action? = nil,
+      tiling: WindowFeature.Window.Tiling.Action? = nil,
     ) {
       self.bundleIdentifier = bundleIdentifier
       self.createNewWindow = createNewWindow

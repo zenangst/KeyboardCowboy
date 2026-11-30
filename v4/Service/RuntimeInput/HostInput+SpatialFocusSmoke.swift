@@ -2,7 +2,7 @@
 import AppKit
 import ApplicationServices
 import OSLog
-import WindowFocusFeature
+import WindowFeature
 
 package extension HostInput {
   @MainActor
@@ -33,7 +33,7 @@ package extension HostInput {
     }
     // The first PID is the expected anchor; a focus change must not reverse the hop.
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-    let session = WindowFocus.SpatialFocus(in: allowed)
+    let session = Window.Spatial.Focus(in: allowed)
     do {
       switch arguments[1] {
       case "center":

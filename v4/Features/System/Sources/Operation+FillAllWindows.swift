@@ -1,7 +1,7 @@
 import AccessibilitySystem
 import AppKit
 import CoreGraphics
-import WindowTilingFeature
+import WindowFeature
 
 extension Operation {
   @MainActor
@@ -84,7 +84,7 @@ extension Operation {
             try await Task.sleep(for: .milliseconds(10))
           }
         }
-        _ = try await WindowTiling.execute(.fill, onFocusedWindow: window.id, of: app, using: accessibility)
+        _ = try await WindowFeature.Window.Tiling.execute(.fill, onFocusedWindow: window.id, of: app, using: accessibility)
       })
     }
 

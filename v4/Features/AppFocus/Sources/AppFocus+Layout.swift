@@ -1,9 +1,9 @@
-import WindowTilingFeature
+import WindowFeature
 
 extension AppFocus {
   static func layout(
-    _ action: WindowTiling.Action, windows: [Window], snapshot: Snapshot,
-  ) -> WindowTiling.Action? {
+    _ action: WindowFeature.Window.Tiling.Action, windows: [Window], snapshot: Snapshot,
+  ) -> WindowFeature.Window.Tiling.Action? {
     guard let first = windows.first else { return nil }
     let count = windows.count
     switch action {
@@ -13,11 +13,11 @@ extension AppFocus {
       return .arrangeRightQuarters
     case .arrangeDynamicQuarters:
       guard let display = snapshot.displays.first(where: { $0.intersects(first.frame) }) else { return .fill }
-      let tile = WindowTiling.classify(first.frame, in: display, margin: snapshot.tilingMargin)
+      let tile = WindowFeature.Window.Tiling.classify(first.frame, in: display, margin: snapshot.tilingMargin)
       let preferLeft = tile.map { [.left, .topLeft, .bottomLeft, .fill].contains($0) } ?? false
-      return WindowTiling.resolvedAction(action, eligibleWindowCount: count, dynamicSide: preferLeft ? .left : .right)
+      return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count, dynamicSide: preferLeft ? .left : .right)
     default:
-      return WindowTiling.resolvedAction(action, eligibleWindowCount: count)
+      return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count)
     }
   }
 }

@@ -3,12 +3,12 @@ import AppKit
 import CoreGraphics
 import OSLog
 
-import WindowFocusFeature
+import WindowFeature
 
 package extension HostInput {
   @MainActor
   static func smokeSpaceSwitch(
-    _ session: WindowFocus.SpatialFocus, source: pid_t, allowed: Set<pid_t>,
+    _ session: Window.Spatial.Focus, source: pid_t, allowed: Set<pid_t>,
   ) async throws {
     let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "SpatialFocusSmoke")
     func speak(_ message: String) throws {

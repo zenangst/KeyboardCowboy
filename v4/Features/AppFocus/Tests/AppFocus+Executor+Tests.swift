@@ -2,7 +2,7 @@ import AppFocusFeature
 import ApplicationCatalog
 import CoreGraphics
 import Testing
-import WindowTilingFeature
+import WindowFeature
 
 private let app = ApplicationCatalog.Application(bundleIdentifier: "target", bundleName: "Target", path: "/Target.app")
 private let target = AppFocus.Snapshot.Process(bundleIdentifier: "target", pid: 42)

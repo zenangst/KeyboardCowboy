@@ -13,12 +13,11 @@ let package = Package(
     .package(path: "../../Components/AccessibilitySystem"),
     .package(path: "../Applications"),
     .package(path: "../System"),
-    .package(path: "../WindowTiling"),
-    .package(path: "../WindowTidy"),
+    .package(path: "../Window"),
   ],
   targets: [
     .target(name: "WorkspacesFeature", dependencies: [
-      "ApplicationCatalog", "Commands", .product(name: "WindowTidyFeature", package: "WindowTidy"),
+      "ApplicationCatalog", "Commands", .product(name: "WindowFeature", package: "Window"),
     ], path: "Sources"),
     .testTarget(
       name: "WorkspacesFeatureTests",
@@ -30,7 +29,7 @@ let package = Package(
         "AccessibilitySystem",
         .product(name: "ApplicationsFeature", package: "Applications"),
         .product(name: "SystemFeature", package: "System"),
-        .product(name: "WindowTilingFeature", package: "WindowTiling"),
+        .product(name: "WindowFeature", package: "Window"),
       ],
       path: "Tests",
     ),

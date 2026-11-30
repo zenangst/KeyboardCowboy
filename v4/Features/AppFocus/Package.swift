@@ -11,16 +11,16 @@ let package = Package(
     .package(path: "../../Components/AccessibilitySystem"),
     .package(path: "../../Components/Commands"),
     .package(path: "../System"),
-    .package(path: "../WindowTiling"),
+    .package(path: "../Window"),
   ],
   targets: [
     .target(name: "AppFocusFeature", dependencies: [
-      "ApplicationCatalog", .product(name: "WindowTilingFeature", package: "WindowTiling"),
+      "ApplicationCatalog", .product(name: "WindowFeature", package: "Window"),
     ], path: "Sources"),
     .testTarget(name: "AppFocusFeatureTests", dependencies: [
       "AppFocusFeature", "ApplicationCatalog", "AccessibilitySystem", "Commands",
       .product(name: "SystemFeature", package: "System"),
-      .product(name: "WindowTilingFeature", package: "WindowTiling"),
+      .product(name: "WindowFeature", package: "Window"),
     ], path: "Tests"),
   ],
 )

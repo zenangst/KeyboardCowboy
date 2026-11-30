@@ -2,7 +2,7 @@
 import AppKit
 import ApplicationServices
 import OSLog
-import WindowFocusFeature
+import WindowFeature
 
 package extension HostInput {
   @MainActor

@@ -1,4 +1,4 @@
-import WindowTidyFeature
+import WindowFeature
 
 public extension Workspaces.SavedCommand {
   enum Kind: Codable, Hashable, Sendable {
@@ -7,7 +7,7 @@ public extension Workspaces.SavedCommand {
     case assignToWorkspace(command: Assignment)
     case moveToWorkspace(command: Move)
     case appFocus(command: AppFocus)
-    case tidy(command: WindowTidy.Request)
+    case tidy(command: WindowFeature.Window.Tidy.Request)
   }
 
   struct Previous: Codable, Hashable, Sendable {

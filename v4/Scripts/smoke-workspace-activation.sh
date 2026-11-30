@@ -11,10 +11,10 @@ elif [[ "${1:-}" == --app-focus && $# -eq 1 ]]; then
   package=AppFocus
 elif [[ "${1:-}" == --tidy && $# -eq 1 ]]; then
   filter=liveWindowTidy
-  package=WindowTidy
+  package=Window
 elif [[ "${1:-}" == --tidy-multi-app && $# -eq 1 ]]; then
   filter=liveMultiAppWindowTidy
-  package=WindowTidy
+  package=Window
 elif (( $# != 0 )); then
   print -u2 "Usage: $0 [--effects|--app-focus|--tidy|--tidy-multi-app]"
   exit 2

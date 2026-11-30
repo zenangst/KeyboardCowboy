@@ -1,9 +1,9 @@
 @testable import AppFocusFeature
 import CoreGraphics
 import Testing
-import WindowTilingFeature
+import WindowFeature
 
-private typealias Action = WindowTiling.Action
+private typealias Action = WindowFeature.Window.Tiling.Action
 
 @Test func appFocusKeepsItsLegacyCountRules() {
   let cases: [(Action, [Action])] = [

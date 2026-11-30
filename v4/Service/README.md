@@ -292,7 +292,7 @@ no other windows on that display. Leave one focused and run from the
 repository root without switching foreground apps:
 
 ```sh
-KC_TILING_DYNAMIC_SMOKE=1 swift test --package-path v4/Features/WindowTiling \
+KC_TILING_DYNAMIC_SMOKE=1 swift test --package-path v4/Features/Window \
   -c release --filter liveDynamicQuarters
 ```
 

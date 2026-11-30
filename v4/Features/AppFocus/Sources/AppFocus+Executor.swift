@@ -1,5 +1,5 @@
 import ApplicationCatalog
-import WindowTilingFeature
+import WindowFeature
 
 public extension AppFocus {
   @MainActor
@@ -12,7 +12,7 @@ public extension AppFocus {
     private let open: @MainActor (ApplicationCatalog.Application) async throws -> Void
     private let activateAll: @MainActor (Snapshot.Process) async throws -> Void
     private let hideOtherApps: @MainActor (Snapshot.Process) async throws -> Void
-    private let tile: @MainActor (WindowTiling.Action, Snapshot.Process) async throws -> Void
+    private let tile: @MainActor (WindowFeature.Window.Tiling.Action, Snapshot.Process) async throws -> Void
     private let sleep: @MainActor (Duration) async throws -> Void
 
     /// Adapters own native effects; revalidate the supplied process before a
@@ -22,7 +22,7 @@ public extension AppFocus {
       open: @escaping @MainActor (ApplicationCatalog.Application) async throws -> Void,
       activateAll: @escaping @MainActor (Snapshot.Process) async throws -> Void,
       hideOtherApps: @escaping @MainActor (Snapshot.Process) async throws -> Void,
-      tile: @escaping @MainActor (WindowTiling.Action, Snapshot.Process) async throws -> Void,
+      tile: @escaping @MainActor (WindowFeature.Window.Tiling.Action, Snapshot.Process) async throws -> Void,
       sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) {
       self.snapshot = snapshot
