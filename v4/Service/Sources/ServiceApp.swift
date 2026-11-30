@@ -3,16 +3,15 @@ import SwiftUI
 
 @main
 struct ServiceApp: App {
-  #if DEBUG || WINDOW_FOCUS_VALIDATION
-  @NSApplicationDelegateAdaptor(SmokeDelegate.self) private var smoke
-  #endif
+  @NSApplicationDelegateAdaptor(ServiceDelegate.self) private var delegate
 
   var body: some Scene {
     MenuBarExtra("Keyboard Cowboy", systemImage: "keyboard") {
       Button("Edit Configuration…") {
         Task {
           do {
-            try await EditorLauncher.open()
+            let arguments = delegate.configurationURL.map { ["--configuration", $0.path] } ?? []
+            try await EditorLauncher.open(arguments: arguments)
           } catch {
             NSAlert(error: error).runModal()
           }

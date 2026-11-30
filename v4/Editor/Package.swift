@@ -39,7 +39,6 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../Components/Configuration"),
-    .package(path: "../Components/FileSystem"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
   targets: [
@@ -64,7 +63,6 @@ let package = Package(
       dependencies: [
         "InjectionMacros",
         "Configuration",
-        "FileSystem",
       ],
       path: "Sources",
       resources: [.copy("Resources/WorkflowSample.json")],

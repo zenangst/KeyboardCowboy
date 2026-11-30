@@ -1,5 +1,4 @@
 import Configuration
-import FileSystem
 import Foundation
 import Observation
 
@@ -18,7 +17,6 @@ final class EditorConfiguration {
   private(set) var selectedGroupID: String?
   private(set) var selectedWorkflowID: String?
   private(set) var reloadError: String?
-  @ObservationIgnored private var lastSource: Data?
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
 
   var configurations: [ConfigurationDocument.Configuration] {
@@ -72,57 +70,29 @@ final class EditorConfiguration {
   }
 
   func watchConfigurationOverride() async {
-    guard let flag = arguments.firstIndex(of: "--configuration") else { return }
-    let index = arguments.index(after: flag)
-    guard index < arguments.endIndex, !arguments[index].isEmpty, !arguments[index].hasPrefix("--") else {
-      reportError("Usage: --configuration <path>")
-      return
-    }
-    let path = (arguments[index] as NSString).expandingTildeInPath
-    let url = URL(fileURLWithPath: path)
-    let observer: FileSystem.FileObserver
+    let url: URL
     do {
-      observer = try .init(at: url)
+      guard let override = try ConfigurationReader.overrideURL(in: arguments) else { return }
+      url = override
     } catch {
-      reportError("Could not watch configuration: \(error.localizedDescription)")
+      reportError(error.localizedDescription)
       return
     }
-    defer { observer.cancel() }
-
-    await reload(from: url)
-    for await _ in observer.changes {
-      do {
-        try await Task.sleep(for: .milliseconds(100))
-      } catch {
-        return
+    await ConfigurationReader.observe(from: url) { update in
+      switch update {
+      case let .snapshot(document):
+        if reloadError != nil { reloadError = nil }
+        apply(document)
+      case let .failure(message):
+        reportError(message)
+      case .recovered:
+        if reloadError != nil { reloadError = nil }
       }
-      await reload(from: url)
-    }
-  }
-
-  private func reload(from url: URL) async {
-    let result = await Self.read(from: url, ignoring: lastSource)
-    guard !Task.isCancelled else { return }
-    switch result {
-    case let .failure(error):
-      reportError(error.localizedDescription)
-    case let .success(document):
-      if reloadError != nil { reloadError = nil }
-      if let document { apply(document) }
-    }
-  }
-
-  @concurrent private nonisolated static func read(
-    from url: URL, ignoring lastSource: Data?,
-  ) async -> Result<ConfigurationDocument?, any Error> {
-    Result {
-      let data = try ConfigurationReader.read(from: url)
-      return data == lastSource ? nil : try ConfigurationReader.parse(data)
     }
   }
 
   private func apply(_ document: ConfigurationDocument) {
-    lastSource = document.source
+    if case let .loaded(current) = state, current.source == document.source { return }
     state = document.configurations.isEmpty ? .empty : .loaded(document)
 
     if selectedConfiguration == nil {
@@ -138,11 +108,12 @@ final class EditorConfiguration {
   }
 
   private func reportError(_ message: String) {
-    if lastSource == nil {
+    switch state {
+    case .loading, .failed:
       if case .failed(let previous) = state, previous == message { return }
       state = .failed(message)
-    } else if reloadError != message {
-      reloadError = message
+    case .loaded, .empty:
+      if reloadError != message { reloadError = message }
     }
   }
 }

@@ -5,10 +5,8 @@ import HostInput
 import HostOpen
 #endif
 
-@MainActor
-final class SmokeDelegate: NSObject, NSApplicationDelegate {
-  func applicationDidFinishLaunching(_ notification: Notification) {
-    let arguments = CommandLine.arguments.dropFirst()
+extension ServiceDelegate {
+  func runSmokeIfRequested(_ arguments: [String]) -> Bool {
     #if DEBUG
     let commands = ["--smoke-open-browser", "--smoke-selected-text", "--smoke-hit-test",
                     "--smoke-capture", "--smoke-ui-element", "--smoke-static-text",
@@ -16,7 +14,7 @@ final class SmokeDelegate: NSObject, NSApplicationDelegate {
     #else
     let commands = ["--smoke-next-window", "--smoke-previous-window", "--smoke-spatial-focus"]
     #endif
-    guard let command = arguments.first, commands.contains(command) else { return }
+    guard let command = arguments.first, commands.contains(command) else { return false }
 
     Task {
       let options = Array(arguments.dropFirst())
@@ -52,6 +50,7 @@ final class SmokeDelegate: NSObject, NSApplicationDelegate {
       }
       NSApp.terminate(nil)
     }
+    return true
   }
 }
 #endif

@@ -23,6 +23,17 @@ use the repository-local identity below when configured. Other builds, and
 Debug builds without a configured identity, default to ad hoc signing (`-`).
 The service does not install event taps or execute workflows yet.
 
+To observe a test configuration read-only, launch a fresh Service instance:
+
+```sh
+open -n "$app" --args --configuration "/absolute/path/to/test-workflows.json"
+```
+
+The parent directory must exist. The Service reads and watches that file,
+retains its last good snapshot on a failed reload, and opens the Editor with
+the same override from **Edit Configuration…**. With no override, the
+Service does not read a file and the Editor still shows its bundled sample.
+
 ### Live keyboard layout refresh smoke test
 
 No manual layout setup is needed. From the repository root, run:

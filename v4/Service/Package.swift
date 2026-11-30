@@ -18,6 +18,7 @@ let package = Package(
     .package(path: "../Components/KeyCodeSystem"),
     .package(path: "../Components/MachPortSystem"),
     .package(path: "../Components/Commands"),
+    .package(path: "../Components/Configuration"),
     .package(path: "../Features/Open"),
     .package(path: "../Features/Keyboard"),
     .package(path: "../Features/Mouse"),
@@ -28,7 +29,7 @@ let package = Package(
   targets: [
     .executableTarget(
       name: "ServiceApp",
-      dependencies: ["HostInput", "HostOpen"],
+      dependencies: ["Configuration", "HostInput", "HostOpen"],
       path: "Sources",
       linkerSettings: [.unsafeFlags([
         "-Xlinker", "-sectcreate",
