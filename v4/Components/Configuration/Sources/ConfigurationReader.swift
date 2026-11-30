@@ -18,15 +18,17 @@ public enum ConfigurationReader {
   }
 
   public static func load(from url: URL) throws -> ConfigurationDocument {
-    let data: Data
+    try parse(read(from: url))
+  }
+
+  public static func read(from url: URL) throws -> Data {
     do {
-      data = try Data(contentsOf: url)
+      return try Data(contentsOf: url)
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
       throw ReadError.missingFile(url)
     } catch {
       throw ReadError.unreadableFile(url, error.localizedDescription)
     }
-    return try parse(data)
   }
 
   public static func parse(_ data: Data) throws -> ConfigurationDocument {

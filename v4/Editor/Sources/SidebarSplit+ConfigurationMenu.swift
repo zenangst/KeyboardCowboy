@@ -37,6 +37,11 @@ extension SidebarSplit {
           .padding()
           .frame(width: 220)
         }
+        if let error = configuration.reloadError {
+          Text(error)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
       }
       .task { configuration.loadSampleIfNeeded() }
     }
