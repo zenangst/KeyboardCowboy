@@ -2,6 +2,8 @@ import SwiftUI
 
 @Injectable
 struct MainContentView: View {
+  @State private var configuration = EditorConfiguration()
+
   var content: some View {
     NavigationSplitView(sidebar: {
       SidebarSplit.ContentView()
@@ -10,5 +12,6 @@ struct MainContentView: View {
     }, detail: {
       DetailSplit.ContentView()
     })
+    .environment(configuration)
   }
 }

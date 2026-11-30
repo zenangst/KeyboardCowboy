@@ -38,6 +38,7 @@ let package = Package(
     .executable(name: "v4", targets: ["AppTarget"]),
   ],
   dependencies: [
+    .package(path: "../Components/Configuration"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
   targets: [
@@ -61,8 +62,10 @@ let package = Package(
       name: "AppTarget",
       dependencies: [
         "InjectionMacros",
+        "Configuration",
       ],
       path: "Sources",
+      resources: [.copy("Resources/WorkflowSample.json")],
       swiftSettings: swiftSettings,
       linkerSettings: linkerSettings,
     ),

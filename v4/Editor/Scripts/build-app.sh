@@ -18,17 +18,23 @@ swift build --package-path "$ROOT_DIR" --configuration "$CONFIGURATION" --produc
 
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" --configuration "$CONFIGURATION" --show-bin-path)"
 EXECUTABLE_PATH="$BIN_DIR/$EXECUTABLE_NAME"
+RESOURCE_BUNDLE="$BIN_DIR/AppBundle_AppTarget.bundle"
 
 if [[ ! -f "$EXECUTABLE_PATH" ]]; then
   print -u2 "error: built executable not found at $EXECUTABLE_PATH"
   exit 1
 fi
+if [[ ! -d "$RESOURCE_BUNDLE" ]]; then
+  print -u2 "error: built resource bundle not found at $RESOURCE_BUNDLE"
+  exit 1
+fi
 
 rm -rf "$APP_PATH"
-mkdir -p "$APP_PATH/Contents/MacOS"
+mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
 
 cp "$INFO_PLIST_PATH" "$APP_PATH/Contents/Info.plist"
 cp "$EXECUTABLE_PATH" "$APP_PATH/Contents/MacOS/$EXECUTABLE_NAME"
+ditto "$RESOURCE_BUNDLE" "$APP_PATH/Contents/Resources/${RESOURCE_BUNDLE:t}"
 chmod +x "$APP_PATH/Contents/MacOS/$EXECUTABLE_NAME"
 
 codesign --force --sign "$SIGNING_IDENTITY" --entitlements "$ENTITLEMENTS_PATH" "$APP_PATH"

@@ -1,38 +1,44 @@
+import Configuration
 import SwiftUI
 
 extension DetailSplit {
   @Injectable
   struct ContentView: View {
+    @Environment(EditorConfiguration.self) private var configuration
+
     var content: some View {
       ScrollView {
-        VStack {
-          HStack(spacing: \.medium) {
-            SymbolImage("keyboard")
-              .frame(height: 16)
-              .surface(.thickMaterial)
-
-            VStack(spacing: \.none) {
-              Text("Keyboard Cowboy v4")
-                .font(.title2)
-              Text("Launched from the Swift Package executable.")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading) {
+          if let workflow = configuration.selectedWorkflow {
+            Text(workflow.name).font(.title2)
+            Text(workflow.isEnabled ? "Enabled" : "Disabled").foregroundStyle(.secondary)
+            Divider()
+            if workflow.commands.isEmpty {
+              Text("No commands").foregroundStyle(.secondary)
             }
-
-            Button(action: {}, label: {
-              SymbolImage("xmark")
-                .frame(width: 10)
-            })
-            .frame(width: 24, height: 24)
+            ForEach(workflow.commands, content: commandRow)
+          } else {
+            Text("Select a workflow").foregroundStyle(.secondary)
           }
-
-          Divider()
-
-          ButtonsScreen()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
       }
-      .toolbar { Toolbar() }
+    }
+
+    private func commandRow(_ command: ConfigurationDocument.CommandRow) -> some View {
+      VStack(alignment: .leading) {
+        Text(command.name)
+        switch command.content {
+        case .windowFocus:
+          EmptyView()
+        case .unsupported:
+          Text("Unsupported command: \(command.kind ?? "Unknown")")
+            .foregroundStyle(.secondary)
+        case let .invalid(message):
+          Text(message).foregroundStyle(.secondary)
+        }
+      }
     }
   }
 }

@@ -1,0 +1,78 @@
+[
+  {
+    "id": "sample-configuration",
+    "name": "Sample Configuration",
+    "groups": [
+      {
+        "id": "window-group",
+        "name": "Window Focus",
+        "symbol": "macwindow",
+        "color": "#5783D0",
+        "workflows": [
+          {
+            "id": "window-stack",
+            "name": "Cycle Window Stack",
+            "commands": [
+              {
+                "windowFocusCommand": {
+                  "kind": "cycleWindowStack",
+                  "meta": { "id": "stack-command", "name": "Cycle Window Stack", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "window-and-menu",
+            "name": "Mixed Command Example",
+            "disabled": true,
+            "commands": [
+              {
+                "windowFocusCommand": {
+                  "kind": "moveFocusToNextWindowCenter",
+                  "meta": { "id": "center-command", "name": "Focus Center", "enabled": true }
+                }
+              },
+              {
+                "menuBarCommand": {
+                  "tokens": [],
+                  "meta": { "id": "menu-command", "name": "Menu Bar Example", "enabled": true }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "empty-group",
+        "name": "Empty Group",
+        "symbol": "folder",
+        "workflows": []
+      }
+    ]
+  },
+  {
+    "id": "alternate-configuration",
+    "name": "Alternate Configuration",
+    "groups": [
+      {
+        "id": "navigation-group",
+        "name": "Navigation",
+        "symbol": "arrow.left.and.right",
+        "workflows": [
+          {
+            "id": "focus-left",
+            "name": "Focus Left",
+            "commands": [
+              {
+                "windowFocusCommand": {
+                  "kind": "moveFocusToNextWindowOnLeft",
+                  "meta": { "id": "left-command", "name": "Focus Left", "enabled": true }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
