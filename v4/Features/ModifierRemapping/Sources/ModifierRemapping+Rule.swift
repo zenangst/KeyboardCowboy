@@ -21,17 +21,36 @@ public extension ModifierRemapping {
     }
   }
 
+  enum Source: Hashable, Sendable {
+    case modifier(Modifier)
+    /// Includes a physical Caps Lock already mapped to Escape by macOS.
+    case escape
+
+    public var keyCode: UInt16 {
+      switch self {
+      case .modifier(let modifier): modifier.keyCode
+      case .escape: UInt16(kVK_Escape)
+      }
+    }
+  }
+
   struct Rule: Equatable, Sendable {
-    public let modifier: Modifier
+    public let source: Source
     public let tapKeyCode: UInt16
+    public let holdModifier: Modifier
     public let holdDuration: Duration
 
-    /// Holding preserves the original modifier. The tap target must not be a modifier.
     public init?(modifier: Modifier, tapKeyCode: UInt16, holdDuration: Duration) {
+      self.init(source: .modifier(modifier), tapKeyCode: tapKeyCode, holdModifier: modifier, holdDuration: holdDuration)
+    }
+
+    /// The tap target must not be a modifier. Hold produces the selected logical modifier.
+    public init?(source: Source, tapKeyCode: UInt16, holdModifier: Modifier, holdDuration: Duration) {
       guard holdDuration > .zero, !Modifier.allCases.contains(where: { $0.keyCode == tapKeyCode }),
             tapKeyCode != UInt16(kVK_CapsLock), tapKeyCode != UInt16(kVK_Function) else { return nil }
-      self.modifier = modifier
+      self.source = source
       self.tapKeyCode = tapKeyCode
+      self.holdModifier = holdModifier
       self.holdDuration = holdDuration
     }
   }

@@ -56,6 +56,43 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
   #expect(!release.forwardsInput && release.output == [event(control, .up)])
 }
 
+@Test func escapeTapsOnceAndChordsCommitControlBeforeTheOtherKey() throws {
+  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  var session = Remap.Session(rule: rule)
+  #expect(!session.receive(event(escape, .down), at: .zero).forwardsInput)
+  #expect(session.receive(event(escape, .repeated), at: .milliseconds(10)).output.isEmpty)
+  let tap = session.receive(event(escape, .up), at: .milliseconds(20))
+  #expect(!tap.forwardsInput && tap.output == [event(escape, .down), event(escape, .up)])
+
+  _ = session.receive(event(escape, .down), at: .seconds(1))
+  let chord = session.receive(event(letter, .down), at: .seconds(1) + .milliseconds(10))
+  #expect(chord.forwardsInput && chord.output == [event(control, .down)])
+  let release = session.receive(event(escape, .up), at: .seconds(1) + .milliseconds(20))
+  #expect(!release.forwardsInput && release.output == [event(control, .up)])
+}
+
+@Test(arguments: [false, true])
+func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted: Bool) throws {
+  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  var session = Remap.Session(rule: rule)
+  _ = session.receive(event(escape, .down), at: .zero)
+  #expect(session.advance(to: threshold) == [event(control, .down)])
+  let cleanup = interrupted ? session.reset() : session.updateRule(nil)
+  #expect(cleanup == [event(control, .up)])
+  let physicalUp = session.receive(event(escape, .up), at: .seconds(1))
+  #expect(!physicalUp.forwardsInput && physicalUp.output.isEmpty)
+}
+
+@Test func escapeHoldDoesNotReleaseAPhysicallyHeldControl() throws {
+  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  var session = Remap.Session(rule: rule)
+  #expect(session.receive(event(control, .down), at: .zero).forwardsInput)
+  _ = session.receive(event(escape, .down), at: .milliseconds(1))
+  #expect(session.advance(to: .seconds(1)).isEmpty)
+  #expect(session.receive(event(escape, .up), at: .seconds(2)).output.isEmpty)
+  #expect(session.receive(event(control, .up), at: .seconds(3)).forwardsInput)
+}
+
 @Test(arguments: [false, true])
 func disablingMidPressOnlyReleasesAnEmittedHold(held: Bool) throws {
   var session = Remap.Session(rule: try rule())

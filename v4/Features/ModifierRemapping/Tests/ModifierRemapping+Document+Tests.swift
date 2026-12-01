@@ -13,6 +13,7 @@ private typealias Store = ModifierRemapping.DocumentStore
   var enabled = mapping
   enabled.isEnabled = true
   #expect(enabled.enabledRule?.holdDuration == .milliseconds(200))
+  #expect(enabled.enabledRule?.holdModifier == .rightOption)
   #expect(throws: Store.Failure.unsupportedVersion) {
     try Store.parse(Data(#"{"schemaVersion":2}"#.utf8))
   }
@@ -21,6 +22,19 @@ private typealias Store = ModifierRemapping.DocumentStore
   }
   #expect(throws: Store.Failure.invalidMapping) {
     try Store.parse(Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightOption","tapKeyCode":54,"holdMilliseconds":200}}"#.utf8))
+  }
+}
+
+@Test func escapeSourceRoundTripsWithAnExplicitHoldModifier() throws {
+  let data = Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdModifier":"leftControl","holdMilliseconds":200}}"#.utf8)
+  let document = try Store.parse(data)
+  let mapping = try #require(document.mapping)
+  #expect(mapping.source == .escape)
+  #expect(mapping.enabledRule?.source == .escape)
+  #expect(mapping.enabledRule?.holdModifier == .leftControl)
+  #expect(try Store.parse(JSONEncoder().encode(document)) == document)
+  #expect(throws: Store.Failure.invalidMapping) {
+    try Store.parse(Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdMilliseconds":200}}"#.utf8))
   }
 }
 

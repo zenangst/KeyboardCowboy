@@ -7,7 +7,8 @@ struct ModifierRemappingEditor: View {
   private typealias Document = ModifierRemapping.Document
   private typealias Store = ModifierRemapping.DocumentStore
   private typealias Modifier = ModifierRemapping.Modifier
-  private enum Capture { case modifier, tapKey }
+  private typealias Source = ModifierRemapping.Source
+  private enum Capture { case source, tapKey }
 
   private static let defaultDraft = Document.Mapping(
     isEnabled: false, modifier: .leftControl, tapKeyCode: 53, holdMilliseconds: 200,
@@ -27,22 +28,34 @@ struct ModifierRemappingEditor: View {
     Form {
       Section("Tap and hold") {
         Toggle("Enabled in saved configuration", isOn: $draft.isEnabled)
-        Picker("Modifier", selection: $draft.modifier) {
+        Picker("Source key", selection: Binding(get: { draft.source ?? .escape }, set: selectSource)) {
+          Text("Escape").tag(Source.escape)
           ForEach(Modifier.allCases, id: \.self) { modifier in
-            Text(label(for: modifier)).tag(modifier)
+            Text(label(for: modifier)).tag(Source.modifier(modifier))
           }
         }
-        Button("Capture Modifier…") { beginCapture(.modifier) }
+        Button("Capture Source Key…") { beginCapture(.source) }
         TextField("Tap key code", value: $draft.tapKeyCode, format: .number)
         Button("Capture Tap Key…") { beginCapture(.tapKey) }
+        Picker("Hold modifier", selection: $draft.holdModifier) {
+          if draft.source != .escape { Text("Keep source modifier").tag(nil as Modifier?) }
+          ForEach(Modifier.allCases, id: \.self) { modifier in
+            Text(label(for: modifier)).tag(Optional(modifier))
+          }
+        }
         TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
         if let capture {
-          Text(capture == .modifier ? "Press a supported modifier. Escape cancels." : "Press a non-modifier key. Escape cancels.")
+          Text(capture == .source ? "Press Escape or a supported modifier." : "Press a non-modifier key.")
+          Button("Cancel Capture") { stopCapture() }
         }
       }
       .disabled(saved == nil)
       Section("Preview") {
-        Text("Tap \(label(for: draft.modifier)) → \(tapKeyName). Hold it to use \(label(for: draft.modifier)) normally.")
+        Text("Tap \(sourceName) → \(tapKeyName). Hold → \(draft.resolvedHoldModifier.map(label(for:)) ?? "Choose a modifier").")
+        if draft.source == .escape {
+          Text("This also matches Caps Lock when macOS maps it to Escape. Physical Escape matches the same rule.")
+            .foregroundStyle(.secondary)
+        }
         Text(draft.isEnabled ? "Enabled in this draft." : "Disabled in this draft.")
         Text("Saving only updates the remapping file. The Service does not apply remaps yet.")
           .foregroundStyle(.secondary)
@@ -67,6 +80,10 @@ struct ModifierRemappingEditor: View {
   }
 
   private var tapKeyName: String { draft.tapKeyCode == 53 ? "Escape" : "key code \(draft.tapKeyCode)" }
+  private var sourceName: String {
+    if case let .modifier(modifier) = draft.source { return label(for: modifier) }
+    return "Escape"
+  }
 
   private var hasEdits: Bool { draft != (saved?.document.mapping ?? Self.defaultDraft) }
 
@@ -128,15 +145,16 @@ struct ModifierRemappingEditor: View {
     captureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event in
       let consumed = MainActor.assumeIsolated {
         guard event.window === window else { return false }
-        if event.type == .keyDown && event.keyCode == 53 {
-          stopCapture()
-          return true
-        }
         switch target {
-        case .modifier:
+        case .source:
+          if event.type == .keyDown && !event.isARepeat && event.keyCode == Source.escape.keyCode {
+            selectSource(.escape)
+            stopCapture()
+            return true
+          }
           guard event.type == .flagsChanged,
                 let modifier = Modifier.allCases.first(where: { $0.keyCode == event.keyCode }) else { return false }
-          draft.modifier = modifier
+          selectSource(.modifier(modifier))
           stopCapture()
           return false
         case .tapKey:
@@ -148,6 +166,11 @@ struct ModifierRemappingEditor: View {
       }
       return consumed ? nil : event
     }
+  }
+
+  private func selectSource(_ source: Source) {
+    draft.source = source
+    if source == .escape && draft.holdModifier == nil { draft.holdModifier = .leftControl }
   }
 
   private func stopCapture() {

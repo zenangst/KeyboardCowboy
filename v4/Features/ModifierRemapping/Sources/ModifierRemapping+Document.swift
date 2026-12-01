@@ -13,23 +13,56 @@ public extension ModifierRemapping {
 
     public struct Mapping: Codable, Equatable, Sendable {
       public var isEnabled: Bool
-      public var modifier: Modifier
+      private(set) public var modifier: Modifier?
+      private(set) public var sourceKeyCode: UInt16?
       public var tapKeyCode: UInt16
+      public var holdModifier: Modifier?
       public var holdMilliseconds: Int
 
       public init(isEnabled: Bool, modifier: Modifier, tapKeyCode: UInt16, holdMilliseconds: Int) {
+        self.init(isEnabled: isEnabled, source: .modifier(modifier), tapKeyCode: tapKeyCode,
+                  holdModifier: nil, holdMilliseconds: holdMilliseconds)
+      }
+
+      public init(isEnabled: Bool, source: Source, tapKeyCode: UInt16, holdModifier: Modifier?, holdMilliseconds: Int) {
         self.isEnabled = isEnabled
-        self.modifier = modifier
         self.tapKeyCode = tapKeyCode
+        self.holdModifier = holdModifier
         self.holdMilliseconds = holdMilliseconds
+        self.source = source
+      }
+
+      public var source: Source? {
+        get {
+          if let modifier, sourceKeyCode == nil { return .modifier(modifier) }
+          if modifier == nil, sourceKeyCode == Source.escape.keyCode { return .escape }
+          return nil
+        }
+        set {
+          if case let .modifier(value) = newValue {
+            modifier = value
+            sourceKeyCode = nil
+          } else {
+            modifier = nil
+            sourceKeyCode = newValue?.keyCode
+          }
+        }
+      }
+
+      public var resolvedHoldModifier: Modifier? {
+        if let holdModifier { return holdModifier }
+        if case let .modifier(value) = source { return value }
+        return nil
       }
 
       public var isValid: Bool { validatedRule != nil }
       public var enabledRule: Rule? { isEnabled ? validatedRule : nil }
 
       private var validatedRule: Rule? {
-        guard tapKeyCode < 128, (1 ... 2000).contains(holdMilliseconds) else { return nil }
-        return Rule(modifier: modifier, tapKeyCode: tapKeyCode, holdDuration: .milliseconds(holdMilliseconds))
+        guard let source, let hold = resolvedHoldModifier, tapKeyCode < 128, (1 ... 2000).contains(holdMilliseconds)
+        else { return nil }
+        return Rule(source: source, tapKeyCode: tapKeyCode, holdModifier: hold,
+                    holdDuration: .milliseconds(holdMilliseconds))
       }
     }
   }
@@ -56,7 +89,7 @@ public extension ModifierRemapping {
         switch self {
         case .unsupportedVersion: "Unsupported modifier remapping file version."
         case .unsupportedFields: "Unrecognized fields in the modifier remapping file."
-        case .invalidMapping: "Choose a non-modifier key code (0–127) and a hold duration of 1–2000 ms."
+        case .invalidMapping: "Choose one source, a hold modifier, a non-modifier tap key code (0–127), and a hold duration of 1–2000 ms."
         }
       }
     }
@@ -72,7 +105,7 @@ public extension ModifierRemapping {
       guard document.schemaVersion == 1 else { throw Failure.unsupportedVersion }
       guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping"]) else { throw Failure.unsupportedFields }
       if let mapping = fields["mapping"] as? [String: Any],
-         !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "tapKeyCode", "holdMilliseconds"]) {
+         !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "sourceKeyCode", "tapKeyCode", "holdModifier", "holdMilliseconds"]) {
         throw Failure.unsupportedFields
       }
       try validate(document)

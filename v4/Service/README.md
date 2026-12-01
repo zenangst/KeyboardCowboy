@@ -45,8 +45,11 @@ for a fixture.
 ### Modifier remaps
 
 **Edit Modifier Remaps…** opens a separate surface in the same bundled app.
-Choose or locally capture one left/right modifier, select its tap key, and
-preview the tap-versus-hold rule before saving. Use the toggle to disable a
+Choose or locally capture one left/right modifier or Escape, then select
+its tap key and hold modifier. An existing ordinary modifier rule keeps its
+source modifier on hold unless you choose another. When macOS maps Caps Lock
+to ordinary Escape down/up events, the Escape source matches both keys.
+Preview before saving and use the toggle to disable a
 saved mapping without losing its settings, or reload from disk to discard edits.
 
 Remaps use the separate versioned file

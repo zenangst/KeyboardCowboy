@@ -12,6 +12,23 @@ requested.
 
 ## Keyboard and text
 
+### Escape tap / Control hold
+
+Build the disposable modifier probe from `v4`, then grant it Accessibility and
+Input Monitoring. The build command prints the exact bundle path:
+
+```sh
+sh Features/ModifierRemapping/Tools/run-tap-hold-probe.sh --build-only
+sh Features/ModifierRemapping/Tools/run-tap-hold-probe.sh --escape
+```
+
+Follow the spoken cues in the probe window. Tap the source once; then hold
+it until the probe disables the rule and confirms that logical Control was
+released. Finally hold the source, tap A immediately, and release the source.
+Use physical Escape or Caps Lock already mapped to Escape in macOS; record
+which one you tested. The probe only rewrites input while its window is
+focused and does not enable Service remapping.
+
 ### Live keyboard layout refresh smoke test
 
 No manual layout setup is needed. From the repository root, run:

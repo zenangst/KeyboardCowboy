@@ -11,12 +11,14 @@ struct ModifierFlagsProbe {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
-    if arguments.first == "--tap-hold", arguments.count <= 2 {
+    let escapeSource = arguments.first == "--escape-tap-hold"
+    if (arguments.first == "--tap-hold" || escapeSource), arguments.count <= 2 {
       let result: String
       let code: Int32
       do {
-        try ModifierTapHoldProbe.run()
-        result = "PASS: one Escape pair; logical Shift released before the physical release; early Shift+A delivered once."
+        try ModifierTapHoldProbe.run(escapeSource: escapeSource)
+        let hold = escapeSource ? "Control" : "Shift"
+        result = "PASS: one Escape pair; logical \(hold) released before the physical release; early \(hold)+A delivered once."
         code = 0
       } catch {
         result = "FAIL: \(error)"
@@ -35,7 +37,7 @@ struct ModifierFlagsProbe {
     }
     guard arguments.isEmpty || arguments == ["--control"] else {
       print("""
-      Usage: ModifierFlagsProbe [--control | --tap-hold]
+      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold]
       Default and --control observe flags without modifying events.
       Launch tap-hold with Tools/run-tap-hold-probe.sh to register its disposable app.
       """)

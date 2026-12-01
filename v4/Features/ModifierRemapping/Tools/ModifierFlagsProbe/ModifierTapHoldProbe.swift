@@ -10,21 +10,24 @@ enum ModifierTapHoldProbe {
   private enum Failure: Error {
     case launchWithProbeScript, inputMonitoringUnavailable, accessibilityUnavailable, fixtureNotActive
     case fixtureDidNotBecomeKey(active: Bool)
-    case releaseShiftAndEscapeBeforeStarting, ambiguousShiftFlags, tapDisrupted
+    case releaseSourceAndHoldModifierBeforeStarting, ambiguousModifierFlags, ambiguousEscapeTransition, tapDisrupted
     case deliveryCheckFailed(stage: String, trace: String)
   }
 
-  static func run() throws {
+  static func run(escapeSource: Bool = false) throws {
     guard Bundle.main.bundleIdentifier == "org.keyboardcowboy.modifier-tap-hold-probe" else {
       throw Failure.launchWithProbeScript
     }
     guard CGPreflightListenEventAccess() else { throw Failure.inputMonitoringUnavailable }
     guard CGPreflightPostEventAccess() else { throw Failure.accessibilityUnavailable }
-    let modifier = Remap.Modifier.leftShift
+    let modifier: Remap.Modifier = escapeSource ? .leftControl : .leftShift
+    let source: Remap.Source = escapeSource ? .escape : .modifier(modifier)
+    let sourceLabel = escapeSource ? "Escape or Caps Lock mapped to Escape" : "Left Shift"
+    let holdLabel = escapeSource ? "Control" : "Shift"
     let escape = UInt16(kVK_Escape)
     let letter = UInt16(kVK_ANSI_A)
-    guard let rule = Remap.Rule(modifier: modifier, tapKeyCode: escape, holdDuration: .milliseconds(350)),
-          let chordRule = Remap.Rule(modifier: modifier, tapKeyCode: escape, holdDuration: .seconds(3)) else {
+    guard let rule = Remap.Rule(source: source, tapKeyCode: escape, holdModifier: modifier, holdDuration: .milliseconds(350)),
+          let chordRule = Remap.Rule(source: source, tapKeyCode: escape, holdModifier: modifier, holdDuration: .seconds(3)) else {
       preconditionFailure("Probe rules must be valid")
     }
 
@@ -45,7 +48,9 @@ enum ModifierTapHoldProbe {
       return window.isKeyWindow
     }) else { throw Failure.fixtureDidNotBecomeKey(active: app.isActive) }
     guard !CGEventSource.keyState(.hidSystemState, key: modifier.keyCode),
-          !CGEventSource.keyState(.hidSystemState, key: escape) else { throw Failure.releaseShiftAndEscapeBeforeStarting }
+          !CGEventSource.keyState(.hidSystemState, key: escape) else {
+      throw Failure.releaseSourceAndHoldModifierBeforeStarting
+    }
 
     let signature = Int64.random(in: 1 ..< Int64.max - 1)
     let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: signature)
@@ -71,20 +76,20 @@ enum ModifierTapHoldProbe {
     }
 
     func describe(_ key: UInt16, phase: Remap.Event.Phase) -> String {
-      "\(key == escape ? "Escape" : "Shift") \(phase)"
+      "\(key == escape ? "Escape" : holdLabel) \(phase)"
     }
 
     let localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
       if event.keyCode == escape || event.keyCode == modifier.keyCode {
-        record("window \(event.keyCode == escape ? "Escape" : "Shift") type=\(event.type.rawValue)")
+        record("window \(event.keyCode == escape ? "Escape" : holdLabel) type=\(event.type.rawValue)")
       }
       if checkingChord, event.keyCode == letter, event.type == .keyDown || event.type == .keyUp {
-        let shifted = event.modifierFlags.contains(.shift)
-        record("window A type=\(event.type.rawValue) shifted=\(shifted)")
-        if shifted, shiftedLetters.count < 3 {
+        let modified = event.modifierFlags.contains(escapeSource ? .control : .shift)
+        record("window A type=\(event.type.rawValue) modified=\(modified)")
+        if modified, shiftedLetters.count < 3 {
           shiftedLetters.append(event.type == .keyUp ? .up : event.isARepeat ? .repeated : .down)
         } else {
-          failure = deliveryFailure("Shift+A flags")
+          failure = deliveryFailure("\(holdLabel)+A flags")
         }
       }
       return event
@@ -99,7 +104,7 @@ enum ModifierTapHoldProbe {
         throw Failure.fixtureNotActive
       }
       guard let projected = modifier.replacingPressedState(in: flags, with: nextShift) else {
-        throw Failure.ambiguousShiftFlags
+        throw Failure.ambiguousModifierFlags
       }
       // Post after HID ingress: these are replacements for session-level events.
       try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
@@ -116,20 +121,24 @@ enum ModifierTapHoldProbe {
       guard failure == nil, let code = UInt16(exactly: input.keyCode) else { return .passThrough }
       let rawFlags = input.event.flags
       guard modifier.replacingPressedState(in: rawFlags, with: logicalShift) != nil else {
-        failure = Failure.ambiguousShiftFlags
+        failure = Failure.ambiguousModifierFlags
         return .passThrough
       }
       flags = rawFlags
       let event: Remap.Event
       if input.type == .flagsChanged {
+        if escapeSource && code == escape {
+          failure = Failure.ambiguousEscapeTransition
+          return .passThrough
+        }
         guard let transition = Remap.Modifier.transition(keyCode: code, flags: flags) else { return .passThrough }
         event = transition
-        if code == modifier.keyCode {
-          physicalShift = event.phase == .down
-          record("physical \(describe(code, phase: event.phase))")
-        }
       } else {
         event = .init(keyCode: code, phase: input.isRepeat ? .repeated : input.type == .keyUp ? .up : .down)
+      }
+      if code == source.keyCode {
+        physicalShift = event.phase != .up
+        record("physical \(describe(code, phase: event.phase))")
       }
       let time = start.duration(to: .now)
       let wasPending = session.holdDeadline.map { time < $0 } ?? false
@@ -158,7 +167,7 @@ enum ModifierTapHoldProbe {
     ) { input in
       guard input.keyCode == Int64(escape) || input.keyCode == Int64(modifier.keyCode) else { return .passThrough }
       let tagged = input.event.getIntegerValueField(.eventSourceUserData) == signature
-      record("witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : "Shift") type=\(input.type.rawValue)")
+      record("witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : holdLabel) type=\(input.type.rawValue)")
       guard tagged else { return .passThrough }
       if input.type == .flagsChanged, input.keyCode == Int64(modifier.keyCode),
          let transition = Remap.Modifier.transition(keyCode: modifier.keyCode, flags: input.event.flags) {
@@ -173,7 +182,7 @@ enum ModifierTapHoldProbe {
       tap.stop()
       _ = session.reset()
       do { try delivery.recover(using: submit) }
-      catch { ModifierFlagsProbe.say("Cleanup could not submit release. Release Shift physically before continuing.") }
+      catch { ModifierFlagsProbe.say("Cleanup could not submit release. Release the source and press and release \(holdLabel) before continuing.") }
       witness.stop()
     }
     try tap.start()
@@ -195,13 +204,13 @@ enum ModifierTapHoldProbe {
       guard ready && delivered.count >= count else { throw deliveryFailure(stage) }
     }
 
-    ModifierFlagsProbe.say("Probe ready. Tap Left Shift once, quickly, then wait.")
+    ModifierFlagsProbe.say("Probe ready. Tap \(sourceLabel) once, quickly, then wait.")
     try awaitEdges(2, stage: "Escape tap")
     guard delivered == tapPair, !physicalShift else { throw deliveryFailure("Escape tap") }
 
-    ModifierFlagsProbe.say("Escape received. Hold Left Shift until told to release it.")
-    try awaitEdges(3, stage: "Shift hold")
-    guard delivered == tapPair + [shiftDown], physicalShift else { throw deliveryFailure("Shift hold") }
+    ModifierFlagsProbe.say("Escape received. Hold \(sourceLabel) until told to release it.")
+    try awaitEdges(3, stage: "Modifier hold")
+    guard delivered == tapPair + [shiftDown], physicalShift else { throw deliveryFailure("Modifier hold") }
 
     try delivery.send(session.updateRule(nil), using: submit)
     try awaitEdges(4, stage: "Disable cleanup")
@@ -209,7 +218,7 @@ enum ModifierTapHoldProbe {
       throw deliveryFailure("Disable cleanup")
     }
 
-    ModifierFlagsProbe.say("Remapping disabled and Shift released logically. Release Left Shift now.")
+    ModifierFlagsProbe.say("Remapping disabled and \(holdLabel) released logically. Release the source key now.")
     guard wait(for: .seconds(20), until: { !physicalShift || failure != nil }) else {
       throw deliveryFailure("Physical release")
     }
@@ -220,7 +229,7 @@ enum ModifierTapHoldProbe {
     trace.removeAll(keepingCapacity: true)
     checkingChord = true
     _ = session.updateRule(chordRule)
-    ModifierFlagsProbe.say("Hold Left Shift, tap A right away, then release Left Shift.")
+    ModifierFlagsProbe.say("Hold \(sourceLabel), tap A right away, then release the source.")
     let completedChord = wait(for: .seconds(20)) {
       failure != nil || !app.isActive || !window.isKeyWindow
         || (shiftedLetters.count >= 2 && delivered.count >= 6 && !physicalShift)
@@ -229,9 +238,9 @@ enum ModifierTapHoldProbe {
     guard app.isActive && window.isKeyWindow else { throw Failure.fixtureNotActive }
     guard completedChord, committedBeforeDeadline, shiftedLetters == [.down, .up],
           delivered == tapPair + [shiftDown, shiftUp, shiftDown, shiftUp], !logicalShift else {
-      throw deliveryFailure("Early Shift+A chord")
+      throw deliveryFailure("Early \(holdLabel)+A chord")
     }
-    print("Observed one Escape pair, logical Shift cleanup before physical release, and one shifted A pair from an early chord.")
+    print("Observed one Escape pair, logical \(holdLabel) cleanup before physical release, and one modified A pair from an early chord.")
   }
 
   private static func wait(for duration: Duration, until ready: () -> Bool) -> Bool {

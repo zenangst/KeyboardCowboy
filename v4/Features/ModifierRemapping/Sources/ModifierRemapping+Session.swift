@@ -11,7 +11,7 @@ public extension ModifierRemapping {
     private enum State: Sendable {
       case idle
       case pending(since: Duration)
-      case holding
+    case holding(ownsOutput: Bool)
     }
 
     /// Starts at a known all-keys-up boundary.
@@ -42,8 +42,8 @@ public extension ModifierRemapping {
         if event.phase != .down { return .init(output: due, forwardsInput: false) }
       }
       guard let rule else { return .init(output: due, forwardsInput: true) }
-      let modifier = rule.modifier.keyCode
-      guard event.keyCode == modifier else {
+      let source = rule.source.keyCode
+      guard event.keyCode == source else {
         let chord = event.phase == .down ? beginHold() : []
         return .init(output: due + chord, forwardsInput: true)
       }
@@ -60,9 +60,10 @@ public extension ModifierRemapping {
         }
         return .init(output: [.init(keyCode: rule.tapKeyCode, phase: .down),
                               .init(keyCode: rule.tapKeyCode, phase: .up)], forwardsInput: false)
-      case (.holding, .up):
+      case (.holding(let ownsOutput), .up):
         state = .idle
-        return .init(output: due + [.init(keyCode: modifier, phase: .up)], forwardsInput: false)
+        let release: [Event] = ownsOutput ? [.init(keyCode: rule.holdModifier.keyCode, phase: .up)] : []
+        return .init(output: due + release, forwardsInput: false)
       default:
         break
       }
@@ -89,23 +90,26 @@ public extension ModifierRemapping {
     }
 
     private mutating func cancelPress() -> [Event] {
-      guard let modifier = rule?.modifier.keyCode else { return [] }
+      guard let rule else { return [] }
       defer { state = .idle }
       switch state {
       case .idle: return []
       case .pending:
-        discardedReleases.insert(modifier)
+        discardedReleases.insert(rule.source.keyCode)
         return []
-      case .holding:
-        discardedReleases.insert(modifier)
-        return [.init(keyCode: modifier, phase: .up)]
+      case .holding(let ownsOutput):
+        discardedReleases.insert(rule.source.keyCode)
+        return ownsOutput ? [.init(keyCode: rule.holdModifier.keyCode, phase: .up)] : []
       }
     }
 
     private mutating func beginHold() -> [Event] {
       guard let rule, case .pending = state else { return [] }
-      state = .holding
-      return [.init(keyCode: rule.modifier.keyCode, phase: .down)]
+      let output = rule.holdModifier.keyCode
+      // Never claim or release a distinct modifier already held physically.
+      let ownsOutput = output == rule.source.keyCode || (physicalKeys[output].map { !$0 } ?? hasPhysicalBaseline)
+      state = .holding(ownsOutput: ownsOutput)
+      return ownsOutput ? [.init(keyCode: output, phase: .down)] : []
     }
   }
 }
