@@ -73,6 +73,8 @@ public struct ConfigurationDocument: Sendable {
       case windowTidy(Command.WindowTidy)
       case windowSystem(Command.WindowSystem)
       case keyboardSequence(Command.KeyboardSequence)
+      case open(Command.Open)
+      case application(Command.Application)
       case unsupported
       case invalid(String)
     }

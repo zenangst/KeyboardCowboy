@@ -137,3 +137,36 @@ import Testing
   }
   #expect(steps.count == 5)
 }
+
+@Test func recognizesPlainApplicationOpenAndLiteralOpenWithoutWideningActivation() throws {
+  let data = Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[
+    {"name":"Open","commands":[
+      {"applicationCommand":{"application":{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"},"action":"open","meta":{"id":"app","name":"App","enabled":true}}},
+      {"openCommand":{"path":"https://example.com","meta":{"id":"url","name":"URL","enabled":true}}},
+      {"applicationCommand":{"action":"close","meta":{"id":"close","name":"Close","enabled":true}}}
+    ]}
+  ]}]}]
+  """.utf8)
+  let document = try ConfigurationReader.parse(data)
+  var workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .unsupported = workflow.executionSupport else {
+    Issue.record("Expected the enabled unsupported close step to reject the workflow")
+    return
+  }
+  workflow.commands.removeLast()
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 2,
+        case .application(let application) = steps[0], case .open(let open) = steps[1] else {
+    Issue.record("Expected two ordered Open steps")
+    return
+  }
+  #expect(application.application.bundleIdentifier == "com.example.fixture")
+  #expect(open.literalURL?.host == "example.com")
+  #expect(document.file == nil)
+  workflow.applicationActivationBundleID = "com.example.fixture"
+  workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
+  var file = ConfigurationFile(configurations: document.configurations, requiresActivationReview: false)
+  file.configurations[0].groups[0].workflows[0] = workflow
+  #expect(file.applicationActivation() == nil)
+  #expect(file.keyboardActivation() == nil)
+}

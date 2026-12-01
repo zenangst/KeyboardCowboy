@@ -116,10 +116,11 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 @Test func listsAndRunsOnlyAllowlistedCommands() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id async throws(ServiceIPC.Failure) in
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument async throws(ServiceIPC.Failure) in
     switch id {
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
+    case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
     default: return .succeeded
     }
   }) { status }
@@ -146,6 +147,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand(center, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("open.app", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("open.app", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("open.url", argument: "", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
 }
 
 @Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {

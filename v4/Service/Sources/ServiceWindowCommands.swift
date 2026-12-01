@@ -85,9 +85,12 @@ final class ServiceWindowCommands {
 
       let count = Self.inventory().count { $0.frame.intersects(display.visibleBounds) }
       if kind == .arrangeDynamicQuarters {
+        let margin = count > 1 ? Self.nativeTilingMargin(for: window.frame, in: display.visibleBounds) : 0
+        guard let margin else { return false }
+
         return try await WindowTiling.arrangeDynamicQuarters(
           in: app.processIdentifier, eligibleWindowCount: count, visibleBounds: display.visibleBounds,
-          margin: 0, using: accessibility,
+          margin: margin, using: accessibility,
         ) != nil
       }
       guard let resolved = WindowTiling.resolvedAction(action, eligibleWindowCount: count) else { return false }
@@ -197,7 +200,9 @@ final class ServiceWindowCommands {
     let bundles = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0.bundleIdentifier) },
                              uniquingKeysWith: { first, _ in first })
     return rows.compactMap { row in
+      let ownerName = row[kCGWindowOwnerName as String] as? String ?? ""
       guard row[kCGWindowLayer as String] as? Int == 0,
+            !["WindowManager", "Window Server", "borders"].contains(ownerName),
             let id = row[kCGWindowNumber as String] as? CGWindowID,
             let owner = row[kCGWindowOwnerPID as String] as? pid_t, owner != getpid(),
             let alpha = row[kCGWindowAlpha as String] as? Double, alpha > 0,
@@ -206,7 +211,25 @@ final class ServiceWindowCommands {
       else { return nil }
 
       return .init(id: id, owner: owner, frame: frame, bundleIdentifier: bundles[owner] ?? nil,
-                   ownerName: row[kCGWindowOwnerName as String] as? String ?? "", alpha: alpha)
+                   ownerName: ownerName, alpha: alpha)
+    }
+  }
+
+  private static func nativeTilingMargin(for frame: CGRect, in visible: CGRect) -> CGFloat? {
+    let settings = UserDefaults(suiteName: "com.apple.WindowManager")
+    let preferred: CGFloat = if settings?.bool(forKey: "EnableTiledWindowMargins") == true {
+      (settings?.object(forKey: "TiledWindowSpacing") as? NSNumber).map { CGFloat($0.doubleValue) } ?? 8
+    } else {
+      0
+    }
+    return nativeTilingMargin(for: frame, in: visible, preferred: preferred)
+  }
+
+  static func nativeTilingMargin(for frame: CGRect, in visible: CGRect, preferred: CGFloat) -> CGFloat? {
+    // Native windows can retain old geometry or use the system's eight-point
+    // inset independently of the stored spacing value. Require an exact tile.
+    return [preferred, 0, 8].first {
+      WindowTiling.classify(frame, in: visible, margin: $0) != nil
     }
   }
 

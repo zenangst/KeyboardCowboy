@@ -162,6 +162,15 @@ for an exact lowercase check; Typing does not disable editor substitutions.
 
 ## Browser opening
 
+### Saved and direct Open
+
+Launch the Service with `v4/Scripts/Fixtures/SavedOpenWorkflow.json` as its
+`--configuration`. Run `kc workflow run open-app --json` and
+`kc workflow run open-url --json`, then try the corresponding direct
+`open.app` and `open.url` commands in the [CLI reference](CLI.md).
+Check that the app launches and the URL reaches the default handler. Passing
+a non-HTTP(S) URL to the direct command should return `invalidRequest`.
+
 ### Debug browser smoke test
 
 `HostOpen` composes the Open command for the future workflow runner. It accepts

@@ -3,6 +3,7 @@ import ApplicationServices
 import Commands
 import Configuration
 import HostInput
+import HostOpen
 import MachPortSystem
 import OSLog
 import ServiceIPC
@@ -13,6 +14,14 @@ final class ServiceRunner {
   private enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
+    case open(URL, in: String?), openApp(String)
+
+    var needsAccessibility: Bool {
+      switch self {
+      case .open, .openApp: false
+      default: true
+      }
+    }
   }
 
   private struct RunState: Sendable {
@@ -35,7 +44,7 @@ final class ServiceRunner {
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
   private var isRunning = false
 
-  init() {
+  init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
@@ -61,6 +70,10 @@ final class ServiceRunner {
       case .bulk(let kind): try await windows.runBulk(kind)
       case .keyboardSequence(let sequence):
         try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
+      case .open(let url, let bundleID):
+        try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
+      case .openApp(let bundleID):
+        try await HostOpen.openApplication(bundleID, openEditor: openEditor)
       }
       state.changed = state.changed || changed
       return .init(snapshot: state, output: "")
@@ -84,20 +97,41 @@ final class ServiceRunner {
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     guard case .steps(let supported) = workflow.executionSupport else { throw .unsupportedWorkflow }
 
-    let steps: [WorkflowRuntime.Step<Action>] = supported.map { step in
+    let steps: [WorkflowRuntime.Step<Action>] = supported.compactMap { step in
       switch step {
-      case .windowFocus(let action, let metadata): .init(metadata: metadata, payload: .focus(action))
-      case .windowTiling(let command): .init(metadata: command.meta, payload: .tiling(command.kind))
-      case .windowManagement(let command): .init(metadata: command.meta, payload: .management(command.kind))
-      case .windowTidy(let command): .init(metadata: command.meta, payload: .tidy(command))
-      case .windowSystem(let command): .init(metadata: command.meta, payload: .bulk(command.kind))
-      case .keyboardSequence(let sequence): .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
+      case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
+      case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
+      case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
+      case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
+      case .windowSystem(let command): return .init(metadata: command.meta, payload: .bulk(command.kind))
+      case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
+      case .open(let command):
+        guard let url = command.literalURL else { return nil }
+
+        return .init(metadata: command.meta, payload: .open(url, in: command.application?.bundleIdentifier))
+      case .application(let command):
+        return .init(metadata: command.meta, payload: .openApp(command.application.bundleIdentifier))
       }
     }
+    guard steps.count == supported.count else { throw .unsupportedWorkflow }
+
     return try await execute(steps, id: id, lane: lane, origin: origin)
   }
 
-  func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  func run(_ id: ServiceIPC.CommandID, argument: String?) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    if id.requiresArgument {
+      guard let argument else { throw .invalidRequest }
+
+      let action: Action
+      if id == .openApp, Command.Open.isBundleIdentifier(argument) {
+        action = .openApp(argument)
+      } else if id == .openURL, let url = Command.Open.webURL(argument) {
+        action = .open(url, in: nil)
+      } else {
+        throw .invalidRequest
+      }
+      return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
+    }
     let action: Action = switch id {
     case .nextWindowInStack: .focus(.moveFocusToNextWindowInStack)
     case .previousWindowInStack: .focus(.moveFocusToPreviousWindowInStack)
@@ -141,6 +175,7 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
+    case .openApp, .openURL: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }
@@ -151,7 +186,9 @@ final class ServiceRunner {
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
     guard !steps.isEmpty else { return .noOp }
-    guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+    if steps.contains(where: { $0.payload.needsAccessibility }) {
+      guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+    }
 
     var state = RunState()
     if steps.contains(where: { if case .keyboardSequence = $0.payload { true } else { false } }) {

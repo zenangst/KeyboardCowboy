@@ -10,6 +10,8 @@ enum KC {
          kc workflow run <workflow-id> [--json]
          kc command list [--json]
          kc command run <command-id> [--json]
+         kc command run open.app <bundle-id> [--json]
+         kc command run open.url <http-or-https-url> [--json]
   """
 
   static func main() {
@@ -34,11 +36,23 @@ enum KC {
         for id in $0.commandList ?? [] { print(id) }
       }
     case _ where arguments.starts(with: ["command", "run"]):
-      runID(arguments.dropFirst(2), request: ServiceIPC.runCommand(_:at:)) {
-        printRun($0.commandRun, subject: "Command")
-      }
+      runCommand(arguments.dropFirst(2))
     default:
       invalidUsage()
+    }
+  }
+
+  private static func runCommand(_ arguments: ArraySlice<String>) {
+    guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
+
+    var options = arguments.dropFirst()
+    let json = options.last == "--json"
+    if json { options.removeLast() }
+    let needsArgument = ServiceIPC.CommandID(rawValue: id)?.requiresArgument == true
+    guard options.count == (needsArgument ? 1 : 0), options.first?.hasPrefix("--") != true else { invalidUsage() }
+
+    run(json: json, request: { try ServiceIPC.runCommand(id, argument: options.first, at: $0) }) {
+      printRun($0.commandRun, subject: "Command")
     }
   }
 

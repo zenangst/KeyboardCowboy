@@ -88,6 +88,10 @@ public enum ServiceIPC {
     case tidyWindows = "window.tidy"
     case fillAllWindows = "window.fill-all"
     case minimizeAllWindows = "window.minimize-all"
+    case openApp = "open.app"
+    case openURL = "open.url"
+
+    public var requiresArgument: Bool { self == .openApp || self == .openURL }
   }
 
   public enum RunOutcome: String, Codable, Sendable {
@@ -158,6 +162,7 @@ public enum ServiceIPC {
     let method: String
     var workflowID: String? = nil
     var commandID: String? = nil
+    var commandArgument: String? = nil
   }
 
   public struct Response: Codable, Sendable {

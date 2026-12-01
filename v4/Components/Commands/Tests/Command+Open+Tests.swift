@@ -41,3 +41,16 @@ private struct OpenEnvelope: Codable {
   #expect(constructed.application == nil)
   #expect(constructed.path == "custom:value")
 }
+
+@Test func literalOpenAcceptsPathsAndWebURLsButNotOtherSchemes() {
+  #expect(Command.Open(path: "/tmp/example file.txt").literalURL?.path == "/tmp/example file.txt")
+  #expect(Command.Open(path: "https://example.com?q=a").literalURL?.host == "example.com")
+  #expect(Command.Open(path: "file:///tmp/a%20file").literalURL?.path == "/tmp/a file")
+  #expect(Command.Open(path: "file://remote.example/tmp/file").literalURL == nil)
+  #expect(Command.Open(path: "javascript:alert(1)").literalURL == nil)
+  #expect(Command.Open(path: "http:/missing-host").literalURL == nil)
+  #expect(Command.Open(path: "relative/path").literalURL == nil)
+  #expect(Command.Open.isBundleIdentifier("com.example.fixture"))
+  #expect(!Command.Open.isBundleIdentifier("com.example.*"))
+  #expect(!Command.Open.isBundleIdentifier("com..fixture"))
+}

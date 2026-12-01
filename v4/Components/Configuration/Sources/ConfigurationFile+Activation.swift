@@ -138,6 +138,8 @@ public extension ConfigurationDocument.Workflow {
     case windowTidy(Command.WindowTidy)
     case windowSystem(Command.WindowSystem)
     case keyboardSequence(Command.KeyboardSequence)
+    case open(Command.Open)
+    case application(Command.Application)
   }
 
   var executionSupport: ExecutionSupport {
@@ -172,6 +174,19 @@ public extension ConfigurationDocument.Workflow {
         guard command.isValid else { return .unsupported }
 
         steps.append(.keyboardSequence(command))
+      case let .open(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.literalURL != nil,
+              command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
+        else { return .unsupported }
+
+        steps.append(.open(command))
+      case let .application(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.action == .open, command.modifiers.isEmpty,
+              Command.Open.isBundleIdentifier(command.application.bundleIdentifier) else { return .unsupported }
+
+        steps.append(.application(command))
       case .unsupported, .invalid:
         return .unsupported
       }

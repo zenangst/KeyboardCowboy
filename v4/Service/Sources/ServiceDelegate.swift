@@ -10,7 +10,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var runner = ServiceRunner()
+  private lazy var runner = ServiceRunner { [weak self] in
+    let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
+    try await EditorLauncher.open(arguments: arguments)
+  }
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
   private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
@@ -44,10 +47,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { throw .unavailable }
 
         return try await self.runWorkflow(id)
-      }, runCommand: { [weak self] id async throws(ServiceIPC.Failure) in
+      }, runCommand: { [weak self] id, argument async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
 
-        return try await self.runCommand(id)
+        return try await self.runCommand(id, argument: argument)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
@@ -96,10 +99,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     return try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
   }
 
-  private func runCommand(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  private func runCommand(_ id: ServiceIPC.CommandID, argument: String?) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
-    return try await runner.run(id)
+    return try await runner.run(id, argument: argument)
   }
 
   private func refreshActivation() {

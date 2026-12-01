@@ -151,6 +151,9 @@ public enum ConfigurationReader {
     let action = fields["kind"] as? String
     do {
       switch kind {
+      case "openCommand": return .open(try decode(payload))
+      case "applicationCommand" where fields["action"] as? String == "open":
+        return .application(try decode(payload))
       case "windowFocusCommand": return .windowFocus(try decode(payload))
       case "windowTilingCommand" where action.flatMap(Command.WindowTiling.Kind.init(rawValue:)) != nil:
         return .windowTiling(try decode(payload))

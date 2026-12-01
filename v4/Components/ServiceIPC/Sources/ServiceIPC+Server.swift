@@ -6,7 +6,7 @@ public extension ServiceIPC {
   /// One bounded request per connection. Execution does not block the listener.
   final class Server {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
-    public typealias RunCommand = @Sendable (CommandID) async throws(Failure) -> RunOutcome
+    public typealias RunCommand = @Sendable (CommandID, String?) async throws(Failure) -> RunOutcome
     private typealias Execution = @Sendable () async throws -> RunOutcome
 
     private let source: any DispatchSourceRead
@@ -113,15 +113,20 @@ public extension ServiceIPC {
       switch method {
       case .workflowRun:
         guard let runWorkflow else { throw .unsupportedMethod }
-        guard let id = request.workflowID, !id.isEmpty, request.commandID == nil else { throw .invalidRequest }
+        guard let id = request.workflowID, !id.isEmpty, request.commandID == nil, request.commandArgument == nil
+        else { throw .invalidRequest }
 
         return { try await runWorkflow(id) }
       case .commandRun:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
+        let argument = request.commandArgument
+        guard command.requiresArgument == (argument != nil),
+              argument.map({ !$0.isEmpty && $0.utf8.count <= 2048 && !$0.utf8.contains(0) }) ?? true
+        else { throw .invalidRequest }
 
-        return { try await runCommand(command) }
+        return { try await runCommand(command, argument) }
       default: return nil
       }
     }

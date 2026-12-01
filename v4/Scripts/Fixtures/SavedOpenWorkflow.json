@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Open Fixture",
+      "groups": [
+        {
+          "id": "open",
+          "name": "Open",
+          "symbol": "arrow.up.forward.app",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "open-app",
+              "name": "Open TextEdit",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "open-app-step",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": { "id": "open-app-step", "name": "Open TextEdit", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "open-url",
+              "name": "Open Example Page",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "open-url-step",
+                  "name": "Open Example Page",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": {
+                      "_0": {
+                        "path": "https://example.com/",
+                        "meta": { "id": "open-url-step", "name": "Open Example Page", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -19,12 +19,13 @@ public extension ServiceIPC {
     try request(.commandList, at: endpoint)
   }
 
-  static func runCommand(_ id: String, at endpoint: Endpoint) throws -> Response {
-    try request(.commandRun, at: endpoint, commandID: id)
+  static func runCommand(_ id: String, argument: String? = nil, at endpoint: Endpoint) throws -> Response {
+    try request(.commandRun, at: endpoint, commandID: id, commandArgument: argument)
   }
 
   private static func request(
     _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
+    commandArgument: String? = nil,
   ) throws -> Response {
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
@@ -35,7 +36,7 @@ public extension ServiceIPC {
 
     let request = Request(
       protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
-      workflowID: workflowID, commandID: commandID,
+      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
     )
     try Socket.send(request, to: descriptor, deadline: deadline)
     do {

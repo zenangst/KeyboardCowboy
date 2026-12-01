@@ -12,6 +12,8 @@ kc workflow list [--json]
 kc workflow run <workflow-id> [--json]
 kc command list [--json]
 kc command run <command-id> [--json]
+kc command run open.app <bundle-id> [--json]
+kc command run open.url <http-or-https-url> [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -36,8 +38,8 @@ an empty list.
 
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
 and an approved, current v4 snapshot. Supported commands include Window Focus,
-Window Management, Window Tiling, Window Tidy, Fill All, Minimize All, and
-fixed keyboard sequences. The Service validates every
+Window Management, Window Tiling, Window Tidy, Fill All, Minimize All,
+literal Open, plain app launches, and fixed keyboard sequences. The Service validates every
 enabled step before starting, skips disabled steps, and runs supported steps
 in saved order. An enabled unsupported or invalid step rejects the whole
 workflow. An execution failure stops the run without undoing earlier effects.
@@ -59,6 +61,26 @@ the run. Each sequence captures that app’s focused window and checks it before
 every tagged down/up pair. If the target changes during playback, the run stops
 and reports `workflowFailed`. Earlier pairs are not rolled back. macOS does
 not acknowledge event delivery.
+
+### Opening apps and URLs
+
+```sh
+kc command run open.app com.apple.TextEdit
+kc command run open.url 'https://example.com/'
+```
+
+The Service resolves installed apps by bundle ID and uses the macOS default
+handler for direct HTTP(S) URLs. Open-only runs do not need Accessibility or
+Automation. A saved `applicationCommand` supports plain `open` without app
+modifiers. A saved `openCommand` supports literal HTTP(S), local `file:`
+URLs, absolute paths, and paths starting with `~/`, optionally with an installed app
+selected by bundle ID. See `Scripts/Fixtures/SavedOpenWorkflow.json`.
+Opening the v4 Service itself opens its Workflow Editor instead of launching
+another Service process.
+
+Opening reports that macOS accepted the request; it doesn't guarantee a
+window gained focus or a web page loaded. Tab reuse, variable interpolation,
+custom schemes, and other app actions are not wired into the Service.
 
 ## Direct commands
 
