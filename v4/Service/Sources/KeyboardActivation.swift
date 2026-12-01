@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Configuration
+import KeyboardTriggers
 import MachPortSystem
 import OSLog
 
@@ -28,15 +29,23 @@ final class KeyboardActivation {
       case .shift: flags.insert(.maskShift)
       }
     }
+    let matcher = KeyboardTriggers.Matcher(rules: [.init(
+      workflowID: route.workflowID,
+      signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
+      passthrough: true,
+      allowRepeat: false,
+    )])
     let tap = MachPortSystem.EventTap(
       configuration: .init(options: .listenOnly, eventMask: 1 << CGEventType.keyDown.rawValue),
       syntheticSignature: 0x4B43_5634,
       handler: { [weak self] event in
         MainActor.assumeIsolated {
           guard let self, event.type == .keyDown, !event.isRepeat,
-                event.keyCode == Int64(route.chord.keyCode),
-                event.event.flags.intersection(Self.modifiers) == flags else { return }
-          self.enqueue(route.workflowID, run: run)
+                let signature = KeyboardTriggers.Signature(
+                  eventKeyCode: event.keyCode, flags: event.event.flags.intersection(Self.modifiers).rawValue,
+                ),
+                let workflowID = matcher.match(signature, frontmostBundleIdentifier: nil) else { return }
+          self.enqueue(workflowID, run: run)
         }
         return .passThrough
       },

@@ -28,6 +28,7 @@ let package = Package(
     .package(path: "../Features/UIAutomation"),
     .package(path: "../Features/Window"),
     .package(path: "../Triggers/Application"),
+    .package(path: "../Triggers/KeyboardTriggers"),
   ],
   targets: [
     .executableTarget(
@@ -38,6 +39,7 @@ let package = Package(
         "Configuration",
         "HostInput",
         "HostOpen",
+        .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),
         "MachPortSystem",
         "ServiceIPC",
         "WorkflowRuntime",

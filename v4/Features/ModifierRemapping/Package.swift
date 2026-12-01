@@ -11,7 +11,7 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../../Components/MachPortSystem"),
-    .package(path: "../../Triggers/Keyboard"),
+    .package(path: "../../Triggers/KeyboardTriggers"),
   ],
   targets: [
     .target(name: "ModifierRemappingFeature", path: "Sources"),
@@ -23,7 +23,7 @@ let package = Package(
     .testTarget(name: "ModifierRemappingFeatureTests", dependencies: [
       "ModifierRemappingFeature", "MachPortSystem", .product(
         name: "KeyboardTriggers",
-        package: "Keyboard",
+        package: "KeyboardTriggers",
       ),
     ], path: "Tests"),
   ],
