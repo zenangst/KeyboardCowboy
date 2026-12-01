@@ -1,5 +1,7 @@
 import AppKit
+import Carbon
 import FileSystem
+import KeyCodeSystem
 import ModifierRemappingFeature
 import SwiftUI
 
@@ -8,57 +10,57 @@ struct ModifierRemappingEditor: View {
   private typealias Store = ModifierRemapping.DocumentStore
   private typealias Modifier = ModifierRemapping.Modifier
   private typealias Source = ModifierRemapping.Source
-  private enum Capture { case source, tapKey }
+  private typealias Geometry = KeyCodeSystem.KeyboardGeometry
+  private enum Destination { case tap, hold }
 
   private static let defaultDraft = Document.Mapping(
-    isEnabled: false, modifier: .leftControl, tapKeyCode: 53, holdMilliseconds: 200,
+    isEnabled: false, modifier: .leftControl, tapKeyCode: Source.escape.keyCode, holdMilliseconds: 200,
   )
 
   private let url = Store.defaultURL()
   @State private var saved: Store.Snapshot?
   @State private var draft = Self.defaultDraft
+  @State private var hasMappingDraft = false
   @State private var loadError: String?
   @State private var saveError: String?
   @State private var changedOnDisk = false
-  @State private var capture: Capture?
-  @State private var captureMonitor: Any?
-  @State private var captureWindow: NSWindow?
+  @State private var selectedKey = Modifier.leftControl.keyCode
+  @State private var destination: Destination?
+  @State private var detectedGeometry: Geometry?
+  @AppStorage("modifierRemappingGeometry") private var geometryOverride: Geometry?
+  @State private var layout: KeyCodeSystem.Layout?
 
   var body: some View {
     Form {
-      Section("Tap and hold") {
-        Toggle("Enabled in saved configuration", isOn: $draft.isEnabled)
-        Picker("Source key", selection: Binding(get: { draft.source ?? .escape }, set: selectSource)) {
-          Text("Escape").tag(Source.escape)
-          ForEach(Modifier.allCases, id: \.self) { modifier in
-            Text(label(for: modifier)).tag(Source.modifier(modifier))
+      Section("Keyboard") {
+        Picker("Keyboard shape", selection: $geometryOverride) {
+          Text("Automatic (\(detectedGeometry?.rawValue ?? "ANSI fallback"))").tag(nil as Geometry?)
+          ForEach(Geometry.allCases, id: \.self) { geometry in
+            Text(geometry.rawValue).tag(Optional(geometry))
           }
         }
-        Button("Capture Source Key…") { beginCapture(.source) }
-        TextField("Tap key code", value: $draft.tapKeyCode, format: .number)
-        Button("Capture Tap Key…") { beginCapture(.tapKey) }
-        Picker("Hold modifier", selection: $draft.holdModifier) {
-          if draft.source != .escape { Text("Keep source modifier").tag(nil as Modifier?) }
-          ForEach(Modifier.allCases, id: \.self) { modifier in
-            Text(label(for: modifier)).tag(Optional(modifier))
-          }
+        HStack {
+          Text(destination == .tap ? "Choose a tap key" : destination == .hold ? "Choose a hold modifier" : "Choose a source key")
+            .font(.headline)
+          Spacer()
+          Button("Cancel") { destination = nil }
+            .opacity(destination == nil ? 0 : 1)
+            .disabled(destination == nil)
+            .accessibilityHidden(destination == nil)
         }
-        TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
-        if let capture {
-          Text(capture == .source ? "Press Escape or a supported modifier." : "Press a non-modifier key.")
-          Button("Cancel Capture") { stopCapture() }
-        }
+        Text(destination == nil ? "Select a key to inspect or edit its mapping." : "The keyboard shows original key legends while choosing.")
+          .foregroundStyle(.secondary)
+        ModifierKeyboardDiagram(
+          geometry: geometryOverride ?? detectedGeometry ?? .ansi,
+          layout: layout, selected: selectedKey,
+          remapSource: showRemap ? draft.source?.keyCode : nil,
+          remapLabel: remapLegend, choosing: destination != nil,
+          canChoose: canChoose, onKey: selectKey,
+        )
       }
       .disabled(saved == nil)
-      Section("Preview") {
-        Text("Tap \(sourceName) → \(tapKeyName). Hold → \(draft.resolvedHoldModifier.map(label(for:)) ?? "Choose a modifier").")
-        if draft.source == .escape {
-          Text("This also matches Caps Lock when macOS maps it to Escape. Physical Escape matches the same rule.")
-            .foregroundStyle(.secondary)
-        }
-        Text(draft.isEnabled ? "Enabled in this draft." : "Disabled in this draft.")
-        Text("Saving only updates the remapping file. The Service does not apply remaps yet.")
-          .foregroundStyle(.secondary)
+      if destination == nil {
+        details.disabled(saved == nil)
       }
       if !draft.isValid { Text(Store.Failure.invalidMapping.localizedDescription).foregroundStyle(.red) }
       if changedOnDisk { Text("Remaps changed on disk. Reload to discard this draft.").foregroundStyle(.red) }
@@ -67,25 +69,77 @@ struct ModifierRemappingEditor: View {
         Button("Reload from Disk") { reload(discardDraft: true) }
         Spacer()
         Button("Save") { save() }
-          .disabled(saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || capture != nil)
+          .disabled(saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || destination != nil)
       }
     }
     .formStyle(.grouped)
-    .frame(minWidth: 490, minHeight: 440)
-    .task { await observe() }
-    .onDisappear { stopCapture() }
-    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
-      if notification.object as? NSWindow === captureWindow { stopCapture() }
+    .frame(minWidth: 690, minHeight: 480)
+    .task {
+      refreshKeyboard()
+      await observe()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      refreshKeyboard()
+    }
+    .onReceive(DistributedNotificationCenter.default().publisher(
+      for: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+    )) { _ in
+      refreshKeyboard()
     }
   }
 
-  private var tapKeyName: String { draft.tapKeyCode == 53 ? "Escape" : "key code \(draft.tapKeyCode)" }
-  private var sourceName: String {
-    if case let .modifier(modifier) = draft.source { return label(for: modifier) }
-    return "Escape"
+  private var details: some View {
+    Section("Selected key") {
+      Text(name(for: selectedKey)).font(.headline)
+      if selectedKey == draft.source?.keyCode && showRemap {
+        Text("Tap → \(name(for: draft.tapKeyCode)). Hold → \(holdName).")
+        Toggle("Enabled in saved configuration", isOn: $draft.isEnabled)
+        TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
+        if case .modifier = draft.source, draft.holdModifier != nil {
+          Button("Keep source modifier on hold") { draft.holdModifier = nil }
+        }
+      } else {
+        Text("Not remapped.")
+        if source(for: selectedKey) != nil && showRemap {
+          Text("Setting a mapping here replaces the current draft rule.").foregroundStyle(.secondary)
+        }
+      }
+      if selectedKey == UInt16(kVK_CapsLock) {
+        Text("If macOS maps Caps Lock to Escape, select Escape here.")
+        Button("Select Escape") { selectedKey = Source.escape.keyCode }
+      } else if selectedKey == Source.escape.keyCode {
+        Text("This also matches Caps Lock when macOS delivers it as Escape.").foregroundStyle(.secondary)
+      }
+      if source(for: selectedKey) != nil {
+        HStack {
+          Button("Set Tap…") { destination = .tap }
+          Button("Set Hold…") { destination = .hold }
+        }
+      } else if selectedKey != UInt16(kVK_CapsLock) {
+        Text("This key is not a supported remap source.").foregroundStyle(.secondary)
+      }
+      Text("Saving only updates the remapping file. The Service does not apply remaps yet.")
+        .foregroundStyle(.secondary)
+    }
   }
 
-  private var hasEdits: Bool { draft != (saved?.document.mapping ?? Self.defaultDraft) }
+  private var hasEdits: Bool { (hasMappingDraft ? draft : nil) != saved?.document.mapping }
+  private var showRemap: Bool { hasMappingDraft }
+  private var holdName: String {
+    draft.resolvedHoldModifier.map { name(for: $0.keyCode) } ?? "Choose a modifier"
+  }
+  private var remapLegend: String {
+    let tap = ModifierKeyboardDiagram.legend(for: draft.tapKeyCode, layout: layout)
+    let hold = draft.resolvedHoldModifier.map { ModifierKeyboardDiagram.legend(for: $0.keyCode, layout: layout) } ?? "?"
+    return "\(tap) / \(hold)"
+  }
+
+  private func name(for code: UInt16) -> String { ModifierKeyboardDiagram.accessibleName(for: code, layout: layout) }
+
+  private func refreshKeyboard() {
+    detectedGeometry = Geometry.current()
+    layout = try? KeyCodeSystem.Layout.current()
+  }
 
   private func observe() async {
     do {
@@ -104,7 +158,7 @@ struct ModifierRemappingEditor: View {
 
   private func reload(discardDraft: Bool = false) {
     if discardDraft {
-      stopCapture()
+      destination = nil
       saveError = nil
     }
     do {
@@ -116,6 +170,9 @@ struct ModifierRemappingEditor: View {
         } else {
           saved = snapshot
           draft = snapshot.document.mapping ?? Self.defaultDraft
+          hasMappingDraft = snapshot.document.mapping != nil
+          selectedKey = draft.source?.keyCode ?? Source.escape.keyCode
+          destination = nil
           changedOnDisk = false
           saveError = nil
         }
@@ -137,59 +194,38 @@ struct ModifierRemappingEditor: View {
     }
   }
 
-  private func beginCapture(_ target: Capture) {
-    stopCapture()
-    guard let window = NSApp.keyWindow else { return }
-    capture = target
-    captureWindow = window
-    captureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event in
-      let consumed = MainActor.assumeIsolated {
-        guard event.window === window else { return false }
-        switch target {
-        case .source:
-          if event.type == .keyDown && !event.isARepeat && event.keyCode == Source.escape.keyCode {
-            selectSource(.escape)
-            stopCapture()
-            return true
-          }
-          guard event.type == .flagsChanged,
-                let modifier = Modifier.allCases.first(where: { $0.keyCode == event.keyCode }) else { return false }
-          selectSource(.modifier(modifier))
-          stopCapture()
-          return false
-        case .tapKey:
-          guard event.type == .keyDown && !event.isARepeat else { return false }
-          draft.tapKeyCode = event.keyCode
-          stopCapture()
-          return true
-        }
-      }
-      return consumed ? nil : event
+  private func modifier(for code: UInt16) -> Modifier? {
+    Modifier.allCases.first { $0.keyCode == code }
+  }
+
+  private func source(for code: UInt16) -> Source? {
+    code == Source.escape.keyCode ? .escape : modifier(for: code).map(Source.modifier)
+  }
+
+  private func canChoose(_ code: UInt16) -> Bool {
+    switch destination {
+    case .hold: modifier(for: code) != nil
+    case .tap: modifier(for: code) == nil && code != UInt16(kVK_CapsLock) && code != UInt16(kVK_Function)
+    case nil: true
     }
   }
 
-  private func selectSource(_ source: Source) {
-    draft.source = source
-    if source == .escape && draft.holdModifier == nil { draft.holdModifier = .leftControl }
-  }
-
-  private func stopCapture() {
-    if let captureMonitor { NSEvent.removeMonitor(captureMonitor) }
-    captureMonitor = nil
-    captureWindow = nil
-    capture = nil
-  }
-
-  private func label(for modifier: Modifier) -> String {
-    switch modifier {
-    case .leftCommand: "Left Command"
-    case .rightCommand: "Right Command"
-    case .leftShift: "Left Shift"
-    case .rightShift: "Right Shift"
-    case .leftOption: "Left Option"
-    case .rightOption: "Right Option"
-    case .leftControl: "Left Control"
-    case .rightControl: "Right Control"
+  private func selectKey(_ code: UInt16) {
+    guard let destination else {
+      selectedKey = code
+      return
     }
+    guard let source = source(for: selectedKey), canChoose(code) else { return }
+    if draft.source != source {
+      draft = Self.defaultDraft
+      draft.source = source
+      if source == .escape { draft.holdModifier = .leftControl }
+    }
+    switch destination {
+    case .tap: draft.tapKeyCode = code
+    case .hold: draft.holdModifier = modifier(for: code)
+    }
+    hasMappingDraft = true
+    self.destination = nil
   }
 }

@@ -40,6 +40,7 @@ let package = Package(
   dependencies: [
     .package(path: "../Components/Configuration"),
     .package(path: "../Components/FileSystem"),
+    .package(path: "../Components/KeyCodeSystem"),
     .package(path: "../Features/ModifierRemapping"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
@@ -66,6 +67,7 @@ let package = Package(
         "InjectionMacros",
         "Configuration",
         "FileSystem",
+        "KeyCodeSystem",
         .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
       ],
       path: "Sources",
