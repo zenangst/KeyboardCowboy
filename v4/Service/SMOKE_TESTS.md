@@ -41,8 +41,8 @@ source. Repeat with the remap file removed or invalid, then restore it and
 verify the rule returns. Check that a normal launch never applies the saved
 rule and that an opted-in launch needs the Service's own permissions.
 
-Also verify a listen-only **Control+A** workflow receives one early chord,
-not duplicate presses, and that physically holding Left Control across an
+Also verify a **Control+A** keyboard workflow receives one early chord through
+the shared tap, not duplicate presses, and that holding physical Left Control across an
 Escape release doesn't release it early. The Service attempts one recovery
 after tap timeout; it stops after other tap disruptions, sleep, or session
 switch. Quit and relaunch with the flag to resume after those stops.

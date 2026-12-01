@@ -13,7 +13,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private lazy var runner = ServiceRunner()
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
-  private let modifierRemaps = ModifierRemapRuntime()
+  private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",

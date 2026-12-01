@@ -71,6 +71,11 @@ mapping in the editor and save it. Saving a disabled or unsupported rule,
 removing the file, or making it invalid suspends remapping without stopping
 workflows. Quit the Service or relaunch without the flag to opt out.
 
+When remapping is active, the Service uses one keyboard tap: it remaps each
+physical event first, then matches forwarded key-downs using their resulting
+flags. Suppressed events and synthetic replacements do not trigger workflows.
+Without an active remap, keyboard workflow matching uses a listen-only tap.
+
 ## CLI
 
 With the v4 Service running, use `kc` from the repository root:

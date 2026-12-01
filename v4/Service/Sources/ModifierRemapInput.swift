@@ -1,4 +1,5 @@
 import CoreGraphics
+import MachPortSystem
 import ModifierRemappingFeature
 
 /// Policy for the one hardware-validated Service rule. The runtime owns I/O.
@@ -53,6 +54,19 @@ struct ModifierRemapInput {
   var forwardedFlags: CGEventFlags {
     guard logicalControl else { return flags }
     return Self.control.replacingPressedState(in: flags, with: true) ?? flags
+  }
+
+  mutating func route(
+    _ event: MachPortSystem.InterceptedEvent, at time: Duration, delivery: inout Remap.OutputDelivery,
+    post: (Remap.Event, CGEventFlags) throws -> Void,
+  ) throws -> Bool {
+    guard let code = UInt16(exactly: event.keyCode) else { return true }
+    let decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
+                               flags: event.event.flags, at: time)
+    try delivery.send(decision.output) { try submit($0, post: post) }
+    guard decision.forwardsInput else { return false }
+    if logicalControl { event.event.flags = forwardedFlags }
+    return true
   }
 
   mutating func submit(_ event: Remap.Event, post: (Remap.Event, CGEventFlags) throws -> Void) throws {

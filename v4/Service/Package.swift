@@ -93,7 +93,9 @@ let package = Package(
     ),
     .testTarget(name: "HostOpenTests", dependencies: ["HostOpen", "Commands"]),
     .testTarget(name: "ServiceAppTests", dependencies: [
-      "ServiceApp", .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
+      "ServiceApp", "MachPortSystem",
+      .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),
+      .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
     ]),
   ],
 )

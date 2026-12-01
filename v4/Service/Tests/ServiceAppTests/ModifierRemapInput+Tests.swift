@@ -1,6 +1,8 @@
 import Carbon
 import CoreGraphics
 import IOKit.hidsystem
+import KeyboardTriggers
+import MachPortSystem
 import ModifierRemappingFeature
 @testable import ServiceApp
 import Testing
@@ -54,8 +56,10 @@ private func fixture() throws -> ModifierRemapInput {
     try input.submit(event) { _, flags in #expect(flags == .maskShift) }
   }
   #expect(!input.logicalControl)
+  #expect(input.session.awaitsSuppressedRelease)
   let staleUp = try input.receive(code: source, type: .keyUp, repeat: false, flags: [], at: .milliseconds(80))
   #expect(staleUp == .init(forwardsInput: false))
+  #expect(!input.session.awaitsSuppressedRelease)
 }
 
 @Test func serviceRemapTransfersControlToAnOverlappingPhysicalPress() throws {
@@ -99,4 +103,62 @@ private func fixture() throws -> ModifierRemapInput {
   #expect(!input.logicalControl)
   let oldRelease = try input.receive(code: source, type: .keyUp, repeat: false, flags: [], at: .milliseconds(230))
   #expect(oldRelease == .init(forwardsInput: false))
+}
+
+@MainActor
+@Test func sharedKeyboardRouteMatchesEarlyControlAExactlyOnce() throws {
+  var input = try fixture()
+  var delivery = Remap.OutputDelivery()
+  let signature = KeyboardActivation.syntheticSignature
+  let router = MachPortSystem.EventRouter(syntheticSignature: signature)
+  let letter = UInt16(kVK_ANSI_A)
+  let matcher = KeyboardTriggers.Matcher(rules: [
+    .init(workflowID: "plain-a", signature: .init(keyCode: letter, flags: 0)),
+    .init(workflowID: "control-a", signature: .init(keyCode: letter, flags: CGEventFlags.maskControl.rawValue)),
+    .init(workflowID: "escape", signature: .init(keyCode: source, flags: 0)),
+  ])
+  var offered: [Int64] = []
+  var matches: [String] = []
+  var submitted: [Remap.Event] = []
+
+  func route(_ key: UInt16, down: Bool, at milliseconds: Int, repeat isRepeat: Bool = false,
+             tag: Int64 = 0, servicePID: Bool = false) throws -> CGEvent? {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
+    event.flags = []
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
+    event.setIntegerValueField(.eventSourceUserData, value: tag)
+    if !servicePID { event.setIntegerValueField(.eventSourceUnixProcessID, value: 0) }
+    return router.route(event, type: event.type) { raw in
+      let forwards = KeyboardActivation.route(raw) { raw in
+        do {
+          return try input.route(raw, at: .milliseconds(milliseconds), delivery: &delivery) { edge, _ in
+            submitted.append(edge)
+          }
+        } catch {
+          Issue.record("Could not route physical input: \(error)")
+          return true
+        }
+      } match: { logical in
+        offered.append(logical.keyCode)
+        if let signature = KeyboardActivation.signature(for: logical),
+           let id = matcher.match(signature, frontmostBundleIdentifier: nil) {
+          matches.append(id)
+        }
+      }
+      return forwards ? .passThrough : .suppress
+    }
+  }
+
+  #expect(try route(source, down: true, at: 0) == nil)
+  let routedChord = try route(letter, down: true, at: 30)
+  let chord = try #require(routedChord)
+  #expect(chord.flags.contains(.maskControl))
+  _ = try route(letter, down: true, at: 40, repeat: true)
+  _ = try route(letter, down: true, at: 50, tag: signature)
+  _ = try route(letter, down: true, at: 60, servicePID: true)
+  _ = try route(letter, down: false, at: 70)
+  #expect(try route(source, down: false, at: 80) == nil)
+  #expect(offered == [Int64(letter)])
+  #expect(matches == ["control-a"])
+  #expect(submitted == [.init(keyCode: control.keyCode, phase: .down), .init(keyCode: control.keyCode, phase: .up)])
 }

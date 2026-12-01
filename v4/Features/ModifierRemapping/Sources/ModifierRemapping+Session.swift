@@ -24,6 +24,10 @@ public extension ModifierRemapping {
       return start + rule.holdDuration
     }
 
+    /// Keep intercepting after disable only long enough to consume an up
+    /// whose down was suppressed.
+    public var awaitsSuppressedRelease: Bool { !discardedReleases.isEmpty }
+
     /// Commits a pending hold at the deadline even if no further key arrives.
     public mutating func advance(to time: Duration) -> [Event] {
       guard let deadline = holdDeadline, time >= deadline else { return [] }
