@@ -118,9 +118,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, runCommand: { id async throws(ServiceIPC.Failure) in
     switch id {
-    case .cycleWindowStack: return .succeeded
+    case .nextWindowInStack: return .succeeded
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
+    case .previousWindowInStack: return .succeeded
     }
   }) { status }
   defer { server.stop() }
@@ -128,12 +129,14 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let id = "window.focus.cycle-stack"
   let next = "window.focus.next-in-space"
   let previous = "window.focus.previous-in-space"
-  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous])
+  let previousInStack = "window.focus.previous-in-stack"
+  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous, previousInStack])
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
   #expect(reply.commandRun == .succeeded)
   #expect(reply.workflowRun == nil)
   #expect(try ServiceIPC.runCommand(next, at: endpoint).commandRun == .noOp)
   #expect(try ServiceIPC.runCommand(previous, at: endpoint).error == .commandFailed)
+  #expect(try ServiceIPC.runCommand(previousInStack, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
 }

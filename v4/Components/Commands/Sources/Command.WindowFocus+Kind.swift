@@ -15,12 +15,14 @@ public extension Command.WindowFocus {
     case moveFocusToPreviousWindow
     case moveFocusToNextWindowGlobal
     case moveFocusToPreviousWindowGlobal
-    case cycleWindowStack
+    case moveFocusToNextWindowInStack = "cycleWindowStack"
+    case moveFocusToPreviousWindowInStack
 
     /// The cycle actions currently supported by the live workflow dispatcher.
     public var cycleAction: CycleAction? {
       switch self {
-      case .cycleWindowStack: .stack
+      case .moveFocusToNextWindowInStack: .nextInStack
+      case .moveFocusToPreviousWindowInStack: .previousInStack
       case .moveFocusToNextWindowGlobal: .nextInSpace
       case .moveFocusToPreviousWindowGlobal: .previousInSpace
       default: nil
@@ -29,6 +31,6 @@ public extension Command.WindowFocus {
   }
 
   enum CycleAction: Equatable, Sendable {
-    case stack, nextInSpace, previousInSpace
+    case nextInStack, previousInStack, nextInSpace, previousInSpace
   }
 }

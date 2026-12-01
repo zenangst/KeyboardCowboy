@@ -25,7 +25,8 @@ final class ServiceRunner {
       default: break
       }
       let changed = switch step.payload {
-      case .stack: try await focus.cycleWindowStack()
+      case .nextInStack: try await focus.cycleWindowStack(.next)
+      case .previousInStack: try await focus.cycleWindowStack(.previous)
       case .nextInSpace: try await focus.cycleInCurrentSpace(.next)
       case .previousInSpace: try await focus.cycleInCurrentSpace(.previous)
       }
@@ -57,7 +58,8 @@ final class ServiceRunner {
 
   func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     let action: Command.WindowFocus.CycleAction = switch id {
-    case .cycleWindowStack: .stack
+    case .nextWindowInStack: .nextInStack
+    case .previousWindowInStack: .previousInStack
     case .nextWindowInSpace: .nextInSpace
     case .previousWindowInSpace: .previousInSpace
     }

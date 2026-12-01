@@ -145,10 +145,11 @@ private let source = #"""
   #expect(file.keyboardActivation() == nil)
 }
 
-@Test func activationReviewIncludesSavedCurrentSpaceCommands() throws {
+@Test func activationReviewIncludesSavedWindowFocusCommands() throws {
   let fixture = try ConfigurationReader.load(from: windowFocusFixtureURL)
   let file = try #require(fixture.file)
-  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["window-stack", "next-in-space", "previous-in-space"])
+  #expect(file.activationReview().runnableWorkflows.map(\.id) ==
+    ["window-stack", "previous-in-stack", "next-in-space", "previous-in-space"])
 }
 
 private var windowFocusFixtureURL: URL {

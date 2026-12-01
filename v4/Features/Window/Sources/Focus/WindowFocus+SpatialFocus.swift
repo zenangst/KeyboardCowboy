@@ -55,8 +55,8 @@ public extension WindowFocus {
 
     /// Cycles overlapping windows behind the focused window, independent of
     /// quarter and center focus. Returns true only when the exact target gains focus.
-    public func cycleWindowStack() async throws -> Bool {
-      try await operation(.stack)
+    public func cycleWindowStack(_ direction: StackCycle.Direction = .next) async throws -> Bool {
+      try await operation(.stack(direction))
     }
 
     /// Call on Space changes or when discarding focus history.

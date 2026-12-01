@@ -62,6 +62,7 @@ swift run --package-path v4/CLI kc workflow list --json
 swift run --package-path v4/CLI kc workflow run window-stack --json
 swift run --package-path v4/CLI kc command list --json
 swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
+swift run --package-path v4/CLI kc command run window.focus.previous-in-stack --json
 swift run --package-path v4/CLI kc command run window.focus.next-in-space --json
 swift run --package-path v4/CLI kc command run window.focus.previous-in-space --json
 ```
@@ -81,20 +82,24 @@ returns an empty list. The endpoint does not accept or expose command payloads.
 `workflow run` accepts a unique, enabled workflow ID in an approved versioned
 configuration. Legacy arrays, imports pending review, and stale snapshots cannot
 run. The Service supports one enabled **Window Focus** command per workflow:
-Cycle Window Stack, Next Window on the current Space, or Previous Window on
-the current Space. All three require Accessibility permission. For an isolated
+Next or Previous Window in the captured stack, or Next or Previous Window on
+the current Space. All require Accessibility permission. For an isolated
 smoke, point a fresh Service at
 `v4/Scripts/Fixtures/SavedWindowFocusWorkflow.json` with `--configuration`,
-then run `window-stack`, `next-in-space`, or `previous-in-space` with test windows
+then run `window-stack`, `previous-in-stack`, `next-in-space`, or `previous-in-space` with test windows
 frontmost. The saved `moveFocusToNextWindowGlobal` and
 `moveFocusToPreviousWindowGlobal` kinds refer to visible windows on the current
 Space; the legacy Stage Manager and frontmost-app variants remain unsupported. A run reports
 `succeeded` when focus changes or `noOp` when it does not.
 
 `command list` reports the IDs the running Service supports. `command run`
-can run any of the three commands without loading or editing a workflow.
-Direct and saved runs share one focus session and cannot overlap. Next and
-Previous use a ring independent from Cycle Window Stack.
+can run any of these commands without loading or editing a workflow.
+Direct and saved runs share one focus session and cannot overlap.
+`cycle-stack` means Next in the stack; `previous-in-stack` walks the same
+captured order backward. Raising a window does not reorder that cycle.
+Newly visible overlapping windows join before their closest existing member
+behind them in live z-order, or at the end if no member is behind them. Closed
+windows are skipped. The current-Space ring has separate history.
 If a run's connection drops or the reply times out after submission, the
 outcome is unknown; the client does not cancel or retry the run.
 

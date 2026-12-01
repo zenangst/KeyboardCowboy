@@ -35,6 +35,27 @@
               ]
             },
             {
+              "id": "previous-in-stack",
+              "name": "Previous Window in Stack",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "previous-in-stack-command",
+                  "name": "Previous Window in Stack",
+                  "isEnabled": true,
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": { "id": "previous-in-stack-command", "name": "Previous Window in Stack", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
               "id": "next-in-space",
               "name": "Next Window on Current Space",
               "isEnabled": true,

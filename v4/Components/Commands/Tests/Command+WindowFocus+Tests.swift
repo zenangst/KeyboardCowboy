@@ -14,7 +14,7 @@ private struct WindowFocusEnvelope: Codable {
   "moveFocusToNextWindowCenter", "moveFocusToNextWindowFront", "moveFocusToPreviousWindowFront",
   "moveFocusToNextWindow", "moveFocusToPreviousWindow",
   "moveFocusToNextWindowGlobal", "moveFocusToPreviousWindowGlobal",
-  "cycleWindowStack",
+  "cycleWindowStack", "moveFocusToPreviousWindowInStack",
 ])
 func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
   let fixture = Data("""
@@ -35,9 +35,9 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
 }
 
 @Test func copyingWindowStackCommandPreservesKindAndAssignsNewID() {
-  let command = Command.WindowFocus(kind: .cycleWindowStack, meta: .init(id: "original", name: "Cycle Window Stack"))
+  let command = Command.WindowFocus(kind: .moveFocusToNextWindowInStack, meta: .init(id: "original", name: "Cycle Window Stack"))
   let copy = command.copy()
-  #expect(copy.kind == .cycleWindowStack)
+  #expect(copy.kind == .moveFocusToNextWindowInStack)
   #expect(copy.name == command.name)
   #expect(copy.id != command.id)
 }
@@ -46,7 +46,8 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
   typealias Kind = Command.WindowFocus.Kind
   #expect(Kind.moveFocusToNextWindowGlobal.cycleAction == .nextInSpace)
   #expect(Kind.moveFocusToPreviousWindowGlobal.cycleAction == .previousInSpace)
-  #expect(Kind.cycleWindowStack.cycleAction == .stack)
+  #expect(Kind.moveFocusToNextWindowInStack.cycleAction == .nextInStack)
+  #expect(Kind.moveFocusToPreviousWindowInStack.cycleAction == .previousInStack)
   #expect(Kind.moveFocusToNextWindow.cycleAction == nil)
   #expect(Kind.moveFocusToPreviousWindow.cycleAction == nil)
 }

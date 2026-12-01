@@ -48,3 +48,66 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   cycle.reset()
   #expect(cycle.select(windows: [a, b, c], focusedWindowID: a.id) == b.id)
 }
+
+@Test func stackReversesFromTheFocusedMemberDespiteRepeatedRaises() {
+  var inventory = (1 ... 5).map { stackWindow(CGWindowID($0)) }
+  var cycle = WindowFocus.StackCycle()
+  var focused: CGWindowID = 1
+
+  func step(_ direction: WindowFocus.StackCycle.Direction, expected: CGWindowID) {
+    #expect(cycle.select(direction, windows: inventory, focusedWindowID: focused) == expected)
+    focused = expected
+    if let index = inventory.firstIndex(where: { $0.id == expected }) {
+      inventory.insert(inventory.remove(at: index), at: 0)
+    }
+  }
+
+  for expected: CGWindowID in [2, 3, 4, 5, 1, 2, 3] { step(.next, expected: expected) }
+  for expected: CGWindowID in [2, 1, 5, 4, 3] { step(.previous, expected: expected) }
+  step(.next, expected: 4)
+  focused = 1
+  step(.next, expected: 2)
+  step(.next, expected: 3)
+  step(.previous, expected: 2)
+  step(.previous, expected: 1)
+  focused = 3  // An external focus jump does not redefine Previous.
+  step(.previous, expected: 2)
+}
+
+@Test func stackInsertsNewWindowsWithoutMovingSurvivors() {
+  let a = stackWindow(1)
+  let b = stackWindow(2)
+  let c = stackWindow(3)
+  let d = stackWindow(4)
+  let added = stackWindow(8)
+  let back = stackWindow(9)
+  let outside = stackWindow(10, x: 500)
+  var cycle = WindowFocus.StackCycle()
+  #expect(cycle.select(windows: [a, b, c, d], focusedWindowID: a.id) == b.id)
+
+  let inventory = [b, a, added, c, d, back, outside]
+  #expect(cycle.select(windows: inventory, focusedWindowID: b.id) == added.id)
+  #expect(cycle.select(.previous, windows: inventory, focusedWindowID: c.id) == added.id)
+  #expect(cycle.select(windows: inventory, focusedWindowID: d.id) == back.id)
+  #expect(cycle.select(windows: inventory, focusedWindowID: back.id) == a.id)
+
+  let afterClose = inventory.filter { $0.id != b.id }
+  #expect(cycle.select(.previous, windows: afterClose, focusedWindowID: added.id) == a.id)
+  #expect(cycle.select(windows: afterClose, focusedWindowID: added.id) == c.id)
+}
+
+@Test func stackUsesTheLiveMemberBehindANewlyFocusedWindowAsTieBreaker() {
+  let a = stackWindow(1)
+  let b = stackWindow(2)
+  let c = stackWindow(3)
+  let new = stackWindow(8)
+  var cycle = WindowFocus.StackCycle()
+  #expect(cycle.select(windows: [a, b, c], focusedWindowID: a.id) == b.id)
+
+  // C has been raised above B. In live order, the new member is before B;
+  // the captured order becomes A, new, B, C, not C, new, B, A.
+  let live = [c, new, b, a]
+  #expect(cycle.select(.previous, windows: live, focusedWindowID: new.id) == a.id)
+  #expect(cycle.select(windows: live, focusedWindowID: new.id) == b.id)
+  #expect(cycle.select(windows: live, focusedWindowID: b.id) == c.id)
+}

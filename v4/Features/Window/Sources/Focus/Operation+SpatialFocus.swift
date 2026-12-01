@@ -11,7 +11,7 @@ extension Operation {
       case quarter(WindowFocus.Quarter, CGRect, CGFloat)
       case directional(DirectionalFocus)
       case spaceRing(WindowFocus.SpaceRing.Direction)
-      case stack
+      case stack(WindowFocus.StackCycle.Direction)
 
       var usesSpaceRing: Bool {
         if case .spaceRing = self { return true }
@@ -94,8 +94,8 @@ extension Operation {
         spaceRing.update(eligible)
         spaceRing.observeFocus(windowID: focused, owner: source.processIdentifier)
         id = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
-      case .stack:
-        id = stack.select(windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
+      case let .stack(direction):
+        id = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
       }
       guard let id, let candidate = eligible.first(where: { $0.id == id }),
             let target = NSRunningApplication(processIdentifier: candidate.owner) else { return false }
