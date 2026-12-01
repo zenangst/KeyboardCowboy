@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Commands
 import Configuration
@@ -14,14 +15,18 @@ final class ServiceRunner {
 
   init() {
     let focus = Window.Spatial.Focus()
-    scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { _, _, _ in
+    scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { _, request, context in
+      if case let .applicationTrigger(bundleID, _) = request.origin,
+         NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleID {
+        return .init(context: context, output: "")
+      }
       let changed = try await focus.cycleWindowStack()
       return .init(snapshot: changed, output: "")
     })
   }
 
   func run(
-    _ id: String, in configuration: ConfigurationDocument?, reloadFailed: Bool,
+    _ id: String, in configuration: ConfigurationDocument?, reloadFailed: Bool, origin: WorkflowRuntime.Origin = .manual,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !reloadFailed else { throw .staleConfiguration }
@@ -34,7 +39,7 @@ final class ServiceRunner {
     guard matches.count == 1 else { throw .ambiguousWorkflowID }
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
-    return try await execute(try command(in: workflow), id: id, lane: lane)
+    return try await execute(try command(in: workflow), id: id, lane: lane, origin: origin)
   }
 
   func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
@@ -45,7 +50,8 @@ final class ServiceRunner {
   }
 
   private func execute(
-    _ command: Command.WindowFocus?, id: String, lane: WorkflowRuntime.Lane, direct: Bool = false,
+    _ command: Command.WindowFocus?, id: String, lane: WorkflowRuntime.Lane,
+    origin: WorkflowRuntime.Origin = .manual, direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
     guard let command else { return .noOp }
@@ -54,7 +60,7 @@ final class ServiceRunner {
     defer { isRunning = false }
 
     let request = WorkflowRuntime.Request(
-      workflowID: id, origin: .manual, steps: [.init(metadata: command.meta, payload: command)],
+      workflowID: id, origin: origin, steps: [.init(metadata: command.meta, payload: command)],
     )
     do {
       let result = try await scheduler.start(request, from: .init(snapshot: false), lane: lane).value

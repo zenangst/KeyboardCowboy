@@ -35,6 +35,8 @@ public struct ConfigurationDocument: Sendable {
     public var commands: [CommandRow]
     public var execution: String?
     public var trigger: LegacyJSON?
+    /// An explicit v4 opt-in; legacy trigger payloads never populate this field.
+    public var applicationActivationBundleID: String?
     public var keyboardShortcuts: LegacyJSON?
     public var metadata: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?

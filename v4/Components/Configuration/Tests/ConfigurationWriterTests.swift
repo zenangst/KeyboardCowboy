@@ -57,6 +57,24 @@ private let source = #"""
   }
 }
 
+@Test func applicationActivationIsExplicitlyVersionedAndNeverPromotedFromLegacyJSON() async throws {
+  let legacy = source.replacingOccurrences(
+    of: #""id":"first""#, with: #""id":"first","applicationActivationBundleID":"com.example.fixture""#,
+  )
+  let imported = try await imported(legacy)
+  let workflow = try #require(imported.configurations.first?.groups.first?.workflows.first)
+  #expect(workflow.applicationActivationBundleID == nil)
+  #expect(workflow.legacyFields?["applicationActivationBundleID"]?.source == #""com.example.fixture""#)
+
+  let edit = try await ConfigurationWriter.prepareEdit(in: imported) { file in
+    try file.editWorkflow(at: address) { $0.applicationActivationBundleID = "com.example.fixture" }
+  }
+  let rename = try await renamed(edit.document, to: "After")
+  #expect(rename.document.configurations.first?.groups.first?.workflows.last?.applicationActivationBundleID
+    == "com.example.fixture")
+  #expect(rename.document.file?.requiresActivationReview == true)
+}
+
 @Test func saveRejectsStaleBytesAndKeepsOverrideAndV3ReadOnly() async throws {
   let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationTriggers
 import Configuration
 import os
 import OSLog
@@ -10,6 +11,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var watch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
   private lazy var runner = ServiceRunner()
+  private let activation = ApplicationActivation()
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -60,6 +62,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     watch?.cancel()
     ipcServer?.stop()
+    activation.stop()
     runner.stop()
   }
 
@@ -71,11 +74,27 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     try await runner.run(id)
   }
 
+  private func refreshActivation() {
+    activation.replace(from: configuration) { [weak self] match in
+      guard let self else { return }
+      do throws(ServiceIPC.Failure) {
+        let outcome = try await runner.run(
+          match.workflowID, in: configuration, reloadFailed: configurationError != nil,
+          origin: .applicationTrigger(bundleIdentifier: match.bundleIdentifier, context: match.context.rawValue),
+        )
+        log.info("Application activation finished: \(outcome.rawValue, privacy: .public)")
+      } catch {
+        log.info("Application activation did not run: \(error.rawValue, privacy: .public)")
+      }
+    }
+  }
+
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
     switch update {
     case let .snapshot(document):
       configuration = document
       configurationError = nil
+      refreshActivation()
       publishStatus(.loaded, workflows: Self.workflowRows(in: document))
       let groups = document.configurations.flatMap(\.groups)
       let workflows = groups.flatMap(\.workflows)
@@ -98,6 +117,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       reportConfigurationError(error.localizedDescription)
     case .recovered:
       configurationError = nil
+      refreshActivation()
       publishStatus(.loaded)
       log.notice("Configuration recovered with the same snapshot")
     }
@@ -107,6 +127,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ message: String, state: ServiceIPC.Status.Configuration = .reloadError,
   ) {
     configurationError = message
+    activation.stop()
     publishStatus(state)
     log.error("Configuration reload failed; previous snapshot unchanged: \(message, privacy: .private)")
   }

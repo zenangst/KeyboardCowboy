@@ -21,7 +21,8 @@ The script signs the Editor before the outer app. `CONFIGURATION` defaults to
 `debug`. An explicit `SIGNING_IDENTITY` takes precedence; otherwise Debug builds
 use the repository-local identity below when configured. Other builds, and
 Debug builds without a configured identity, default to ad hoc signing (`-`).
-The Service does not install event taps or activate workflow triggers.
+The Service does not install event taps. It supports one explicit v4
+application activation trigger as described below.
 
 By default the Service and Editor watch
 `~/.config/keyboardcowboy/v4/workflows.json` read-only.
@@ -92,6 +93,24 @@ both processes. Its parent must exist; the endpoint directory must be
 private to the current user. `--json` emits one response on stdout. Exit
 codes: `0` for success, `2` for invalid arguments, `3` for an unavailable
 Service, and `4` for other IPC or execution failures. The client never launches the Service.
+
+### Application activation trigger
+
+In an approved v4 configuration, set `applicationActivationBundleID` on
+an enabled workflow to the exact bundle identifier of a test app. For example,
+use a copy of `SavedWindowFocusWorkflow.json` and add the field beside
+`isEnabled` on `window-stack`. The trigger runs on a transition to that app,
+not when the Service starts with the app already frontmost. Give the test
+app at least two overlapping windows to observe the focus change.
+
+This slice installs at most one eligible rule: multiple eligible rules,
+ambiguous workflow IDs, wildcards, and groups using legacy rules or modes
+are not supported. Legacy triggers and imports pending activation review
+never install rules. Reload errors suspend the trigger; a good reload
+replaces it. Reload and shutdown discard pending matches. An already-started
+run can finish on reload. On shutdown, the Service cancels its scheduler.
+Activation uses the same scheduler, Accessibility permission, and busy guard
+as manual runs; busy activations are not queued.
 
 ### Live keyboard layout refresh smoke test
 

@@ -27,11 +27,13 @@ let package = Package(
     .package(path: "../Features/Text"),
     .package(path: "../Features/UIAutomation"),
     .package(path: "../Features/Window"),
+    .package(path: "../Triggers/Application"),
   ],
   targets: [
     .executableTarget(
       name: "ServiceApp",
       dependencies: [
+        .product(name: "ApplicationTriggers", package: "Application"),
         "Commands",
         "Configuration",
         "HostInput",
