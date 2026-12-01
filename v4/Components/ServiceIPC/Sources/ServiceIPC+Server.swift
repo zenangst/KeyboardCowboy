@@ -3,13 +3,16 @@ import Dispatch
 import Foundation
 
 public extension ServiceIPC {
-  /// One bounded read-only request per connection, handled on a private queue.
+  /// One bounded request per connection. Workflow execution does not block the listener.
   final class Server {
+    public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> WorkflowRun
+
     private let source: any DispatchSourceRead
 
     public init(
       at endpoint: Endpoint,
       workflowList: @escaping @Sendable () -> WorkflowList? = { nil },
+      runWorkflow: RunWorkflow? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -43,8 +46,7 @@ public extension ServiceIPC {
       source.setEventHandler {
         let client = accept(descriptor, nil, nil)
         guard client >= 0 else { return }
-        defer { close(client) }
-        try? Self.handle(client, status: status, workflowList: workflowList)
+        try? Self.handle(client, status: status, workflowList: workflowList, runWorkflow: runWorkflow)
       }
       source.setCancelHandler {
         close(descriptor)
@@ -59,12 +61,37 @@ public extension ServiceIPC {
 
     public func stop() { source.cancel() }
 
-    private static func handle(_ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?) throws {
+    private static func handle(
+      _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
+    ) throws {
+      var handedOff = false
+      defer { if !handedOff { close(client) } }
       try Socket.configure(client)
       try Socket.verifyPeer(client)
       let deadline = DispatchTime.now() + .seconds(2)
       let bytes = try Socket.receive(client, deadline: deadline)
       let request = try? JSONDecoder().decode(Request.self, from: bytes)
+      if let request, request.protocolVersion == protocolVersion,
+         request.method == Method.workflowRun.rawValue, let runWorkflow {
+        guard let id = request.workflowID, !id.isEmpty else {
+          try Socket.send(Response.failed(.invalidRequest, requestID: request.requestID), to: client, deadline: deadline)
+          return
+        }
+        handedOff = true
+        Task {
+          defer { close(client) }
+          let response: Response
+          do throws(Failure) {
+            let outcome = try await runWorkflow(id)
+            response = Response(protocolVersion: protocolVersion, requestID: request.requestID,
+                                status: nil, workflowList: nil, workflowRun: outcome, error: nil)
+          } catch {
+            response = .failed(error, requestID: request.requestID)
+          }
+          try? Socket.send(response, to: client, deadline: DispatchTime.now() + .seconds(2))
+        }
+        return
+      }
       let response = answer(request, status: status, workflowList: workflowList)
       let limit = response.workflowList == nil ? Method.status.responseLimit : Method.workflowList.responseLimit
       do {
@@ -82,14 +109,14 @@ public extension ServiceIPC {
       switch Method(rawValue: request.method) {
       case .status:
         return Response(protocolVersion: protocolVersion, requestID: request.requestID,
-                        status: status(), workflowList: nil, error: nil)
+                        status: status(), workflowList: nil, workflowRun: nil, error: nil)
       case .workflowList:
         guard let list = workflowList() else {
           return .failed(.noConfigurationSnapshot, requestID: request.requestID)
         }
         return Response(protocolVersion: protocolVersion, requestID: request.requestID,
-                        status: nil, workflowList: list, error: nil)
-      case nil:
+                        status: nil, workflowList: list, workflowRun: nil, error: nil)
+      case .workflowRun, nil:
         return .failed(.unsupportedMethod, requestID: request.requestID)
       }
     }

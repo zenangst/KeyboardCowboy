@@ -77,6 +77,25 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.status(at: endpoint).status == status)
 }
 
+@Test func runsOnlyWithAWorkflowIDAndReturnsTypedCompletion() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { id async throws(ServiceIPC.Failure) in
+    switch id {
+    case "change": return .succeeded
+    case "no-change": return .noOp
+    default: throw .workflowNotFound
+    }
+  }) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.runWorkflow("change", at: endpoint).workflowRun == .succeeded)
+  #expect(try ServiceIPC.runWorkflow("no-change", at: endpoint).workflowRun == .noOp)
+  #expect(try ServiceIPC.runWorkflow("missing", at: endpoint).error == .workflowNotFound)
+  #expect(try ServiceIPC.runWorkflow("", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.status(at: endpoint).status == status)
+}
+
 @Test func missingAndNonPrivateDirectoriesAreRejected() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }

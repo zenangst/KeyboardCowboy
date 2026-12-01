@@ -9,6 +9,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
+  private lazy var workflowRunner = SavedWorkflowRunner()
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -32,6 +33,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
           guard let workflows = $0.workflows else { return nil }
           return ServiceIPC.WorkflowList(workflows: workflows, isStale: $0.status.configuration == .reloadError)
         }
+      }, runWorkflow: { [weak self] id async throws(ServiceIPC.Failure) in
+        guard let self else { throw .unavailable }
+        return try await self.runWorkflow(id)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
@@ -53,6 +57,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     watch?.cancel()
     ipcServer?.stop()
+    workflowRunner.stop()
+  }
+
+  private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.WorkflowRun {
+    try await workflowRunner.run(id, in: configuration, reloadFailed: configurationError != nil)
   }
 
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Window Focus Fixture",
+      "groups": [
+        {
+          "id": "focus",
+          "name": "Window Focus",
+          "symbol": "macwindow",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "window-stack",
+              "name": "Cycle Window Stack",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "stack-command",
+                  "name": "Cycle Window Stack",
+                  "isEnabled": true,
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "cycleWindowStack",
+                        "meta": { "id": "stack-command", "name": "Cycle Window Stack", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -21,7 +21,7 @@ The script signs the Editor before the outer app. `CONFIGURATION` defaults to
 `debug`. An explicit `SIGNING_IDENTITY` takes precedence; otherwise Debug builds
 use the repository-local identity below when configured. Other builds, and
 Debug builds without a configured identity, default to ad hoc signing (`-`).
-The service does not install event taps or execute workflows yet.
+The Service does not install event taps or activate workflow triggers.
 
 By default the Service and Editor watch
 `~/.config/keyboardcowboy/v4/workflows.json` read-only.
@@ -47,7 +47,7 @@ The parent directory must exist. The Service reads and watches that file,
 retains its last good snapshot on a failed reload, and opens the Editor with
 the same override from **Edit Configuration…**.
 
-### CLI status and workflow listing
+### CLI status, workflow listing, and manual execution
 
 With the v4 Service running, query it from the repository root:
 
@@ -55,11 +55,12 @@ With the v4 Service running, query it from the repository root:
 swift run --package-path v4/CLI kc status
 swift run --package-path v4/CLI kc status --json
 swift run --package-path v4/CLI kc workflow list --json
+swift run --package-path v4/CLI kc workflow run window-stack --json
 ```
 
 `kc` connects to a Unix-domain socket in the macOS per-user temporary
 directory. Both ends verify the peer user ID. Other processes under the
-same macOS user can query this read-only endpoint. It reports the Service
+same macOS user can query the Service and request the supported manual run. Status reports the Service
 version and whether configuration is loading, missing, loaded, or has a
 reload error. Workflow listing returns IDs (including their configuration and
 group scope), names, and configured enabled state in saved order. A disabled
@@ -67,13 +68,24 @@ group disables its rows; an enabled row does not imply it can be run or activate
 The list comes from the Service's live snapshot, not a separate disk read.
 It returns `noConfigurationSnapshot` until a snapshot loads and marks the last
 good list with `isStale` after a failed reload. An empty loaded configuration
-returns an empty list. The endpoint does not expose command payloads or run commands.
+returns an empty list. The endpoint does not accept or expose command payloads.
+
+`workflow run` accepts a unique, enabled workflow ID in an approved versioned
+configuration. Legacy arrays, imports pending review, and stale snapshots cannot
+run. The first slice executes only a single enabled **Cycle Window Stack**
+command and requires Accessibility permission for the Service. For an isolated
+smoke, point a fresh Service at
+`v4/Scripts/Fixtures/SavedWindowFocusWorkflow.json` with `--configuration`,
+then run `window-stack` with overlapping test windows frontmost. A run reports
+`succeeded` when focus changes or `noOp` when it does not. Runs do not overlap.
+If the connection drops or the reply times out after submission, the outcome
+is unknown; the client does not cancel or retry the run.
 
 For isolated tests, set `KC_SOCKET_DIRECTORY` to the same absolute path in
 both processes. Its parent must exist; the endpoint directory must be
 private to the current user. `--json` emits one response on stdout. Exit
 codes: `0` for success, `2` for invalid arguments, `3` for an unavailable
-Service, and `4` for other IPC failures. The client never launches the Service.
+Service, and `4` for other IPC or workflow failures. The client never launches the Service.
 
 ### Live keyboard layout refresh smoke test
 
@@ -388,10 +400,10 @@ Omit both IDs to test reverse cycling without history.
 
 #### Opt-in Window Focus validation build
 
-The Window Focus library exposes native execution in standard Release. The
-Service does not route saved workflows to it yet. To run the signed fixtures,
-build a separate optimized, hardened-runtime bundle with the smoke entry
-points enabled.
+The Window Focus library exposes native execution in standard Release, where
+the Service can run a saved Cycle Window Stack workflow through `kc`. To run
+the separate signed Window Focus fixtures below, build an optimized,
+hardened-runtime bundle with the smoke entry points enabled.
 Set `developer_id` to your Developer ID Application signing identity:
 
 ```sh

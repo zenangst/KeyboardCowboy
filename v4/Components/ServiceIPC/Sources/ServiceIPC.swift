@@ -45,10 +45,17 @@ public enum ServiceIPC {
     }
   }
 
+  public enum WorkflowRun: String, Codable, Sendable {
+    case succeeded, noOp
+  }
+
   public enum Failure: String, Codable, LocalizedError, Sendable {
     case unavailable, accessDenied, timedOut, protocolMismatch, unsupportedMethod
     case invalidRequest, invalidResponse, transportError
     case noConfigurationSnapshot, responseTooLarge
+    case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
+    case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
+    case workflowFailed, workflowOutcomeUnknown
 
     public var errorDescription: String? {
       switch self {
@@ -62,6 +69,16 @@ public enum ServiceIPC {
       case .transportError: "Could not communicate with Keyboard Cowboy v4 Service."
       case .noConfigurationSnapshot: "The Service has not loaded a workflow configuration."
       case .responseTooLarge: "The workflow list exceeds the Service response limit."
+      case .staleConfiguration: "Fix the configuration reload error before running workflows."
+      case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
+      case .workflowNotFound: "No saved workflow has that ID."
+      case .ambiguousWorkflowID: "More than one saved workflow has that ID."
+      case .workflowDisabled: "The workflow or its group is disabled."
+      case .unsupportedWorkflow: "This release can run only a single enabled Cycle Window Stack command per workflow."
+      case .workflowBusy: "The Service is already running a workflow."
+      case .accessibilityRequired: "Grant the v4 Service Accessibility permission to run this workflow."
+      case .workflowFailed: "The Service could not complete the workflow."
+      case .workflowOutcomeUnknown: "The workflow outcome is unknown. It may still have run; do not retry automatically."
       }
     }
   }
@@ -69,6 +86,7 @@ public enum ServiceIPC {
   enum Method: String {
     case status
     case workflowList = "workflow.list"
+    case workflowRun = "workflow.run"
 
     var responseLimit: Int {
       self == .workflowList ? 1_048_576 : Socket.defaultFrameLimit
@@ -79,6 +97,7 @@ public enum ServiceIPC {
     let protocolVersion: Int
     let requestID: UUID
     let method: String
+    var workflowID: String? = nil
   }
 
   public struct Response: Codable, Sendable {
@@ -86,11 +105,12 @@ public enum ServiceIPC {
     public let requestID: UUID?
     public let status: Status?
     public let workflowList: WorkflowList?
+    public let workflowRun: WorkflowRun?
     public let error: Failure?
 
     public static func failed(_ error: Failure, requestID: UUID? = nil) -> Self {
       Self(protocolVersion: ServiceIPC.protocolVersion, requestID: requestID,
-           status: nil, workflowList: nil, error: error)
+           status: nil, workflowList: nil, workflowRun: nil, error: error)
     }
   }
 }

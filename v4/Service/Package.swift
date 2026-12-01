@@ -20,6 +20,7 @@ let package = Package(
     .package(path: "../Components/Commands"),
     .package(path: "../Components/Configuration"),
     .package(path: "../Components/ServiceIPC"),
+    .package(path: "../Components/WorkflowRuntime"),
     .package(path: "../Features/Open"),
     .package(path: "../Features/Keyboard"),
     .package(path: "../Features/Mouse"),
@@ -31,10 +32,14 @@ let package = Package(
     .executableTarget(
       name: "ServiceApp",
       dependencies: [
+        "Commands",
         "Configuration",
         "HostInput",
         "HostOpen",
-        "ServiceIPC"],
+        "ServiceIPC",
+        "WorkflowRuntime",
+        .product(name: "WindowFeature", package: "Window"),
+      ],
       path: "Sources",
       linkerSettings: [.unsafeFlags([
         "-Xlinker", "-sectcreate",
