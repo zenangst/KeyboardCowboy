@@ -15,11 +15,17 @@ public extension ConfigurationFile {
     public let runnableWorkflows: [Workflow]
     public let legacyTriggerWorkflows: [Workflow]
     public let applicationActivation: ApplicationActivation?
+    public let keyboardActivation: KeyboardActivation?
   }
 
   struct ApplicationActivation: Sendable {
     public let workflowID: String
     public let bundleIdentifier: String
+  }
+
+  struct KeyboardActivation: Sendable {
+    public let workflowID: String
+    public let chord: ConfigurationDocument.Workflow.KeyboardActivation
   }
 
   /// Describe effects the current Service supports after approval, without changing any settings.
@@ -49,7 +55,27 @@ public extension ConfigurationFile {
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
+      keyboardActivation: keyboardActivation(),
     )
+  }
+
+  /// Find one supported explicit chord. The caller must also enforce approval.
+  func keyboardActivation() -> KeyboardActivation? {
+    var candidates: [KeyboardActivation] = []
+    for configuration in configurations where configuration.userModes == nil {
+      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
+        for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
+          guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
+                chord.modifiers.contains(where: { $0 != .shift }),
+                Set(chord.modifiers).count == chord.modifiers.count,
+                case .windowStack = workflow.executionSupport else { continue }
+          candidates.append(.init(workflowID: workflow.id, chord: chord))
+        }
+      }
+    }
+    guard candidates.count == 1, let rule = candidates.first,
+          workflowIDCounts[rule.workflowID] == 1 else { return nil }
+    return rule
   }
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.

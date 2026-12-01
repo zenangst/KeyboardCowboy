@@ -38,6 +38,7 @@ let package = Package(
         "Configuration",
         "HostInput",
         "HostOpen",
+        "MachPortSystem",
         "ServiceIPC",
         "WorkflowRuntime",
         .product(name: "WindowFeature", package: "Window"),

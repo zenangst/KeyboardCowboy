@@ -120,6 +120,31 @@ private let source = #"""
   #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == false)
 }
 
+@Test func keyboardActivationRequiresOneExplicitSupportedChord() async throws {
+  let legacy = source.replacingOccurrences(
+    of: #""id":"first""#, with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"]}"#,
+  )
+  let imported = try await imported(legacy)
+  #expect(imported.file?.keyboardActivation() == nil)
+  #expect(imported.configurations[0].groups[0].workflows[0].legacyFields?["keyboardActivation"] != nil)
+
+  let pending = try await pendingActivationFixture()
+  var file = try #require(pending.file)
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 98, modifiers: [.control, .option])
+  let rule = try #require(file.activationReview().keyboardActivation)
+  #expect(rule.workflowID == "window-stack")
+  #expect(rule.chord.keyCode == 98)
+  #expect(rule.chord.modifiers == [.control, .option])
+
+  var ambiguous = file
+  let workflow = ambiguous.configurations[0].groups[0].workflows[0]
+  ambiguous.configurations[0].groups[0].workflows.append(workflow)
+  #expect(ambiguous.keyboardActivation() == nil)
+
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 98, modifiers: [.shift])
+  #expect(file.keyboardActivation() == nil)
+}
+
 private func pendingActivationFixture() async throws -> ConfigurationDocument {
   let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")

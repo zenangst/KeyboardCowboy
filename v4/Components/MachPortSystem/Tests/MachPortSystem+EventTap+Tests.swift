@@ -142,26 +142,28 @@ private final class FakeHandle {
   #expect(MachPortSystem.EventTap.callbackResult(nil, original: original) == nil)
 }
 
-@Test func listenOnlyTapIsRejectedBeforeInstallation() {
-  var attempted = false
+@Test func listenOnlyTapObservesButNeverSuppresses() throws {
+  var context: MachPortSystem.EventTap.Context?
+  var received = false
   let operations = MachPortSystem.EventTap.Operations(
-    start: { _, _, context in
-      attempted = true
-      return FakeHandle(context)
+    start: { configuration, _, value in
+      #expect(configuration.options == .listenOnly)
+      context = value
+      return FakeHandle(value)
     },
     stop: { _, _, _ in },
   )
   let tap = MachPortSystem.EventTap(
     configuration: .init(options: .listenOnly),
     syntheticSignature: 42,
-    handler: { _ in .passThrough },
+    handler: { _ in received = true; return .suppress },
     operations: operations,
   )
-  #expect(throws: MachPortSystem.EventTap.Failure.unsupportedTapOptions) {
-    try tap.start()
-  }
-  #expect(!attempted)
-  #expect(!tap.isRunning)
+  try tap.start()
+  defer { tap.stop() }
+  let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 1, keyDown: true))
+  #expect(context?.deliver(type: .keyDown, event: event) === event)
+  #expect(received)
 }
 
 @Test func enabledStateReflectsInstalledTapAndHostRecovery() throws {

@@ -16,9 +16,13 @@ final class ServiceRunner {
   init() {
     let focus = Window.Spatial.Focus()
     scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { _, request, context in
-      if case let .applicationTrigger(bundleID, _) = request.origin,
-         NSWorkspace.shared.frontmostApplication?.bundleIdentifier != bundleID {
+      let frontmost = NSWorkspace.shared.frontmostApplication
+      switch request.origin {
+      case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
         return .init(context: context, output: "")
+      case let .keyboardTrigger(pid) where frontmost?.processIdentifier != pid:
+        return .init(context: context, output: "")
+      default: break
       }
       let changed = try await focus.cycleWindowStack()
       return .init(snapshot: changed, output: "")

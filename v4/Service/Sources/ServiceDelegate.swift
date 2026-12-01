@@ -12,6 +12,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var ipcServer: ServiceIPC.Server?
   private lazy var runner = ServiceRunner()
   private let activation = ApplicationActivation()
+  private let keyboard = KeyboardActivation()
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -63,6 +64,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     watch?.cancel()
     ipcServer?.stop()
     activation.stop()
+    keyboard.stop()
     runner.stop()
   }
 
@@ -85,6 +87,18 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         log.info("Application activation finished: \(outcome.rawValue, privacy: .public)")
       } catch {
         log.info("Application activation did not run: \(error.rawValue, privacy: .public)")
+      }
+    }
+    keyboard.replace(from: configuration) { [weak self] id, pid in
+      guard let self else { return }
+      do throws(ServiceIPC.Failure) {
+        let outcome = try await runner.run(
+          id, in: configuration, reloadFailed: configurationError != nil,
+          origin: .keyboardTrigger(processIdentifier: pid),
+        )
+        log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
+      } catch {
+        log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
       }
     }
   }
@@ -128,6 +142,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   ) {
     configurationError = message
     activation.stop()
+    keyboard.stop()
     publishStatus(state)
     log.error("Configuration reload failed; previous snapshot unchanged: \(message, privacy: .private)")
   }

@@ -1,0 +1,83 @@
+import AppKit
+import ApplicationServices
+import Configuration
+import MachPortSystem
+import OSLog
+
+@MainActor
+final class KeyboardActivation {
+  private static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+  private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "KeyboardActivation")
+  private var tap: MachPortSystem.EventTap?
+  private var pending: Task<Void, Never>?
+
+  func replace(
+    from document: ConfigurationDocument?,
+    run: @escaping @MainActor (String, pid_t) async -> Void,
+  ) {
+    stop()
+    guard let file = document?.file, !file.requiresActivationReview,
+          let route = file.keyboardActivation() else { return }
+    guard checkPermissions() else { return }
+
+    let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+      switch modifier {
+      case .command: flags.insert(.maskCommand)
+      case .control: flags.insert(.maskControl)
+      case .option: flags.insert(.maskAlternate)
+      case .shift: flags.insert(.maskShift)
+      }
+    }
+    let tap = MachPortSystem.EventTap(
+      configuration: .init(options: .listenOnly, eventMask: 1 << CGEventType.keyDown.rawValue),
+      syntheticSignature: 0x4B43_5634,
+      handler: { [weak self] event in
+        MainActor.assumeIsolated {
+          guard let self, event.type == .keyDown, !event.isRepeat,
+                event.keyCode == Int64(route.chord.keyCode),
+                event.event.flags.intersection(Self.modifiers) == flags else { return }
+          self.enqueue(route.workflowID, run: run)
+        }
+        return .passThrough
+      },
+      onDisruption: { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.stop()
+          self?.log.info("Keyboard observation stopped after disruption.")
+        }
+      },
+    )
+    do {
+      try tap.start()
+      self.tap = tap
+      log.info("Keyboard activation trigger installed.")
+    } catch {
+      log.error("Keyboard observation could not start.")
+    }
+  }
+
+  func stop() {
+    tap?.stop()
+    tap = nil
+    pending?.cancel()
+    pending = nil
+  }
+
+  private func enqueue(_ id: String, run: @escaping @MainActor (String, pid_t) async -> Void) {
+    guard pending == nil, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+    pending = Task { [weak self] in
+      defer { if !Task.isCancelled { self?.pending = nil } }
+      guard let self, !Task.isCancelled, checkPermissions() else { return }
+      await run(id, pid)
+    }
+  }
+
+  private func checkPermissions() -> Bool {
+    guard CGPreflightListenEventAccess(), AXIsProcessTrusted() else {
+      stop()
+      log.info("Keyboard activation inactive: Input Monitoring or Accessibility permission is missing.")
+      return false
+    }
+    return true
+  }
+}

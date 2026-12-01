@@ -75,7 +75,9 @@ public extension MachPortSystem {
     public func start() throws {
       checkOwner()
       guard handle == nil else { return }
-      guard configuration.options == .defaultTap else { throw Failure.unsupportedTapOptions }
+      guard configuration.options == .defaultTap || configuration.options == .listenOnly else {
+        throw Failure.unsupportedTapOptions
+      }
       guard context.eventSource != nil else { throw Failure.eventSourceCreationFailed }
       guard let newHandle = operations.start(configuration, owner, context) else {
         throw Failure.creationFailed

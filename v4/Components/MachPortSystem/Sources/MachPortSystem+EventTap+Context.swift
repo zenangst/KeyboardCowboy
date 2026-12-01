@@ -8,6 +8,7 @@ extension MachPortSystem.EventTap {
     let router: MachPortSystem.EventRouter
     let syntheticSignature: Int64
     let eventSource: CGEventSource?
+    let listenOnly: Bool
     let handler: (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition
     let onDisruption: (Disruption) -> Void
 
@@ -16,6 +17,7 @@ extension MachPortSystem.EventTap {
          onDisruption: @escaping (Disruption) -> Void) {
       router = .init(syntheticSignature: signature)
       syntheticSignature = signature
+      listenOnly = configuration.options == .listenOnly
       eventSource = CGEventSource(stateID: configuration.sourceState)
       self.handler = handler
       self.onDisruption = onDisruption
@@ -32,7 +34,10 @@ extension MachPortSystem.EventTap {
         onDisruption(.userInput)
         return event
       default:
-        return router.route(event, type: type, eventSource: eventSource, handler: handler)
+        return router.route(event, type: type, eventSource: eventSource) {
+          let disposition = handler($0)
+          return listenOnly ? .passThrough : disposition
+        }
       }
     }
   }

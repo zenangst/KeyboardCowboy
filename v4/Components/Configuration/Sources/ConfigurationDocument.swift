@@ -37,9 +37,25 @@ public struct ConfigurationDocument: Sendable {
     public var trigger: LegacyJSON?
     /// An explicit v4 opt-in; legacy trigger payloads never populate this field.
     public var applicationActivationBundleID: String?
+    /// An explicit v4 chord; imported legacy shortcuts never populate this field.
+    public var keyboardActivation: KeyboardActivation?
     public var keyboardShortcuts: LegacyJSON?
     public var metadata: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
+
+    public struct KeyboardActivation: Codable, Sendable {
+      public enum Modifier: String, Codable, Sendable {
+        case command, control, option, shift
+      }
+
+      public let keyCode: UInt16
+      public let modifiers: [Modifier]
+
+      public init(keyCode: UInt16, modifiers: [Modifier]) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+      }
+    }
   }
 
   public struct CommandRow: Codable, Identifiable, Sendable {

@@ -21,8 +21,8 @@ The script signs the Editor before the outer app. `CONFIGURATION` defaults to
 `debug`. An explicit `SIGNING_IDENTITY` takes precedence; otherwise Debug builds
 use the repository-local identity below when configured. Other builds, and
 Debug builds without a configured identity, default to ad hoc signing (`-`).
-The Service does not install event taps. It supports one explicit v4
-application activation trigger as described below.
+The Service supports one explicit v4 application activation trigger and one
+listen-only keyboard trigger, described below.
 
 By default the Service and Editor watch
 `~/.config/keyboardcowboy/v4/workflows.json` read-only.
@@ -114,6 +114,28 @@ replaces it. Reload and shutdown discard pending matches. An already-started
 run can finish on reload. On shutdown, the Service cancels its scheduler.
 Activation uses the same scheduler, Accessibility permission, and busy guard
 as manual runs; busy activations are not queued.
+
+### Keyboard trigger
+
+Add an explicit chord to an enabled, supported workflow in an approved v4
+file. For example, in a copy of `SavedWindowFocusWorkflow.json`, add this
+field beside `isEnabled` on `window-stack`:
+
+```json
+"keyboardActivation": { "keyCode": 98, "modifiers": ["control", "option", "shift", "command"] }
+```
+
+This example is Control–Option–Shift–Command–F7 (physical macOS key code
+98). The Service supports one eligible chord, requires Control, Option,
+or Command, and matches these four modifiers exactly without distinguishing
+left and right keys. It passes input through unchanged and ignores repeat
+keydowns. Legacy shortcuts stay inactive.
+
+The Service needs Input Monitoring and Accessibility. It does not prompt or
+start listening without them. After granting access, restart or reload the
+Service. A configuration error, reload, tap disruption, or shutdown stops
+the current tap and discards pending matches. A run already started may
+finish on reload. Sequences, replay, and remapping are not enabled.
 
 ### Live keyboard layout refresh smoke test
 

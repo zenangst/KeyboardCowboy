@@ -43,6 +43,11 @@ extension SidebarSplit {
                   Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
                     .font(.caption)
                 }
+                if let route = draft.review.keyboardActivation, route.workflowID == row.id {
+                  let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
+                  Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
+                    .font(.caption)
+                }
               }
             }
             Text("Legacy triggers and shortcuts stay inactive").font(.subheadline.bold())
