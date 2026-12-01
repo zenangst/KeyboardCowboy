@@ -39,7 +39,11 @@ final class ServiceRunner {
     guard matches.count == 1 else { throw .ambiguousWorkflowID }
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
-    return try await execute(try command(in: workflow), id: id, lane: lane, origin: origin)
+    switch workflow.executionSupport {
+    case .unsupported: throw .unsupportedWorkflow
+    case .noOp: return try await execute(nil, id: id, lane: lane, origin: origin)
+    case let .windowStack(command): return try await execute(command, id: id, lane: lane, origin: origin)
+    }
   }
 
   func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
@@ -72,17 +76,4 @@ final class ServiceRunner {
   }
 
   func stop() { scheduler.cancelAll() }
-
-  private func command(
-    in workflow: ConfigurationDocument.Workflow,
-  ) throws(ServiceIPC.Failure) -> Command.WindowFocus? {
-    var enabled: [Command.WindowFocus] = []
-    for row in workflow.commands where row.isEnabled != false {
-      guard case let .windowFocus(command) = row.content else { throw .unsupportedWorkflow }
-      if command.meta.isEnabled { enabled.append(command) }
-    }
-    guard let command = enabled.first else { return nil }
-    guard enabled.count == 1, command.kind == .cycleWindowStack else { throw .unsupportedWorkflow }
-    return command
-  }
 }

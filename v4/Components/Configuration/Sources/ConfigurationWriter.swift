@@ -37,10 +37,14 @@ public enum ConfigurationWriter {
       case .importRequired: "Import the legacy configuration before editing it."
       case .importDestinationExists: "A v4 configuration already exists. Import will not overwrite it."
       case .readOnlyLocation: "Only the default v4 workflow file can be edited."
-      case .conflict: "The configuration changed on disk. Review the latest workflow before saving again."
+      case .conflict: "The configuration changed on disk. Review the latest configuration before saving again."
       case .coordinationFailed: "The configuration file could not be coordinated for saving."
       }
     }
+  }
+
+  public static func prepareActivationApproval(in snapshot: ConfigurationDocument) async throws -> Edit {
+    try await prepareEdit(in: snapshot) { $0.requiresActivationReview = false }
   }
 
   @concurrent public static func prepareEdit(

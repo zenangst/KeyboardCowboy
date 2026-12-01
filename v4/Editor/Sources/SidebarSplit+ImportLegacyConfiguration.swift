@@ -64,7 +64,7 @@ extension SidebarSplit {
         lines.append(review.prefix(5).map(\.name).joined(separator: ", "))
         if review.count > 5 { lines.append("And \(review.count - 5) more.") }
       }
-      lines.append("The v3 file stays unchanged. Imported triggers require review before activation.")
+      lines.append("The v3 file stays unchanged. Review is required before workflows can run. Legacy triggers stay inactive.")
       return lines.joined(separator: "\n")
     }
   }

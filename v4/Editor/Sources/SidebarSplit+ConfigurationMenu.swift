@@ -45,6 +45,7 @@ extension SidebarSplit {
         if configuration.canImportLegacy {
           ImportLegacyConfiguration()
         }
+        ActivationReviewButton()
       }
     }
 

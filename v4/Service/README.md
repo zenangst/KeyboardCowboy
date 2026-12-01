@@ -34,7 +34,10 @@ In the Editor, choose **Import v3 Configuration…**, select the legacy
 `~/.config/keyboardcowboy/config.json` or an exported v3 JSON file, review
 the preview, then confirm. Import leaves v3 untouched and refuses to replace
 an existing v4 file. Legacy JSON arrays remain browse-only; versioned v4
-files at the default location support editing. To undo an import, close
+files at the default location support editing. Use **Review Activation…** to
+see which workflows can run and whether an explicit v4 application trigger
+will be installed. Confirming approval does not run workflows or turn on
+legacy triggers. To undo an import, close
 the v4 apps and move the v4 file out of its default location. The original
 v3 installation can continue using its own file.
 

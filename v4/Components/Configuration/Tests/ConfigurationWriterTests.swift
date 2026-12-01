@@ -75,6 +75,64 @@ private let source = #"""
   #expect(rename.document.file?.requiresActivationReview == true)
 }
 
+@Test func activationReviewShowsSupportedEffectsWithoutPromotingLegacyTriggers() async throws {
+  let pending = try await pendingActivationFixture()
+  let file = try #require(pending.file)
+  #expect(file.requiresActivationReview)
+  let review = file.activationReview()
+  #expect(review.runnableWorkflows.map(\.id) == ["window-stack"])
+  #expect(review.legacyTriggerWorkflows.map(\.id) == ["window-stack"])
+  #expect(review.applicationActivation?.bundleIdentifier == "com.example.fixture")
+
+  var ambiguous = file
+  let workflow = ambiguous.configurations[0].groups[0].workflows[0]
+  ambiguous.configurations[0].groups[0].workflows.append(workflow)
+  #expect(ambiguous.activationReview().runnableWorkflows.isEmpty)
+  #expect(ambiguous.activationReview().applicationActivation == nil)
+
+  var unsupported = file
+  unsupported.configurations[0].groups[0].workflows[0].commands += workflow.commands
+  #expect(unsupported.activationReview().runnableWorkflows.isEmpty)
+  #expect(unsupported.activationReview().applicationActivation == nil)
+}
+
+@Test func activationApprovalOnlyChangesTheFlagAndRefusesAStaleRevision() async throws {
+  let pending = try await pendingActivationFixture()
+  let approval = try await ConfigurationWriter.prepareActivationApproval(in: pending)
+  let approved = try #require(approval.document.file)
+  #expect(!approved.requiresActivationReview)
+  var expected = try #require(JSONSerialization.jsonObject(with: pending.source) as? [String: Any])
+  expected["requiresActivationReview"] = false
+  #expect(try NSDictionary(dictionary: expected).isEqual(JSONSerialization.jsonObject(with: approval.document.source)))
+
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let changed = pending.source + Data("\n".utf8)
+  try changed.write(to: location.url)
+  #expect(throws: ConfigurationWriter.SaveError.conflict) {
+    try ConfigurationWriter.save(approval, at: location)
+  }
+  #expect(try Data(contentsOf: location.url) == changed)
+  try pending.source.write(to: location.url)
+  try ConfigurationWriter.save(approval, at: location)
+  #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == false)
+}
+
+private func pendingActivationFixture() async throws -> ConfigurationDocument {
+  let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")
+  let fixture = try ConfigurationReader.load(from: fixtureURL)
+  let legacy = try await imported(source)
+  let trigger = legacy.configurations[0].groups[0].workflows[1].trigger
+  return try await ConfigurationWriter.prepareEdit(in: fixture) { file in
+    file.requiresActivationReview = true
+    file.configurations[0].groups[0].workflows[0].trigger = trigger
+    file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
+  }.document
+}
+
 @Test func saveRejectsStaleBytesAndKeepsOverrideAndV3ReadOnly() async throws {
   let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }

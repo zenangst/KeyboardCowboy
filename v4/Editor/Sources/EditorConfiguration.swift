@@ -10,10 +10,16 @@ final class EditorConfiguration {
     let snapshot: ConfigurationDocument
   }
 
+  struct ActivationDraft: Identifiable {
+    let id = UUID()
+    let snapshot: ConfigurationDocument
+    let review: ConfigurationFile.ActivationReview
+  }
+
   enum State {
     case loading
     case loaded(ConfigurationDocument)
-    case empty
+    case empty(ConfigurationDocument)
     case failed(String)
   }
 
@@ -59,6 +65,32 @@ final class EditorConfiguration {
 
   var canImportLegacy: Bool {
     location?.isDefault == true
+  }
+
+  private var activationSnapshot: ConfigurationDocument? {
+    guard location?.isDefault == true, hasUserSnapshot, reloadError == nil else { return nil }
+    switch state {
+    case .loaded(let document), .empty(let document):
+      return document.file?.requiresActivationReview == true ? document : nil
+    default:
+      return nil
+    }
+  }
+
+  var canReviewActivation: Bool { activationSnapshot != nil }
+
+  func activationDraft() -> ActivationDraft? {
+    guard let snapshot = activationSnapshot, let file = snapshot.file else { return nil }
+    return ActivationDraft(snapshot: snapshot, review: file.activationReview())
+  }
+
+  func approveActivation(_ draft: ActivationDraft) async throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    let edit = try await ConfigurationWriter.prepareActivationApproval(in: draft.snapshot)
+    try Task.checkCancellation()
+    guard activationSnapshot?.source == draft.snapshot.source else { throw ConfigurationWriter.SaveError.conflict }
+    try ConfigurationWriter.save(edit, at: location)
+    acceptSave(edit.document)
   }
 
   func importLegacy(_ preview: ConfigurationWriter.LegacyImport) throws {
@@ -158,7 +190,7 @@ final class EditorConfiguration {
 
   private func apply(_ document: ConfigurationDocument) {
     if case let .loaded(current) = state, current.source == document.source { return }
-    state = document.configurations.isEmpty ? .empty : .loaded(document)
+    state = document.configurations.isEmpty ? .empty(document) : .loaded(document)
 
     if selectedConfiguration == nil {
       selectedConfigurationID = configurations.first?.id

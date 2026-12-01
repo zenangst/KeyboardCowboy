@@ -1,0 +1,98 @@
+import Configuration
+import SwiftUI
+
+extension SidebarSplit {
+  struct ActivationReviewButton: View {
+    @Environment(EditorConfiguration.self) private var configuration
+    @State private var draft: EditorConfiguration.ActivationDraft?
+
+    var body: some View {
+      VStack {
+        if configuration.canReviewActivation {
+          Button("Review Activation…") { draft = configuration.activationDraft() }
+        }
+      }
+      .sheet(item: $draft) { draft in
+        ActivationReviewSheet(draft: draft)
+      }
+    }
+  }
+
+  struct ActivationReviewSheet: View {
+    @Environment(EditorConfiguration.self) private var configuration
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var error: String?
+    let draft: EditorConfiguration.ActivationDraft
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Review Configuration Activation").font(.headline)
+        Text("Approval applies to the entire configuration file. It does not run anything now.")
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Available to run manually").font(.subheadline.bold())
+            if draft.review.runnableWorkflows.isEmpty {
+              Text("No workflows can perform a supported action in this version.")
+            }
+            ForEach(draft.review.runnableWorkflows.indices, id: \.self) { index in
+              let row = draft.review.runnableWorkflows[index]
+              VStack(alignment: .leading) {
+                workflowName(row)
+                if let route = draft.review.applicationActivation, route.workflowID == row.id {
+                  Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
+                    .font(.caption)
+                }
+              }
+            }
+            Text("Legacy triggers and shortcuts stay inactive").font(.subheadline.bold())
+            if draft.review.legacyTriggerWorkflows.isEmpty {
+              Text("No preserved legacy trigger or shortcut data.")
+            }
+            ForEach(draft.review.legacyTriggerWorkflows.indices, id: \.self) { index in
+              workflowName(draft.review.legacyTriggerWorkflows[index])
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 250)
+        if let error {
+          Text(error).font(.caption).foregroundStyle(.red)
+        }
+        HStack {
+          Spacer()
+          Button("Cancel", role: .cancel) { dismiss() }
+            .keyboardShortcut(.cancelAction)
+          Button("Approve Configuration") { approve() }
+        }
+        .disabled(saving)
+      }
+      .padding(20)
+      .frame(width: 490)
+      .interactiveDismissDisabled(saving)
+    }
+
+    private func workflowName(_ workflow: ConfigurationFile.ActivationReview.Workflow) -> some View {
+      VStack(alignment: .leading) {
+        Text(workflow.name)
+        Text("\(workflow.configurationName) › \(workflow.groupName)")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+    }
+
+    private func approve() {
+      saving = true
+      error = nil
+      Task {
+        defer { saving = false }
+        do {
+          try await configuration.approveActivation(draft)
+          dismiss()
+        } catch {
+          self.error = error.localizedDescription
+        }
+      }
+    }
+  }
+}

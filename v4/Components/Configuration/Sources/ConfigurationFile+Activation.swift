@@ -1,0 +1,100 @@
+import Commands
+import Foundation
+
+public extension ConfigurationFile {
+  static let serviceBundleIdentifier = "com.zenangst.keyboardcowboy.v4"
+
+  struct ActivationReview: Sendable {
+    public struct Workflow: Sendable {
+      public let id: String
+      public let name: String
+      public let groupName: String
+      public let configurationName: String
+    }
+
+    public let runnableWorkflows: [Workflow]
+    public let legacyTriggerWorkflows: [Workflow]
+    public let applicationActivation: ApplicationActivation?
+  }
+
+  struct ApplicationActivation: Sendable {
+    public let workflowID: String
+    public let bundleIdentifier: String
+  }
+
+  /// Describe effects the current Service supports after approval, without changing any settings.
+  func activationReview() -> ActivationReview {
+    var runnable: [ActivationReview.Workflow] = []
+    var legacy: [ActivationReview.Workflow] = []
+    let counts = workflowIDCounts
+    for configuration in configurations {
+      for group in configuration.groups {
+        for workflow in group.workflows {
+          let row = ActivationReview.Workflow(
+            id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
+          )
+          if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
+             case .windowStack = workflow.executionSupport {
+            runnable.append(row)
+          }
+          if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
+            legacy.append(row)
+          }
+        }
+      }
+    }
+    let activation = applicationActivation()
+    return ActivationReview(
+      runnableWorkflows: runnable, legacyTriggerWorkflows: legacy,
+      applicationActivation: activation.flatMap { candidate in
+        runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
+      },
+    )
+  }
+
+  /// Find the one eligible explicit rule. The caller must also enforce approval.
+  func applicationActivation(excluding serviceID: String = Self.serviceBundleIdentifier) -> ApplicationActivation? {
+    var candidates: [ApplicationActivation] = []
+    for configuration in configurations where configuration.userModes == nil {
+      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
+        for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
+          guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
+                Self.isExactBundleID(bundleID) else { continue }
+          candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
+        }
+      }
+    }
+    guard candidates.count == 1, let rule = candidates.first,
+          workflowIDCounts[rule.workflowID] == 1 else { return nil }
+    return rule
+  }
+
+  private var workflowIDCounts: [String: Int] {
+    configurations.flatMap(\.groups).flatMap(\.workflows).reduce(into: [:]) { $0[$1.id, default: 0] += 1 }
+  }
+
+  private static func isExactBundleID(_ id: String) -> Bool {
+    let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+    return id.contains(".") && id.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
+      !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)
+    }
+  }
+}
+
+public extension ConfigurationDocument.Workflow {
+  enum ExecutionSupport: Sendable {
+    case noOp, unsupported, windowStack(Command.WindowFocus)
+  }
+
+  var executionSupport: ExecutionSupport {
+    var supported: Command.WindowFocus?
+    for row in commands where row.isEnabled != false {
+      guard case let .windowFocus(command) = row.content else { return .unsupported }
+      if command.meta.isEnabled {
+        guard supported == nil, command.kind == .cycleWindowStack else { return .unsupported }
+        supported = command
+      }
+    }
+    return supported.map(ExecutionSupport.windowStack) ?? .noOp
+  }
+}
