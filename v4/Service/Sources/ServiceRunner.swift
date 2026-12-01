@@ -6,21 +6,37 @@ import HostInput
 import MachPortSystem
 import OSLog
 import ServiceIPC
-import WindowFeature
 import WorkflowRuntime
 
 @MainActor
 final class ServiceRunner {
   private enum Action: Sendable {
-    case focus(Command.WindowFocus.CycleAction), fill, keyboardSequence(Command.KeyboardSequence)
+    case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
+    case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
   }
 
+  private struct RunState: Sendable {
+    struct Target: Sendable {
+      let pid: pid_t
+      let launchDate: Date
+
+      func matches(_ app: NSRunningApplication?) -> Bool {
+        app?.processIdentifier == pid && app?.launchDate == launchDate
+      }
+    }
+
+    var changed = false
+    var keyboardTarget: Target?
+  }
+
+  private enum RunFailure: Error { case keyboardTargetChanged }
+
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
-  private let scheduler: WorkflowRuntime.Scheduler<Action, Bool>
+  private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
   private var isRunning = false
 
   init() {
-    let focus = Window.Spatial.Focus()
+    let windows = ServiceWindowCommands()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
@@ -33,31 +49,22 @@ final class ServiceRunner {
         return .init(context: context, output: "")
       default: break
       }
+      var state = context.snapshot
+      if let target = state.keyboardTarget, !target.matches(frontmost) {
+        throw RunFailure.keyboardTargetChanged
+      }
       let changed = switch step.payload {
-      case .focus(.nextInStack): try await focus.cycleWindowStack(.next)
-      case .focus(.previousInStack): try await focus.cycleWindowStack(.previous)
-      case .focus(.nextInSpace): try await focus.cycleInCurrentSpace(.next)
-      case .focus(.previousInSpace): try await focus.cycleInCurrentSpace(.previous)
-      case .fill: try await Self.fillWindow(in: frontmost)
+      case .focus(let kind): try await windows.runFocus(kind, in: frontmost)
+      case .tiling(let kind): try await windows.runTiling(kind, in: frontmost)
+      case .management(let kind): try await windows.runManagement(kind, in: frontmost)
+      case .tidy(let command): try await windows.runTidy(command, in: frontmost)
+      case .bulk(let kind): try await windows.runBulk(kind)
       case .keyboardSequence(let sequence):
         try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       }
-      return .init(snapshot: changed, output: "")
+      state.changed = state.changed || changed
+      return .init(snapshot: state, output: "")
     })
-  }
-
-  private static func fillWindow(in application: NSRunningApplication?) async throws -> Bool {
-    let screens = NSScreen.screens
-    guard let application, let primary = screens.first else { return false }
-
-    func ax(_ frame: CGRect) -> CGRect {
-      CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
-    }
-    let displays = screens.map { WindowManagement.Display(bounds: ax($0.frame), visibleBounds: ax($0.visibleFrame)) }
-    guard let frame = try await WindowManagement.fillFocusedWindow(in: application.processIdentifier, displays: displays)
-    else { return false }
-
-    return frame.original != frame.observed
   }
 
   func run(
@@ -75,49 +82,95 @@ final class ServiceRunner {
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
 
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
-    switch workflow.executionSupport {
-    case .unsupported: throw .unsupportedWorkflow
-    case .noOp: return try await execute(nil, id: id, lane: lane, origin: origin)
-    case .windowFocus(let action, let metadata):
-      return try await execute(.init(metadata: metadata, payload: .focus(action)), id: id, lane: lane, origin: origin)
-    case .windowFill(let metadata):
-      return try await execute(.init(metadata: metadata, payload: .fill), id: id, lane: lane, origin: origin)
-    case .keyboardSequence(let sequence):
-      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
+    guard case .steps(let supported) = workflow.executionSupport else { throw .unsupportedWorkflow }
 
-      return try await execute(.init(metadata: sequence.meta, payload: .keyboardSequence(sequence)),
-                               id: id, lane: lane, origin: origin)
+    let steps: [WorkflowRuntime.Step<Action>] = supported.map { step in
+      switch step {
+      case .windowFocus(let action, let metadata): .init(metadata: metadata, payload: .focus(action))
+      case .windowTiling(let command): .init(metadata: command.meta, payload: .tiling(command.kind))
+      case .windowManagement(let command): .init(metadata: command.meta, payload: .management(command.kind))
+      case .windowTidy(let command): .init(metadata: command.meta, payload: .tidy(command))
+      case .windowSystem(let command): .init(metadata: command.meta, payload: .bulk(command.kind))
+      case .keyboardSequence(let sequence): .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
+      }
     }
+    return try await execute(steps, id: id, lane: lane, origin: origin)
   }
 
   func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     let action: Action = switch id {
-    case .nextWindowInStack: .focus(.nextInStack)
-    case .previousWindowInStack: .focus(.previousInStack)
-    case .nextWindowInSpace: .focus(.nextInSpace)
-    case .previousWindowInSpace: .focus(.previousInSpace)
-    case .fillWindow: .fill
+    case .nextWindowInStack: .focus(.moveFocusToNextWindowInStack)
+    case .previousWindowInStack: .focus(.moveFocusToPreviousWindowInStack)
+    case .nextWindowInSpace: .focus(.moveFocusToNextWindowGlobal)
+    case .previousWindowInSpace: .focus(.moveFocusToPreviousWindowGlobal)
+    case .focusLeft: .focus(.moveFocusToNextWindowOnLeft)
+    case .focusRight: .focus(.moveFocusToNextWindowOnRight)
+    case .focusUp: .focus(.moveFocusToNextWindowUpwards)
+    case .focusDown: .focus(.moveFocusToNextWindowDownwards)
+    case .focusTopLeft: .focus(.moveFocusToNextWindowUpperLeftQuarter)
+    case .focusTopRight: .focus(.moveFocusToNextWindowUpperRightQuarter)
+    case .focusBottomLeft: .focus(.moveFocusToNextWindowLowerLeftQuarter)
+    case .focusBottomRight: .focus(.moveFocusToNextWindowLowerRightQuarter)
+    case .focusCenter: .focus(.moveFocusToNextWindowCenter)
+    case .nextWindowInApp: .focus(.moveFocusToNextWindowFront)
+    case .previousWindowInApp: .focus(.moveFocusToPreviousWindowFront)
+    case .fillWindow: .tiling(.fill)
+    case .centerWindow: .tiling(.center)
+    case .tileLeft: .tiling(.left)
+    case .tileRight: .tiling(.right)
+    case .tileTop: .tiling(.top)
+    case .tileBottom: .tiling(.bottom)
+    case .tileTopLeft: .tiling(.topLeft)
+    case .tileTopRight: .tiling(.topRight)
+    case .tileBottomLeft: .tiling(.bottomLeft)
+    case .tileBottomRight: .tiling(.bottomRight)
+    case .zoomWindow: .tiling(.zoom)
+    case .previousWindowSize: .tiling(.previousSize)
+    case .arrangeLeftRight: .tiling(.arrangeLeftRight)
+    case .arrangeRightLeft: .tiling(.arrangeRightLeft)
+    case .arrangeTopBottom: .tiling(.arrangeTopBottom)
+    case .arrangeBottomTop: .tiling(.arrangeBottomTop)
+    case .arrangeLeftQuarters: .tiling(.arrangeLeftQuarters)
+    case .arrangeRightQuarters: .tiling(.arrangeRightQuarters)
+    case .arrangeTopQuarters: .tiling(.arrangeTopQuarters)
+    case .arrangeBottomQuarters: .tiling(.arrangeBottomQuarters)
+    case .arrangeDynamicQuarters: .tiling(.arrangeDynamicQuarters)
+    case .arrangeQuarters: .tiling(.arrangeQuarters)
+    case .moveToNextDisplay: .management(.moveToNextDisplay(mode: .center))
+    case .moveToNextDisplayRelative: .management(.moveToNextDisplay(mode: .relative))
+    case .tidyWindows: .tidy(.init())
+    case .fillAllWindows: .bulk(.fillAllOpenWindows)
+    case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
     }
-    return try await execute(.init(metadata: .init(), payload: action), id: id.rawValue, lane: .serial, direct: true)
+    return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }
 
   private func execute(
-    _ step: WorkflowRuntime.Step<Action>?, id: String, lane: WorkflowRuntime.Lane,
+    _ steps: [WorkflowRuntime.Step<Action>], id: String, lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual, direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
-    guard let step else { return .noOp }
+    guard !steps.isEmpty else { return .noOp }
     guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+
+    var state = RunState()
+    if steps.contains(where: { if case .keyboardSequence = $0.payload { true } else { false } }) {
+      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            let launchDate = app.launchDate, app.processIdentifier != getpid() else { return .noOp }
+
+      state.keyboardTarget = .init(pid: app.processIdentifier, launchDate: launchDate)
+    }
 
     isRunning = true
     defer { isRunning = false }
 
     let request = WorkflowRuntime.Request(
-      workflowID: id, origin: origin, steps: [step],
+      workflowID: id, origin: origin, steps: steps,
     )
     do {
-      let result = try await scheduler.start(request, from: .init(snapshot: false), lane: lane).value
-      return result.context.snapshot ? .succeeded : .noOp
+      let result = try await scheduler.start(request, from: .init(snapshot: state), lane: lane).value
+      return result.context.snapshot.changed ? .succeeded : .noOp
     } catch {
       log.error("Execution failed: \(String(describing: error), privacy: .private)")
       throw direct ? .commandFailed : .workflowFailed

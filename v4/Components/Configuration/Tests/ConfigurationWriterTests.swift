@@ -90,10 +90,10 @@ private let source = #"""
   #expect(ambiguous.activationReview().runnableWorkflows.isEmpty)
   #expect(ambiguous.activationReview().applicationActivation == nil)
 
-  var unsupported = file
-  unsupported.configurations[0].groups[0].workflows[0].commands += workflow.commands
-  #expect(unsupported.activationReview().runnableWorkflows.isEmpty)
-  #expect(unsupported.activationReview().applicationActivation == nil)
+  var multiStep = file
+  multiStep.configurations[0].groups[0].workflows[0].commands += workflow.commands
+  #expect(multiStep.activationReview().runnableWorkflows.map(\.id) == ["window-stack"])
+  #expect(multiStep.activationReview().applicationActivation == nil)
 }
 
 @Test func activationApprovalOnlyChangesTheFlagAndRefusesAStaleRevision() async throws {
@@ -157,11 +157,13 @@ private let source = #"""
   let document = try ConfigurationReader.load(from: url)
   var file = try #require(document.file)
   var workflow = file.configurations[0].groups[0].workflows[0]
-  guard case .windowFill(let meta) = workflow.executionSupport else {
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .windowTiling(let command) = steps[0] else {
     Issue.record("Expected a runnable Window Fill workflow")
     return
   }
-  #expect(meta.id == "fill-command")
+  #expect(command.kind == .fill)
+  #expect(command.meta.id == "fill-command")
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["window-fill"])
 
   workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
@@ -169,10 +171,34 @@ private let source = #"""
   file.configurations[0].groups[0].workflows[0] = workflow
   #expect(file.keyboardActivation() == nil)
   #expect(file.applicationActivation() == nil)
+}
 
-  workflow.commands.append(workflow.commands[0])
+@Test func ordersAllSupportedStepsSkipsDisabledRowsAndRejectsAnEnabledUnsupportedTail() throws {
+  let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedOrderedWorkflow.json")
+  let document = try ConfigurationReader.load(from: url)
+  let file = try #require(document.file)
+  var workflow = file.configurations[0].groups[0].workflows[0]
+  let decoder = JSONDecoder()
+  func unknownRow(enabled: Bool) throws -> ConfigurationDocument.CommandRow {
+    try decoder.decode(ConfigurationDocument.CommandRow.self, from: Data("""
+    {"id":"unknown","name":"Unknown","isEnabled":\(enabled),"content":{"unsupported":{}}}
+    """.utf8))
+  }
+  workflow.commands.insert(try unknownRow(enabled: false), at: 0)
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 3,
+        case .windowTiling(let fill) = steps[0],
+        case .keyboardSequence(let keys) = steps[1],
+        case .windowTiling(let repeatFill) = steps[2] else {
+    Issue.record("Expected the three supported commands in saved order")
+    return
+  }
+  #expect(fill.kind == .fill)
+  #expect([fill.meta.id, keys.meta.id, repeatFill.meta.id] == ["first-fill", "fixed-keys", "repeat-fill"])
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["fill-then-keys", "window-center"])
+
+  workflow.commands.append(try unknownRow(enabled: true))
   guard case .unsupported = workflow.executionSupport else {
-    Issue.record("Expected multiple enabled commands to remain unsupported")
+    Issue.record("Expected an unsupported tail to reject the entire workflow")
     return
   }
 }
@@ -190,7 +216,8 @@ private let source = #"""
   let workflow = file.configurations[0].groups[0].workflows[0]
   #expect(file.requiresActivationReview)
   #expect(workflow.commands[0].legacyPayload?.source.contains(#""opaque":[1,2]"#) == true)
-  guard case .windowFill = workflow.executionSupport else {
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .windowTiling(let command) = steps[0], command.kind == .fill else {
     Issue.record("Expected the imported Fill to be recognized")
     return
   }
@@ -206,7 +233,8 @@ private var windowFocusFixtureURL: URL {
   let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedKeyboardSequenceWorkflow.json")
   let document = try ConfigurationReader.load(from: url)
   var file = try #require(document.file)
-  guard case .keyboardSequence(let sequence) = file.configurations[0].groups[0].workflows[0].executionSupport else {
+  guard case .steps(let steps) = file.configurations[0].groups[0].workflows[0].executionSupport, steps.count == 1,
+        case .keyboardSequence(let sequence) = steps[0] else {
     Issue.record("Expected an explicit runnable sequence")
     return
   }

@@ -31,7 +31,7 @@ extension DetailSplit {
       VStack(alignment: .leading) {
         Text(command.name)
         switch command.content {
-        case .windowFocus, .windowTiling:
+        case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem:
           EmptyView()
         case let .keyboardSequence(sequence):
           if !sequence.isValid {

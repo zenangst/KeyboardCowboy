@@ -28,6 +28,13 @@ public extension Command.WindowFocus {
       default: nil
       }
     }
+
+    public var isSupportedManually: Bool {
+      switch self {
+      case .moveFocusToNextWindow, .moveFocusToPreviousWindow: false // Stage Manager
+      default: true
+      }
+    }
   }
 
   enum CycleAction: Equatable, Sendable {

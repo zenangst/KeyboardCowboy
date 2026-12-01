@@ -1,0 +1,245 @@
+import AccessibilitySystem
+import AppKit
+import Commands
+import SystemFeature
+import WindowFeature
+
+@MainActor
+final class ServiceWindowCommands {
+  private let focus = Window.Spatial.Focus()
+  private let accessibility = AccessibilitySystem.Client()
+  private lazy var system = SystemCommand.Executor()
+  private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
+
+  func runFocus(_ kind: Command.WindowFocus.Kind, in app: NSRunningApplication?) async throws -> Bool {
+    if let cycle = kind.cycleAction {
+      return switch cycle {
+      case .nextInStack: try await focus.cycleWindowStack(.next)
+      case .previousInStack: try await focus.cycleWindowStack(.previous)
+      case .nextInSpace: try await focus.cycleInCurrentSpace(.next)
+      case .previousInSpace: try await focus.cycleInCurrentSpace(.previous)
+      }
+    }
+
+    let displays = Self.displays()
+    func directional(_ direction: WindowFocus.DirectionalSearch.Direction) async throws -> Bool {
+      try await focus.directional(direction, visibleFrames: displays.map(\.visibleBounds),
+                                  mainDisplayFrame: displays.first?.bounds)
+    }
+    switch kind {
+    case .moveFocusToNextWindowOnLeft: return try await directional(.left)
+    case .moveFocusToNextWindowOnRight: return try await directional(.right)
+    case .moveFocusToNextWindowUpwards: return try await directional(.up)
+    case .moveFocusToNextWindowDownwards: return try await directional(.down)
+    case .moveFocusToNextWindowFront, .moveFocusToPreviousWindowFront:
+      guard let app else { return false }
+
+      return try await cycleApp(app, previous: kind == .moveFocusToPreviousWindowFront)
+    default: break
+    }
+
+    guard let app, let window = try await focusedWindow(in: app),
+          let display = Self.display(for: window.frame, in: displays) else { return false }
+
+    return switch kind {
+    case .moveFocusToNextWindowCenter: try await focus.center(in: display.bounds, visibleFrame: display.visibleBounds)
+    case .moveFocusToNextWindowUpperLeftQuarter: try await focus.quarter(.topLeft, in: display.bounds)
+    case .moveFocusToNextWindowUpperRightQuarter: try await focus.quarter(.topRight, in: display.bounds)
+    case .moveFocusToNextWindowLowerLeftQuarter: try await focus.quarter(.bottomLeft, in: display.bounds)
+    case .moveFocusToNextWindowLowerRightQuarter: try await focus.quarter(.bottomRight, in: display.bounds)
+    default: false
+    }
+  }
+
+  private func cycleApp(_ app: NSRunningApplication, previous: Bool) async throws -> Bool {
+    guard let before = try await focusedWindow(in: app), let launchDate = app.launchDate else {
+      appHistory = nil
+      return false
+    }
+
+    let pid = app.processIdentifier
+    let active: @Sendable () -> Bool = { Self.isFrontmost(app) }
+    let history = appHistory.flatMap { $0.pid == pid && $0.launchDate == launchDate ? $0.history : nil }
+    let changed = if previous {
+      try await WindowFocus.previousWindow(in: pid, history: history, using: accessibility, isAppActive: active)
+    } else {
+      try await WindowFocus.nextWindow(in: pid, using: accessibility, isAppActive: active)
+    }
+    if changed, let after = try await focusedWindow(in: app), after.id != before.id {
+      appHistory = (pid, launchDate, .init(processIdentifier: pid, current: after.id, previous: before.id))
+    }
+    return changed
+  }
+
+  func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?) async throws -> Bool {
+    switch kind {
+    case .fill: return try await runManagement(.fullscreen(padding: 0), in: app)
+    case .center: return try await runManagement(.center, in: app)
+    default: break
+    }
+    guard let app, let action = WindowTiling.Action(rawValue: kind.rawValue),
+          let window = try await focusedWindow(in: app) else { return false }
+
+    if kind.rawValue.hasPrefix("arrange") {
+      guard let display = Self.display(for: window.frame, in: Self.displays()) else { return false }
+
+      let count = Self.inventory().count { $0.frame.intersects(display.visibleBounds) }
+      if kind == .arrangeDynamicQuarters {
+        return try await WindowTiling.arrangeDynamicQuarters(
+          in: app.processIdentifier, eligibleWindowCount: count, visibleBounds: display.visibleBounds,
+          margin: 0, using: accessibility,
+        ) != nil
+      }
+      guard let resolved = WindowTiling.resolvedAction(action, eligibleWindowCount: count) else { return false }
+
+      return try await WindowTiling.execute(resolved, onFocusedWindow: window.id, of: app, using: accessibility)
+    }
+    return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
+  }
+
+  func runManagement(_ kind: Command.WindowManagement.Kind, in app: NSRunningApplication?) async throws -> Bool {
+    guard let app, Self.isFrontmost(app) else { return false }
+
+    let pid = app.processIdentifier
+    let displays = Self.displays()
+    let frame: WindowManagement.FrameResult?
+    switch kind {
+    case .fullscreen(let padding):
+      // Legacy Window Management fullscreen means filling the usable display, not entering a full-screen Space.
+      frame = try await WindowManagement.fillFocusedWindow(in: pid, displays: displays, padding: CGFloat(padding),
+                                                           using: accessibility)
+    case .center:
+      guard case .centered(let centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
+        in: pid, displays: displays, using: accessibility,
+      ) else { return false }
+
+      frame = centered
+    case .move(let distance, let direction, let padding, let constrained):
+      frame = try await WindowManagement.moveFocusedWindow(
+        in: pid, direction: Self.direction(direction), distance: CGFloat(distance),
+        constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
+        using: accessibility,
+      )
+    case .increaseSize(let distance, let direction, let padding, let constrained):
+      frame = try await WindowManagement.resizeFocusedWindow(
+        in: pid, change: .grow, direction: Self.direction(direction), distance: CGFloat(distance),
+        constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
+        using: accessibility,
+      )
+    case .decreaseSize(let distance, let direction, let constrained):
+      frame = try await WindowManagement.resizeFocusedWindow(
+        in: pid, change: .shrink, direction: Self.direction(direction), distance: CGFloat(distance),
+        constraint: constrained ? .visibleArea(displays: displays) : .unconstrained, using: accessibility,
+      )
+    case .anchor(let direction, let padding):
+      frame = try await WindowManagement.anchorFocusedWindow(
+        in: pid, direction: Self.direction(direction), displays: displays, padding: CGFloat(padding), using: accessibility,
+      )
+    case .moveToNextDisplay(let mode):
+      frame = try await WindowManagement.moveFocusedWindowToNextDisplay(
+        in: pid, displays: displays, mode: mode == .center ? .center : .relative, using: accessibility,
+      )
+    }
+    guard let frame else { return false }
+
+    return frame.original != frame.observed
+  }
+
+  func runTidy(_ command: Command.WindowTidy, in app: NSRunningApplication?) async throws -> Bool {
+    guard let app, let anchor = try await focusedWindow(in: app),
+          let display = Self.display(for: anchor.frame, in: Self.displays()) else { return false }
+
+    let rules = command.rules.compactMap { rule in
+      WindowTiling.Action(rawValue: rule.tiling.rawValue).map {
+        WindowTidy.Rule(bundleIdentifier: rule.bundleIdentifier, tiling: $0)
+      }
+    }
+    let result = try await WindowTidy.runNative(.init(id: command.meta.id, rules: rules), inventory: {
+      guard Self.isFrontmost(app) else { return [] }
+
+      let windows = Self.inventory()
+      guard let current = windows.first(where: { $0.id == anchor.id && $0.owner == anchor.owner }) else { return [] }
+
+      return [current] + windows.filter { $0.id != anchor.id }
+    }, visibleFrame: display.visibleBounds, using: accessibility)
+    return !result.applied.isEmpty
+  }
+
+  func runBulk(_ kind: Command.WindowSystem.Kind) async throws -> Bool {
+    let action: SystemCommand.Action = switch kind {
+    case .fillAllOpenWindows: .fillAllOpenWindows
+    case .minimizeAllOpenWindows: .minimizeAllOpenWindows
+    }
+    return try await system.run(action) == .invoked
+  }
+
+  private func focusedWindow(in app: NSRunningApplication) async throws -> WindowTidy.Window? {
+    let pid = app.processIdentifier
+    guard pid > 0, pid != getpid(), Self.isFrontmost(app) else { return nil }
+
+    let id = try await accessibility.withApplication(processIdentifier: pid) { session -> CGWindowID? in
+      guard let window = try session.focusedWindow() else { return nil }
+
+      return try session.windowIDCandidate(for: window)
+    }
+    guard let id, Self.isFrontmost(app) else { return nil }
+
+    return Self.inventory().first { $0.id == id && $0.owner == pid }
+  }
+
+  private nonisolated static func isFrontmost(_ app: NSRunningApplication) -> Bool {
+    NSWorkspace.shared.frontmostApplication?.isEqual(app) == true
+  }
+
+  private static func inventory() -> [WindowTidy.Window] {
+    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] ?? []
+    let bundles = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0.bundleIdentifier) },
+                             uniquingKeysWith: { first, _ in first })
+    return rows.compactMap { row in
+      guard row[kCGWindowLayer as String] as? Int == 0,
+            let id = row[kCGWindowNumber as String] as? CGWindowID,
+            let owner = row[kCGWindowOwnerPID as String] as? pid_t, owner != getpid(),
+            let alpha = row[kCGWindowAlpha as String] as? Double, alpha > 0,
+            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+            let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 0, frame.height > 0
+      else { return nil }
+
+      return .init(id: id, owner: owner, frame: frame, bundleIdentifier: bundles[owner] ?? nil,
+                   ownerName: row[kCGWindowOwnerName as String] as? String ?? "", alpha: alpha)
+    }
+  }
+
+  private static func displays() -> [WindowManagement.Display] {
+    let screens = NSScreen.screens
+    guard let primary = screens.first else { return [] }
+
+    func ax(_ frame: CGRect) -> CGRect {
+      CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+    return screens.map { .init(bounds: ax($0.frame), visibleBounds: ax($0.visibleFrame)) }
+  }
+
+  private static func display(for frame: CGRect, in displays: [WindowManagement.Display]) -> WindowManagement.Display? {
+    func overlap(_ display: WindowManagement.Display) -> CGFloat {
+      let area = display.bounds.intersection(frame)
+      return area.isNull ? 0 : area.width * area.height
+    }
+    guard let display = displays.max(by: { overlap($0) < overlap($1) }), overlap(display) > 0 else { return nil }
+
+    return display
+  }
+
+  private static func direction(_ value: Command.WindowManagement.Direction) -> WindowManagement.Direction {
+    switch value {
+    case .topLeading: .topLeading
+    case .top: .top
+    case .topTrailing: .topTrailing
+    case .leading: .leading
+    case .trailing: .trailing
+    case .bottomLeading: .bottomLeading
+    case .bottom: .bottom
+    case .bottomTrailing: .bottomTrailing
+    }
+  }
+}

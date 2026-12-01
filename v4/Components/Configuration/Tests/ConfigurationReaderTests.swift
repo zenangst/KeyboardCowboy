@@ -82,11 +82,11 @@ import Testing
   }
 }
 
-@Test func otherTilingKindsRemainUnsupportedAndMalformedFillIsInvalid() throws {
+@Test func unknownTilingKindsRemainUnsupportedAndMalformedFillIsInvalid() throws {
   let data = Data("""
   [{"id":"config","name":"Config","groups":[{"name":"Group","workflows":[
     {"name":"Tiling","commands":[
-      {"windowTilingCommand":{"kind":"left"}},
+      {"windowTilingCommand":{"kind":"futureTiling"}},
       {"windowTilingCommand":{"kind":"fill"}}
     ]}
   ]}]}]
@@ -97,4 +97,43 @@ import Testing
     Issue.record("Expected unsupported tiling and invalid Fill")
     return
   }
+}
+
+@Test func recognizesLegacyWindowFamiliesWithoutPromotingOtherSystemCommands() throws {
+  let data = Data("""
+  [{"id":"config","name":"Config","groups":[{"name":"Group","workflows":[
+    {"name":"Windows","commands":[
+      {"windowFocusCommand":{"kind":"moveFocusToNextWindowOnLeft","meta":{"id":"focus","name":"Left","enabled":true}}},
+      {"windowTilingCommand":{"kind":"arrangeDynamicQuarters","meta":{"id":"tiles","name":"Quarters","enabled":true}}},
+      {"windowManagementCommand":{"kind":{"move":{"by":30,"direction":"leading","constrainedToScreen":true}},"meta":{"id":"move","name":"Move","enabled":true}}},
+      {"bundledCommand":{"kind":{"tidy":{"command":{"id":"inner","rules":[{"bundleIdentifier":"com.example.fixture","tiling":"left"}]}}},"meta":{"id":"tidy","name":"Tidy","enabled":true}}},
+      {"systemCommand":{"kind":"minimizeAllOpenWindows","meta":{"id":"minimize","name":"Minimize","enabled":true}}},
+      {"systemCommand":{"kind":"hideAllApps","meta":{"id":"hide","name":"Hide","enabled":true}}}
+    ]}
+  ]}]}]
+  """.utf8)
+  let document = try ConfigurationReader.parse(data)
+  var workflow = document.configurations[0].groups[0].workflows[0]
+  let rows = workflow.commands
+  guard case .windowFocus = rows[0].content,
+        case .windowTiling(let tiling) = rows[1].content,
+        case .windowManagement(let management) = rows[2].content,
+        case .windowTidy(let tidy) = rows[3].content,
+        case .windowSystem(let system) = rows[4].content,
+        case .unsupported = rows[5].content else {
+    Issue.record("Expected typed window commands and an unsupported non-window System command")
+    return
+  }
+  #expect(tiling.kind == .arrangeDynamicQuarters)
+  #expect(management.kind == .move(by: 30, direction: .leading, padding: 0, constrainedToScreen: true))
+  #expect(tidy.rules.map(\.bundleIdentifier) == ["com.example.fixture"])
+  #expect(system.kind == .minimizeAllOpenWindows)
+  #expect(document.file == nil)
+
+  workflow.commands.removeLast()
+  guard case .steps(let steps) = workflow.executionSupport else {
+    Issue.record("Expected supported window steps")
+    return
+  }
+  #expect(steps.count == 5)
 }

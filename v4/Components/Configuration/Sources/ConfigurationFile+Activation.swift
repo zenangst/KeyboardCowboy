@@ -68,7 +68,7 @@ public extension ConfigurationFile {
           guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
-                case .windowFocus = workflow.executionSupport else { continue }
+                workflow.executionSupport.supportsActivationTrigger else { continue }
 
           candidates.append(.init(workflowID: workflow.id, chord: chord))
         }
@@ -88,7 +88,7 @@ public extension ConfigurationFile {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
                 Self.isExactBundleID(bundleID),
-                case .windowFocus = workflow.executionSupport else { continue }
+                workflow.executionSupport.supportsActivationTrigger else { continue }
 
           candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
         }
@@ -114,42 +114,68 @@ public extension ConfigurationFile {
 
 public extension ConfigurationDocument.Workflow {
   enum ExecutionSupport: Sendable {
-    case noOp, unsupported
-    case windowFocus(Command.WindowFocus.CycleAction, metadata: Command.Metadata)
-    case windowFill(metadata: Command.Metadata)
-    case keyboardSequence(Command.KeyboardSequence)
+    case unsupported
+    case steps([ExecutionStep])
 
     fileprivate var isRunnable: Bool {
-      switch self {
-      case .windowFocus, .windowFill, .keyboardSequence: true
-      case .noOp, .unsupported: false
-      }
+      guard case .steps(let steps) = self else { return false }
+
+      return !steps.isEmpty
+    }
+
+    fileprivate var supportsActivationTrigger: Bool {
+      guard case .steps(let steps) = self, steps.count == 1, case .windowFocus(let kind, _) = steps[0]
+      else { return false }
+
+      return kind.cycleAction != nil
     }
   }
 
+  enum ExecutionStep: Sendable {
+    case windowFocus(Command.WindowFocus.Kind, metadata: Command.Metadata)
+    case windowTiling(Command.WindowTiling)
+    case windowManagement(Command.WindowManagement)
+    case windowTidy(Command.WindowTidy)
+    case windowSystem(Command.WindowSystem)
+    case keyboardSequence(Command.KeyboardSequence)
+  }
+
   var executionSupport: ExecutionSupport {
-    var supported: ExecutionSupport = .noOp
+    var steps: [ExecutionStep] = []
     for row in commands where row.isEnabled != false {
       switch row.content {
       case let .windowFocus(command):
         guard command.meta.isEnabled else { continue }
-        guard case .noOp = supported, let action = command.kind.cycleAction else { return .unsupported }
+        guard command.kind.isSupportedManually else { return .unsupported }
 
-        supported = .windowFocus(action, metadata: command.meta)
+        steps.append(.windowFocus(command.kind, metadata: command.meta))
       case let .windowTiling(command):
         guard command.meta.isEnabled else { continue }
-        guard case .noOp = supported else { return .unsupported }
 
-        supported = .windowFill(metadata: command.meta)
+        steps.append(.windowTiling(command))
+      case let .windowManagement(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.kind.isValid else { return .unsupported }
+
+        steps.append(.windowManagement(command))
+      case let .windowTidy(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.rules.allSatisfy(\.isValid) else { return .unsupported }
+
+        steps.append(.windowTidy(command))
+      case let .windowSystem(command):
+        guard command.meta.isEnabled else { continue }
+
+        steps.append(.windowSystem(command))
       case let .keyboardSequence(command):
         guard command.meta.isEnabled else { continue }
-        guard case .noOp = supported, command.isValid else { return .unsupported }
+        guard command.isValid else { return .unsupported }
 
-        supported = .keyboardSequence(command)
+        steps.append(.keyboardSequence(command))
       case .unsupported, .invalid:
         return .unsupported
       }
     }
-    return supported
+    return .steps(steps)
   }
 }

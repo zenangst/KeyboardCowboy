@@ -69,6 +69,9 @@ public struct ConfigurationDocument: Sendable {
     public enum Content: Codable, Sendable {
       case windowFocus(Command.WindowFocus)
       case windowTiling(Command.WindowTiling)
+      case windowManagement(Command.WindowManagement)
+      case windowTidy(Command.WindowTidy)
+      case windowSystem(Command.WindowSystem)
       case keyboardSequence(Command.KeyboardSequence)
       case unsupported
       case invalid(String)

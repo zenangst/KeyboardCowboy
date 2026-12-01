@@ -210,6 +210,28 @@ The log distinguishes a polling miss from a route failure and generic fallback.
 
 ## Window focus and management
 
+### Window command batch
+
+Use `kc command list` to see the installed Service's exact command IDs.
+Verify native tiling on a disposable app with the macOS Window menu and an
+unmanaged window. Check both halves and quarters, count-based arrangement
+fallbacks, and Previous Size after native tiling. Check display transfer with
+two displays and Tidy on a Space containing only disposable fixtures.
+Run Fill All and Minimize All only in a disposable desktop session; they can
+affect unrelated windows. Native menu acceptance is not proof of geometry;
+inspect the resulting frames and focus separately.
+
+### Ordered workflows and Window Center
+
+Launch the authorized Service with `Scripts/Fixtures/SavedOrderedWorkflow.json`
+as its `--configuration`. With a disposable resizable window frontmost, run
+`kc workflow run fill-then-keys --json` and verify Fill happens before the
+key sequence. The final Fill should be a no-op without changing the workflow
+result from `succeeded`. An enabled unsupported tail should reject the run
+before moving the window. Try `kc command run window.center --json` and
+`kc workflow run window-center --json` on a small off-center window. Both
+should move it without resizing, then return `noOp` when repeated.
+
 ### Saved and direct Window Fill
 
 Build and authorize the v4 Service as for Window Focus. From the repository

@@ -35,9 +35,13 @@ reload failure is marked `isStale`. An empty loaded configuration returns
 an empty list.
 
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
-and an approved, current v4 snapshot. The Service supports one enabled
-Window Focus, Window Fill, or Keyboard Sequence command per workflow. Use
-`Scripts/Fixtures/SavedWindowFillWorkflow.json` as a saved Fill example.
+and an approved, current v4 snapshot. Supported commands include Window Focus,
+Window Management, Window Tiling, Window Tidy, Fill All, Minimize All, and
+fixed keyboard sequences. The Service validates every
+enabled step before starting, skips disabled steps, and runs supported steps
+in saved order. An enabled unsupported or invalid step rejects the whole
+workflow. An execution failure stops the run without undoing earlier effects.
+See `Scripts/Fixtures/SavedOrderedWorkflow.json` for a mixed workflow.
 
 ### Fixed keyboard sequences
 
@@ -50,10 +54,11 @@ key. Key codes select physical keys, not characters in the current layout.
 Run sequences manually with `kc workflow run <workflow-id>`. No direct
 arbitrary-key command or automatic trigger is provided, and legacy shortcuts
 are not converted. The Service needs Accessibility and event posting access.
-It submits tagged down/up pairs to the original frontmost app and rechecks its
-focused window before every pair. If the target changes after a pair, the rest
-is stopped and the run reports `workflowFailed`; earlier pairs are not rolled
-back. macOS does not acknowledge event delivery.
+Workflows containing playback are pinned to the app frontmost at the start of
+the run. Each sequence captures that app’s focused window and checks it before
+every tagged down/up pair. If the target changes during playback, the run stops
+and reports `workflowFailed`. Earlier pairs are not rolled back. macOS does
+not acknowledge event delivery.
 
 ## Direct commands
 
@@ -68,17 +73,38 @@ or editing a workflow. All window commands require Accessibility.
 | `window.focus.next-in-space` | Next visible window on the current Space |
 | `window.focus.previous-in-space` | Previous visible window on the current Space |
 | `window.fill` | Resize the focused window to its display’s usable area |
+| `window.center` | Center the focused window on its display without resizing it |
+| `window.focus.left`, `.right`, `.up`, `.down` | Focus by direction |
+| `window.focus.top-left`, `.top-right`, `.bottom-left`, `.bottom-right`, `.center` | Focus by screen region |
+| `window.focus.next-in-app`, `.previous-in-app` | Cycle visible windows of the frontmost app |
+| `window.tile.left`, `.right`, `.top`, `.bottom`, `.top-left`, `.top-right`, `.bottom-left`, `.bottom-right` | Native half or quarter placement |
+| `window.arrange.left-right`, `.right-left`, `.top-bottom`, `.bottom-top`, `.left-quarters`, `.right-quarters`, `.top-quarters`, `.bottom-quarters`, `.dynamic-quarters`, `.quarters` | Native multi-window arrangements |
+| `window.zoom`, `window.previous-size` | Native Zoom and previous tiling size |
+| `window.move.next-display`, `window.move.next-display-relative` | Transfer to the next display, centered or relative |
+| `window.tidy` | Arrange windows on the focused window’s display with default rules |
+| `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
 
 Raising a window does not reorder the stack. Newly visible overlapping
 windows join before their closest existing member behind them in live
 z-order, or at the end if none is behind them. Closed windows are skipped.
 The current-Space ring has separate history. The saved `Global` focus kinds
-refer to the current Space; Stage Manager and frontmost-app variants are
-not supported.
+refer to the current Space. The distinct Stage Manager-only Next/Previous
+variants remain unsupported. App cycling uses verified visible app windows;
+Previous can use history recorded by Service app-cycle runs.
 
-Fill does not enter macOS fullscreen, toggle back to the original size, or
-target other windows. It is available through direct commands and manual
-saved workflow runs; application and keyboard triggers remain Window Focus only.
+Fill does not enter macOS fullscreen, and neither Fill nor Center restores
+the previous frame on repeat. `window.previous-size` uses the app’s native
+tiling history, not an undo history for AX frame changes. Other native tiling
+actions require an enabled macOS Window menu item; missing actions are no-ops.
+Native tiling and bulk commands report that the action was invoked, not that
+every window has settled. Application and keyboard triggers still accept
+only a single saved stack or current-Space focus command.
+
+Use saved workflows for move/grow/shrink distances, constraints, anchor
+positions and padding, padded Fill, and custom Tidy rules. The legacy
+Window Management `fullscreen` kind means Fill with padding, not a native
+fullscreen Space. Animation settings and automatic anchor-repeat routing are
+not applied by the dispatcher.
 
 ## Output and exit codes
 
@@ -95,8 +121,8 @@ and a command-specific result or an `error` code.
 | `3` | Service unavailable |
 | `4` | Other IPC or execution failure |
 
-Runs cannot overlap. `workflowRun` and `commandRun` report `succeeded` when
-focus or the window frame changes or a key sequence is submitted, or `noOp`
-when there is no applicable effect. If the
+Runs cannot overlap. A completed run reports `succeeded` if any step changed
+focus or a window frame or submitted keys; a later no-op does not erase an
+earlier effect. A run with no applicable effect reports `noOp`. If the
 connection drops or the reply times out after submission, the outcome is
 unknown. `kc` does not cancel or retry the run.

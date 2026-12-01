@@ -27,6 +27,7 @@ let package = Package(
     .package(path: "../Features/ModifierRemapping"),
     .package(path: "../Features/Mouse"),
     .package(path: "../Features/Text"),
+    .package(path: "../Features/System"),
     .package(path: "../Features/UIAutomation"),
     .package(path: "../Features/Window"),
     .package(path: "../Triggers/Application"),
@@ -37,6 +38,7 @@ let package = Package(
       name: "ServiceApp",
       dependencies: [
         .product(name: "ApplicationTriggers", package: "Application"),
+        "AccessibilitySystem",
         "Commands",
         "Configuration",
         "FileSystem",
@@ -46,6 +48,7 @@ let package = Package(
         "MachPortSystem",
         .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
         "ServiceIPC",
+        .product(name: "SystemFeature", package: "System"),
         "WorkflowRuntime",
         .product(name: "WindowFeature", package: "Window"),
       ],

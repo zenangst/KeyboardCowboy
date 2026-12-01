@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Ordered Workflow Fixture",
+      "groups": [
+        {
+          "id": "manual",
+          "name": "Manual Workflows",
+          "symbol": "macwindow",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "fill-then-keys",
+              "name": "Fill, Control+A then B, Fill Again",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "first-fill",
+                  "name": "Fill",
+                  "isEnabled": true,
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {
+                        "kind": "fill",
+                        "meta": { "id": "first-fill", "name": "Fill", "enabled": true }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "fixed-keys",
+                  "name": "Control+A then B",
+                  "isEnabled": true,
+                  "kind": "keyboardSequence",
+                  "content": {
+                    "keyboardSequence": {
+                      "_0": {
+                        "keys": [
+                          { "keyCode": 0, "modifiers": ["control"] },
+                          { "keyCode": 11, "modifiers": [] }
+                        ],
+                        "meta": { "id": "fixed-keys", "name": "Control+A then B", "enabled": true }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "repeat-fill",
+                  "name": "Fill Again",
+                  "isEnabled": true,
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {
+                        "kind": "fill",
+                        "meta": { "id": "repeat-fill", "name": "Fill Again", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "window-center",
+              "name": "Center Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "center-command",
+                  "name": "Center",
+                  "isEnabled": true,
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {
+                        "kind": "center",
+                        "meta": { "id": "center-command", "name": "Center", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

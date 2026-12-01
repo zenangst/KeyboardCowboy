@@ -118,11 +118,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, runCommand: { id async throws(ServiceIPC.Failure) in
     switch id {
-    case .nextWindowInStack: return .succeeded
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
-    case .previousWindowInStack: return .succeeded
-    case .fillWindow: return .succeeded
+    default: return .succeeded
     }
   }) { status }
   defer { server.stop() }
@@ -132,7 +130,12 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let previous = "window.focus.previous-in-space"
   let previousInStack = "window.focus.previous-in-stack"
   let fill = "window.fill"
-  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous, previousInStack, fill])
+  let center = "window.center"
+  let listed = try #require(try ServiceIPC.commandList(at: endpoint).commandList)
+  #expect(listed == ServiceIPC.CommandID.allCases.map(\.rawValue))
+  #expect(Array(listed.prefix(6)) == [id, next, previous, previousInStack, fill, center])
+  #expect(["window.focus.left", "window.tile.top-left", "window.arrange.quarters", "window.move.next-display",
+           "window.tidy", "window.fill-all", "window.minimize-all"].allSatisfy(listed.contains))
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
   #expect(reply.commandRun == .succeeded)
   #expect(reply.workflowRun == nil)
@@ -140,6 +143,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand(previous, at: endpoint).error == .commandFailed)
   #expect(try ServiceIPC.runCommand(previousInStack, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand(fill, at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand(center, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
 }

@@ -12,7 +12,43 @@ public extension WindowManagement {
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat = 0,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
-    try await fillIdentifiedFocusedWindow(in: processIdentifier, displays: displays, padding: padding, using: accessibility)?.frame
+    let pid = processIdentifier
+    guard let result = try await fillIdentifiedFocusedWindow(in: pid, displays: displays, padding: padding,
+                                                             using: accessibility) else { return nil }
+
+    func currentFrame() -> CGRect? {
+      guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+
+      return compositorFrame(id: result.id, owner: pid)
+    }
+    func settled(at frame: CGRect, timeout: Duration) async throws -> CGRect? {
+      try await FrameOperation.FrameSettling(origin: frame.origin, size: frame.size).whenSettled(
+        timeout: timeout, sample: currentFrame, apply: { currentFrame() },
+      )
+    }
+
+    let observed: CGRect?
+    do {
+      // An AX write can finish before the client window receives the new size.
+      observed = try await settled(at: result.frame.requested, timeout: .milliseconds(300))
+    } catch FramePlacementError.settlingTimedOut {
+      // A size-constrained window need not reach the exact requested frame.
+      // Reconcile its current AX frame with the compositor before returning.
+      let actual = try await accessibility.withApplication(processIdentifier: pid) { session -> CGRect? in
+        guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == result.id
+        else { return nil }
+
+        return try session.frame(of: window)
+      }
+      guard let actual else { return nil }
+
+      do {
+        observed = try await settled(at: actual, timeout: .seconds(1))
+      } catch FramePlacementError.settlingTimedOut {
+        throw FillError.settlingTimedOut
+      }
+    }
+    return observed.map { FrameResult(original: result.frame.original, requested: result.frame.requested, observed: $0) }
   }
 
   internal static func fillIdentifiedFocusedWindow(

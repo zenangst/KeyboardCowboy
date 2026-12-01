@@ -136,28 +136,53 @@ public enum ConfigurationReader {
     let id = metadata["id"] as? String ?? path
     let name = metadata["name"] as? String
     let enabled = boolean(metadata["enabled"])
-    let content: ConfigurationDocument.CommandRow.Content
-    if kind == "windowFocusCommand" {
-      do {
-        let data = try JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed])
-        content = .windowFocus(try JSONDecoder().decode(Command.WindowFocus.self, from: data))
-      } catch {
-        content = .invalid("Invalid Window Focus payload: \(error)")
-      }
-    } else if kind == "windowTilingCommand",
-              let tiling = (payload as? [String: Any])?["kind"] as? String,
-              tiling == Command.WindowTiling.Kind.fill.rawValue {
-      do {
-        let data = try JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed])
-        content = .windowTiling(try JSONDecoder().decode(Command.WindowTiling.self, from: data))
-      } catch {
-        content = .invalid("Invalid Window Fill payload: \(error)")
-      }
-    } else {
-      content = .unsupported
-    }
+    let content = parseCommandContent(kind: kind, payload: payload)
     return .init(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? kind, isEnabled: enabled,
                  kind: kind, content: content)
+  }
+
+  private static func parseCommandContent(kind: String, payload: Any) -> ConfigurationDocument.CommandRow.Content {
+    func decode<T: Decodable>(_ input: Any, as type: T.Type = T.self) throws -> T {
+      let data = try JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed])
+      return try JSONDecoder().decode(type, from: data)
+    }
+
+    let fields = payload as? [String: Any] ?? [:]
+    let action = fields["kind"] as? String
+    do {
+      switch kind {
+      case "windowFocusCommand": return .windowFocus(try decode(payload))
+      case "windowTilingCommand" where action.flatMap(Command.WindowTiling.Kind.init(rawValue:)) != nil:
+        return .windowTiling(try decode(payload))
+      case "windowManagementCommand":
+        var normalized = fields
+        if var kindFields = fields["kind"] as? [String: Any] {
+          for operation in ["move", "increaseSize"] {
+            if var parameters = kindFields[operation] as? [String: Any],
+               parameters["padding"] == nil || parameters["padding"] is NSNull {
+              parameters["padding"] = 0
+              kindFields[operation] = parameters
+            }
+          }
+          normalized["kind"] = kindFields
+        }
+        return .windowManagement(try decode(normalized))
+      case "systemCommand" where action.flatMap(Command.WindowSystem.Kind.init(rawValue:)) != nil:
+        return .windowSystem(try decode(payload))
+      case "bundledCommand":
+        guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1, let tidy = kinds["tidy"]
+        else { return .unsupported }
+
+        let command = (tidy as? [String: Any])?["command"] as? [String: Any] ?? [:]
+        if let rules = command["rules"], let meta = fields["meta"] {
+          return .windowTidy(.init(rules: try decode(rules), meta: try decode(meta)))
+        }
+        return .invalid("Invalid Window Tidy payload.")
+      default: return .unsupported
+      }
+    } catch {
+      return .invalid("Invalid \(kind) payload: \(error)")
+    }
   }
 
   private static func boolean(_ value: Any?) -> Bool? {
