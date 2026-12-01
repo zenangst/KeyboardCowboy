@@ -68,6 +68,7 @@ struct NextWindowSmokeFixture {
 
     func windowDidBecomeKey(_ notification: Notification) {
       guard let window = notification.object as? NSWindow else { return }
+
       try? window.title.write(to: state, atomically: true, encoding: .utf8)
       let previous = (try? String(contentsOf: trace, encoding: .utf8)) ?? ""
       try? (previous + window.title + "\n").write(to: trace, atomically: true, encoding: .utf8)
@@ -109,6 +110,7 @@ struct NextWindowSmokeFixture {
     guard let screen = NSScreen.main, screen.visibleFrame.width >= 920, screen.visibleFrame.height >= 590 else {
       return "FAIL: cross-app fixture requires a 920×590 visible display"
     }
+
     let visible = screen.visibleFrame
     let stack = mode == "stack"
     let origin = stack ? CGPoint(x: visible.minX + visible.width / 7, y: visible.minY + visible.height / 5)
@@ -147,6 +149,7 @@ struct NextWindowSmokeFixture {
       anchor.makeKeyAndOrderFront(nil)
       _ = NSRunningApplication.current.activate(from: peer)
       guard try await waitForFocus({ app.isActive && anchor.isKeyWindow }) else { throw Failure.fixtureInactive }
+
       let a = String(getpid())
       let b = String(peer.processIdentifier)
       if stack, let rear {
@@ -172,6 +175,7 @@ struct NextWindowSmokeFixture {
               closedRear, !rear.isVisible, app.isActive, anchor.isKeyWindow else {
           return "FAIL: unexpected stack key trace: \(observed); rear closed: \(closedRear)"
         }
+
         return "PASS: cross-app stack preserved its order, wrapped, and skipped a window closed mid-cycle"
       }
       if let mode {
@@ -206,12 +210,14 @@ struct NextWindowSmokeFixture {
                 NSWorkspace.shared.frontmostApplication == peer, peerKey() == "Peer target", minimized.isMiniaturized else {
             return "FAIL: unexpected Space-switch key trace: \(observed); expected Previous to land on Peer target after reset"
           }
+
           return "PASS: returning to the original Space discarded Previous history and focused Peer target"
         }
         guard observed == ["Peer decoy", "Peer target", "Fixture anchor", "Peer target", "Fixture anchor"],
               app.isActive, anchor.isKeyWindow, minimized.isMiniaturized else {
           return "FAIL: unexpected ring trace: \(observed); decoy still minimized: \(minimized.isMiniaturized)"
         }
+
         return "PASS: current-Space ring verified five key-window hops across apps, including Next wrap, Previous history, and minimized-window exclusion"
       }
       try await launchService(service, command: ["--smoke-spatial-focus", a, "right", b])
@@ -222,6 +228,7 @@ struct NextWindowSmokeFixture {
       guard try await waitForFocus({ app.isActive && anchor.isKeyWindow }) else {
         return "FAIL: Left did not return to Fixture anchor"
       }
+
       return "PASS: cross-app Right focused Peer target instead of the decoy; Left returned to Fixture anchor"
     } catch {
       return "FAIL: \(error); check Accessibility and SpatialFocusSmoke logs"
@@ -238,6 +245,7 @@ struct NextWindowSmokeFixture {
       let size = CGSize(width: 320, height: 230)
       guard bounds.width >= size.width, bounds.height >= size.height,
             verticalEdge ? bounds.height >= 3 * size.height : bounds.width >= 3 * size.width else { return [] }
+
       return (0 ..< 3).map { index in
         let fraction = CGFloat(index) / 2
         let x = verticalEdge
@@ -263,6 +271,7 @@ struct NextWindowSmokeFixture {
         app.activate()
         try await Task.sleep(for: .milliseconds(300))
         guard anchor.isKeyWindow, app.isActive else { throw Failure.fixtureInactive }
+
         // Compare actual perpendicular coordinates (not the slot labels).
         let center = horizontal ? anchor.frame.midY : anchor.frame.midX
         guard let expected = targets.min(by: {
@@ -270,6 +279,7 @@ struct NextWindowSmokeFixture {
           let second = horizontal ? $1.frame.midY : $1.frame.midX
           return abs(center - first) < abs(center - second)
         }) else { throw Failure.fixtureInactive }
+
         try await expectKeyWindow(expected, service: service, pid: getpid(),
                                   scenario: "\(anchor.title) → \(expected.title)",
                                   command: ["--smoke-spatial-focus", String(getpid()), direction])
@@ -293,6 +303,7 @@ struct NextWindowSmokeFixture {
             guard anchors.allSatisfy({ $0.screen == source }), targets.allSatisfy({ $0.screen == target }) else {
               return "FAIL: edge windows landed on the wrong display"
             }
+
             try await verify(from: anchors, to: targets, direction: outbound)
             try await verify(from: targets, to: anchors, direction: inbound)
             routes.append("\(source.localizedName) \(NSStringFromRect(a)) ↔ \(target.localizedName) \(NSStringFromRect(b)): \(outbound)/\(inbound), six verified handoffs")
@@ -310,6 +321,7 @@ struct NextWindowSmokeFixture {
     guard let screen = NSScreen.main, screen.visibleFrame.width >= 880, screen.visibleFrame.height >= 540 else {
       return "FAIL: spatial fixture requires an 880×540 visible display"
     }
+
     let visible = screen.visibleFrame
     let full = screen.frame
     var windows: [NSWindow] = []
@@ -346,6 +358,7 @@ struct NextWindowSmokeFixture {
       guard trace.windows == [front.windowNumber, corner.windowNumber] else {
         return "FAIL: repeated quarter expected \(front.windowNumber) → \(corner.windowNumber), observed \(trace.windows)"
       }
+
       windows.forEach { $0.orderOut(nil) }
 
       let taller = window("Tall left anchor", x: visible.minX + 25, y: visible.midY - 170, width: 350, height: 320)
@@ -483,6 +496,7 @@ struct NextWindowSmokeFixture {
     _ window: NSWindow, service: String, pid: pid_t, scenario: String, command: [String]? = nil,
   ) async throws {
     guard NSApp.isActive else { throw Failure.fixtureInactive }
+
     let before = NSApp.keyWindow?.windowNumber
     try await launchService(service, command: command ?? ["--smoke-next-window", String(pid)])
     try await Task.sleep(for: .milliseconds(150))
@@ -506,6 +520,5 @@ struct NextWindowSmokeFixture {
     }
     .value
     guard status == 0 else { throw Failure.launchFailed(status) }
-
   }
 }

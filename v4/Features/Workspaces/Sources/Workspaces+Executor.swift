@@ -59,6 +59,7 @@ public extension Workspaces {
       try Task.checkCancellation()
       guard !activating else { return .alreadyActivating }
       guard let previous else { return .noPreviousWorkspace }
+
       return try await activate(previous, input: input, parentSnapshot: parentSnapshot, returning: true)
     }
 
@@ -67,6 +68,7 @@ public extension Workspaces {
     ) async throws -> Outcome {
       try Task.checkCancellation()
       guard !activating else { return .alreadyActivating }
+
       activating = true
       defer { activating = false }
       cancelPendingIndex()

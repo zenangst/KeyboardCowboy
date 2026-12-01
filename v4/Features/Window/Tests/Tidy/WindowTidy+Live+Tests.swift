@@ -29,6 +29,7 @@ import WindowFeature
             let bounds = row[kCGWindowBounds as String] as? [String: Any],
             let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
             let alpha = row[kCGWindowAlpha as String] as? Double else { return nil }
+
       return .init(id: id, owner: pid, frame: frame, bundleIdentifier: bundle, alpha: alpha)
     }
   }
@@ -57,10 +58,12 @@ import WindowFeature
   let decoys = initial.filter { $0.frame.width == 160 }
   try #require(decoys.count == names.count)
   let primary = try #require(NSScreen.screens.first)
-  let visible = try #require(NSScreen.screens.map {
-    let frame = $0.visibleFrame
-    return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
-  }.first { $0.contains(CGPoint(x: anchor.frame.midX, y: anchor.frame.midY)) })
+  let visible = try #require(NSScreen.screens
+    .map {
+      let frame = $0.visibleFrame
+      return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+    .first { $0.contains(CGPoint(x: anchor.frame.midX, y: anchor.frame.midY)) })
 
   let targets = initial.filter { $0.frame.width == 420 || $0.frame.width == 430 }
   try #require(targets.count == 2 * names.count && targets.allSatisfy { visible.contains($0.frame) })

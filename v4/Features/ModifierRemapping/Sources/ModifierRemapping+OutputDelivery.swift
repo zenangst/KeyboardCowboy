@@ -23,6 +23,7 @@ public extension ModifierRemapping {
             pressed.append(event.keyCode)
           case .up:
             guard let index else { continue }
+
             try sink(event)
             pressed.remove(at: index)
           case .repeated where index != nil:

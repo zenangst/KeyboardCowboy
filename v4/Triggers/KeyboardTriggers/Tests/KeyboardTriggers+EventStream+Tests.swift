@@ -77,8 +77,8 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
 /// Composes the two public APIs with synthetic time, without a tap, posting,
 /// workflow dispatch, or asynchronous retention of live events.
 private final class EventStream {
-  private let router = MachPortSystem.EventRouter(syntheticSignature: 0x4b43)
-  let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 0x4b43)
+  private let router = MachPortSystem.EventRouter(syntheticSignature: 0x4B43)
+  let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 0x4B43)
   private var session: KeyboardTriggers.SequenceSession
   var frontmost: String? = "initial" {
     didSet {
@@ -113,6 +113,7 @@ private final class EventStream {
       guard let signature = KeyboardTriggers.Signature(eventKeyCode: snapshot.keyCode, flags: snapshot.flagsRawValue) else {
         return .passThrough
       }
+
       if snapshot.typeRawValue == CGEventType.keyUp.rawValue {
         decision = session.releaseDecision(keyCode: signature.keyCode, at: time)
       } else if snapshot.isRepeat {

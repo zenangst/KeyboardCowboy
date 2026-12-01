@@ -128,6 +128,7 @@ struct ModifierRemappingEditor: View {
   private var holdName: String {
     draft.resolvedHoldModifier.map { name(for: $0.keyCode) } ?? "Choose a modifier"
   }
+
   private var remapLegend: String {
     let tap = ModifierKeyboardDiagram.legend(for: draft.tapKeyCode, layout: layout)
     let hold = draft.resolvedHoldModifier.map { ModifierKeyboardDiagram.legend(for: $0.keyCode, layout: layout) } ?? "?"
@@ -149,6 +150,7 @@ struct ModifierRemappingEditor: View {
       reload()
       for await _ in observer.changes {
         guard !Task.isCancelled else { return }
+
         reload()
       }
     } catch {
@@ -186,6 +188,7 @@ struct ModifierRemappingEditor: View {
 
   private func save() {
     guard let saved, !changedOnDisk, loadError == nil else { return }
+
     do {
       self.saved = try Store.save(Document(mapping: draft), replacing: saved, at: url)
       saveError = nil
@@ -216,6 +219,7 @@ struct ModifierRemappingEditor: View {
       return
     }
     guard let source = source(for: selectedKey), canChoose(code) else { return }
+
     if draft.source != source {
       draft = Self.defaultDraft
       draft.source = source

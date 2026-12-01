@@ -69,12 +69,14 @@ public extension ConfigurationFile {
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
                 case .windowFocus = workflow.executionSupport else { continue }
+
           candidates.append(.init(workflowID: workflow.id, chord: chord))
         }
       }
     }
     guard candidates.count == 1, let rule = candidates.first,
           workflowIDCounts[rule.workflowID] == 1 else { return nil }
+
     return rule
   }
 
@@ -86,12 +88,14 @@ public extension ConfigurationFile {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
                 Self.isExactBundleID(bundleID) else { continue }
+
           candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
         }
       }
     }
     guard candidates.count == 1, let rule = candidates.first,
           workflowIDCounts[rule.workflowID] == 1 else { return nil }
+
     return rule
   }
 
@@ -117,8 +121,10 @@ public extension ConfigurationDocument.Workflow {
     var supported: ExecutionSupport = .noOp
     for row in commands where row.isEnabled != false {
       guard case let .windowFocus(command) = row.content else { return .unsupported }
+
       if command.meta.isEnabled {
         guard case .noOp = supported, let action = command.kind.cycleAction else { return .unsupported }
+
         supported = .windowFocus(action, metadata: command.meta)
       }
     }

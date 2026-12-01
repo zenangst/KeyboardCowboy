@@ -65,7 +65,7 @@ extension WindowManagement {
     guard let placement else { return nil }
 
     let settling = FrameOperation.FrameSettling(origin: placement.resized?.origin ?? placement.requested.origin,
-                                           size: placement.resized?.size)
+                                                size: placement.resized?.size)
     return try await settling.whenSettled(
       sample: { isAppActive() ? compositorFrame(id: placement.id, owner: pid) : nil },
       apply: {

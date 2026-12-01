@@ -47,6 +47,7 @@ final class ServiceRunner {
     guard let (groupEnabled, workflow) = matches.first else { throw .workflowNotFound }
     guard matches.count == 1 else { throw .ambiguousWorkflowID }
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
+
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     switch workflow.executionSupport {
     case .unsupported: throw .unsupportedWorkflow
@@ -73,6 +74,7 @@ final class ServiceRunner {
     guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
     guard let step else { return .noOp }
     guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+
     isRunning = true
     defer { isRunning = false }
 

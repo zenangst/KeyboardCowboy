@@ -13,8 +13,8 @@ public extension ModifierRemapping {
 
     public struct Mapping: Codable, Equatable, Sendable {
       public var isEnabled: Bool
-      private(set) public var modifier: Modifier?
-      private(set) public var sourceKeyCode: UInt16?
+      public private(set) var modifier: Modifier?
+      public private(set) var sourceKeyCode: UInt16?
       public var tapKeyCode: UInt16
       public var holdModifier: Modifier?
       public var holdMilliseconds: Int
@@ -61,6 +61,7 @@ public extension ModifierRemapping {
       private var validatedRule: Rule? {
         guard let source, let hold = resolvedHoldModifier, tapKeyCode < 128, (1 ... 2000).contains(holdMilliseconds)
         else { return nil }
+
         return Rule(source: source, tapKeyCode: tapKeyCode, holdModifier: hold,
                     holdDuration: .milliseconds(holdMilliseconds))
       }
@@ -104,6 +105,7 @@ public extension ModifierRemapping {
       let document = try JSONDecoder().decode(Document.self, from: data)
       guard document.schemaVersion == 1 else { throw Failure.unsupportedVersion }
       guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping"]) else { throw Failure.unsupportedFields }
+
       if let mapping = fields["mapping"] as? [String: Any],
          !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "sourceKeyCode", "tapKeyCode", "holdModifier", "holdMilliseconds"]) {
         throw Failure.unsupportedFields
@@ -116,6 +118,7 @@ public extension ModifierRemapping {
       guard let data = try FileSystem.RevisionedFile.read(at: url) else {
         return Snapshot(document: Document(), revision: nil)
       }
+
       return Snapshot(document: try parse(data), revision: data)
     }
 
@@ -130,6 +133,7 @@ public extension ModifierRemapping {
 
     private static func validate(_ document: Document) throws {
       guard document.schemaVersion == 1 else { throw Failure.unsupportedVersion }
+
       if let mapping = document.mapping, !mapping.isValid { throw Failure.invalidMapping }
     }
   }

@@ -41,6 +41,7 @@ public extension AppFocus {
       guard let app = request.resolve(catalog: catalog, current: current, previous: previous) else {
         return .unavailableApplication
       }
+
       let initial = snapshot()
       let bundle = app.bundleIdentifier
       let running = initial.running.first { $0.bundleIdentifier == bundle }
@@ -57,11 +58,11 @@ public extension AppFocus {
       guard let active = try await wait(interval: .milliseconds(10), until: { state in
         state.frontmost.map { $0.bundleIdentifier == bundle && $0.pid > 0 } ?? false
       }), let target = active.frontmost else { return .activationTimedOut }
-
       guard let ready = try await wait(interval: .milliseconds(50), until: { state in
         state.frontmost != target || !state.eligibleWindows(of: target.pid).isEmpty
       }) else { return .noEligibleWindows }
       guard ready.frontmost == target else { return .focusChanged }
+
       if ready.running.contains(where: { $0.bundleIdentifier == "bobko.aerospace" }) { return .completed }
 
       try Task.checkCancellation()
@@ -72,8 +73,10 @@ public extension AppFocus {
       if let tiling = request.tiling {
         let fresh = snapshot()
         guard fresh.frontmost == target else { return .focusChanged }
+
         let windows = fresh.eligibleWindows(of: target.pid)
         guard let action = AppFocus.layout(tiling, windows: windows, snapshot: fresh) else { return .noEligibleWindows }
+
         try await tile(action, target)
         try Task.checkCancellation()
       }

@@ -9,6 +9,7 @@ public extension ModifierRemapping.Modifier {
   static func transition(keyCode: UInt16, flags: CGEventFlags) -> ModifierRemapping.Event? {
     guard let modifier = allCases.first(where: { $0.keyCode == keyCode }),
           let pressed = modifier.pressed(in: flags) else { return nil }
+
     return .init(keyCode: keyCode, phase: pressed ? .down : .up)
   }
 
@@ -17,6 +18,7 @@ public extension ModifierRemapping.Modifier {
   /// lacks reliable side information; the caller should not rewrite it.
   func replacingPressedState(in flags: CGEventFlags, with logicalPressed: Bool) -> CGEventFlags? {
     guard pressed(in: flags) != nil else { return nil }
+
     let (aggregate, own, opposite) = masks
     var result = flags.subtracting([aggregate, own])
     if logicalPressed { result.insert(own) }
@@ -28,6 +30,7 @@ public extension ModifierRemapping.Modifier {
     let (aggregate, own, opposite) = masks
     let hasSide = flags.contains(own) || flags.contains(opposite)
     guard flags.contains(aggregate) == hasSide else { return nil }
+
     return flags.contains(own)
   }
 

@@ -24,7 +24,7 @@ func growMovesOnlySelectedEdgesAndShrinkReversesIt(direction: WindowManagement.D
     visibleBounds: CGRect(x: -750, y: -170, width: 750, height: 750),
   )
   let operation = try FrameOperation.Resize(change: .grow, direction: .topLeading, distance: 600,
-                                       constraint: .visibleArea(displays: [display], padding: 20))
+                                            constraint: .visibleArea(displays: [display], padding: 20))
   #expect(operation.requestedFrame(for: original) == CGRect(x: -730, y: -150, width: 530, height: 350))
   #expect(operation.requestedFrame(for: original.offsetBy(dx: 250, dy: 0)) == nil)
 }

@@ -8,11 +8,11 @@ import Testing
   defer { try? FileManager.default.removeItem(at: directory) }
   let file = directory.appendingPathComponent("workflows.json")
   let first = Data("""
-    [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
-      {"id":"first","name":"First","commands":[{"futureCommand":{"meta":{"id":"unsupported"}}}]},
-      {"id":"second","name":"Second","commands":[null]}
-    ]}]}]
-    """.utf8)
+  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"first","name":"First","commands":[{"futureCommand":{"meta":{"id":"unsupported"}}}]},
+    {"id":"second","name":"Second","commands":[null]}
+  ]}]}]
+  """.utf8)
   try first.write(to: file)
   var updates: [ConfigurationReader.Update] = []
   let watch = Task {
@@ -34,6 +34,7 @@ import Testing
     Issue.record("Expected the initial snapshot")
     return
   }
+
   let workflows = try #require(document.configurations.first?.groups.first?.workflows)
   #expect(workflows.map(\.id) == ["first", "second"])
   #expect(workflows.first?.commands.first?.id == "unsupported")

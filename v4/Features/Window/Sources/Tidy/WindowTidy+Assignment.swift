@@ -38,6 +38,7 @@ extension WindowTidy {
     func rule(for window: Window) -> Tile? {
       guard let bundle = window.bundleIdentifier else { return nil }
       guard let action = rules.first(where: { $0.bundleIdentifier == bundle })?.tiling else { return nil }
+
       switch action {
       case .left, .right, .top, .bottom, .topLeft, .topRight, .bottomLeft, .bottomRight, .fill, .center:
         return action
@@ -51,13 +52,13 @@ extension WindowTidy {
       let explicit = rule(for: window)
       let preferred = explicit ?? layout(window)
       let blocked = explicit == nil ? occupied.union(reserved) : occupied
-      let action: Tile?
-      if let preferred, slots(preferred).allSatisfy({ !blocked.contains($0) }) {
-        action = preferred
+      let action: Tile? = if let preferred, slots(preferred).allSatisfy({ !blocked.contains($0) }) {
+        preferred
       } else {
-        action = quarters.first { !occupied.contains($0) && !reserved.contains($0) }
+        quarters.first { !occupied.contains($0) && !reserved.contains($0) }
       }
       guard let action else { return nil }
+
       occupied.formUnion(slots(action))
       return .init(window: window, action: action)
     }
@@ -65,15 +66,14 @@ extension WindowTidy {
 
   private static func smallGroup(_ windows: [Window], anchor: Window, left: Bool) -> [Plan.Step] {
     windows.reversed().enumerated().map { index, window in
-      let action: Tile
-      if window.id == anchor.id {
-        action = left ? .left : .right
+      let action: Tile = if window.id == anchor.id {
+        left ? .left : .right
       } else if windows.count == 2 {
-        action = left ? .right : .left
+        left ? .right : .left
       } else if left {
-        action = index == 0 ? .bottomRight : .topRight
+        index == 0 ? .bottomRight : .topRight
       } else {
-        action = index == 0 ? .bottomLeft : .topLeft
+        index == 0 ? .bottomLeft : .topLeft
       }
       return .init(window: window, action: action)
     }

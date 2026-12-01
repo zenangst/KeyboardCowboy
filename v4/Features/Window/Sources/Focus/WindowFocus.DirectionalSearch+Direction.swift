@@ -30,6 +30,7 @@ extension WindowFocus.DirectionalSearch.Direction {
 
   func accepts(_ candidate: CGRect, relativeTo anchor: CGRect) -> Bool {
     guard !anchor.contains(candidate) else { return false }
+
     let dx = candidate.minX - anchor.minX
     let dy = candidate.minY - anchor.minY
     return switch self {

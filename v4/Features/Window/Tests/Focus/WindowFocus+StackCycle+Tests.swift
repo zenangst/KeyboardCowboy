@@ -70,7 +70,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   step(.next, expected: 3)
   step(.previous, expected: 2)
   step(.previous, expected: 1)
-  focused = 3  // An external focus jump does not redefine Previous.
+  focused = 3 // An external focus jump does not redefine Previous.
   step(.previous, expected: 2)
 }
 

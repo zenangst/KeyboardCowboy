@@ -43,6 +43,7 @@ public enum ConfigurationReader {
         guard version == ConfigurationFile.currentVersion else {
           throw ReadError.invalidDocument("Unsupported workflow schema version \(version).")
         }
+
         let file = try decoder.decode(ConfigurationFile.self, from: data)
         return ConfigurationDocument(source: data, configurations: file.configurations, file: file)
       } catch let error as ReadError {
@@ -68,6 +69,7 @@ public enum ConfigurationReader {
     guard let rows = root as? [[String: Any]] else {
       throw ReadError.invalidDocument("Expected an array of configurations.")
     }
+
     if groupOnly {
       let groups = try rows.enumerated().map { index, fields in
         try parseGroup(Row(fields: fields, path: "legacyGroups[\(index)]"))
@@ -90,6 +92,7 @@ public enum ConfigurationReader {
 
   static func isGroupOnly(_ root: Any) -> Bool {
     guard let rows = root as? [[String: Any]], !rows.isEmpty else { return false }
+
     typealias Keys = ConfigurationDocument.Group.LegacyKeys
     let groupsKey = ConfigurationDocument.Configuration.LegacyKeys.groups.stringValue
     return rows.allSatisfy { $0[groupsKey] == nil }
@@ -128,6 +131,7 @@ public enum ConfigurationReader {
       return .init(id: path, name: "Invalid command", isEnabled: nil, kind: nil,
                    content: .invalid("Expected exactly one command key."))
     }
+
     let metadata = (payload as? [String: Any])?["meta"] as? [String: Any] ?? [:]
     let id = metadata["id"] as? String ?? path
     let name = metadata["name"] as? String
@@ -149,6 +153,7 @@ public enum ConfigurationReader {
 
   private static func boolean(_ value: Any?) -> Bool? {
     guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+
     return number.boolValue
   }
 
@@ -159,17 +164,20 @@ public enum ConfigurationReader {
     func optional<T>(_ key: some CodingKey, as _: T.Type) throws -> T? {
       guard let value = fields[key.stringValue], !(value is NSNull) else { return nil }
       guard let result = value as? T else { throw invalid(key) }
+
       return result
     }
 
     func requiredString(_ key: some CodingKey) throws -> String {
       guard let result = try optional(key, as: String.self) else { throw invalid(key) }
+
       return result
     }
 
     func bool(_ key: some CodingKey) throws -> Bool? {
       guard let value = fields[key.stringValue], !(value is NSNull) else { return nil }
       guard let result = ConfigurationReader.boolean(value) else { throw invalid(key) }
+
       return result
     }
 

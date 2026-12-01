@@ -58,8 +58,8 @@ private let rightControl = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
 /// An offline caller for the left-Control rule, not a production flags decoder.
 /// System delivery and tap installation are deliberately out of scope.
 private final class KeyboardHandoff {
-  private let router = MachPortSystem.EventRouter(syntheticSignature: 0x4b43)
-  private let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 0x4b43)
+  private let router = MachPortSystem.EventRouter(syntheticSignature: 0x4B43)
+  private let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 0x4B43)
   private var remapper: ModifierRemapping.Session
   private var logicalControl = false
   private var matcher = KeyboardTriggers.SequenceSession(matcher: .init(rules: [
@@ -90,11 +90,13 @@ private final class KeyboardHandoff {
     var decision: ModifierRemapping.Decision?
     let routed = router.route(input, type: input.type) { event in
       guard let keyCode = UInt16(exactly: event.keyCode) else { return .passThrough }
+
       let physical: ModifierRemapping.Event
       if event.type == .flagsChanged {
         guard let transition = ModifierRemapping.Modifier.transition(keyCode: keyCode, flags: event.event.flags) else {
           return .passThrough
         }
+
         physical = transition
       } else {
         physical = .init(keyCode: keyCode, phase: event.isRepeat ? .repeated : event.type == .keyUp ? .up : .down)
@@ -131,11 +133,10 @@ private final class KeyboardHandoff {
   private func match(_ code: UInt16, _ phase: ModifierRemapping.Event.Phase, flags: CGEventFlags, at time: Duration) {
     matcherFlags.append(flags)
     let signature = KeyboardTriggers.Signature(keyCode: code, flags: flags.rawValue)
-    let match: KeyboardTriggers.SequenceMatch
-    switch phase {
-    case .down: match = matcher.receive(signature, at: time, frontmostBundleIdentifier: nil)
-    case .up: match = matcher.releaseDecision(keyCode: code, at: time).match
-    case .repeated: match = matcher.receiveRepeat(signature, frontmostBundleIdentifier: nil).match
+    let match: KeyboardTriggers.SequenceMatch = switch phase {
+    case .down: matcher.receive(signature, at: time, frontmostBundleIdentifier: nil)
+    case .up: matcher.releaseDecision(keyCode: code, at: time).match
+    case .repeated: matcher.receiveRepeat(signature, frontmostBundleIdentifier: nil).match
     }
     if case .exact(let id) = match { matches.append(id) }
   }

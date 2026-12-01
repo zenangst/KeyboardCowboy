@@ -33,6 +33,7 @@ public extension ServiceIPC {
         guard try Socket.withAddress(endpoint.socket, { bind(descriptor, $0, $1) }) == 0 else {
           throw Failure.transportError
         }
+
         bound = true
         guard chmod(endpoint.socket.path, 0o600) == 0, listen(descriptor, 8) == 0 else {
           throw Failure.transportError
@@ -49,6 +50,7 @@ public extension ServiceIPC {
       source.setEventHandler {
         let client = accept(descriptor, nil, nil)
         guard client >= 0 else { return }
+
         try? Self.handle(
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
         )
@@ -112,11 +114,13 @@ public extension ServiceIPC {
       case .workflowRun:
         guard let runWorkflow else { throw .unsupportedMethod }
         guard let id = request.workflowID, !id.isEmpty, request.commandID == nil else { throw .invalidRequest }
+
         return { try await runWorkflow(id) }
       case .commandRun:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
+
         return { try await runCommand(command) }
       default: return nil
       }
@@ -140,6 +144,7 @@ public extension ServiceIPC {
       guard request.protocolVersion == protocolVersion else {
         return .failed(.protocolMismatch, requestID: request.requestID)
       }
+
       switch Method(rawValue: request.method) {
       case .status:
         return Response(requestID: request.requestID, status: status())
@@ -147,6 +152,7 @@ public extension ServiceIPC {
         guard let list = workflowList() else {
           return .failed(.noConfigurationSnapshot, requestID: request.requestID)
         }
+
         return Response(requestID: request.requestID, workflowList: list)
       case .commandList where supportsCommands:
         return Response(requestID: request.requestID, commandList: CommandID.allCases.map(\.rawValue))

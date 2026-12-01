@@ -25,15 +25,15 @@ struct V4App: App {
     if editRemaps {
       ModifierRemappingEditor()
     } else {
-    #if DEBUG
+      #if DEBUG
       if let preview = CapturePreview(arguments: Array(CommandLine.arguments.dropFirst())) {
         preview
       } else {
         editor
       }
-    #else
+      #else
       editor
-    #endif
+      #endif
     }
   }
 

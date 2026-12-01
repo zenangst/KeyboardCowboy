@@ -30,12 +30,14 @@ public extension WindowTidy {
   ) -> Plan {
     guard valid(visibleFrame), spacing.isFinite, spacing >= 0,
           spacing < min(visibleFrame.width, visibleFrame.height) / 2 else { return .init(steps: [], restoreFocus: nil) }
+
     let counts = Dictionary(grouping: windows, by: \.id)
     let eligible = windows.filter {
       let overlap = visibleFrame.intersection($0.frame)
       return counts[$0.id]?.count == 1 && $0.isEligible && !overlap.isNull && !overlap.isEmpty
     }
     guard let current = eligible.first else { return .init(steps: [], restoreFocus: nil) }
+
     let layout: (Window) -> WindowTiling.Action? = {
       WindowTiling.classify($0.frame, in: visibleFrame, margin: spacing, tolerance: max(1, spacing))
     }

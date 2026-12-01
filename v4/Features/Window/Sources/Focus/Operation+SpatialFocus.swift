@@ -91,6 +91,7 @@ extension Operation {
       case let .spaceRing(direction):
         center.reset()
         guard eligible.contains(anchor) else { return false }
+
         spaceRing.update(eligible)
         spaceRing.observeFocus(windowID: focused, owner: source.processIdentifier)
         id = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
@@ -133,6 +134,7 @@ extension Operation {
       let observed = try await focusedID(of: candidate.owner)
       guard revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == target, observed == id
       else { return false }
+
       if usesSpaceRing { spaceRing.observeFocus(windowID: id, owner: candidate.owner) }
       return true
     }
@@ -176,6 +178,7 @@ extension Operation {
 
         let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name)
         guard forSpaceRing ? window.isEligible : window.isSpatiallyEligible else { return nil }
+
         return window
       }
     }

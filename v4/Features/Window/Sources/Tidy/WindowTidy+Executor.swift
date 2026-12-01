@@ -40,6 +40,7 @@ public extension WindowTidy {
           skipped.append(step.window.id)
           continue
         }
+
         try Task.checkCancellation()
         if try await apply(.init(window: fresh, action: step.action)) {
           applied.append(step.window.id)
@@ -64,6 +65,7 @@ public extension WindowTidy {
       let matches = inventory().filter { $0.id == expected.id }
       guard matches.count == 1, let fresh = matches.first, fresh.owner == expected.owner,
             fresh.bundleIdentifier == expected.bundleIdentifier, fresh.isEligible else { return nil }
+
       let overlap = visibleFrame.intersection(fresh.frame)
       return overlap.isNull || overlap.isEmpty ? nil : fresh
     }

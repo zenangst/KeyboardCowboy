@@ -45,7 +45,7 @@ public extension WindowManagement {
   ) async throws -> (frame: FrameResult, cyclePoint: AnchorCyclePoint?)? {
     let pid = processIdentifier
     let anchor = try FrameOperation.Anchor(direction: direction, displays: displays, padding: padding,
-                                      mode: point == nil ? .nearest : .cycle, minimumSize: minimumSize)
+                                           mode: point == nil ? .nearest : .cycle, minimumSize: minimumSize)
     let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
     guard let result = try await placeIdentifiedFocusedWindow(in: pid, using: accessibility, request: { id, original, onScreen in
       let previous = point?.band(in: pid, launchDate: launchDate, id: id, direction: direction,

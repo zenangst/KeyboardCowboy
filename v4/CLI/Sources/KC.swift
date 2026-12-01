@@ -5,12 +5,12 @@ import ServiceIPC
 @main
 enum KC {
   private static let usage = """
-    Usage: kc status [--json]
-           kc workflow list [--json]
-           kc workflow run <workflow-id> [--json]
-           kc command list [--json]
-           kc command run <command-id> [--json]
-    """
+  Usage: kc status [--json]
+         kc workflow list [--json]
+         kc workflow run <workflow-id> [--json]
+         kc command list [--json]
+         kc command run <command-id> [--json]
+  """
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
@@ -48,13 +48,16 @@ enum KC {
     printText: (ServiceIPC.Response) -> Void,
   ) {
     guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
+
     let options = Array(arguments.dropFirst())
     guard options.isEmpty || options == ["--json"] else { invalidUsage() }
+
     run(json: !options.isEmpty, request: { try request(id, $0) }, printText: printText)
   }
 
   private static func printRun(_ outcome: ServiceIPC.RunOutcome?, subject: String) {
     guard let outcome else { return }
+
     print(outcome == .succeeded ? "\(subject) completed." : "\(subject) completed without changing focus.")
   }
 
@@ -104,6 +107,7 @@ enum KC {
 
   private static func printStatus(_ response: ServiceIPC.Response) {
     guard let status = response.status else { return }
+
     print("Keyboard Cowboy v4 Service \(status.serviceVersion)")
     switch status.configuration {
     case .loading: print("Configuration: loading")
@@ -116,6 +120,7 @@ enum KC {
 
   private static func printWorkflows(_ response: ServiceIPC.Response) {
     guard let list = response.workflowList else { return }
+
     if list.isStale {
       write("Configuration reload failed; showing the last good workflow list.", to: .standardError)
     }

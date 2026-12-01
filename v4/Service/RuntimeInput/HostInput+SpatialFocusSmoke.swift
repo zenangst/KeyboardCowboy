@@ -12,6 +12,7 @@ package extension HostInput {
           ["center", "quarter", "left", "right", "up", "down", "space-ring", "space-switch", "stack"].contains(arguments[1]),
           let app = NSRunningApplication(processIdentifier: pid),
           let screen = NSScreen.main, let primary = NSScreen.screens.first else { return }
+
     let fixture = "com.zenangst.kc-next-window-fixture"
     let peer = "com.zenangst.kc-next-window-peer"
     var allowed: Set<pid_t> = [pid]
@@ -19,6 +20,7 @@ package extension HostInput {
       guard let otherPID = pid_t(arguments[2]), otherPID > 0, otherPID != pid,
             let other = NSRunningApplication(processIdentifier: otherPID),
             Set([app.bundleIdentifier, other.bundleIdentifier]) == [fixture, peer] else { return }
+
       allowed.insert(otherPID)
     } else {
       guard app.bundleIdentifier == fixture, !["space-ring", "space-switch", "stack"].contains(arguments[1]) else { return }
@@ -33,6 +35,7 @@ package extension HostInput {
     }
     // The first PID is the expected anchor; a focus change must not reverse the hop.
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+
     let session = Window.Spatial.Focus(in: allowed)
     do {
       switch arguments[1] {
@@ -44,6 +47,7 @@ package extension HostInput {
           let focused = try await session.quarter(.topLeft, in: axFrame(screen.frame))
           log.notice("Quarter focus observed: \(focused, privacy: .public)")
           guard focused else { return }
+
           try await Task.sleep(for: .milliseconds(150))
         }
       case "space-ring":
@@ -52,6 +56,7 @@ package extension HostInput {
           let focused = try await session.cycleInCurrentSpace(direction)
           log.notice("Current-Space ring hop \(index + 1, privacy: .public) observed: \(focused, privacy: .public)")
           guard focused else { return }
+
           try await Task.sleep(for: .milliseconds(150))
         }
       case "space-switch":
@@ -61,6 +66,7 @@ package extension HostInput {
           let focused = try await session.cycleWindowStack()
           log.notice("Window stack hop \(index, privacy: .public) observed: \(focused, privacy: .public)")
           guard focused else { return }
+
           try await Task.sleep(for: .milliseconds(250))
         }
       default:
@@ -68,6 +74,7 @@ package extension HostInput {
           "left": .left, "right": .right, "up": .up, "down": .down,
         ]
         guard let direction = directions[arguments[1]] else { return }
+
         let focused = try await session.directional(direction, visibleFrames: NSScreen.screens.map { axFrame($0.visibleFrame) })
         log.notice("Directional focus observed: \(focused, privacy: .public)")
       }

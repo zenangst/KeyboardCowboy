@@ -30,10 +30,12 @@ public extension ConfigurationReader {
 
   static func overrideURL(in arguments: [String]) throws -> URL? {
     guard let flag = arguments.firstIndex(of: "--configuration") else { return nil }
+
     let index = arguments.index(after: flag)
     guard index < arguments.endIndex, !arguments[index].isEmpty, !arguments[index].hasPrefix("--") else {
       throw MissingOverridePath()
     }
+
     let path = (arguments[index] as NSString).expandingTildeInPath
     return URL(fileURLWithPath: path)
   }
@@ -42,6 +44,7 @@ public extension ConfigurationReader {
   @MainActor
   static func observe(from url: URL, baseline: Baseline? = nil, onUpdate: (Update) -> Void) async {
     guard !Task.isCancelled else { return }
+
     let observer: FileSystem.FileObserver
     do {
       observer = try .init(at: url)
@@ -58,16 +61,17 @@ public extension ConfigurationReader {
         let revision = baseline.revision
         let readResult = await perform { try read(from: url) }
         guard !Task.isCancelled else { return }
+
         if revision != baseline.revision { continue }
 
-        let result: Result<ConfigurationDocument?, ReadError>
-        switch readResult {
-        case let .failure(error): result = .failure(error)
-        case let .success(data) where data == baseline.source: result = .success(nil)
+        let result: Result<ConfigurationDocument?, ReadError> = switch readResult {
+        case let .failure(error): .failure(error)
+        case let .success(data) where data == baseline.source: .success(nil)
         case let .success(data):
-          result = await perform { try parse(data) }.map(Optional.some)
+          await perform { try parse(data) }.map(Optional.some)
         }
         guard !Task.isCancelled else { return }
+
         if revision != baseline.revision { continue }
 
         switch result {
@@ -83,6 +87,7 @@ public extension ConfigurationReader {
         case let .failure(error):
           let message = error.localizedDescription
           guard message != lastError else { return }
+
           lastError = message
           onUpdate(.failure(error))
         }

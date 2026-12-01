@@ -17,6 +17,7 @@ struct ModifierRemapInput {
   static func supportedRule(in document: Remap.Document) -> Remap.Rule? {
     guard let rule = document.mapping?.enabledRule, rule.source == .escape,
           rule.tapKeyCode == source, rule.holdModifier == control else { return nil }
+
     return rule
   }
 
@@ -38,6 +39,7 @@ struct ModifierRemapInput {
         if code == Self.control.keyCode, session.rule != nil { throw Failure.ambiguousInput }
         return .init(forwardsInput: true)
       }
+
       transition = edge
     } else {
       transition = .init(keyCode: code, phase: isRepeat ? .repeated : type == .keyUp ? .up : .down)
@@ -53,6 +55,7 @@ struct ModifierRemapInput {
 
   var forwardedFlags: CGEventFlags {
     guard logicalControl else { return flags }
+
     return Self.control.replacingPressedState(in: flags, with: true) ?? flags
   }
 
@@ -61,10 +64,12 @@ struct ModifierRemapInput {
     post: (Remap.Event, CGEventFlags) throws -> Void,
   ) throws -> Bool {
     guard let code = UInt16(exactly: event.keyCode) else { return true }
+
     let decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
                                flags: event.event.flags, at: time)
     try delivery.send(decision.output) { try submit($0, post: post) }
     guard decision.forwardsInput else { return false }
+
     if logicalControl { event.event.flags = forwardedFlags }
     return true
   }
@@ -83,6 +88,7 @@ struct ModifierRemapInput {
       guard let updated = Self.control.replacingPressedState(in: flags, with: nextControl) else {
         throw Failure.ambiguousInput
       }
+
       projected = updated
     } else {
       projected = flags

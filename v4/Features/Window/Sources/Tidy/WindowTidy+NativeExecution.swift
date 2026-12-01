@@ -14,6 +14,7 @@ public extension WindowTidy {
     let effects = NativeEffects(accessibility: accessibility)
     let plan = WindowTidy.plan(windows: inventory(), visibleFrame: visibleFrame, spacing: spacing, rules: request.rules)
     guard let anchor = plan.restoreFocus else { return .init(applied: [], skipped: [], restoredFocus: false) }
+
     let anchorWasFocused = try await effects.hasFocus(anchor)
     return try await Executor(
       inventory: inventory,
@@ -21,10 +22,12 @@ public extension WindowTidy {
         guard let frame = WindowTiling.targetFrame(
           for: step.action, window: step.window.frame, in: visibleFrame, margin: spacing,
         ) else { return false }
+
         return try await effects.move(step.window, to: frame)
       },
       restore: { window in
         guard anchorWasFocused else { return false }
+
         return try await effects.restore(window)
       },
     ).run(plan, visibleFrame: visibleFrame)
@@ -45,6 +48,7 @@ private extension WindowTidy {
       let moved = CGRect(origin: frame.origin, size: size)
       guard try await writeFrame(window, from: before, to: smaller, positionOnly: false),
             try await writeFrame(window, from: smaller, to: moved, positionOnly: true) else { return false }
+
       return try await writeFrame(window, from: moved, to: frame, positionOnly: false)
     }
 
@@ -56,6 +60,7 @@ private extension WindowTidy {
         guard let element = try Self.exactElement(window, in: session),
               Self.matches(try session.frame(of: element), before),
               let actual = Self.onScreenFrame(window), Self.matches(actual, before) else { return false }
+
         if positionOnly {
           try session.write(.position, value: frame.origin, to: element)
         } else {
@@ -64,9 +69,11 @@ private extension WindowTidy {
         return true
       }
       guard accepted else { return false }
+
       for _ in 0 ..< 10 {
         try Task.checkCancellation()
         guard let actual = Self.onScreenFrame(window) else { return false }
+
         if Self.matches(actual, frame) { return true }
         try await Task.sleep(for: .milliseconds(50))
       }
@@ -75,17 +82,21 @@ private extension WindowTidy {
 
     func restore(_ window: Window) async throws -> Bool {
       guard Self.isFrontmost(window) else { return false }
+
       let accepted = try await accessibility.withApplication(processIdentifier: window.owner) { session in
         guard let target = try Self.exactElement(window, in: session),
               Self.onScreenFrame(window) != nil, Self.isFrontmost(window) else { return false }
+
         if try !Self.isFocused(window, in: session) {
           try session.perform(.raise, on: target)
         }
         return true
       }
       guard accepted else { return false }
+
       for _ in 0 ..< 10 {
         guard Self.isFrontmost(window), Self.onScreenFrame(window) != nil else { return false }
+
         if try await hasFocus(window) { return true }
         try await Task.sleep(for: .milliseconds(50))
       }
@@ -94,6 +105,7 @@ private extension WindowTidy {
 
     func hasFocus(_ window: Window) async throws -> Bool {
       guard Self.isFrontmost(window), Self.onScreenFrame(window) != nil else { return false }
+
       return try await accessibility.withApplication(processIdentifier: window.owner) { session in
         try Self.isFocused(window, in: session) && Self.isFrontmost(window) && Self.onScreenFrame(window) != nil
       }
@@ -103,29 +115,34 @@ private extension WindowTidy {
       _ window: Window, in session: AccessibilitySystem.Session,
     ) throws -> AccessibilitySystem.Element? {
       guard window.owner != getpid() else { return nil }
+
       let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == window.id }
       return matches.count == 1 ? matches.first : nil
     }
 
     private static func isFocused(_ window: Window, in session: AccessibilitySystem.Session) throws -> Bool {
       guard let focused = try session.focusedWindow() else { return false }
+
       return try session.windowIDCandidate(for: focused) == window.id
     }
 
     private static func isFrontmost(_ window: Window) -> Bool {
       guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == window.owner else { return false }
+
       return window.bundleIdentifier == nil || app.bundleIdentifier == window.bundleIdentifier
     }
 
     private static func onScreenFrame(_ window: Window) -> CGRect? {
       guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-              as? [[String: Any]] else { return nil }
+        as? [[String: Any]] else { return nil }
+
       let matches = rows.filter {
         $0[kCGWindowNumber as String] as? CGWindowID == window.id
           && $0[kCGWindowOwnerPID as String] as? pid_t == window.owner
       }
       guard matches.count == 1, let row = matches.first,
             let bounds = row[kCGWindowBounds as String] as? [String: Any] else { return nil }
+
       return CGRect(dictionaryRepresentation: bounds as CFDictionary)
     }
 

@@ -28,6 +28,7 @@ public struct ConfigurationFile: Codable, Sendable {
           let group = Self.uniqueIndex(address.groupID, in: configurations[configuration].groups),
           let workflow = Self.uniqueIndex(address.workflowID, in: configurations[configuration].groups[group].workflows)
     else { throw ConfigurationWriter.SaveError.workflowNotFound }
+
     let originalName = configurations[configuration].groups[group].workflows[workflow].name
     try edit(&configurations[configuration].groups[group].workflows[workflow])
     let updatedName = configurations[configuration].groups[group].workflows[workflow].name

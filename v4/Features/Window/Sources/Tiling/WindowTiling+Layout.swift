@@ -24,9 +24,11 @@ public extension WindowTiling {
   /// Menu-only actions and group arrangements have no single target frame.
   static func targetFrame(for action: Action, window: CGRect, in bounds: CGRect, margin: CGFloat) -> CGRect? {
     guard usable(window), validLayout(bounds, margin: margin) else { return nil }
+
     let inset = bounds.insetBy(dx: margin, dy: margin)
     if action == .center {
       guard window.width <= inset.width, window.height <= inset.height else { return nil }
+
       return CGRect(x: inset.midX - window.width / 2, y: inset.midY - window.height / 2,
                     width: window.width, height: window.height)
     }
@@ -51,6 +53,7 @@ public extension WindowTiling {
     ]
     return candidates.compactMap { action, x1, y1, x2, y2 in
       guard x1 < x2, y1 < y2 else { return nil }
+
       return (action, CGRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1))
     }
   }

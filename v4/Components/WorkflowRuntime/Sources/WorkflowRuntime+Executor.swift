@@ -65,6 +65,7 @@ public extension WorkflowRuntime {
       guard !ancestors.contains(request.workflowID) else {
         throw ReentryError(workflowID: request.workflowID)
       }
+
       let path = ancestors.union([request.workflowID])
       let enabled = Request(workflowID: request.workflowID, origin: request.origin,
                             steps: request.steps.filter(\.metadata.isEnabled))

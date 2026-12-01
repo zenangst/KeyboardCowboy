@@ -20,6 +20,7 @@ enum ModifierTapHoldProbe {
     }
     guard CGPreflightListenEventAccess() else { throw Failure.inputMonitoringUnavailable }
     guard CGPreflightPostEventAccess() else { throw Failure.accessibilityUnavailable }
+
     let modifier: Remap.Modifier = escapeSource ? .leftControl : .leftShift
     let source: Remap.Source = escapeSource ? .escape : .modifier(modifier)
     let sourceLabel = escapeSource ? "Escape or Caps Lock mapped to Escape" : "Left Shift"
@@ -44,6 +45,7 @@ enum ModifierTapHoldProbe {
     defer { window.close() }
     guard wait(for: .seconds(4), until: {
       guard app.isActive else { return false }
+
       if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
       return window.isKeyWindow
     }) else { throw Failure.fixtureDidNotBecomeKey(active: app.isActive) }
@@ -106,6 +108,7 @@ enum ModifierTapHoldProbe {
       guard let projected = modifier.replacingPressedState(in: flags, with: nextShift) else {
         throw Failure.ambiguousModifierFlags
       }
+
       // Post after HID ingress: these are replacements for session-level events.
       try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
                       flags: projected, tapLocation: .cgSessionEventTap)
@@ -119,11 +122,13 @@ enum ModifierTapHoldProbe {
         return .passThrough
       }
       guard failure == nil, let code = UInt16(exactly: input.keyCode) else { return .passThrough }
+
       let rawFlags = input.event.flags
       guard modifier.replacingPressedState(in: rawFlags, with: logicalShift) != nil else {
         failure = Failure.ambiguousModifierFlags
         return .passThrough
       }
+
       flags = rawFlags
       let event: Remap.Event
       if input.type == .flagsChanged {
@@ -132,6 +137,7 @@ enum ModifierTapHoldProbe {
           return .passThrough
         }
         guard let transition = Remap.Modifier.transition(keyCode: code, flags: flags) else { return .passThrough }
+
         event = transition
       } else {
         event = .init(keyCode: code, phase: input.isRepeat ? .repeated : input.type == .keyUp ? .up : .down)
@@ -166,9 +172,11 @@ enum ModifierTapHoldProbe {
       configuration: .init(placement: .tailAppendEventTap), syntheticSignature: signature + 1,
     ) { input in
       guard input.keyCode == Int64(escape) || input.keyCode == Int64(modifier.keyCode) else { return .passThrough }
+
       let tagged = input.event.getIntegerValueField(.eventSourceUserData) == signature
       record("witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : holdLabel) type=\(input.type.rawValue)")
       guard tagged else { return .passThrough }
+
       if input.type == .flagsChanged, input.keyCode == Int64(modifier.keyCode),
          let transition = Remap.Modifier.transition(keyCode: modifier.keyCode, flags: input.event.flags) {
         delivered.append(transition)
@@ -195,6 +203,7 @@ enum ModifierTapHoldProbe {
     func awaitEdges(_ count: Int, stage: String) throws {
       let ready = wait(for: .seconds(20)) {
         guard failure == nil, app.isActive && window.isKeyWindow else { return true }
+
         do { try delivery.send(session.advance(to: start.duration(to: .now)), using: submit) }
         catch { failure = error }
         return delivered.count >= count || failure != nil
@@ -222,6 +231,7 @@ enum ModifierTapHoldProbe {
     guard wait(for: .seconds(20), until: { !physicalShift || failure != nil }) else {
       throw deliveryFailure("Physical release")
     }
+
     if let failure { throw failure }
     guard app.isActive && window.isKeyWindow else { throw Failure.fixtureNotActive }
     guard delivered == tapPair + [shiftDown, shiftUp], !physicalShift else { throw deliveryFailure("Physical release") }
@@ -240,6 +250,7 @@ enum ModifierTapHoldProbe {
           delivered == tapPair + [shiftDown, shiftUp, shiftDown, shiftUp], !logicalShift else {
       throw deliveryFailure("Early \(holdLabel)+A chord")
     }
+
     print("Observed one Escape pair, logical \(holdLabel) cleanup before physical release, and one modified A pair from an early chord.")
   }
 

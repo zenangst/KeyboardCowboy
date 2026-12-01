@@ -83,6 +83,7 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
         Issue.record("Smoke can only dispatch the two fixture applications")
         return
       }
+
       let request = Command.Application(
         name: command.name, action: command.action, application: command.application,
         modifiers: Array(command.modifiers),

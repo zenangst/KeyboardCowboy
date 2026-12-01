@@ -39,13 +39,13 @@ public extension WindowFocus {
         referenceID = anchor.id
         var seen: Set<CGWindowID> = [anchor.id]
         for candidate in windows.suffix(from: anchorIndex + 1)
-          where Self.overlaps(anchor.frame, candidate.frame) && seen.insert(candidate.id).inserted
-        {
+          where Self.overlaps(anchor.frame, candidate.frame) && seen.insert(candidate.id).inserted {
           order.append(candidate.id)
         }
       }
 
       guard order.count > 1, let index = order.firstIndex(of: focusedWindowID) else { return nil }
+
       let step = direction == .next ? 1 : order.count - 1
       return order[(index + step) % order.count]
     }
@@ -60,8 +60,7 @@ public extension WindowFocus {
       let members = Set(order)
       var seen = previouslyVisible.union(members)
       for (index, window) in windows.enumerated()
-        where seen.insert(window.id).inserted && Self.overlaps(frame, window.frame)
-      {
+        where seen.insert(window.id).inserted && Self.overlaps(frame, window.frame) {
         let behind = windows.dropFirst(index + 1).first { members.contains($0.id) }
         let insertion = behind.flatMap { order.firstIndex(of: $0.id) } ?? order.endIndex
         order.insert(window.id, at: insertion)
@@ -71,6 +70,7 @@ public extension WindowFocus {
     private static func overlaps(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
       let overlap = lhs.intersection(rhs)
       guard !overlap.isEmpty else { return false }
+
       let smallerArea = min(lhs.width * lhs.height, rhs.width * rhs.height)
       return overlap.width * overlap.height >= smallerArea / 2
     }

@@ -51,12 +51,14 @@ public enum ConfigurationWriter {
     in snapshot: ConfigurationDocument, update: @Sendable (inout ConfigurationFile) throws -> Void,
   ) async throws -> Edit {
     guard var file = snapshot.file else { throw SaveError.importRequired }
+
     let baseline = try file.encoded()
     // Codable ignores unknown keys. Don't rewrite if encoding the unedited
     // model would drop data from a versioned document.
     guard try normalizedJSON(snapshot.source) == normalizedJSON(baseline) else {
       throw SaveError.unsupportedSource
     }
+
     try update(&file)
     let bytes = try file.encoded()
     if bytes == baseline {
@@ -73,6 +75,7 @@ public enum ConfigurationWriter {
   /// the existing v4 file atomically. No file is created on conflict.
   public static func save(_ edit: Edit, at location: ConfigurationLocation) throws {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
+
     do {
       try FileSystem.RevisionedFile.save(edit.document.source, replacing: edit.source, at: location.url)
     } catch let error as FileSystem.RevisionedFile.Failure {

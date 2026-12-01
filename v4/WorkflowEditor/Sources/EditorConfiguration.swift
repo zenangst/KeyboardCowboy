@@ -36,6 +36,7 @@ final class EditorConfiguration {
 
   var configurations: [ConfigurationDocument.Configuration] {
     guard case let .loaded(document) = state else { return [] }
+
     return document.configurations
   }
 
@@ -55,11 +56,13 @@ final class EditorConfiguration {
     guard let configurationID = selectedConfigurationID,
           let groupID = selectedGroupID,
           let workflowID = selectedWorkflowID else { return nil }
+
     return .init(configurationID: configurationID, groupID: groupID, workflowID: workflowID)
   }
 
   var canRenameWorkflow: Bool {
     guard location?.isDefault == true, hasUserSnapshot, case let .loaded(snapshot) = state else { return false }
+
     return snapshot.file != nil && selectedWorkflow != nil
   }
 
@@ -69,6 +72,7 @@ final class EditorConfiguration {
 
   private var activationSnapshot: ConfigurationDocument? {
     guard location?.isDefault == true, hasUserSnapshot, reloadError == nil else { return nil }
+
     switch state {
     case .loaded(let document), .empty(let document):
       return document.file?.requiresActivationReview == true ? document : nil
@@ -81,20 +85,24 @@ final class EditorConfiguration {
 
   func activationDraft() -> ActivationDraft? {
     guard let snapshot = activationSnapshot, let file = snapshot.file else { return nil }
+
     return ActivationDraft(snapshot: snapshot, review: file.activationReview())
   }
 
   func approveActivation(_ draft: ActivationDraft) async throws {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+
     let edit = try await ConfigurationWriter.prepareActivationApproval(in: draft.snapshot)
     try Task.checkCancellation()
     guard activationSnapshot?.source == draft.snapshot.source else { throw ConfigurationWriter.SaveError.conflict }
+
     try ConfigurationWriter.save(edit, at: location)
     acceptSave(edit.document)
   }
 
   func importLegacy(_ preview: ConfigurationWriter.LegacyImport) throws {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+
     try ConfigurationWriter.saveImport(preview, at: location)
     hasUserSnapshot = true
     isShowingSample = false
@@ -103,11 +111,13 @@ final class EditorConfiguration {
 
   func renameDraft() -> RenameDraft? {
     guard canRenameWorkflow, let address = workflowAddress, case let .loaded(snapshot) = state else { return nil }
+
     return RenameDraft(address: address, snapshot: snapshot)
   }
 
   func saveRename(_ draft: RenameDraft, name: String) async throws {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+
     let edit = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
       try file.editWorkflow(at: draft.address) { $0.name = name }
     }
@@ -129,6 +139,7 @@ final class EditorConfiguration {
   func selectConfiguration(_ id: String) {
     guard id != selectedConfigurationID,
           let configuration = configurations.first(where: { $0.id == id }) else { return }
+
     selectedConfigurationID = id
     selectedGroupID = configuration.groups.first?.id
     selectedWorkflowID = nil
@@ -137,12 +148,14 @@ final class EditorConfiguration {
   func selectGroup(_ id: String) {
     guard id != selectedGroupID,
           selectedConfiguration?.groups.contains(where: { $0.id == id }) == true else { return }
+
     selectedGroupID = id
     selectedWorkflowID = nil
   }
 
   func selectWorkflow(_ id: String) {
     guard selectedGroup?.workflows.contains(where: { $0.id == id }) == true else { return }
+
     selectedWorkflowID = id
   }
 
@@ -153,6 +166,7 @@ final class EditorConfiguration {
       state = .failed("The bundled workflow sample is missing.")
       return
     }
+
     do {
       apply(try ConfigurationReader.load(from: url))
       isShowingSample = true

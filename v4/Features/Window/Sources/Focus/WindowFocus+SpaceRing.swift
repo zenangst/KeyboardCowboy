@@ -51,8 +51,10 @@ public extension WindowFocus {
     /// changes move the observed entry into the existing cursor slot.
     public mutating func observeFocus(windowID: CGWindowID, owner: pid_t) {
       guard let index = windows.firstIndex(where: { $0.id == windowID && $0.owner == owner }) else { return }
+
       let observed = Identity(windows[index])
       guard observed != current else { return }
+
       previous = current
       current = observed
       if pending == observed {
@@ -69,6 +71,7 @@ public extension WindowFocus {
     public mutating func select(_ direction: Direction, frontmostOwner: pid_t? = nil) -> Window? {
       pending = nil
       guard windows.count > 1 else { return nil }
+
       let active = current.flatMap { current in windows.firstIndex { Identity($0) == current } }
         ?? windows.firstIndex { $0.owner == frontmostOwner } ?? 0
       cursor = active

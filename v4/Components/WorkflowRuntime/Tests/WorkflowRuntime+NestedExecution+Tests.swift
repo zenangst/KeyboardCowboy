@@ -118,6 +118,7 @@ private enum ChildFailure: Error, Equatable { case script }
           Issue.record("Expected the child failure to be recorded separately")
           return .init(context: context, output: "")
         }
+
         #expect(id == "script" && error as? ChildFailure == .script)
         return .init(context: result.context, output: "")
       }
@@ -181,6 +182,7 @@ private enum ChildFailure: Error, Equatable { case script }
       Issue.record("Expected the parent step to receive the child failure")
       return
     }
+
     #expect(id == "expand" && error as? ChildFailure == .script)
   } else {
     #expect(events == ["expand", "update", "delay", "finish", "delay", "child tail", "parent tail"])

@@ -18,6 +18,7 @@ public extension FileSystem {
 
     public static func read(at url: URL) throws -> Data? {
       guard try exists(at: url) else { return nil }
+
       do {
         return try Data(contentsOf: url)
       } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
@@ -28,12 +29,14 @@ public extension FileSystem {
     /// `nil` means the caller observed a missing file. Creating it must not overwrite a concurrent creation.
     public static func save(_ data: Data, replacing original: Data?, at url: URL) throws {
       guard try exists(at: url) == (original != nil) else { throw Failure.conflict }
+
       var coordinationError: NSError?
       var result: Result<Void, any Error>?
       NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { url in
         result = Result {
           guard try read(at: url) == original else { throw Failure.conflict }
           guard data != original else { return }
+
           if original != nil {
             try data.write(to: url, options: .atomic)
           } else {
@@ -49,6 +52,7 @@ public extension FileSystem {
       }
       if let coordinationError { throw coordinationError }
       guard let result else { throw Failure.coordinationFailed }
+
       try result.get()
     }
 
@@ -59,6 +63,7 @@ public extension FileSystem {
         throw posixError(at: url)
       }
       guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.readOnly }
+
       return true
     }
 

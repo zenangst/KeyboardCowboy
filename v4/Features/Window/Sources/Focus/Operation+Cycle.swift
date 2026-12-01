@@ -56,6 +56,7 @@ extension Operation.Cycle {
       focusedID: {
         try await accessibility.withApplication(processIdentifier: processIdentifier) { session in
           guard let window = try session.focusedWindow() else { return nil }
+
           return try session.windowIDCandidate(for: window)
         }
       },
@@ -73,9 +74,11 @@ extension Operation.Cycle {
     for attempt in 0 ... 4 {
       try Task.checkCancellation()
       guard isCurrent() else { return false }
+
       let actual = try await focusedID()
       try Task.checkCancellation()
       guard isCurrent() else { return false }
+
       if actual == target { return true }
       if let actual, actual != source { return false }
       if attempt < 4 { try await wait() }

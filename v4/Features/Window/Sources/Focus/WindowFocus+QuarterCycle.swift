@@ -24,6 +24,7 @@ public extension WindowFocus {
         reset()
         return nil
       }
+
       if self.quarter != quarter || self.probe != probe {
         reset()
         self.quarter = quarter

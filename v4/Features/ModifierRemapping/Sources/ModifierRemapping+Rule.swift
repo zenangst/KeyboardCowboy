@@ -48,6 +48,7 @@ public extension ModifierRemapping {
     public init?(source: Source, tapKeyCode: UInt16, holdModifier: Modifier, holdDuration: Duration) {
       guard holdDuration > .zero, !Modifier.allCases.contains(where: { $0.keyCode == tapKeyCode }),
             tapKeyCode != UInt16(kVK_CapsLock), tapKeyCode != UInt16(kVK_Function) else { return nil }
+
       self.source = source
       self.tapKeyCode = tapKeyCode
       self.holdModifier = holdModifier

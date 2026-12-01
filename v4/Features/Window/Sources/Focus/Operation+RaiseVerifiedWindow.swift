@@ -11,9 +11,11 @@ extension Operation {
       raise: (Window) throws -> Void,
     ) throws -> Bool {
       guard id != 0 else { return false }
+
       var target: Window?
       for window in try windows() where try identity(window) == id {
         guard target == nil else { return false }
+
         target = window
       }
       guard let target, try identity(target) == id, try isCurrent() else { return false }

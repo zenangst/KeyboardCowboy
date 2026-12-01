@@ -50,6 +50,7 @@ final class KeyboardActivation {
     onDisruption: @escaping @MainActor (MachPortSystem.EventTap.Disruption) -> Void,
   ) throws {
     guard !isRemapping else { return }
+
     stopTap()
     let tap = MachPortSystem.EventTap(
       syntheticSignature: Self.syntheticSignature,
@@ -58,6 +59,7 @@ final class KeyboardActivation {
           Self.route(event, remap: remap) { event in
             // A fail-open remap may have stopped this tap during the callback.
             guard let self, self.isRemapping else { return }
+
             self.match(event)
           }
         }
@@ -77,6 +79,7 @@ final class KeyboardActivation {
 
   func stopRemapping() {
     guard isRemapping else { return }
+
     stopTap()
     isRemapping = false
     startListening()
@@ -84,6 +87,7 @@ final class KeyboardActivation {
 
   private func startListening() {
     guard tap == nil, binding != nil else { return }
+
     let tap = MachPortSystem.EventTap(
       configuration: .init(
         placement: .tailAppendEventTap,
@@ -123,6 +127,7 @@ final class KeyboardActivation {
     guard event.event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(ProcessInfo.processInfo.processIdentifier)
     else { return true }
     guard remap(event) else { return false }
+
     if event.type == .keyDown, !event.isRepeat { match(event) }
     return true
   }
@@ -134,6 +139,7 @@ final class KeyboardActivation {
   private func match(_ event: MachPortSystem.InterceptedEvent) {
     guard let binding, let signature = Self.signature(for: event),
           let id = binding.matcher.match(signature, frontmostBundleIdentifier: nil) else { return }
+
     enqueue(id, run: binding.run)
   }
 

@@ -26,10 +26,10 @@ func omittedEmptyAndWildcardScopesMatchGlobally(json: String) throws {
 
 @Test func legacyScopeFieldTakesPrecedenceAndExclusionsStillApply() throws {
   let scoped = try rule("legacy", json: """
-    {"bundleIdentifiers":["com.example.editor","com.example.blocked"],
-     "allowedBundleIdentifiers":["*"],
-     "disallowedBundleIdentifiers":["com.example.blocked"]}
-    """)
+  {"bundleIdentifiers":["com.example.editor","com.example.blocked"],
+   "allowedBundleIdentifiers":["*"],
+   "disallowedBundleIdentifiers":["com.example.blocked"]}
+  """)
   let matcher = Triggers.Matcher(rules: [scoped])
   #expect(matcher.match(signature, frontmostBundleIdentifier: editor) == "legacy")
   #expect(matcher.match(signature, frontmostBundleIdentifier: "com.example.blocked") == nil)
@@ -38,9 +38,9 @@ func omittedEmptyAndWildcardScopesMatchGlobally(json: String) throws {
 
 @Test func mixedWildcardScopeKeepsSpecificPrecedenceAndPerRuleExclusions() throws {
   let mixed = try rule("mixed", json: """
-    {"allowedBundleIdentifiers":["*","com.example.editor"],
-     "disallowedBundleIdentifiers":["com.example.blocked"]}
-    """)
+  {"allowedBundleIdentifiers":["*","com.example.editor"],
+   "disallowedBundleIdentifiers":["com.example.blocked"]}
+  """)
   let later = Triggers.Rule(workflowID: "later", signature: signature)
   let matcher = Triggers.Matcher(rules: [mixed, later])
   #expect(matcher.match(signature, frontmostBundleIdentifier: editor) == "mixed")

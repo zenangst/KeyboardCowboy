@@ -21,6 +21,7 @@ public extension ConfigurationWriter {
   /// Publish the completed file only if the destination still does not exist.
   static func saveImport(_ preview: LegacyImport, at location: ConfigurationLocation) throws {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
+
     let staging = location.url.deletingLastPathComponent().appending(path: ".import-\(UUID().uuidString)")
     try preview.document.source.write(to: staging, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: staging) }
@@ -37,6 +38,7 @@ extension ConfigurationWriter {
 
     mutating func fill(_ configurations: inout [ConfigurationDocument.Configuration], groupOnly: Bool) throws {
       guard let root = source.root() else { throw SaveError.unsupportedSource }
+
       if groupOnly {
         try fillGroups(&configurations[0].groups, in: root)
         return
@@ -92,21 +94,24 @@ extension ConfigurationWriter {
       guard let range, let values = source.array(in: range), values.count == count else {
         throw SaveError.unsupportedSource
       }
+
       return values
     }
 
     private mutating func object(in range: Range<Int>) throws -> [String: Range<Int>] {
       guard let fields = source.object(in: range) else { throw SaveError.unsupportedSource }
+
       return fields
     }
 
-    private func extras<Key: CodingKey>(
-      _ fields: [String: Range<Int>], excluding keys: [Key],
+    private func extras(
+      _ fields: [String: Range<Int>], excluding keys: [some CodingKey],
     ) throws -> [String: LegacyJSON]? {
       let known = Set(keys.map(\.stringValue))
       let remaining = fields.filter { !known.contains($0.key) }
       return remaining.isEmpty ? nil : try remaining.mapValues { range in
         guard let value = source.fragment(range) else { throw SaveError.unsupportedSource }
+
         return value
       }
     }
@@ -114,6 +119,7 @@ extension ConfigurationWriter {
     private func fragment(_ range: Range<Int>?) throws -> LegacyJSON? {
       guard let range else { return nil }
       guard let value = source.fragment(range) else { throw SaveError.unsupportedSource }
+
       return value
     }
   }

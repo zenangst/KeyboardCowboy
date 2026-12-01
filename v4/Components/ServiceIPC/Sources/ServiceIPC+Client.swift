@@ -54,6 +54,7 @@ public extension ServiceIPC {
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
           response.requestID == request.requestID else { throw Failure.invalidResponse }
     guard response.protocolVersion == protocolVersion else { throw Failure.protocolMismatch }
+
     var payloads: [Method] = []
     if response.status != nil { payloads.append(.status) }
     if response.workflowList != nil { payloads.append(.workflowList) }
@@ -61,6 +62,7 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     guard response.error == nil ? payloads == [method] : payloads.isEmpty else { throw Failure.invalidResponse }
+
     return response
   }
 }

@@ -6,10 +6,10 @@ import WorkspacesFeature
 private typealias Saved = Workspaces.SavedCommand
 private let metadata = #"{"id":"outer","name":"Layout","enabled":false,"delay":40,"notification":"capsule","variableName":"layout"}"#
 private let workspace = """
-  {"id":"target","applications":[{"bundleIdentifier":"com.example.one","options":["onlyWhenRunning"]},
-    {"bundleIdentifier":"com.example.two"}],"tiling":"arrangeDynamicQuarters","hideOtherApps":true,
-    "appToggleModifiers":["r@","$"],"defaultForDynamicWorkspace":true}
-  """
+{"id":"target","applications":[{"bundleIdentifier":"com.example.one","options":["onlyWhenRunning"]},
+  {"bundleIdentifier":"com.example.two"}],"tiling":"arrangeDynamicQuarters","hideOtherApps":true,
+  "appToggleModifiers":["r@","$"],"defaultForDynamicWorkspace":true}
+"""
 
 private func fixture(_ kind: String, _ payload: String) -> String {
   """
@@ -34,14 +34,15 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
 
 @Test func savedTidyRetainsBundledEnvelopeAndRuleOrder() throws {
   let json = fixture("tidy", """
-    {"id":"tidy","rules":[{"bundleIdentifier":"com.example.one","tiling":"left"},
-      {"bundleIdentifier":"com.example.one","tiling":"topRight"}]}
-    """)
+  {"id":"tidy","rules":[{"bundleIdentifier":"com.example.one","tiling":"left"},
+    {"bundleIdentifier":"com.example.one","tiling":"topRight"}]}
+  """)
   let saved = try decode(json)
   guard case let .tidy(command) = saved.kind else {
     Issue.record("Expected a saved Tidy command")
     return
   }
+
   #expect(command.id == "tidy")
   #expect(command.rules.map(\.tiling.rawValue) == ["left", "topRight"])
   #expect(saved.meta.id == "outer")
@@ -55,8 +56,9 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
     Issue.record("Expected a workspace")
     return
   }
+
   #expect(saved.meta == .init(delay: 40, id: "outer", name: "Layout", isEnabled: false,
-                             notification: .capsule, variableName: "layout"))
+                              notification: .capsule, variableName: "layout"))
   #expect(command.id == "target")
   #expect(command.appToggleModifiers == ["r@", "$"])
   #expect(command.defaultForDynamicWorkspace)
@@ -68,20 +70,21 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
 
 @Test func legacyBundleIdentifiersTakePrecedenceAndEncodeAsApplications() throws {
   let saved = try decode(fixture("workspace", """
-    {"id":"legacy","bundleIdentifiers":["com.example.two","com.example.one"],
-     "applications":[{"bundleIdentifier":"com.example.ignored","options":["onlyWhenRunning"]}],
-     "hideOtherApps":false}
-    """))
+  {"id":"legacy","bundleIdentifiers":["com.example.two","com.example.one"],
+   "applications":[{"bundleIdentifier":"com.example.ignored","options":["onlyWhenRunning"]}],
+   "hideOtherApps":false}
+  """))
   guard case .workspace(let command) = saved.kind else {
     Issue.record("Expected a workspace")
     return
   }
+
   #expect(command.applications == [.init("com.example.two"), .init("com.example.one")])
   #expect(command.appToggleModifiers.isEmpty && !command.defaultForDynamicWorkspace && command.tiling == nil)
   try expectCanonicalRoundTrip(saved, fixture("workspace", """
-    {"id":"legacy","applications":[{"bundleIdentifier":"com.example.two"},{"bundleIdentifier":"com.example.one"}],
-     "hideOtherApps":false}
-    """))
+  {"id":"legacy","applications":[{"bundleIdentifier":"com.example.two"},{"bundleIdentifier":"com.example.one"}],
+   "hideOtherApps":false}
+  """))
 }
 
 @Test func legacyAssignAndMoveDecodeFromTheirOwnCaseKeys() throws {
@@ -92,13 +95,14 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   try expectCanonicalRoundTrip(assignment, assign)
 
   let move = fixture("moveToWorkspace", """
-    {"id":"move","workspace":\(workspace)}
-    """)
+  {"id":"move","workspace":\(workspace)}
+  """)
   let movement = try decode(move)
   guard case .moveToWorkspace(let command) = movement.kind else {
     Issue.record("Expected a move-to-workspace command")
     return
   }
+
   #expect(command.id == "move")
   #expect(command.workspace.id == "target")
   #expect(command.workspace.applications.first?.onlyWhenRunning == true)
@@ -119,15 +123,15 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
 func appFocusKeepsTheLegacyBundleKeyAndDefaultsToCreatingWindows(createNewWindow: Bool?) throws {
   let option = createNewWindow.map { #","createNewWindow":\#($0)"# } ?? ""
   let json = fixture("appFocus", """
-    {"id":"focus","bundleIdentifer":"com.example.one","hideOtherApps":true,"tiling":"fill"\(option)}
-    """)
+  {"id":"focus","bundleIdentifer":"com.example.one","hideOtherApps":true,"tiling":"fill"\(option)}
+  """)
   let saved = try decode(json)
   #expect(saved.kind == .appFocus(command: .init(
     id: "focus", bundleIdentifier: "com.example.one", hideOtherApps: true,
     createNewWindow: createNewWindow ?? true, tiling: .fill,
   )))
   try expectCanonicalRoundTrip(saved, fixture("appFocus", """
-    {"id":"focus","bundleIdentifer":"com.example.one","hideOtherApps":true,"tiling":"fill",
-     "createNewWindow":\(createNewWindow ?? true)}
-    """))
+  {"id":"focus","bundleIdentifer":"com.example.one","hideOtherApps":true,"tiling":"fill",
+   "createNewWindow":\(createNewWindow ?? true)}
+  """))
 }

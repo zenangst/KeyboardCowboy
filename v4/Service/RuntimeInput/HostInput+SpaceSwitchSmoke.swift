@@ -2,7 +2,6 @@
 import AppKit
 import CoreGraphics
 import OSLog
-
 import WindowFeature
 
 package extension HostInput {
@@ -20,11 +19,13 @@ package extension HostInput {
     func visibleFixtureWindows() -> [CGWindowID: pid_t]? {
       guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] else { return nil }
+
       var result: [CGWindowID: pid_t] = [:]
       for row in rows {
         guard row[kCGWindowLayer as String] as? Int == 0,
               let owner = row[kCGWindowOwnerPID as String] as? pid_t, allowed.contains(owner),
               let id = row[kCGWindowNumber as String] as? CGWindowID else { continue }
+
         result[id] = owner
       }
       return result
@@ -61,6 +62,7 @@ package extension HostInput {
     try speak("Space switch test ready. Switch to an empty desktop on this display. Wait for the next instruction.")
     guard try await waitFor({
       guard changes.count > 0, let visible = visibleFixtureWindows() else { return false }
+
       return baseline.keys.allSatisfy { visible[$0] == nil }
     }) else {
       let visible = visibleFixtureWindows()
@@ -72,6 +74,7 @@ package extension HostInput {
       log.error("Ring unexpectedly selected a window on the empty Space")
       return
     }
+
     let afterLeaving = changes.count
     try speak("Return to the original desktop. Keep the first fixture app frontmost.")
     guard try await waitFor({

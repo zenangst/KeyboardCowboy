@@ -11,7 +11,7 @@ public extension ModifierRemapping {
     private enum State: Sendable {
       case idle
       case pending(since: Duration)
-    case holding(ownsOutput: Bool)
+      case holding(ownsOutput: Bool)
     }
 
     /// Starts at a known all-keys-up boundary.
@@ -21,6 +21,7 @@ public extension ModifierRemapping {
 
     public var holdDeadline: Duration? {
       guard let rule, case .pending(let start) = state else { return nil }
+
       return start + rule.holdDuration
     }
 
@@ -31,6 +32,7 @@ public extension ModifierRemapping {
     /// Commits a pending hold at the deadline even if no further key arrives.
     public mutating func advance(to time: Duration) -> [Event] {
       guard let deadline = holdDeadline, time >= deadline else { return [] }
+
       return beginHold()
     }
 
@@ -46,6 +48,7 @@ public extension ModifierRemapping {
         if event.phase != .down { return .init(output: due, forwardsInput: false) }
       }
       guard let rule else { return .init(output: due, forwardsInput: true) }
+
       let source = rule.source.keyCode
       guard event.keyCode == source else {
         let chord = event.phase == .down ? beginHold() : []
@@ -62,6 +65,7 @@ public extension ModifierRemapping {
         guard time >= start, physicalKeys[rule.tapKeyCode].map({ !$0 }) ?? hasPhysicalBaseline else {
           return .init(output: due, forwardsInput: false)
         }
+
         return .init(output: [.init(keyCode: rule.tapKeyCode, phase: .down),
                               .init(keyCode: rule.tapKeyCode, phase: .up)], forwardsInput: false)
       case (.holding(let ownsOutput), .up):
@@ -88,6 +92,7 @@ public extension ModifierRemapping {
     /// Reset the old rule before changing it. The caller must apply any cleanup.
     public mutating func updateRule(_ rule: Rule?) -> [Event] {
       guard self.rule != rule else { return [] }
+
       let cleanup = cancelPress()
       self.rule = rule
       return cleanup
@@ -95,6 +100,7 @@ public extension ModifierRemapping {
 
     private mutating func cancelPress() -> [Event] {
       guard let rule else { return [] }
+
       defer { state = .idle }
       switch state {
       case .idle: return []
@@ -109,6 +115,7 @@ public extension ModifierRemapping {
 
     private mutating func beginHold() -> [Event] {
       guard let rule, case .pending = state else { return [] }
+
       let output = rule.holdModifier.keyCode
       // Never claim or release a distinct modifier already held physically.
       let ownsOutput = output == rule.source.keyCode || (physicalKeys[output].map { !$0 } ?? hasPhysicalBaseline)

@@ -36,13 +36,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
         state.withLock {
           guard let workflows = $0.workflows else { return nil }
+
           return ServiceIPC.WorkflowList(workflows: workflows, isStale: $0.status.configuration == .reloadError)
         }
       }, runWorkflow: { [weak self] id async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
+
         return try await self.runWorkflow(id)
       }, runCommand: { [weak self] id async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
+
         return try await self.runCommand(id)
       }, status: { state.withLock { $0.status } })
     } catch {
@@ -82,6 +85,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func refreshActivation() {
     activation.replace(from: configuration) { [weak self] match in
       guard let self else { return }
+
       do throws(ServiceIPC.Failure) {
         let outcome = try await runner.run(
           match.workflowID, in: configuration, reloadFailed: configurationError != nil,
@@ -94,6 +98,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     }
     keyboard.replace(from: configuration) { [weak self] id, pid in
       guard let self else { return }
+
       do throws(ServiceIPC.Failure) {
         let outcome = try await runner.run(
           id, in: configuration, reloadFailed: configurationError != nil,
@@ -119,10 +124,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let unsupported = commands.count { if case .unsupported = $0.content { true } else { false } }
       let invalid = commands.count { if case .invalid = $0.content { true } else { false } }
       log.notice("""
-        Configuration snapshot loaded: \(document.configurations.count, privacy: .public) configurations, \
-        \(groups.count, privacy: .public) groups, \(workflows.count, privacy: .public) workflows, \
-        \(unsupported, privacy: .public) unsupported commands, \(invalid, privacy: .public) invalid commands
-        """)
+      Configuration snapshot loaded: \(document.configurations.count, privacy: .public) configurations, \
+      \(groups.count, privacy: .public) groups, \(workflows.count, privacy: .public) workflows, \
+      \(unsupported, privacy: .public) unsupported commands, \(invalid, privacy: .public) invalid commands
+      """)
     case let .failure(.missingFile(url)) where configuration == nil:
       if usingDefault {
         configurationError = nil

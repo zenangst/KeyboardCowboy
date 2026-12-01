@@ -7,13 +7,13 @@ private let address = ConfigurationWriter.WorkflowAddress(
 )
 
 private let source = #"""
-  [{"id":"config","name":"Config","userModes":[],"groups":[{"id":"group","name":"Group","rule":{"kind":"all"},"workflows":[
-    {"id":"first","name":"Before"},
-    {"id":"second","na\u006de":"Before","execution":"serial","trigger":{"a":[{"b":"\"],}"}]},
-     "futureField":0.000000000000000000000000000000000000000000000001234567890,
-     "commands":[{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}]}
-  ]}]}]
-  """#
+[{"id":"config","name":"Config","userModes":[],"groups":[{"id":"group","name":"Group","rule":{"kind":"all"},"workflows":[
+  {"id":"first","name":"Before"},
+  {"id":"second","na\u006de":"Before","execution":"serial","trigger":{"a":[{"b":"\"],}"}]},
+   "futureField":0.000000000000000000000000000000000000000000000001234567890,
+   "commands":[{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}]}
+]}]}]
+"""#
 
 @Test func codableEditPreservesDirectLegacyFieldsAndOpaquePayloads() async throws {
   let snapshot = try await imported(source)
@@ -51,7 +51,7 @@ private let source = #"""
     try await renamed(overlapping, to: "After")
   }
   let duplicateField = source.replacingOccurrences(of: #""na\u006de":"Before""#,
-                                                    with: #""name":"Extra","na\u006de":"Before""#)
+                                                   with: #""name":"Extra","na\u006de":"Before""#)
   await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
     try await imported(duplicateField)
   }
@@ -153,7 +153,8 @@ private let source = #"""
 }
 
 private var windowFocusFixtureURL: URL {
-  URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")
 }
 
@@ -295,7 +296,8 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
 }
 
 @Test func importsCheckedInV3FixtureWithoutTouchingIt() async throws {
-  let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
     .appendingPathComponent("../../../../Fixtures/json/designTime.json")
   let original = try Data(contentsOf: fixture)
   let legacy = try ConfigurationReader.parse(original)

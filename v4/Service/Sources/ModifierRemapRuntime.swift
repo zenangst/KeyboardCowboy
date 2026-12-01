@@ -154,6 +154,7 @@ final class ModifierRemapRuntime {
         // Let this event finish routing before downgrading the tap.
         Task { [weak self] in
           guard let self, input.session.rule == nil, !input.session.awaitsSuppressedRelease else { return }
+
           keyboard.stopRemapping()
         }
       }

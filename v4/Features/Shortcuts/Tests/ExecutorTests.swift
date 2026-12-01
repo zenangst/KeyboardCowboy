@@ -1,10 +1,10 @@
 import Commands
 import Foundation
+@testable import ShortcutsFeature
+import Testing
 #if DEBUG
 import ProcessSystem
 #endif
-@testable import ShortcutsFeature
-import Testing
 
 #if DEBUG
 private final class Calls: @unchecked Sendable {

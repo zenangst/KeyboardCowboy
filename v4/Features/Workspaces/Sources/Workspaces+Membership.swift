@@ -43,6 +43,7 @@ public extension Workspaces {
     /// Move the first matching assignment to the end of the current workspace only.
     public mutating func recordFocus(_ bundleIdentifier: String, in workspaceID: String) {
       guard var members = assignments[workspaceID], let index = members.firstIndex(of: bundleIdentifier) else { return }
+
       members.append(members.remove(at: index))
       assignments[workspaceID] = members
     }

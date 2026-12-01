@@ -38,6 +38,7 @@ import WindowFeature
   }
   func process(_ app: NSRunningApplication) -> AppFocus.Snapshot.Process? {
     guard let bundle = app.bundleIdentifier else { return nil }
+
     return .init(bundleIdentifier: bundle, pid: app.processIdentifier)
   }
   func snapshot() -> AppFocus.Snapshot {
@@ -50,6 +51,7 @@ import WindowFeature
             let bounds = row[kCGWindowBounds as String] as? [String: Any],
             let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
             let alpha = row[kCGWindowAlpha as String] as? Double else { return nil }
+
       return .init(id: id, owner: pid, frame: frame, alpha: alpha)
     }
     return .init(frontmost: NSWorkspace.shared.frontmostApplication.flatMap(process),

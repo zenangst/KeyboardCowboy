@@ -64,6 +64,7 @@ public extension WindowFocus {
 
       let displays = visibleFrames.filter(valid)
       guard !displays.isEmpty else { return nil }
+
       // With exact resolution available, handoffs use window alignment instead
       // of accepting the first window touched by a single off-center probe.
       let sourceDisplay = resolveAXIdentity != nil && displays.count > 1
@@ -114,6 +115,7 @@ public extension WindowFocus {
         if let tiling, direction.isPastEdge(probe, of: display) { direction = tiling.reroute(direction) }
       }
       guard let resolveAXIdentity else { return nil }
+
       return try displayCenterFallback(from: anchor, candidates: candidates, direction: initialDirection,
                                        displays: displays, resolveAXIdentity: resolveAXIdentity)
     }

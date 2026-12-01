@@ -5,10 +5,13 @@ extension WindowFocus.DirectionalSearch {
     displays.compactMap { display -> (frame: CGRect, score: (Int, CGFloat, CGFloat))? in
       let forward = direction.forwardGap(from: source, to: display)
       guard forward >= 0 else { return nil }
+
       let sideways = direction.perpendicularGap(source, display)
       let offset = direction.isHorizontal ? abs(source.midY - display.midY) : abs(source.midX - display.midX)
       return (display, (sideways == 0 ? 0 : 1, hypot(forward, sideways), offset))
-    }.sorted { $0.score < $1.score }.map(\.frame)
+    }
+    .sorted { $0.score < $1.score }
+    .map(\.frame)
   }
 }
 

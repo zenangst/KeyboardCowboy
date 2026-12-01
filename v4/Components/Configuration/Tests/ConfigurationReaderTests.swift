@@ -3,7 +3,8 @@ import Foundation
 import Testing
 
 @Test func readsCheckedInV3FixtureWithoutChangingIt() throws {
-  let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
     .appendingPathComponent("../../../../Fixtures/json/designTime.json")
   let original = try Data(contentsOf: fixture)
   let document = try ConfigurationReader.load(from: fixture)
@@ -24,15 +25,15 @@ import Testing
 
 @Test func keepsMixedRowsAndDiagnosticsInSavedOrder() throws {
   let data = Data("""
-    [{"id":"config","name":"Example","groups":[{"name":"Group","disabled":true,"workflows":[
-      {"name":"Focus","enabled":true,"disabled":true,"commands":[
-        {"futureCommand":{"meta":{"id":"future","name":"Future","enabled":false},"unknown":42}},
-        {"windowFocusCommand":{"kind":"cycleWindowStack","meta":{"id":"stack","name":"Stack","enabled":true}}},
-        {"windowFocusCommand":{"kind":"unknown"}},
-        null
-      ]}
-    ]}]}]
-    """.utf8)
+  [{"id":"config","name":"Example","groups":[{"name":"Group","disabled":true,"workflows":[
+    {"name":"Focus","enabled":true,"disabled":true,"commands":[
+      {"futureCommand":{"meta":{"id":"future","name":"Future","enabled":false},"unknown":42}},
+      {"windowFocusCommand":{"kind":"cycleWindowStack","meta":{"id":"stack","name":"Stack","enabled":true}}},
+      {"windowFocusCommand":{"kind":"unknown"}},
+      null
+    ]}
+  ]}]}]
+  """.utf8)
   let document = try ConfigurationReader.parse(data)
   let group = try #require(document.configurations.first?.groups.first)
   let workflow = try #require(group.workflows.first)
@@ -48,6 +49,7 @@ import Testing
     Issue.record("Expected unsupported, typed, and invalid rows without dropping any")
     return
   }
+
   #expect(command.kind.rawValue == "cycleWindowStack")
   #expect(document.source == data)
   let reloaded = try ConfigurationReader.parse(data)

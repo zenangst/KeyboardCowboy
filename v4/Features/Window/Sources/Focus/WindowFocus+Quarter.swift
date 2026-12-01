@@ -9,6 +9,7 @@ public extension WindowFocus {
       guard !display.isNull, !display.isInfinite, display.size.width > 0, display.size.height > 0,
             display.minX.isFinite, display.minY.isFinite, display.maxX.isFinite, display.maxY.isFinite,
             spacing.isFinite, spacing >= 0 else { return nil }
+
       let width = display.width * 0.1
       let height = display.height * 0.175
       let atLeft = self == .topLeft || self == .bottomLeft
