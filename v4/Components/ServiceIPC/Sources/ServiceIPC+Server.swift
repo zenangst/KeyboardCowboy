@@ -3,9 +3,11 @@ import Dispatch
 import Foundation
 
 public extension ServiceIPC {
-  /// One bounded request per connection. Workflow execution does not block the listener.
+  /// One bounded request per connection. Execution does not block the listener.
   final class Server {
-    public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> WorkflowRun
+    public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
+    public typealias RunCommand = @Sendable (CommandID) async throws(Failure) -> RunOutcome
+    private typealias Execution = @Sendable () async throws -> RunOutcome
 
     private let source: any DispatchSourceRead
 
@@ -13,6 +15,7 @@ public extension ServiceIPC {
       at endpoint: Endpoint,
       workflowList: @escaping @Sendable () -> WorkflowList? = { nil },
       runWorkflow: RunWorkflow? = nil,
+      runCommand: RunCommand? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -46,7 +49,9 @@ public extension ServiceIPC {
       source.setEventHandler {
         let client = accept(descriptor, nil, nil)
         guard client >= 0 else { return }
-        try? Self.handle(client, status: status, workflowList: workflowList, runWorkflow: runWorkflow)
+        try? Self.handle(
+          client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
+        )
       }
       source.setCancelHandler {
         close(descriptor)
@@ -63,6 +68,7 @@ public extension ServiceIPC {
 
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
+      runCommand: RunCommand?,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -71,28 +77,26 @@ public extension ServiceIPC {
       let deadline = DispatchTime.now() + .seconds(2)
       let bytes = try Socket.receive(client, deadline: deadline)
       let request = try? JSONDecoder().decode(Request.self, from: bytes)
-      if let request, request.protocolVersion == protocolVersion,
-         request.method == Method.workflowRun.rawValue, let runWorkflow {
-        guard let id = request.workflowID, !id.isEmpty else {
-          try Socket.send(Response.failed(.invalidRequest, requestID: request.requestID), to: client, deadline: deadline)
+      if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
+        let execute: Execution?
+        do throws(Failure) {
+          execute = try execution(for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand)
+        } catch {
+          try Socket.send(Response.failed(error, requestID: request.requestID), to: client, deadline: deadline)
           return
         }
-        handedOff = true
-        Task {
-          defer { close(client) }
-          let response: Response
-          do throws(Failure) {
-            let outcome = try await runWorkflow(id)
-            response = Response(protocolVersion: protocolVersion, requestID: request.requestID,
-                                status: nil, workflowList: nil, workflowRun: outcome, error: nil)
-          } catch {
-            response = .failed(error, requestID: request.requestID)
+        if let execute {
+          handedOff = true
+          Task {
+            defer { close(client) }
+            let response = await executionResponse(execute, method: method, requestID: request.requestID)
+            try? Socket.send(response, to: client, deadline: DispatchTime.now() + .seconds(2))
           }
-          try? Socket.send(response, to: client, deadline: DispatchTime.now() + .seconds(2))
+          return
         }
-        return
       }
-      let response = answer(request, status: status, workflowList: workflowList)
+      let supportsCommands = if case .some = runCommand { true } else { false }
+      let response = answer(request, status: status, workflowList: workflowList, supportsCommands: supportsCommands)
       let limit = response.workflowList == nil ? Method.status.responseLimit : Method.workflowList.responseLimit
       do {
         try Socket.send(response, to: client, deadline: deadline, limit: limit)
@@ -101,22 +105,52 @@ public extension ServiceIPC {
       }
     }
 
-    private static func answer(_ request: Request?, status: () -> Status, workflowList: () -> WorkflowList?) -> Response {
+    private static func execution(
+      for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?,
+    ) throws(Failure) -> Execution? {
+      switch method {
+      case .workflowRun:
+        guard let runWorkflow else { throw .unsupportedMethod }
+        guard let id = request.workflowID, !id.isEmpty, request.commandID == nil else { throw .invalidRequest }
+        return { try await runWorkflow(id) }
+      case .commandRun:
+        guard let runCommand else { throw .unsupportedMethod }
+        guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
+        guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
+        return { try await runCommand(command) }
+      default: return nil
+      }
+    }
+
+    private static func executionResponse(_ execute: Execution, method: Method, requestID: UUID) async -> Response {
+      do {
+        let outcome = try await execute()
+        return method == .workflowRun
+          ? Response(requestID: requestID, workflowRun: outcome)
+          : Response(requestID: requestID, commandRun: outcome)
+      } catch {
+        return .failed(error as? Failure ?? .transportError, requestID: requestID)
+      }
+    }
+
+    private static func answer(
+      _ request: Request?, status: () -> Status, workflowList: () -> WorkflowList?, supportsCommands: Bool,
+    ) -> Response {
       guard let request else { return .failed(.invalidRequest) }
       guard request.protocolVersion == protocolVersion else {
         return .failed(.protocolMismatch, requestID: request.requestID)
       }
       switch Method(rawValue: request.method) {
       case .status:
-        return Response(protocolVersion: protocolVersion, requestID: request.requestID,
-                        status: status(), workflowList: nil, workflowRun: nil, error: nil)
+        return Response(requestID: request.requestID, status: status())
       case .workflowList:
         guard let list = workflowList() else {
           return .failed(.noConfigurationSnapshot, requestID: request.requestID)
         }
-        return Response(protocolVersion: protocolVersion, requestID: request.requestID,
-                        status: nil, workflowList: list, workflowRun: nil, error: nil)
-      case .workflowRun, nil:
+        return Response(requestID: request.requestID, workflowList: list)
+      case .commandList where supportsCommands:
+        return Response(requestID: request.requestID, commandList: CommandID.allCases.map(\.rawValue))
+      default:
         return .failed(.unsupportedMethod, requestID: request.requestID)
       }
     }

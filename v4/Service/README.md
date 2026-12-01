@@ -47,7 +47,7 @@ The parent directory must exist. The Service reads and watches that file,
 retains its last good snapshot on a failed reload, and opens the Editor with
 the same override from **Edit Configuration…**.
 
-### CLI status, workflow listing, and manual execution
+### CLI status, listing, and manual execution
 
 With the v4 Service running, query it from the repository root:
 
@@ -56,11 +56,13 @@ swift run --package-path v4/CLI kc status
 swift run --package-path v4/CLI kc status --json
 swift run --package-path v4/CLI kc workflow list --json
 swift run --package-path v4/CLI kc workflow run window-stack --json
+swift run --package-path v4/CLI kc command list --json
+swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
 ```
 
 `kc` connects to a Unix-domain socket in the macOS per-user temporary
 directory. Both ends verify the peer user ID. Other processes under the
-same macOS user can query the Service and request the supported manual run. Status reports the Service
+same macOS user can query the Service and request supported manual runs. Status reports the Service
 version and whether configuration is loading, missing, loaded, or has a
 reload error. Workflow listing returns IDs (including their configuration and
 group scope), names, and configured enabled state in saved order. A disabled
@@ -77,15 +79,19 @@ command and requires Accessibility permission for the Service. For an isolated
 smoke, point a fresh Service at
 `v4/Scripts/Fixtures/SavedWindowFocusWorkflow.json` with `--configuration`,
 then run `window-stack` with overlapping test windows frontmost. A run reports
-`succeeded` when focus changes or `noOp` when it does not. Runs do not overlap.
-If the connection drops or the reply times out after submission, the outcome
-is unknown; the client does not cancel or retry the run.
+`succeeded` when focus changes or `noOp` when it does not.
+
+`command list` reports the IDs the running Service supports. `command run`
+can run `window.focus.cycle-stack` without loading or editing a workflow.
+Direct and saved runs share the same focus history and cannot overlap.
+If a run's connection drops or the reply times out after submission, the
+outcome is unknown; the client does not cancel or retry the run.
 
 For isolated tests, set `KC_SOCKET_DIRECTORY` to the same absolute path in
 both processes. Its parent must exist; the endpoint directory must be
 private to the current user. `--json` emits one response on stdout. Exit
 codes: `0` for success, `2` for invalid arguments, `3` for an unavailable
-Service, and `4` for other IPC or workflow failures. The client never launches the Service.
+Service, and `4` for other IPC or execution failures. The client never launches the Service.
 
 ### Live keyboard layout refresh smoke test
 

@@ -9,7 +9,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var workflowRunner = SavedWorkflowRunner()
+  private lazy var runner = ServiceRunner()
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -36,6 +36,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       }, runWorkflow: { [weak self] id async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
         return try await self.runWorkflow(id)
+      }, runCommand: { [weak self] id async throws(ServiceIPC.Failure) in
+        guard let self else { throw .unavailable }
+        return try await self.runCommand(id)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
@@ -57,11 +60,15 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     watch?.cancel()
     ipcServer?.stop()
-    workflowRunner.stop()
+    runner.stop()
   }
 
-  private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.WorkflowRun {
-    try await workflowRunner.run(id, in: configuration, reloadFailed: configurationError != nil)
+  private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
+  }
+
+  private func runCommand(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    try await runner.run(id)
   }
 
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {

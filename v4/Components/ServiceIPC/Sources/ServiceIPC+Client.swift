@@ -15,7 +15,17 @@ public extension ServiceIPC {
     try request(.workflowRun, at: endpoint, workflowID: id)
   }
 
-  private static func request(_ method: Method, at endpoint: Endpoint, workflowID: String? = nil) throws -> Response {
+  static func commandList(at endpoint: Endpoint) throws -> Response {
+    try request(.commandList, at: endpoint)
+  }
+
+  static func runCommand(_ id: String, at endpoint: Endpoint) throws -> Response {
+    try request(.commandRun, at: endpoint, commandID: id)
+  }
+
+  private static func request(
+    _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
+  ) throws -> Response {
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
     defer { close(descriptor) }
@@ -23,13 +33,17 @@ public extension ServiceIPC {
     try Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
     try Socket.verifyPeer(descriptor)
 
-    let request = Request(protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue, workflowID: workflowID)
+    let request = Request(
+      protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
+      workflowID: workflowID, commandID: commandID,
+    )
     try Socket.send(request, to: descriptor, deadline: deadline)
     do {
-      let replyDeadline = method == .workflowRun ? DispatchTime.now() + .seconds(10) : deadline
+      let replyDeadline = method.unknownOutcome != nil ? DispatchTime.now() + .seconds(10) : deadline
       return try readResponse(for: request, method: method, from: descriptor, deadline: replyDeadline)
-    } catch where method == .workflowRun {
-      throw Failure.workflowOutcomeUnknown
+    } catch {
+      if let unknown = method.unknownOutcome { throw unknown }
+      throw error
     }
   }
 
@@ -40,12 +54,13 @@ public extension ServiceIPC {
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
           response.requestID == request.requestID else { throw Failure.invalidResponse }
     guard response.protocolVersion == protocolVersion else { throw Failure.protocolMismatch }
-    switch (method, response.status, response.workflowList, response.workflowRun, response.error) {
-    case (.status, .some, nil, nil, nil), (.workflowList, nil, .some, nil, nil),
-         (.workflowRun, nil, nil, .some, nil), (_, nil, nil, nil, .some):
-      break
-    default: throw Failure.invalidResponse
-    }
+    var payloads: [Method] = []
+    if response.status != nil { payloads.append(.status) }
+    if response.workflowList != nil { payloads.append(.workflowList) }
+    if response.workflowRun != nil { payloads.append(.workflowRun) }
+    if response.commandList != nil { payloads.append(.commandList) }
+    if response.commandRun != nil { payloads.append(.commandRun) }
+    guard response.error == nil ? payloads == [method] : payloads.isEmpty else { throw Failure.invalidResponse }
     return response
   }
 }

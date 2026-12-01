@@ -19,6 +19,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(response.workflowList == nil)
   #expect(response.error == nil)
   #expect(try ServiceIPC.workflowList(at: endpoint).error == .noConfigurationSnapshot)
+  #expect(try ServiceIPC.commandList(at: endpoint).error == .unsupportedMethod)
 
   for (version, method, error) in [
     (ServiceIPC.protocolVersion + 1, "status", ServiceIPC.Failure.protocolMismatch),
@@ -110,6 +111,25 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(throws: ServiceIPC.Failure.accessDenied) {
     try ServiceIPC.Server(at: endpoint) { status }
   }
+}
+
+@Test func listsAndRunsOnlyAllowlistedCommands() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id async throws(ServiceIPC.Failure) in
+    switch id {
+    case .cycleWindowStack: return .succeeded
+    }
+  }) { status }
+  defer { server.stop() }
+
+  let id = "window.focus.cycle-stack"
+  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id])
+  let reply = try ServiceIPC.runCommand(id, at: endpoint)
+  #expect(reply.commandRun == .succeeded)
+  #expect(reply.workflowRun == nil)
+  #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
+  #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
 }
 
 @Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {

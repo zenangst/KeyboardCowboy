@@ -45,7 +45,11 @@ public enum ServiceIPC {
     }
   }
 
-  public enum WorkflowRun: String, Codable, Sendable {
+  public enum CommandID: String, CaseIterable, Sendable {
+    case cycleWindowStack = "window.focus.cycle-stack"
+  }
+
+  public enum RunOutcome: String, Codable, Sendable {
     case succeeded, noOp
   }
 
@@ -56,6 +60,7 @@ public enum ServiceIPC {
     case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown
+    case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown
 
     public var errorDescription: String? {
       switch self {
@@ -75,10 +80,13 @@ public enum ServiceIPC {
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
       case .workflowDisabled: "The workflow or its group is disabled."
       case .unsupportedWorkflow: "This release can run only a single enabled Cycle Window Stack command per workflow."
-      case .workflowBusy: "The Service is already running a workflow."
-      case .accessibilityRequired: "Grant the v4 Service Accessibility permission to run this workflow."
+      case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
+      case .accessibilityRequired: "Grant the v4 Service Accessibility permission to change window focus."
       case .workflowFailed: "The Service could not complete the workflow."
       case .workflowOutcomeUnknown: "The workflow outcome is unknown. It may still have run; do not retry automatically."
+      case .commandNotFound: "The Service does not support that command ID."
+      case .commandFailed: "The Service could not complete the command."
+      case .commandOutcomeUnknown: "The command outcome is unknown. It may still have run; do not retry automatically."
       }
     }
   }
@@ -87,6 +95,16 @@ public enum ServiceIPC {
     case status
     case workflowList = "workflow.list"
     case workflowRun = "workflow.run"
+    case commandList = "command.list"
+    case commandRun = "command.run"
+
+    var unknownOutcome: Failure? {
+      switch self {
+      case .workflowRun: .workflowOutcomeUnknown
+      case .commandRun: .commandOutcomeUnknown
+      default: nil
+      }
+    }
 
     var responseLimit: Int {
       self == .workflowList ? 1_048_576 : Socket.defaultFrameLimit
@@ -98,6 +116,7 @@ public enum ServiceIPC {
     let requestID: UUID
     let method: String
     var workflowID: String? = nil
+    var commandID: String? = nil
   }
 
   public struct Response: Codable, Sendable {
@@ -105,12 +124,28 @@ public enum ServiceIPC {
     public let requestID: UUID?
     public let status: Status?
     public let workflowList: WorkflowList?
-    public let workflowRun: WorkflowRun?
+    public let workflowRun: RunOutcome?
+    public let commandList: [String]?
+    public let commandRun: RunOutcome?
     public let error: Failure?
 
     public static func failed(_ error: Failure, requestID: UUID? = nil) -> Self {
-      Self(protocolVersion: ServiceIPC.protocolVersion, requestID: requestID,
-           status: nil, workflowList: nil, workflowRun: nil, error: error)
+      Self(requestID: requestID, error: error)
+    }
+
+    init(
+      requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
+      workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
+      error: Failure? = nil,
+    ) {
+      protocolVersion = ServiceIPC.protocolVersion
+      self.requestID = requestID
+      self.status = status
+      self.workflowList = workflowList
+      self.workflowRun = workflowRun
+      self.commandList = commandList
+      self.commandRun = commandRun
+      self.error = error
     }
   }
 }

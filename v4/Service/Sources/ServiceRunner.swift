@@ -7,7 +7,7 @@ import WindowFeature
 import WorkflowRuntime
 
 @MainActor
-final class SavedWorkflowRunner {
+final class ServiceRunner {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Command.WindowFocus, Bool>
   private var isRunning = false
@@ -22,7 +22,7 @@ final class SavedWorkflowRunner {
 
   func run(
     _ id: String, in configuration: ConfigurationDocument?, reloadFailed: Bool,
-  ) async throws(ServiceIPC.Failure) -> ServiceIPC.WorkflowRun {
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !reloadFailed else { throw .staleConfiguration }
     guard let file = configuration.file, !file.requiresActivationReview else { throw .activationReviewRequired }
@@ -33,23 +33,35 @@ final class SavedWorkflowRunner {
     guard let (groupEnabled, workflow) = matches.first else { throw .workflowNotFound }
     guard matches.count == 1 else { throw .ambiguousWorkflowID }
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
-    guard !isRunning else { throw .workflowBusy }
+    let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
+    return try await execute(try command(in: workflow), id: id, lane: lane)
+  }
 
-    guard let command = try command(in: workflow) else { return .noOp }
+  func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    switch id {
+    case .cycleWindowStack:
+      return try await execute(.init(kind: .cycleWindowStack), id: id.rawValue, lane: .serial, direct: true)
+    }
+  }
+
+  private func execute(
+    _ command: Command.WindowFocus?, id: String, lane: WorkflowRuntime.Lane, direct: Bool = false,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
+    guard let command else { return .noOp }
     guard AXIsProcessTrusted() else { throw .accessibilityRequired }
     isRunning = true
     defer { isRunning = false }
 
     let request = WorkflowRuntime.Request(
-      workflowID: workflow.id, origin: .manual, steps: [.init(metadata: command.meta, payload: command)],
+      workflowID: id, origin: .manual, steps: [.init(metadata: command.meta, payload: command)],
     )
     do {
-      let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
       let result = try await scheduler.start(request, from: .init(snapshot: false), lane: lane).value
       return result.context.snapshot ? .succeeded : .noOp
     } catch {
-      log.error("Workflow execution failed: \(String(describing: error), privacy: .private)")
-      throw .workflowFailed
+      log.error("Execution failed: \(String(describing: error), privacy: .private)")
+      throw direct ? .commandFailed : .workflowFailed
     }
   }
 

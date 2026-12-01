@@ -8,6 +8,8 @@ enum KC {
     Usage: kc status [--json]
            kc workflow list [--json]
            kc workflow run <workflow-id> [--json]
+           kc command list [--json]
+           kc command run <command-id> [--json]
     """
 
   static func main() {
@@ -15,27 +17,45 @@ enum KC {
     switch arguments {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
-         ["workflow", "run", "--help"], ["workflow", "run", "-h"]:
+         ["workflow", "run", "--help"], ["workflow", "run", "-h"],
+         ["command", "list", "--help"], ["command", "list", "-h"],
+         ["command", "run", "--help"], ["command", "run", "-h"]:
       print(usage)
     case ["status"], ["status", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
-      runWorkflow(arguments.dropFirst(2))
+      runID(arguments.dropFirst(2), request: ServiceIPC.runWorkflow(_:at:)) {
+        printRun($0.workflowRun, subject: "Workflow")
+      }
+    case ["command", "list"], ["command", "list", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.commandList(at:)) {
+        for id in $0.commandList ?? [] { print(id) }
+      }
+    case _ where arguments.starts(with: ["command", "run"]):
+      runID(arguments.dropFirst(2), request: ServiceIPC.runCommand(_:at:)) {
+        printRun($0.commandRun, subject: "Command")
+      }
     default:
       invalidUsage()
     }
   }
 
-  private static func runWorkflow(_ arguments: ArraySlice<String>) {
+  private static func runID(
+    _ arguments: ArraySlice<String>,
+    request: (String, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+    printText: (ServiceIPC.Response) -> Void,
+  ) {
     guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
     let options = Array(arguments.dropFirst())
     guard options.isEmpty || options == ["--json"] else { invalidUsage() }
-    run(json: !options.isEmpty, request: { try ServiceIPC.runWorkflow(id, at: $0) }) { response in
-      guard let outcome = response.workflowRun else { return }
-      print(outcome == .succeeded ? "Workflow completed." : "Workflow completed without changing focus.")
-    }
+    run(json: !options.isEmpty, request: { try request(id, $0) }, printText: printText)
+  }
+
+  private static func printRun(_ outcome: ServiceIPC.RunOutcome?, subject: String) {
+    guard let outcome else { return }
+    print(outcome == .succeeded ? "\(subject) completed." : "\(subject) completed without changing focus.")
   }
 
   private static func invalidUsage() -> Never {
