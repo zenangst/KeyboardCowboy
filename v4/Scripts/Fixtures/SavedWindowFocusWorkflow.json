@@ -33,6 +33,48 @@
                   }
                 }
               ]
+            },
+            {
+              "id": "next-in-space",
+              "name": "Next Window on Current Space",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "next-in-space-command",
+                  "name": "Next Window on Current Space",
+                  "isEnabled": true,
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": { "id": "next-in-space-command", "name": "Next Window on Current Space", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "previous-in-space",
+              "name": "Previous Window on Current Space",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "previous-in-space-command",
+                  "name": "Previous Window on Current Space",
+                  "isEnabled": true,
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": { "id": "previous-in-space-command", "name": "Previous Window on Current Space", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           ]
         }

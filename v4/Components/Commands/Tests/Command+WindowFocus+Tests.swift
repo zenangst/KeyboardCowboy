@@ -41,3 +41,12 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
   #expect(copy.name == command.name)
   #expect(copy.id != command.id)
 }
+
+@Test func currentSpaceCycleUsesTheLegacyGlobalKindsNotTheStageManagerKinds() {
+  typealias Kind = Command.WindowFocus.Kind
+  #expect(Kind.moveFocusToNextWindowGlobal.cycleAction == .nextInSpace)
+  #expect(Kind.moveFocusToPreviousWindowGlobal.cycleAction == .previousInSpace)
+  #expect(Kind.cycleWindowStack.cycleAction == .stack)
+  #expect(Kind.moveFocusToNextWindow.cycleAction == nil)
+  #expect(Kind.moveFocusToPreviousWindow.cycleAction == nil)
+}

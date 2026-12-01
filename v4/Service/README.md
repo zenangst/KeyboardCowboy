@@ -62,6 +62,8 @@ swift run --package-path v4/CLI kc workflow list --json
 swift run --package-path v4/CLI kc workflow run window-stack --json
 swift run --package-path v4/CLI kc command list --json
 swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
+swift run --package-path v4/CLI kc command run window.focus.next-in-space --json
+swift run --package-path v4/CLI kc command run window.focus.previous-in-space --json
 ```
 
 `kc` connects to a Unix-domain socket in the macOS per-user temporary
@@ -78,16 +80,21 @@ returns an empty list. The endpoint does not accept or expose command payloads.
 
 `workflow run` accepts a unique, enabled workflow ID in an approved versioned
 configuration. Legacy arrays, imports pending review, and stale snapshots cannot
-run. The first slice executes only a single enabled **Cycle Window Stack**
-command and requires Accessibility permission for the Service. For an isolated
+run. The Service supports one enabled **Window Focus** command per workflow:
+Cycle Window Stack, Next Window on the current Space, or Previous Window on
+the current Space. All three require Accessibility permission. For an isolated
 smoke, point a fresh Service at
 `v4/Scripts/Fixtures/SavedWindowFocusWorkflow.json` with `--configuration`,
-then run `window-stack` with overlapping test windows frontmost. A run reports
+then run `window-stack`, `next-in-space`, or `previous-in-space` with test windows
+frontmost. The saved `moveFocusToNextWindowGlobal` and
+`moveFocusToPreviousWindowGlobal` kinds refer to visible windows on the current
+Space; the legacy Stage Manager and frontmost-app variants remain unsupported. A run reports
 `succeeded` when focus changes or `noOp` when it does not.
 
 `command list` reports the IDs the running Service supports. `command run`
-can run `window.focus.cycle-stack` without loading or editing a workflow.
-Direct and saved runs share the same focus history and cannot overlap.
+can run any of the three commands without loading or editing a workflow.
+Direct and saved runs share one focus session and cannot overlap. Next and
+Previous use a ring independent from Cycle Window Stack.
 If a run's connection drops or the reply times out after submission, the
 outcome is unknown; the client does not cancel or retry the run.
 
@@ -451,7 +458,7 @@ Omit both IDs to test reverse cycling without history.
 #### Opt-in Window Focus validation build
 
 The Window Focus library exposes native execution in standard Release, where
-the Service can run a saved Cycle Window Stack workflow through `kc`. To run
+the Service can run saved Window Focus workflows through `kc`. To run
 the separate signed Window Focus fixtures below, build an optimized,
 hardened-runtime bundle with the smoke entry points enabled.
 Set `developer_id` to your Developer ID Application signing identity:

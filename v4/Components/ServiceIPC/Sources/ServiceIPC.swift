@@ -47,6 +47,8 @@ public enum ServiceIPC {
 
   public enum CommandID: String, CaseIterable, Sendable {
     case cycleWindowStack = "window.focus.cycle-stack"
+    case nextWindowInSpace = "window.focus.next-in-space"
+    case previousWindowInSpace = "window.focus.previous-in-space"
   }
 
   public enum RunOutcome: String, Codable, Sendable {
@@ -79,7 +81,7 @@ public enum ServiceIPC {
       case .workflowNotFound: "No saved workflow has that ID."
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
       case .workflowDisabled: "The workflow or its group is disabled."
-      case .unsupportedWorkflow: "This release can run only a single enabled Cycle Window Stack command per workflow."
+      case .unsupportedWorkflow: "This release can run only one supported Window Focus command per workflow: Cycle Window Stack, Next Window on the current Space, or Previous Window on the current Space."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
       case .accessibilityRequired: "Grant the v4 Service Accessibility permission to change window focus."
       case .workflowFailed: "The Service could not complete the workflow."

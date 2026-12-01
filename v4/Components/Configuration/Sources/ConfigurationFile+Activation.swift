@@ -40,7 +40,7 @@ public extension ConfigurationFile {
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             case .windowStack = workflow.executionSupport {
+             case .windowFocus = workflow.executionSupport {
             runnable.append(row)
           }
           if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
@@ -68,7 +68,7 @@ public extension ConfigurationFile {
           guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
-                case .windowStack = workflow.executionSupport else { continue }
+                case .windowFocus = workflow.executionSupport else { continue }
           candidates.append(.init(workflowID: workflow.id, chord: chord))
         }
       }
@@ -109,18 +109,19 @@ public extension ConfigurationFile {
 
 public extension ConfigurationDocument.Workflow {
   enum ExecutionSupport: Sendable {
-    case noOp, unsupported, windowStack(Command.WindowFocus)
+    case noOp, unsupported
+    case windowFocus(Command.WindowFocus.CycleAction, metadata: Command.Metadata)
   }
 
   var executionSupport: ExecutionSupport {
-    var supported: Command.WindowFocus?
+    var supported: ExecutionSupport = .noOp
     for row in commands where row.isEnabled != false {
       guard case let .windowFocus(command) = row.content else { return .unsupported }
       if command.meta.isEnabled {
-        guard supported == nil, command.kind == .cycleWindowStack else { return .unsupported }
-        supported = command
+        guard case .noOp = supported, let action = command.kind.cycleAction else { return .unsupported }
+        supported = .windowFocus(action, metadata: command.meta)
       }
     }
-    return supported.map(ExecutionSupport.windowStack) ?? .noOp
+    return supported
   }
 }

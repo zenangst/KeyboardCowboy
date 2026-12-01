@@ -145,14 +145,24 @@ private let source = #"""
   #expect(file.keyboardActivation() == nil)
 }
 
-private func pendingActivationFixture() async throws -> ConfigurationDocument {
-  let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+@Test func activationReviewIncludesSavedCurrentSpaceCommands() throws {
+  let fixture = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  let file = try #require(fixture.file)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["window-stack", "next-in-space", "previous-in-space"])
+}
+
+private var windowFocusFixtureURL: URL {
+  URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")
-  let fixture = try ConfigurationReader.load(from: fixtureURL)
+}
+
+private func pendingActivationFixture() async throws -> ConfigurationDocument {
+  let fixture = try ConfigurationReader.load(from: windowFocusFixtureURL)
   let legacy = try await imported(source)
   let trigger = legacy.configurations[0].groups[0].workflows[1].trigger
   return try await ConfigurationWriter.prepareEdit(in: fixture) { file in
     file.requiresActivationReview = true
+    file.configurations[0].groups[0].workflows.removeAll { $0.id != "window-stack" }
     file.configurations[0].groups[0].workflows[0].trigger = trigger
     file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
   }.document

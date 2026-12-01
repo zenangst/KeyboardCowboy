@@ -119,15 +119,21 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let server = try ServiceIPC.Server(at: endpoint, runCommand: { id async throws(ServiceIPC.Failure) in
     switch id {
     case .cycleWindowStack: return .succeeded
+    case .nextWindowInSpace: return .noOp
+    case .previousWindowInSpace: throw .commandFailed
     }
   }) { status }
   defer { server.stop() }
 
   let id = "window.focus.cycle-stack"
-  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id])
+  let next = "window.focus.next-in-space"
+  let previous = "window.focus.previous-in-space"
+  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous])
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
   #expect(reply.commandRun == .succeeded)
   #expect(reply.workflowRun == nil)
+  #expect(try ServiceIPC.runCommand(next, at: endpoint).commandRun == .noOp)
+  #expect(try ServiceIPC.runCommand(previous, at: endpoint).error == .commandFailed)
   #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
 }
