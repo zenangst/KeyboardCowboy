@@ -199,6 +199,24 @@ The log distinguishes a polling miss from a route failure and generic fallback.
 
 ## Window focus and management
 
+### Saved and direct Window Fill
+
+Build and authorize the v4 Service as for Window Focus. From the repository
+root, launch it with the Fill fixture:
+
+```sh
+app="$(v4/Scripts/build-app.sh)"
+open -n "$app" --args --configuration "$PWD/v4/Scripts/Fixtures/SavedWindowFillWorkflow.json"
+```
+
+Keep a small disposable resizable window frontmost while running
+`kc command run window.fill --json`. Verify the window fills its display’s
+usable area without entering fullscreen; repeating the run should return
+`noOp`. Resize the window smaller, then verify the same behavior with
+`kc workflow run window-fill --json`. If a tiling window manager is active,
+exclude the disposable window for the duration of the test so it cannot
+override the requested frame.
+
 ### Saved and direct Window Focus
 
 Grant the assembled v4 Service Accessibility permission. Quit any other v4

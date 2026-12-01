@@ -122,6 +122,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
     case .previousWindowInStack: return .succeeded
+    case .fillWindow: return .succeeded
     }
   }) { status }
   defer { server.stop() }
@@ -130,13 +131,15 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let next = "window.focus.next-in-space"
   let previous = "window.focus.previous-in-space"
   let previousInStack = "window.focus.previous-in-stack"
-  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous, previousInStack])
+  let fill = "window.fill"
+  #expect(try ServiceIPC.commandList(at: endpoint).commandList == [id, next, previous, previousInStack, fill])
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
   #expect(reply.commandRun == .succeeded)
   #expect(reply.workflowRun == nil)
   #expect(try ServiceIPC.runCommand(next, at: endpoint).commandRun == .noOp)
   #expect(try ServiceIPC.runCommand(previous, at: endpoint).error == .commandFailed)
   #expect(try ServiceIPC.runCommand(previousInStack, at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand(fill, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("unknown", at: endpoint).error == .commandNotFound)
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
 }

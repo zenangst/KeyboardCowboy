@@ -58,7 +58,7 @@ enum KC {
   private static func printRun(_ outcome: ServiceIPC.RunOutcome?, subject: String) {
     guard let outcome else { return }
 
-    print(outcome == .succeeded ? "\(subject) completed." : "\(subject) completed without changing focus.")
+    print(outcome == .succeeded ? "\(subject) completed." : "\(subject) completed without changes.")
   }
 
   private static func invalidUsage() -> Never {

@@ -81,3 +81,20 @@ import Testing
     #expect(url == directory)
   }
 }
+
+@Test func otherTilingKindsRemainUnsupportedAndMalformedFillIsInvalid() throws {
+  let data = Data("""
+  [{"id":"config","name":"Config","groups":[{"name":"Group","workflows":[
+    {"name":"Tiling","commands":[
+      {"windowTilingCommand":{"kind":"left"}},
+      {"windowTilingCommand":{"kind":"fill"}}
+    ]}
+  ]}]}]
+  """.utf8)
+  let document = try ConfigurationReader.parse(data)
+  let rows = document.configurations[0].groups[0].workflows[0].commands
+  guard case .unsupported = rows[0].content, case .invalid = rows[1].content else {
+    Issue.record("Expected unsupported tiling and invalid Fill")
+    return
+  }
+}

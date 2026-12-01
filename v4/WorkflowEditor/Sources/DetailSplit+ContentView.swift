@@ -31,7 +31,7 @@ extension DetailSplit {
       VStack(alignment: .leading) {
         Text(command.name)
         switch command.content {
-        case .windowFocus:
+        case .windowFocus, .windowTiling:
           EmptyView()
         case .unsupported:
           Text("Unsupported command: \(command.kind ?? "Unknown")")

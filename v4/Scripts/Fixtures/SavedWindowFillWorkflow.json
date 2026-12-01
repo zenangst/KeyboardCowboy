@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Window Fill Fixture",
+      "groups": [
+        {
+          "id": "placement",
+          "name": "Window Placement",
+          "symbol": "macwindow",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "window-fill",
+              "name": "Fill Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "fill-command",
+                  "name": "Fill Window",
+                  "isEnabled": true,
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {
+                        "kind": "fill",
+                        "meta": { "id": "fill-command", "name": "Fill Window", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

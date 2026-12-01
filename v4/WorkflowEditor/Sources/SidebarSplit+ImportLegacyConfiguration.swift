@@ -53,8 +53,10 @@ extension SidebarSplit {
       let groups = configurations.flatMap(\.groups)
       let workflows = groups.flatMap(\.workflows)
       let review = workflows.flatMap(\.commands).filter {
-        if case .windowFocus = $0.content { return false }
-        return true
+        switch $0.content {
+        case .windowFocus, .windowTiling: false
+        case .unsupported, .invalid: true
+        }
       }
       var lines = [
         "\(preview.sourceName): \(configurations.count) configurations, \(groups.count) groups, \(workflows.count) workflows.",

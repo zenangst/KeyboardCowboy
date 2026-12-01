@@ -50,6 +50,7 @@ public enum ServiceIPC {
     case nextWindowInSpace = "window.focus.next-in-space"
     case previousWindowInSpace = "window.focus.previous-in-space"
     case previousWindowInStack = "window.focus.previous-in-stack"
+    case fillWindow = "window.fill"
   }
 
   public enum RunOutcome: String, Codable, Sendable {
@@ -82,9 +83,9 @@ public enum ServiceIPC {
       case .workflowNotFound: "No saved workflow has that ID."
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
       case .workflowDisabled: "The workflow or its group is disabled."
-      case .unsupportedWorkflow: "This release can run only one supported Window Focus command per workflow (Next or Previous in the window stack or on the current Space)."
+      case .unsupportedWorkflow: "This release can run one supported Window Focus or Window Fill command per workflow."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
-      case .accessibilityRequired: "Grant the v4 Service Accessibility permission to change window focus."
+      case .accessibilityRequired: "Grant the v4 Service Accessibility permission to control windows."
       case .workflowFailed: "The Service could not complete the workflow."
       case .workflowOutcomeUnknown: "The workflow outcome is unknown. It may still have run; do not retry automatically."
       case .commandNotFound: "The Service does not support that command ID."

@@ -9,8 +9,12 @@ import WorkflowRuntime
 
 @MainActor
 final class ServiceRunner {
+  private enum Action: Sendable {
+    case focus(Command.WindowFocus.CycleAction), fill
+  }
+
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
-  private let scheduler: WorkflowRuntime.Scheduler<Command.WindowFocus.CycleAction, Bool>
+  private let scheduler: WorkflowRuntime.Scheduler<Action, Bool>
   private var isRunning = false
 
   init() {
@@ -25,13 +29,28 @@ final class ServiceRunner {
       default: break
       }
       let changed = switch step.payload {
-      case .nextInStack: try await focus.cycleWindowStack(.next)
-      case .previousInStack: try await focus.cycleWindowStack(.previous)
-      case .nextInSpace: try await focus.cycleInCurrentSpace(.next)
-      case .previousInSpace: try await focus.cycleInCurrentSpace(.previous)
+      case .focus(.nextInStack): try await focus.cycleWindowStack(.next)
+      case .focus(.previousInStack): try await focus.cycleWindowStack(.previous)
+      case .focus(.nextInSpace): try await focus.cycleInCurrentSpace(.next)
+      case .focus(.previousInSpace): try await focus.cycleInCurrentSpace(.previous)
+      case .fill: try await Self.fillWindow(in: frontmost)
       }
       return .init(snapshot: changed, output: "")
     })
+  }
+
+  private static func fillWindow(in application: NSRunningApplication?) async throws -> Bool {
+    let screens = NSScreen.screens
+    guard let application, let primary = screens.first else { return false }
+
+    func ax(_ frame: CGRect) -> CGRect {
+      CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+    let displays = screens.map { WindowManagement.Display(bounds: ax($0.frame), visibleBounds: ax($0.visibleFrame)) }
+    guard let frame = try await WindowManagement.fillFocusedWindow(in: application.processIdentifier, displays: displays)
+    else { return false }
+
+    return frame.original != frame.observed
   }
 
   func run(
@@ -53,22 +72,25 @@ final class ServiceRunner {
     case .unsupported: throw .unsupportedWorkflow
     case .noOp: return try await execute(nil, id: id, lane: lane, origin: origin)
     case .windowFocus(let action, let metadata):
-      return try await execute(.init(metadata: metadata, payload: action), id: id, lane: lane, origin: origin)
+      return try await execute(.init(metadata: metadata, payload: .focus(action)), id: id, lane: lane, origin: origin)
+    case .windowFill(let metadata):
+      return try await execute(.init(metadata: metadata, payload: .fill), id: id, lane: lane, origin: origin)
     }
   }
 
   func run(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
-    let action: Command.WindowFocus.CycleAction = switch id {
-    case .nextWindowInStack: .nextInStack
-    case .previousWindowInStack: .previousInStack
-    case .nextWindowInSpace: .nextInSpace
-    case .previousWindowInSpace: .previousInSpace
+    let action: Action = switch id {
+    case .nextWindowInStack: .focus(.nextInStack)
+    case .previousWindowInStack: .focus(.previousInStack)
+    case .nextWindowInSpace: .focus(.nextInSpace)
+    case .previousWindowInSpace: .focus(.previousInSpace)
+    case .fillWindow: .fill
     }
     return try await execute(.init(metadata: .init(), payload: action), id: id.rawValue, lane: .serial, direct: true)
   }
 
   private func execute(
-    _ step: WorkflowRuntime.Step<Command.WindowFocus.CycleAction>?, id: String, lane: WorkflowRuntime.Lane,
+    _ step: WorkflowRuntime.Step<Action>?, id: String, lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual, direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }

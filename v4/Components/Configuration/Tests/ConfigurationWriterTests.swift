@@ -152,6 +152,50 @@ private let source = #"""
     ["window-stack", "previous-in-stack", "next-in-space", "previous-in-space"])
 }
 
+@Test func savedWindowFillSupportsOneEnabledCommandWithoutEnablingTriggers() throws {
+  let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedWindowFillWorkflow.json")
+  let document = try ConfigurationReader.load(from: url)
+  var file = try #require(document.file)
+  var workflow = file.configurations[0].groups[0].workflows[0]
+  guard case .windowFill(let meta) = workflow.executionSupport else {
+    Issue.record("Expected a runnable Window Fill workflow")
+    return
+  }
+  #expect(meta.id == "fill-command")
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["window-fill"])
+
+  workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
+  workflow.applicationActivationBundleID = "com.example.fixture"
+  file.configurations[0].groups[0].workflows[0] = workflow
+  #expect(file.keyboardActivation() == nil)
+  #expect(file.applicationActivation() == nil)
+
+  workflow.commands.append(workflow.commands[0])
+  guard case .unsupported = workflow.executionSupport else {
+    Issue.record("Expected multiple enabled commands to remain unsupported")
+    return
+  }
+}
+
+@Test func legacyWindowFillImportsWithApprovalRequiredAndPreservesPayload() async throws {
+  let legacy = """
+  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"fill","name":"Fill","commands":[
+      {"windowTilingCommand":{"kind":"fill","meta":{"id":"command","name":"Fill","enabled":true},"opaque":[1,2]}}
+    ]}
+  ]}]}]
+  """
+  let document = try await imported(legacy)
+  let file = try #require(document.file)
+  let workflow = file.configurations[0].groups[0].workflows[0]
+  #expect(file.requiresActivationReview)
+  #expect(workflow.commands[0].legacyPayload?.source.contains(#""opaque":[1,2]"#) == true)
+  guard case .windowFill = workflow.executionSupport else {
+    Issue.record("Expected the imported Fill to be recognized")
+    return
+  }
+}
+
 private var windowFocusFixtureURL: URL {
   URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()

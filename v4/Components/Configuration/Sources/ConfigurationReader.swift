@@ -144,6 +144,15 @@ public enum ConfigurationReader {
       } catch {
         content = .invalid("Invalid Window Focus payload: \(error)")
       }
+    } else if kind == "windowTilingCommand",
+              let tiling = (payload as? [String: Any])?["kind"] as? String,
+              tiling == Command.WindowTiling.Kind.fill.rawValue {
+      do {
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed])
+        content = .windowTiling(try JSONDecoder().decode(Command.WindowTiling.self, from: data))
+      } catch {
+        content = .invalid("Invalid Window Fill payload: \(error)")
+      }
     } else {
       content = .unsupported
     }

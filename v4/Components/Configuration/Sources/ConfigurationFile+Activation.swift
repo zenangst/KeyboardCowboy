@@ -40,7 +40,7 @@ public extension ConfigurationFile {
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             case .windowFocus = workflow.executionSupport {
+             workflow.executionSupport.isRunnable {
             runnable.append(row)
           }
           if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
@@ -87,7 +87,8 @@ public extension ConfigurationFile {
       for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
-                Self.isExactBundleID(bundleID) else { continue }
+                Self.isExactBundleID(bundleID),
+                case .windowFocus = workflow.executionSupport else { continue }
 
           candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
         }
@@ -115,17 +116,32 @@ public extension ConfigurationDocument.Workflow {
   enum ExecutionSupport: Sendable {
     case noOp, unsupported
     case windowFocus(Command.WindowFocus.CycleAction, metadata: Command.Metadata)
+    case windowFill(metadata: Command.Metadata)
+
+    fileprivate var isRunnable: Bool {
+      switch self {
+      case .windowFocus, .windowFill: true
+      case .noOp, .unsupported: false
+      }
+    }
   }
 
   var executionSupport: ExecutionSupport {
     var supported: ExecutionSupport = .noOp
     for row in commands where row.isEnabled != false {
-      guard case let .windowFocus(command) = row.content else { return .unsupported }
-
-      if command.meta.isEnabled {
+      switch row.content {
+      case let .windowFocus(command):
+        guard command.meta.isEnabled else { continue }
         guard case .noOp = supported, let action = command.kind.cycleAction else { return .unsupported }
 
         supported = .windowFocus(action, metadata: command.meta)
+      case let .windowTiling(command):
+        guard command.meta.isEnabled else { continue }
+        guard case .noOp = supported else { return .unsupported }
+
+        supported = .windowFill(metadata: command.meta)
+      case .unsupported, .invalid:
+        return .unsupported
       }
     }
     return supported
