@@ -13,6 +13,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private lazy var runner = ServiceRunner()
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
+  private let modifierRemaps = ModifierRemapRuntime()
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -29,6 +30,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG || WINDOW_FOCUS_VALIDATION
     if runSmokeIfRequested(arguments) { return }
     #endif
+    if arguments.contains("--enable-modifier-remaps") { modifierRemaps.startObserving() }
     do {
       let state = ipcState
       ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
@@ -65,6 +67,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     ipcServer?.stop()
     activation.stop()
     keyboard.stop()
+    modifierRemaps.stop()
     runner.stop()
   }
 

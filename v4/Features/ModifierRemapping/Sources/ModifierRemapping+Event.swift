@@ -20,7 +20,7 @@ public extension ModifierRemapping {
     public let output: [Event]
     public let forwardsInput: Bool
 
-    init(output: [Event] = [], forwardsInput: Bool) {
+    public init(output: [Event] = [], forwardsInput: Bool) {
       self.output = output
       self.forwardsInput = forwardsInput
     }

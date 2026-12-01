@@ -118,7 +118,7 @@ struct ModifierRemappingEditor: View {
       } else if selectedKey != UInt16(kVK_CapsLock) {
         Text("This key is not a supported remap source.").foregroundStyle(.secondary)
       }
-      Text("Saving only updates the remapping file. The Service does not apply remaps yet.")
+      Text("Global remapping requires launching the Service with --enable-modifier-remaps. Only Escape tap / Left Control hold is supported.")
         .foregroundStyle(.secondary)
     }
   }

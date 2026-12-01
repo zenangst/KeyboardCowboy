@@ -7,6 +7,7 @@ import OSLog
 
 @MainActor
 final class KeyboardActivation {
+  static let syntheticSignature: Int64 = 0x4B43_5634
   private static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "KeyboardActivation")
   private var tap: MachPortSystem.EventTap?
@@ -36,8 +37,12 @@ final class KeyboardActivation {
       allowRepeat: false,
     )])
     let tap = MachPortSystem.EventTap(
-      configuration: .init(options: .listenOnly, eventMask: 1 << CGEventType.keyDown.rawValue),
-      syntheticSignature: 0x4B43_5634,
+      configuration: .init(
+        placement: .tailAppendEventTap,
+        options: .listenOnly,
+        eventMask: 1 << CGEventType.keyDown.rawValue,
+      ),
+      syntheticSignature: Self.syntheticSignature,
       handler: { [weak self] event in
         MainActor.assumeIsolated {
           guard let self, event.type == .keyDown, !event.isRepeat,
@@ -45,6 +50,7 @@ final class KeyboardActivation {
                   eventKeyCode: event.keyCode, flags: event.event.flags.intersection(Self.modifiers).rawValue,
                 ),
                 let workflowID = matcher.match(signature, frontmostBundleIdentifier: nil) else { return }
+
           self.enqueue(workflowID, run: run)
         }
         return .passThrough
@@ -74,9 +80,11 @@ final class KeyboardActivation {
 
   private func enqueue(_ id: String, run: @escaping @MainActor (String, pid_t) async -> Void) {
     guard pending == nil, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+
     pending = Task { [weak self] in
       defer { if !Task.isCancelled { self?.pending = nil } }
       guard let self, !Task.isCancelled, checkPermissions() else { return }
+
       await run(id, pid)
     }
   }
@@ -87,6 +95,7 @@ final class KeyboardActivation {
       log.info("Keyboard activation inactive: Input Monitoring or Accessibility permission is missing.")
       return false
     }
+
     return true
   }
 }

@@ -56,9 +56,20 @@ matches both keys. Disable a saved mapping without losing its settings, or
 reload from disk to discard edits.
 
 Remaps use the separate versioned file
-`~/.config/keyboardcowboy/v4/modifier-remaps.json`. They do not use the
-workflow file or its override. Saving does not install an event tap or
-apply remaps in the Service yet.
+`~/.config/keyboardcowboy/v4/modifier-remaps.json`, independent of the workflow
+file and its override. Normal launches never apply saved remaps. To opt in for
+one launch, quit Keyboard Cowboy v3 and any running v4 Service, then run:
+
+```sh
+open "/path/to/Keyboard Cowboy.app" --args --enable-modifier-remaps
+```
+
+This experimental keyboard-only tap applies just the hardware-verified rule:
+**Escape → Escape on tap, Left Control on hold**. It requires Input Monitoring
+and Accessibility for the **v4 Service**, not the editor or probe. Enable the
+mapping in the editor and save it. Saving a disabled or unsupported rule,
+removing the file, or making it invalid suspends remapping without stopping
+workflows. Quit the Service or relaunch without the flag to opt out.
 
 ## CLI
 
@@ -95,9 +106,9 @@ Control–Option–Shift–Command–F7 using the physical macOS key code:
 ```
 
 The chord must include Control, Option, or Command. It matches the four
-modifiers exactly without distinguishing left and right keys, passes input
-through unchanged, and ignores repeat keydowns. Input Monitoring and
-Accessibility are required. Sequences, replay, and remapping are not enabled.
+modifiers exactly without distinguishing left and right keys and ignores
+repeat keydowns. Its listener does not change input. Input Monitoring and
+Accessibility are required. Sequences and replay are not enabled.
 
 ### Reload and shutdown
 

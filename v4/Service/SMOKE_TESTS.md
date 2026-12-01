@@ -29,6 +29,24 @@ Use physical Escape or Caps Lock already mapped to Escape in macOS; record
 which one you tested. The probe only rewrites input while its window is
 focused and does not enable Service remapping.
 
+### Experimental Service remap
+
+Use the opt-in launch in the [Service README](README.md#modifier-remaps) and a
+disposable foreground window. With an enabled Escape tap / Left Control hold
+rule, verify one Escape pair for a quick tap and one Control+A chord when A is
+pressed before the hold threshold. Repeat with Caps Lock mapped to Escape.
+While holding the source, disable the rule from the editor using the mouse
+and Save, or quit the Service. Verify Control clears before lifting the
+source. Repeat with the remap file removed or invalid, then restore it and
+verify the rule returns. Check that a normal launch never applies the saved
+rule and that an opted-in launch needs the Service's own permissions.
+
+Also verify a listen-only **Control+A** workflow receives one early chord,
+not duplicate presses, and that physically holding Left Control across an
+Escape release doesn't release it early. The Service attempts one recovery
+after tap timeout; it stops after other tap disruptions, sleep, or session
+switch. Quit and relaunch with the flag to resume after those stops.
+
 ### Live keyboard layout refresh smoke test
 
 No manual layout setup is needed. From the repository root, run:
