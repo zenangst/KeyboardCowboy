@@ -7,7 +7,11 @@ public extension ServiceIPC {
   final class Server {
     private let source: any DispatchSourceRead
 
-    public init(at endpoint: Endpoint, status: @escaping @Sendable () -> Status) throws {
+    public init(
+      at endpoint: Endpoint,
+      workflowList: @escaping @Sendable () -> WorkflowList? = { nil },
+      status: @escaping @Sendable () -> Status,
+    ) throws {
       let lock = try endpoint.lockListener()
       let descriptor: Int32
       do {
@@ -40,7 +44,7 @@ public extension ServiceIPC {
         let client = accept(descriptor, nil, nil)
         guard client >= 0 else { return }
         defer { close(client) }
-        try? Self.handle(client, status: status)
+        try? Self.handle(client, status: status, workflowList: workflowList)
       }
       source.setCancelHandler {
         close(descriptor)
@@ -55,25 +59,39 @@ public extension ServiceIPC {
 
     public func stop() { source.cancel() }
 
-    private static func handle(_ client: Int32, status: () -> Status) throws {
+    private static func handle(_ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?) throws {
       try Socket.configure(client)
       try Socket.verifyPeer(client)
       let deadline = DispatchTime.now() + .seconds(2)
       let bytes = try Socket.receive(client, deadline: deadline)
       let request = try? JSONDecoder().decode(Request.self, from: bytes)
-      let response = answer(request, status: status)
-      try Socket.send(response, to: client, deadline: deadline)
+      let response = answer(request, status: status, workflowList: workflowList)
+      let limit = response.workflowList == nil ? Method.status.responseLimit : Method.workflowList.responseLimit
+      do {
+        try Socket.send(response, to: client, deadline: deadline, limit: limit)
+      } catch Failure.responseTooLarge {
+        try Socket.send(Response.failed(.responseTooLarge, requestID: response.requestID), to: client, deadline: deadline)
+      }
     }
 
-    static func answer(_ request: Request?, status: () -> Status) -> Response {
+    private static func answer(_ request: Request?, status: () -> Status, workflowList: () -> WorkflowList?) -> Response {
       guard let request else { return .failed(.invalidRequest) }
       guard request.protocolVersion == protocolVersion else {
         return .failed(.protocolMismatch, requestID: request.requestID)
       }
-      guard request.method == "status" else {
+      switch Method(rawValue: request.method) {
+      case .status:
+        return Response(protocolVersion: protocolVersion, requestID: request.requestID,
+                        status: status(), workflowList: nil, error: nil)
+      case .workflowList:
+        guard let list = workflowList() else {
+          return .failed(.noConfigurationSnapshot, requestID: request.requestID)
+        }
+        return Response(protocolVersion: protocolVersion, requestID: request.requestID,
+                        status: nil, workflowList: list, error: nil)
+      case nil:
         return .failed(.unsupportedMethod, requestID: request.requestID)
       }
-      return Response(protocolVersion: protocolVersion, requestID: request.requestID, status: status(), error: nil)
     }
   }
 }

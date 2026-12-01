@@ -4,6 +4,14 @@ import Foundation
 
 public extension ServiceIPC {
   static func status(at endpoint: Endpoint) throws -> Response {
+    try request(.status, at: endpoint)
+  }
+
+  static func workflowList(at endpoint: Endpoint) throws -> Response {
+    try request(.workflowList, at: endpoint)
+  }
+
+  private static func request(_ method: Method, at endpoint: Endpoint) throws -> Response {
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
     defer { close(descriptor) }
@@ -11,13 +19,17 @@ public extension ServiceIPC {
     try Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
     try Socket.verifyPeer(descriptor)
 
-    let request = Request(protocolVersion: protocolVersion, requestID: UUID(), method: "status")
+    let request = Request(protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue)
     try Socket.send(request, to: descriptor, deadline: deadline)
-    let bytes = try Socket.receive(descriptor, deadline: deadline)
+    let bytes = try Socket.receive(descriptor, deadline: deadline, limit: method.responseLimit)
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
           response.requestID == request.requestID else { throw Failure.invalidResponse }
     guard response.protocolVersion == protocolVersion else { throw Failure.protocolMismatch }
-    guard (response.status == nil) != (response.error == nil) else { throw Failure.invalidResponse }
+    switch (method, response.status, response.workflowList, response.error) {
+    case (.status, .some, nil, nil), (.workflowList, nil, .some, nil), (_, nil, nil, .some):
+      break
+    default: throw Failure.invalidResponse
+    }
     return response
   }
 }

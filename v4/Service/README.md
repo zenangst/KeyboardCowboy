@@ -47,20 +47,27 @@ The parent directory must exist. The Service reads and watches that file,
 retains its last good snapshot on a failed reload, and opens the Editor with
 the same override from **Edit Configuration…**.
 
-### CLI status
+### CLI status and workflow listing
 
 With the v4 Service running, query it from the repository root:
 
 ```sh
 swift run --package-path v4/CLI kc status
 swift run --package-path v4/CLI kc status --json
+swift run --package-path v4/CLI kc workflow list --json
 ```
 
 `kc` connects to a Unix-domain socket in the macOS per-user temporary
 directory. Both ends verify the peer user ID. Other processes under the
 same macOS user can query this read-only endpoint. It reports the Service
 version and whether configuration is loading, missing, loaded, or has a
-reload error; it does not expose configuration contents or run commands.
+reload error. Workflow listing returns IDs (including their configuration and
+group scope), names, and configured enabled state in saved order. A disabled
+group disables its rows; an enabled row does not imply it can be run or activated.
+The list comes from the Service's live snapshot, not a separate disk read.
+It returns `noConfigurationSnapshot` until a snapshot loads and marks the last
+good list with `isStale` after a failed reload. An empty loaded configuration
+returns an empty list. The endpoint does not expose command payloads or run commands.
 
 For isolated tests, set `KC_SOCKET_DIRECTORY` to the same absolute path in
 both processes. Its parent must exist; the endpoint directory must be

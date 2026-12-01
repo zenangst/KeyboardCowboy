@@ -4,7 +4,7 @@ import Foundation
 
 extension ServiceIPC {
   enum Socket {
-    private static let maxFrame = 8192
+    static let defaultFrameLimit = 8192
 
     static func open() throws -> Int32 {
       let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
@@ -71,17 +71,17 @@ extension ServiceIPC {
       }
     }
 
-    static func receive(_ descriptor: Int32, deadline: DispatchTime) throws -> Data {
+    static func receive(_ descriptor: Int32, deadline: DispatchTime, limit: Int = defaultFrameLimit) throws -> Data {
       var frame = Data()
       var buffer = [UInt8](repeating: 0, count: 1024)
-      while frame.count <= maxFrame {
+      while frame.count <= limit {
         try wait(descriptor, for: Int16(POLLIN), deadline: deadline)
         let count = buffer.withUnsafeMutableBytes { Darwin.recv(descriptor, $0.baseAddress, $0.count, 0) }
         if count < 0, errno == EINTR || errno == EAGAIN { continue }
         guard count > 0 else { throw Failure.transportError }
 
         if let newline = buffer.prefix(count).firstIndex(of: 0x0A) {
-          guard frame.count + newline <= maxFrame else { throw Failure.transportError }
+          guard frame.count + newline <= limit else { throw Failure.transportError }
 
           frame.append(contentsOf: buffer.prefix(newline))
           return frame
@@ -91,9 +91,11 @@ extension ServiceIPC {
       throw Failure.transportError
     }
 
-    static func send(_ value: some Encodable, to descriptor: Int32, deadline: DispatchTime) throws {
+    static func send(
+      _ value: some Encodable, to descriptor: Int32, deadline: DispatchTime, limit: Int = defaultFrameLimit,
+    ) throws {
       var frame = try JSONEncoder().encode(value)
-      guard frame.count <= maxFrame else { throw Failure.transportError }
+      guard frame.count <= limit else { throw Failure.responseTooLarge }
 
       frame.append(0x0A)
       try frame.withUnsafeBytes { bytes in

@@ -4,36 +4,45 @@ import ServiceIPC
 
 @main
 enum KC {
-  private static let usage = "Usage: kc status [--json]"
+  private static let usage = "Usage: kc status [--json] | kc workflow list [--json]"
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
     switch arguments {
-    case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"]:
+    case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
+         ["workflow", "list", "--help"], ["workflow", "list", "-h"]:
       print(usage)
     case ["status"], ["status", "--json"]:
-      status(json: arguments.contains("--json"))
+      run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
+    case ["workflow", "list"], ["workflow", "list", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     default:
       write(usage, to: .standardError)
       exit(2)
     }
   }
 
-  private static func status(json: Bool) {
-    let response = fetchStatus()
+  private static func run(
+    json: Bool, request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response, printText: (ServiceIPC.Response) -> Void,
+  ) {
+    let response = fetch(request)
     if json {
       printJSON(response)
+    } else if let error = response.error {
+      write(error.localizedDescription, to: .standardError)
     } else {
-      printStatus(response)
+      printText(response)
     }
     if let error = response.error {
       exit(error == .unavailable ? 3 : 4)
     }
   }
 
-  private static func fetchStatus() -> ServiceIPC.Response {
+  private static func fetch(
+    _ request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+  ) -> ServiceIPC.Response {
     do {
-      return try ServiceIPC.status(at: .local())
+      return try request(.local())
     } catch let failure as ServiceIPC.Failure {
       return .failed(failure)
     } catch {
@@ -53,12 +62,7 @@ enum KC {
   }
 
   private static func printStatus(_ response: ServiceIPC.Response) {
-    guard let status = response.status else {
-      if let error = response.error {
-        write(error.localizedDescription, to: .standardError)
-      }
-      return
-    }
+    guard let status = response.status else { return }
     print("Keyboard Cowboy v4 Service \(status.serviceVersion)")
     switch status.configuration {
     case .loading: print("Configuration: loading")
@@ -66,6 +70,16 @@ enum KC {
     case .loaded: print("Configuration: loaded")
     case .reloadError:
       print("Configuration: reload error" + (status.hasSnapshot ? " (last good snapshot retained)" : ""))
+    }
+  }
+
+  private static func printWorkflows(_ response: ServiceIPC.Response) {
+    guard let list = response.workflowList else { return }
+    if list.isStale {
+      write("Configuration reload failed; showing the last good workflow list.", to: .standardError)
+    }
+    for workflow in list.workflows {
+      print("\(workflow.id)\t\(workflow.name)\t\(workflow.isEnabled ? "enabled" : "disabled")")
     }
   }
 

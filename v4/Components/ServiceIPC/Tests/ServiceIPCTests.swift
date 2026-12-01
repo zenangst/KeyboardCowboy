@@ -16,7 +16,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(response.protocolVersion == ServiceIPC.protocolVersion)
   #expect(response.requestID != nil)
   #expect(response.status == status)
+  #expect(response.workflowList == nil)
   #expect(response.error == nil)
+  #expect(try ServiceIPC.workflowList(at: endpoint).error == .noConfigurationSnapshot)
 
   for (version, method, error) in [
     (ServiceIPC.protocolVersion + 1, "status", ServiceIPC.Failure.protocolMismatch),
@@ -38,6 +40,40 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(throws: ServiceIPC.Failure.self) {
     try ServiceIPC.Server(at: endpoint) { status }
   }
+  #expect(try ServiceIPC.status(at: endpoint).status == status)
+}
+
+@Test func exchangesWorkflowListsLargerThanTheStatusFrame() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let rows = (0 ..< 100).reversed().map { index in
+    ServiceIPC.WorkflowList.Row(
+      configurationID: "config", groupID: "group", id: "\(index)", name: "Workflow \(index)", isEnabled: index != 0,
+    )
+  }
+  let list = ServiceIPC.WorkflowList(workflows: rows, isStale: true)
+  #expect(try JSONEncoder().encode(list).count > ServiceIPC.Socket.defaultFrameLimit)
+  let server = try ServiceIPC.Server(at: endpoint, workflowList: { list }) { status }
+  defer { server.stop() }
+
+  let response = try ServiceIPC.workflowList(at: endpoint)
+  #expect(response.requestID != nil)
+  #expect(response.workflowList == list)
+  #expect(response.status == nil)
+  #expect(response.error == nil)
+}
+
+@Test func oversizedWorkflowListReturnsAnExplicitError() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let row = ServiceIPC.WorkflowList.Row(
+    configurationID: "config", groupID: "group", id: "workflow",
+    name: String(repeating: "a", count: ServiceIPC.Method.workflowList.responseLimit), isEnabled: true,
+  )
+  let list = ServiceIPC.WorkflowList(workflows: [row], isStale: false)
+  let server = try ServiceIPC.Server(at: endpoint, workflowList: { list }) { status }
+  defer { server.stop() }
+  #expect(try ServiceIPC.workflowList(at: endpoint).error == .responseTooLarge)
   #expect(try ServiceIPC.status(at: endpoint).status == status)
 }
 
