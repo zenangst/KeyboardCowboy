@@ -1,7 +1,7 @@
 import Carbon
 
 public extension ModifierRemapping {
-  enum Modifier: CaseIterable, Sendable {
+  enum Modifier: String, CaseIterable, Codable, Sendable {
     case leftCommand, rightCommand
     case leftShift, rightShift
     case leftOption, rightOption

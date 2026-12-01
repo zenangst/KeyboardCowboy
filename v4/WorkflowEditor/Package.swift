@@ -32,13 +32,15 @@ var linkerSettings: [LinkerSetting] {
 }
 
 let package = Package(
-  name: "AppBundle",
+  name: "WorkflowEditor",
   platforms: [.macOS(.v14)],
   products: [
-    .executable(name: "v4", targets: ["AppTarget"]),
+    .executable(name: "v4", targets: ["WorkflowEditor"]),
   ],
   dependencies: [
     .package(path: "../Components/Configuration"),
+    .package(path: "../Components/FileSystem"),
+    .package(path: "../Features/ModifierRemapping"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
   targets: [
@@ -59,10 +61,12 @@ let package = Package(
       path: "MacroTests",
     ),
     .executableTarget(
-      name: "AppTarget",
+      name: "WorkflowEditor",
       dependencies: [
         "InjectionMacros",
         "Configuration",
+        "FileSystem",
+        .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
       ],
       path: "Sources",
       resources: [.copy("Resources/WorkflowSample.json")],

@@ -1,4 +1,4 @@
-import Darwin
+import FileSystem
 import Foundation
 
 public enum ConfigurationWriter {
@@ -73,36 +73,14 @@ public enum ConfigurationWriter {
   /// the existing v4 file atomically. No file is created on conflict.
   public static func save(_ edit: Edit, at location: ConfigurationLocation) throws {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
-    try checkEditableFile(at: location.url)
-    var coordinationError: NSError?
-    var result: Result<Void, any Error>?
-    NSFileCoordinator().coordinate(writingItemAt: location.url, options: .forReplacing, error: &coordinationError) { url in
-      result = Result {
-        try checkEditableFile(at: url)
-        guard try ConfigurationReader.read(from: url) == edit.source else {
-          throw SaveError.conflict
-        }
-        if edit.document.source != edit.source {
-          try edit.document.source.write(to: url, options: .atomic)
-        }
+    do {
+      try FileSystem.RevisionedFile.save(edit.document.source, replacing: edit.source, at: location.url)
+    } catch let error as FileSystem.RevisionedFile.Failure {
+      switch error {
+      case .conflict: throw SaveError.conflict
+      case .readOnly: throw SaveError.readOnlyLocation
+      case .coordinationFailed: throw SaveError.coordinationFailed
       }
-    }
-    if let coordinationError { throw coordinationError }
-    guard let result else { throw SaveError.coordinationFailed }
-    try result.get()
-  }
-
-  private static func checkEditableFile(at url: URL) throws {
-    // Query the current path without following symlinks or cached URL metadata.
-    var info = stat()
-    guard lstat(url.path, &info) == 0 else {
-      if errno == ENOENT || errno == ENOTDIR { throw SaveError.conflict }
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: url.path])
-    }
-    switch info.st_mode & mode_t(S_IFMT) {
-    case mode_t(S_IFREG): return
-    case mode_t(S_IFLNK): throw SaveError.readOnlyLocation
-    default: throw SaveError.conflict
     }
   }
 }

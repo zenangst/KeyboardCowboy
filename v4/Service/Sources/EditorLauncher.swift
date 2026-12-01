@@ -13,20 +13,20 @@ enum EditorLauncher {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .deletingLastPathComponent()
-        .appending(path: "Editor/.build/app/debug/Keyboard Cowboy.app")
+        .appending(path: "WorkflowEditor/.build/app/debug/Keyboard Cowboy.app")
       #else
       throw missingEditor("Run the assembled Keyboard Cowboy.app to open its bundled Editor.")
       #endif
     }
 
     guard FileManager.default.fileExists(atPath: editor.path) else {
-      throw missingEditor("Editor not found at \(editor.path). For development, run v4/Editor/Scripts/build-app.sh first.")
+      throw missingEditor("Editor not found at \(editor.path). For development, run v4/WorkflowEditor/Scripts/build-app.sh first.")
     }
 
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
     configuration.arguments = arguments
-    configuration.createsNewApplicationInstance = !arguments.isEmpty
+    configuration.createsNewApplicationInstance = true
     try await NSWorkspace.shared.openApplication(at: editor, configuration: configuration)
   }
 

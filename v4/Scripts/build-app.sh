@@ -21,7 +21,7 @@ if [[ "${WINDOW_FOCUS_VALIDATION:-0}" == 1 ]]; then
   app_configuration=window-focus-validation
 fi
 APP_PATH="$SERVICE_DIR/.build/app/$app_configuration/Keyboard Cowboy.app"
-EDITOR_PATH="$("$ROOT_DIR/Editor/Scripts/build-app.sh")"
+EDITOR_PATH="$("$ROOT_DIR/WorkflowEditor/Scripts/build-app.sh")"
 
 swift build --package-path "$SERVICE_DIR" --configuration "$CONFIGURATION" --product KeyboardCowboy "${build_flags[@]}" >&2
 BIN_DIR="$(swift build --package-path "$SERVICE_DIR" --configuration "$CONFIGURATION" --show-bin-path "${build_flags[@]}")"

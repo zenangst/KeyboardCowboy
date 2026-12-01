@@ -4,9 +4,10 @@ import SwiftUI
 struct V4App: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var dependencies = RootDependencies()
+  private let editRemaps = CommandLine.arguments.dropFirst().contains("--edit-modifier-remaps")
 
   var body: some Scene {
-    WindowGroup("v4") {
+    WindowGroup(editRemaps ? "Modifier Remapping Editor" : "Workflow Editor") {
       content
     }
     .commands {
@@ -21,15 +22,19 @@ struct V4App: App {
 
   @ViewBuilder
   private var content: some View {
-    #if DEBUG
-    if let preview = CapturePreview(arguments: Array(CommandLine.arguments.dropFirst())) {
-      preview
+    if editRemaps {
+      ModifierRemappingEditor()
     } else {
-      editor
-    }
+    #if DEBUG
+      if let preview = CapturePreview(arguments: Array(CommandLine.arguments.dropFirst())) {
+        preview
+      } else {
+        editor
+      }
     #else
-    editor
+      editor
     #endif
+    }
   }
 
   private var editor: some View {

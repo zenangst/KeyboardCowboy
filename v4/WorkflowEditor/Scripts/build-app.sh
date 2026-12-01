@@ -18,7 +18,7 @@ swift build --package-path "$ROOT_DIR" --configuration "$CONFIGURATION" --produc
 
 BIN_DIR="$(swift build --package-path "$ROOT_DIR" --configuration "$CONFIGURATION" --show-bin-path)"
 EXECUTABLE_PATH="$BIN_DIR/$EXECUTABLE_NAME"
-RESOURCE_BUNDLE="$BIN_DIR/AppBundle_AppTarget.bundle"
+RESOURCE_BUNDLE="$BIN_DIR/WorkflowEditor_WorkflowEditor.bundle"
 
 if [[ ! -f "$EXECUTABLE_PATH" ]]; then
   print -u2 "error: built executable not found at $EXECUTABLE_PATH"

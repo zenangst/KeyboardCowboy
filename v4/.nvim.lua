@@ -3,7 +3,7 @@ local workspace = vim.fs.dirname(debug.getinfo(1, "S").source:sub(2))
 for key, directory in pairs({
 	a = "Service/Sources",
 	c = "Components",
-	e = "Editor/Sources",
+	e = "WorkflowEditor/Sources",
 	f = "Features",
 	k = "Triggers",
 }) do

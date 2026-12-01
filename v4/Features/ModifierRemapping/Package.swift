@@ -10,11 +10,12 @@ let package = Package(
     .executable(name: "ModifierFlagsProbe", targets: ["ModifierFlagsProbe"]),
   ],
   dependencies: [
+    .package(path: "../../Components/FileSystem"),
     .package(path: "../../Components/MachPortSystem"),
     .package(path: "../../Triggers/KeyboardTriggers"),
   ],
   targets: [
-    .target(name: "ModifierRemappingFeature", path: "Sources"),
+    .target(name: "ModifierRemappingFeature", dependencies: ["FileSystem"], path: "Sources"),
     .executableTarget(
       name: "ModifierFlagsProbe",
       dependencies: ["ModifierRemappingFeature", "MachPortSystem"],

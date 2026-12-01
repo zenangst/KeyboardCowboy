@@ -24,7 +24,7 @@ for manifest in "$root_dir"/Triggers/*/Package.swift; do
     swift test --package-path "$package_dir" "$@"
   fi
 done
-for package in Editor Service; do
+for package in WorkflowEditor Service; do
   printf '\n=== Testing %s ===\n' "$package"
   swift test --package-path "$root_dir/$package" "$@"
 done

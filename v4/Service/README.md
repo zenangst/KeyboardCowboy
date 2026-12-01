@@ -11,9 +11,9 @@ app="$(v4/Scripts/build-app.sh)"
 open "$app"
 ```
 
-**Edit Configuration…** in the menu bar opens the bundled Editor. To run the
+**Edit Workflows…** in the menu bar opens the bundled Workflow Editor. To run the
 Service directly during development, use `swift run --package-path v4/Service`.
-Build the standalone Editor first with `v4/Editor/Scripts/build-app.sh` if you
+Build the standalone Editor first with `v4/WorkflowEditor/Scripts/build-app.sh` if you
 want that development Service to open it. See [debug signing](DEBUGGING.md#debug-signing)
 for a stable build identity.
 
@@ -41,6 +41,18 @@ The parent directory must exist. The Service keeps the last good snapshot
 after a failed reload and passes the override to the Editor. Override files
 and legacy JSON arrays are browse-only. See the [Window Focus smoke test](SMOKE_TESTS.md#saved-and-direct-window-focus)
 for a fixture.
+
+### Modifier remaps
+
+**Edit Modifier Remaps…** opens a separate surface in the same bundled app.
+Choose or locally capture one left/right modifier, select its tap key, and
+preview the tap-versus-hold rule before saving. Use the toggle to disable a
+saved mapping without losing its settings, or reload from disk to discard edits.
+
+Remaps use the separate versioned file
+`~/.config/keyboardcowboy/v4/modifier-remaps.json`. They do not use the
+workflow file or its override. Saving does not install an event tap or
+apply remaps in the Service yet.
 
 ## CLI
 

@@ -21,7 +21,7 @@ for manifest in "$root_dir"/Triggers/*/Package.swift; do
   printf '\n=== Building Trigger: %s ===\n' "${package_dir##*/}"
   swift build --package-path "$package_dir" "$@"
 done
-for package in Editor Service CLI; do
+for package in WorkflowEditor Service CLI; do
   printf '\n=== Building %s ===\n' "$package"
   swift build --package-path "$root_dir/$package" "$@"
 done
