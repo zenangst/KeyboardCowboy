@@ -14,6 +14,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
   private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
+  private var isQuitting = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -65,21 +66,40 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    stopWork()
+    let waiting = modifierRemaps.prepareToQuit { [weak sender] in
+      sender?.reply(toApplicationShouldTerminate: true)
+    }
+    return waiting ? .terminateLater : .terminateNow
+  }
+
   func applicationWillTerminate(_ notification: Notification) {
+    stopWork()
+    modifierRemaps.stop()
+  }
+
+  private func stopWork() {
+    guard !isQuitting else { return }
+
+    isQuitting = true
     watch?.cancel()
     ipcServer?.stop()
     activation.stop()
     keyboard.stop()
-    modifierRemaps.stop()
     runner.stop()
   }
 
   private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
-    try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
+    guard !isQuitting else { throw .unavailable }
+
+    return try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
   }
 
   private func runCommand(_ id: ServiceIPC.CommandID) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
-    try await runner.run(id)
+    guard !isQuitting else { throw .unavailable }
+
+    return try await runner.run(id)
   }
 
   private func refreshActivation() {

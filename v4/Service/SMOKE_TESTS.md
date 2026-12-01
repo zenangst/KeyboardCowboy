@@ -37,7 +37,12 @@ rule, verify one Escape pair for a quick tap and one Control+A chord when A is
 pressed before the hold threshold. Repeat with Caps Lock mapped to Escape.
 While holding the source, disable the rule from the editor using the mouse
 and Save, or quit the Service. Verify Control clears before lifting the
-source. Repeat with the remap file removed or invalid, then restore it and
+source. On graceful quit, the Service waits up to five seconds for the
+physical release so it can swallow Escape repeats and the key-up. Verify it
+exits on release without delivering Escape. If the deadline expires while
+Escape is still held, subsequent input is no longer intercepted. Force Quit
+bypasses this cleanup.
+Repeat with the remap file removed or invalid, then restore it and
 verify the rule returns. Check that a normal launch never applies the saved
 rule and that an opted-in launch needs the Service's own permissions.
 

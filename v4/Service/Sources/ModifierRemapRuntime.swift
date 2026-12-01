@@ -21,6 +21,8 @@ final class ModifierRemapRuntime {
   private var watch: Task<Void, Never>?
   private var timer: Task<Void, Never>?
   private var recovery: Task<Void, Never>?
+  private var quitTimeout: Task<Void, Never>?
+  private var quitReply: (() -> Void)?
   private var boundaries: [any NSObjectProtocol] = []
   private var snapshot: Store.Snapshot?
   private var mayRecover = true
@@ -63,11 +65,49 @@ final class ModifierRemapRuntime {
   }
 
   func stop() {
+    quitTimeout?.cancel()
+    quitTimeout = nil
+    quitReply = nil
+    stopObserving()
+    recoverAndStopTap()
+  }
+
+  /// Release logical output now, but keep the active tap until the source
+  /// key-up arrives (or AppKit must be allowed to finish quitting).
+  func prepareToQuit(reply: @escaping () -> Void) -> Bool {
+    guard quitReply == nil else { return true }
+
+    stopObserving()
+    clearPressState()
+    guard keyboard.isRemappingTapEnabled, input.session.awaitsSuppressedRelease else {
+      keyboard.stopRemapping()
+      return false
+    }
+
+    quitReply = reply
+    quitTimeout = Task { [weak self, clock] in
+      do { try await clock.sleep(for: .seconds(5)) }
+      catch { return }
+      self?.finishQuit()
+    }
+    return true
+  }
+
+  private func finishQuit() {
+    guard let reply = quitReply else { return }
+
+    quitReply = nil
+    quitTimeout?.cancel()
+    quitTimeout = nil
+    keyboard.stopRemapping()
+    reply()
+  }
+
+  private func stopObserving() {
     watch?.cancel()
     watch = nil
     for observer in boundaries { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     boundaries = []
-    recoverAndStopTap()
   }
 
   @concurrent private static func load(from url: URL) async throws -> Store.Snapshot {
@@ -140,6 +180,17 @@ final class ModifierRemapRuntime {
   }
 
   private func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
+    if quitReply != nil {
+      guard event.keyCode == Int64(ModifierRemapInput.source) else { return true }
+
+      // A held Escape can generate a down marked as fresh. Do not let it
+      // through just because it lacks the autorepeat flag.
+      if event.type == .keyUp {
+        Task { [weak self] in self?.finishQuit() }
+      }
+      return event.type != .keyUp && event.type != .keyDown
+    }
+
     if input.session.rule != nil, IsSecureEventInputEnabled() {
       recoverAndStopTap()
       return true
@@ -226,7 +277,7 @@ final class ModifierRemapRuntime {
     input.reset(held: held, flags: CGEventSource.flagsState(.hidSystemState))
   }
 
-  private func recoverAndStopTap() {
+  private func clearPressState() {
     timer?.cancel()
     timer = nil
     recovery?.cancel()
@@ -234,10 +285,19 @@ final class ModifierRemapRuntime {
     refreshPhysicalState()
     _ = input.session.updateRule(nil)
     _ = recoverOutput()
+  }
+
+  private func recoverAndStopTap() {
+    clearPressState()
     keyboard.stopRemapping()
   }
 
   private func disrupted(_ reason: MachPortSystem.EventTap.Disruption) {
+    if quitReply != nil {
+      Task { [weak self] in self?.finishQuit() }
+      return
+    }
+
     let rule = input.session.rule
     recoverAndStopTap()
     log.info("Modifier remap tap disrupted; cleared its press state.")
