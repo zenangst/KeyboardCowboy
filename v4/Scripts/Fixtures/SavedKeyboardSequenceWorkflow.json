@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Keyboard Sequence Fixture",
+      "groups": [
+        {
+          "id": "keyboard",
+          "name": "Keyboard",
+          "symbol": "keyboard",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "keyboard-sequence",
+              "name": "Control+A then B",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "fixed-keys",
+                  "name": "Control+A then B",
+                  "isEnabled": true,
+                  "kind": "keyboardSequence",
+                  "content": {
+                    "keyboardSequence": {
+                      "_0": {
+                        "keys": [
+                          { "keyCode": 0, "modifiers": ["control"] },
+                          { "keyCode": 11, "modifiers": [] }
+                        ],
+                        "meta": { "id": "fixed-keys", "name": "Control+A then B", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

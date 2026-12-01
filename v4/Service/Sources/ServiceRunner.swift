@@ -2,6 +2,8 @@ import AppKit
 import ApplicationServices
 import Commands
 import Configuration
+import HostInput
+import MachPortSystem
 import OSLog
 import ServiceIPC
 import WindowFeature
@@ -10,7 +12,7 @@ import WorkflowRuntime
 @MainActor
 final class ServiceRunner {
   private enum Action: Sendable {
-    case focus(Command.WindowFocus.CycleAction), fill
+    case focus(Command.WindowFocus.CycleAction), fill, keyboardSequence(Command.KeyboardSequence)
   }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
@@ -19,6 +21,9 @@ final class ServiceRunner {
 
   init() {
     let focus = Window.Spatial.Focus()
+    let poster = MachPortSystem.KeyboardEventPoster(
+      eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
+    )
     scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { step, request, context in
       let frontmost = NSWorkspace.shared.frontmostApplication
       switch request.origin {
@@ -34,6 +39,8 @@ final class ServiceRunner {
       case .focus(.nextInSpace): try await focus.cycleInCurrentSpace(.next)
       case .focus(.previousInSpace): try await focus.cycleInCurrentSpace(.previous)
       case .fill: try await Self.fillWindow(in: frontmost)
+      case .keyboardSequence(let sequence):
+        try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       }
       return .init(snapshot: changed, output: "")
     })
@@ -75,6 +82,11 @@ final class ServiceRunner {
       return try await execute(.init(metadata: metadata, payload: .focus(action)), id: id, lane: lane, origin: origin)
     case .windowFill(let metadata):
       return try await execute(.init(metadata: metadata, payload: .fill), id: id, lane: lane, origin: origin)
+    case .keyboardSequence(let sequence):
+      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
+
+      return try await execute(.init(metadata: sequence.meta, payload: .keyboardSequence(sequence)),
+                               id: id, lane: lane, origin: origin)
     }
   }
 

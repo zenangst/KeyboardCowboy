@@ -20,6 +20,7 @@ examples from the repository root:
 ```sh
 swift run --package-path v4/CLI kc workflow list --json
 swift run --package-path v4/CLI kc workflow run window-stack --json
+swift run --package-path v4/CLI kc workflow run keyboard-sequence --json
 swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
 swift run --package-path v4/CLI kc command run window.fill --json
 ```
@@ -35,8 +36,24 @@ an empty list.
 
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
 and an approved, current v4 snapshot. The Service supports one enabled
-Window Focus or Window Fill command per workflow. Use
+Window Focus, Window Fill, or Keyboard Sequence command per workflow. Use
 `Scripts/Fixtures/SavedWindowFillWorkflow.json` as a saved Fill example.
+
+### Fixed keyboard sequences
+
+`Scripts/Fixtures/SavedKeyboardSequenceWorkflow.json` is an explicit v4
+example. A `keyboardSequence` command contains 1–32 physical macOS key
+codes (0–127, excluding modifier keys), each with a `modifiers` array
+of `command`, `control`, `option`, and/or `shift`. Use `[]` for an unmodified
+key. Key codes select physical keys, not characters in the current layout.
+
+Run sequences manually with `kc workflow run <workflow-id>`. No direct
+arbitrary-key command or automatic trigger is provided, and legacy shortcuts
+are not converted. The Service needs Accessibility and event posting access.
+It submits tagged down/up pairs to the original frontmost app and rechecks its
+focused window before every pair. If the target changes after a pair, the rest
+is stopped and the run reports `workflowFailed`; earlier pairs are not rolled
+back. macOS does not acknowledge event delivery.
 
 ## Direct commands
 
@@ -79,6 +96,7 @@ and a command-specific result or an `error` code.
 | `4` | Other IPC or execution failure |
 
 Runs cannot overlap. `workflowRun` and `commandRun` report `succeeded` when
-focus or the window frame changes, or `noOp` when neither changes. If the
+focus or the window frame changes or a key sequence is submitted, or `noOp`
+when there is no applicable effect. If the
 connection drops or the reply times out after submission, the outcome is
 unknown. `kc` does not cancel or retry the run.

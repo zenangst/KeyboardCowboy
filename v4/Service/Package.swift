@@ -61,6 +61,7 @@ let package = Package(
       name: "HostInput",
       dependencies: [
         "AccessibilitySystem",
+        "Commands",
         "KeyCodeSystem",
         "MachPortSystem",
         .product(name: "KeyboardFeature", package: "Keyboard"),
@@ -85,6 +86,7 @@ let package = Package(
       dependencies: [
         "HostInput",
         "AccessibilitySystem",
+        "Commands",
         "KeyCodeSystem",
         "MachPortSystem",
         .product(name: "KeyboardFeature", package: "Keyboard"),

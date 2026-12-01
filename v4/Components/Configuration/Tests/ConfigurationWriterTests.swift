@@ -202,6 +202,38 @@ private var windowFocusFixtureURL: URL {
     .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")
 }
 
+@Test func explicitKeyboardSequenceIsManualAndDoesNotActivateLegacyPayloads() async throws {
+  let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedKeyboardSequenceWorkflow.json")
+  let document = try ConfigurationReader.load(from: url)
+  var file = try #require(document.file)
+  guard case .keyboardSequence(let sequence) = file.configurations[0].groups[0].workflows[0].executionSupport else {
+    Issue.record("Expected an explicit runnable sequence")
+    return
+  }
+  #expect(sequence.keys.map(\.keyCode) == [0, 11])
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["keyboard-sequence"])
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 0, modifiers: [.control])
+  file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
+  #expect(file.applicationActivation() == nil)
+  #expect(file.keyboardActivation() == nil)
+
+  let legacy = """
+  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"keys","name":"Keys","commands":[
+      {"keyboardSequence":{"keys":[{"keyCode":0,"modifiers":[]}],"meta":{"id":"key","name":"Key","enabled":true}}}
+    ]}
+  ]}]}]
+  """
+  let importedDocument = try await imported(legacy)
+  let row = importedDocument.configurations[0].groups[0].workflows[0].commands[0]
+  guard case .unsupported = row.content else {
+    Issue.record("Unexpected promotion of a legacy payload")
+    return
+  }
+  #expect(row.legacyPayload?.source.contains("keyboardSequence") == true)
+  #expect(importedDocument.file?.requiresActivationReview == true)
+}
+
 private func pendingActivationFixture() async throws -> ConfigurationDocument {
   let fixture = try ConfigurationReader.load(from: windowFocusFixtureURL)
   let legacy = try await imported(source)

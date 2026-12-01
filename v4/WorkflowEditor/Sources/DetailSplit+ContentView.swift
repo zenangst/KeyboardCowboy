@@ -33,6 +33,10 @@ extension DetailSplit {
         switch command.content {
         case .windowFocus, .windowTiling:
           EmptyView()
+        case let .keyboardSequence(sequence):
+          if !sequence.isValid {
+            Text("Invalid keyboard sequence.").foregroundStyle(.secondary)
+          }
         case .unsupported:
           Text("Unsupported command: \(command.kind ?? "Unknown")")
             .foregroundStyle(.secondary)

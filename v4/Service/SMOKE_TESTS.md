@@ -12,6 +12,17 @@ requested.
 
 ## Keyboard and text
 
+### Saved keyboard sequence
+
+Build and authorize the signed Service for Accessibility and event posting,
+then launch it with `v4/Scripts/Fixtures/SavedKeyboardSequenceWorkflow.json`
+as its `--configuration`. Keep a disposable window frontmost and run
+`kc workflow run keyboard-sequence --json`. Verify one Control+A press and
+release followed by one unmodified B press and release. With a fixture that
+changes the focused window on Control+A, verify no B is sent and the run
+reports `workflowFailed`. A separate explicit Control+A Window Focus trigger
+must not fire on the Service’s posted chord.
+
 ### Escape tap / Control hold
 
 Build the disposable modifier probe from `v4`, then grant it Accessibility and

@@ -117,10 +117,11 @@ public extension ConfigurationDocument.Workflow {
     case noOp, unsupported
     case windowFocus(Command.WindowFocus.CycleAction, metadata: Command.Metadata)
     case windowFill(metadata: Command.Metadata)
+    case keyboardSequence(Command.KeyboardSequence)
 
     fileprivate var isRunnable: Bool {
       switch self {
-      case .windowFocus, .windowFill: true
+      case .windowFocus, .windowFill, .keyboardSequence: true
       case .noOp, .unsupported: false
       }
     }
@@ -140,6 +141,11 @@ public extension ConfigurationDocument.Workflow {
         guard case .noOp = supported else { return .unsupported }
 
         supported = .windowFill(metadata: command.meta)
+      case let .keyboardSequence(command):
+        guard command.meta.isEnabled else { continue }
+        guard case .noOp = supported, command.isValid else { return .unsupported }
+
+        supported = .keyboardSequence(command)
       case .unsupported, .invalid:
         return .unsupported
       }
