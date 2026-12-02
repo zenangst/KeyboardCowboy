@@ -170,3 +170,23 @@ import Testing
   #expect(file.applicationActivation() == nil)
   #expect(file.keyboardActivation() == nil)
 }
+
+@Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {
+  let data = Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Text","commands":[
+    {"textCommand":{"kind":{"insertText":{"_0":{"input":"literal {{value}}","meta":{"id":"text","name":"Text","enabled":true},"actions":["insertEnter"]}}}}}
+  ]}]}]}]
+  """.utf8)
+  let document = try ConfigurationReader.parse(data)
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  #expect(workflow.commands[0].id == "text")
+  #expect(workflow.commands[0].isEnabled == true)
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1, case .text(let insertion) = steps[0] else {
+    Issue.record("Expected a runnable literal text insertion")
+    return
+  }
+  #expect(insertion.input == "literal {{value}}")
+  #expect(insertion.mode == .instant)
+  #expect(insertion.actions == [.insertEnter])
+  #expect(document.file == nil)
+}

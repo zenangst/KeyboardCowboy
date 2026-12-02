@@ -132,11 +132,14 @@ public enum ConfigurationReader {
                    content: .invalid("Expected exactly one command key."))
     }
 
-    let metadata = (payload as? [String: Any])?["meta"] as? [String: Any] ?? [:]
+    let content = parseCommandContent(kind: kind, payload: payload)
+    let fields = payload as? [String: Any]
+    let textKind = (fields?["kind"] as? [String: Any])?["insertText"] as? [String: Any]
+    let textPayload = kind == "textCommand" ? textKind?["_0"] as? [String: Any] : nil
+    let metadata = (fields?["meta"] ?? textPayload?["meta"]) as? [String: Any] ?? [:]
     let id = metadata["id"] as? String ?? path
     let name = metadata["name"] as? String
     let enabled = boolean(metadata["enabled"])
-    let content = parseCommandContent(kind: kind, payload: payload)
     return .init(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? kind, isEnabled: enabled,
                  kind: kind, content: content)
   }
@@ -151,6 +154,7 @@ public enum ConfigurationReader {
     let action = fields["kind"] as? String
     do {
       switch kind {
+      case "textCommand": return .text(try decode(payload))
       case "openCommand": return .open(try decode(payload))
       case "applicationCommand" where fields["action"] as? String == "open":
         return .application(try decode(payload))

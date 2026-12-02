@@ -121,6 +121,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
     case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
+    case .typeText: return argument == "one two" ? .succeeded : .noOp
     default: return .succeeded
     }
   }) { status }
@@ -151,6 +152,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("open.app", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.url", argument: "", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("text.type", argument: "one two", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("text.paste", at: endpoint).error == .invalidRequest)
 }
 
 @Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {

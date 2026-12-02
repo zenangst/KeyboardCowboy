@@ -12,6 +12,17 @@ requested.
 
 ## Keyboard and text
 
+### Saved and direct Text
+
+Start the authorized Service with `v4/Scripts/Fixtures/SavedTextWorkflow.json`
+as its `--configuration`. Keep a disposable text editor frontmost while
+running the three direct commands in the CLI reference and
+`kc workflow run text-modes --json`. Verify the literal text and order.
+For Paste, check that the clipboard's previous items and types are restored,
+and that a newer copy made during the paste is left untouched. To check
+typing abort, move focus to a different window during a long test string;
+the remaining characters must not reach the new window.
+
 ### Saved keyboard sequence
 
 Build and authorize the signed Service for Accessibility and event posting,

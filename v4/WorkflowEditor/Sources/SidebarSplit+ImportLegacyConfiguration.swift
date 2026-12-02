@@ -54,7 +54,8 @@ extension SidebarSplit {
       let workflows = groups.flatMap(\.workflows)
       let review = workflows.flatMap(\.commands).filter {
         switch $0.content {
-        case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .keyboardSequence, .open, .application: false
+        case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem,
+             .keyboardSequence, .open, .application, .text: false
         case .unsupported, .invalid: true
         }
       }

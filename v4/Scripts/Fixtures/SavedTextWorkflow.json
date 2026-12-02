@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Text Fixture",
+      "groups": [
+        {
+          "id": "text",
+          "name": "Text",
+          "symbol": "text.cursor",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "text-modes",
+              "name": "Insert, Paste, and Type",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "instant",
+                  "name": "Insert",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "Instant ",
+                      "mode": "Instant",
+                      "meta": { "id": "instant", "name": "Insert", "enabled": true }
+                    } } } } }
+                  }
+                },
+                {
+                  "id": "paste",
+                  "name": "Paste",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "Paste ",
+                      "mode": "Paste",
+                      "meta": { "id": "paste", "name": "Paste", "enabled": true }
+                    } } } } }
+                  }
+                },
+                {
+                  "id": "type",
+                  "name": "Type",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "Type",
+                      "mode": "Typing",
+                      "meta": { "id": "type", "name": "Type", "enabled": true }
+                    } } } } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

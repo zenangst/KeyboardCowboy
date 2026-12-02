@@ -90,8 +90,16 @@ public enum ServiceIPC {
     case minimizeAllWindows = "window.minimize-all"
     case openApp = "open.app"
     case openURL = "open.url"
+    case insertText = "text.insert"
+    case pasteText = "text.paste"
+    case typeText = "text.type"
 
-    public var requiresArgument: Bool { self == .openApp || self == .openURL }
+    public var requiresArgument: Bool {
+      switch self {
+      case .openApp, .openURL, .insertText, .pasteText, .typeText: true
+      default: false
+      }
+    }
   }
 
   public enum RunOutcome: String, Codable, Sendable {

@@ -15,11 +15,19 @@ final class ServiceRunner {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case open(URL, in: String?), openApp(String)
+    case text(Command.Text.Insertion)
 
     var needsAccessibility: Bool {
       switch self {
       case .open, .openApp: false
       default: true
+      }
+    }
+
+    var postsInput: Bool {
+      switch self {
+      case .keyboardSequence, .text: true
+      default: false
       }
     }
   }
@@ -46,6 +54,7 @@ final class ServiceRunner {
 
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
+    let layouts = HostInput.KeyboardLayoutSession()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
@@ -74,6 +83,8 @@ final class ServiceRunner {
         try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
       case .openApp(let bundleID):
         try await HostOpen.openApplication(bundleID, openEditor: openEditor)
+      case .text(let insertion):
+        try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
       }
       state.changed = state.changed || changed
       return .init(snapshot: state, output: "")
@@ -111,6 +122,8 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .open(url, in: command.application?.bundleIdentifier))
       case .application(let command):
         return .init(metadata: command.meta, payload: .openApp(command.application.bundleIdentifier))
+      case .text(let insertion):
+        return .init(metadata: insertion.meta, payload: .text(insertion))
       }
     }
     guard steps.count == supported.count else { throw .unsupportedWorkflow }
@@ -123,12 +136,22 @@ final class ServiceRunner {
       guard let argument else { throw .invalidRequest }
 
       let action: Action
-      if id == .openApp, Command.Open.isBundleIdentifier(argument) {
+      switch id {
+      case .openApp:
+        guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
+
         action = .openApp(argument)
-      } else if id == .openURL, let url = Command.Open.webURL(argument) {
+      case .openURL:
+        guard let url = Command.Open.webURL(argument) else { throw .invalidRequest }
+
         action = .open(url, in: nil)
-      } else {
-        throw .invalidRequest
+      case .insertText, .pasteText, .typeText:
+        let mode: Command.Text.Insertion.Mode = id == .insertText ? .instant : id == .pasteText ? .paste : .typing
+        let insertion = Command.Text.Insertion(input: argument, mode: mode)
+        guard insertion.isValid, !insertion.input.isEmpty else { throw .invalidRequest }
+
+        action = .text(insertion)
+      default: throw .invalidRequest
       }
       return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
     }
@@ -175,7 +198,7 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
-    case .openApp, .openURL: throw .invalidRequest
+    case .openApp, .openURL, .insertText, .pasteText, .typeText: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }
@@ -191,7 +214,7 @@ final class ServiceRunner {
     }
 
     var state = RunState()
-    if steps.contains(where: { if case .keyboardSequence = $0.payload { true } else { false } }) {
+    if steps.contains(where: { $0.payload.postsInput }) {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
       guard let app = NSWorkspace.shared.frontmostApplication,
             let launchDate = app.launchDate, app.processIdentifier != getpid() else { return .noOp }

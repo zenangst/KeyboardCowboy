@@ -140,6 +140,7 @@ public extension ConfigurationDocument.Workflow {
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
     case application(Command.Application)
+    case text(Command.Text.Insertion)
   }
 
   var executionSupport: ExecutionSupport {
@@ -187,6 +188,11 @@ public extension ConfigurationDocument.Workflow {
               Command.Open.isBundleIdentifier(command.application.bundleIdentifier) else { return .unsupported }
 
         steps.append(.application(command))
+      case let .text(command):
+        guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
+        guard insertion.isValid else { return .unsupported }
+
+        if !insertion.input.isEmpty { steps.append(.text(insertion)) }
       case .unsupported, .invalid:
         return .unsupported
       }

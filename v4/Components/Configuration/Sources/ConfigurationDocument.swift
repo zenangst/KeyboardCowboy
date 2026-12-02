@@ -75,6 +75,7 @@ public struct ConfigurationDocument: Sendable {
       case keyboardSequence(Command.KeyboardSequence)
       case open(Command.Open)
       case application(Command.Application)
+      case text(Command.Text)
       case unsupported
       case invalid(String)
     }

@@ -14,6 +14,7 @@ kc command list [--json]
 kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--json]
 kc command run open.url <http-or-https-url> [--json]
+kc command run text.insert|text.paste|text.type <text> [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -39,7 +40,7 @@ an empty list.
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
 and an approved, current v4 snapshot. Supported commands include Window Focus,
 Window Management, Window Tiling, Window Tidy, Fill All, Minimize All,
-literal Open, plain app launches, and fixed keyboard sequences. The Service validates every
+literal Open, plain app launches, text insertion, and fixed keyboard sequences. The Service validates every
 enabled step before starting, skips disabled steps, and runs supported steps
 in saved order. An enabled unsupported or invalid step rejects the whole
 workflow. An execution failure stops the run without undoing earlier effects.
@@ -81,6 +82,33 @@ another Service process.
 Opening reports that macOS accepted the request; it doesn't guarantee a
 window gained focus or a web page loaded. Tab reuse, variable interpolation,
 custom schemes, and other app actions are not wired into the Service.
+
+### Text insertion
+
+With a disposable editable window focused, run one of:
+
+```sh
+kc command run text.insert 'hello'
+kc command run text.paste 'hello'
+kc command run text.type 'hello'
+```
+
+`text.insert` tries Accessibility selected-text insertion, falling back to
+paste when that interface is not available. It does not retry a failed AX
+write. `text.paste` uses the clipboard. `text.type` sends layout-aware key
+pairs, with Unicode fallback. The Service checks the original app and window,
+rejects secure input, and needs Accessibility and event posting access.
+
+Paste restores the materialized items and types that were present before the
+paste, including an empty clipboard, only while the Service still owns its
+change count. A newer copy takes precedence. If the original clipboard
+cannot be captured, paste does not replace it. Exiting the Service during
+a paste can interrupt restoration.
+
+Saved `textCommand` steps use `Instant`, `Paste`, or `Typing` and can opt
+in to `insertEnter`. The input is literal; it is not interpolated. Typing is
+limited to 256 characters, saved input to 16 KiB, and direct arguments to
+2 KiB. Avoid passing secrets on the command line.
 
 ## Direct commands
 
