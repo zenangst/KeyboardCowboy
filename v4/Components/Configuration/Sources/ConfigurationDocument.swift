@@ -76,6 +76,7 @@ public struct ConfigurationDocument: Sendable {
       case open(Command.Open)
       case application(Command.Application)
       case text(Command.Text)
+      case shortcut(Command.Shortcut)
       case unsupported
       case invalid(String)
     }

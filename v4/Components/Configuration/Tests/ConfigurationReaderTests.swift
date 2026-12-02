@@ -190,3 +190,29 @@ import Testing
   #expect(insertion.actions == [.insertEnter])
   #expect(document.file == nil)
 }
+
+@Test func preservesLegacyShortcutNamesWithoutPromotingTriggers() throws {
+  let data = Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"id":"shortcut","name":"Shortcut","commands":[
+    {"runShortcut":{"shortcutIdentifier":"A shortcut (with spaces)","meta":{"id":"run","name":"Run","enabled":true,"variableName":"output"}}}
+  ]}]}]}]
+  """.utf8)
+  let document = try ConfigurationReader.parse(data)
+  var workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1, case .shortcut(let command) = steps[0]
+  else {
+    Issue.record("Expected a supported Shortcuts step")
+    return
+  }
+  #expect(command.shortcutIdentifier == "A shortcut (with spaces)")
+  #expect(command.meta.variableName == "output")
+  #expect(document.file == nil)
+
+  workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
+  workflow.applicationActivationBundleID = "com.example.fixture"
+  var file = ConfigurationFile(configurations: document.configurations, requiresActivationReview: false)
+  file.configurations[0].groups[0].workflows[0] = workflow
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["shortcut"])
+  #expect(file.keyboardActivation() == nil)
+  #expect(file.applicationActivation() == nil)
+}

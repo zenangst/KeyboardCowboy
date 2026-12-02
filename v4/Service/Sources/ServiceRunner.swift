@@ -7,6 +7,7 @@ import HostOpen
 import MachPortSystem
 import OSLog
 import ServiceIPC
+import ShortcutsFeature
 import WorkflowRuntime
 
 @MainActor
@@ -16,10 +17,11 @@ final class ServiceRunner {
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case open(URL, in: String?), openApp(String)
     case text(Command.Text.Insertion)
+    case shortcut(Command.Shortcut)
 
     var needsAccessibility: Bool {
       switch self {
-      case .open, .openApp: false
+      case .open, .openApp, .shortcut: false
       default: true
       }
     }
@@ -46,7 +48,7 @@ final class ServiceRunner {
     var keyboardTarget: Target?
   }
 
-  private enum RunFailure: Error { case keyboardTargetChanged }
+  private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
@@ -55,6 +57,8 @@ final class ServiceRunner {
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
+    let shortcuts = Shortcuts.Executor()
+    let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
@@ -71,23 +75,39 @@ final class ServiceRunner {
       if let target = state.keyboardTarget, !target.matches(frontmost) {
         throw RunFailure.keyboardTargetChanged
       }
-      let changed = switch step.payload {
-      case .focus(let kind): try await windows.runFocus(kind, in: frontmost)
-      case .tiling(let kind): try await windows.runTiling(kind, in: frontmost)
-      case .management(let kind): try await windows.runManagement(kind, in: frontmost)
-      case .tidy(let command): try await windows.runTidy(command, in: frontmost)
-      case .bulk(let kind): try await windows.runBulk(kind)
+      let changed: Bool
+      var output = ""
+      switch step.payload {
+      case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
+      case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
+      case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
+      case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
+      case .bulk(let kind): changed = try await windows.runBulk(kind)
       case .keyboardSequence(let sequence):
-        try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
+        changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let url, let bundleID):
-        try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
+        changed = try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
       case .openApp(let bundleID):
-        try await HostOpen.openApplication(bundleID, openEditor: openEditor)
+        changed = try await HostOpen.openApplication(bundleID, openEditor: openEditor)
       case .text(let insertion):
-        try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
+        changed = try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
+      case .shortcut(let command):
+        let id: UUID
+        if let uuid = UUID(uuidString: command.shortcutIdentifier) {
+          id = uuid
+        } else {
+          // Legacy files can store names. Resolve exactly one match instead
+          // of passing potentially ambiguous names or flags to the CLI.
+          let matches = try await shortcutCatalog.refresh().filter { $0.name == command.shortcutIdentifier }
+          guard matches.count == 1 else { throw RunFailure.shortcutNameNotUnique }
+
+          id = matches[0].id
+        }
+        output = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch) ?? ""
+        changed = true
       }
       state.changed = state.changed || changed
-      return .init(snapshot: state, output: "")
+      return .init(snapshot: state, output: output)
     })
   }
 
@@ -124,6 +144,8 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .openApp(command.application.bundleIdentifier))
       case .text(let insertion):
         return .init(metadata: insertion.meta, payload: .text(insertion))
+      case .shortcut(let command):
+        return .init(metadata: command.meta, payload: .shortcut(command))
       }
     }
     guard steps.count == supported.count else { throw .unsupportedWorkflow }
@@ -151,6 +173,10 @@ final class ServiceRunner {
         guard insertion.isValid, !insertion.input.isEmpty else { throw .invalidRequest }
 
         action = .text(insertion)
+      case .runShortcut:
+        guard let uuid = UUID(uuidString: argument) else { throw .invalidRequest }
+
+        action = .shortcut(.init(shortcutIdentifier: uuid.uuidString))
       default: throw .invalidRequest
       }
       return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
@@ -198,7 +224,7 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
-    case .openApp, .openURL, .insertText, .pasteText, .typeText: throw .invalidRequest
+    case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }

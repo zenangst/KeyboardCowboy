@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Shortcuts Fixture",
+      "groups": [
+        {
+          "id": "shortcuts",
+          "name": "Shortcuts",
+          "symbol": "square.on.square",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "run-shortcut",
+              "name": "Run a Disposable Shortcut",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "shortcut-step",
+                  "name": "Run a Disposable Shortcut",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": { "_0": {
+                      "shortcutIdentifier": "00000000-0000-0000-0000-000000000000",
+                      "meta": { "id": "shortcut-step", "name": "Run a Disposable Shortcut", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,16 @@ requested.
 
 ## Keyboard and text
 
+### Saved and direct Apple Shortcuts
+
+Pick a known harmless, non-interactive shortcut and obtain its UUID from
+`shortcuts list --show-identifiers`. Run
+`kc command run shortcut.run <uuid> --json`. Replace the placeholder UUID
+in a copy of `v4/Scripts/Fixtures/SavedShortcutWorkflow.json`, start the
+Service with that copy as its `--configuration`, and run
+`kc workflow run run-shortcut --json`. For failure coverage, use a UUID
+known not to exist and check that a later disposable marker step does not run.
+
 ### Saved and direct Text
 
 Start the authorized Service with `v4/Scripts/Fixtures/SavedTextWorkflow.json`

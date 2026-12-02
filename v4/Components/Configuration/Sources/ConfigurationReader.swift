@@ -155,6 +155,7 @@ public enum ConfigurationReader {
     do {
       switch kind {
       case "textCommand": return .text(try decode(payload))
+      case "runShortcut": return .shortcut(try decode(payload))
       case "openCommand": return .open(try decode(payload))
       case "applicationCommand" where fields["action"] as? String == "open":
         return .application(try decode(payload))

@@ -141,6 +141,7 @@ public extension ConfigurationDocument.Workflow {
     case open(Command.Open)
     case application(Command.Application)
     case text(Command.Text.Insertion)
+    case shortcut(Command.Shortcut)
   }
 
   var executionSupport: ExecutionSupport {
@@ -193,6 +194,11 @@ public extension ConfigurationDocument.Workflow {
         guard insertion.isValid else { return .unsupported }
 
         if !insertion.input.isEmpty { steps.append(.text(insertion)) }
+      case let .shortcut(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isValid else { return .unsupported }
+
+        steps.append(.shortcut(command))
       case .unsupported, .invalid:
         return .unsupported
       }

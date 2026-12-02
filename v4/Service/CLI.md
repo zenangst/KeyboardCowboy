@@ -15,6 +15,7 @@ kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--json]
 kc command run open.url <http-or-https-url> [--json]
 kc command run text.insert|text.paste|text.type <text> [--json]
+kc command run shortcut.run <uuid> [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -40,7 +41,8 @@ an empty list.
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
 and an approved, current v4 snapshot. Supported commands include Window Focus,
 Window Management, Window Tiling, Window Tidy, Fill All, Minimize All,
-literal Open, plain app launches, text insertion, and fixed keyboard sequences. The Service validates every
+literal Open, plain app launches, text insertion, Apple Shortcuts, and fixed keyboard sequences.
+The Service validates every
 enabled step before starting, skips disabled steps, and runs supported steps
 in saved order. An enabled unsupported or invalid step rejects the whole
 workflow. An execution failure stops the run without undoing earlier effects.
@@ -109,6 +111,18 @@ Saved `textCommand` steps use `Instant`, `Paste`, or `Typing` and can opt
 in to `insertEnter`. The input is literal; it is not interpolated. Typing is
 limited to 256 characters, saved input to 16 KiB, and direct arguments to
 2 KiB. Avoid passing secrets on the command line.
+
+### Apple Shortcuts
+
+Use `shortcuts list --show-identifiers` to find a shortcut's UUID, then run
+`kc command run shortcut.run <uuid>`. The Service invokes the installed
+shortcut without needing Accessibility. The shortcut itself may prompt for
+permissions or interaction. `kc` reports success or failure, not shortcut
+stdout. An IPC timeout does not imply that the shortcut stopped.
+
+Saved `runShortcut` steps can use a UUID or an exact legacy name. A legacy
+name must match exactly one installed shortcut; missing or ambiguous matches
+fail the workflow. A failed shortcut prevents later steps from running.
 
 ## Direct commands
 
