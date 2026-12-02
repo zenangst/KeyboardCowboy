@@ -168,7 +168,7 @@ import Testing
   var file = ConfigurationFile(configurations: document.configurations, requiresActivationReview: false)
   file.configurations[0].groups[0].workflows[0] = workflow
   #expect(file.applicationActivation() == nil)
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
 }
 
 @Test func readsLegacyApplicationLifecycleAndLaunchModifiers() throws {
@@ -242,6 +242,6 @@ import Testing
   var file = ConfigurationFile(configurations: document.configurations, requiresActivationReview: false)
   file.configurations[0].groups[0].workflows[0] = workflow
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["shortcut"])
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
   #expect(file.applicationActivation() == nil)
 }

@@ -324,6 +324,11 @@ four overlapping windows in one disposable app.
   working.
 - In separate runs, switch apps or quit the Service during the delay. The
   second step must not run. On app switch, the Service logs `workflowFailed`.
+- Bind `previous-in-stack` to a different chord and verify both chords run
+  their own workflows. Assign a third eligible workflow the `window-stack`
+  chord with its modifiers in reverse order. Reload: the conflicting chord
+  must do nothing, and the independent chord must still run. Remove the
+  conflict and verify the original chord works again.
 
 ### Debug window-ID smoke test
 

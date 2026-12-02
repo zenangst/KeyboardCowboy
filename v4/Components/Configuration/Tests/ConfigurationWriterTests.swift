@@ -120,18 +120,18 @@ private let source = #"""
   #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == false)
 }
 
-@Test func keyboardActivationRequiresOneExplicitSupportedChord() async throws {
+@Test func keyboardActivationRequiresAnExplicitSupportedChord() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#, with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"]}"#,
   )
   let imported = try await imported(legacy)
-  #expect(imported.file?.keyboardActivation() == nil)
+  #expect(imported.file?.keyboardActivations().isEmpty == true)
   #expect(imported.configurations[0].groups[0].workflows[0].legacyFields?["keyboardActivation"] != nil)
 
   let pending = try await pendingActivationFixture()
   var file = try #require(pending.file)
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 98, modifiers: [.control, .option])
-  let rule = try #require(file.activationReview().keyboardActivation)
+  let rule = try #require(file.activationReview().keyboardActivations.first)
   #expect(rule.workflowID == "window-stack")
   #expect(rule.chord.keyCode == 98)
   #expect(rule.chord.modifiers == [.control, .option])
@@ -139,10 +139,32 @@ private let source = #"""
   var ambiguous = file
   let workflow = ambiguous.configurations[0].groups[0].workflows[0]
   ambiguous.configurations[0].groups[0].workflows.append(workflow)
-  #expect(ambiguous.keyboardActivation() == nil)
+  #expect(ambiguous.keyboardActivations().isEmpty)
 
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 98, modifiers: [.shift])
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
+}
+
+@Test func keyboardActivationRejectsConflictsWithoutDisablingIndependentChords() throws {
+  let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  var file = try #require(document.file)
+  var workflows = file.configurations[0].groups[0].workflows
+  workflows[0].keyboardActivation = .init(keyCode: 98, modifiers: [.control, .option])
+  workflows[1].keyboardActivation = .init(keyCode: 98, modifiers: [.option])
+  workflows[2].keyboardActivation = .init(keyCode: 100, modifiers: [.control, .option])
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.activationReview().keyboardActivations.map(\.workflowID) ==
+    ["window-stack", "previous-in-stack", "next-in-space"])
+
+  workflows[1].keyboardActivation = .init(keyCode: 98, modifiers: [.option, .control])
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardActivations().map(\.workflowID) == ["next-in-space"])
+
+  // Duplicate workflow IDs remain ambiguous even if their chords differ.
+  var duplicate = workflows[2]
+  duplicate.keyboardActivation = .init(keyCode: 101, modifiers: [.control])
+  file.configurations[0].groups[0].workflows.append(duplicate)
+  #expect(file.keyboardActivations().isEmpty)
 }
 
 @Test func activationReviewIncludesSavedWindowFocusCommands() throws {
@@ -169,7 +191,7 @@ private let source = #"""
   workflow.commands.insert(disabled, at: 1)
   file.configurations[0].groups[0].workflows[0] = workflow
 
-  #expect(file.activationReview().keyboardActivation?.workflowID == workflow.id)
+  #expect(file.activationReview().keyboardActivations.map(\.workflowID) == [workflow.id])
   #expect(file.applicationActivation() == nil)
   guard case .steps(let steps) = workflow.executionSupport else {
     Issue.record("Expected an ordered, runnable focus workflow")
@@ -182,7 +204,7 @@ private let source = #"""
   } == ["stack-command", "previous-in-stack-command"])
 
   file.configurations[0].groups[0].workflows[0].commands[1] = other
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
   #expect(file.activationReview().runnableWorkflows.contains { $0.id == workflow.id })
 }
 
@@ -203,7 +225,7 @@ private let source = #"""
   workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
   workflow.applicationActivationBundleID = "com.example.fixture"
   file.configurations[0].groups[0].workflows[0] = workflow
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
   #expect(file.applicationActivation() == nil)
 }
 
@@ -277,7 +299,7 @@ private var windowFocusFixtureURL: URL {
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 0, modifiers: [.control])
   file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
   #expect(file.applicationActivation() == nil)
-  #expect(file.keyboardActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
 
   let legacy = """
   [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[

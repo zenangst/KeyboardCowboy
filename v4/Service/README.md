@@ -89,11 +89,10 @@ JSON output, and exit codes.
 
 ## Triggers
 
-The Service supports one explicit application-activation trigger and one
-listen-only keyboard trigger. Use an approved v4 configuration with a unique,
+The Service supports one explicit application-activation trigger and multiple
+explicit keyboard chords. Use an approved v4 configuration with a unique,
 enabled workflow in an enabled group. Legacy triggers, imported shortcuts, and
-groups using legacy rules or modes are not activated. If multiple eligible
-rules exist for a trigger type, the Service installs none for that type.
+groups using legacy rules or modes are not activated.
 
 ### Application activation
 
@@ -101,6 +100,7 @@ Set `applicationActivationBundleID` on the workflow to an exact bundle
 identifier; wildcards are not supported. The workflow runs when that app
 becomes frontmost, not when the Service starts with the app already frontmost.
 Only one enabled stack or current-Space Window Focus cycle step is eligible.
+If multiple eligible app activation rules are configured, none are installed.
 
 ### Keyboard
 
@@ -115,6 +115,10 @@ The chord must include Control, Option, or Command. It matches the four
 modifiers exactly without distinguishing left and right keys and ignores
 repeat keydowns. Its listener does not change input. Input Monitoring and
 Accessibility are required. Sequences and replay are not enabled.
+
+Each workflow can declare one chord. If eligible workflows share the same
+key code and modifier set, neither binding is installed; other chords still
+work. Modifier order in the file does not matter.
 
 A chord can run multiple stack or current-Space Window Focus cycle steps
 in saved order. Disabled steps are skipped; any other enabled command makes

@@ -43,7 +43,7 @@ extension SidebarSplit {
                   Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
                     .font(.caption)
                 }
-                if let route = draft.review.keyboardActivation, route.workflowID == row.id {
+                if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == row.id }) {
                   let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
                   Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
                     .font(.caption)

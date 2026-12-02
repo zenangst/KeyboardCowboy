@@ -15,7 +15,7 @@ public extension ConfigurationFile {
     public let runnableWorkflows: [Workflow]
     public let legacyTriggerWorkflows: [Workflow]
     public let applicationActivation: ApplicationActivation?
-    public let keyboardActivation: KeyboardActivation?
+    public let keyboardActivations: [KeyboardActivation]
   }
 
   struct ApplicationActivation: Sendable {
@@ -26,6 +26,15 @@ public extension ConfigurationFile {
   struct KeyboardActivation: Sendable {
     public let workflowID: String
     public let chord: ConfigurationDocument.Workflow.KeyboardActivation
+
+    fileprivate struct Signature: Hashable {
+      let keyCode: UInt16
+      let modifiers: Set<ConfigurationDocument.Workflow.KeyboardActivation.Modifier>
+    }
+
+    fileprivate var signature: Signature {
+      .init(keyCode: chord.keyCode, modifiers: Set(chord.modifiers))
+    }
   }
 
   /// Describe effects the current Service supports after approval, without changing any settings.
@@ -55,12 +64,12 @@ public extension ConfigurationFile {
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
-      keyboardActivation: keyboardActivation(),
+      keyboardActivations: keyboardActivations(),
     )
   }
 
-  /// Find one supported explicit chord. The caller must also enforce approval.
-  func keyboardActivation() -> KeyboardActivation? {
+  /// Find unambiguous explicit chords in saved order. The caller must also enforce approval.
+  func keyboardActivations() -> [KeyboardActivation] {
     var candidates: [KeyboardActivation] = []
     for configuration in configurations where configuration.userModes == nil {
       for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
@@ -74,10 +83,11 @@ public extension ConfigurationFile {
         }
       }
     }
-    guard candidates.count == 1, let rule = candidates.first,
-          workflowIDCounts[rule.workflowID] == 1 else { return nil }
-
-    return rule
+    let counts = workflowIDCounts
+    let chordCounts = candidates.reduce(into: [KeyboardActivation.Signature: Int]()) {
+      $0[$1.signature, default: 0] += 1
+    }
+    return candidates.filter { counts[$0.workflowID] == 1 && chordCounts[$0.signature] == 1 }
   }
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.

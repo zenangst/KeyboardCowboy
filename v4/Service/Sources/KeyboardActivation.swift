@@ -22,24 +22,27 @@ final class KeyboardActivation {
     run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
     stop()
-    guard let file = document?.file, !file.requiresActivationReview,
-          let route = file.keyboardActivation() else { return }
-    guard checkPermissions() else { return }
+    guard let file = document?.file, !file.requiresActivationReview else { return }
+    let routes = file.keyboardActivations()
+    guard !routes.isEmpty, checkPermissions() else { return }
 
-    let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
-      switch modifier {
-      case .command: flags.insert(.maskCommand)
-      case .control: flags.insert(.maskControl)
-      case .option: flags.insert(.maskAlternate)
-      case .shift: flags.insert(.maskShift)
+    let rules = routes.map { route in
+      let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+        switch modifier {
+        case .command: flags.insert(.maskCommand)
+        case .control: flags.insert(.maskControl)
+        case .option: flags.insert(.maskAlternate)
+        case .shift: flags.insert(.maskShift)
+        }
       }
+      return KeyboardTriggers.Rule(
+        workflowID: route.workflowID,
+        signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
+        passthrough: true,
+        allowRepeat: false,
+      )
     }
-    binding = (KeyboardTriggers.Matcher(rules: [.init(
-      workflowID: route.workflowID,
-      signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
-      passthrough: true,
-      allowRepeat: false,
-    )]), run)
+    binding = (KeyboardTriggers.Matcher(rules: rules), run)
     startListening()
   }
 
