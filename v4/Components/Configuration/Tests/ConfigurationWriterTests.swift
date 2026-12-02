@@ -122,7 +122,8 @@ private let source = #"""
 
 @Test func keyboardActivationRequiresAnExplicitSupportedChord() async throws {
   let legacy = source.replacingOccurrences(
-    of: #""id":"first""#, with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"]}"#,
+    of: #""id":"first""#,
+    with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"],"bundleIdentifier":"com.example.fixture"}"#,
   )
   let imported = try await imported(legacy)
   #expect(imported.file?.keyboardActivations().isEmpty == true)
@@ -165,6 +166,35 @@ private let source = #"""
   duplicate.keyboardActivation = .init(keyCode: 101, modifiers: [.control])
   file.configurations[0].groups[0].workflows.append(duplicate)
   #expect(file.keyboardActivations().isEmpty)
+}
+
+@Test func keyboardActivationScopesConflictsAndGlobalFallbackToTheExactApp() throws {
+  let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  var file = try #require(document.file)
+  var workflows = file.configurations[0].groups[0].workflows
+  let app = "com.example.fixture"
+  let other = "com.example.other"
+  let decoder = JSONDecoder()
+  workflows[0].keyboardActivation = try decoder.decode(
+    ConfigurationDocument.Workflow.KeyboardActivation.self,
+    from: Data(#"{"keyCode":98,"modifiers":["control"]}"#.utf8),
+  )
+  workflows[1].keyboardActivation = try decoder.decode(
+    ConfigurationDocument.Workflow.KeyboardActivation.self,
+    from: Data(#"{"keyCode":98,"modifiers":["control"],"bundleIdentifier":"com.example.fixture"}"#.utf8),
+  )
+  workflows[2].keyboardActivation = .init(keyCode: 98, modifiers: [.control], bundleIdentifier: other)
+  workflows[3].keyboardActivation = .init(keyCode: 98, modifiers: [.control], bundleIdentifier: "com.example.*")
+  file.configurations[0].groups[0].workflows = workflows
+  let routes = file.activationReview().keyboardActivations
+  #expect(routes.map(\.chord.bundleIdentifier) == [nil, app, other])
+  #expect(routes.first?.excludedBundleIdentifiers == [app, other])
+
+  workflows[3].keyboardActivation = .init(keyCode: 98, modifiers: [.control], bundleIdentifier: app)
+  file.configurations[0].groups[0].workflows = workflows
+  let conflicting = file.keyboardActivations()
+  #expect(conflicting.map(\.chord.bundleIdentifier) == [nil, other])
+  #expect(conflicting.first?.excludedBundleIdentifiers == [app, other])
 }
 
 @Test func activationReviewIncludesSavedWindowFocusCommands() throws {

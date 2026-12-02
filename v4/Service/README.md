@@ -116,9 +116,15 @@ modifiers exactly without distinguishing left and right keys and ignores
 repeat keydowns. Its listener does not change input. Input Monitoring and
 Accessibility are required. Sequences and replay are not enabled.
 
-Each workflow can declare one chord. If eligible workflows share the same
-key code and modifier set, neither binding is installed; other chords still
-work. Modifier order in the file does not matter.
+Each workflow can declare one chord. To scope it to one app, add its exact
+`bundleIdentifier` inside `keyboardActivation`. Omit that field for a
+global chord. An app-specific binding takes precedence over a global
+binding for the same chord while that app is frontmost.
+
+Conflicts are checked within each scope, independent of modifier order.
+If two eligible bindings claim the same chord in one app, neither runs
+there and the global binding does not take over. Other apps and chords
+are unaffected. Wildcards and legacy app scopes are not supported.
 
 A chord can run multiple stack or current-Space Window Focus cycle steps
 in saved order. Disabled steps are skipped; any other enabled command makes

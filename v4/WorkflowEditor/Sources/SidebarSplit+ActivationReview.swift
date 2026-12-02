@@ -47,6 +47,12 @@ extension SidebarSplit {
                   let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
                   Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
                     .font(.caption)
+                  if let bundle = route.chord.bundleIdentifier {
+                    Text("Only when \(bundle) is frontmost.").font(.caption)
+                  } else if !route.excludedBundleIdentifiers.isEmpty {
+                    let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
+                    Text("Global except in: \(bundles).").font(.caption)
+                  }
                 }
               }
             }

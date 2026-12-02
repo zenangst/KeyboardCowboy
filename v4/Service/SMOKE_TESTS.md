@@ -329,6 +329,12 @@ four overlapping windows in one disposable app.
   chord with its modifiers in reverse order. Reload: the conflicting chord
   must do nothing, and the independent chord must still run. Remove the
   conflict and verify the original chord works again.
+- Give two eligible workflows the same chord, adding the exact
+  `keyboardActivation.bundleIdentifier` of one disposable app to only one
+  workflow. Verify that app runs the scoped workflow and another app runs
+  the global one. Add a second binding scoped to the first app and reload:
+  neither workflow should run there, but the global binding should still
+  run in the other app. Clear the conflict and verify the scoped run returns.
 
 ### Debug window-ID smoke test
 

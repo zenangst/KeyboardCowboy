@@ -50,10 +50,13 @@ public struct ConfigurationDocument: Sendable {
 
       public let keyCode: UInt16
       public let modifiers: [Modifier]
+      /// An exact frontmost bundle ID; nil means global.
+      public let bundleIdentifier: String?
 
-      public init(keyCode: UInt16, modifiers: [Modifier]) {
+      public init(keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil) {
         self.keyCode = keyCode
         self.modifiers = modifiers
+        self.bundleIdentifier = bundleIdentifier
       }
     }
   }

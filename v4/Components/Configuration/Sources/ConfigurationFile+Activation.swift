@@ -26,6 +26,8 @@ public extension ConfigurationFile {
   struct KeyboardActivation: Sendable {
     public let workflowID: String
     public let chord: ConfigurationDocument.Workflow.KeyboardActivation
+    /// Apps that claim a global chord, including those with conflicting claims.
+    public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
 
     fileprivate struct Signature: Hashable {
       let keyCode: UInt16
@@ -77,6 +79,7 @@ public extension ConfigurationFile {
           guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
+                chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
                 workflow.executionSupport.supportsKeyboardActivation else { continue }
 
           candidates.append(.init(workflowID: workflow.id, chord: chord))
@@ -84,10 +87,21 @@ public extension ConfigurationFile {
       }
     }
     let counts = workflowIDCounts
-    let chordCounts = candidates.reduce(into: [KeyboardActivation.Signature: Int]()) {
-      $0[$1.signature, default: 0] += 1
+    let scopeCounts = candidates.reduce(into: [KeyboardActivation.Signature: [String?: Int]]()) {
+      $0[$1.signature, default: [:]][$1.chord.bundleIdentifier, default: 0] += 1
     }
-    return candidates.filter { counts[$0.workflowID] == 1 && chordCounts[$0.signature] == 1 }
+    return candidates.compactMap { candidate in
+      let scope = candidate.chord.bundleIdentifier
+      guard let scopes = scopeCounts[candidate.signature], scopes[scope] == 1,
+            counts[candidate.workflowID] == 1 else { return nil }
+
+      var route = candidate
+      if scope == nil {
+        // A conflicting app-specific claim must not fall back to the global workflow.
+        route.excludedBundleIdentifiers = Set(scopes.keys.compactMap { $0 })
+      }
+      return route
+    }
   }
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.

@@ -38,6 +38,8 @@ final class KeyboardActivation {
       return KeyboardTriggers.Rule(
         workflowID: route.workflowID,
         signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
+        allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
+        disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
         passthrough: true,
         allowRepeat: false,
       )
@@ -140,10 +142,11 @@ final class KeyboardActivation {
   }
 
   private func match(_ event: MachPortSystem.InterceptedEvent) {
-    guard let binding, let signature = Self.signature(for: event),
-          let id = binding.matcher.match(signature, frontmostBundleIdentifier: nil) else { return }
+    guard pending == nil, let binding, let signature = Self.signature(for: event),
+          let app = NSWorkspace.shared.frontmostApplication,
+          let id = binding.matcher.match(signature, frontmostBundleIdentifier: app.bundleIdentifier) else { return }
 
-    enqueue(id, run: binding.run)
+    enqueue(id, pid: app.processIdentifier, run: binding.run)
   }
 
   /// Stop workflow matching independently of the remaps file and active tap.
@@ -159,9 +162,7 @@ final class KeyboardActivation {
     tap = nil
   }
 
-  private func enqueue(_ id: String, run: @escaping @MainActor (String, pid_t) async -> Void) {
-    guard pending == nil, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
-
+  private func enqueue(_ id: String, pid: pid_t, run: @escaping @MainActor (String, pid_t) async -> Void) {
     pending = Task { [weak self] in
       defer { if !Task.isCancelled { self?.pending = nil } }
       guard let self, !Task.isCancelled, checkPermissions() else { return }
