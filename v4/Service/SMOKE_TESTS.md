@@ -192,6 +192,14 @@ Launch the Service with `v4/Scripts/Fixtures/SavedOpenWorkflow.json` as its
 Check that the app launches and the URL reaches the default handler. Passing
 a non-HTTP(S) URL to the direct command should return `invalidRequest`.
 
+### App lifecycle
+
+Use an app with no open personal documents, such as Calculator. Open it,
+then run `kc command run app.hide <bundle-id> --json`, `app.unhide`, and
+`app.close` with the same bundle ID. Observe the app's visibility and exit,
+not just the CLI outcome. Repeat hide while hidden and close after exit;
+both should be `noOp`. Close must never force-quit.
+
 ### Debug browser smoke test
 
 `HostOpen` composes the Open command for the future workflow runner. It accepts

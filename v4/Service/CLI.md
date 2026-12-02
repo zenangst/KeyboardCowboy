@@ -13,6 +13,7 @@ kc workflow run <workflow-id> [--json]
 kc command list [--json]
 kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--json]
+kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
 kc command run open.url <http-or-https-url> [--json]
 kc command run text.insert|text.paste|text.type <text> [--json]
 kc command run shortcut.run <uuid> [--json]
@@ -65,17 +66,30 @@ every tagged down/up pair. If the target changes during playback, the run stops
 and reports `workflowFailed`. Earlier pairs are not rolled back. macOS does
 not acknowledge event delivery.
 
-### Opening apps and URLs
+### Apps and URLs
 
 ```sh
 kc command run open.app com.apple.TextEdit
+kc command run app.hide com.apple.TextEdit
+kc command run app.unhide com.apple.TextEdit
+kc command run app.close com.apple.TextEdit
 kc command run open.url 'https://example.com/'
 ```
 
 The Service resolves installed apps by bundle ID and uses the macOS default
-handler for direct HTTP(S) URLs. Open-only runs do not need Accessibility or
-Automation. A saved `applicationCommand` supports plain `open` without app
-modifiers. A saved `openCommand` supports literal HTTP(S), local `file:`
+handler for direct HTTP(S) URLs. App and Open actions do not need
+Accessibility or Automation. Saved `applicationCommand` steps support
+`open`, `hide`, `unhide`, and `close`. Saved Open can use `background`,
+`hidden`, `onlyIfNotRunning`, and `waitForAppToLaunch`.
+
+Hide and unhide are no-ops when the app is already in the requested state.
+Hide, unhide, and close are no-ops when the app isn't running; they reject
+multiple running instances of the same bundle ID rather than choosing one.
+Close is an ordinary quit request, not a force quit. An app may show a save
+prompt or decline to exit. The Service cannot be closed, hidden, or unhidden
+through these commands; use its Quit menu. Peek is unsupported.
+
+A saved `openCommand` supports literal HTTP(S), local `file:`
 URLs, absolute paths, and paths starting with `~/`, optionally with an installed app
 selected by bundle ID. See `Scripts/Fixtures/SavedOpenWorkflow.json`.
 Opening the v4 Service itself opens its Workflow Editor instead of launching
@@ -83,7 +97,7 @@ another Service process.
 
 Opening reports that macOS accepted the request; it doesn't guarantee a
 window gained focus or a web page loaded. Tab reuse, variable interpolation,
-custom schemes, and other app actions are not wired into the Service.
+and custom schemes are not wired into the Service.
 
 ### Text insertion
 

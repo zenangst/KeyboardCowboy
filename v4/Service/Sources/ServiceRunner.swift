@@ -15,13 +15,14 @@ final class ServiceRunner {
   private enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
-    case open(URL, in: String?), openApp(String)
+    case open(URL, in: String?)
+    case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
 
     var needsAccessibility: Bool {
       switch self {
-      case .open, .openApp, .shortcut: false
+      case .open, .application, .shortcut: false
       default: true
       }
     }
@@ -87,8 +88,8 @@ final class ServiceRunner {
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let url, let bundleID):
         changed = try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
-      case .openApp(let bundleID):
-        changed = try await HostOpen.openApplication(bundleID, openEditor: openEditor)
+      case .application(let action, let bundleID, let modifiers):
+        changed = try await HostOpen.runApplication(action, bundleID: bundleID, modifiers: modifiers, openEditor: openEditor)
       case .text(let insertion):
         changed = try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
       case .shortcut(let command):
@@ -141,7 +142,9 @@ final class ServiceRunner {
 
         return .init(metadata: command.meta, payload: .open(url, in: command.application?.bundleIdentifier))
       case .application(let command):
-        return .init(metadata: command.meta, payload: .openApp(command.application.bundleIdentifier))
+        return .init(metadata: command.meta, payload: .application(
+          command.action, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
+        ))
       case .text(let insertion):
         return .init(metadata: insertion.meta, payload: .text(insertion))
       case .shortcut(let command):
@@ -159,10 +162,16 @@ final class ServiceRunner {
 
       let action: Action
       switch id {
-      case .openApp:
+      case .openApp, .closeApp, .hideApp, .unhideApp:
         guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
 
-        action = .openApp(argument)
+        let operation: Command.Application.Action = switch id {
+        case .closeApp: .close
+        case .hideApp: .hide
+        case .unhideApp: .unhide
+        default: .open
+        }
+        action = .application(operation, bundleID: argument)
       case .openURL:
         guard let url = Command.Open.webURL(argument) else { throw .invalidRequest }
 
@@ -224,7 +233,8 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
-    case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut: throw .invalidRequest
+    case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
+         .closeApp, .hideApp, .unhideApp: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }

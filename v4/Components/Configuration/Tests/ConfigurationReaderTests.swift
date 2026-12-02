@@ -144,14 +144,14 @@ import Testing
     {"name":"Open","commands":[
       {"applicationCommand":{"application":{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"},"action":"open","meta":{"id":"app","name":"App","enabled":true}}},
       {"openCommand":{"path":"https://example.com","meta":{"id":"url","name":"URL","enabled":true}}},
-      {"applicationCommand":{"action":"close","meta":{"id":"close","name":"Close","enabled":true}}}
+      {"applicationCommand":{"action":"peek","meta":{"id":"peek","name":"Peek","enabled":true}}}
     ]}
   ]}]}]
   """.utf8)
   let document = try ConfigurationReader.parse(data)
   var workflow = document.configurations[0].groups[0].workflows[0]
   guard case .unsupported = workflow.executionSupport else {
-    Issue.record("Expected the enabled unsupported close step to reject the workflow")
+    Issue.record("Expected the enabled unsupported Peek step to reject the workflow")
     return
   }
   workflow.commands.removeLast()
@@ -169,6 +169,35 @@ import Testing
   file.configurations[0].groups[0].workflows[0] = workflow
   #expect(file.applicationActivation() == nil)
   #expect(file.keyboardActivation() == nil)
+}
+
+@Test func readsLegacyApplicationLifecycleAndLaunchModifiers() throws {
+  let app = #"{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"}"#
+  let actions = ["open", "hide", "unhide", "close"].map { action in
+    let modifiers = action == "open" ? #"["background","onlyIfNotRunning"]"# : "[]"
+    return """
+    {"applicationCommand":{"application":\(app),"action":"\(action)","modifiers":\(modifiers),"meta":{"id":"\(action)","name":"\(action)","enabled":true}}}
+    """
+  }.joined(separator: ",")
+  let document = try ConfigurationReader.parse(Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Apps","commands":[\(actions)]}]}]}]
+  """.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport else {
+    Issue.record("Expected supported lifecycle steps")
+    return
+  }
+  #expect(steps.count == 4)
+  #expect(steps.compactMap { step -> String? in
+    guard case .application(let command) = step else { return nil }
+
+    return command.action.rawValue
+  } == ["open", "hide", "unhide", "close"])
+  guard let first = steps.first, case .application(let launch) = first else {
+    Issue.record("Expected an app launch")
+    return
+  }
+  #expect(launch.modifiers == [.background, .onlyIfNotRunning])
 }
 
 @Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {

@@ -185,8 +185,7 @@ public extension ConfigurationDocument.Workflow {
         steps.append(.open(command))
       case let .application(command):
         guard command.meta.isEnabled else { continue }
-        guard command.action == .open, command.modifiers.isEmpty,
-              Command.Open.isBundleIdentifier(command.application.bundleIdentifier) else { return .unsupported }
+        guard command.supportsManualExecution else { return .unsupported }
 
         steps.append(.application(command))
       case let .text(command):

@@ -157,7 +157,7 @@ public enum ConfigurationReader {
       case "textCommand": return .text(try decode(payload))
       case "runShortcut": return .shortcut(try decode(payload))
       case "openCommand": return .open(try decode(payload))
-      case "applicationCommand" where fields["action"] as? String == "open":
+      case "applicationCommand" where fields["action"] as? String != "peek":
         return .application(try decode(payload))
       case "windowFocusCommand": return .windowFocus(try decode(payload))
       case "windowTilingCommand" where action.flatMap(Command.WindowTiling.Kind.init(rawValue:)) != nil:

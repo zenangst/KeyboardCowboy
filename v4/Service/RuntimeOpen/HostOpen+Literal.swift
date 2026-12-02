@@ -1,7 +1,10 @@
 import AppKit
+import Commands
 
 package extension HostOpen {
-  enum LiteralError: Error { case applicationNotFound }
+  enum LiteralError: Error {
+    case applicationNotFound, multipleAppInstances, applicationActionRejected, unsupportedApplicationAction
+  }
 
   /// Plain Launch Services opening. It doesn't search tabs or request Automation.
   @MainActor
@@ -27,8 +30,37 @@ package extension HostOpen {
   }
 
   @MainActor
-  static func openApplication(_ bundleID: String, openEditor: () async throws -> Void) async throws -> Bool {
+  static func runApplication(
+    _ action: Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier>,
+    openEditor: () async throws -> Void,
+  ) async throws -> Bool {
     try Task.checkCancellation()
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+    if action != .open {
+      guard !isHost(bundleID), action != .peek else { throw LiteralError.unsupportedApplicationAction }
+      guard running.count <= 1 else { throw LiteralError.multipleAppInstances }
+      guard let application = running.first else { return false }
+
+      let accepted: Bool
+      switch action {
+      case .close:
+        accepted = application.terminate()
+      case .hide:
+        guard !application.isHidden else { return false }
+
+        accepted = application.hide()
+      case .unhide:
+        guard application.isHidden else { return false }
+
+        accepted = application.unhide()
+      case .open, .peek:
+        throw LiteralError.unsupportedApplicationAction
+      }
+      guard accepted else { throw LiteralError.applicationActionRejected }
+
+      return true
+    }
+    if modifiers.contains(.onlyIfNotRunning), !running.isEmpty { return false }
     if isHost(bundleID) {
       try await openEditor()
       return true
@@ -37,7 +69,18 @@ package extension HostOpen {
     guard let application = workspace.urlForApplication(withBundleIdentifier: bundleID)
     else { throw LiteralError.applicationNotFound }
 
-    _ = try await workspace.openApplication(at: application, configuration: .init())
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = !modifiers.contains(.background)
+    configuration.hides = modifiers.contains(.hidden)
+    let opened = try await workspace.openApplication(at: application, configuration: configuration)
+    if modifiers.contains(.waitForAppToLaunch) {
+      for _ in 0 ..< 20 {
+        try Task.checkCancellation()
+        if opened.isFinishedLaunching || opened.isTerminated { break }
+
+        try await Task.sleep(for: .milliseconds(100))
+      }
+    }
     return true
   }
 

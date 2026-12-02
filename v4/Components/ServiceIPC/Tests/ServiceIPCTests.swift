@@ -158,6 +158,11 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("shortcut.run", argument: "00000000-0000-0000-0000-000000000000", at: endpoint).commandRun
     == .succeeded)
   #expect(try ServiceIPC.runCommand("shortcut.run", at: endpoint).error == .invalidRequest)
+  for id in ["app.close", "app.hide", "app.unhide"] {
+    #expect(listed.contains(id))
+    #expect(try ServiceIPC.runCommand(id, argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
+    #expect(try ServiceIPC.runCommand(id, at: endpoint).error == .invalidRequest)
+  }
 }
 
 @Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {

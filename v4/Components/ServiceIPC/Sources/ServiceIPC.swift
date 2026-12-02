@@ -94,10 +94,13 @@ public enum ServiceIPC {
     case pasteText = "text.paste"
     case typeText = "text.type"
     case runShortcut = "shortcut.run"
+    case closeApp = "app.close"
+    case hideApp = "app.hide"
+    case unhideApp = "app.unhide"
 
     public var requiresArgument: Bool {
       switch self {
-      case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut: true
+      case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut, .closeApp, .hideApp, .unhideApp: true
       default: false
       }
     }

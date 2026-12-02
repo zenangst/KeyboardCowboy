@@ -74,5 +74,15 @@ public extension Command {
         modifiers: Array(modifiers),
       )
     }
+
+    public var supportsManualExecution: Bool {
+      guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else { return false }
+
+      switch action {
+      case .open: return true
+      case .close, .hide, .unhide: return modifiers.isEmpty
+      case .peek: return false
+      }
+    }
   }
 }

@@ -11,6 +11,7 @@ enum KC {
          kc command list [--json]
          kc command run <command-id> [--json]
          kc command run open.app <bundle-id> [--json]
+         kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
          kc command run open.url <http-or-https-url> [--json]
          kc command run text.insert|text.paste|text.type <text> [--json]
          kc command run shortcut.run <uuid> [--json]
