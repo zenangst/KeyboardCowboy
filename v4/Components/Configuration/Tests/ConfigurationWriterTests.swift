@@ -123,11 +123,13 @@ private let source = #"""
 @Test func keyboardActivationRequiresAnExplicitSupportedChord() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#,
-    with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"],"bundleIdentifier":"com.example.fixture"}"#,
+    with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"],"bundleIdentifier":"com.example.fixture"},"keyboardModeActivation":{"keyCode":98,"modifiers":["control"],"modeID":"layout"}"#,
   )
   let imported = try await imported(legacy)
   #expect(imported.file?.keyboardActivations().isEmpty == true)
   #expect(imported.configurations[0].groups[0].workflows[0].legacyFields?["keyboardActivation"] != nil)
+  #expect(imported.configurations[0].groups[0].workflows[0].legacyFields?["keyboardModeActivation"] != nil)
+  #expect(imported.file?.keyboardModeIDs.isEmpty == true)
 
   let pending = try await pendingActivationFixture()
   var file = try #require(pending.file)
@@ -202,6 +204,44 @@ private let source = #"""
   let file = try #require(fixture.file)
   #expect(file.activationReview().runnableWorkflows.map(\.id) ==
     ["window-stack", "previous-in-stack", "next-in-space", "previous-in-space"])
+}
+
+@Test func keyboardModesOverrideOrdinaryBindingsAndDoNotFallThroughOnConflict() throws {
+  let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  var file = try #require(document.file)
+  var workflows = file.configurations[0].groups[0].workflows
+  let app = "com.example.fixture"
+  func chord(_ mode: String? = nil, in bundle: String? = nil) -> ConfigurationDocument.Workflow.KeyboardActivation {
+    .init(keyCode: 98, modifiers: [.control], bundleIdentifier: bundle, modeID: mode)
+  }
+  workflows[0].keyboardActivation = chord()
+  workflows[1].keyboardActivation = chord(in: app)
+  workflows[2].keyboardModeActivation = chord("layout")
+  workflows[3].keyboardModeActivation = chord("layout", in: app)
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardModeIDs == ["layout"])
+  #expect(file.activationReview().keyboardActivations.map(\.workflowID) == workflows.map(\.id))
+  #expect(file.keyboardActivations().map(\.workflowID) == [workflows[0].id, workflows[1].id])
+  let layout = file.keyboardActivations(activeModeID: "layout")
+  #expect(layout.map(\.workflowID) == [workflows[2].id, workflows[3].id])
+  #expect(layout.first?.excludedBundleIdentifiers == [app])
+
+  workflows[2].keyboardModeActivation = chord("layout", in: app)
+  file.configurations[0].groups[0].workflows = workflows
+  let conflict = file.keyboardActivations(activeModeID: "layout")
+  #expect(conflict.map(\.workflowID) == [workflows[0].id])
+  #expect(conflict.first?.excludedBundleIdentifiers == [app])
+
+  workflows[2].keyboardModeActivation = chord("layout")
+  workflows[3].keyboardModeActivation = chord("layout")
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardActivations(activeModeID: "layout").isEmpty)
+  #expect(file.keyboardModeIDs == ["layout"])
+
+  workflows[2].keyboardModeActivation = chord("invalid mode")
+  workflows[3].keyboardModeActivation = chord()
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardModeIDs.isEmpty)
 }
 
 @Test func explicitKeyboardChordAllowsOrderedFocusCyclesButNotMixedEffects() throws {

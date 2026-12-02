@@ -232,7 +232,7 @@ final class ServiceRunner {
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
     case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
-         .closeApp, .hideApp, .unhideApp: throw .invalidRequest
+         .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }

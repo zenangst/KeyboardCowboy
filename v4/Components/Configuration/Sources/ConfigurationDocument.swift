@@ -39,6 +39,8 @@ public struct ConfigurationDocument: Sendable {
     public var applicationActivationBundleID: String?
     /// An explicit v4 chord; imported legacy shortcuts never populate this field.
     public var keyboardActivation: KeyboardActivation?
+    /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
+    public var keyboardModeActivation: KeyboardActivation?
     public var keyboardShortcuts: LegacyJSON?
     public var metadata: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
@@ -52,11 +54,13 @@ public struct ConfigurationDocument: Sendable {
       public let modifiers: [Modifier]
       /// An exact frontmost bundle ID; nil means global.
       public let bundleIdentifier: String?
+      public let modeID: String?
 
-      public init(keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil) {
+      public init(keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil, modeID: String? = nil) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.bundleIdentifier = bundleIdentifier
+        self.modeID = modeID
       }
     }
   }

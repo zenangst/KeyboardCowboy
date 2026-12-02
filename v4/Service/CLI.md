@@ -17,6 +17,8 @@ kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
 kc command run open.url <http-or-https-url> [--json]
 kc command run text.insert|text.paste|text.type <text> [--json]
 kc command run shortcut.run <uuid> [--json]
+kc command run mode.set <mode-id> [--json]
+kc command run mode.clear [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -38,6 +40,12 @@ enabled state in saved order. It reads the Service's snapshot, not the file.
 No snapshot returns `noConfigurationSnapshot`; a retained list after a
 reload failure is marked `isStale`. An empty loaded configuration returns
 an empty list.
+
+`command run mode.set <mode-id>` selects one configured keyboard mode for
+the current Service session. `command run mode.clear` returns to ordinary
+bindings. `status` shows the selected mode (`keyboardModeID` in its JSON
+payload when set). Configuration reload and Service restart reset the mode.
+See [Keyboard modes](README.md#keyboard-modes) for binding syntax.
 
 `workflow run` requires a unique workflow ID, an enabled workflow and group,
 and an approved, current v4 snapshot. Supported commands include Window Focus,

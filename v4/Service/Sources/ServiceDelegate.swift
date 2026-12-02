@@ -16,6 +16,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
+  private var keyboardModeID: String?
   private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
   private var isQuitting = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
@@ -102,7 +103,28 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func runCommand(_ id: ServiceIPC.CommandID, argument: String?) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
+    switch id {
+    case .setKeyboardMode:
+      guard let argument else { throw .invalidRequest }
+      guard let file = configuration?.file else { throw .noConfigurationSnapshot }
+      guard configurationError == nil else { throw .staleConfiguration }
+      guard !file.requiresActivationReview else { throw .activationReviewRequired }
+      guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
+      return selectKeyboardMode(argument)
+    case .clearKeyboardMode:
+      return selectKeyboardMode(nil)
+    default: break
+    }
     return try await runner.run(id, argument: argument)
+  }
+
+  private func selectKeyboardMode(_ id: String?) -> ServiceIPC.RunOutcome {
+    guard keyboardModeID != id else { return .noOp }
+
+    keyboardModeID = id
+    refreshKeyboardActivation()
+    publishStatus(.loaded)
+    return .succeeded
   }
 
   private func refreshActivation() {
@@ -119,7 +141,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         log.info("Application activation did not run: \(error.rawValue, privacy: .public)")
       }
     }
-    keyboard.replace(from: configuration) { [weak self] id, pid in
+    refreshKeyboardActivation()
+  }
+
+  private func refreshKeyboardActivation() {
+    keyboard.replace(from: configuration, activeModeID: keyboardModeID) { [weak self] id, pid in
       guard let self else { return }
 
       do throws(ServiceIPC.Failure) {
@@ -139,6 +165,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     case let .snapshot(document):
       configuration = document
       configurationError = nil
+      keyboardModeID = nil
       refreshActivation()
       publishStatus(.loaded, workflows: Self.workflowRows(in: document))
       let groups = document.configurations.flatMap(\.groups)
@@ -172,6 +199,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ message: String, state: ServiceIPC.Status.Configuration = .reloadError,
   ) {
     configurationError = message
+    keyboardModeID = nil
     activation.stop()
     keyboard.stop()
     publishStatus(state)
@@ -195,9 +223,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ configurationState: ServiceIPC.Status.Configuration, workflows: [ServiceIPC.WorkflowList.Row]? = nil,
   ) {
     let hasSnapshot = configuration != nil
+    let keyboardModeID = self.keyboardModeID
     ipcState.withLock {
       $0.status = ServiceIPC.Status(
         serviceVersion: $0.status.serviceVersion, configuration: configurationState, hasSnapshot: hasSnapshot,
+        keyboardModeID: keyboardModeID,
       )
       if let workflows { $0.workflows = workflows }
     }

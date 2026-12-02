@@ -18,12 +18,12 @@ final class KeyboardActivation {
   var isRemappingTapEnabled: Bool { isRemapping && tap?.isEnabled == true }
 
   func replace(
-    from document: ConfigurationDocument?,
+    from document: ConfigurationDocument?, activeModeID: String?,
     run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
     stop()
     guard let file = document?.file, !file.requiresActivationReview else { return }
-    let routes = file.keyboardActivations()
+    let routes = file.keyboardActivations(activeModeID: activeModeID)
     guard !routes.isEmpty, checkPermissions() else { return }
 
     let rules = routes.map { route in

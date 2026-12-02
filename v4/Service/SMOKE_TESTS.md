@@ -336,6 +336,16 @@ four overlapping windows in one disposable app.
   neither workflow should run there, but the global binding should still
   run in the other app. Clear the conflict and verify the scoped run returns.
 
+### Keyboard modes
+
+Use the same chord for an ordinary workflow and a `keyboardModeActivation`
+workflow with a different observable focus effect. Verify the ordinary
+workflow runs before `kc command run mode.set layout` and after
+`kc command run mode.clear`; the mode workflow runs only while `kc status`
+reports `layout`. Add an app-specific binding in that mode and repeat the
+app precedence and conflict checks above. Reload the configuration with
+the mode active and verify ordinary bindings resume.
+
 ### Debug window-ID smoke test
 
 Run this read-only check from the repository root. Set `pid` to the PID of a

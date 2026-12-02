@@ -34,9 +34,16 @@ public extension ConfigurationFile {
       let modifiers: Set<ConfigurationDocument.Workflow.KeyboardActivation.Modifier>
     }
 
+    fileprivate struct Layer: Hashable {
+      let signature: Signature
+      let modeID: String?
+    }
+
     fileprivate var signature: Signature {
       .init(keyCode: chord.keyCode, modifiers: Set(chord.modifiers))
     }
+
+    fileprivate var layer: Layer { .init(signature: signature, modeID: chord.modeID) }
   }
 
   /// Describe effects the current Service supports after approval, without changing any settings.
@@ -66,39 +73,66 @@ public extension ConfigurationFile {
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
-      keyboardActivations: keyboardActivations(),
+      keyboardActivations: resolveKeyboardActivations(keyboardCandidates(), activeModeID: nil, preview: true),
     )
   }
 
   /// Find unambiguous explicit chords in saved order. The caller must also enforce approval.
-  func keyboardActivations() -> [KeyboardActivation] {
+  func keyboardActivations(activeModeID: String? = nil) -> [KeyboardActivation] {
+    resolveKeyboardActivations(keyboardCandidates(), activeModeID: activeModeID)
+  }
+
+  /// Includes declared modes with conflicting chords so selecting them still fails closed.
+  var keyboardModeIDs: Set<String> { Set(keyboardCandidates().compactMap(\.chord.modeID)) }
+
+  private func keyboardCandidates() -> [KeyboardActivation] {
     var candidates: [KeyboardActivation] = []
     for configuration in configurations where configuration.userModes == nil {
       for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
-          guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
+          guard workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
+                let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
+                (chord.modeID != nil) == (workflow.keyboardModeActivation != nil),
+                chord.keyCode < 128,
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
                 chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
+                chord.modeID.map(Self.isModeID) ?? true,
                 workflow.executionSupport.supportsKeyboardActivation else { continue }
 
           candidates.append(.init(workflowID: workflow.id, chord: chord))
         }
       }
     }
+    return candidates
+  }
+
+  private func resolveKeyboardActivations(
+    _ candidates: [KeyboardActivation], activeModeID: String?, preview: Bool = false,
+  ) -> [KeyboardActivation] {
     let counts = workflowIDCounts
-    let scopeCounts = candidates.reduce(into: [KeyboardActivation.Signature: [String?: Int]]()) {
-      $0[$1.signature, default: [:]][$1.chord.bundleIdentifier, default: 0] += 1
+    let scopeCounts = candidates.reduce(into: [KeyboardActivation.Layer: [String?: Int]]()) {
+      $0[$1.layer, default: [:]][$1.chord.bundleIdentifier, default: 0] += 1
     }
     return candidates.compactMap { candidate in
       let scope = candidate.chord.bundleIdentifier
-      guard let scopes = scopeCounts[candidate.signature], scopes[scope] == 1,
+      let modeID = candidate.chord.modeID
+      guard preview || modeID == nil || modeID == activeModeID,
+            let scopes = scopeCounts[candidate.layer], scopes[scope] == 1,
             counts[candidate.workflowID] == 1 else { return nil }
 
       var route = candidate
+      var exclusions = scope == nil ? Set(scopes.keys.compactMap { $0 }) : []
+      if !preview, modeID == nil, let activeModeID,
+         let claims = scopeCounts[.init(signature: candidate.signature, modeID: activeModeID)] {
+        // Claims override ordinary bindings even when a conflict prevents a mode route.
+        guard claims[nil] == nil, scope.map({ claims[$0] == nil }) ?? true else { return nil }
+
+        if scope == nil { exclusions.formUnion(claims.keys.compactMap { $0 }) }
+      }
       if scope == nil {
         // A conflicting app-specific claim must not fall back to the global workflow.
-        route.excludedBundleIdentifiers = Set(scopes.keys.compactMap { $0 })
+        route.excludedBundleIdentifiers = exclusions
       }
       return route
     }
@@ -126,6 +160,13 @@ public extension ConfigurationFile {
 
   private var workflowIDCounts: [String: Int] {
     configurations.flatMap(\.groups).flatMap(\.workflows).reduce(into: [:]) { $0[$1.id, default: 0] += 1 }
+  }
+
+  private static func isModeID(_ id: String) -> Bool {
+    let alphanumeric = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    let allowed = CharacterSet(charactersIn: alphanumeric + "._-")
+    return id.utf8.count <= 64 && id.first.map(alphanumeric.contains) == true
+      && id.unicodeScalars.allSatisfy(allowed.contains)
   }
 
   private static func isExactBundleID(_ id: String) -> Bool {

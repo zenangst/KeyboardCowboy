@@ -11,11 +11,13 @@ public enum ServiceIPC {
     public let serviceVersion: String
     public let configuration: Configuration
     public let hasSnapshot: Bool
+    public let keyboardModeID: String?
 
-    public init(serviceVersion: String, configuration: Configuration, hasSnapshot: Bool) {
+    public init(serviceVersion: String, configuration: Configuration, hasSnapshot: Bool, keyboardModeID: String? = nil) {
       self.serviceVersion = serviceVersion
       self.configuration = configuration
       self.hasSnapshot = hasSnapshot
+      self.keyboardModeID = keyboardModeID
     }
   }
 
@@ -97,10 +99,13 @@ public enum ServiceIPC {
     case closeApp = "app.close"
     case hideApp = "app.hide"
     case unhideApp = "app.unhide"
+    case setKeyboardMode = "mode.set"
+    case clearKeyboardMode = "mode.clear"
 
     public var requiresArgument: Bool {
       switch self {
       case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut, .closeApp, .hideApp, .unhideApp: true
+      case .setKeyboardMode: true
       default: false
       }
     }
@@ -118,6 +123,7 @@ public enum ServiceIPC {
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown
+    case keyboardModeNotFound
 
     public var errorDescription: String? {
       switch self {
@@ -144,6 +150,7 @@ public enum ServiceIPC {
       case .commandNotFound: "The Service does not support that command ID."
       case .commandFailed: "The Service could not complete the command."
       case .commandOutcomeUnknown: "The command outcome is unknown. It may still have run; do not retry automatically."
+      case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."
       }
     }
   }

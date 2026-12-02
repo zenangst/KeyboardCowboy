@@ -132,6 +132,30 @@ the workflow ineligible for keyboard activation (it may still run manually).
 If a step fails or the original app is no longer frontmost before a later
 step, remaining steps do not run. Earlier effects are not undone.
 
+### Keyboard modes
+
+Instead of `keyboardActivation`, give a workflow a separate
+`keyboardModeActivation` binding:
+
+```json
+"keyboardModeActivation": { "keyCode": 98, "modifiers": ["control", "option"], "modeID": "layout" }
+```
+
+You can add `bundleIdentifier` for an exact app scope. Mode IDs are
+case-sensitive, start with a letter or digit, and can contain up to 64
+ASCII letters, digits, periods, underscores, and hyphens.
+
+Run `kc command run mode.set layout` to select the mode and
+`kc command run mode.clear` to return to ordinary bindings. `kc status`
+shows the selected mode. Only one mode is active at a time, and configuration
+reload or Service restart returns to ordinary bindings. Changing modes
+cancels the remaining steps of a keyboard-triggered run.
+
+Within the selected mode, app-specific bindings take precedence over global
+ones. Ordinary bindings are used only where the selected mode has no claim
+to that chord. A conflict is a claim, so it never falls through to ordinary
+bindings. Imported modes and shortcuts stay inactive.
+
 ### Reload and shutdown
 
 Reload errors suspend both triggers. A good reload replaces the registration.

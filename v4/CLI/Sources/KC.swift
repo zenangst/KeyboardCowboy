@@ -15,6 +15,8 @@ enum KC {
          kc command run open.url <http-or-https-url> [--json]
          kc command run text.insert|text.paste|text.type <text> [--json]
          kc command run shortcut.run <uuid> [--json]
+         kc command run mode.set <mode-id> [--json]
+         kc command run mode.clear [--json]
   """
 
   static func main() {
@@ -133,6 +135,7 @@ enum KC {
     case .reloadError:
       print("Configuration: reload error" + (status.hasSnapshot ? " (last good snapshot retained)" : ""))
     }
+    if let mode = status.keyboardModeID { print("Keyboard mode: \(mode)") }
   }
 
   private static func printWorkflows(_ response: ServiceIPC.Response) {
