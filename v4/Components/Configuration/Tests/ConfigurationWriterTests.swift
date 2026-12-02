@@ -152,6 +152,40 @@ private let source = #"""
     ["window-stack", "previous-in-stack", "next-in-space", "previous-in-space"])
 }
 
+@Test func explicitKeyboardChordAllowsOrderedFocusCyclesButNotMixedEffects() throws {
+  let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  var file = try #require(document.file)
+  let workflows = file.configurations[0].groups[0].workflows
+  var workflow = workflows[0]
+  workflow.keyboardActivation = .init(keyCode: 98, modifiers: [.control, .option])
+  workflow.applicationActivationBundleID = "com.example.fixture"
+  workflow.commands += workflows[1].commands
+  let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedWindowFillWorkflow.json")
+  let fill = try ConfigurationReader.load(from: url)
+  let other = fill.configurations[0].groups[0].workflows[0].commands[0]
+  let disabled = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(
+    #"{"id":"disabled","name":"Disabled","isEnabled":false,"content":{"unsupported":{}}}"#.utf8,
+  ))
+  workflow.commands.insert(disabled, at: 1)
+  file.configurations[0].groups[0].workflows[0] = workflow
+
+  #expect(file.activationReview().keyboardActivation?.workflowID == workflow.id)
+  #expect(file.applicationActivation() == nil)
+  guard case .steps(let steps) = workflow.executionSupport else {
+    Issue.record("Expected an ordered, runnable focus workflow")
+    return
+  }
+  #expect(steps.compactMap { step -> String? in
+    guard case .windowFocus(_, let metadata) = step else { return nil }
+
+    return metadata.id
+  } == ["stack-command", "previous-in-stack-command"])
+
+  file.configurations[0].groups[0].workflows[0].commands[1] = other
+  #expect(file.keyboardActivation() == nil)
+  #expect(file.activationReview().runnableWorkflows.contains { $0.id == workflow.id })
+}
+
 @Test func savedWindowFillSupportsOneEnabledCommandWithoutEnablingTriggers() throws {
   let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedWindowFillWorkflow.json")
   let document = try ConfigurationReader.load(from: url)

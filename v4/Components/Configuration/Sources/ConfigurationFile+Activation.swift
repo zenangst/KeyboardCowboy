@@ -68,7 +68,7 @@ public extension ConfigurationFile {
           guard let chord = workflow.keyboardActivation, chord.keyCode < 128,
                 chord.modifiers.contains(where: { $0 != .shift }),
                 Set(chord.modifiers).count == chord.modifiers.count,
-                workflow.executionSupport.supportsActivationTrigger else { continue }
+                workflow.executionSupport.supportsKeyboardActivation else { continue }
 
           candidates.append(.init(workflowID: workflow.id, chord: chord))
         }
@@ -88,7 +88,7 @@ public extension ConfigurationFile {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
                 Self.isExactBundleID(bundleID),
-                workflow.executionSupport.supportsActivationTrigger else { continue }
+                workflow.executionSupport.supportsApplicationActivation else { continue }
 
           candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
         }
@@ -123,11 +123,20 @@ public extension ConfigurationDocument.Workflow {
       return !steps.isEmpty
     }
 
-    fileprivate var supportsActivationTrigger: Bool {
-      guard case .steps(let steps) = self, steps.count == 1, case .windowFocus(let kind, _) = steps[0]
-      else { return false }
+    fileprivate var supportsKeyboardActivation: Bool {
+      guard case .steps(let steps) = self, !steps.isEmpty else { return false }
 
-      return kind.cycleAction != nil
+      return steps.allSatisfy { step in
+        guard case .windowFocus(let kind, _) = step else { return false }
+
+        return kind.cycleAction != nil
+      }
+    }
+
+    fileprivate var supportsApplicationActivation: Bool {
+      guard case .steps(let steps) = self, steps.count == 1 else { return false }
+
+      return supportsKeyboardActivation
     }
   }
 

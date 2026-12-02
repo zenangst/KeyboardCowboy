@@ -175,8 +175,9 @@ the previous frame on repeat. `window.previous-size` uses the app’s native
 tiling history, not an undo history for AX frame changes. Other native tiling
 actions require an enabled macOS Window menu item; missing actions are no-ops.
 Native tiling and bulk commands report that the action was invoked, not that
-every window has settled. Application and keyboard triggers still accept
-only a single saved stack or current-Space focus command.
+every window has settled. An application trigger accepts one saved stack or
+current-Space focus command. An explicit keyboard chord can run several of
+those focus commands in saved order. Other command families remain manual.
 
 Use saved workflows for move/grow/shrink distances, constraints, anchor
 positions and padding, padded Fill, and custom Tidy rules. The legacy

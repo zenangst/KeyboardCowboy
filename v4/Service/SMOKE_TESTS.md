@@ -308,6 +308,23 @@ fixture and set `applicationActivationBundleID` on `window-stack` to the
 exact bundle identifier of a test app. Give that app at least two
 overlapping windows. Switch away and back to observe the focus change.
 
+### Ordered keyboard activation
+
+In a copy of `SavedWindowFocusWorkflow.json`, add an explicit
+`keyboardActivation` to `window-stack` and give it two stack cycle commands
+with distinct IDs. For interruption checks, set the first command's
+`meta.delay` to `2000` (milliseconds) and keep the workflow serial. Use
+four overlapping windows in one disposable app.
+
+- With `requiresActivationReview` set, the chord must not move focus. After
+  approval, one press moves focus twice in order; holding the chord must not
+  start another run.
+- During the delay, reload the configuration with a different chord. The
+  first focus change stays, the second never runs, and the old chord stops
+  working.
+- In separate runs, switch apps or quit the Service during the delay. The
+  second step must not run. On app switch, the Service logs `workflowFailed`.
+
 ### Debug window-ID smoke test
 
 Run this read-only check from the repository root. Set `pid` to the PID of a

@@ -100,6 +100,7 @@ rules exist for a trigger type, the Service installs none for that type.
 Set `applicationActivationBundleID` on the workflow to an exact bundle
 identifier; wildcards are not supported. The workflow runs when that app
 becomes frontmost, not when the Service starts with the app already frontmost.
+Only one enabled stack or current-Space Window Focus cycle step is eligible.
 
 ### Keyboard
 
@@ -115,9 +116,17 @@ modifiers exactly without distinguishing left and right keys and ignores
 repeat keydowns. Its listener does not change input. Input Monitoring and
 Accessibility are required. Sequences and replay are not enabled.
 
+A chord can run multiple stack or current-Space Window Focus cycle steps
+in saved order. Disabled steps are skipped; any other enabled command makes
+the workflow ineligible for keyboard activation (it may still run manually).
+If a step fails or the original app is no longer frontmost before a later
+step, remaining steps do not run. Earlier effects are not undone.
+
 ### Reload and shutdown
 
 Reload errors suspend both triggers. A good reload replaces the registration.
-Reload or shutdown discards pending matches; a run already started can finish
-on reload. Shutdown cancels the scheduler. A keyboard tap disruption stops
+Reload or shutdown discards pending matches. Reload cancels remaining steps
+in a keyboard-triggered run; any effect already in flight may finish.
+An application-triggered run already started can finish on reload.
+Shutdown cancels the scheduler. A keyboard tap disruption stops
 listening until reload or restart. Busy activations are not queued.

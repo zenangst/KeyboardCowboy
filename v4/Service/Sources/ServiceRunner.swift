@@ -68,8 +68,6 @@ final class ServiceRunner {
       switch request.origin {
       case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
         return .init(context: context, output: "")
-      case let .keyboardTrigger(pid) where frontmost?.processIdentifier != pid:
-        return .init(context: context, output: "")
       default: break
       }
       var state = context.snapshot
@@ -250,6 +248,12 @@ final class ServiceRunner {
     }
 
     var state = RunState()
+    if case .keyboardTrigger(let pid) = origin {
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier == pid, let launchDate = app.launchDate else { return .noOp }
+
+      state.keyboardTarget = .init(pid: pid, launchDate: launchDate)
+    }
     if steps.contains(where: { $0.payload.postsInput }) {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
       guard let app = NSWorkspace.shared.frontmostApplication,
@@ -265,7 +269,18 @@ final class ServiceRunner {
       workflowID: id, origin: origin, steps: steps,
     )
     do {
-      let result = try await scheduler.start(request, from: .init(snapshot: state), lane: lane).value
+      let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
+      let result: WorkflowRuntime.Result<RunState>
+      if case .keyboardTrigger = origin {
+        // Replacing the binding cancels its caller, not the scheduler's task.
+        result = try await withTaskCancellationHandler {
+          try await run.value
+        } onCancel: {
+          run.cancel()
+        }
+      } else {
+        result = try await run.value
+      }
       return result.context.snapshot.changed ? .succeeded : .noOp
     } catch {
       log.error("Execution failed: \(String(describing: error), privacy: .private)")
