@@ -230,11 +230,12 @@ not applied by the dispatcher.
 
 ## Output and exit codes
 
-By default, results go to stdout and errors to stderr. With `--json`, a
-Service-backed command prints one JSON response to stdout, including on
-connection or execution failure. Invalid arguments still print usage to
-stderr. The JSON includes `protocolVersion`, a `requestID` when available,
-and a command-specific result or an `error` code.
+By default, successful command and workflow runs are silent, including
+no-ops. Status and list commands still write to stdout; errors go to
+stderr. With `--json`, a Service-backed command prints one JSON response to
+stdout, including on connection or execution failure. Invalid arguments
+still print usage to stderr. The JSON includes `protocolVersion`, a
+`requestID` when available, and a command-specific result or an `error` code.
 
 | Exit code | Meaning |
 | --- | --- |

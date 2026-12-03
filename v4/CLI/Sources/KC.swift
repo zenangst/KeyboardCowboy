@@ -36,9 +36,7 @@ enum KC {
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
-      runID(arguments.dropFirst(2), request: ServiceIPC.runWorkflow(_:at:)) {
-        printRun($0.workflowRun, subject: "Workflow")
-      }
+      runWorkflow(arguments.dropFirst(2))
     case ["command", "list"], ["command", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.commandList(at:)) {
         for id in $0.commandList ?? [] { print(id) }
@@ -59,28 +57,16 @@ enum KC {
     let command = ServiceIPC.CommandID(rawValue: id)
     guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
 
-    run(json: json, request: { try ServiceIPC.runCommand(id, argument: options.first, at: $0) }) {
-      printRun($0.commandRun, subject: "Command")
-    }
+    run(json: json, request: { try ServiceIPC.runCommand(id, argument: options.first, at: $0) })
   }
 
-  private static func runID(
-    _ arguments: ArraySlice<String>,
-    request: (String, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
-    printText: (ServiceIPC.Response) -> Void,
-  ) {
+  private static func runWorkflow(_ arguments: ArraySlice<String>) {
     guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
 
     let options = Array(arguments.dropFirst())
     guard options.isEmpty || options == ["--json"] else { invalidUsage() }
 
-    run(json: !options.isEmpty, request: { try request(id, $0) }, printText: printText)
-  }
-
-  private static func printRun(_ outcome: ServiceIPC.RunOutcome?, subject: String) {
-    guard let outcome else { return }
-
-    print(outcome == .succeeded ? "\(subject) completed." : "\(subject) completed without changes.")
+    run(json: !options.isEmpty, request: { try ServiceIPC.runWorkflow(id, at: $0) })
   }
 
   private static func invalidUsage() -> Never {
@@ -89,7 +75,8 @@ enum KC {
   }
 
   private static func run(
-    json: Bool, request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response, printText: (ServiceIPC.Response) -> Void,
+    json: Bool, request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+    printText: (ServiceIPC.Response) -> Void = { _ in },
   ) {
     let response = fetch(request)
     if json {
