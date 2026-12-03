@@ -48,8 +48,8 @@ public extension WindowFocus {
                                              deadzoneSpacing: deadzoneSpacing, forwardOnly: forwardOnly)))
     }
 
-    /// Steps through visible windows on the current Space. Use the same session
-    /// for successive calls so Previous can prefer confirmed focus history.
+    /// Steps forward or backward through visible windows on the current Space.
+    /// Use the same session for successive calls to retain ring order.
     public func cycleInCurrentSpace(_ direction: SpaceRing.Direction) async throws -> Bool {
       try await operation(.spaceRing(direction))
     }

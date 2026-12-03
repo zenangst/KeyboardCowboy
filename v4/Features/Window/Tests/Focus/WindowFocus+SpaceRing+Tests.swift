@@ -41,7 +41,7 @@ private func window(
   #expect(ring.select(.next) == middle)
 }
 
-@Test func previousPrefersObservedHistoryAndFallsBackWhenItDisappears() {
+@Test func previousCyclesThroughAllWindowsAndSkipsNonKeyOverlays() {
   var ring = Ring()
   let a = window(1)
   let b = window(2, owner: 20, y: 10)
@@ -50,10 +50,14 @@ private func window(
   ring.update([a, b, c, d])
   ring.observeFocus(windowID: a.id, owner: a.owner)
   ring.observeFocus(windowID: c.id, owner: c.owner) // External focus puts C in A's cursor slot.
-  ring.observeFocus(windowID: c.id, owner: c.owner) // Repeated observation doesn't overwrite history.
-  #expect(ring.select(.previous) == a)
-  ring.update([b, c, d])
   #expect(ring.select(.previous) == d)
+  #expect(ring.select(.previous, excluding: [d.id]) == b)
+  #expect(ring.select(.previous, excluding: [a.id, b.id, d.id]) == nil)
+  for expected in [b, a, c] {
+    #expect(ring.select(.previous, excluding: [d.id]) == expected)
+    ring.observeFocus(windowID: expected.id, owner: expected.owner)
+  }
+  #expect(ring.select(.next, excluding: [d.id]) == a)
 }
 
 @Test func refreshRetainsConfirmedCursorAndInsertsNewEntriesInSnapshotYOrder() {

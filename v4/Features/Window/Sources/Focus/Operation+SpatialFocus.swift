@@ -89,6 +89,8 @@ extension Operation {
       var selected: CGWindowID?
       let stackDirection: WindowFocus.StackCycle.Direction?
       if case let .stack(direction) = selection { stackDirection = direction } else { stackDirection = nil }
+      let ringDirection: WindowFocus.SpaceRing.Direction?
+      if case let .spaceRing(direction) = selection { ringDirection = direction } else { ringDirection = nil }
       switch selection {
       case let .center(display, visibleFrame, spacing):
         selected = center.select(in: display, visibleFrame: visibleFrame, spacing: spacing, windows: eligible.map(\.spatialWindow),
@@ -140,7 +142,8 @@ extension Operation {
             },
             isEligible: {
               // Some apps expose non-key overlays as layer-zero AX system dialogs.
-              stackDirection == nil || (try? session.read(.subrole, of: $0)) != NSAccessibility.Subrole.systemDialog.rawValue
+              (stackDirection == nil && ringDirection == nil)
+                || (try? session.read(.subrole, of: $0)) != NSAccessibility.Subrole.systemDialog.rawValue
             },
             raise: {
               try session.checkpoint()
@@ -152,9 +155,15 @@ extension Operation {
         guard revision.withLock({ $0 }) == stamp else { return false }
 
         // Only skip confirmed ineligible targets. Never retarget after attempting a raise.
-        if result == .ineligible, let stackDirection {
+        if result == .ineligible {
           excluded.insert(id)
-          selected = stack.target(stackDirection, from: focused, excluding: excluded)
+          if let stackDirection {
+            selected = stack.target(stackDirection, from: focused, excluding: excluded)
+          } else if let ringDirection {
+            selected = spaceRing.select(ringDirection, frontmostOwner: source.processIdentifier, excluding: excluded)?.id
+          } else {
+            return false
+          }
           continue
         }
         guard result == .raised,

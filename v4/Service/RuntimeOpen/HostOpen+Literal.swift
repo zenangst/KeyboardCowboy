@@ -45,14 +45,19 @@ package extension HostOpen {
       switch action {
       case .close:
         accepted = application.terminate()
-      case .hide:
-        guard !application.isHidden else { return false }
+      case .hide, .unhide:
+        let hidden = action == .hide
+        guard application.isHidden != hidden else { return false }
 
-        accepted = application.hide()
-      case .unhide:
-        guard application.isHidden else { return false }
+        if hidden ? application.hide() : application.unhide() { return true }
 
-        accepted = application.unhide()
+        // AppKit can return false even when the visibility change takes effect.
+        for _ in 0 ..< 10 {
+          if application.isTerminated { break }
+          if application.isHidden == hidden { return true }
+          try await Task.sleep(for: .milliseconds(50))
+        }
+        accepted = !application.isTerminated && application.isHidden == hidden
       case .open, .peek:
         throw LiteralError.unsupportedApplicationAction
       }

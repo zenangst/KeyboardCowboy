@@ -51,6 +51,19 @@ commands. Direct commands don't require importing or approving workflows.
 When v3 owns your shortcuts, leave v4 triggers inactive and don't launch v4
 with `--enable-modifier-remaps`.
 
+To bind **Last Focused Window** in v3, use this in a v3 **Shell Script** command:
+
+```sh
+exec "/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc" \
+  command run window.focus.last --across-spaces
+```
+
+Focus two windows after starting v4, then press your shortcut repeatedly to
+toggle between them, including two windows from the same app. Omit
+`--across-spaces` to avoid switching desktops. The Space jump uses the fast
+macOS 27 gesture and requires the destination Space to be on the pointer's
+display. The existing Previous in Space command is unchanged.
+
 ## Configuration
 
 The Service reads `~/.config/keyboardcowboy/v4/workflows.json`, and the Editor

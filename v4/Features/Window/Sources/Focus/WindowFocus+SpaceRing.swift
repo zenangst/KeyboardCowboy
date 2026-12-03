@@ -17,7 +17,6 @@ public extension WindowFocus {
 
     private var windows: [Window] = []
     private var current: Identity?
-    private var previous: Identity?
     private var pending: Identity?
     private var cursor = 0
 
@@ -43,7 +42,6 @@ public extension WindowFocus {
       }
       windows = retained
       if let current, indexed[current] == nil { self.current = nil }
-      if let previous, indexed[previous] == nil { self.previous = nil }
       if let pending, indexed[pending] == nil { self.pending = nil }
     }
 
@@ -55,7 +53,6 @@ public extension WindowFocus {
       let observed = Identity(windows[index])
       guard observed != current else { return }
 
-      previous = current
       current = observed
       if pending == observed {
         cursor = index
@@ -67,24 +64,25 @@ public extension WindowFocus {
       pending = nil
     }
 
-    /// Selects without advancing observed focus. Previous prefers in-scope history.
-    public mutating func select(_ direction: Direction, frontmostOwner: pid_t? = nil) -> Window? {
+    /// Selects a neighbor in ring order without advancing observed focus.
+    public mutating func select(
+      _ direction: Direction, frontmostOwner: pid_t? = nil, excluding: Set<CGWindowID> = [],
+    ) -> Window? {
       pending = nil
       guard windows.count > 1 else { return nil }
 
       let active = current.flatMap { current in windows.firstIndex { Identity($0) == current } }
         ?? windows.firstIndex { $0.owner == frontmostOwner } ?? 0
       cursor = active
-      let target: Window
-      if direction == .previous, let previous, previous != Identity(windows[active]),
-         let historical = windows.first(where: { Identity($0) == previous }) {
-        target = historical
-      } else {
-        let step = direction == .next ? 1 : windows.count - 1
-        target = windows[(active + step) % windows.count]
+      let step = direction == .next ? 1 : windows.count - 1
+      for offset in 1 ..< windows.count {
+        let target = windows[(active + offset * step) % windows.count]
+        guard !excluding.contains(target.id) else { continue }
+
+        pending = Identity(target)
+        return target
       }
-      pending = Identity(target)
-      return target
+      return nil
     }
 
     /// Call when the selected target cannot be focused.

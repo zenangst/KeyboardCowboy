@@ -214,14 +214,15 @@ struct NextWindowSmokeFixture {
             return "FAIL: unexpected Space-switch key trace: \(observed); expected Previous to land on Peer target after reset"
           }
 
-          return "PASS: returning to the original Space discarded Previous history and focused Peer target"
+          return "PASS: returning to the original Space rebuilt the ring and Previous focused Peer target"
         }
-        guard observed == ["Peer decoy", "Peer target", "Fixture anchor", "Peer target", "Fixture anchor"],
-              app.isActive, anchor.isKeyWindow, minimized.isMiniaturized else {
+        guard observed == ["Peer decoy", "Peer target", "Fixture anchor", "Peer target", "Peer decoy"],
+              NSWorkspace.shared.frontmostApplication == peer, peerKey() == "Peer decoy",
+              minimized.isMiniaturized else {
           return "FAIL: unexpected ring trace: \(observed); decoy still minimized: \(minimized.isMiniaturized)"
         }
 
-        return "PASS: current-Space ring verified five key-window hops across apps, including Next wrap, Previous history, and minimized-window exclusion"
+        return "PASS: current-Space ring verified five key-window hops in both directions across apps, including wrap and minimized-window exclusion"
       }
       try await launchService(service, command: ["--smoke-spatial-focus", a, "right", b])
       guard try await waitForFocus({ NSWorkspace.shared.frontmostApplication == peer && peerKey() == "Peer target" })

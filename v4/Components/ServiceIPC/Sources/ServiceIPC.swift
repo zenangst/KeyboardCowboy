@@ -51,6 +51,7 @@ public enum ServiceIPC {
     case nextWindowInStack = "window.focus.cycle-stack"
     case nextWindowInSpace = "window.focus.next-in-space"
     case previousWindowInSpace = "window.focus.previous-in-space"
+    case lastFocusedWindow = "window.focus.last"
     case previousWindowInStack = "window.focus.previous-in-stack"
     case fillWindow = "window.fill"
     case centerWindow = "window.center"
@@ -117,6 +118,7 @@ public enum ServiceIPC {
     public func acceptsArgument(_ argument: String?) -> Bool {
       switch self {
       case .nextSpace, .previousSpace: argument == nil || argument == "--wrap"
+      case .lastFocusedWindow: argument == nil || argument == "--across-spaces"
       default: requiresArgument == (argument != nil)
       }
     }

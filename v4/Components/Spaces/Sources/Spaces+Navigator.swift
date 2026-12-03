@@ -34,6 +34,19 @@ public extension Spaces {
       case .back: destination = history.previousSpace(in: start)
       }
       guard let destination, destination != start.currentID else { return false }
+      return try await jump(from: start, to: destination, recordsHistory: true)
+    }
+
+    /// Reveals a specific Space without changing the independent Space Back history.
+    public func reveal(_ destination: UInt64, from start: Snapshot) async throws -> Bool {
+      guard !moving else { throw Failure.busy }
+      guard let fresh = Spaces.snapshot(), fresh.displayID == start.displayID,
+            fresh.currentID == start.currentID, fresh.orderedIDs == start.orderedIDs else { return false }
+      guard destination != fresh.currentID else { return true }
+      return try await jump(from: fresh, to: destination, recordsHistory: false)
+    }
+
+    private func jump(from start: Snapshot, to destination: UInt64, recordsHistory: Bool) async throws -> Bool {
       guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
       guard let swipe = Spaces.prepareJump(from: start, toSpace: destination, travel: .commit) else {
         throw Failure.unavailable
@@ -51,7 +64,7 @@ public extension Spaces {
         if let end = Spaces.snapshot(displayID: start.displayID), end.currentID == destination {
           let now = clock.now
           if let arrival, now - arrival >= Self.arrivalStability {
-            return history.recordJump(from: start, to: end, expectedID: destination)
+            return !recordsHistory || history.recordJump(from: start, to: end, expectedID: destination)
           }
           if arrival == nil { arrival = now }
         } else {

@@ -38,6 +38,7 @@ public extension AccessibilitySystem {
     /// left observing. Call stop when the host detects app exit or trust loss.
     public func start(
       processIdentifier pid: Int32,
+      events: [WindowEvent] = WindowEvent.allCases,
       receive: @escaping @MainActor (WindowEvent) -> Void,
     ) throws {
       stop()
@@ -48,7 +49,7 @@ public extension AccessibilitySystem {
         receive(event)
       }
       do {
-        for event in WindowEvent.allCases { try pending.add(event) }
+        for event in events { try pending.add(event) }
       } catch {
         pending.stop()
         throw error

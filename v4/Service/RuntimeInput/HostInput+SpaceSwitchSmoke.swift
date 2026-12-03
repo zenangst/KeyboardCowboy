@@ -43,7 +43,7 @@ package extension HostInput {
           try await session.cycleInCurrentSpace(.previous),
           NSWorkspace.shared.frontmostApplication?.processIdentifier == source,
           let baseline = visibleFixtureWindows(), baseline.count == 3, Set(baseline.values) == allowed else {
-      log.error("Could not prime Space-switch history")
+      log.error("Could not prime the current-Space ring")
       return
     }
 

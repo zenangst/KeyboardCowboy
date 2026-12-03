@@ -73,6 +73,25 @@ public extension Spaces {
     return Snapshot(row: row)
   }
 
+  /// Returns a destination only when the window belongs to exactly one Space on the pointer's display.
+  @MainActor
+  static func destination(for window: CGWindowID, in snapshot: Snapshot) -> UInt64? {
+    typealias Connection = @convention(c) () -> Int32
+    typealias ReadMembership = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    guard isSupported, window != 0,
+          let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
+    else { return nil }
+    defer { dlclose(library) }
+    guard let connectionSymbol = dlsym(library, "SLSMainConnectionID"),
+          let membershipSymbol = dlsym(library, "SLSCopySpacesForWindows") else { return nil }
+    let connection = unsafeBitCast(connectionSymbol, to: Connection.self)()
+    let read = unsafeBitCast(membershipSymbol, to: ReadMembership.self)
+    let ids = read(connection, 0x7, [NSNumber(value: window)] as CFArray)?.takeRetainedValue() as? [NSNumber]
+    guard let ids, ids.count == 1, let id = ids.first?.uint64Value,
+          snapshot.orderedIDs.contains(id) else { return nil }
+    return id
+  }
+
   private static func pointerDisplayID() -> String? {
     guard let point = CGEvent(source: nil)?.location else { return nil }
     var display: CGDirectDisplayID = 0

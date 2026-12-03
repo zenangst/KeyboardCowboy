@@ -14,6 +14,7 @@ kc command list [--json]
 kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--json]
 kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
+kc command run window.focus.last [--across-spaces] [--json]
 kc command run open.url <http-or-https-url> [--json]
 kc command run text.insert|text.paste|text.type <text> [--json]
 kc command run shortcut.run <uuid> [--json]
@@ -200,6 +201,9 @@ or editing a workflow. All window commands require Accessibility.
 | `window.move.next-display`, `window.move.next-display-relative` | Transfer to the next display, centered or relative |
 | `window.tidy` | Arrange windows on the focused window’s display with default rules |
 | `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
+
+Next and Previous in Space traverse the same window order in opposite
+directions. Use `window.focus.last` to toggle with the last focused window.
 
 Directional focus stays put and returns `noOp` when no eligible window
 lies in the requested direction. Use the cycle commands to wrap or move

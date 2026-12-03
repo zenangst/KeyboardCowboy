@@ -22,6 +22,7 @@ final class ServiceRunner {
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case space(Spaces.Navigation)
+    case lastFocusedWindow(acrossSpaces: Bool)
 
     var needsAccessibility: Bool {
       switch self {
@@ -38,13 +39,15 @@ final class ServiceRunner {
     }
 
     var switchesSpace: Bool {
-      if case .space = self { return true }
-      return false
+      switch self {
+      case .space, .lastFocusedWindow(acrossSpaces: true): true
+      default: false
+      }
     }
 
     var isNavigation: Bool {
       switch self {
-      case .focus, .space: true
+      case .focus, .space, .lastFocusedWindow: true
       default: false
       }
     }
@@ -69,12 +72,16 @@ final class ServiceRunner {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
   private let runGate = ServiceRunGate()
+  private let previousWindowFocus = PreviousWindowFocus()
+
+  func start() { previousWindowFocus.start() }
 
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
     let spaces = Spaces.Navigator()
+    let previousWindowFocus = previousWindowFocus
     let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
@@ -99,6 +106,7 @@ final class ServiceRunner {
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
       case .bulk(let kind): changed = try await windows.runBulk(kind)
       case .space(let navigation): changed = try await spaces.move(navigation)
+      case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let url, let bundleID):
@@ -213,6 +221,7 @@ final class ServiceRunner {
     case .previousWindowInStack: .focus(.moveFocusToPreviousWindowInStack)
     case .nextWindowInSpace: .focus(.moveFocusToNextWindowGlobal)
     case .previousWindowInSpace: .focus(.moveFocusToPreviousWindowGlobal)
+    case .lastFocusedWindow: .lastFocusedWindow(acrossSpaces: argument == "--across-spaces")
     case .focusLeft: .focus(.moveFocusToNextWindowOnLeft)
     case .focusRight: .focus(.moveFocusToNextWindowOnRight)
     case .focusUp: .focus(.moveFocusToNextWindowUpwards)
@@ -333,6 +342,7 @@ final class ServiceRunner {
   }
 
   func stop() {
+    previousWindowFocus.stop()
     runGate.stop()
     scheduler.cancelAll()
   }

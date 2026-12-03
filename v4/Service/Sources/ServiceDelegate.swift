@@ -35,6 +35,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG || WINDOW_FOCUS_VALIDATION
     if runSmokeIfRequested(arguments) { return }
     #endif
+    runner.start()
     if arguments.contains("--enable-modifier-remaps") { modifierRemaps.startObserving() }
     do {
       let state = ipcState

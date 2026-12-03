@@ -120,6 +120,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     switch id {
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
+    case .lastFocusedWindow: return argument == "--across-spaces" ? .succeeded : .noOp
     case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
     case .typeText: return argument == "one two" ? .succeeded : .noOp
     case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
@@ -133,12 +134,13 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let id = "window.focus.cycle-stack"
   let next = "window.focus.next-in-space"
   let previous = "window.focus.previous-in-space"
+  let last = "window.focus.last"
   let previousInStack = "window.focus.previous-in-stack"
   let fill = "window.fill"
   let center = "window.center"
   let listed = try #require(try ServiceIPC.commandList(at: endpoint).commandList)
   #expect(listed == ServiceIPC.CommandID.allCases.map(\.rawValue))
-  #expect(Array(listed.prefix(6)) == [id, next, previous, previousInStack, fill, center])
+  #expect(Array(listed.prefix(7)) == [id, next, previous, last, previousInStack, fill, center])
   #expect(["window.focus.left", "window.tile.top-left", "window.arrange.quarters", "window.move.next-display",
            "window.tidy", "window.fill-all", "window.minimize-all"].allSatisfy(listed.contains))
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
@@ -146,6 +148,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(reply.workflowRun == nil)
   #expect(try ServiceIPC.runCommand(next, at: endpoint).commandRun == .noOp)
   #expect(try ServiceIPC.runCommand(previous, at: endpoint).error == .commandFailed)
+  #expect(try ServiceIPC.runCommand(last, at: endpoint).commandRun == .noOp)
+  #expect(try ServiceIPC.runCommand(last, argument: "--across-spaces", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand(last, argument: "--wrap", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(previousInStack, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand(fill, at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand(center, at: endpoint).commandRun == .succeeded)
