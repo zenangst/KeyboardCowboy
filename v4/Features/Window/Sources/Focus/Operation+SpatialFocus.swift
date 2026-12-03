@@ -87,18 +87,16 @@ extension Operation {
         return !app.isHidden && !app.isTerminated
       }
       var selected: CGWindowID?
-      let stackDirection: WindowFocus.StackCycle.Direction?
-      if case let .stack(direction) = selection { stackDirection = direction } else { stackDirection = nil }
-      let ringDirection: WindowFocus.SpaceRing.Direction?
-      if case let .spaceRing(direction) = selection { ringDirection = direction } else { ringDirection = nil }
+      let stackDirection: WindowFocus.StackCycle.Direction? = if case let .stack(direction) = selection { direction } else { nil }
+      let ringDirection: WindowFocus.SpaceRing.Direction? = if case let .spaceRing(direction) = selection { direction } else { nil }
       switch selection {
       case let .center(display, visibleFrame, spacing):
         selected = center.select(in: display, visibleFrame: visibleFrame, spacing: spacing, windows: eligible.map(\.spatialWindow),
-                           focusedWindowID: focused)
+                                 focusedWindowID: focused)
       case let .quarter(region, display, spacing):
         center.reset()
         selected = quarter.select(region, in: display, spacing: spacing, windows: eligible.map(\.spatialWindow),
-                            focusedWindowID: focused)
+                                  focusedWindowID: focused)
       case let .directional(operation):
         resetCycles()
         let candidates = eligible.map { (id: $0.id, owner: $0.owner, frame: $0.frame) }

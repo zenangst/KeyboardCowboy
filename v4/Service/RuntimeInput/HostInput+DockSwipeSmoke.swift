@@ -14,6 +14,7 @@ package extension HostInput {
         log.error("Expected --travel standard, reduced, minimal, or commit")
         return
       }
+
       travel = selected
       arguments.removeFirst(2)
     }
@@ -28,6 +29,7 @@ package extension HostInput {
       log.error("This probe only supports macOS 27")
       return
     }
+
     let direction = Spaces.Direction(rawValue: option) ?? .next
     func speak(_ text: String) throws {
       let speech = Process()
@@ -45,6 +47,7 @@ package extension HostInput {
         log.error("Could not prepare the jump. Nothing posted.")
         return nil
       }
+
       let changes = SpaceChanges()
       let center = NSWorkspace.shared.notificationCenter
       let observer = center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
@@ -55,6 +58,7 @@ package extension HostInput {
         log.error("Event posting permission was lost. Nothing posted.")
         return nil
       }
+
       try await Task.sleep(for: .seconds(2))
       log.notice("Posted jump to ID \(expectedID, privacy: .public); observed \(changes.count, privacy: .public) Space change notifications")
       guard let end = Spaces.snapshot(displayID: start.displayID) else {
@@ -65,6 +69,7 @@ package extension HostInput {
         log.error("Wrong destination: expected ID \(expectedID, privacy: .public), found \(end.currentID, privacy: .public)")
         return nil
       }
+
       log.notice("Verified destination: Space \(end.currentIndex + 1, privacy: .public), ID \(end.currentID, privacy: .public)")
       return end
     }
@@ -79,31 +84,36 @@ package extension HostInput {
         log.error("Could not construct all three gesture phases. Nothing posted.")
         return
       }
+
       log.notice("Gesture constructed with \(travel.rawValue, privacy: .public) travel; event posting allowed: \(permitted, privacy: .public)")
       guard let start = Spaces.snapshot() else {
         log.error("Could not read Spaces for the pointer's display. Nothing posted.")
         return
       }
+
       log.notice("Current Space: \(start.currentIndex + 1, privacy: .public) of \(start.orderedIDs.count, privacy: .public), ID \(start.currentID, privacy: .public), display \(start.displayID, privacy: .public)")
       if arguments.count == 2, let number = Int(arguments[1]) {
         guard let route = start.route(toDesktop: number) else {
           log.error("No Desktop \(number, privacy: .public) on this display")
           return
         }
+
         log.notice("Desktop \(number, privacy: .public), ID \(route.id, privacy: .public), swipe distance \(route.steps, privacy: .public) (+next/-previous)")
         guard option == "desktop", permitted else { return }
         guard abs(route.steps) > 1 else {
           log.notice("Choose a desktop at least two swipes away to test the burst. Nothing posted.")
           return
         }
+
         var history = Spaces.History()
         guard var current = try await move(from: start, to: route.id),
               history.recordJump(from: start, to: current, expectedID: route.id) else {
           try speak("Space jump verification failed. Stopping the probe.")
           return
         }
+
         // Exercise the toggle in both directions and finish back at the origin.
-        for _ in 0..<3 {
+        for _ in 0 ..< 3 {
           try speak("Going back to the previously used Space in five seconds.")
           try await Task.sleep(for: .seconds(5))
           guard let previous = history.previousSpace(in: current),
@@ -112,6 +122,7 @@ package extension HostInput {
             try speak("Space Back verification failed. Stopping the probe.")
             return
           }
+
           current = landed
         }
         log.notice("Verified numbered jump and three Space Back toggles")
@@ -120,6 +131,7 @@ package extension HostInput {
           log.notice("No adjacent Space in that direction. Nothing posted.")
           return
         }
+
         _ = try await move(from: start, to: expectedID)
       }
       try speak("Space swipe probe complete.")

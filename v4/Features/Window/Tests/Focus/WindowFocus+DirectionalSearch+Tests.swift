@@ -103,6 +103,7 @@ func leftwardProbeCrossesAdjacentDisplaysButStopsAtAGap(hasGap: Bool) throws {
   let match = try Search.select(from: anchor, windows: [anchor, clipped], direction: .right,
                                 visibleFrames: [display]) { point in
     guard display.contains(point) else { throw HitError.outsideDisplay }
+
     return nil
   }
   #expect(match == nil)

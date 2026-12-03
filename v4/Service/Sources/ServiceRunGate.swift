@@ -37,6 +37,7 @@ final class ServiceRunGate {
       return true
     }
     guard policy != .rejectIfBusy else { throw .workflowBusy }
+
     if policy == .latestNavigation,
        let index = waiters.firstIndex(where: { $0.policy == .latestNavigation }) {
       let replaced = waiters.remove(at: index)
@@ -86,6 +87,7 @@ final class ServiceRunGate {
 
   private func reject(_ id: Int, with failure: ServiceIPC.Failure) {
     guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+
     waiters.remove(at: index).continuation.resume(returning: .failure(failure))
   }
 }

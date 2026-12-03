@@ -21,6 +21,7 @@ struct WindowFocusTarget: Equatable, Sendable {
       return try session.windowIDCandidate(for: window)
     }
     guard let id, NSWorkspace.shared.frontmostApplication == app else { return nil }
+
     let target = Self(id: id, pid: pid, launchDate: launchDate)
     return target.exists(onScreenOnly: true) ? target : nil
   }
@@ -40,6 +41,7 @@ struct WindowFocusTarget: Equatable, Sendable {
     guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
           app.launchDate == launchDate, !app.isHidden, !app.isTerminated,
           let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
+
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
       let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
       guard matches.count == 1, let window = matches.first,

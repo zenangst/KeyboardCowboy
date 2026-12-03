@@ -43,6 +43,7 @@ import Testing
   func submit(_ name: String, policy: ServiceRunGate.Policy) -> Task<Bool, any Error> {
     Task {
       guard try await gate.acquire(policy) else { return false }
+
       defer { gate.release() }
       order.append(name)
       return true

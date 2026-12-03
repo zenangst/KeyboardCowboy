@@ -28,7 +28,7 @@ public extension Command {
       }
 
       public var isValid: Bool {
-        input.utf8.count <= 16_384 && !input.utf8.contains(0) && (mode != .typing || input.count <= 256)
+        input.utf8.count <= 16384 && !input.utf8.contains(0) && (mode != .typing || input.count <= 256)
       }
     }
   }

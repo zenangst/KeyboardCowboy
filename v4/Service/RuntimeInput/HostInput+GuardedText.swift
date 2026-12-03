@@ -30,6 +30,7 @@ public extension HostInput {
       guard !IsSecureEventInputEnabled() else { throw GuardedTextFailure.secureInput }
       guard isFrontmost(), let window = try session.focusedWindow(),
             try session.windowIDCandidate(for: window) == windowID else { throw GuardedTextFailure.focusChanged }
+
       if let field = try session.focusedElementInApplication(),
          (try? session.read(.subrole, of: field)) == kAXSecureTextFieldSubrole as String {
         throw GuardedTextFailure.secureInput
@@ -79,6 +80,7 @@ public extension HostInput {
 
         try verify(session)
         guard try session.focusedElementInApplication() == field else { throw GuardedTextFailure.focusChanged }
+
         // A failed write can have taken effect. Never retry it as a paste.
         try session.write(.selectedText, value: insertion.input, to: field)
         return true

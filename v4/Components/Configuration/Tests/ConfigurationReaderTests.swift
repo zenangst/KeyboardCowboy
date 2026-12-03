@@ -124,6 +124,7 @@ import Testing
     Issue.record("Expected typed window commands and an unsupported non-window System command")
     return
   }
+
   #expect(tiling.kind == .arrangeDynamicQuarters)
   #expect(management.kind == .move(by: 30, direction: .leading, padding: 0, constrainedToScreen: true))
   #expect(tidy.rules.map(\.bundleIdentifier) == ["com.example.fixture"])
@@ -135,6 +136,7 @@ import Testing
     Issue.record("Expected supported window steps")
     return
   }
+
   #expect(steps.count == 5)
 }
 
@@ -154,12 +156,14 @@ import Testing
     Issue.record("Expected the enabled unsupported Peek step to reject the workflow")
     return
   }
+
   workflow.commands.removeLast()
   guard case .steps(let steps) = workflow.executionSupport, steps.count == 2,
         case .application(let application) = steps[0], case .open(let open) = steps[1] else {
     Issue.record("Expected two ordered Open steps")
     return
   }
+
   #expect(application.application.bundleIdentifier == "com.example.fixture")
   #expect(open.literalURL?.host == "example.com")
   #expect(document.file == nil)
@@ -173,12 +177,14 @@ import Testing
 
 @Test func readsLegacyApplicationLifecycleAndLaunchModifiers() throws {
   let app = #"{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"}"#
-  let actions = ["open", "hide", "unhide", "close"].map { action in
-    let modifiers = action == "open" ? #"["background","onlyIfNotRunning"]"# : "[]"
-    return """
-    {"applicationCommand":{"application":\(app),"action":"\(action)","modifiers":\(modifiers),"meta":{"id":"\(action)","name":"\(action)","enabled":true}}}
-    """
-  }.joined(separator: ",")
+  let actions = ["open", "hide", "unhide", "close"]
+    .map { action in
+      let modifiers = action == "open" ? #"["background","onlyIfNotRunning"]"# : "[]"
+      return """
+      {"applicationCommand":{"application":\(app),"action":"\(action)","modifiers":\(modifiers),"meta":{"id":"\(action)","name":"\(action)","enabled":true}}}
+      """
+    }
+    .joined(separator: ",")
   let document = try ConfigurationReader.parse(Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Apps","commands":[\(actions)]}]}]}]
   """.utf8))
@@ -187,6 +193,7 @@ import Testing
     Issue.record("Expected supported lifecycle steps")
     return
   }
+
   #expect(steps.count == 4)
   #expect(steps.compactMap { step -> String? in
     guard case .application(let command) = step else { return nil }
@@ -197,6 +204,7 @@ import Testing
     Issue.record("Expected an app launch")
     return
   }
+
   #expect(launch.modifiers == [.background, .onlyIfNotRunning])
 }
 
@@ -214,6 +222,7 @@ import Testing
     Issue.record("Expected a runnable literal text insertion")
     return
   }
+
   #expect(insertion.input == "literal {{value}}")
   #expect(insertion.mode == .instant)
   #expect(insertion.actions == [.insertEnter])
@@ -233,6 +242,7 @@ import Testing
     Issue.record("Expected a supported Shortcuts step")
     return
   }
+
   #expect(command.shortcutIdentifier == "A shortcut (with spaces)")
   #expect(command.meta.variableName == "output")
   #expect(document.file == nil)

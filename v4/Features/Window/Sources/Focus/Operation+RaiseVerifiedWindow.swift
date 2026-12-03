@@ -22,6 +22,7 @@ extension Operation {
         target = window
       }
       guard let target else { return .stale }
+
       let eligible = try isEligible(target)
       guard try identity(target) == id, try isCurrent() else { return .stale }
 

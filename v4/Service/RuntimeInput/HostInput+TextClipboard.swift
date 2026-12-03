@@ -38,7 +38,6 @@ extension HostInput {
       }
       guard ownsBoard() else { throw Failure.ownershipLost }
       guard board.setString(text, forType: .string) else { throw Failure.writeFailed }
-
       guard ownsBoard() else { throw Failure.ownershipLost }
 
       try await body(ownsBoard)

@@ -20,6 +20,7 @@ enum WindowQuery {
     guard let inventory = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
       throw .windowQueryFailed
     }
+
     let focus = if let candidate, let frontmost, NSWorkspace.shared.frontmostApplication == frontmost,
                    inventory.filter({ $0[kCGWindowNumber as String] as? CGWindowID == candidate }).count == 1 {
       candidate

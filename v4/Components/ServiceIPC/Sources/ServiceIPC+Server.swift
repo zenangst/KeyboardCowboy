@@ -137,6 +137,7 @@ public extension ServiceIPC {
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
+
         let argument = request.commandArgument
         guard command.acceptsArgument(argument),
               argument.map({ !$0.isEmpty && $0.utf8.count <= 2048 && !$0.utf8.contains(0) }) ?? true

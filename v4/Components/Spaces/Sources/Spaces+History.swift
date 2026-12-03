@@ -8,6 +8,7 @@ public extension Spaces {
     public func previousSpace(in current: Snapshot) -> UInt64? {
       guard let id = origins[current.displayID], id != current.currentID,
             current.distance(toSpace: id) != nil else { return nil }
+
       return id
     }
 
@@ -16,6 +17,7 @@ public extension Spaces {
     public mutating func recordJump(from start: Snapshot, to end: Snapshot, expectedID: UInt64) -> Bool {
       guard start.displayID == end.displayID, start.currentID != expectedID,
             end.currentID == expectedID, start.distance(toSpace: expectedID) != nil else { return false }
+
       origins[start.displayID] = start.currentID
       return true
     }

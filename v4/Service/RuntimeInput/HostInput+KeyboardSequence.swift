@@ -78,6 +78,7 @@ extension HostInput {
 
         throw SequenceFailure.focusChanged
       }
+
       try Task.checkCancellation()
       try postPair(key)
     }

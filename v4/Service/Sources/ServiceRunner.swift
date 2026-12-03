@@ -112,6 +112,7 @@ final class ServiceRunner {
         if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
            try await spaces.moveWindow(target.id, toDesktop: number) {
           guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
+
           changed = true
         } else {
           changed = false
@@ -221,9 +222,11 @@ final class ServiceRunner {
         action = .shortcut(.init(shortcutIdentifier: uuid.uuidString))
       case .desktopSpace:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
+
         action = .space(.desktop(desktop))
       case .moveWindowToDesktop:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
+
         action = .moveWindowToDesktop(desktop)
       default: throw .invalidRequest
       }
@@ -302,9 +305,11 @@ final class ServiceRunner {
       .enqueue
     }
     guard try await runGate.acquire(policy) else { return .noOp }
+
     defer { runGate.release() }
     guard !Task.isCancelled, !runGate.isStopped else { throw .unavailable }
     guard !steps.isEmpty else { return .noOp }
+
     if steps.contains(where: { $0.payload.needsAccessibility }) {
       guard AXIsProcessTrusted() else { throw .accessibilityRequired }
     }
@@ -333,16 +338,15 @@ final class ServiceRunner {
     )
     do {
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
-      let result: WorkflowRuntime.Result<RunState>
-      if case .keyboardTrigger = origin {
+      let result: WorkflowRuntime.Result<RunState> = if case .keyboardTrigger = origin {
         // Replacing the binding cancels its caller, not the scheduler's task.
-        result = try await withTaskCancellationHandler {
+        try await withTaskCancellationHandler {
           try await run.value
         } onCancel: {
           run.cancel()
         }
       } else {
-        result = try await run.value
+        try await run.value
       }
       return result.context.snapshot.changed ? .succeeded : .noOp
     } catch {

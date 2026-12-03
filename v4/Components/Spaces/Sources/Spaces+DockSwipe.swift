@@ -33,6 +33,7 @@ public enum Spaces {
     /// Posts the prepared gesture(s) back to back. Reports submission, not arrival.
     public func post() -> Bool {
       guard Spaces.canPostSwipe else { return false }
+
       for phase in phases {
         for event in phase { event.post(tap: .cgSessionEventTap) }
       }
@@ -57,18 +58,21 @@ public enum Spaces {
   @MainActor
   public static func prepareJump(from start: Snapshot, toSpace id: UInt64, travel: SwipeTravel = .standard) -> Swipe? {
     guard let steps = start.distance(toSpace: id), steps != 0 else { return nil }
+
     return prepareSwipes(steps > 0 ? .next : .previous, count: abs(steps), travel: travel)
   }
 
   @MainActor
   private static func prepareSwipes(_ direction: Direction, count: Int, travel: SwipeTravel) -> Swipe? {
     guard isSupported else { return nil }
+
     let naturalScrolling = CFPreferencesCopyAppValue(
       "com.apple.swipescrolldirection" as CFString, kCFPreferencesAnyApplication,
     ) as? Bool ?? true
     var phases: [[CGEvent]] = []
-    for _ in 0..<count {
+    for _ in 0 ..< count {
       guard let swipe = events(direction: direction, naturalScrolling: naturalScrolling, travel: travel) else { return nil }
+
       phases.append(contentsOf: swipe)
     }
     return Swipe(phases: phases)
@@ -82,7 +86,7 @@ public enum Spaces {
   // These control travel and fling, not animation duration. In particular,
   // zero progress can commit without painting the destination on macOS 27.
   static let position = 0.1
-  static let fling = 9_999.0
+  static let fling = 9999.0
 
   static func events(direction: Direction, naturalScrolling: Bool, travel: SwipeTravel = .standard) -> [[CGEvent]]? {
     let sign = direction.sign(naturalScrolling: naturalScrolling)
@@ -90,6 +94,7 @@ public enum Spaces {
     for phase in Phase.allCases {
       let timestamp = mach_absolute_time()
       guard let dock = CGEvent(source: nil), let companion = CGEvent(source: nil) else { return nil }
+
       dock.setIntegerValueField(field(55), value: 30) // DockControl
       dock.setIntegerValueField(field(110), value: 23) // Dock swipe
       dock.setIntegerValueField(field(123), value: 1) // Horizontal
@@ -103,8 +108,10 @@ public enum Spaces {
       companion.setIntegerValueField(field(55), value: 29)
 
       guard var bytes = dock.__data(allocator: nil) as Data?, bytes.starts(with: [0, 0, 0, 2]) else { return nil }
+
       bytes.append(record(phase: phase, sign: sign, timestamp: timestamp, travel: travel))
       guard let augmented = CGEvent(withDataAllocator: nil, data: bytes as CFData) else { return nil }
+
       sequence.append([augmented, companion])
     }
     return sequence
@@ -114,7 +121,7 @@ public enum Spaces {
   static func record(phase: Phase, sign: Double, timestamp: UInt64, travel: SwipeTravel = .standard) -> Data {
     let ended = phase == .ended
     var bytes = Data([0, ended ? 96 : 68, 0x10, 0x6D])
-    func append<T: FixedWidthInteger>(_ value: T) {
+    func append(_ value: some FixedWidthInteger) {
       Swift.withUnsafeBytes(of: value.littleEndian) { bytes.append(contentsOf: $0) }
     }
     // Queue header: timestamp, sender, options, attributes, event count.
@@ -125,15 +132,15 @@ public enum Spaces {
     append(UInt32(ended ? 2 : 1))
     // Fluid touch: record header, position, mask, motion, flavor, progress.
     for word: UInt32 in [40, 23, phase.rawValue << 24, 0] { append(word) }
-    append(Int32(position * 65_536))
-    for _ in 0..<3 { append(UInt32(0)) }
+    append(Int32(position * 65536))
+    for _ in 0 ..< 3 { append(UInt32(0)) }
     append(UInt16(1))
     append(UInt16(3))
-    append(Int32(sign * travel.progress(for: phase) * 65_536))
+    append(Int32(sign * travel.progress(for: phase) * 65536))
     if ended {
       // Velocity record at depth 1, with only the X component set.
       for word: UInt32 in [28, 9, 0, 1] { append(word) }
-      append(Int32(sign * fling * 65_536))
+      append(Int32(sign * fling * 65536))
       append(UInt64(0))
     }
     return bytes

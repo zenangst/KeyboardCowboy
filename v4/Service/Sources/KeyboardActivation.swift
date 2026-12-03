@@ -23,6 +23,7 @@ final class KeyboardActivation {
   ) {
     stop()
     guard let file = document?.file, !file.requiresActivationReview else { return }
+
     let routes = file.keyboardActivations(activeModeID: activeModeID)
     guard !routes.isEmpty, checkPermissions() else { return }
 

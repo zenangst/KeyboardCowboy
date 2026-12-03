@@ -11,6 +11,7 @@ public extension Spaces {
     guard isSupported, window != 0, destination != 0,
           let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
     else { return false }
+
     defer { dlclose(sky) }
     guard let anchor = dlsym(sky, "SLSMainConnectionID"),
           let bridge = WindowMoveBridge.resolve(inImageContaining: anchor),
@@ -46,6 +47,7 @@ private enum WindowMoveBridge {
   static func resolve(inImageContaining exportedSymbol: UnsafeRawPointer) -> UnsafeRawPointer? {
     var image = Dl_info()
     guard dladdr(exportedSymbol, &image) != 0, let base = image.dli_fbase else { return nil }
+
     let header = base.load(as: mach_header_64.self)
     guard header.magic == MH_MAGIC_64 else { return nil }
 
@@ -56,6 +58,7 @@ private enum WindowMoveBridge {
     var remaining = Int(header.sizeofcmds)
     for _ in 0 ..< header.ncmds {
       guard remaining >= MemoryLayout<load_command>.size else { return nil }
+
       let load = command.loadUnaligned(as: load_command.self)
       let size = Int(load.cmdsize)
       guard size >= MemoryLayout<load_command>.size, size <= remaining else { return nil }
@@ -87,6 +90,7 @@ private enum WindowMoveBridge {
     let name = "__ZL54SLSPerformAsynchronousBridgedWindowManagementOperationP47SLSAsynchronousBridgedWindowManagementOperation"
     return name.utf8CString.withUnsafeBufferPointer { name in
       guard let bytes = name.baseAddress else { return nil }
+
       for i in 0 ..< Int(table.nsyms) {
         let symbol = symbols.loadUnaligned(fromByteOffset: i * stride, as: nlist_64.self)
         let offset = Int(symbol.n_un.n_strx)
@@ -104,6 +108,7 @@ private enum WindowMoveBridge {
   private static func hasName(_ segment: segment_command_64, _ name: String) -> Bool {
     withUnsafeBytes(of: segment.segname) { bytes in
       guard let start = bytes.baseAddress else { return false }
+
       return strncmp(start.assumingMemoryBound(to: CChar.self), name, bytes.count) == 0
     }
   }

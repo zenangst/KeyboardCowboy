@@ -21,6 +21,7 @@ public extension Command {
     /// The Service accepts literal local paths or HTTP(S), not custom schemes.
     public var literalURL: URL? {
       guard !path.utf8.contains(0) else { return nil }
+
       if path.hasPrefix("/") || path.hasPrefix("~/") {
         return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
       }

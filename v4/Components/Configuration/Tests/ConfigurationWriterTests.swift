@@ -267,6 +267,7 @@ private let source = #"""
     Issue.record("Expected an ordered, runnable focus workflow")
     return
   }
+
   #expect(steps.compactMap { step -> String? in
     guard case .windowFocus(_, let metadata) = step else { return nil }
 
@@ -288,6 +289,7 @@ private let source = #"""
     Issue.record("Expected a runnable Window Fill workflow")
     return
   }
+
   #expect(command.kind == .fill)
   #expect(command.meta.id == "fill-command")
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["window-fill"])
@@ -318,6 +320,7 @@ private let source = #"""
     Issue.record("Expected the three supported commands in saved order")
     return
   }
+
   #expect(fill.kind == .fill)
   #expect([fill.meta.id, keys.meta.id, repeatFill.meta.id] == ["first-fill", "fixed-keys", "repeat-fill"])
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["fill-then-keys", "window-center"])
@@ -364,6 +367,7 @@ private var windowFocusFixtureURL: URL {
     Issue.record("Expected an explicit runnable sequence")
     return
   }
+
   #expect(sequence.keys.map(\.keyCode) == [0, 11])
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["keyboard-sequence"])
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 0, modifiers: [.control])
@@ -384,6 +388,7 @@ private var windowFocusFixtureURL: URL {
     Issue.record("Unexpected promotion of a legacy payload")
     return
   }
+
   #expect(row.legacyPayload?.source.contains("keyboardSequence") == true)
   #expect(importedDocument.file?.requiresActivationReview == true)
 }

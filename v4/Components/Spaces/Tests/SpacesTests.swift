@@ -87,13 +87,13 @@ import Testing
         #expect(record.count == (ended ? 100 : 72))
         #expect(Array(record.prefix(4)) == [0, ended ? 96 : 68, 0x10, 0x6D])
         func read32(_ offset: Int) -> UInt32 {
-          record[offset..<offset + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) }
+          record[offset ..< offset + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) }
         }
         #expect(read32(4) == 42)
         #expect(read32(28) == (ended ? 2 : 1))
         #expect(read32(40) == phase.rawValue << 24)
-        #expect(Int32(bitPattern: read32(68)) == Int32(sign * 6_553))
-        if ended { #expect(Int32(bitPattern: read32(88)) == Int32(sign * 9_999 * 65_536)) }
+        #expect(Int32(bitPattern: read32(68)) == Int32(sign * 6553))
+        if ended { #expect(Int32(bitPattern: read32(88)) == Int32(sign * 9999 * 65536)) }
       }
     }
   }
@@ -112,9 +112,9 @@ func dockSwipeRoundTripsThroughCoreGraphics() throws {
 
 @Test func shorterSwipeTravelOnlyChangesTheProgressRecord() {
   let baseline = Spaces.record(phase: .ended, sign: -1, timestamp: 42)
-  for (travel, fixedProgress) in [(Spaces.SwipeTravel.reduced, Int32(-3_276)), (.minimal, -1_966)] {
+  for (travel, fixedProgress) in [(Spaces.SwipeTravel.reduced, Int32(-3276)), (.minimal, -1966)] {
     let record = Spaces.record(phase: .ended, sign: -1, timestamp: 42, travel: travel)
-    let progress = record[68..<72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+    let progress = record[68 ..< 72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
     #expect(Int32(bitPattern: progress) == fixedProgress)
     #expect(record.prefix(68) == baseline.prefix(68))
     #expect(record.suffix(from: 72) == baseline.suffix(from: 72))
@@ -129,7 +129,7 @@ func dockSwipeRoundTripsThroughCoreGraphics() throws {
       if phase == .ended {
         #expect(commit == baseline)
       } else {
-        let progress = commit[68..<72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let progress = commit[68 ..< 72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         #expect(Int32(bitPattern: progress) == Int32(sign))
         #expect(commit.prefix(68) == baseline.prefix(68))
       }

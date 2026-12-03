@@ -175,7 +175,7 @@ struct NextWindowSmokeFixture {
         let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
         guard observed == ["Peer target", "Fixture rear", "Fixture anchor", "Fixture rear", "Fixture anchor",
                            "Peer target", "Fixture anchor"],
-              !rear.isVisible, app.isActive, anchor.isKeyWindow else {
+          !rear.isVisible, app.isActive, anchor.isKeyWindow else {
           return "FAIL: unexpected stack key trace: \(observed); rear closed: \(!rear.isVisible)"
         }
 

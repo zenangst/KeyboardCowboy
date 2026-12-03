@@ -30,6 +30,7 @@ final class PreviousWindowFocus {
 
   func start() {
     guard !started else { return }
+
     started = true
     let workspace = NSWorkspace.shared
     observers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map { name in
@@ -52,6 +53,7 @@ final class PreviousWindowFocus {
 
   private func refresh() {
     guard started else { return }
+
     let app = NSWorkspace.shared.frontmostApplication
     if observedPID != app?.processIdentifier {
       observation.stop()
@@ -69,9 +71,11 @@ final class PreviousWindowFocus {
     capture?.cancel()
     capture = Task { [weak self] in
       guard let self, let app else { return }
+
       // Activation can arrive before the new key window is readable through AX and CG.
       for _ in 0 ..< 6 {
         guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication == app else { return }
+
         if let window = try? await Window.focused(in: app, using: accessibility), !Task.isCancelled {
           history.record(window)
           return
@@ -84,6 +88,7 @@ final class PreviousWindowFocus {
   func run(using spaces: Spaces.Navigator, acrossSpaces: Bool) async throws -> Bool {
     guard let source = try await Window.focused(in: NSWorkspace.shared.frontmostApplication, using: accessibility)
     else { return false }
+
     capture?.cancel()
     history.record(source)
     guard let target = history.previous, let app = NSRunningApplication(processIdentifier: target.pid),
@@ -100,6 +105,7 @@ final class PreviousWindowFocus {
             try await spaces.reveal(id, from: start) else { return false }
     }
     guard try await target.focus(using: accessibility) else { return false }
+
     history.record(target)
     return true
   }

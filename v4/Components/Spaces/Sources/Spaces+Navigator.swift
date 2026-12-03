@@ -32,10 +32,12 @@ public extension Spaces {
       case .adjacent(let direction, let wrap): destination = start.adjacent(to: direction, wrap: wrap)
       case .desktop(let number):
         guard let route = start.route(toDesktop: number) else { throw Failure.desktopNotFound }
+
         destination = route.id
       case .back: destination = history.previousSpace(in: start)
       }
       guard let destination, destination != start.currentID else { return false }
+
       return try await jump(from: start, to: destination, recordsHistory: true)
     }
 
@@ -44,6 +46,7 @@ public extension Spaces {
       guard !moving else { throw Failure.busy }
       guard let fresh = freshSnapshot(matching: start) else { return false }
       guard destination != fresh.currentID else { return true }
+
       return try await jump(from: fresh, to: destination, recordsHistory: false)
     }
 
@@ -58,6 +61,7 @@ public extension Spaces {
 
       try await confirmWindowMove(window, to: destination)
       guard let fresh = freshSnapshot(matching: start) else { throw Failure.destinationNotReached }
+
       return try await jump(from: fresh, to: destination, recordsHistory: true)
     }
 
@@ -80,6 +84,7 @@ public extension Spaces {
     private func freshSnapshot(matching start: Snapshot) -> Snapshot? {
       guard let fresh = Spaces.snapshot(), fresh.displayID == start.displayID, fresh.currentID == start.currentID,
             fresh.orderedIDs == start.orderedIDs else { return nil }
+
       return fresh
     }
 

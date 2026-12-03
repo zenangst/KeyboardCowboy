@@ -14,6 +14,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
     try await EditorLauncher.open(arguments: arguments)
   }
+
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
   private var keyboardModeID: String?
@@ -113,6 +114,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       guard configurationError == nil else { throw .staleConfiguration }
       guard !file.requiresActivationReview else { throw .activationReviewRequired }
       guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
+
       return selectKeyboardMode(argument)
     case .clearKeyboardMode:
       return selectKeyboardMode(nil)
