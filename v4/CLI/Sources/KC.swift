@@ -22,6 +22,7 @@ enum KC {
          kc command run space.next|space.previous [--wrap] [--json]
          kc command run space.back [--json]
          kc command run space.desktop <number> [--json]
+         kc command run window.move.to-desktop <number> [--json]
          kc command run window.focus.last [--across-spaces] [--json]
   """
 

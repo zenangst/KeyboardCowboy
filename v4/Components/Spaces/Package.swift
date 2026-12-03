@@ -7,7 +7,8 @@ let package = Package(
   platforms: [.macOS(.v14)],
   products: [.library(name: "Spaces", targets: ["Spaces"])],
   targets: [
-    .target(name: "Spaces", path: "Sources"),
+    .target(name: "SpaceMoveBridge", path: "Bridge"),
+    .target(name: "Spaces", dependencies: ["SpaceMoveBridge"], path: "Sources"),
     .testTarget(name: "SpacesTests", dependencies: ["Spaces"], path: "Tests"),
   ],
 )

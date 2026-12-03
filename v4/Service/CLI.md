@@ -25,6 +25,7 @@ kc command run mode.clear [--json]
 kc command run space.next|space.previous [--wrap] [--json]
 kc command run space.back [--json]
 kc command run space.desktop <number> [--json]
+kc command run window.move.to-desktop <number> [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -225,11 +226,18 @@ or editing a workflow. All window commands require Accessibility.
 | `window.arrange.left-right`, `.right-left`, `.top-bottom`, `.bottom-top`, `.left-quarters`, `.right-quarters`, `.top-quarters`, `.bottom-quarters`, `.dynamic-quarters`, `.quarters` | Native multi-window arrangements |
 | `window.zoom`, `window.previous-size` | Native Zoom and previous tiling size |
 | `window.move.next-display`, `window.move.next-display-relative` | Transfer to the next display, centered or relative |
+| `window.move.to-desktop <number>` | Move the focused window to a numbered desktop and follow it (macOS 27) |
 | `window.tidy` | Arrange windows on the focused window’s display with default rules |
 | `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
 
 Next and Previous in Space traverse the same window order in opposite
 directions. Use `window.focus.last` to toggle with the last focused window.
+
+`window.move.to-desktop` uses the same desktop numbering as `space.desktop`.
+Keep the pointer on the focused window's display. The command moves a window
+that belongs to that display's current desktop, waits for confirmed membership,
+then jumps to the destination and focuses the window. If the move succeeds but
+following or focusing fails, the window is not moved back automatically.
 
 Directional focus stays put and returns `noOp` when no eligible window
 lies in the requested direction. Use the cycle commands to wrap or move

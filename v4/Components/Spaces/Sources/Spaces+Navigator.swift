@@ -1,3 +1,5 @@
+import CoreGraphics
+
 public extension Spaces {
   enum Navigation: Sendable {
     case adjacent(Direction, wrap: Bool = false)
@@ -12,7 +14,7 @@ public extension Spaces {
     private static let arrivalStability: Duration = .milliseconds(35)
 
     public enum Failure: Error {
-      case unavailable, permissionRequired, busy, desktopNotFound, destinationNotReached
+      case unavailable, permissionRequired, busy, desktopNotFound, destinationNotReached, windowMoveNotConfirmed
     }
 
     private var history = History()
@@ -40,10 +42,45 @@ public extension Spaces {
     /// Reveals a specific Space without changing the independent Space Back history.
     public func reveal(_ destination: UInt64, from start: Snapshot) async throws -> Bool {
       guard !moving else { throw Failure.busy }
-      guard let fresh = Spaces.snapshot(), fresh.displayID == start.displayID,
-            fresh.currentID == start.currentID, fresh.orderedIDs == start.orderedIDs else { return false }
+      guard let fresh = freshSnapshot(matching: start) else { return false }
       guard destination != fresh.currentID else { return true }
       return try await jump(from: fresh, to: destination, recordsHistory: false)
+    }
+
+    /// Moves a window on the pointer's display, then follows only a confirmed move.
+    public func moveWindow(_ window: CGWindowID, toDesktop number: Int) async throws -> Bool {
+      guard !moving else { throw Failure.busy }
+      guard Spaces.isSupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
+      guard let destination = start.route(toDesktop: number)?.id else { throw Failure.desktopNotFound }
+      guard start.desktopIDs.contains(start.currentID), destination != start.currentID,
+            Spaces.windowSpaceIDs(window) == [start.currentID] else { return false }
+      guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
+
+      try await confirmWindowMove(window, to: destination)
+      guard let fresh = freshSnapshot(matching: start) else { throw Failure.destinationNotReached }
+      return try await jump(from: fresh, to: destination, recordsHistory: true)
+    }
+
+    private func confirmWindowMove(_ window: CGWindowID, to destination: UInt64) async throws {
+      try Task.checkCancellation()
+      moving = true
+      defer { moving = false }
+      guard Spaces.submitWindowMove(window, to: destination) else { throw Failure.unavailable }
+
+      let clock = ContinuousClock()
+      let deadline = clock.now + .seconds(1)
+      while clock.now < deadline {
+        try Task.checkCancellation()
+        if Spaces.windowSpaceIDs(window) == [destination] { return }
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      throw Failure.windowMoveNotConfirmed
+    }
+
+    private func freshSnapshot(matching start: Snapshot) -> Snapshot? {
+      guard let fresh = Spaces.snapshot(), fresh.displayID == start.displayID, fresh.currentID == start.currentID,
+            fresh.orderedIDs == start.orderedIDs else { return nil }
+      return fresh
     }
 
     private func jump(from start: Snapshot, to destination: UInt64, recordsHistory: Bool) async throws -> Bool {

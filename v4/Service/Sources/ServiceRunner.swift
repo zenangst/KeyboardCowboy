@@ -22,6 +22,7 @@ final class ServiceRunner {
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case space(Spaces.Navigation)
+    case moveWindowToDesktop(Int)
     case lastFocusedWindow(acrossSpaces: Bool)
 
     var needsAccessibility: Bool {
@@ -33,7 +34,7 @@ final class ServiceRunner {
 
     var postsInput: Bool {
       switch self {
-      case .keyboardSequence, .text: true
+      case .keyboardSequence, .text, .moveWindowToDesktop: true
       default: false
       }
     }
@@ -67,7 +68,7 @@ final class ServiceRunner {
     var keyboardTarget: Target?
   }
 
-  private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique }
+  private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
@@ -81,6 +82,7 @@ final class ServiceRunner {
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
     let spaces = Spaces.Navigator()
+    let accessibility = AccessibilitySystem.Client()
     let previousWindowFocus = previousWindowFocus
     let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
@@ -106,6 +108,14 @@ final class ServiceRunner {
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
       case .bulk(let kind): changed = try await windows.runBulk(kind)
       case .space(let navigation): changed = try await spaces.move(navigation)
+      case .moveWindowToDesktop(let number):
+        if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
+           try await spaces.moveWindow(target.id, toDesktop: number) {
+          guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
+          changed = true
+        } else {
+          changed = false
+        }
       case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
@@ -212,6 +222,9 @@ final class ServiceRunner {
       case .desktopSpace:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
         action = .space(.desktop(desktop))
+      case .moveWindowToDesktop:
+        guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
+        action = .moveWindowToDesktop(desktop)
       default: throw .invalidRequest
       }
       return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
@@ -264,7 +277,8 @@ final class ServiceRunner {
     case .previousSpace: .space(.adjacent(.previous, wrap: argument == "--wrap"))
     case .backSpace: .space(.back)
     case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
-         .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace: throw .invalidRequest
+         .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace,
+         .moveWindowToDesktop: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }

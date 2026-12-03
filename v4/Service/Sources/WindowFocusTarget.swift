@@ -1,0 +1,65 @@
+import AccessibilitySystem
+import AppKit
+
+struct WindowFocusTarget: Equatable, Sendable {
+  let id: CGWindowID
+  let pid: pid_t
+  let launchDate: Date
+
+  @MainActor
+  static func focused(
+    in app: NSRunningApplication?, using accessibility: AccessibilitySystem.Client,
+  ) async throws -> Self? {
+    guard let app, app.processIdentifier != getpid(), let launchDate = app.launchDate,
+          NSWorkspace.shared.frontmostApplication == app else { return nil }
+
+    let pid = app.processIdentifier
+    let id = try await accessibility.withApplication(processIdentifier: pid) { session -> CGWindowID? in
+      guard let window = try session.focusedWindow(),
+            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue else { return nil }
+
+      return try session.windowIDCandidate(for: window)
+    }
+    guard let id, NSWorkspace.shared.frontmostApplication == app else { return nil }
+    let target = Self(id: id, pid: pid, launchDate: launchDate)
+    return target.exists(onScreenOnly: true) ? target : nil
+  }
+
+  func exists(onScreenOnly: Bool) -> Bool {
+    let options: CGWindowListOption = [onScreenOnly ? .optionOnScreenOnly : .optionAll, .excludeDesktopElements]
+    let rows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+    return rows.contains {
+      $0[kCGWindowNumber as String] as? CGWindowID == id
+        && $0[kCGWindowOwnerPID as String] as? pid_t == pid
+        && $0[kCGWindowLayer as String] as? Int == 0
+    }
+  }
+
+  @MainActor
+  func focus(using accessibility: AccessibilitySystem.Client) async throws -> Bool {
+    guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
+          app.launchDate == launchDate, !app.isHidden, !app.isTerminated,
+          let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
+    let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
+      let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
+      guard matches.count == 1, let window = matches.first,
+            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
+            app.launchDate == launchDate, !app.isHidden, !app.isTerminated,
+            exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost
+      else { return false }
+
+      try session.perform(.raise, on: window)
+      return true
+    }
+    guard raised else { return false }
+
+    if NSWorkspace.shared.frontmostApplication != app {
+      guard NSWorkspace.shared.frontmostApplication == frontmost, app.activate(from: frontmost) else { return false }
+    }
+    for _ in 0 ..< 15 {
+      if try await Self.focused(in: app, using: accessibility) == self { return true }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    return false
+  }
+}

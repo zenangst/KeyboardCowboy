@@ -151,7 +151,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
     case .typeText: return argument == "one two" ? .succeeded : .noOp
     case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
-    case .desktopSpace: return argument == "3" ? .succeeded : .noOp
+    case .desktopSpace, .moveWindowToDesktop: return argument == "3" ? .succeeded : .noOp
     case .nextSpace, .previousSpace: return argument == "--wrap" ? .noOp : .succeeded
     default: return .succeeded
     }
@@ -198,6 +198,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("mode.clear", argument: "layout", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("space.desktop", argument: "3", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("space.desktop", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("window.move.to-desktop", argument: "3", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("window.move.to-desktop", at: endpoint).error == .invalidRequest)
   for id in ["space.next", "space.previous", "space.back"] {
     #expect(listed.contains(id))
     #expect(try ServiceIPC.runCommand(id, at: endpoint).commandRun == .succeeded)

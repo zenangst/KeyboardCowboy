@@ -105,12 +105,13 @@ public enum ServiceIPC {
     case nextSpace = "space.next"
     case previousSpace = "space.previous"
     case desktopSpace = "space.desktop"
+    case moveWindowToDesktop = "window.move.to-desktop"
     case backSpace = "space.back"
 
     public var requiresArgument: Bool {
       switch self {
       case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut, .closeApp, .hideApp, .unhideApp: true
-      case .setKeyboardMode, .desktopSpace: true
+      case .setKeyboardMode, .desktopSpace, .moveWindowToDesktop: true
       default: false
       }
     }
