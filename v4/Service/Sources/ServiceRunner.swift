@@ -1,3 +1,4 @@
+import AccessibilitySystem
 import AppKit
 import ApplicationServices
 import Commands
@@ -322,7 +323,11 @@ final class ServiceRunner {
       }
       return result.context.snapshot.changed ? .succeeded : .noOp
     } catch {
-      log.error("Execution failed: \(String(describing: error), privacy: .private)")
+      if let failure = error as? AccessibilitySystem.Failure {
+        log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")
+      } else {
+        log.error("Execution failed (\(String(reflecting: type(of: error)), privacy: .public)): \(String(describing: error), privacy: .private)")
+      }
       throw direct ? .commandFailed : .workflowFailed
     }
   }

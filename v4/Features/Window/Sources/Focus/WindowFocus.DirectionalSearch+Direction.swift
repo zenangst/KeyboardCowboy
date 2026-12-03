@@ -1,6 +1,15 @@
 import CoreGraphics
 
 extension WindowFocus.DirectionalSearch.Direction {
+  func isForward(_ target: CGRect, from anchor: CGRect) -> Bool {
+    switch self {
+    case .left: target.midX < anchor.midX
+    case .right: target.midX > anchor.midX
+    case .up: target.midY < anchor.midY
+    case .down: target.midY > anchor.midY
+    }
+  }
+
   func advance(_ point: CGPoint, by step: CGFloat) -> CGPoint {
     switch self {
     case .left: CGPoint(x: point.x - step, y: point.y)

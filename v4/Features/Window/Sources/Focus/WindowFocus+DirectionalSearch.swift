@@ -32,6 +32,7 @@ public extension WindowFocus {
     /// visible display frames in their original order, and classify tiling on the initial
     /// probe display. The hit test must also return an exact AX window identity.
     /// On a scan miss, the resolver can also verify a display-center fallback target.
+    /// With `forwardOnly`, toggles and fallbacks cannot select behind the anchor.
     /// This selector does not perform focus effects.
     public static func select(
       from anchor: Window,
@@ -42,6 +43,7 @@ public extension WindowFocus {
       spacing: CGFloat = 0,
       mainDisplayFrame: CGRect? = nil,
       deadzoneSpacing: CGFloat? = nil,
+      forwardOnly: Bool = false,
       maxProbes: Int = 1024,
       resolveAXIdentity: ((Window) throws -> CGWindowID?)? = nil,
       hitAt: (CGPoint) throws -> CGWindowID?,
@@ -49,7 +51,10 @@ public extension WindowFocus {
       try Task.checkCancellation()
       guard anchor.id != 0, valid(anchor.frame) else { return nil }
 
-      let candidates = windows.filter { $0.id != 0 && $0.id != anchor.id && valid($0.frame) }
+      let candidates = windows.filter {
+        $0.id != 0 && $0.id != anchor.id && valid($0.frame)
+          && (!forwardOnly || direction.isForward($0.frame, from: anchor.frame))
+      }
       guard let first = candidates.first else { return nil }
 
       if candidates.count == 1, let resolveAXIdentity {
@@ -100,7 +105,9 @@ public extension WindowFocus {
         let eligible = inDeadzone ? candidates.filter {
           direction.accepts($0.frame, relativeTo: frame) && probe.intersects($0.frame)
         } : candidates
-        if !eligible.isEmpty {
+        // A clipped window can extend the search bounds past the display.
+        // An off-display point is a miss, not an Accessibility hit-test error.
+        if !eligible.isEmpty, displays.contains(where: { $0.contains(point) }) {
           let hit = try hitAt(point)
           try Task.checkCancellation()
           if let hit, eligible.contains(where: {

@@ -11,6 +11,7 @@ extension Operation {
     let spacing: CGFloat
     let mainDisplayFrame: CGRect?
     let deadzoneSpacing: CGFloat?
+    let forwardOnly: Bool
 
     func callAsFunction(
       anchorID: CGWindowID, candidates: [(id: CGWindowID, owner: pid_t, frame: CGRect)],
@@ -30,11 +31,11 @@ extension Operation {
       let match = try Search.select(
         from: .init(id: anchorID, frame: anchor.frame), windows: windows, direction: direction,
         visibleFrames: visibleFrames, tiling: tiling, spacing: spacing, mainDisplayFrame: mainDisplayFrame,
-        deadzoneSpacing: deadzoneSpacing,
+        deadzoneSpacing: deadzoneSpacing, forwardOnly: forwardOnly,
         resolveAXIdentity: { candidate in
           guard try checkpoint(), let owner = owners[candidate.id]?.first?.owner else { return nil }
 
-          return try Self.unavailableAsMiss {
+          return try Self.resolveCandidate {
             var found = false
             for window in try session.windows(in: owner) where try session.windowIDCandidate(for: window) == candidate.id {
               guard !found else { return nil }
@@ -54,6 +55,17 @@ extension Operation {
         }
       }
       return try checkpoint() ? match?.windowID : nil
+    }
+
+    static func resolveCandidate(_ read: () throws -> CGWindowID?) throws -> CGWindowID? {
+      do {
+        return try unavailableAsMiss(read)
+      } catch let failure as AccessibilitySystem.Failure
+        where failure.kind == .cannotComplete && failure.operation == "AXWindows" {
+        // An unresponsive candidate cannot be verified. Keep scanning rather
+        // than failing the direction command before a target is chosen.
+        return nil
+      }
     }
 
     private static func unavailableAsMiss(

@@ -91,8 +91,49 @@ func leftwardProbeCrossesAdjacentDisplaysButStopsAtAGap(hasGap: Bool) throws {
     points.append(point)
     return target.frame.contains(point) ? target.id : nil
   }
-  #expect(points == (hasGap ? [.init(x: -50, y: 225)] : [.init(x: -50, y: 225), .init(x: -100, y: 225)]))
+  #expect(points == (hasGap ? [] : [.init(x: -50, y: 225), .init(x: -100, y: 225)]))
   #expect(match?.windowID == (hasGap ? nil : target.id))
+}
+
+@Test func rightEdgeWithAClippedWindowDoesNotHitTestOffDisplay() throws {
+  enum HitError: Error { case outsideDisplay }
+  let display = CGRect(x: 0, y: 0, width: 500, height: 500)
+  let anchor = Search.Window(id: 1, frame: CGRect(x: 350, y: 150, width: 115, height: 100))
+  let clipped = Search.Window(id: 2, frame: CGRect(x: 350, y: 300, width: 300, height: 100))
+  let match = try Search.select(from: anchor, windows: [anchor, clipped], direction: .right,
+                                visibleFrames: [display]) { point in
+    guard display.contains(point) else { throw HitError.outsideDisplay }
+    return nil
+  }
+  #expect(match == nil)
+}
+
+@Test(arguments: Search.Direction.allCases)
+func forwardOnlyFocusDoesNotToggleOrFallBackBehindTheAnchor(direction: WindowFocus.DirectionalSearch.Direction) throws {
+  let offset: CGVector = switch direction {
+  case .left: .init(dx: -125, dy: 0)
+  case .right: .init(dx: 125, dy: 0)
+  case .up: .init(dx: 0, dy: -125)
+  case .down: .init(dx: 0, dy: 125)
+  }
+  let behind = Search.Window(id: 2, frame: anchor.frame.offsetBy(dx: -offset.dx, dy: -offset.dy))
+  let aligned = Search.Window(id: 3, frame: anchor.frame)
+  for windows in [[anchor, behind], [anchor, behind, aligned]] {
+    let miss = try Search.select(from: anchor, windows: windows, direction: direction,
+                                 visibleFrames: [display], forwardOnly: true, resolveAXIdentity: { _ in
+                                   Issue.record("A window behind the anchor must not be resolved")
+                                   return nil
+                                 }) { _ in
+      Issue.record("A search without a window ahead must not probe")
+      return nil
+    }
+    #expect(miss == nil)
+  }
+
+  let ahead = Search.Window(id: 4, frame: anchor.frame.offsetBy(dx: offset.dx, dy: offset.dy))
+  let match = try Search.select(from: anchor, windows: [anchor, behind, ahead], direction: direction,
+                                visibleFrames: [display], forwardOnly: true, resolveAXIdentity: { $0.id }) { _ in nil }
+  #expect(match?.windowID == ahead.id)
 }
 
 @Test func noHitStopsAtProbeLimitAndInvalidGeometryDoesNotProbe() throws {

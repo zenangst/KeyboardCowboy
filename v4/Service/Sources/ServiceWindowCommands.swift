@@ -24,7 +24,7 @@ final class ServiceWindowCommands {
     let displays = Self.displays()
     func directional(_ direction: WindowFocus.DirectionalSearch.Direction) async throws -> Bool {
       try await focus.directional(direction, visibleFrames: displays.map(\.visibleBounds),
-                                  mainDisplayFrame: displays.first?.bounds)
+                                  mainDisplayFrame: displays.first?.bounds, forwardOnly: true)
     }
     switch kind {
     case .moveFocusToNextWindowOnLeft: return try await directional(.left)

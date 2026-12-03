@@ -41,10 +41,11 @@ public extension WindowFocus {
       spacing: CGFloat = 0,
       mainDisplayFrame: CGRect? = nil,
       deadzoneSpacing: CGFloat? = nil,
+      forwardOnly: Bool = false,
     ) async throws -> Bool {
       try await operation(.directional(.init(direction: direction, visibleFrames: visibleFrames, tiling: tiling,
                                              spacing: spacing, mainDisplayFrame: mainDisplayFrame,
-                                             deadzoneSpacing: deadzoneSpacing)))
+                                             deadzoneSpacing: deadzoneSpacing, forwardOnly: forwardOnly)))
     }
 
     /// Steps through visible windows on the current Space. Use the same session

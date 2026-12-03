@@ -201,6 +201,10 @@ or editing a workflow. All window commands require Accessibility.
 | `window.tidy` | Arrange windows on the focused window’s display with default rules |
 | `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
 
+Directional focus stays put and returns `noOp` when no eligible window
+lies in the requested direction. Use the cycle commands to wrap or move
+between overlapping windows.
+
 Raising a window does not reorder the stack. Newly visible overlapping
 windows join before their closest existing member behind them in live
 z-order, or at the end if none is behind them. Closed windows are skipped.
