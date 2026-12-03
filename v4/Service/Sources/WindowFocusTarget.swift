@@ -7,6 +7,26 @@ struct WindowFocusTarget: Equatable, Sendable {
   let launchDate: Date
 
   @MainActor
+  static func preferred(
+    in app: NSRunningApplication, using accessibility: AccessibilitySystem.Client,
+  ) async throws -> Self? {
+    guard app.processIdentifier != getpid(), let launchDate = app.launchDate else { return nil }
+
+    let pid = app.processIdentifier
+    return try await accessibility.withApplication(processIdentifier: pid) { session in
+      for read in [session.focusedWindow, session.mainWindow] {
+        guard let window = try read(),
+              try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
+              let id = try session.windowIDCandidate(for: window) else { continue }
+
+        let target = Self(id: id, pid: pid, launchDate: launchDate)
+        if target.exists(onScreenOnly: false) { return target }
+      }
+      return nil
+    }
+  }
+
+  @MainActor
   static func focused(
     in app: NSRunningApplication?, using accessibility: AccessibilitySystem.Client,
   ) async throws -> Self? {

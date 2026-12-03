@@ -148,7 +148,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
     case .lastFocusedWindow: return argument == "--across-spaces" ? .succeeded : .noOp
-    case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
+    case .openApp, .openAppInSpace: return argument == "com.example.fixture" ? .succeeded : .noOp
     case .typeText: return argument == "one two" ? .succeeded : .noOp
     case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
     case .desktopSpace, .moveWindowToDesktop: return argument == "3" ? .succeeded : .noOp
@@ -185,6 +185,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.app", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("open.app", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("open.app.in-space", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("open.app.in-space", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.url", argument: "", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("text.type", argument: "one two", at: endpoint).commandRun == .succeeded)

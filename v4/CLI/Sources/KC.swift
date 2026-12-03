@@ -12,7 +12,7 @@ enum KC {
          kc workflow run <workflow-id> [--json]
          kc command list [--json]
          kc command run <command-id> [--json]
-         kc command run open.app <bundle-id> [--json]
+         kc command run open.app <bundle-id> [--switch-space] [--json]
          kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
          kc command run open.url <http-or-https-url> [--json]
          kc command run text.insert|text.paste|text.type <text> [--json]
@@ -69,11 +69,15 @@ enum KC {
   }
 
   private static func runCommand(_ arguments: ArraySlice<String>) {
-    guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
+    guard var id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
 
     var options = arguments.dropFirst()
     let json = options.last == "--json"
     if json { options.removeLast() }
+    if id == ServiceIPC.CommandID.openApp.rawValue, options.count == 2, options.last == "--switch-space" {
+      id = ServiceIPC.CommandID.openAppInSpace.rawValue
+      options.removeLast()
+    }
     let command = ServiceIPC.CommandID(rawValue: id)
     guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
 

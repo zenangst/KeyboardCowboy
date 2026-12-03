@@ -25,6 +25,7 @@ final class PreviousWindowFocus {
   private var observedPID: pid_t?
   private var capture: Task<Void, Never>?
   private var history = History()
+  private var lastByPID: [pid_t: Window] = [:]
   private var switching = false
   private var started = false
 
@@ -38,6 +39,19 @@ final class PreviousWindowFocus {
         MainActor.assumeIsolated { self?.refresh() }
       }
     }
+    observers.append(workspace.notificationCenter.addObserver(
+      forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main,
+    ) { [weak self] notification in
+      guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+
+      let pid = app.processIdentifier
+      let launchDate = app.launchDate
+      MainActor.assumeIsolated {
+        guard let self, self.lastByPID[pid]?.launchDate == launchDate else { return }
+
+        self.lastByPID.removeValue(forKey: pid)
+      }
+    })
     refresh()
   }
 
@@ -49,6 +63,19 @@ final class PreviousWindowFocus {
     observedPID = nil
     capture?.cancel()
     capture = nil
+    lastByPID.removeAll()
+  }
+
+  func lastWindow(in app: NSRunningApplication) -> Window? {
+    guard let target = lastByPID[app.processIdentifier], target.launchDate == app.launchDate,
+          target.exists(onScreenOnly: false) else { return nil }
+
+    return target
+  }
+
+  private func record(_ window: Window) {
+    history.record(window)
+    lastByPID[window.pid] = window
   }
 
   private func refresh() {
@@ -77,7 +104,7 @@ final class PreviousWindowFocus {
         guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication == app else { return }
 
         if let window = try? await Window.focused(in: app, using: accessibility), !Task.isCancelled {
-          history.record(window)
+          record(window)
           return
         }
         try? await Task.sleep(for: .milliseconds(30))
@@ -90,7 +117,7 @@ final class PreviousWindowFocus {
     else { return false }
 
     capture?.cancel()
-    history.record(source)
+    record(source)
     guard let target = history.previous, let app = NSRunningApplication(processIdentifier: target.pid),
           app.launchDate == target.launchDate, !app.isHidden, !app.isTerminated else { return false }
 
@@ -106,7 +133,7 @@ final class PreviousWindowFocus {
     }
     guard try await target.focus(using: accessibility) else { return false }
 
-    history.record(target)
+    record(target)
     return true
   }
 }

@@ -124,6 +124,10 @@ public extension AccessibilitySystem {
       try relatedElement(kAXFocusedWindowAttribute, of: application)
     }
 
+    public func mainWindow() throws -> Element? {
+      try relatedElement(kAXMainWindowAttribute, of: application)
+    }
+
     public func focusedElementInApplication() throws -> Element? {
       try relatedElement(kAXFocusedUIElementAttribute, of: application)
     }

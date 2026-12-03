@@ -92,6 +92,7 @@ public enum ServiceIPC {
     case fillAllWindows = "window.fill-all"
     case minimizeAllWindows = "window.minimize-all"
     case openApp = "open.app"
+    case openAppInSpace = "open.app.in-space"
     case openURL = "open.url"
     case insertText = "text.insert"
     case pasteText = "text.paste"
@@ -111,7 +112,8 @@ public enum ServiceIPC {
 
     public var requiresArgument: Bool {
       switch self {
-      case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut, .closeApp, .hideApp, .unhideApp: true
+      case .openApp, .openAppInSpace, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
+           .closeApp, .hideApp, .unhideApp: true
       case .setKeyboardMode, .desktopSpace, .moveWindowToDesktop: true
       default: false
       }

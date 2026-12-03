@@ -14,7 +14,7 @@ kc workflow list [--json]
 kc workflow run <workflow-id> [--json]
 kc command list [--json]
 kc command run <command-id> [--json]
-kc command run open.app <bundle-id> [--json]
+kc command run open.app <bundle-id> [--switch-space] [--json]
 kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
 kc command run window.focus.last [--across-spaces] [--json]
 kc command run open.url <http-or-https-url> [--json]
@@ -205,6 +205,21 @@ first, and `space.previous` go from the first to the last. Without
 without usable history are also no-ops. The gesture avoids the standard long
 slide, but brief transition motion can still be visible. Speed tuning is
 not exposed.
+
+## Fast app switching
+
+```sh
+kc command run open.app com.superlogical.rex --switch-space
+```
+
+On macOS 27, `--switch-space` tries the last window v4 saw focused in the
+running app, then the app's Accessibility window. When the target is off
+screen, `kc` jumps to its Space before activating the app, then raises that
+window without moving or resizing it. Keep the pointer on the target display.
+If there is no known, unambiguous target, the app is hidden or not running,
+or fast switching is unavailable, the command opens the app normally.
+The same operation is available as `open.app.in-space <bundle-id>` in the
+direct command list.
 
 ## Direct commands
 
