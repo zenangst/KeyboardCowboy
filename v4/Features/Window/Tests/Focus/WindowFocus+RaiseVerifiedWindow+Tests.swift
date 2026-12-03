@@ -16,7 +16,7 @@ import Testing
     },
     raise: { calls.append("raise:\($0)") },
   )
-  #expect(accepted)
+  #expect(accepted == .raised)
   #expect(calls == ["other", "target", "target", "revalidate", "raise:target"])
 }
 
@@ -35,7 +35,18 @@ import Testing
       isCurrent: { fixture.current },
       raise: { _ in Issue.record("Unverified target must not be raised") },
     )
-    #expect(!accepted)
+    #expect(accepted == .stale)
+  }
+}
+
+@Test func verifiedRaiseDistinguishesAnIneligibleTargetFromAStaleSelection() throws {
+  for current in [true, false] {
+    let result = try Operation.RaiseVerifiedWindow.run(
+      id: 42, windows: { [42] }, identity: { _ in 42 }, isCurrent: { current },
+      isEligible: { _ in false },
+      raise: { _ in Issue.record("An ineligible target must not be raised") },
+    )
+    #expect(result == (current ? .ineligible : .stale))
   }
 }
 

@@ -44,10 +44,17 @@ public extension WindowFocus {
         }
       }
 
-      guard order.count > 1, let index = order.firstIndex(of: focusedWindowID) else { return nil }
+      return target(direction, from: focusedWindowID, excluding: [])
+    }
 
-      let step = direction == .next ? 1 : order.count - 1
-      return order[(index + step) % order.count]
+    func target(_ direction: Direction, from focusedWindowID: CGWindowID, excluding excluded: Set<CGWindowID>) -> CGWindowID? {
+      guard order.count > 1, let index = order.firstIndex(of: focusedWindowID) else { return nil }
+      for distance in 1 ..< order.count {
+        let step = direction == .next ? distance : order.count - distance
+        let target = order[(index + step) % order.count]
+        if !excluded.contains(target) { return target }
+      }
+      return nil
     }
 
     public mutating func reset() {

@@ -17,6 +17,13 @@ extension Operation {
         if case .spaceRing = self { return true }
         return false
       }
+
+      var usesSpatialFilter: Bool {
+        switch self {
+        case .spaceRing, .stack: false
+        default: true
+        }
+      }
     }
 
     private let accessibility: AccessibilitySystem.Client
@@ -66,7 +73,8 @@ extension Operation {
       guard let focused = try await focusedID(of: source.processIdentifier),
             revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
 
-      let inventory = Self.inventory(forSpaceRing: usesSpaceRing)
+      let usesSpatialFilter = selection.usesSpatialFilter
+      let inventory = Self.inventory(usesSpatialFilter: usesSpatialFilter)
       let anchors = inventory.filter { $0.id == focused }
       guard anchors.count == 1, let anchor = anchors.first, anchor.owner == source.processIdentifier else {
         return false
@@ -78,19 +86,21 @@ extension Operation {
 
         return !app.isHidden && !app.isTerminated
       }
-      let id: CGWindowID?
+      var selected: CGWindowID?
+      let stackDirection: WindowFocus.StackCycle.Direction?
+      if case let .stack(direction) = selection { stackDirection = direction } else { stackDirection = nil }
       switch selection {
       case let .center(display, visibleFrame, spacing):
-        id = center.select(in: display, visibleFrame: visibleFrame, spacing: spacing, windows: eligible.map(\.spatialWindow),
+        selected = center.select(in: display, visibleFrame: visibleFrame, spacing: spacing, windows: eligible.map(\.spatialWindow),
                            focusedWindowID: focused)
       case let .quarter(region, display, spacing):
         center.reset()
-        id = quarter.select(region, in: display, spacing: spacing, windows: eligible.map(\.spatialWindow),
+        selected = quarter.select(region, in: display, spacing: spacing, windows: eligible.map(\.spatialWindow),
                             focusedWindowID: focused)
       case let .directional(operation):
         resetCycles()
         let candidates = eligible.map { (id: $0.id, owner: $0.owner, frame: $0.frame) }
-        id = try await accessibility.withApplication(
+        selected = try await accessibility.withApplication(
           processIdentifier: source.processIdentifier) { [revision] session in
             try operation(
               anchorID: focused,
@@ -104,49 +114,64 @@ extension Operation {
 
         spaceRing.update(eligible)
         spaceRing.observeFocus(windowID: focused, owner: source.processIdentifier)
-        id = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
+        selected = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
       case let .stack(direction):
-        id = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
+        selected = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
       }
-      guard let id, let candidate = eligible.first(where: { $0.id == id }),
-            let target = NSRunningApplication(processIdentifier: candidate.owner) else { return false }
 
-      // Re-read focus before entering the target transaction. Never retarget this invocation.
-      guard try await focusedID(of: source.processIdentifier) == focused,
-            revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
+      var excluded: Set<CGWindowID> = []
+      while let id = selected, let candidate = eligible.first(where: { $0.id == id }),
+            let target = NSRunningApplication(processIdentifier: candidate.owner) {
+        guard try await focusedID(of: source.processIdentifier) == focused,
+              revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
 
-      let raised = try await accessibility.withApplication(processIdentifier: candidate.owner) { [revision] session in
-        try RaiseVerifiedWindow.run(
-          id: id, windows: session.windows, identity: session.windowIDCandidate(for:),
-          isCurrent: {
-            if source == target {
-              guard let current = try session.focusedWindow(),
-                    try session.windowIDCandidate(for: current) == focused else { return false }
-            }
-            let fresh = Self.inventory(forSpaceRing: usesSpaceRing)
-            return Self.isCurrent(candidate, in: target, inventory: fresh)
-              && Self.isCurrent(anchor, in: source, inventory: fresh)
-              && NSWorkspace.shared.frontmostApplication == source && revision.withLock { $0 } == stamp
-          },
-          raise: {
-            try session.checkpoint()
-            try session.perform(.raise, on: $0)
-          },
-        )
+        let result = try await accessibility.withApplication(processIdentifier: candidate.owner) { [revision] session in
+          try RaiseVerifiedWindow.run(
+            id: id, windows: session.windows, identity: session.windowIDCandidate(for:),
+            isCurrent: {
+              if source == target {
+                guard let current = try session.focusedWindow(),
+                      try session.windowIDCandidate(for: current) == focused else { return false }
+              }
+              let fresh = Self.inventory(usesSpatialFilter: usesSpatialFilter)
+              return Self.isCurrent(candidate, in: target, inventory: fresh)
+                && Self.isCurrent(anchor, in: source, inventory: fresh)
+                && NSWorkspace.shared.frontmostApplication == source && revision.withLock { $0 } == stamp
+            },
+            isEligible: {
+              // Some apps expose non-key overlays as layer-zero AX system dialogs.
+              stackDirection == nil || (try? session.read(.subrole, of: $0)) != NSAccessibility.Subrole.systemDialog.rawValue
+            },
+            raise: {
+              try session.checkpoint()
+              try session.perform(.raise, on: $0)
+            },
+          )
+        }
+        try Task.checkCancellation()
+        guard revision.withLock({ $0 }) == stamp else { return false }
+
+        // Only skip confirmed ineligible targets. Never retarget after attempting a raise.
+        if result == .ineligible, let stackDirection {
+          excluded.insert(id)
+          selected = stack.target(stackDirection, from: focused, excluding: excluded)
+          continue
+        }
+        guard result == .raised,
+              Self.isCurrent(candidate, in: target, inventory: Self.inventory(usesSpatialFilter: usesSpatialFilter))
+        else { return false }
+
+        if NSWorkspace.shared.frontmostApplication != target {
+          guard NSWorkspace.shared.frontmostApplication == source, target.activate(from: source) else { return false }
+        }
+        let observed = try await focusedID(of: candidate.owner)
+        guard revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == target, observed == id
+        else { return false }
+
+        if usesSpaceRing { spaceRing.observeFocus(windowID: id, owner: candidate.owner) }
+        return true
       }
-      try Task.checkCancellation()
-      guard raised, revision.withLock({ $0 }) == stamp,
-            Self.isCurrent(candidate, in: target, inventory: Self.inventory(forSpaceRing: usesSpaceRing)) else { return false }
-
-      if NSWorkspace.shared.frontmostApplication != target {
-        guard NSWorkspace.shared.frontmostApplication == source, target.activate(from: source) else { return false }
-      }
-      let observed = try await focusedID(of: candidate.owner)
-      guard revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == target, observed == id
-      else { return false }
-
-      if usesSpaceRing { spaceRing.observeFocus(windowID: id, owner: candidate.owner) }
-      return true
+      return false
     }
 
     private func resetCycles() {
@@ -174,7 +199,7 @@ extension Operation {
         && matches[0].frame == candidate.frame
     }
 
-    private nonisolated static func inventory(forSpaceRing: Bool) -> [WindowFocus.SpaceRing.Window] {
+    private nonisolated static func inventory(usesSpatialFilter: Bool) -> [WindowFocus.SpaceRing.Window] {
       guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] else { return [] }
 
@@ -189,7 +214,7 @@ extension Operation {
               let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
 
         let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name)
-        guard forSpaceRing ? window.isEligible : window.isSpatiallyEligible else { return nil }
+        guard usesSpatialFilter ? window.isSpatiallyEligible : window.isEligible else { return nil }
 
         return window
       }

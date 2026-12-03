@@ -62,9 +62,10 @@ package extension HostInput {
       case "space-switch":
         try await smokeSpaceSwitch(session, source: pid, allowed: allowed)
       case "stack":
-        for index in 1 ... 5 {
-          let focused = try await session.cycleWindowStack()
-          log.notice("Window stack hop \(index, privacy: .public) observed: \(focused, privacy: .public)")
+        let directions: [WindowFocus.StackCycle.Direction] = [.next, .next, .next, .previous, .next, .next, .previous]
+        for (index, direction) in directions.enumerated() {
+          let focused = try await session.cycleWindowStack(direction)
+          log.notice("Window stack hop \(index + 1, privacy: .public) observed: \(focused, privacy: .public)")
           guard focused else { return }
 
           try await Task.sleep(for: .milliseconds(250))

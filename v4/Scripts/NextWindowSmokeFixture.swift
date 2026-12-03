@@ -47,8 +47,10 @@ struct NextWindowSmokeFixture {
     app.run()
   }
 
-  private static func crossAppWindow(_ title: String, at origin: CGPoint) -> NSWindow {
-    let window = NSWindow(contentRect: CGRect(origin: origin, size: CGSize(width: 330, height: 220)),
+  private static func crossAppWindow(
+    _ title: String, at origin: CGPoint, size: CGSize = CGSize(width: 330, height: 220),
+  ) -> NSWindow {
+    let window = NSWindow(contentRect: CGRect(origin: origin, size: size),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     window.title = title
     window.isReleasedWhenClosed = false
@@ -116,7 +118,7 @@ struct NextWindowSmokeFixture {
     let origin = stack ? CGPoint(x: visible.minX + visible.width / 7, y: visible.minY + visible.height / 5)
       : CGPoint(x: visible.minX + 45, y: visible.minY + 45)
     // Open the rear member before launching the peer, then bring only the anchor forward.
-    let rear = stack ? crossAppWindow("Fixture rear", at: origin) : nil
+    let rear = stack ? crossAppWindow("Fixture rear", at: origin, size: CGSize(width: 260, height: 180)) : nil
     let anchor = crossAppWindow("Fixture anchor", at: origin)
     defer {
       if rear?.isVisible == true { rear?.close() }
@@ -158,12 +160,12 @@ struct NextWindowSmokeFixture {
         let reporter = PeerKeyReporter(state: directory.appendingPathComponent("anchor-key"), trace: trace)
         anchor.delegate = reporter
         rear.delegate = reporter
-        var closedRear = false
+        var anchorVisits = 0
         reporter.onKey = { window in
-          if window === anchor, !closedRear {
-            closedRear = true
-            rear.close()
-          }
+          guard window === anchor else { return }
+
+          anchorVisits += 1
+          if anchorVisits == 2 { rear.close() }
         }
         defer {
           anchor.delegate = nil
@@ -171,12 +173,13 @@ struct NextWindowSmokeFixture {
         }
         try await launchService(service, command: ["--smoke-spatial-focus", a, "stack", b])
         let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
-        guard observed == ["Peer target", "Fixture rear", "Fixture anchor", "Peer target", "Fixture anchor"],
-              closedRear, !rear.isVisible, app.isActive, anchor.isKeyWindow else {
-          return "FAIL: unexpected stack key trace: \(observed); rear closed: \(closedRear)"
+        guard observed == ["Peer target", "Fixture rear", "Fixture anchor", "Fixture rear", "Fixture anchor",
+                           "Peer target", "Fixture anchor"],
+              !rear.isVisible, app.isActive, anchor.isKeyWindow else {
+          return "FAIL: unexpected stack key trace: \(observed); rear closed: \(!rear.isVisible)"
         }
 
-        return "PASS: cross-app stack preserved its order, wrapped, and skipped a window closed mid-cycle"
+        return "PASS: cross-app stack included the compact window, wrapped both ways, and skipped it after closing"
       }
       if let mode {
         let minimized = crossAppWindow("Minimized decoy", at: CGPoint(x: origin.x, y: origin.y + 270))

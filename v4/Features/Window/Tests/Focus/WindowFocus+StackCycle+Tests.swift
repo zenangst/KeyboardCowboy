@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-import WindowFeature
+@testable import WindowFeature
 
 private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 100) -> WindowFocus.SpatialWindow {
   .init(id: id, frame: CGRect(x: x, y: 420, width: width, height: 100))
@@ -16,6 +16,24 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: [a, c, b], focusedWindowID: a.id) == b.id)
   #expect(cycle.select(windows: [b, a, c], focusedWindowID: b.id) == c.id)
   #expect(cycle.select(windows: [c, b, a], focusedWindowID: c.id) == a.id)
+}
+
+@Test func stackWrapsPastVerifiedNonKeyOverlaysInBothDirections() {
+  let a = stackWindow(1)
+  let overlayB = stackWindow(20)
+  let b = stackWindow(2)
+  let c = stackWindow(3)
+  let overlayA = stackWindow(10)
+  var cycle = WindowFocus.StackCycle()
+
+  #expect(cycle.select(windows: [a, overlayB, b, c, overlayA], focusedWindowID: a.id) == overlayB.id)
+  #expect(cycle.target(.next, from: a.id, excluding: [overlayB.id]) == b.id)
+  #expect(cycle.target(.next, from: b.id, excluding: []) == c.id)
+  #expect(cycle.target(.next, from: c.id, excluding: [overlayA.id]) == a.id)
+  #expect(cycle.target(.previous, from: a.id, excluding: [overlayA.id]) == c.id)
+  #expect(cycle.target(.previous, from: c.id, excluding: []) == b.id)
+  #expect(cycle.target(.previous, from: b.id, excluding: [overlayB.id]) == a.id)
+  #expect(cycle.target(.next, from: a.id, excluding: [overlayA.id, overlayB.id, b.id, c.id]) == nil)
 }
 
 @Test func stackOnlyIncludesSubstantialDirectOverlapBehindTheAnchor() {

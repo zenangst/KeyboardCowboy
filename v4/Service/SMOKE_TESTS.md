@@ -462,8 +462,9 @@ original app and window. The smoke limits selection to the two fixture
 processes and requires at least 920×590 visible points.
 
 Use `v4/Scripts/smoke-next-window.sh --stack [app-path]` to verify that
-Cycle Window Stack follows overlapping windows across apps, wraps, and skips
-a window closed mid-cycle. It opens and closes disposable fixture windows.
+Cycle Window Stack follows three overlapping windows across apps, including a
+compact window, wraps in both directions, and skips the compact window after
+it closes mid-cycle. It opens and closes disposable fixture windows.
 
 Use `v4/Scripts/smoke-next-window.sh --space-ring [app-path]` to verify
 current-Space Next wraparound and Previous history across the same disposable
