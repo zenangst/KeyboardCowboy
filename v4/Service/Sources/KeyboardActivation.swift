@@ -8,12 +8,20 @@ import OSLog
 @MainActor
 final class KeyboardActivation {
   static let syntheticSignature: Int64 = 0x4B43_5634
-  private static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+  private static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+  nonisolated private static let sequenceTimeout = Duration.milliseconds(750)
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "KeyboardActivation")
+  private let startedAt = ContinuousClock.now
   private var tap: MachPortSystem.EventTap?
+  private var tapIntercepts = false
+  private var applicationObserver: NSObjectProtocol?
   private(set) var isRemapping = false
-  private var binding: (matcher: KeyboardTriggers.Matcher, run: @MainActor (String, pid_t) async -> Void)?
+  private var binding: (matcher: MatchingSession, usesLeader: Bool, run: @MainActor (String, pid_t) async -> Void)?
   private var pending: Task<Void, Never>?
+  private var leader = LeaderInput()
+  private var leaderTarget: NSRunningApplication?
+  private var leaderTimeout: Task<Void, Never>?
+  private let replayPoster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: syntheticSignature)
 
   var isRemappingTapEnabled: Bool { isRemapping && tap?.isEnabled == true }
 
@@ -21,13 +29,17 @@ final class KeyboardActivation {
     from document: ConfigurationDocument?, activeModeID: String?,
     run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
-    stop()
+    clearBinding(replayLeader: true)
+    defer { refreshTap() }
     guard let file = document?.file, !file.requiresActivationReview else { return }
 
     let routes = file.keyboardActivations(activeModeID: activeModeID)
-    guard !routes.isEmpty, checkPermissions() else { return }
+    let canReplay = CGPreflightPostEventAccess()
+    let sequences = file.keyboardSequenceActivations().filter { $0.sequence.leaderKey != true || canReplay }
+    guard !routes.isEmpty || !sequences.isEmpty, checkPermissions() else { return }
 
-    let rules = routes.map { route in
+    // Single chords previously ignored the Fn flag. Keep both forms working.
+    let rules = routes.flatMap { route in
       let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
         switch modifier {
         case .command: flags.insert(.maskCommand)
@@ -36,17 +48,48 @@ final class KeyboardActivation {
         case .shift: flags.insert(.maskShift)
         }
       }
-      return KeyboardTriggers.Rule(
-        workflowID: route.workflowID,
-        signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
-        allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
+      return [flags, flags.union(.maskSecondaryFn)].map { flags in
+        KeyboardTriggers.Rule(
+          workflowID: route.workflowID,
+          signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
+          allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
+          disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
+          passthrough: true, allowRepeat: false,
+        )
+      }
+    }
+    let sequenceRules = sequences.map { route in
+      KeyboardTriggers.Rule(
+        workflowID: route.workflowID, signature: Self.signature(for: route.sequence.first),
+        allowedBundleIdentifiers: route.sequence.bundleIdentifier.map { [$0] } ?? [],
         disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
-        passthrough: true,
-        allowRepeat: false,
+        continuation: [Self.signature(for: route.sequence.second)],
+        passthrough: route.sequence.leaderKey != true, allowRepeat: false,
       )
     }
-    binding = (KeyboardTriggers.Matcher(rules: rules), run)
-    startListening()
+    binding = (MatchingSession(rules: rules + sequenceRules), sequences.contains { $0.sequence.leaderKey == true }, run)
+    if !sequences.isEmpty {
+      applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.abandonSequence(replay: false) }
+      }
+    }
+  }
+
+  private static func signature(
+    for chord: ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord,
+  ) -> KeyboardTriggers.Signature {
+    let flags = chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+      switch modifier {
+      case .command: flags.insert(.maskCommand)
+      case .control: flags.insert(.maskControl)
+      case .option: flags.insert(.maskAlternate)
+      case .shift: flags.insert(.maskShift)
+      case .function: flags.insert(.maskSecondaryFn)
+      }
+    }
+    return .init(keyCode: chord.keyCode, flags: flags.rawValue)
   }
 
   /// A single tap is installed at a time. Its callback routes physical input
@@ -62,23 +105,25 @@ final class KeyboardActivation {
       syntheticSignature: Self.syntheticSignature,
       handler: { [weak self] event in
         let forwards = MainActor.assumeIsolated {
-          Self.route(event, remap: remap) { event in
-            // A fail-open remap may have stopped this tap during the callback.
-            guard let self, self.isRemapping else { return }
-
-            self.match(event)
-          }
+          self?.handle(event, remap: remap, requiresRemapping: true) ?? true
         }
         return forwards ? .passThrough : .suppress
       },
-      onDisruption: { reason in MainActor.assumeIsolated { onDisruption(reason) } },
+      onDisruption: { [weak self] reason in
+        MainActor.assumeIsolated {
+          self?.abandonSequence(replay: false)
+          self?.leader = .init()
+          onDisruption(reason)
+        }
+      },
     )
     do {
       try tap.start()
       self.tap = tap
+      tapIntercepts = true
       isRemapping = true
     } catch {
-      startListening()
+      refreshTap()
       throw error
     }
   }
@@ -88,28 +133,37 @@ final class KeyboardActivation {
 
     stopTap()
     isRemapping = false
-    startListening()
+    refreshTap()
   }
 
-  private func startListening() {
-    guard tap == nil, binding != nil else { return }
+  private func refreshTap() {
+    guard !isRemapping else { return }
+
+    guard binding != nil || leader.isDraining else {
+      stopTap()
+      return
+    }
+    let intercepts = binding?.usesLeader == true || leader.isDraining
+    guard tap == nil || tapIntercepts != intercepts else { return }
+
+    stopTap()
 
     let tap = MachPortSystem.EventTap(
       configuration: .init(
-        placement: .tailAppendEventTap,
-        options: .listenOnly,
-        eventMask: 1 << CGEventType.keyDown.rawValue,
+        placement: intercepts ? .headInsertEventTap : .tailAppendEventTap,
+        options: intercepts ? .defaultTap : .listenOnly,
+        eventMask: intercepts ? MachPortSystem.TapConfiguration.keyboardEventMask : 1 << CGEventType.keyDown.rawValue,
       ),
       syntheticSignature: Self.syntheticSignature,
       handler: { [weak self] event in
-        MainActor.assumeIsolated {
-          _ = Self.route(event, remap: { _ in true }) { self?.match($0) }
+        let forwards = MainActor.assumeIsolated {
+          self?.handle(event, remap: { _ in true }) ?? true
         }
-        return .passThrough
+        return forwards ? .passThrough : .suppress
       },
       onDisruption: { [weak self] _ in
         MainActor.assumeIsolated {
-          self?.stop()
+          self?.stopAfterDisruption()
           self?.log.info("Keyboard observation stopped after disruption.")
         }
       },
@@ -117,8 +171,10 @@ final class KeyboardActivation {
     do {
       try tap.start()
       self.tap = tap
+      tapIntercepts = intercepts
       log.info("Keyboard activation trigger installed.")
     } catch {
+      leader = .init()
       log.error("Keyboard observation could not start.")
     }
   }
@@ -142,25 +198,146 @@ final class KeyboardActivation {
     .init(eventKeyCode: event.keyCode, flags: event.event.flags.intersection(modifiers).rawValue)
   }
 
-  private func match(_ event: MachPortSystem.InterceptedEvent) {
-    guard pending == nil, let binding, let signature = Self.signature(for: event),
-          let app = NSWorkspace.shared.frontmostApplication,
-          let id = binding.matcher.match(signature, frontmostBundleIdentifier: app.bundleIdentifier) else { return }
+  private func handle(
+    _ event: MachPortSystem.InterceptedEvent,
+    remap: (MachPortSystem.InterceptedEvent) -> Bool,
+    requiresRemapping: Bool = false,
+  ) -> Bool {
+    var matchesForward = true
+    let forwards = Self.route(event, remap: { event in
+      if let code = UInt16(exactly: event.keyCode),
+         leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat) {
+        if !leader.isDraining, binding?.usesLeader != true, !isRemapping {
+          // Reconfigure after returning the last suppressed key-up to this tap.
+          Task { [weak self] in self?.refreshTap() }
+        }
+        return false
+      }
+      return remap(event)
+    }) { event in
+      // A fail-open remap may have stopped its tap during the callback.
+      if !requiresRemapping || isRemapping { matchesForward = match(event) }
+    }
+    return forwards && matchesForward
+  }
 
-    enqueue(id, pid: app.processIdentifier, run: binding.run)
+  private func match(_ event: MachPortSystem.InterceptedEvent) -> Bool {
+    guard pending == nil, let signature = Self.signature(for: event),
+          let app = NSWorkspace.shared.frontmostApplication else { return true }
+
+    if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
+    guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
+                                                 pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+    else { return true }
+    if decision.disposition == .suppress, !CGPreflightPostEventAccess() {
+      abandonSequence(replay: false)
+      return true
+    }
+
+    let previousTarget = leaderTarget
+    leaderTimeout?.cancel()
+    leaderTimeout = nil
+    leaderTarget = nil
+    if let unused = leader.receive(signature, decision: decision) { replay(unused, to: previousTarget) }
+    if leader.prefix != nil {
+      leaderTarget = app
+      leaderTimeout = Task { [weak self] in
+        do { try await Task.sleep(for: Self.sequenceTimeout) } catch { return }
+        guard !Task.isCancelled else { return }
+
+        self?.abandonSequence(replay: true)
+      }
+    }
+    if case let .exact(id) = decision.match, let run = binding?.run {
+      enqueue(id, pid: app.processIdentifier, run: run)
+    }
+    return decision.disposition == .passThrough
+  }
+
+  struct MatchingSession {
+    private var session: KeyboardTriggers.SequenceSession
+    private var pid: pid_t?
+
+    init(rules: [KeyboardTriggers.Rule]) {
+      session = .init(matcher: .init(rules: rules), timeout: KeyboardActivation.sequenceTimeout)
+    }
+
+    mutating func receive(
+      _ signature: KeyboardTriggers.Signature, at time: Duration, pid: pid_t, bundleID: String?,
+    ) -> String? {
+      guard case let .exact(id) = decide(signature, at: time, pid: pid, bundleID: bundleID).match else { return nil }
+
+      return id
+    }
+
+    mutating func decide(
+      _ signature: KeyboardTriggers.Signature, at time: Duration, pid: pid_t, bundleID: String?,
+    ) -> KeyboardTriggers.Decision {
+      if self.pid != pid {
+        reset()
+        self.pid = pid
+      }
+      return session.receiveDecision(signature, at: time, frontmostBundleIdentifier: bundleID)
+    }
+
+    mutating func reset() {
+      pid = nil
+      session.reset()
+    }
   }
 
   /// Stop workflow matching independently of the remaps file and active tap.
   func stop() {
+    clearBinding(replayLeader: true)
+    refreshTap()
+  }
+
+  private func clearBinding(replayLeader: Bool) {
+    abandonSequence(replay: replayLeader)
     binding = nil
-    if !isRemapping { stopTap() }
+    if let applicationObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(applicationObserver)
+      self.applicationObserver = nil
+    }
     pending?.cancel()
     pending = nil
   }
 
   private func stopTap() {
+    abandonSequence(replay: true)
     tap?.stop()
     tap = nil
+  }
+
+  private func stopAfterDisruption() {
+    clearBinding(replayLeader: false)
+    leader = .init()
+    stopTap()
+  }
+
+  private func abandonSequence(replay shouldReplay: Bool) {
+    leaderTimeout?.cancel()
+    leaderTimeout = nil
+    if let unused = leader.takePrefix(), shouldReplay { replay(unused, to: leaderTarget) }
+    leaderTarget = nil
+    binding?.matcher.reset()
+  }
+
+  private func replay(_ signature: KeyboardTriggers.Signature, to target: NSRunningApplication?) {
+    guard let target, let launchDate = target.launchDate, !target.isTerminated,
+          NSWorkspace.shared.frontmostApplication == target, CGPreflightPostEventAccess() else { return }
+
+    do {
+      let flags = CGEventFlags(rawValue: signature.flags)
+      let down = try replayPoster.createEvent(keyCode: signature.keyCode, action: .down, flags: flags)
+      let up = try replayPoster.createEvent(keyCode: signature.keyCode, action: .up, flags: flags)
+      guard NSWorkspace.shared.frontmostApplication == target, target.launchDate == launchDate else { return }
+
+      down.postToPid(target.processIdentifier)
+      up.postToPid(target.processIdentifier)
+    } catch {
+      log.error("Could not prepare an unused leader key pair for replay")
+    }
   }
 
   private func enqueue(_ id: String, pid: pid_t, run: @escaping @MainActor (String, pid_t) async -> Void) {
@@ -174,7 +351,7 @@ final class KeyboardActivation {
 
   private func checkPermissions() -> Bool {
     guard CGPreflightListenEventAccess(), AXIsProcessTrusted() else {
-      stop()
+      stopAfterDisruption()
       log.info("Keyboard activation inactive: Input Monitoring or Accessibility permission is missing.")
       return false
     }

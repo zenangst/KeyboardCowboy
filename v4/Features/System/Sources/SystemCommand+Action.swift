@@ -1,12 +1,12 @@
 public extension SystemCommand {
   enum Action: String, Codable, CaseIterable, Sendable {
     case activateLastApplication
-    case missionControl
     case applicationWindows
-    case showDesktop
+    case fillAllOpenWindows
     case hideAllApps
     case minimizeAllOpenWindows
+    case missionControl
+    case showDesktop
     case showNotificationCenter
-    case fillAllOpenWindows
   }
 }

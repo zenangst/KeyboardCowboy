@@ -16,6 +16,7 @@ public extension ConfigurationFile {
     public let legacyTriggerWorkflows: [Workflow]
     public let applicationActivation: ApplicationActivation?
     public let keyboardActivations: [KeyboardActivation]
+    public let keyboardSequenceActivations: [KeyboardSequenceActivation]
   }
 
   struct ApplicationActivation: Sendable {
@@ -46,6 +47,24 @@ public extension ConfigurationFile {
     fileprivate var layer: Layer { .init(signature: signature, modeID: chord.modeID) }
   }
 
+  struct KeyboardSequenceActivation: Sendable {
+    public let workflowID: String
+    public let sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation
+    public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
+
+    fileprivate struct Signature: Hashable {
+      let first: UInt16
+      let second: UInt16
+      let firstModifiers: Set<ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord.Modifier>
+      let secondModifiers: Set<ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord.Modifier>
+    }
+
+    fileprivate var signature: Signature {
+      .init(first: sequence.first.keyCode, second: sequence.second.keyCode,
+            firstModifiers: Set(sequence.first.modifiers), secondModifiers: Set(sequence.second.modifiers))
+    }
+  }
+
   /// Describe effects the current Service supports after approval, without changing any settings.
   func activationReview() -> ActivationReview {
     var runnable: [ActivationReview.Workflow] = []
@@ -74,6 +93,7 @@ public extension ConfigurationFile {
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
       keyboardActivations: resolveKeyboardActivations(keyboardCandidates(), activeModeID: nil, preview: true),
+      keyboardSequenceActivations: keyboardSequenceActivations(),
     )
   }
 
@@ -85,26 +105,79 @@ public extension ConfigurationFile {
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
   var keyboardModeIDs: Set<String> { Set(keyboardCandidates().compactMap(\.chord.modeID)) }
 
-  private func keyboardCandidates() -> [KeyboardActivation] {
-    var candidates: [KeyboardActivation] = []
-    for configuration in configurations where configuration.userModes == nil {
-      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
-        for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
-          guard workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
-                let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
-                (chord.modeID != nil) == (workflow.keyboardModeActivation != nil),
-                chord.keyCode < 128,
-                chord.modifiers.contains(where: { $0 != .shift }),
-                Set(chord.modifiers).count == chord.modifiers.count,
-                chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
-                chord.modeID.map(Self.isModeID) ?? true,
-                workflow.executionSupport.supportsKeyboardActivation else { continue }
+  /// Resolve two-chord sequences without replacing existing single-chord claims.
+  func keyboardSequenceActivations() -> [KeyboardSequenceActivation] {
+    let counts = workflowIDCounts
+    let chords = keyboardCandidates()
+    var candidates: [KeyboardSequenceActivation] = []
+    for workflow in explicitKeyboardWorkflows {
+      guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
+            let sequence = workflow.keyboardSequenceActivation,
+            sequence.first.keyCode < 128, sequence.second.keyCode < 128,
+            sequence.first.modifiers.contains(where: { $0 != .shift }),
+            Set(sequence.first.modifiers).count == sequence.first.modifiers.count,
+            Set(sequence.second.modifiers).count == sequence.second.modifiers.count,
+            sequence.leaderKey != true || sequence.bundleIdentifier != nil,
+            sequence.bundleIdentifier.map(Self.isExactBundleID) ?? true else { continue }
 
-          candidates.append(.init(workflowID: workflow.id, chord: chord))
-        }
+      let prefix = Set(sequence.first.modifiers.compactMap {
+        ConfigurationDocument.Workflow.KeyboardActivation.Modifier(rawValue: $0.rawValue)
+      })
+      let scope = sequence.bundleIdentifier
+      guard !chords.contains(where: { route in
+        let otherScope = route.chord.bundleIdentifier
+        return route.chord.keyCode == sequence.first.keyCode && Set(route.chord.modifiers) == prefix
+          && (scope == nil || otherScope == nil || scope == otherScope)
+      }) else { continue }
+
+      candidates.append(.init(workflowID: workflow.id, sequence: sequence))
+    }
+    let compatible = candidates.filter { candidate in
+      guard candidate.sequence.leaderKey == true else { return true }
+
+      let signature = candidate.signature
+      let scope = candidate.sequence.bundleIdentifier
+      // A prefix must not suppress input that belongs to a listen-only binding.
+      return !candidates.contains { other in
+        other.sequence.leaderKey != true
+          && (other.sequence.bundleIdentifier == nil || other.sequence.bundleIdentifier == scope)
+          && other.signature.first == signature.first && other.signature.firstModifiers == signature.firstModifiers
       }
     }
-    return candidates
+    let claims = compatible.reduce(into: [KeyboardSequenceActivation.Signature: [String?: Int]]()) {
+      $0[$1.signature, default: [:]][$1.sequence.bundleIdentifier, default: 0] += 1
+    }
+    return compatible.compactMap { candidate in
+      let scope = candidate.sequence.bundleIdentifier
+      guard let scopes = claims[candidate.signature], scopes[scope] == 1,
+            counts[candidate.workflowID] == 1 else { return nil }
+
+      var route = candidate
+      if scope == nil { route.excludedBundleIdentifiers = Set(scopes.keys.compactMap { $0 }) }
+      return route
+    }
+  }
+
+  private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
+    configurations.filter { $0.userModes == nil }.flatMap(\.groups)
+      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }.flatMap(\.workflows)
+      .filter { $0.isEnabled && !$0.id.isEmpty && $0.executionSupport.supportsKeyboardActivation }
+  }
+
+  private func keyboardCandidates() -> [KeyboardActivation] {
+    explicitKeyboardWorkflows.compactMap { workflow in
+      guard workflow.keyboardSequenceActivation == nil,
+            workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
+            let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
+            (chord.modeID != nil) == (workflow.keyboardModeActivation != nil),
+            chord.keyCode < 128,
+            chord.modifiers.contains(where: { $0 != .shift }),
+            Set(chord.modifiers).count == chord.modifiers.count,
+            chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
+            chord.modeID.map(Self.isModeID) ?? true else { return nil }
+
+      return .init(workflowID: workflow.id, chord: chord)
+    }
   }
 
   private func resolveKeyboardActivations(

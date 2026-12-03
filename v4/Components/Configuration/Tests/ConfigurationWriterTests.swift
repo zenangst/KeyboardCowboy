@@ -170,6 +170,60 @@ private let source = #"""
   #expect(file.keyboardActivations().isEmpty)
 }
 
+@Test func twoChordActivationIsExplicitAndDoesNotShadowExistingChords() async throws {
+  let legacy = source.replacingOccurrences(
+    of: #""id":"first""#,
+    with: #""id":"first","keyboardSequenceActivation":{"first":{"keyCode":12,"modifiers":["function"]},"second":{"keyCode":1,"modifiers":[]}}"#,
+  )
+  let imported = try await imported(legacy)
+  let workflow = imported.configurations[0].groups[0].workflows[0]
+  #expect(workflow.keyboardSequenceActivation == nil)
+  #expect(workflow.legacyFields?["keyboardSequenceActivation"] != nil)
+
+  var file = try #require(ConfigurationReader.load(from: windowFocusFixtureURL).file)
+  var workflows = file.configurations[0].groups[0].workflows
+  let prefix = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 12, modifiers: [.control])
+  let suffix = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 1, modifiers: [])
+  workflows[0].keyboardSequenceActivation = .init(first: prefix, second: suffix)
+  workflows[1].keyboardSequenceActivation = .init(first: prefix, second: .init(keyCode: 2, modifiers: [.function]))
+  let app = "com.example.fixture"
+  workflows[2].keyboardSequenceActivation = .init(first: prefix, second: suffix, bundleIdentifier: app)
+  workflows[3].keyboardSequenceActivation = workflows[2].keyboardSequenceActivation
+  file.configurations[0].groups[0].workflows = workflows
+  let restored = try JSONDecoder().decode(ConfigurationFile.self, from: JSONEncoder().encode(file))
+  let routes = restored.activationReview().keyboardSequenceActivations
+  #expect(routes.map(\.workflowID) == [workflows[0].id, workflows[1].id])
+  #expect(routes.first?.excludedBundleIdentifiers == [app])
+  #expect(restored.keyboardActivations().isEmpty)
+
+  workflows[3].keyboardSequenceActivation = nil
+  workflows[3].keyboardModeActivation = .init(keyCode: 12, modifiers: [.control], modeID: "layout")
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardSequenceActivations().isEmpty)
+  #expect(file.keyboardActivations(activeModeID: "layout").map(\.workflowID) == [workflows[3].id])
+}
+
+@Test func leaderRequiresAnExactAppAndCannotShadowOrdinarySequences() throws {
+  var file = try #require(ConfigurationReader.load(from: windowFocusFixtureURL).file)
+  var workflows = file.configurations[0].groups[0].workflows
+  let first = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 12, modifiers: [.function])
+  let second = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 1, modifiers: [.function])
+  let app = "com.example.fixture"
+  workflows[0].keyboardSequenceActivation = .init(first: first, second: second, leaderKey: true)
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardSequenceActivations().isEmpty)
+
+  workflows[0].keyboardSequenceActivation = .init(first: first, second: second, bundleIdentifier: app, leaderKey: true)
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardSequenceActivations().first?.sequence.leaderKey == true)
+
+  workflows[1].keyboardSequenceActivation = .init(first: first, second: second)
+  file.configurations[0].groups[0].workflows = workflows
+  let ordinary = file.keyboardSequenceActivations()
+  #expect(ordinary.map(\.workflowID) == [workflows[1].id])
+  #expect(ordinary.first?.excludedBundleIdentifiers.isEmpty == true)
+}
+
 @Test func keyboardActivationScopesConflictsAndGlobalFallbackToTheExactApp() throws {
   let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
   var file = try #require(document.file)

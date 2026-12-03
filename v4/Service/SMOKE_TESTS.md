@@ -368,6 +368,38 @@ fixture and set `applicationActivationBundleID` on `window-stack` to the
 exact bundle identifier of a test app. Give that app at least two
 overlapping windows. Switch away and back to observe the focus change.
 
+### Two-chord keyboard activation
+
+In a copy of `SavedWindowFocusWorkflow.json`, add this to `window-stack`:
+
+```json
+"keyboardSequenceActivation": {
+  "first": { "keyCode": 12, "modifiers": ["control", "option"] },
+  "second": { "keyCode": 1, "modifiers": ["control", "option"] }
+}
+```
+
+Use a disposable app with overlapping windows and keys that aren't already
+bound in v3 or macOS. With the approved copy loaded, Control–Option–Q then
+Control–Option–S should move focus once. The first key, a wrong second key,
+and a second key pressed after 750 ms must not run the workflow. Hold Q long
+enough to repeat, then press S after 750 ms: the repeats must not refresh the
+deadline. Repeat with an app switch or config reload between the two chords.
+Verify both chords still reach the test app. Give `previous-in-stack` a
+single chord equal to the prefix and reload: only the single chord should run.
+
+### App-scoped leader key
+
+In the two-chord fixture above, set `leaderKey` to `true` and set
+`bundleIdentifier` to the disposable fixture's exact bundle ID. Verify a
+valid sequence moves focus once and neither key pair reaches the fixture.
+Press the prefix alone or use a wrong second chord: the prefix should appear
+once as a balanced pair, and the wrong chord should pass through. Change the
+config after the prefix to verify replay and cancellation in the same app.
+Switch to another app using the mouse with the prefix pending and verify
+the key is not replayed into either app. Keep the prefix held during reload
+or an app switch and verify that its physical repeat and release do not leak.
+
 ### Ordered keyboard activation
 
 In a copy of `SavedWindowFocusWorkflow.json`, add an explicit

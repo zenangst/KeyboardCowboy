@@ -57,6 +57,21 @@ extension SidebarSplit {
                     Text("Global except in: \(bundles).").font(.caption)
                   }
                 }
+                if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
+                  let chords = [route.sequence.first, route.sequence.second].map { chord in
+                    (chord.modifiers.map(\.rawValue) + ["key code \(chord.keyCode)"]).joined(separator: " + ")
+                  }
+                  Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
+                  if route.sequence.leaderKey == true {
+                    Text("Suppresses matched keystrokes and replays an unused prefix.").font(.caption)
+                  }
+                  if let bundle = route.sequence.bundleIdentifier {
+                    Text("Only when \(bundle) is frontmost.").font(.caption)
+                  } else if !route.excludedBundleIdentifiers.isEmpty {
+                    Text("Global except in: \(route.excludedBundleIdentifiers.sorted().joined(separator: ", ")).")
+                      .font(.caption)
+                  }
+                }
               }
             }
             Text("Legacy triggers and shortcuts stay inactive").font(.subheadline.bold())

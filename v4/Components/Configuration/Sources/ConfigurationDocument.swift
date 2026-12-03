@@ -41,6 +41,8 @@ public struct ConfigurationDocument: Sendable {
     public var keyboardActivation: KeyboardActivation?
     /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
     public var keyboardModeActivation: KeyboardActivation?
+    /// Separate from single chords so older Services cannot install the prefix alone.
+    public var keyboardSequenceActivation: KeyboardSequenceActivation?
     public var keyboardShortcuts: LegacyJSON?
     public var metadata: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
@@ -61,6 +63,35 @@ public struct ConfigurationDocument: Sendable {
         self.modifiers = modifiers
         self.bundleIdentifier = bundleIdentifier
         self.modeID = modeID
+      }
+    }
+
+    public struct KeyboardSequenceActivation: Codable, Sendable {
+      public struct Chord: Codable, Sendable {
+        public enum Modifier: String, Codable, Sendable {
+          case command, control, option, shift, function
+        }
+
+        public let keyCode: UInt16
+        public let modifiers: [Modifier]
+
+        public init(keyCode: UInt16, modifiers: [Modifier]) {
+          self.keyCode = keyCode
+          self.modifiers = modifiers
+        }
+      }
+
+      public let first: Chord
+      public let second: Chord
+      public let bundleIdentifier: String?
+      /// An app-scoped opt-in to suppress a match and replay an unused prefix.
+      public let leaderKey: Bool?
+
+      public init(first: Chord, second: Chord, bundleIdentifier: String? = nil, leaderKey: Bool? = nil) {
+        self.first = first
+        self.second = second
+        self.bundleIdentifier = bundleIdentifier
+        self.leaderKey = leaderKey
       }
     }
   }

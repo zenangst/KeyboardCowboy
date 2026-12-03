@@ -121,7 +121,8 @@ workflows. Quit the Service or relaunch without the flag to opt out.
 When remapping is active, the Service uses one keyboard tap: it remaps each
 physical event first, then matches forwarded key-downs using their resulting
 flags. Suppressed events and synthetic replacements do not trigger workflows.
-Without an active remap, keyboard workflow matching uses a listen-only tap.
+Without an active remap or an opt-in leader binding, keyboard workflow matching
+uses a listen-only tap.
 
 ## CLI
 
@@ -161,7 +162,7 @@ Control–Option–Shift–Command–F7 using the physical macOS key code:
 The chord must include Control, Option, or Command. It matches the four
 modifiers exactly without distinguishing left and right keys and ignores
 repeat keydowns. Its listener does not change input. Input Monitoring and
-Accessibility are required. Sequences and replay are not enabled.
+Accessibility are required.
 
 Each workflow can declare one chord. To scope it to one app, add its exact
 `bundleIdentifier` inside `keyboardActivation`. Omit that field for a
@@ -178,6 +179,47 @@ in saved order. Disabled steps are skipped; any other enabled command makes
 the workflow ineligible for keyboard activation (it may still run manually).
 If a step fails or the original app is no longer frontmost before a later
 step, remaining steps do not run. Earlier effects are not undone.
+
+### Two-chord shortcuts
+
+Use `keyboardSequenceActivation` instead of the single-chord or mode fields.
+For example, this explicitly binds **Fn+Q, then Fn+S**:
+
+```json
+"keyboardSequenceActivation": {
+  "first": { "keyCode": 12, "modifiers": ["function"] },
+  "second": { "keyCode": 1, "modifiers": ["function"] }
+}
+```
+
+Press the second chord within 750 ms. The prefix alone never runs anything;
+both chords still reach the frontmost app. Repeats do not advance or extend
+the sequence. A mismatched key discards the prefix and can start a new
+shortcut. App changes, mode changes, and configuration reload discard the prefix.
+
+The first chord must include Control, Option, Command, or Fn. The second
+can be unmodified. An optional exact `bundleIdentifier` scopes the sequence.
+Distinct sequences may share a prefix. Conflicting identical sequences follow
+the same app-scope rules as single chords. A sequence whose prefix overlaps
+a single-chord claim (including a mode claim) is not installed; existing
+single-chord bindings keep working. Sequences are not assigned to modes in
+this version.
+
+### Leader-key suppression
+
+Add `"leaderKey": true` and an exact `bundleIdentifier` inside
+`keyboardSequenceActivation` to opt in. A matched leader sequence consumes
+both physical key pairs. If the second chord is wrong or the 750 ms timeout
+expires, v4 replays the unused prefix as one tagged key-down/key-up pair.
+Reload also resolves an unused prefix. Replay targets the original app only
+if it is still frontmost; switching apps discards the prefix instead. Repeats
+of a suppressed key do not advance the sequence or reach the app.
+
+Leader bindings cannot share a prefix in the same app with an ordinary
+sequence or single chord. Those ordinary bindings keep their passthrough
+behavior. Leaders require permission to post events as well as Input
+Monitoring and Accessibility. If permission or the event tap is lost,
+the Service stops suppressing input.
 
 ### Keyboard modes
 
