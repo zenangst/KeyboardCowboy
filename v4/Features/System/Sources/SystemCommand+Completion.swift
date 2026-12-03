@@ -5,5 +5,6 @@ public extension SystemCommand {
     /// The Applications executor finished its ordinary open request; focus is not verified.
     case applicationOpenCompleted
     case noPreviousApplication
+    case noDismissibleNotification
   }
 }

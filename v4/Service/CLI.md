@@ -26,6 +26,7 @@ kc command run space.next|space.previous [--wrap] [--json]
 kc command run space.back [--json]
 kc command run space.desktop <number> [--json]
 kc command run window.move.to-desktop <number> [--json]
+kc command run system.notifications.dismiss [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -229,6 +230,14 @@ or editing a workflow. All window commands require Accessibility.
 | `window.move.to-desktop <number>` | Move the focused window to a numbered desktop and follow it (macOS 27) |
 | `window.tidy` | Arrange windows on the focused window’s display with default rules |
 | `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
+| `system.notifications.dismiss` | Close one notification, or expand a collapsed notification group |
+
+`system.notifications.dismiss` does not open Notification Center, move the
+pointer, or use **Clear All**. The first call on a collapsed group expands
+it without dismissing anything. Run it again to close one exposed notification
+at a time. If no supported action is available, it returns `noOp`. Localized
+action names not recognized as Close are skipped. In v3, a Shell Script workflow
+that calls this command can be rerun with **Repeat Last Workflow**.
 
 Next and Previous in Space traverse the same window order in opposite
 directions. Use `window.focus.last` to toggle with the last focused window.

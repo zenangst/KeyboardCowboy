@@ -110,6 +110,7 @@ public struct ConfigurationDocument: Sendable {
       case windowManagement(Command.WindowManagement)
       case windowTidy(Command.WindowTidy)
       case windowSystem(Command.WindowSystem)
+      case dismissNotification(Command.Metadata)
       case keyboardSequence(Command.KeyboardSequence)
       case open(Command.Open)
       case application(Command.Application)

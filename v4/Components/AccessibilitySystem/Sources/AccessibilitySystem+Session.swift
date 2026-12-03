@@ -162,6 +162,12 @@ public extension AccessibilitySystem {
       return bounds
     }
 
+    public func actionNames(on element: Element) throws -> [String] {
+      let names = try transport.actionNames(on: handle(for: element))
+      try checkpoint()
+      return names
+    }
+
     public func perform(_ action: Action, on element: Element) throws {
       let handle = try handle(for: element)
       try transport.perform(action, on: handle)

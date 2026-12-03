@@ -406,6 +406,29 @@ private let source = #"""
   }
 }
 
+@Test func savedDismissNotificationIsManualOnly() throws {
+  let legacy = """
+  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"dismiss","name":"Dismiss notification","commands":[
+      {"systemCommand":{"kind":"dismissNotification","meta":{"id":"dismiss-step","name":"Dismiss","enabled":true}}}
+    ]}
+  ]}]}]
+  """
+  let document = try ConfigurationReader.parse(Data(legacy.utf8))
+  var workflow = document.configurations[0].groups[0].workflows[0]
+  workflow.keyboardActivation = .init(keyCode: 0, modifiers: [.control])
+  guard case let .steps(steps) = workflow.executionSupport,
+        case let .dismissNotification(metadata)? = steps.first else {
+    Issue.record("Expected a saved dismiss-notification system step")
+    return
+  }
+
+  #expect(metadata.id == "dismiss-step")
+  var file = try #require(ConfigurationReader.load(from: windowFocusFixtureURL).file)
+  file.configurations[0].groups[0].workflows = [workflow]
+  #expect(file.keyboardActivations().isEmpty)
+}
+
 private var windowFocusFixtureURL: URL {
   URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()

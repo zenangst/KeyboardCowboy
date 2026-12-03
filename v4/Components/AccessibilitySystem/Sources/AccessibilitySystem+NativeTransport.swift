@@ -75,17 +75,33 @@ extension AccessibilitySystem {
       return rect
     }
 
+    func actionNames(on handle: Handle) throws -> [String] {
+      let operation = "AXUIElementCopyActionNames"
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: operation) }
+
+      var names: CFArray?
+      try check(AXUIElementCopyActionNames(native, &names), operation: operation)
+      guard let names = names as? [String] else { throw Failure(.malformedValue, operation: operation) }
+
+      return names
+    }
+
     func perform(_ action: Action, on handle: Handle) throws {
       let name = switch action {
       case .raise: kAXRaiseAction
       case .press: kAXPressAction
       case .pick: kAXPickAction
+      case .advertised(let name): name
       }
+      let operation = if case .advertised = action { "AXUIElementPerformAction" } else { name }
       guard let native = handle.native else {
-        throw Failure(.invalidElement, operation: name)
+        throw Failure(.invalidElement, operation: operation)
+      }
+      if case .advertised = action, try !actionNames(on: handle).contains(name) {
+        throw Failure(.actionUnsupported, operation: "AXUIElementPerformAction")
       }
 
-      try check(AXUIElementPerformAction(native, name as CFString), operation: name)
+      try check(AXUIElementPerformAction(native, name as CFString), operation: operation)
     }
 
     func write(_ name: String, value: Bool, to handle: Handle) throws {

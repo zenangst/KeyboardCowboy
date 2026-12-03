@@ -23,6 +23,7 @@ private final class Fixture: AX.Transport {
   var failRaise = false
   var raisedHandles: [AX.Handle] = []
   var pressedHandles: [AX.Handle] = []
+  var advertisedActions: [String] = []
   var mainHandle: AX.Handle?
   var selectedText = ""
   var selectedRange = NSRange(location: 0, length: 0)
@@ -124,6 +125,11 @@ private final class Fixture: AX.Transport {
     return CGRect(x: -140, y: 40, width: range.length * 8, height: 10)
   }
 
+  func actionNames(on handle: AX.Handle) throws -> [String] {
+    #expect(timeoutHandles.contains(handle))
+    return advertisedActions
+  }
+
   func perform(_ action: AX.Action, on handle: AX.Handle) throws {
     #expect(timeoutHandles.contains(handle))
     switch action {
@@ -137,6 +143,8 @@ private final class Fixture: AX.Transport {
       pressedHandles.append(handle)
     case .pick:
       #expect(handle == nested)
+    case .advertised(let name):
+      #expect(advertisedActions.contains(name))
     }
   }
 
@@ -167,6 +175,15 @@ private final class Fixture: AX.Transport {
     frameWrites.append(name)
     if failGeometry == name { throw AX.Failure(.cannotComplete, operation: name, rawAXStatus: -25204) }
     frameSize = CGSize(width: max(100, value.width), height: value.height)
+  }
+}
+
+@Test func readsAndPerformsAnAdvertisedActionWithinTheSession() throws {
+  try withGeometryFixture { fixture, session, window in
+    fixture.advertisedActions = ["AXPress", "Name:Close\nTarget:0x0\nSelector:(null)"]
+    let actions = try session.actionNames(on: window)
+    #expect(actions == fixture.advertisedActions)
+    try session.perform(.advertised(try #require(actions.last)), on: window)
   }
 }
 

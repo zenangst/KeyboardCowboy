@@ -177,6 +177,10 @@ public enum ConfigurationReader {
         return .windowManagement(try decode(normalized))
       case "systemCommand" where action.flatMap(Command.WindowSystem.Kind.init(rawValue:)) != nil:
         return .windowSystem(try decode(payload))
+      case "systemCommand" where action == "dismissNotification":
+        guard let meta = fields["meta"] else { return .invalid("Missing notification command metadata.") }
+
+        return .dismissNotification(try decode(meta))
       case "bundledCommand":
         guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1, let tidy = kinds["tidy"]
         else { return .unsupported }

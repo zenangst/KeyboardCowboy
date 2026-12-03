@@ -284,6 +284,7 @@ public extension ConfigurationDocument.Workflow {
     case windowManagement(Command.WindowManagement)
     case windowTidy(Command.WindowTidy)
     case windowSystem(Command.WindowSystem)
+    case dismissNotification(Command.Metadata)
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
     case application(Command.Application)
@@ -318,6 +319,8 @@ public extension ConfigurationDocument.Workflow {
         guard command.meta.isEnabled else { continue }
 
         steps.append(.windowSystem(command))
+      case let .dismissNotification(metadata):
+        if metadata.isEnabled { steps.append(.dismissNotification(metadata)) }
       case let .keyboardSequence(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }

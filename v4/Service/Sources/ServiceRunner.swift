@@ -10,6 +10,7 @@ import OSLog
 import ServiceIPC
 import ShortcutsFeature
 import Spaces
+import SystemFeature
 import WorkflowRuntime
 
 @MainActor
@@ -23,6 +24,7 @@ final class ServiceRunner {
     case shortcut(Command.Shortcut)
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
+    case dismissNotification
     case lastFocusedWindow(acrossSpaces: Bool)
 
     var needsAccessibility: Bool {
@@ -107,6 +109,7 @@ final class ServiceRunner {
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
       case .bulk(let kind): changed = try await windows.runBulk(kind)
+      case .dismissNotification: changed = try await SystemCommand.dismissNotification()
       case .space(let navigation): changed = try await spaces.move(navigation)
       case .moveWindowToDesktop(let number):
         if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
@@ -170,6 +173,7 @@ final class ServiceRunner {
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
       case .windowSystem(let command): return .init(metadata: command.meta, payload: .bulk(command.kind))
+      case .dismissNotification(let metadata): return .init(metadata: metadata, payload: .dismissNotification)
       case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
       case .open(let command):
         guard let url = command.literalURL else { return nil }
@@ -276,6 +280,7 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
+    case .dismissNotification: .dismissNotification
     case .nextSpace: .space(.adjacent(.next, wrap: argument == "--wrap"))
     case .previousSpace: .space(.adjacent(.previous, wrap: argument == "--wrap"))
     case .backSpace: .space(.back)
