@@ -20,6 +20,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(response.error == nil)
   #expect(try ServiceIPC.workflowList(at: endpoint).error == .noConfigurationSnapshot)
   #expect(try ServiceIPC.commandList(at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.windowList(.visible, at: endpoint).error == .unsupportedMethod)
 
   for (version, method, error) in [
     (ServiceIPC.protocolVersion + 1, "status", ServiceIPC.Failure.protocolMismatch),
@@ -42,6 +43,32 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     try ServiceIPC.Server(at: endpoint) { status }
   }
   #expect(try ServiceIPC.status(at: endpoint).status == status)
+}
+
+@Test func exchangesWindowQueriesAndLargeWindowLists() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let rows = (1 ... 250).map { index in
+    ServiceIPC.WindowList.Row(
+      id: UInt32(index), pid: 42, app: "Fixture", bundleID: "com.example.fixture", layer: 0, isOnScreen: index == 1,
+      frame: .init(x: -40, y: 0, width: 500, height: 300), spaceIDs: [index == 1 ? 4 : 5],
+    )
+  }
+  let all = ServiceIPC.WindowList(windows: rows, focusedWindowID: 1)
+  let focused = ServiceIPC.WindowList(windows: [rows[0]], focusedWindowID: 1)
+  #expect(try JSONEncoder().encode(all).count > ServiceIPC.Socket.defaultFrameLimit)
+  let server = try ServiceIPC.Server(at: endpoint, listWindows: { scope in
+    switch scope {
+    case .all: all
+    case .focused: focused
+    case .visible: .init(windows: [], focusedWindowID: nil)
+    }
+  }) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.windowList(.all, at: endpoint).windowList == all)
+  #expect(try ServiceIPC.windowList(.focused, at: endpoint).windowList == focused)
+  #expect(try ServiceIPC.windowList(.visible, at: endpoint).windowList?.windows == [])
 }
 
 @Test func exchangesWorkflowListsLargerThanTheStatusFrame() throws {

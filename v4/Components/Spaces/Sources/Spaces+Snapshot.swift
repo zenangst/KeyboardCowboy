@@ -76,6 +76,14 @@ public extension Spaces {
   /// Returns a destination only when the window belongs to exactly one Space on the pointer's display.
   @MainActor
   static func destination(for window: CGWindowID, in snapshot: Snapshot) -> UInt64? {
+    guard let ids = windowSpaceIDs(window), ids.count == 1, let id = ids.first,
+          snapshot.orderedIDs.contains(id) else { return nil }
+    return id
+  }
+
+  /// Unnumbered Space IDs, or nil when membership is unavailable on this OS.
+  @MainActor
+  static func windowSpaceIDs(_ window: CGWindowID) -> [UInt64]? {
     typealias Connection = @convention(c) () -> Int32
     typealias ReadMembership = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
     guard isSupported, window != 0,
@@ -86,10 +94,8 @@ public extension Spaces {
           let membershipSymbol = dlsym(library, "SLSCopySpacesForWindows") else { return nil }
     let connection = unsafeBitCast(connectionSymbol, to: Connection.self)()
     let read = unsafeBitCast(membershipSymbol, to: ReadMembership.self)
-    let ids = read(connection, 0x7, [NSNumber(value: window)] as CFArray)?.takeRetainedValue() as? [NSNumber]
-    guard let ids, ids.count == 1, let id = ids.first?.uint64Value,
-          snapshot.orderedIDs.contains(id) else { return nil }
-    return id
+    let membership = read(connection, 0x7, [NSNumber(value: window)] as CFArray)?.takeRetainedValue() as? [NSNumber]
+    return membership.map { Set($0.map(\.uint64Value)).sorted() }
   }
 
   private static func pointerDisplayID() -> String? {

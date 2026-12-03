@@ -7,7 +7,8 @@ public extension ServiceIPC {
   final class Server {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
     public typealias RunCommand = @Sendable (CommandID, String?) async throws(Failure) -> RunOutcome
-    private typealias Execution = @Sendable () async throws -> RunOutcome
+    public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
+    private typealias Execution = @Sendable () async throws -> Response
 
     private let source: any DispatchSourceRead
 
@@ -16,6 +17,7 @@ public extension ServiceIPC {
       workflowList: @escaping @Sendable () -> WorkflowList? = { nil },
       runWorkflow: RunWorkflow? = nil,
       runCommand: RunCommand? = nil,
+      listWindows: ListWindows? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -53,6 +55,7 @@ public extension ServiceIPC {
 
         try? Self.handle(
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
+          listWindows: listWindows,
         )
       }
       source.setCancelHandler {
@@ -70,7 +73,7 @@ public extension ServiceIPC {
 
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
-      runCommand: RunCommand?,
+      runCommand: RunCommand?, listWindows: ListWindows?,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -82,7 +85,9 @@ public extension ServiceIPC {
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
         let execute: Execution?
         do throws(Failure) {
-          execute = try execution(for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand)
+          execute = try execution(
+            for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
+          )
         } catch {
           try Socket.send(Response.failed(error, requestID: request.requestID), to: client, deadline: deadline)
           return
@@ -91,8 +96,13 @@ public extension ServiceIPC {
           handedOff = true
           Task {
             defer { close(client) }
-            let response = await executionResponse(execute, method: method, requestID: request.requestID)
-            try? Socket.send(response, to: client, deadline: DispatchTime.now() + .seconds(2))
+            let response: Response
+            do {
+              response = try await execute()
+            } catch {
+              response = .failed(error as? Failure ?? .transportError, requestID: request.requestID)
+            }
+            try? send(response, to: client, deadline: DispatchTime.now() + .seconds(2), limit: method.responseLimit)
           }
           return
         }
@@ -100,6 +110,10 @@ public extension ServiceIPC {
       let supportsCommands = if case .some = runCommand { true } else { false }
       let response = answer(request, status: status, workflowList: workflowList, supportsCommands: supportsCommands)
       let limit = response.workflowList == nil ? Method.status.responseLimit : Method.workflowList.responseLimit
+      try send(response, to: client, deadline: deadline, limit: limit)
+    }
+
+    private static func send(_ response: Response, to client: Int32, deadline: DispatchTime, limit: Int) throws {
       do {
         try Socket.send(response, to: client, deadline: deadline, limit: limit)
       } catch Failure.responseTooLarge {
@@ -108,15 +122,17 @@ public extension ServiceIPC {
     }
 
     private static func execution(
-      for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?,
+      for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
     ) throws(Failure) -> Execution? {
+      guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
+
       switch method {
       case .workflowRun:
         guard let runWorkflow else { throw .unsupportedMethod }
         guard let id = request.workflowID, !id.isEmpty, request.commandID == nil, request.commandArgument == nil
         else { throw .invalidRequest }
 
-        return { try await runWorkflow(id) }
+        return { Response(requestID: request.requestID, workflowRun: try await runWorkflow(id)) }
       case .commandRun:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
@@ -126,19 +142,14 @@ public extension ServiceIPC {
               argument.map({ !$0.isEmpty && $0.utf8.count <= 2048 && !$0.utf8.contains(0) }) ?? true
         else { throw .invalidRequest }
 
-        return { try await runCommand(command, argument) }
-      default: return nil
-      }
-    }
+        return { Response(requestID: request.requestID, commandRun: try await runCommand(command, argument)) }
+      case .windowList:
+        guard let listWindows else { throw .unsupportedMethod }
+        guard let scope = request.windowScope, request.workflowID == nil,
+              request.commandID == nil, request.commandArgument == nil else { throw .invalidRequest }
 
-    private static func executionResponse(_ execute: Execution, method: Method, requestID: UUID) async -> Response {
-      do {
-        let outcome = try await execute()
-        return method == .workflowRun
-          ? Response(requestID: requestID, workflowRun: outcome)
-          : Response(requestID: requestID, commandRun: outcome)
-      } catch {
-        return .failed(error as? Failure ?? .transportError, requestID: requestID)
+        return { Response(requestID: request.requestID, windowList: try await listWindows(scope)) }
+      default: return nil
       }
     }
 

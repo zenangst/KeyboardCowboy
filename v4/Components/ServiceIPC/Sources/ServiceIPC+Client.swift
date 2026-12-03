@@ -19,13 +19,17 @@ public extension ServiceIPC {
     try request(.commandList, at: endpoint)
   }
 
+  static func windowList(_ scope: WindowScope, at endpoint: Endpoint) throws -> Response {
+    try request(.windowList, at: endpoint, windowScope: scope)
+  }
+
   static func runCommand(_ id: String, argument: String? = nil, at endpoint: Endpoint) throws -> Response {
     try request(.commandRun, at: endpoint, commandID: id, commandArgument: argument)
   }
 
   private static func request(
     _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
-    commandArgument: String? = nil,
+    commandArgument: String? = nil, windowScope: WindowScope? = nil,
   ) throws -> Response {
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
@@ -36,7 +40,7 @@ public extension ServiceIPC {
 
     let request = Request(
       protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
-      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
+      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument, windowScope: windowScope,
     )
     try Socket.send(request, to: descriptor, deadline: deadline)
     do {
@@ -62,6 +66,7 @@ public extension ServiceIPC {
     if response.workflowRun != nil { payloads.append(.workflowRun) }
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
+    if response.windowList != nil { payloads.append(.windowList) }
     guard response.error == nil ? payloads == [method] : payloads.isEmpty else { throw Failure.invalidResponse }
 
     return response

@@ -8,6 +8,8 @@ Start the v4 Service first; `kc` does not launch it. The command syntax is:
 
 ```text
 kc status [--json]
+kc window list [--all] [--json]
+kc window focused [--json]
 kc workflow list [--json]
 kc workflow run <workflow-id> [--json]
 kc command list [--json]
@@ -35,6 +37,30 @@ swift run --package-path v4/CLI kc workflow run keyboard-sequence --json
 swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
 swift run --package-path v4/CLI kc command run window.fill --json
 ```
+
+## Window queries
+
+`kc window list` lists on-screen WindowServer windows on all displays, in
+front-to-back order. `--all` includes off-screen windows, such as those on
+other Spaces. The inventory includes overlays and panels; it is not filtered
+to the windows eligible for focus commands.
+
+```sh
+kc window list --json | jq '.windowList.windows[] | select(.layer == 0)'
+kc window list --all --json | jq '.windowList.windows[] | select(.bundleID == "com.apple.finder")'
+kc window focused --json | jq -r '.windowList.focusedWindowID // empty'
+```
+
+Rows contain the WindowServer `id`, owner `pid`, `app`, optional `bundleID`,
+`layer`, `isOnScreen`, and `frame` (`x`, `y`, `width`, `height` in global points
+with a top-left origin). On macOS 27, `spaceIDs` contains Space IDs, not desktop
+numbers, when the system reports membership. IDs describe a snapshot and may
+become stale. Window titles are not returned.
+
+`window focused` returns at most one row and requires Accessibility. `window
+list` does not require it, but `focusedWindowID` is omitted when the Service
+cannot verify the focused window. Plain output is tab-separated ID, PID, and
+application name.
 
 ## Status and saved workflows
 

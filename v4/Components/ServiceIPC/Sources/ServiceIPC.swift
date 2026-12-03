@@ -137,7 +137,7 @@ public enum ServiceIPC {
     case workflowFailed, workflowOutcomeUnknown
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown
     case commandQueueFull, commandQueueTimedOut
-    case keyboardModeNotFound
+    case keyboardModeNotFound, windowQueryFailed
 
     public var errorDescription: String? {
       switch self {
@@ -150,7 +150,7 @@ public enum ServiceIPC {
       case .invalidResponse: "The Service returned an invalid response."
       case .transportError: "Could not communicate with Keyboard Cowboy v4 Service."
       case .noConfigurationSnapshot: "The Service has not loaded a workflow configuration."
-      case .responseTooLarge: "The workflow list exceeds the Service response limit."
+      case .responseTooLarge: "The list exceeds the Service response limit."
       case .staleConfiguration: "Fix the configuration reload error before running workflows."
       case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
       case .workflowNotFound: "No saved workflow has that ID."
@@ -167,6 +167,7 @@ public enum ServiceIPC {
       case .commandFailed: "The Service could not complete the command."
       case .commandOutcomeUnknown: "The command outcome is unknown. It may still have run; do not retry automatically."
       case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."
+      case .windowQueryFailed: "The Service could not read the window inventory."
       }
     }
   }
@@ -177,6 +178,7 @@ public enum ServiceIPC {
     case workflowRun = "workflow.run"
     case commandList = "command.list"
     case commandRun = "command.run"
+    case windowList = "window.list"
 
     var unknownOutcome: Failure? {
       switch self {
@@ -187,7 +189,10 @@ public enum ServiceIPC {
     }
 
     var responseLimit: Int {
-      self == .workflowList ? 1_048_576 : Socket.defaultFrameLimit
+      switch self {
+      case .workflowList, .windowList: 1_048_576
+      default: Socket.defaultFrameLimit
+      }
     }
   }
 
@@ -198,6 +203,7 @@ public enum ServiceIPC {
     var workflowID: String? = nil
     var commandID: String? = nil
     var commandArgument: String? = nil
+    var windowScope: WindowScope? = nil
   }
 
   public struct Response: Codable, Sendable {
@@ -208,6 +214,7 @@ public enum ServiceIPC {
     public let workflowRun: RunOutcome?
     public let commandList: [String]?
     public let commandRun: RunOutcome?
+    public let windowList: WindowList?
     public let error: Failure?
 
     public static func failed(_ error: Failure, requestID: UUID? = nil) -> Self {
@@ -217,7 +224,7 @@ public enum ServiceIPC {
     init(
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
-      error: Failure? = nil,
+      windowList: WindowList? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -226,6 +233,7 @@ public enum ServiceIPC {
       self.workflowRun = workflowRun
       self.commandList = commandList
       self.commandRun = commandRun
+      self.windowList = windowList
       self.error = error
     }
   }

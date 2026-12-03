@@ -6,6 +6,8 @@ import ServiceIPC
 enum KC {
   private static let usage = """
   Usage: kc status [--json]
+         kc window list [--all] [--json]
+         kc window focused [--json]
          kc workflow list [--json]
          kc workflow run <workflow-id> [--json]
          kc command list [--json]
@@ -27,6 +29,7 @@ enum KC {
     let arguments = Array(CommandLine.arguments.dropFirst())
     switch arguments {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
+         ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "focused", "--help"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
          ["command", "list", "--help"], ["command", "list", "-h"],
@@ -34,6 +37,12 @@ enum KC {
       print(usage)
     case ["status"], ["status", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
+    case ["window", "list"], ["window", "list", "--json"]:
+      listWindows(.visible, json: arguments.contains("--json"))
+    case ["window", "list", "--all"], ["window", "list", "--all", "--json"], ["window", "list", "--json", "--all"]:
+      listWindows(.all, json: arguments.contains("--json"))
+    case ["window", "focused"], ["window", "focused", "--json"]:
+      listWindows(.focused, json: arguments.contains("--json"))
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
@@ -46,6 +55,14 @@ enum KC {
       runCommand(arguments.dropFirst(2))
     default:
       invalidUsage()
+    }
+  }
+
+  private static func listWindows(_ scope: ServiceIPC.WindowScope, json: Bool) {
+    run(json: json, request: { try ServiceIPC.windowList(scope, at: $0) }) { response in
+      for window in response.windowList?.windows ?? [] {
+        print("\(window.id)\t\(window.pid)\t\(window.app)")
+      }
     }
   }
 

@@ -53,6 +53,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { throw .unavailable }
 
         return try await self.runCommand(id, argument: argument)
+      }, listWindows: { scope async throws(ServiceIPC.Failure) in
+        try await WindowQuery.list(scope)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
