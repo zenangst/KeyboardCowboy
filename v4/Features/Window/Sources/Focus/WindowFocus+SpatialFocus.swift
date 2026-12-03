@@ -60,7 +60,7 @@ public extension WindowFocus {
       try await operation(.stack(direction))
     }
 
-    /// Call on Space changes or when discarding focus history.
+    /// Discards focus history. Active Space changes do this automatically.
     public func reset() {
       operation.reset()
     }

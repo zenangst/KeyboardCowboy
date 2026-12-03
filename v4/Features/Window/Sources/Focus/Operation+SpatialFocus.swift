@@ -27,10 +27,20 @@ extension Operation {
     private var stack = WindowFocus.StackCycle()
     private var running = false
     private let revision = OSAllocatedUnfairLock(initialState: 0)
+    private var spaceObserver: NSObjectProtocol?
 
     init(accessibility: AccessibilitySystem.Client, processIdentifiers: Set<pid_t>? = nil) {
       self.accessibility = accessibility
       self.processIdentifiers = processIdentifiers
+      spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main,
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.reset() }
+      }
+    }
+
+    isolated deinit {
+      if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     func reset() {
@@ -169,7 +179,9 @@ extension Operation {
         as? [[String: Any]] else { return [] }
 
       return rows.compactMap { row in
-        guard let id = row[kCGWindowNumber as String] as? CGWindowID, id != 0,
+        // System overlays can cover the display without exposing a raisable AX window.
+        guard row[kCGWindowLayer as String] as? Int == 0,
+              let id = row[kCGWindowNumber as String] as? CGWindowID, id != 0,
               let owner = row[kCGWindowOwnerPID as String] as? pid_t, owner > 0,
               let name = row[kCGWindowOwnerName as String] as? String,
               let alpha = row[kCGWindowAlpha as String] as? Double,

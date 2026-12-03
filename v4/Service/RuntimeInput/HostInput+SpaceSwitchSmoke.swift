@@ -47,14 +47,12 @@ package extension HostInput {
       return
     }
 
-    // Exercise the host reset contract without adding a production subscription.
-    // Keep this baseline on the main actor, like the focus session.
+    // Track the round trip without resetting the session under test.
     let changes = SpaceChanges()
     let center = NSWorkspace.shared.notificationCenter
     let observer = center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
       MainActor.assumeIsolated {
         changes.count += 1
-        session.reset()
       }
     }
     defer { center.removeObserver(observer) }
