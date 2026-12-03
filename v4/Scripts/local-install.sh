@@ -11,8 +11,19 @@ fail() {
 }
 
 identity="${SIGNING_IDENTITY:-$(git -C "$script_dir" config --local --get keyboardcowboy.debugSigningIdentity || true)}"
-[[ -n "$identity" && "$identity" != - ]] ||
-  fail 'Set SIGNING_IDENTITY or keyboardcowboy.debugSigningIdentity to a stable Apple signing identity (not ad hoc).'
+if [[ -z "$identity" ]]; then
+  listing="$(security find-identity -v -p codesigning)" ||
+    fail 'Could not list code-signing identities. Check access to your macOS keychain.'
+  hashes="$(print -r -- "$listing" | awk '$1 ~ /^[0-9]+\)$/ && length($2) == 40 && $2 ~ /^[[:xdigit:]]+$/ && ($3 == "\"Apple" && $4 == "Development:" || $3 == "\"Developer" && $4 == "ID" && $5 == "Application:") { print $2 }' | sort -u)"
+  identities=(${(f)hashes})
+  case ${#identities} in
+    0) fail 'No valid Apple Development or Developer ID Application identity found. Create one in Xcode → Settings → Accounts → Manage Certificates, or import one with its private key.' ;;
+    1) identity="${identities[1]}" ;;
+    *) print -ru2 -- "$listing"
+       fail 'Multiple signing identities found. Set SIGNING_IDENTITY or keyboardcowboy.debugSigningIdentity to the desired name or hash.' ;;
+  esac
+fi
+[[ "$identity" != - ]] || fail 'Ad hoc signing is not supported. Unset SIGNING_IDENTITY or remove the checkout signing override to auto-detect an identity.'
 [[ -w "${destination:h}" ]] || fail "Write access to ${destination:h} is required."
 
 app="$(CONFIGURATION=release SIGNING_IDENTITY="$identity" WINDOW_FOCUS_VALIDATION=0 "$script_dir/build-app.sh")"

@@ -31,9 +31,12 @@ open "$app"
 "$app/Contents/MacOS/kc" command list
 ```
 
-The installer uses `SIGNING_IDENTITY` or the same
-[checkout signing identity](DEBUGGING.md#debug-signing) as the smoke-test
-builds. It keeps the install path and signing requirement stable so macOS can
+The installer uses `SIGNING_IDENTITY` or the
+[checkout signing identity](DEBUGGING.md#debug-signing), if set. Otherwise it
+automatically uses a single valid Apple Development or Developer ID Application
+identity from your keychain. If several are available, specify which to use;
+if none are available, create or import one with its private key first.
+The installer keeps the install path and signing requirement stable so macOS can
 retain permissions across rebuilds. Grant permissions once to the installed
 v4 app, even if you already granted them to a smoke-test build. The installer
 uses `/Applications/Keyboard Cowboy v4.app`; it does not replace v3 or start v4.
