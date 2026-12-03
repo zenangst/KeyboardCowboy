@@ -17,6 +17,9 @@ enum KC {
          kc command run shortcut.run <uuid> [--json]
          kc command run mode.set <mode-id> [--json]
          kc command run mode.clear [--json]
+         kc command run space.next|space.previous [--wrap] [--json]
+         kc command run space.back [--json]
+         kc command run space.desktop <number> [--json]
   """
 
   static func main() {
@@ -53,8 +56,8 @@ enum KC {
     var options = arguments.dropFirst()
     let json = options.last == "--json"
     if json { options.removeLast() }
-    let needsArgument = ServiceIPC.CommandID(rawValue: id)?.requiresArgument == true
-    guard options.count == (needsArgument ? 1 : 0) else { invalidUsage() }
+    let command = ServiceIPC.CommandID(rawValue: id)
+    guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
 
     run(json: json, request: { try ServiceIPC.runCommand(id, argument: options.first, at: $0) }) {
       printRun($0.commandRun, subject: "Command")

@@ -123,6 +123,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .openApp: return argument == "com.example.fixture" ? .succeeded : .noOp
     case .typeText: return argument == "one two" ? .succeeded : .noOp
     case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
+    case .desktopSpace: return argument == "3" ? .succeeded : .noOp
+    case .nextSpace, .previousSpace: return argument == "--wrap" ? .noOp : .succeeded
     default: return .succeeded
     }
   }) { status }
@@ -162,6 +164,18 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("mode.set", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("mode.clear", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("mode.clear", argument: "layout", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("space.desktop", argument: "3", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("space.desktop", at: endpoint).error == .invalidRequest)
+  for id in ["space.next", "space.previous", "space.back"] {
+    #expect(listed.contains(id))
+    #expect(try ServiceIPC.runCommand(id, at: endpoint).commandRun == .succeeded)
+    #expect(try ServiceIPC.runCommand(id, argument: "3", at: endpoint).error == .invalidRequest)
+  }
+  for id in ["space.next", "space.previous"] {
+    #expect(try ServiceIPC.runCommand(id, argument: "--wrap", at: endpoint).commandRun == .noOp)
+    #expect(try ServiceIPC.runCommand(id, argument: "--unknown", at: endpoint).error == .invalidRequest)
+  }
+  #expect(try ServiceIPC.runCommand("space.back", argument: "--wrap", at: endpoint).error == .invalidRequest)
   for id in ["app.close", "app.hide", "app.unhide"] {
     #expect(listed.contains(id))
     #expect(try ServiceIPC.runCommand(id, argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)

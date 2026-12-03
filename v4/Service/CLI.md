@@ -19,6 +19,9 @@ kc command run text.insert|text.paste|text.type <text> [--json]
 kc command run shortcut.run <uuid> [--json]
 kc command run mode.set <mode-id> [--json]
 kc command run mode.clear [--json]
+kc command run space.next|space.previous [--wrap] [--json]
+kc command run space.back [--json]
+kc command run space.desktop <number> [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -146,6 +149,34 @@ Saved `runShortcut` steps can use a UUID or an exact legacy name. A legacy
 name must match exactly one installed shortcut; missing or ambiguous matches
 fail the workflow. A failed shortcut prevents later steps from running.
 
+## Spaces (macOS 27)
+
+```sh
+kc command run space.next
+kc command run space.previous
+kc command run space.next --wrap
+kc command run space.previous --wrap
+kc command run space.desktop 3
+kc command run space.back
+```
+
+These commands operate on the display under the pointer and need
+Accessibility and event-posting access. Desktop numbers start at 1 on
+that display. Full-screen Spaces count as swipe steps but not as numbered
+desktops.
+
+`space.back` returns to the origin of the last confirmed v4 Space switch on
+that display. After `space.desktop 3` from Desktop 1, successive `space.back`
+runs go to Desktop 1, then Desktop 3. History resets on Service restart and
+does not track switches made outside these commands.
+
+At an edge, `--wrap` makes `space.next` go from the last Space to the
+first, and `space.previous` go from the first to the last. Without
+`--wrap`, edge moves are no-ops. A jump to the current desktop and Back
+without usable history are also no-ops. The gesture avoids the standard long
+slide, but brief transition motion can still be visible. Speed tuning is
+not exposed.
+
 ## Direct commands
 
 `command list` reports the IDs supported by the running Service.
@@ -208,7 +239,12 @@ and a command-specific result or an `error` code.
 | `3` | Service unavailable |
 | `4` | Other IPC or execution failure |
 
-Runs cannot overlap. A completed run reports `succeeded` if any step changed
+Direct commands run one at a time. Focus and Space commands share one
+waiting slot: a newer navigation command replaces the waiting one without
+interrupting the active command. A replaced request returns `noOp`, not an
+error. Other direct commands still wait in order. Commands that wait seven
+seconds expire without running. Saved workflows retain their existing busy behavior.
+A completed run reports `succeeded` if any step changed
 focus or a window frame or submitted keys; a later no-op does not erase an
 earlier effect. A run with no applicable effect reports `noOp`. If the
 connection drops or the reply times out after submission, the outcome is

@@ -8,7 +8,67 @@ requested.
 - [Keyboard and text](#keyboard-and-text)
 - [Browser opening](#browser-opening)
 - [Window focus and management](#window-focus-and-management)
+- [Synthetic Space swipe probe](#synthetic-space-swipe-probe-macos-27)
 - [Accessibility and capture](#accessibility-and-capture)
+
+## Synthetic Space swipe probe (macOS 27)
+
+This signed Debug-only probe does not start the Service listener or load
+workflows. From the repository root:
+
+```sh
+app="$(v4/Scripts/build-app.sh)"
+open -n -g -W "$app" --args --smoke-dock-swipe --check 2
+log show --last 2m --style compact --predicate 'category == "DockSwipeSmoke"'
+```
+
+`--check` posts nothing. The reusable `Spaces` component reads the current
+Space and the order of Spaces on the pointer's display through SkyLight.
+Pass a desktop number to also show the signed swipe distance. Full-screen
+Spaces are not numbered desktops, but they count as steps. Each request
+reads a fresh snapshot rather than assuming the last attempted move landed.
+
+For live verification, grant the Debug bundle Accessibility, put two
+disposable desktops next to each other, and park the pointer on that display.
+Replace `--check 2` with `next` and then run a second probe with `previous`.
+Follow the spoken cues. Check that each move lands exactly one Space away and
+that the destination is drawn with no visible slide. Logs verify the settled
+destination Space ID, not what was drawn during the transition.
+
+For a multi-Space jump and Space Back test, use `desktop <number>` with a
+desktop at least two swipes away. The probe jumps there, uses Back
+three times, and finishes on the original Space. The history records only
+confirmed jump origins, per display. Manual switches are not tracked by this
+probe. If a move lands on the wrong Space, the probe stops without retrying.
+
+The probe uses the macOS 27 undocumented Dock-swipe/IOHID format, with
+back-to-back phases and a terminal fling. The
+[noswoosh investigation](https://github.com/mmathys/noswoosh) found that near-zero
+progress could land on a black desktop, so the probe starts at `0.1` instead.
+For the installed Service, see the [Space commands](CLI.md#spaces-macos-27).
+The probe and the CLI commands use the same gesture encoder, with no speed
+controls yet. A multi-Space jump can still show a trace of animation.
+
+For a visual comparison, add `--travel reduced` (progress `0.05`) or
+`--travel minimal` (`0.03`) before the probe command, for example:
+
+```sh
+open -n -g -W "$app" --args --smoke-dock-swipe --travel reduced desktop 1
+```
+
+Compare against `--travel standard` (`0.1`) from the same starting Space,
+with the same windows and display. Watch for visible travel, black frames,
+and wrong destinations. Only progress changes: the fling and the phase
+sequence stay fixed.
+
+On macOS 27.2.1, standard and reduced travel each landed all four Desktop
+3 ↔ 1 jumps correctly, but the reduced profile still showed visible motion.
+
+`--travel commit` tests the installed Service profile: it minimizes progress only
+during Began and Changed, while leaving the entire Ended phase unchanged.
+It landed all four Desktop 3 ↔ 1 jumps correctly and looked cleaner in the
+live comparison. An accurate Space ID still does not rule out a flash or
+visible slide.
 
 ## Keyboard and text
 

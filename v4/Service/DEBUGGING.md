@@ -4,7 +4,7 @@
 
 ## Debug signing
 
-`v4/Scripts/build-app.sh` signs the bundled Editor before the outer app.
+`v4/Scripts/build-app.sh` signs the bundled Editor and `kc` before the outer app.
 `CONFIGURATION` defaults to `debug`. An explicit `SIGNING_IDENTITY` takes
 precedence. Otherwise Debug uses the checkout's local identity if set;
 other builds, and Debug without a configured identity, default to ad hoc
@@ -35,9 +35,10 @@ codesign --verify --deep --strict 'v4/Service/.build/app/debug/Keyboard Cowboy.a
 - **Automation** may be requested by the browser smoke test when it searches
   browser tabs.
 
-The v3 app and the v4 Service can both appear as **Keyboard Cowboy** in
-System Settings. Grant access to the exact bundle under `v4/Service/.build/app/`,
-not the installed v3 app. For tests launched with `swift test`, follow the
+Grant access to **Keyboard Cowboy v4** in System Settings. Select the exact
+v4 bundle you launch (the build artifact or `/Applications/Keyboard Cowboy v4.app`),
+not the installed v3 app.
+For tests launched with `swift test`, follow the
 smoke recipe for permissions on the test runner instead.
 
 ## `kc` connection and configuration

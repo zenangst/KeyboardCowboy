@@ -101,12 +101,23 @@ public enum ServiceIPC {
     case unhideApp = "app.unhide"
     case setKeyboardMode = "mode.set"
     case clearKeyboardMode = "mode.clear"
+    case nextSpace = "space.next"
+    case previousSpace = "space.previous"
+    case desktopSpace = "space.desktop"
+    case backSpace = "space.back"
 
     public var requiresArgument: Bool {
       switch self {
       case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut, .closeApp, .hideApp, .unhideApp: true
-      case .setKeyboardMode: true
+      case .setKeyboardMode, .desktopSpace: true
       default: false
+      }
+    }
+
+    public func acceptsArgument(_ argument: String?) -> Bool {
+      switch self {
+      case .nextSpace, .previousSpace: argument == nil || argument == "--wrap"
+      default: requiresArgument == (argument != nil)
       }
     }
   }
@@ -123,6 +134,7 @@ public enum ServiceIPC {
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown
+    case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound
 
     public var errorDescription: String? {
@@ -148,6 +160,8 @@ public enum ServiceIPC {
       case .workflowFailed: "The Service could not complete the workflow."
       case .workflowOutcomeUnknown: "The workflow outcome is unknown. It may still have run; do not retry automatically."
       case .commandNotFound: "The Service does not support that command ID."
+      case .commandQueueFull: "The command queue is full. This command did not run."
+      case .commandQueueTimedOut: "The command waited too long in the queue and did not run."
       case .commandFailed: "The Service could not complete the command."
       case .commandOutcomeUnknown: "The command outcome is unknown. It may still have run; do not retry automatically."
       case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."

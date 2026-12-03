@@ -8,6 +8,7 @@ import MachPortSystem
 import OSLog
 import ServiceIPC
 import ShortcutsFeature
+import Spaces
 import WorkflowRuntime
 
 @MainActor
@@ -19,6 +20,7 @@ final class ServiceRunner {
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
+    case space(Spaces.Navigation)
 
     var needsAccessibility: Bool {
       switch self {
@@ -30,6 +32,18 @@ final class ServiceRunner {
     var postsInput: Bool {
       switch self {
       case .keyboardSequence, .text: true
+      default: false
+      }
+    }
+
+    var switchesSpace: Bool {
+      if case .space = self { return true }
+      return false
+    }
+
+    var isNavigation: Bool {
+      switch self {
+      case .focus, .space: true
       default: false
       }
     }
@@ -53,12 +67,13 @@ final class ServiceRunner {
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
-  private var isRunning = false
+  private let runGate = ServiceRunGate()
 
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
+    let spaces = Spaces.Navigator()
     let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
@@ -82,6 +97,7 @@ final class ServiceRunner {
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
       case .bulk(let kind): changed = try await windows.runBulk(kind)
+      case .space(let navigation): changed = try await spaces.move(navigation)
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let url, let bundleID):
@@ -184,6 +200,9 @@ final class ServiceRunner {
         guard let uuid = UUID(uuidString: argument) else { throw .invalidRequest }
 
         action = .shortcut(.init(shortcutIdentifier: uuid.uuidString))
+      case .desktopSpace:
+        guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
+        action = .space(.desktop(desktop))
       default: throw .invalidRequest
       }
       return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
@@ -231,8 +250,11 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
+    case .nextSpace: .space(.adjacent(.next, wrap: argument == "--wrap"))
+    case .previousSpace: .space(.adjacent(.previous, wrap: argument == "--wrap"))
+    case .backSpace: .space(.back)
     case .openApp, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
-         .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode: throw .invalidRequest
+         .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace: throw .invalidRequest
     }
     return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
   }
@@ -241,10 +263,29 @@ final class ServiceRunner {
     _ steps: [WorkflowRuntime.Step<Action>], id: String, lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual, direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
-    guard !isRunning else { throw direct ? .commandBusy : .workflowBusy }
+    let postsInput = steps.contains(where: { $0.payload.postsInput })
+    let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
+                             let launchDate = app.launchDate {
+      RunState.Target(pid: app.processIdentifier, launchDate: launchDate)
+    } else {
+      nil as RunState.Target?
+    }
+    let policy: ServiceRunGate.Policy = if !direct {
+      .rejectIfBusy
+    } else if steps.first?.payload.isNavigation == true {
+      .latestNavigation
+    } else {
+      .enqueue
+    }
+    guard try await runGate.acquire(policy) else { return .noOp }
+    defer { runGate.release() }
+    guard !Task.isCancelled, !runGate.isStopped else { throw .unavailable }
     guard !steps.isEmpty else { return .noOp }
     if steps.contains(where: { $0.payload.needsAccessibility }) {
       guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+    }
+    if steps.contains(where: { $0.payload.switchesSpace }) {
+      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
     }
 
     var state = RunState()
@@ -254,16 +295,14 @@ final class ServiceRunner {
 
       state.keyboardTarget = .init(pid: pid, launchDate: launchDate)
     }
-    if steps.contains(where: { $0.payload.postsInput }) {
+    if postsInput {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
       guard let app = NSWorkspace.shared.frontmostApplication,
-            let launchDate = app.launchDate, app.processIdentifier != getpid() else { return .noOp }
+            let launchDate = app.launchDate, app.processIdentifier != getpid(),
+            !direct || submittedTarget?.matches(app) == true else { return .noOp }
 
       state.keyboardTarget = .init(pid: app.processIdentifier, launchDate: launchDate)
     }
-
-    isRunning = true
-    defer { isRunning = false }
 
     let request = WorkflowRuntime.Request(
       workflowID: id, origin: origin, steps: steps,
@@ -288,5 +327,8 @@ final class ServiceRunner {
     }
   }
 
-  func stop() { scheduler.cancelAll() }
+  func stop() {
+    runGate.stop()
+    scheduler.cancelAll()
+  }
 }

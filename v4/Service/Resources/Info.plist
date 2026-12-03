@@ -6,8 +6,10 @@
   <string>KeyboardCowboy</string>
   <key>CFBundleIdentifier</key>
   <string>com.zenangst.keyboardcowboy.v4</string>
+  <key>CFBundleDisplayName</key>
+  <string>Keyboard Cowboy v4</string>
   <key>CFBundleName</key>
-  <string>Keyboard Cowboy</string>
+  <string>Keyboard Cowboy v4</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -19,6 +21,6 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Keyboard Cowboy uses Apple Events to open Finder folders and select matching browser tabs.</string>
+  <string>Keyboard Cowboy v4 uses Apple Events to open Finder folders and select matching browser tabs.</string>
 </dict>
 </plist>

@@ -6,7 +6,7 @@ struct ServiceApp: App {
   @NSApplicationDelegateAdaptor(ServiceDelegate.self) private var delegate
 
   var body: some Scene {
-    MenuBarExtra("Keyboard Cowboy", systemImage: "keyboard") {
+    MenuBarExtra("Keyboard Cowboy v4", systemImage: "keyboard") {
       Button("Edit Workflows…") {
         openEditor(arguments: delegate.configurationOverrideURL.map { ["--configuration", $0.path] } ?? [])
       }
@@ -14,7 +14,7 @@ struct ServiceApp: App {
         openEditor(arguments: ["--edit-modifier-remaps"])
       }
       Divider()
-      Button("Quit Keyboard Cowboy") { NSApp.terminate(nil) }
+      Button("Quit Keyboard Cowboy v4") { NSApp.terminate(nil) }
         .keyboardShortcut("q")
     }
   }

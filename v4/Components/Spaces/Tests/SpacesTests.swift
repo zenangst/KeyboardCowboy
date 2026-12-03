@@ -1,0 +1,138 @@
+import Foundation
+@testable import Spaces
+import Testing
+
+@Test func adjacentSpacesWrapOnlyAtAnEdgeAndOnlyWhenRequested() throws {
+  func snapshot(_ current: Int, ids: [Int] = [100, 500, 300]) throws -> Spaces.Snapshot {
+    try #require(Spaces.Snapshot(row: [
+      "Display Identifier": "Main", "Current Space": ["id64": current],
+      "Spaces": ids.map { ["id64": $0, "type": 0] },
+    ]))
+  }
+
+  let first = try snapshot(100)
+  let last = try snapshot(300)
+  #expect(first.adjacent(to: .previous) == nil)
+  #expect(last.adjacent(to: .next) == nil)
+  #expect(first.adjacent(to: .previous, wrap: true) == 300)
+  #expect(last.adjacent(to: .next, wrap: true) == 100)
+  #expect(first.adjacent(to: .next, wrap: true) == 500)
+  #expect(last.adjacent(to: .previous, wrap: true) == 500)
+  let only = try snapshot(100, ids: [100])
+  #expect(only.adjacent(to: .next, wrap: true) == nil)
+  #expect(only.adjacent(to: .previous, wrap: true) == nil)
+}
+
+@Test func lastSpaceTogglesOnlyConfirmedJumpsOnTheSameDisplay() throws {
+  func snapshot(_ id: Int, display: String = "Main", ids: [Int] = [10, 20, 30]) throws -> Spaces.Snapshot {
+    try #require(Spaces.Snapshot(row: [
+      "Display Identifier": display, "Current Space": ["id64": id],
+      "Spaces": ids.map { ["id64": $0, "type": 0] },
+    ]))
+  }
+  let first = try snapshot(10)
+  let middle = try snapshot(20)
+  let third = try snapshot(30)
+  let otherDisplay = try snapshot(30, display: "Other")
+  let deleted = try snapshot(30, ids: [20, 30])
+  var history = Spaces.History()
+  func record(_ from: Spaces.Snapshot, _ to: Spaces.Snapshot, _ expected: UInt64) -> Bool {
+    history.recordJump(from: from, to: to, expectedID: expected)
+  }
+  #expect(history.previousSpace(in: first) == nil)
+  #expect(!record(first, middle, 30))
+  #expect(history.previousSpace(in: middle) == nil)
+  #expect(!record(first, otherDisplay, 30))
+  #expect(record(first, third, 30))
+  #expect(history.previousSpace(in: third) == 10)
+  #expect(history.previousSpace(in: otherDisplay) == nil)
+  #expect(history.previousSpace(in: deleted) == nil)
+  #expect(record(third, first, 10))
+  #expect(history.previousSpace(in: first) == 30)
+  #expect(record(first, third, 30))
+  #expect(history.previousSpace(in: third) == 10)
+}
+
+@Test func dockSwipeFindsCurrentSpaceAndNeighbors() throws {
+  let row: [String: Any] = [
+    "Display Identifier": "Main",
+    "Current Space": ["id64": 20],
+    "Spaces": [["id64": 50, "type": 0], ["id64": 20, "type": 4], ["id64": 70, "type": 0]],
+  ]
+  let spaces = try #require(Spaces.Snapshot(row: row))
+  #expect(spaces.currentIndex == 1)
+  #expect(spaces.currentID == 20)
+  #expect(spaces.adjacent(to: .previous) == 50)
+  #expect(spaces.adjacent(to: .next) == 70)
+  #expect(spaces.route(toDesktop: 1)?.steps == -1)
+  #expect(spaces.route(toDesktop: 2)?.steps == 1)
+  #expect(spaces.route(toDesktop: 3) == nil)
+  var changed = row
+  changed["Current Space"] = ["ManagedSpaceID": 50]
+  #expect(Spaces.Snapshot(row: changed)?.adjacent(to: .previous) == nil)
+  #expect(Spaces.Snapshot(row: changed)?.route(toDesktop: 1)?.steps == 0)
+  #expect(Spaces.Snapshot(row: changed)?.route(toDesktop: 2)?.steps == 2)
+  changed["Current Space"] = ["ManagedSpaceID": 80]
+  #expect(Spaces.Snapshot(row: changed) == nil)
+}
+
+@Test func dockSwipePayload() {
+  for direction in [Spaces.Direction.next, .previous] {
+    for naturalScrolling in [true, false] {
+      let sign = direction.sign(naturalScrolling: naturalScrolling)
+      #expect(sign == (direction == .next ? -1 : 1) * (naturalScrolling ? 1 : -1))
+      for phase in Spaces.Phase.allCases {
+        let ended = phase == .ended
+        let record = Spaces.record(phase: phase, sign: sign, timestamp: 42)
+        #expect(record.count == (ended ? 100 : 72))
+        #expect(Array(record.prefix(4)) == [0, ended ? 96 : 68, 0x10, 0x6D])
+        func read32(_ offset: Int) -> UInt32 {
+          record[offset..<offset + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) }
+        }
+        #expect(read32(4) == 42)
+        #expect(read32(28) == (ended ? 2 : 1))
+        #expect(read32(40) == phase.rawValue << 24)
+        #expect(Int32(bitPattern: read32(68)) == Int32(sign * 6_553))
+        if ended { #expect(Int32(bitPattern: read32(88)) == Int32(sign * 9_999 * 65_536)) }
+      }
+    }
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27))
+func dockSwipeRoundTripsThroughCoreGraphics() throws {
+  for direction in [Spaces.Direction.next, .previous] {
+    for travel in [Spaces.SwipeTravel.standard, .reduced, .minimal, .commit] {
+      let pairs = try #require(Spaces.events(direction: direction, naturalScrolling: true, travel: travel))
+      #expect(pairs.map(\.count) == [2, 2, 2])
+      #expect(pairs.allSatisfy { $0.map(\.type.rawValue) == [30, 29] })
+    }
+  }
+}
+
+@Test func shorterSwipeTravelOnlyChangesTheProgressRecord() {
+  let baseline = Spaces.record(phase: .ended, sign: -1, timestamp: 42)
+  for (travel, fixedProgress) in [(Spaces.SwipeTravel.reduced, Int32(-3_276)), (.minimal, -1_966)] {
+    let record = Spaces.record(phase: .ended, sign: -1, timestamp: 42, travel: travel)
+    let progress = record[68..<72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+    #expect(Int32(bitPattern: progress) == fixedProgress)
+    #expect(record.prefix(68) == baseline.prefix(68))
+    #expect(record.suffix(from: 72) == baseline.suffix(from: 72))
+  }
+}
+
+@Test func commitTravelPreservesTheEntireTerminalRecord() {
+  for sign in [-1.0, 1.0] {
+    for phase in Spaces.Phase.allCases {
+      let baseline = Spaces.record(phase: phase, sign: sign, timestamp: 42)
+      let commit = Spaces.record(phase: phase, sign: sign, timestamp: 42, travel: .commit)
+      if phase == .ended {
+        #expect(commit == baseline)
+      } else {
+        let progress = commit[68..<72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        #expect(Int32(bitPattern: progress) == Int32(sign))
+        #expect(commit.prefix(68) == baseline.prefix(68))
+      }
+    }
+  }
+}

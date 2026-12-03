@@ -1,0 +1,65 @@
+public extension Spaces {
+  enum Navigation: Sendable {
+    case adjacent(Direction, wrap: Bool = false)
+    case desktop(Int)
+    case back
+  }
+
+  @MainActor
+  final class Navigator {
+    private static let arrivalSampleInterval: Duration = .milliseconds(10)
+    // Still check for a transient landing, without making each keypress wait 200 ms.
+    private static let arrivalStability: Duration = .milliseconds(35)
+
+    public enum Failure: Error {
+      case unavailable, permissionRequired, busy, desktopNotFound, destinationNotReached
+    }
+
+    private var history = History()
+    private var moving = false
+
+    public init() {}
+
+    /// Reads a fresh starting point and updates Back history only on confirmed arrival.
+    public func move(_ navigation: Navigation) async throws -> Bool {
+      guard !moving else { throw Failure.busy }
+      guard Spaces.isSupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
+
+      let destination: UInt64?
+      switch navigation {
+      case .adjacent(let direction, let wrap): destination = start.adjacent(to: direction, wrap: wrap)
+      case .desktop(let number):
+        guard let route = start.route(toDesktop: number) else { throw Failure.desktopNotFound }
+        destination = route.id
+      case .back: destination = history.previousSpace(in: start)
+      }
+      guard let destination, destination != start.currentID else { return false }
+      guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
+      guard let swipe = Spaces.prepareJump(from: start, toSpace: destination, travel: .commit) else {
+        throw Failure.unavailable
+      }
+
+      try Task.checkCancellation()
+      moving = true
+      defer { moving = false }
+      guard swipe.post() else { throw Failure.permissionRequired }
+
+      let clock = ContinuousClock()
+      let deadline = clock.now + .seconds(2)
+      var arrival: ContinuousClock.Instant?
+      while clock.now < deadline {
+        if let end = Spaces.snapshot(displayID: start.displayID), end.currentID == destination {
+          let now = clock.now
+          if let arrival, now - arrival >= Self.arrivalStability {
+            return history.recordJump(from: start, to: end, expectedID: destination)
+          }
+          if arrival == nil { arrival = now }
+        } else {
+          arrival = nil
+        }
+        try await Task.sleep(for: Self.arrivalSampleInterval)
+      }
+      throw Failure.destinationNotReached
+    }
+  }
+}

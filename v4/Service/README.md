@@ -17,6 +17,40 @@ Build the standalone Editor first with `v4/WorkflowEditor/Scripts/build-app.sh` 
 want that development Service to open it. See [debug signing](DEBUGGING.md#debug-signing)
 for a stable build identity.
 
+### Install alongside v3
+
+From the repository root, build and install the Release bundle with the
+Service, Workflow Editor, and `kc`. The installer asks the running v4 Service
+and Editor to quit gracefully before replacing the bundle. If either stays
+open, it stops without replacing the app:
+
+```sh
+app="$(v4/Scripts/local-install.sh)"
+open "$app"
+"$app/Contents/MacOS/kc" status
+"$app/Contents/MacOS/kc" command list
+```
+
+The installer uses `SIGNING_IDENTITY` or the same
+[checkout signing identity](DEBUGGING.md#debug-signing) as the smoke-test
+builds. It keeps the install path and signing requirement stable so macOS can
+retain permissions across rebuilds. Grant permissions once to the installed
+v4 app, even if you already granted them to a smoke-test build. The installer
+uses `/Applications/Keyboard Cowboy v4.app`; it does not replace v3 or start v4.
+
+In a v3 **Shell Script** command, call the bundled CLI by its quoted absolute
+path, for example:
+
+```sh
+#!/bin/zsh
+exec "/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc" command run window.fill
+```
+
+Start v4 first and grant **the installed v4 app** Accessibility for window
+commands. Direct commands don't require importing or approving workflows.
+When v3 owns your shortcuts, leave v4 triggers inactive and don't launch v4
+with `--enable-modifier-remaps`.
+
 ## Configuration
 
 The Service reads `~/.config/keyboardcowboy/v4/workflows.json`, and the Editor

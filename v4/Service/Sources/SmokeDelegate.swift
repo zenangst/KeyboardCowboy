@@ -10,7 +10,8 @@ extension ServiceDelegate {
     #if DEBUG
     let commands = ["--smoke-open-browser", "--smoke-selected-text", "--smoke-hit-test",
                     "--smoke-capture", "--smoke-ui-element", "--smoke-static-text",
-                    "--smoke-window-id", "--smoke-next-window", "--smoke-previous-window", "--smoke-spatial-focus"]
+                    "--smoke-window-id", "--smoke-next-window", "--smoke-previous-window", "--smoke-spatial-focus",
+                    "--smoke-dock-swipe"]
     #else
     let commands = ["--smoke-next-window", "--smoke-previous-window", "--smoke-spatial-focus"]
     #endif
@@ -24,6 +25,8 @@ extension ServiceDelegate {
       case "--smoke-spatial-focus":
         await HostInput.smokeSpatialFocus(arguments: options)
       #if DEBUG
+      case "--smoke-dock-swipe":
+        await HostInput.smokeDockSwipe(arguments: options)
       case "--smoke-open-browser":
         await HostOpen.smokeBrowser(arguments: options)
       case "--smoke-selected-text":
