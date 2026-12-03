@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "app-activation-fixture",
+      "name": "App activation smoke fixture",
+      "groups": [
+        {
+          "id": "app-activation",
+          "name": "App Activation",
+          "symbol": "app",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "open-calculator",
+              "name": "Open Calculator",
+              "isEnabled": true,
+              "keyboardActivation": {
+                "keyCode": 12,
+                "modifiers": ["function", "shift"],
+                "consumesInput": true
+              },
+              "commands": [
+                {
+                  "id": "open-calculator-step",
+                  "name": "Open Calculator",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "action": "open",
+                        "application": {
+                          "bundleIdentifier": "com.apple.calculator",
+                          "bundleName": "Calculator",
+                          "path": "/System/Applications/Calculator.app"
+                        },
+                        "modifiers": ["switchSpace"],
+                        "meta": { "id": "open-calculator-step", "name": "Open Calculator", "enabled": true }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

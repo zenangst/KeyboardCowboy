@@ -47,6 +47,9 @@ extension SidebarSplit {
                   let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
                   Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
                     .font(.caption)
+                  if route.chord.consumesInput == true {
+                    Text("Consumes the matched keystroke.").font(.caption)
+                  }
                   if let mode = route.chord.modeID {
                     Text("Only in keyboard mode \(mode).").font(.caption)
                   }

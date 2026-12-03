@@ -16,7 +16,7 @@ final class KeyboardActivation {
   private var tapIntercepts = false
   private var applicationObserver: NSObjectProtocol?
   private(set) var isRemapping = false
-  private var binding: (matcher: MatchingSession, usesLeader: Bool, run: @MainActor (String, pid_t) async -> Void)?
+  private var binding: (matcher: MatchingSession, intercepts: Bool, run: @MainActor (String, pid_t) async -> Void)?
   private var pending: Task<Void, Never>?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
@@ -38,26 +38,32 @@ final class KeyboardActivation {
     let sequences = file.keyboardSequenceActivations().filter { $0.sequence.leaderKey != true || canReplay }
     guard !routes.isEmpty || !sequences.isEmpty, checkPermissions() else { return }
 
-    // Single chords previously ignored the Fn flag. Keep both forms working.
-    let rules = routes.flatMap { route in
+    let singleRoutes = routes.map { route in
       let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
         switch modifier {
         case .command: flags.insert(.maskCommand)
         case .control: flags.insert(.maskControl)
         case .option: flags.insert(.maskAlternate)
         case .shift: flags.insert(.maskShift)
+        case .function: flags.insert(.maskSecondaryFn)
         }
       }
-      return [flags, flags.union(.maskSecondaryFn)].map { flags in
-        KeyboardTriggers.Rule(
-          workflowID: route.workflowID,
-          signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
-          allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
-          disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
-          passthrough: true, allowRepeat: false,
-        )
-      }
+      return (route, flags)
     }
+    func rule(for route: ConfigurationFile.KeyboardActivation, flags: CGEventFlags) -> KeyboardTriggers.Rule {
+      KeyboardTriggers.Rule(
+        workflowID: route.workflowID,
+        signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
+        allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
+        disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
+        passthrough: route.chord.consumesInput != true, allowRepeat: false,
+      )
+    }
+    // Preserve the legacy ignored Fn flag, but prefer an exact Fn chord in the same scope.
+    let fnAliases = singleRoutes.filter { !$0.1.contains(.maskSecondaryFn) }.map { route, flags in
+      rule(for: route, flags: flags.union(.maskSecondaryFn))
+    }
+    let rules = fnAliases + singleRoutes.map { rule(for: $0.0, flags: $0.1) }
     let sequenceRules = sequences.map { route in
       KeyboardTriggers.Rule(
         workflowID: route.workflowID, signature: Self.signature(for: route.sequence.first),
@@ -67,7 +73,8 @@ final class KeyboardActivation {
         passthrough: route.sequence.leaderKey != true, allowRepeat: false,
       )
     }
-    binding = (MatchingSession(rules: rules + sequenceRules), sequences.contains { $0.sequence.leaderKey == true }, run)
+    let allRules = rules + sequenceRules
+    binding = (MatchingSession(rules: allRules), allRules.contains { !$0.passthrough }, run)
     if !sequences.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
@@ -143,7 +150,7 @@ final class KeyboardActivation {
       stopTap()
       return
     }
-    let intercepts = binding?.usesLeader == true || leader.isDraining
+    let intercepts = binding?.intercepts == true || leader.isDraining
     guard tap == nil || tapIntercepts != intercepts else { return }
 
     stopTap()
@@ -207,7 +214,7 @@ final class KeyboardActivation {
     let forwards = Self.route(event, remap: { event in
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat) {
-        if !leader.isDraining, binding?.usesLeader != true, !isRemapping {
+        if !leader.isDraining, binding?.intercepts != true, !isRemapping {
           // Reconfigure after returning the last suppressed key-up to this tap.
           Task { [weak self] in self?.refreshTap() }
         }
@@ -229,7 +236,8 @@ final class KeyboardActivation {
     guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
                                                  pid: app.processIdentifier, bundleID: app.bundleIdentifier)
     else { return true }
-    if decision.disposition == .suppress, !CGPreflightPostEventAccess() {
+    if decision.disposition == .suppress, decision.match == .partial || leader.prefix != nil,
+       !CGPreflightPostEventAccess() {
       abandonSequence(replay: false)
       return true
     }
@@ -238,7 +246,10 @@ final class KeyboardActivation {
     leaderTimeout?.cancel()
     leaderTimeout = nil
     leaderTarget = nil
-    if let unused = leader.receive(signature, decision: decision) { replay(unused, to: previousTarget) }
+    let completesLeader = binding?.matcher.completesLeader(decision) == true
+    if let unused = leader.receive(signature, decision: decision, completesLeader: completesLeader) {
+      replay(unused, to: previousTarget)
+    }
     if leader.prefix != nil {
       leaderTarget = app
       leaderTimeout = Task { [weak self] in
@@ -256,12 +267,19 @@ final class KeyboardActivation {
 
   struct MatchingSession {
     private var session: KeyboardTriggers.SequenceSession
+    private let leaderIDs: Set<String>
     private var pid: pid_t?
 
     init(rules: [KeyboardTriggers.Rule]) {
       session = .init(matcher: .init(rules: rules), timeout: KeyboardActivation.sequenceTimeout)
+      leaderIDs = Set(rules.lazy.filter { !$0.passthrough && !$0.continuation.isEmpty }.map(\.workflowID))
     }
 
+    func completesLeader(_ decision: KeyboardTriggers.Decision) -> Bool {
+      guard case let .exact(id) = decision.match else { return false }
+
+      return leaderIDs.contains(id)
+    }
     mutating func receive(
       _ signature: KeyboardTriggers.Signature, at time: Duration, pid: pid_t, bundleID: String?,
     ) -> String? {

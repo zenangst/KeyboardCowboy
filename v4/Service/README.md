@@ -121,8 +121,8 @@ workflows. Quit the Service or relaunch without the flag to opt out.
 When remapping is active, the Service uses one keyboard tap: it remaps each
 physical event first, then matches forwarded key-downs using their resulting
 flags. Suppressed events and synthetic replacements do not trigger workflows.
-Without an active remap or an opt-in leader binding, keyboard workflow matching
-uses a listen-only tap.
+Without an active remap or a binding that opts into suppression, keyboard
+workflow matching uses a listen-only tap.
 
 ## CLI
 
@@ -159,10 +159,10 @@ Control–Option–Shift–Command–F7 using the physical macOS key code:
 "keyboardActivation": { "keyCode": 98, "modifiers": ["control", "option", "shift", "command"] }
 ```
 
-The chord must include Control, Option, or Command. It matches the four
-modifiers exactly without distinguishing left and right keys and ignores
-repeat keydowns. Its listener does not change input. Input Monitoring and
-Accessibility are required.
+The chord must include Control, Option, Command, or Fn (`"function"`). It
+does not distinguish left and right modifiers and ignores repeat keydowns.
+By default it passes the keystroke through. Add `"consumesInput": true` to
+consume that chord instead. Input Monitoring and Accessibility are required.
 
 Each workflow can declare one chord. To scope it to one app, add its exact
 `bundleIdentifier` inside `keyboardActivation`. Omit that field for a
@@ -174,9 +174,11 @@ If two eligible bindings claim the same chord in one app, neither runs
 there and the global binding does not take over. Other apps and chords
 are unaffected. Wildcards and legacy app scopes are not supported.
 
-A chord can run multiple stack or current-Space Window Focus cycle steps
-in saved order. Disabled steps are skipped; any other enabled command makes
-the workflow ineligible for keyboard activation (it may still run manually).
+A keyboard trigger can run multiple stack or current-Space Window Focus cycle
+steps in saved order, or a single foreground Open App step. A saved Open App
+step can include the `switchSpace` modifier for the same fast path as
+`kc open.app --switch-space`. Mixed workflows and other enabled command kinds
+remain ineligible for keyboard activation. Disabled steps are skipped.
 If a step fails or the original app is no longer frontmost before a later
 step, remaining steps do not run. Earlier effects are not undone.
 

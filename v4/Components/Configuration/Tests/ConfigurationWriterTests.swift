@@ -435,6 +435,33 @@ private var windowFocusFixtureURL: URL {
     .appending(path: "../../../Scripts/Fixtures/SavedWindowFocusWorkflow.json")
 }
 
+@Test func explicitFnChordRunsOneForegroundAppOpenButNotLifecycleOrAppActivation() throws {
+  let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedAppActivationWorkflow.json")
+  var file = try #require(ConfigurationReader.load(from: url).file)
+  var workflow = file.configurations[0].groups[0].workflows[0]
+  workflow.applicationActivationBundleID = "com.example.fixture"
+  file.configurations[0].groups[0].workflows = [workflow]
+  let route = try #require(file.keyboardActivations().first)
+  #expect(route.chord.modifiers == [.function, .shift])
+  #expect(route.chord.consumesInput == true)
+  #expect(file.applicationActivation() == nil)
+  guard case let .steps(steps) = workflow.executionSupport, case var .application(command)? = steps.first else {
+    Issue.record("Expected a native app-open step")
+    return
+  }
+  #expect(command.modifiers == [.switchSpace])
+
+  command.action = .close
+  command.modifiers = []
+  let payload = String(decoding: try JSONEncoder().encode(command), as: UTF8.self)
+  let step = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data("""
+  {"id":"close-step","name":"Close","content":{"application":{"_0":\(payload)}}}
+  """.utf8))
+  workflow.commands = [step]
+  file.configurations[0].groups[0].workflows = [workflow]
+  #expect(file.keyboardActivations().isEmpty)
+}
+
 @Test func explicitKeyboardSequenceIsManualAndDoesNotActivateLegacyPayloads() async throws {
   let url = windowFocusFixtureURL.deletingLastPathComponent().appending(path: "SavedKeyboardSequenceWorkflow.json")
   let document = try ConfigurationReader.load(from: url)

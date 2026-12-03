@@ -219,7 +219,8 @@ window without moving or resizing it. Keep the pointer on the target display.
 If there is no known, unambiguous target, the app is hidden or not running,
 or fast switching is unavailable, the command opens the app normally.
 The same operation is available as `open.app.in-space <bundle-id>` in the
-direct command list.
+direct command list, or as the `switchSpace` modifier on a saved foreground
+Open App step. It cannot be combined with `background` or `hidden`.
 
 ## Direct commands
 

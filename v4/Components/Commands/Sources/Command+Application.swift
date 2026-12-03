@@ -79,7 +79,8 @@ public extension Command {
       guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else { return false }
 
       switch action {
-      case .open: return true
+      case .open:
+        return !modifiers.contains(.switchSpace) || modifiers.isDisjoint(with: [.background, .hidden])
       case .close, .hide, .unhide: return modifiers.isEmpty
       case .peek: return false
       }

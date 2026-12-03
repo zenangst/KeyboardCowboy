@@ -49,7 +49,7 @@ public struct ConfigurationDocument: Sendable {
 
     public struct KeyboardActivation: Codable, Sendable {
       public enum Modifier: String, Codable, Sendable {
-        case command, control, option, shift
+        case command, control, option, shift, function
       }
 
       public let keyCode: UInt16
@@ -57,12 +57,18 @@ public struct ConfigurationDocument: Sendable {
       /// An exact frontmost bundle ID; nil means global.
       public let bundleIdentifier: String?
       public let modeID: String?
+      /// Opt in to consuming the matched key pair. Ordinary chords still pass through.
+      public let consumesInput: Bool?
 
-      public init(keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil, modeID: String? = nil) {
+      public init(
+        keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil, modeID: String? = nil,
+        consumesInput: Bool? = nil,
+      ) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.bundleIdentifier = bundleIdentifier
         self.modeID = modeID
+        self.consumesInput = consumesInput
       }
     }
 

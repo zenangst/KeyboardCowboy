@@ -88,11 +88,31 @@ import Testing
   let match = matcher.decide(second, at: .milliseconds(100), pid: 1, bundleID: "com.example.fixture")
   #expect(match.match == .exact("leader"))
   #expect(match.disposition == .suppress)
-  #expect(leader.receive(second, decision: match) == nil)
+  #expect(leader.receive(second, decision: match, completesLeader: matcher.completesLeader(match)) == nil)
   #expect(leader.takePrefix() == nil)
   let suffixReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: second.keyCode, isRepeat: false)
   #expect(suffixReleaseSuppressed)
   #expect(!leader.isDraining)
+}
+
+@MainActor
+@Test func aConsumingSingleChordDoesNotDiscardAnUnmatchedLeader() {
+  let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
+  let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
+  let single = KeyboardTriggers.Signature(keyCode: 7, flags: 1)
+  var matcher = KeyboardActivation.MatchingSession(rules: [
+    .init(workflowID: "leader", signature: first, continuation: [second], allowRepeat: false),
+    .init(workflowID: "single", signature: single, allowRepeat: false),
+  ])
+  var leader = KeyboardActivation.LeaderInput()
+  _ = leader.receive(first, decision: matcher.decide(first, at: .zero, pid: 1, bundleID: nil))
+  let match = matcher.decide(single, at: .milliseconds(50), pid: 1, bundleID: nil)
+  #expect(match.match == .exact("single"))
+  #expect(match.disposition == .suppress)
+  #expect(!matcher.completesLeader(match))
+  #expect(leader.receive(single, decision: match, completesLeader: matcher.completesLeader(match)) == first)
+  let release = leader.suppressPairEvent(.keyUp, keyCode: single.keyCode, isRepeat: false)
+  #expect(release)
 }
 
 @MainActor

@@ -6,6 +6,7 @@ public extension Command.Application {
       case .background: "Open in background"
       case .hidden: "Hide when opening"
       case .onlyIfNotRunning: "Open if not running"
+      case .switchSpace: "Jump to the app’s Space"
       case .waitForAppToLaunch: "Wait for app to launch"
       }
     }
@@ -13,6 +14,7 @@ public extension Command.Application {
     case background
     case hidden
     case onlyIfNotRunning
+    case switchSpace
     case waitForAppToLaunch
   }
 }

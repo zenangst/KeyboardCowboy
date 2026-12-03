@@ -8,10 +8,10 @@ extension KeyboardActivation {
 
     var isDraining: Bool { !held.isEmpty }
 
-    /// Only two-chord leader rules can return a suppressing decision.
-    /// An exact suppressing match consumes the prefix; any other decision leaves it unused.
+    /// Completing a leader consumes its prefix. A different binding may suppress its own key
+    /// without consuming that unused prefix.
     mutating func receive(
-      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision,
+      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision, completesLeader: Bool = false,
     ) -> KeyboardTriggers.Signature? {
       let unused = takePrefix()
       guard decision.disposition == .suppress else { return unused }
@@ -21,7 +21,7 @@ extension KeyboardActivation {
         prefix = signature
         return unused
       }
-      return nil
+      return completesLeader ? nil : unused
     }
 
     mutating func takePrefix() -> KeyboardTriggers.Signature? {

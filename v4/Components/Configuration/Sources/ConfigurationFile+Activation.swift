@@ -126,7 +126,9 @@ public extension ConfigurationFile {
       let scope = sequence.bundleIdentifier
       guard !chords.contains(where: { route in
         let otherScope = route.chord.bundleIdentifier
-        return route.chord.keyCode == sequence.first.keyCode && Set(route.chord.modifiers) == prefix
+        let modifiers = Set(route.chord.modifiers)
+        let sequenceModifiers = modifiers.contains(.function) ? prefix : prefix.subtracting([.function])
+        return route.chord.keyCode == sequence.first.keyCode && modifiers == sequenceModifiers
           && (scope == nil || otherScope == nil || scope == otherScope)
       }) else { continue }
 
@@ -263,6 +265,9 @@ public extension ConfigurationDocument.Workflow {
 
     fileprivate var supportsKeyboardActivation: Bool {
       guard case .steps(let steps) = self, !steps.isEmpty else { return false }
+      if steps.count == 1, case let .application(command) = steps[0] {
+        return command.action == .open && command.modifiers.isDisjoint(with: [.background, .hidden])
+      }
 
       return steps.allSatisfy { step in
         guard case .windowFocus(let kind, _) = step else { return false }
@@ -272,9 +277,10 @@ public extension ConfigurationDocument.Workflow {
     }
 
     fileprivate var supportsApplicationActivation: Bool {
-      guard case .steps(let steps) = self, steps.count == 1 else { return false }
+      guard case .steps(let steps) = self, steps.count == 1,
+            case let .windowFocus(kind, _) = steps[0] else { return false }
 
-      return supportsKeyboardActivation
+      return kind.cycleAction != nil
     }
   }
 

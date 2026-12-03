@@ -20,7 +20,6 @@ final class ServiceRunner {
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case open(URL, in: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
-    case applicationInSpace(String)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case space(Spaces.Navigation)
@@ -30,7 +29,7 @@ final class ServiceRunner {
 
     var needsAccessibility: Bool {
       switch self {
-      case .open, .application, .applicationInSpace, .shortcut: false
+      case .open, .application, .shortcut: false
       default: true
       }
     }
@@ -127,14 +126,14 @@ final class ServiceRunner {
       case .open(let url, let bundleID):
         changed = try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
       case .application(let action, let bundleID, let modifiers):
-        changed = try await HostOpen.runApplication(action, bundleID: bundleID, modifiers: modifiers, openEditor: openEditor)
-      case .applicationInSpace(let bundleID):
-        if let focused = try await ApplicationSpaceOpen.focusExistingWindow(
-          bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-        ) {
+        if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
+           modifiers.isDisjoint(with: [.background, .hidden]),
+           let focused = try await ApplicationSpaceOpen.focusExistingWindow(
+             bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+           ) {
           changed = focused
         } else {
-          changed = try await HostOpen.runApplication(.open, bundleID: bundleID, modifiers: [], openEditor: openEditor)
+          changed = try await HostOpen.runApplication(action, bundleID: bundleID, modifiers: modifiers, openEditor: openEditor)
         }
       case .text(let insertion):
         changed = try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
@@ -212,7 +211,7 @@ final class ServiceRunner {
       case .openAppInSpace:
         guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
 
-        action = .applicationInSpace(argument)
+        action = .application(.open, bundleID: argument, modifiers: [.switchSpace])
       case .openApp, .closeApp, .hideApp, .unhideApp:
         guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
 
