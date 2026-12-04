@@ -425,10 +425,23 @@ each case; the initial `focus` lines come from fixture setup.
 | Reload within 750 ms with Q still held; then release and press S | One balanced pair for Q; no extra Q repeat or release. S passes through without a focus change. |
 | Switch apps by mouse within 750 ms with Q still held; then release and press S | No Q event in either app and no focus cycle. S passes through in the destination. |
 
-For the app-switch case, launch another instance with
-`open -n --stdout "$scratch/peer.log" "$fixture"` and move its windows to
-expose one window from each instance. Start in the first instance and click
-the second without releasing Q. Ignore the focus line from the click itself.
+For the app-switch case, give the peer its own bundle identifier so macOS
+treats it as a separate app:
+
+```sh
+peer="$scratch/Keyboard Peer.app"
+ditto "$fixture" "$peer"
+plutil -replace CFBundleIdentifier -string com.zenangst.kc-keyboard-peer "$peer/Contents/Info.plist"
+plutil -replace CFBundleName -string 'Keyboard Peer' "$peer/Contents/Info.plist"
+codesign --force --sign - "$peer"
+open -n --stdout "$scratch/peer.log" "$peer" --args --peer
+```
+
+Start in a **Keyboard Fixture** window and click
+a **Keyboard Peer** window without releasing Q. Release Control and Option
+before clicking so macOS does not treat it as a Control-click. If needed,
+rearrange the windows so both titles are visible. Ignore the focus line from
+the click itself.
 Both fixture windows show the key instructions; follow one case at a time.
 Use `/usr/bin/say` for the ready signal, each timed action, and completion.
 Quit both fixture instances and the test Service before removing the scratch

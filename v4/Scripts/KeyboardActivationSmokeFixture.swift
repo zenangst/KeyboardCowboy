@@ -10,8 +10,13 @@ struct KeyboardActivationSmokeFixture {
     app.setActivationPolicy(.regular)
     app.finishLaunching()
 
-    let first = window("Keyboard Fixture A", at: .init(x: 180, y: 240))
-    let second = window("Keyboard Fixture B", at: .init(x: 240, y: 280))
+    let isPeer = CommandLine.arguments.contains("--peer")
+    let frame = NSScreen.main?.visibleFrame ?? .init(x: 0, y: 0, width: 1024, height: 768)
+    let title = isPeer ? "Keyboard Peer" : "Keyboard Fixture"
+    let x = isPeer ? frame.maxX - 520 : frame.minX + 40
+    let y = frame.minY + 80
+    let first = window("\(title) A", at: .init(x: x, y: y))
+    let second = window("\(title) B", at: .init(x: x + 60, y: y + 40))
     let focusReporter = FocusReporter()
     first.delegate = focusReporter
     second.delegate = focusReporter
@@ -53,7 +58,8 @@ struct KeyboardActivationSmokeFixture {
     Timeout: Hold ⌃⌥Q for two seconds, then release.
     Mismatch: Press ⌃⌥Q, then ⌃⌥W within ¾ second.
     Reload: Hold ⌃⌥Q until cued to release, then press ⌃⌥S.
-    App switch: Hold ⌃⌥Q, click the other app, then release and press ⌃⌥S.
+    App switch: Press ⌃⌥Q, let go of ⌃⌥ but keep Q held,
+    click the peer window, then release Q and press ⌃⌥S.
 
     ⌃ = Control    ⌥ = Option
     """)
