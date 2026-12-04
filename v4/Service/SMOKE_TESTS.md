@@ -390,15 +390,49 @@ single chord equal to the prefix and reload: only the single chord should run.
 
 ### App-scoped leader key
 
-In the two-chord fixture above, set `leaderKey` to `true` and set
-`bundleIdentifier` to the disposable fixture's exact bundle ID. Verify a
-valid sequence moves focus once and neither key pair reaches the fixture.
-Press the prefix alone or use a wrong second chord: the prefix should appear
-once as a balanced pair, and the wrong chord should pass through. Change the
-config after the prefix to verify replay and cancellation in the same app.
-Switch to another app using the mouse with the prefix pending and verify
-the key is not replayed into either app. Keep the prefix held during reload
-or an app switch and verify that its physical repeat and release do not leak.
+Use a signed Service with Accessibility and Input Monitoring approved. The
+fixture below logs delivered key-downs, key-ups, repeats, and focus changes.
+It does not install an event tap or require input permissions.
+
+From the repository root:
+
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/kc-leader.XXXXXXXX")"
+fixture="$scratch/Keyboard Fixture.app"
+mkdir -p "$fixture/Contents/MacOS"
+plist="$fixture/Contents/Info.plist"
+plutil -create xml1 "$plist"
+plutil -insert CFBundleIdentifier -string com.zenangst.kc-keyboard-fixture "$plist"
+plutil -insert CFBundleName -string 'Keyboard Fixture' "$plist"
+plutil -insert CFBundleExecutable -string Fixture "$plist"
+plutil -insert CFBundlePackageType -string APPL "$plist"
+swiftc -swift-version 6 -parse-as-library v4/Scripts/KeyboardActivationSmokeFixture.swift \
+  -o "$fixture/Contents/MacOS/Fixture"
+codesign --force --sign - "$fixture"
+open -n --stdout "$scratch/keys.log" "$fixture"
+```
+
+In the two-chord configuration above, set `leaderKey` to `true` and
+`bundleIdentifier` to `com.zenangst.kc-keyboard-fixture`. Load that copy
+before starting. Use physical keys and check only the new trace lines for
+each case; the initial `focus` lines come from fixture setup.
+
+| Case | Expected trace |
+| --- | --- |
+| Control–Option–Q then Control–Option–S within 750 ms | One `focus` change; no `down` or `up` for Q (12) or S (1). |
+| Q chord alone, held past 750 ms | Exactly one `down 12` and one `up 12`; no repeats or focus change. Releasing the held key does not add an `up` line. |
+| Q chord then Control–Option–W within 750 ms | One balanced pair for Q and one for W (13); no focus change. |
+| Reload within 750 ms with Q still held; then release and press S | One balanced pair for Q; no extra Q repeat or release. S passes through without a focus change. |
+| Switch apps by mouse within 750 ms with Q still held; then release and press S | No Q event in either app and no focus cycle. S passes through in the destination. |
+
+For the app-switch case, launch another instance with
+`open -n --stdout "$scratch/peer.log" "$fixture"` and move its windows to
+expose one window from each instance. Start in the first instance and click
+the second without releasing Q. Ignore the focus line from the click itself.
+Both fixture windows show the key instructions; follow one case at a time.
+Use `/usr/bin/say` for the ready signal, each timed action, and completion.
+Quit both fixture instances and the test Service before removing the scratch
+directory.
 
 ### Ordered keyboard activation
 
