@@ -623,6 +623,14 @@ Cycle Window Stack follows three overlapping windows across apps, including a
 compact window, wraps in both directions, and skips the compact window after
 it closes mid-cycle. It opens and closes disposable fixture windows.
 
+To check moves mid-cycle, start with three overlapping disposable windows.
+Move one clear of the others, refocus a window still in the stack, and use
+`kc command run window.focus.cycle-stack` and
+`kc command run window.focus.previous-in-stack`. The moved window should
+be skipped in both directions. Drag it back to overlap at least half the
+smaller window's area, refocus a member, and verify it rejoins without
+reordering the other windows.
+
 Use `v4/Scripts/smoke-next-window.sh --space-ring [app-path]` to verify
 current-Space Next and Previous cycling across the same disposable
 apps. A single session performs five moves; the fixture verifies the exact

@@ -298,9 +298,10 @@ Directional focus stays put and returns `noOp` when no eligible window
 lies in the requested direction. Use the cycle commands to wrap or move
 between overlapping windows.
 
-Raising a window does not reorder the stack. Newly visible overlapping
-windows join before their closest existing member behind them in live
-z-order, or at the end if none is behind them. Closed windows are skipped.
+Raising a window does not reorder the stack. Each cycle drops windows that
+closed or no longer overlap the stack's reference window. Windows that
+newly overlap join before their closest existing member behind them in live
+z-order, or at the end if none is behind them.
 The current-Space ring has separate history. The saved `Global` focus kinds
 refer to the current Space. The distinct Stage Manager-only Next/Previous
 variants remain unsupported. App cycling uses verified visible app windows;

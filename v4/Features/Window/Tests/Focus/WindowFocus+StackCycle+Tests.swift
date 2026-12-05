@@ -129,3 +129,45 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: live, focusedWindowID: new.id) == b.id)
   #expect(cycle.select(windows: live, focusedWindowID: b.id) == c.id)
 }
+
+@Test func stackDropsAMovedMemberAndReinsertsItWithoutReorderingSurvivors() {
+  let a = stackWindow(1)
+  let b = stackWindow(2)
+  let c = stackWindow(3)
+  let d = stackWindow(4)
+  let movedB = stackWindow(b.id, x: 500)
+  var cycle = WindowFocus.StackCycle()
+
+  #expect(cycle.select(windows: [a, b, c, d], focusedWindowID: a.id) == b.id)
+  #expect(cycle.select(windows: [a, movedB, c, d], focusedWindowID: a.id) == c.id)
+  #expect(cycle.select(.previous, windows: [c, movedB, d, a], focusedWindowID: c.id) == a.id)
+  #expect(cycle.select(windows: [c, b, d, a], focusedWindowID: c.id) == b.id)
+  #expect(cycle.select(windows: [b, d, c, a], focusedWindowID: b.id) == d.id)
+  #expect(cycle.select(.previous, windows: [d, b, c, a], focusedWindowID: d.id) == b.id)
+  #expect(cycle.select(windows: [d, b, c, a], focusedWindowID: d.id) == a.id)
+}
+
+@Test func stackAddsAnAlreadyVisibleWindowWhenItMovesIntoOverlap() {
+  let a = stackWindow(1)
+  let b = stackWindow(2)
+  let outsider = stackWindow(3, x: 500)
+  let entered = stackWindow(outsider.id, x: -280)
+  let inFront = stackWindow(4)
+  var cycle = WindowFocus.StackCycle()
+
+  #expect(cycle.select(windows: [inFront, a, b, outsider], focusedWindowID: a.id) == b.id)
+  #expect(cycle.select(windows: [b, inFront, a, entered], focusedWindowID: b.id) == entered.id)
+  #expect(cycle.select(windows: [entered, b, inFront, a], focusedWindowID: entered.id) == a.id)
+}
+
+@Test func stackRechecksOtherWindowsAgainstTheMovedReference() {
+  let a = stackWindow(1)
+  let b = stackWindow(2)
+  let c = stackWindow(3, x: 520)
+  let movedA = stackWindow(a.id, x: 500)
+  var cycle = WindowFocus.StackCycle()
+
+  #expect(cycle.select(windows: [a, b, c], focusedWindowID: a.id) == b.id)
+  #expect(cycle.select(windows: [movedA, b, c], focusedWindowID: a.id) == c.id)
+  #expect(cycle.select(.previous, windows: [c, movedA, b], focusedWindowID: c.id) == a.id)
+}
