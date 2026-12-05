@@ -273,6 +273,18 @@ Verify the selected app, not just the Service outcome. A nonexistent app
 must fail without opening the default handler. `open.file` rejects web URLs
 and remote `file:` URLs.
 
+### Safari web app window preference
+
+Grant Accessibility to the signed Service. Open two disposable windows in a
+Safari web app, visit different in-scope URLs, and focus one window. Switch
+to another app, then run `kc command run open.url '<url>' --app <web-app-id> --json`.
+Request the URL already visible in the last active window and verify that
+the same window ID regains focus (`kc window focused --json`). Then request
+the other window's URL. If Safari reuses it there, verify the window
+showing the requested page comes forward rather than leaving the old page
+focused. For a new URL, verify the selected window when Safari honors the
+preference; the Service cannot force Safari to navigate a particular window.
+
 ### Shortcut output into saved Open
 
 Run a disposable HTTP receiver on loopback, for example

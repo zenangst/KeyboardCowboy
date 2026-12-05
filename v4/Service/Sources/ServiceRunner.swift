@@ -86,6 +86,18 @@ final class ServiceRunner {
     let spaces = Spaces.Navigator()
     let accessibility = AccessibilitySystem.Client()
     let previousWindowFocus = previousWindowFocus
+    let openDestination: @MainActor (URL, String?) async throws -> Bool = { url, bundleID in
+      func open() async throws -> Bool {
+        try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
+      }
+
+      if let bundleID, SafariWebAppOpen.applies(to: url, bundleID: bundleID) {
+        return try await SafariWebAppOpen.deliver(
+          url, bundleID: bundleID, history: previousWindowFocus, accessibility: accessibility, open: open,
+        )
+      }
+      return try await open()
+    }
     let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
@@ -125,10 +137,10 @@ final class ServiceRunner {
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let command):
         let resolved = try ServiceWorkflowValues.resolve(command, variables: context.variables)
-        changed = try await HostOpen.openLiteral(resolved.url, in: command.application?.bundleIdentifier, openEditor: openEditor)
+        changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
         output = resolved.output
       case .openDestination(let url, let bundleID):
-        changed = try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
+        changed = try await openDestination(url, bundleID)
       case .application(let action, let bundleID, let modifiers):
         if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
            modifiers.isDisjoint(with: [.background, .hidden]),

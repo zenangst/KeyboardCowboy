@@ -16,3 +16,19 @@ import Testing
   history.record(a)
   #expect(history.previous == b)
 }
+
+@Test func applicationWindowHistoryIsRecentBoundedAndResetsOnRelaunch() throws {
+  let launch = Date()
+  var history = PreviousWindowFocus.AppHistory()
+  for id in 1 ... 10 {
+    history.record(.init(id: UInt32(id), pid: 42, launchDate: launch))
+  }
+  #expect(history.windows.map(\.id) == [10, 9, 8, 7, 6, 5, 4, 3])
+  let previous = try #require(history.windows.last)
+  history.record(previous)
+  history.record(previous)
+  #expect(history.windows.map(\.id) == [3, 10, 9, 8, 7, 6, 5, 4])
+  let relaunched = PreviousWindowFocus.Window(id: 11, pid: 42, launchDate: launch.addingTimeInterval(1))
+  history.record(relaunched)
+  #expect(history.windows == [relaunched])
+}

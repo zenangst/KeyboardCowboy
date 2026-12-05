@@ -19,13 +19,26 @@ final class PreviousWindowFocus {
     }
   }
 
+  struct AppHistory {
+    private(set) var windows: [Window] = []
+
+    mutating func record(_ window: Window) {
+      if windows.first?.launchDate != window.launchDate { windows.removeAll() }
+      guard windows.first != window else { return }
+
+      windows.removeAll { $0.id == window.id }
+      windows.insert(window, at: 0)
+      if windows.count > 8 { windows.removeLast() }
+    }
+  }
+
   private let accessibility = AccessibilitySystem.Client()
   private let observation = AccessibilitySystem.WindowObservation()
   private var observers: [NSObjectProtocol] = []
   private var observedPID: pid_t?
   private var capture: Task<Void, Never>?
   private var history = History()
-  private var lastByPID: [pid_t: Window] = [:]
+  private var recentByPID: [pid_t: AppHistory] = [:]
   private var switching = false
   private var started = false
 
@@ -47,9 +60,9 @@ final class PreviousWindowFocus {
       let pid = app.processIdentifier
       let launchDate = app.launchDate
       MainActor.assumeIsolated {
-        guard let self, self.lastByPID[pid]?.launchDate == launchDate else { return }
+        guard let self, self.recentByPID[pid]?.windows.first?.launchDate == launchDate else { return }
 
-        self.lastByPID.removeValue(forKey: pid)
+        self.recentByPID.removeValue(forKey: pid)
       }
     })
     refresh()
@@ -63,19 +76,25 @@ final class PreviousWindowFocus {
     observedPID = nil
     capture?.cancel()
     capture = nil
-    lastByPID.removeAll()
+    recentByPID.removeAll()
   }
 
   func lastWindow(in app: NSRunningApplication) -> Window? {
-    guard let target = lastByPID[app.processIdentifier], target.launchDate == app.launchDate,
-          target.exists(onScreenOnly: false) else { return nil }
+    guard let target = recentWindows(in: app).first, target.exists(onScreenOnly: false) else { return nil }
 
     return target
   }
 
+  func recentWindows(in app: NSRunningApplication) -> [Window] {
+    guard let windows = recentByPID[app.processIdentifier]?.windows,
+          windows.first?.launchDate == app.launchDate else { return [] }
+
+    return windows
+  }
+
   private func record(_ window: Window) {
     history.record(window)
-    lastByPID[window.pid] = window
+    recentByPID[window.pid, default: AppHistory()].record(window)
   }
 
   private func refresh() {

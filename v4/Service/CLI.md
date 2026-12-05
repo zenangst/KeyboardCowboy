@@ -145,7 +145,13 @@ Opening the v4 Service itself opens its Workflow Editor instead of launching
 another Service process.
 
 Opening reports that macOS accepted the request; it doesn't guarantee a
-window gained focus or a web page loaded. Browser tab reuse, built-in v3
+window gained focus or a web page loaded. For an explicitly selected Safari
+web app, an Accessibility-authorized Service prefers the last active window
+on the current Space. It reuses that window directly if it already shows
+the exact URL. If Safari sends the URL to another window, the Service tries
+to bring forward the most recently focused window that shows the requested
+URL. Safari ultimately chooses where to open it. No Automation permission
+is needed for this preference. General browser tab reuse, built-in v3
 snapshot variables, and custom schemes are not wired into the Service.
 
 ### Text insertion
