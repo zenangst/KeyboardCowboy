@@ -273,6 +273,21 @@ Verify the selected app, not just the Service outcome. A nonexistent app
 must fail without opening the default handler. `open.file` rejects web URLs
 and remote `file:` URLs.
 
+### Saved Safari tab reuse
+
+Copy `SavedOpenWorkflow.json` and update the `open-url` step to select
+`com.apple.Safari` in its `application` field and set `"reuseBrowserTab": true`
+alongside `path`. Use a disposable loopback URL. With the signed Service
+running on the copy, open that exact URL in an inactive Safari tab. Open
+another tab with a similar URL (for example a different query string or path
+case) and make it active. Run `kc workflow run open-url --json`. Grant the
+signed Service Automation access to Safari if prompted. Verify the exact
+tab is selected and that no tab is added.
+
+Close the exact tab and repeat: the URL should open normally. Repeat with
+Automation denied and verify it still opens normally. `kc command run open.url`
+does not take the tab-reuse path.
+
 ### Safari web app window preference
 
 Grant Accessibility to the signed Service. Open two disposable windows in a

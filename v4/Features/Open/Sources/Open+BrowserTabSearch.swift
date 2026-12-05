@@ -19,6 +19,38 @@ public extension Open {
       self.executeScript = executeScript
     }
 
+    /// Searches regular Safari without changing focus unless the exact URL is found.
+    public static func exactSafariSource(for url: URL) -> String {
+      let destination = Open.escapeAppleScriptLiteral(url.absoluteString)
+      return """
+      set matchingURL to "\(destination)"
+      with timeout of 2 seconds
+        tell application id "com.apple.Safari"
+          set windowURLs to URL of every tab of every window
+          repeat with windowNumber from 1 to count of windowURLs
+            set tabURLs to item windowNumber of windowURLs
+            repeat with tabNumber from 1 to count of tabURLs
+              set tabURL to item tabNumber of tabURLs
+              considering case, diacriticals, hyphens, punctuation and white space
+                if tabURL is matchingURL then
+                  set selectedWindowID to id of window windowNumber
+                  set selectedWindow to window id selectedWindowID
+                  if URL of tab tabNumber of selectedWindow is matchingURL then
+                    set current tab of selectedWindow to tab tabNumber of selectedWindow
+                    set index of selectedWindow to 1
+                    activate
+                    return "matched"
+                  end if
+                end if
+              end considering
+            end repeat
+          end repeat
+          return "not found"
+        end tell
+      end timeout
+      """
+    }
+
     public func search(_ path: String, applicationName: String, checkCancellation: Bool) async throws {
       let url = Open.escapeAppleScriptLiteral(path)
       let name = Open.escapeAppleScriptLiteral(applicationName)

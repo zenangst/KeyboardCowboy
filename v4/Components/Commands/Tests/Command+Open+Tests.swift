@@ -16,6 +16,7 @@ private struct OpenEnvelope: Codable {
   #expect(command.application?.bundleName == "Browser")
   #expect(command.application?.displayName == "My Browser")
   #expect(command.application?.path == "/Applications/My Browser.app")
+  #expect(command.reuseBrowserTab == nil)
   #expect(command.meta.id == "open-id")
   #expect(command.meta.name == "Open file")
   #expect(!command.meta.isEnabled)
@@ -26,6 +27,14 @@ private struct OpenEnvelope: Codable {
   let decoded = try JSONDecoder().decode(OpenEnvelope.self, from: encoded).openCommand
   #expect(decoded == command)
   #expect(decoded.application?.displayName == "My Browser")
+}
+
+@Test func openPayloadRoundTripsTabReuseOptIn() throws {
+  let data = Data(#"{"path":"https://example.com/","reuseBrowserTab":true,"meta":{"id":"url","name":"URL","enabled":true}}"#.utf8)
+  let command = try JSONDecoder().decode(Command.Open.self, from: data)
+  #expect(command.reuseBrowserTab == true)
+  let encoded = try JSONEncoder().encode(command.copy())
+  #expect(try JSONDecoder().decode(Command.Open.self, from: encoded).reuseBrowserTab == true)
 }
 
 @Test func openPayloadSupportsAbsentApplicationAndLegacyNotificationFallback() throws {

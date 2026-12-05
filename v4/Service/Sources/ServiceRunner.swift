@@ -137,7 +137,11 @@ final class ServiceRunner {
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let command):
         let resolved = try ServiceWorkflowValues.resolve(command, variables: context.variables)
-        changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
+        if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
+          changed = true
+        } else {
+          changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
+        }
         output = resolved.output
       case .openDestination(let url, let bundleID):
         changed = try await openDestination(url, bundleID)

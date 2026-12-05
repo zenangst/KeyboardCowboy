@@ -6,16 +6,21 @@ public extension Command {
   struct Open: MetaDataProviding {
     public let application: ApplicationCatalog.Application?
     public var path: String
+    public let reuseBrowserTab: Bool?
     public var meta: Metadata
 
-    public init(application: ApplicationCatalog.Application? = nil, path: String, meta: Metadata = Metadata()) {
+    public init(
+      application: ApplicationCatalog.Application? = nil, path: String, reuseBrowserTab: Bool? = nil,
+      meta: Metadata = Metadata(),
+    ) {
       self.application = application
       self.path = path
+      self.reuseBrowserTab = reuseBrowserTab
       self.meta = meta
     }
 
     public func copy() -> Open {
-      Open(application: application, path: path, meta: meta.copy())
+      Open(application: application, path: path, reuseBrowserTab: reuseBrowserTab, meta: meta.copy())
     }
 
     /// The Service accepts literal local paths or HTTP(S), not custom schemes.

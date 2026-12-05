@@ -1,4 +1,5 @@
 import AppleScriptRuntime
+import AppKit
 import Commands
 import Foundation
 import OpenFeature
@@ -63,6 +64,30 @@ package struct HostOpen: Sendable {
 
   package func run(_ command: Command.Open, resolvedPath: String, checkCancellation: Bool) async throws {
     try await executor.run(command, resolvedPath: resolvedPath, checkCancellation: checkCancellation)
+  }
+
+  @MainActor
+  package static func reuseSafariTab(
+    for command: Command.Open, url: URL,
+    isSafariRunning: () -> Bool = {
+      NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").contains { !$0.isTerminated }
+    },
+    execute: (String) throws -> String? = { try executeScript($0, checkCancellation: true) },
+  ) throws -> Bool {
+    guard command.reuseBrowserTab == true, command.application?.bundleIdentifier.lowercased() == "com.apple.safari",
+          Command.Open.webURL(url.absoluteString) != nil, isSafariRunning() else { return false }
+
+    do {
+      try Task.checkCancellation()
+      let result = try execute(Open.BrowserTabSearch.exactSafariSource(for: url))
+      try Task.checkCancellation()
+      return result == "matched"
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      try Task.checkCancellation()
+      return false
+    }
   }
 
   @MainActor

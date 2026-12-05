@@ -122,8 +122,8 @@ kc command run open.file '/tmp/notes.txt' --app com.apple.TextEdit
 path, or quoted `~/` path. Both use the macOS default handler unless
 `--app <bundle-id>` selects an installed app. If the selected app is missing
 or rejects the destination, the command fails without falling back. Direct
-destinations are literal. App and Open actions do not need Accessibility or
-Automation. Saved `applicationCommand` steps support
+destinations are literal. Plain opens do not need Accessibility or Automation.
+Saved `applicationCommand` steps support
 `open`, `hide`, `unhide`, and `close`. Saved app launches can use `background`,
 `hidden`, `onlyIfNotRunning`, and `waitForAppToLaunch`.
 
@@ -151,8 +151,16 @@ on the current Space. It reuses that window directly if it already shows
 the exact URL. If Safari sends the URL to another window, the Service tries
 to bring forward the most recently focused window that shows the requested
 URL. Safari ultimately chooses where to open it. No Automation permission
-is needed for this preference. General browser tab reuse, built-in v3
-snapshot variables, and custom schemes are not wired into the Service.
+is needed for this preference.
+
+For regular Safari, set `"reuseBrowserTab": true` on a saved `openCommand`
+that explicitly selects `com.apple.Safari`. With Safari running, the Service
+uses macOS Automation to select an existing tab with the exact resolved
+HTTP(S) URL, including its path, query, and fragment. If there is no match,
+Safari is not running, or Automation is denied or fails, the Service opens
+the URL normally. This opt-in does not affect direct `kc` commands, files,
+Safari web apps, or other browsers. Built-in v3 snapshot variables and
+custom schemes are not wired into the Service.
 
 ### Text insertion
 
