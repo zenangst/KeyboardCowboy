@@ -95,6 +95,21 @@ The result includes the saved command name, as in v3. With a nonexistent UUID,
 expect `workflowFailed` and no inserted text. To check direct Text stays
 literal, run `kc command run text.insert '$result'` in the same way.
 
+### Saved workflow calls
+
+For a manual run, use `v4/Scripts/Fixtures/SavedNestedWorkflow.json` as a
+template. A `runWorkflow` step references an exact saved `workflowID` in
+the same configuration file. Its child runs inline in the caller's lane
+and shares workflow variables. Keyboard and application triggers cannot
+activate workflows containing enabled calls.
+
+Set the fixture's Shortcut UUID to the same harmless Shortcut used above
+and run `kc workflow run parent --json` with a disposable TextEdit document
+frontmost. Expect `[Shortcut result: Hello]`. A missing Shortcut should
+produce `workflowFailed` without inserting text. Changing `workflowID` to
+`parent` (a cycle) or a nonexistent ID should return `unsupportedWorkflow`
+before executing any steps.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file

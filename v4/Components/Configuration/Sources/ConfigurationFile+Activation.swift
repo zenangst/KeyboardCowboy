@@ -62,6 +62,38 @@ public extension ConfigurationFile {
     }
   }
 
+  /// Validate nested manual runs against this one immutable file. A child can
+  /// refer to variables already produced by its parent or an earlier child.
+  func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow.ExecutionSupport {
+    guard workflow.commands.contains(where: {
+      if case .runWorkflow = $0.content { return true }
+      return false
+    }) else { return workflow.executionSupport }
+
+    typealias Workflow = ConfigurationDocument.Workflow
+    let entries = configurations.flatMap(\.groups).flatMap { group in
+      group.workflows.map { (workflow: $0, groupEnabled: group.isEnabled) }
+    }
+    let byID = Dictionary(grouping: entries) { $0.workflow.id }
+    var remainingCalls = 256
+    func plan(_ current: Workflow, ancestors: Set<String>, variables: inout Set<String>) -> Workflow.ExecutionSupport {
+      guard ancestors.count < 16, !ancestors.contains(current.id) else { return .unsupported }
+
+      let path = ancestors.union([current.id])
+      return current.executionSupport(variables: &variables) { id, variables in
+        guard remainingCalls > 0, let matches = byID[id], matches.count == 1, let target = matches.first,
+              target.groupEnabled, target.workflow.isEnabled else { return nil }
+
+        remainingCalls -= 1
+        guard case .steps(let steps) = plan(target.workflow, ancestors: path, variables: &variables) else { return nil }
+
+        return steps
+      }
+    }
+    var variables: Set<String> = []
+    return plan(workflow, ancestors: [], variables: &variables)
+  }
+
   /// Describe effects the current Service supports after approval, without changing any settings.
   func activationReview() -> ActivationReview {
     var runnable: [ActivationReview.Workflow] = []
@@ -74,7 +106,7 @@ public extension ConfigurationFile {
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             workflow.executionSupport.isRunnable {
+             executionSupport(for: workflow).isRunnable {
             runnable.append(row)
           }
           if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
@@ -315,14 +347,21 @@ public extension ConfigurationDocument.Workflow {
     case application(Command.Application)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
+    indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
   }
 
   var executionSupport: ExecutionSupport {
+    var variables: Set<String> = []
+    return executionSupport(variables: &variables) { _, _ in nil }
+  }
+
+  fileprivate func executionSupport(
+    variables: inout Set<String>, resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
+  ) -> ExecutionSupport {
     var steps: [ExecutionStep] = []
-    var outputVariables: Set<String> = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
       steps.append(step)
-      if let name = metadata.variableName, !name.isEmpty { outputVariables.insert(name) }
+      if let name = metadata.variableName, !name.isEmpty { variables.insert(name) }
     }
 
     for row in commands where row.isEnabled != false {
@@ -361,7 +400,7 @@ public extension ConfigurationDocument.Workflow {
         guard command.meta.isEnabled else { continue }
         let hasVariable = !command.path.utf8.contains(0) && (
           !Command.ContextVariable.referenced(in: command.path).isEmpty
-            || outputVariables.contains { command.path.contains("$" + $0) }
+            || variables.contains { command.path.contains("$" + $0) }
         )
         guard command.literalURL != nil || hasVariable,
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
@@ -383,6 +422,11 @@ public extension ConfigurationDocument.Workflow {
         guard command.isValid else { return .unsupported }
 
         append(.shortcut(command), metadata: command.meta)
+      case let .runWorkflow(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isValid, let child = resolveChild(command.workflowID, &variables) else { return .unsupported }
+
+        append(.runWorkflow(command, steps: child), metadata: command.meta)
       case .unsupported, .invalid:
         return .unsupported
       }

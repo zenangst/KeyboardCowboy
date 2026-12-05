@@ -26,11 +26,13 @@ final class ServiceRunner {
     case moveWindowToDesktop(Int)
     case dismissNotification
     case lastFocusedWindow(acrossSpaces: Bool)
+    indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
     var needsAccessibility: Bool {
       switch self {
       case .open: !contextReferences.isEmpty
       case .openDestination, .application, .shortcut: false
+      case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
       }
     }
@@ -39,6 +41,7 @@ final class ServiceRunner {
       switch self {
       case .open(let command): Command.ContextVariable.referenced(in: command.path)
       case .text(let insertion): Command.ContextVariable.referenced(in: insertion.input)
+      case .runWorkflow(_, let steps): Set(steps.flatMap(\.payload.contextReferences))
       default: []
       }
     }
@@ -46,6 +49,7 @@ final class ServiceRunner {
     var postsInput: Bool {
       switch self {
       case .keyboardSequence, .text, .moveWindowToDesktop: true
+      case .runWorkflow(_, let steps): steps.contains { $0.payload.postsInput }
       default: false
       }
     }
@@ -53,6 +57,7 @@ final class ServiceRunner {
     var switchesSpace: Bool {
       switch self {
       case .space, .lastFocusedWindow(acrossSpaces: true): true
+      case .runWorkflow(_, let steps): steps.contains { $0.payload.switchesSpace }
       default: false
       }
     }
@@ -112,7 +117,7 @@ final class ServiceRunner {
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
-    scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { step, request, context in
+    scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { step, request, context, runChild in
       let frontmost = NSWorkspace.shared.frontmostApplication
       switch request.origin {
       case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
@@ -126,6 +131,10 @@ final class ServiceRunner {
       let changed: Bool
       var output = ""
       switch step.payload {
+      case .runWorkflow(let id, let steps):
+        let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
+        let result = try await runChild(child, .shared(context))
+        return .init(context: result.context, output: "")
       case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
       case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
@@ -214,9 +223,13 @@ final class ServiceRunner {
     guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
 
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
-    guard case .steps(let supported) = workflow.executionSupport else { throw .unsupportedWorkflow }
+    guard case .steps(let supported) = file.executionSupport(for: workflow) else { throw .unsupportedWorkflow }
 
-    let steps: [WorkflowRuntime.Step<Action>] = supported.map { step in
+    return try await execute(Self.makeSteps(supported), id: id, lane: lane, origin: origin)
+  }
+
+  private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
+    supported.map { step in
       switch step {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
@@ -235,9 +248,10 @@ final class ServiceRunner {
         return .init(metadata: insertion.meta, payload: .text(insertion))
       case .shortcut(let command):
         return .init(metadata: command.meta, payload: .shortcut(command))
+      case .runWorkflow(let command, let child):
+        return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: makeSteps(child)))
       }
     }
-    return try await execute(steps, id: id, lane: lane, origin: origin)
   }
 
   func run(

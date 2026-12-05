@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Nested Workflow Fixture",
+      "groups": [
+        {
+          "id": "nested",
+          "name": "Nested workflows",
+          "symbol": "arrow.triangle.branch",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "parent",
+              "name": "Insert Child Result",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "call",
+                  "name": "Run Child",
+                  "kind": "runWorkflow",
+                  "content": {
+                    "runWorkflow": { "_0": {
+                      "workflowID": "child",
+                      "meta": { "id": "call", "name": "Run Child", "enabled": true }
+                    } }
+                  }
+                },
+                {
+                  "id": "insert",
+                  "name": "Insert Child Result",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "[$result]",
+                      "mode": "Instant",
+                      "meta": { "id": "insert", "name": "Insert Child Result", "enabled": true }
+                    } } } } }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "child",
+              "name": "Get Shortcut Result",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "shortcut",
+                  "name": "Shortcut result:",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": { "_0": {
+                      "shortcutIdentifier": "00000000-0000-0000-0000-000000000000",
+                      "meta": { "id": "shortcut", "name": "Shortcut result:", "enabled": true, "variableName": "result" }
+                    } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

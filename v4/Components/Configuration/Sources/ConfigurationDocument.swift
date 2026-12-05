@@ -142,6 +142,7 @@ public struct ConfigurationDocument: Sendable {
       case application(Command.Application)
       case text(Command.Text)
       case shortcut(Command.Shortcut)
+      case runWorkflow(Command.WorkflowCall)
       case unsupported
       case invalid(String)
     }
