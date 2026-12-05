@@ -1,4 +1,14 @@
 public extension Workspaces {
+  /// Keeps activation intent across executors that supply per-run callbacks.
+  @MainActor
+  final class ActivationHistory {
+    public fileprivate(set) var current: SavedWorkspace?
+    public fileprivate(set) var previous: SavedWorkspace?
+    fileprivate var activating = false
+
+    public init() {}
+  }
+
   @MainActor
   final class Executor<Snapshot: Sendable> {
     public enum Outcome: Equatable, Sendable {
@@ -8,10 +18,10 @@ public extension Workspaces {
       case alreadyActivating
     }
 
-    public private(set) var current: SavedWorkspace?
-    public private(set) var previous: SavedWorkspace?
+    public var current: SavedWorkspace? { history.current }
+    public var previous: SavedWorkspace? { history.previous }
 
-    private var activating = false
+    private let history: ActivationHistory
     private(set) var pendingIndex: Task<Void, Never>?
     private let captureSnapshot: @MainActor () async throws -> Snapshot
     private let runChild: @MainActor (Step, Snapshot) async throws -> Void
@@ -24,6 +34,7 @@ public extension Workspaces {
     /// `runChild` must start with empty runtime variables and discard child
     /// state. `runTiling` is direct: do not toggle Fill or dispatch it as a child.
     public init(
+      history: ActivationHistory = .init(),
       captureSnapshot: @escaping @MainActor () async throws -> Snapshot,
       runChild: @escaping @MainActor (Step, Snapshot) async throws -> Void,
       runTiling: @escaping @MainActor (Tiling, Snapshot) async throws -> Void,
@@ -32,6 +43,7 @@ public extension Workspaces {
       readFocusState: (@MainActor () -> FocusState)? = nil,
       indexTiling: (@MainActor () -> Void)? = nil,
     ) {
+      self.history = history
       self.captureSnapshot = captureSnapshot
       self.runChild = runChild
       self.runTiling = runTiling
@@ -57,7 +69,7 @@ public extension Workspaces {
 
     public func activatePrevious(input: ActivationInput, parentSnapshot: Snapshot) async throws -> Outcome {
       try Task.checkCancellation()
-      guard !activating else { return .alreadyActivating }
+      guard !history.activating else { return .alreadyActivating }
       guard let previous else { return .noPreviousWorkspace }
 
       return try await activate(previous, input: input, parentSnapshot: parentSnapshot, returning: true)
@@ -67,15 +79,15 @@ public extension Workspaces {
       _ workspace: SavedWorkspace, input: ActivationInput, parentSnapshot: Snapshot, returning: Bool,
     ) async throws -> Outcome {
       try Task.checkCancellation()
-      guard !activating else { return .alreadyActivating }
+      guard !history.activating else { return .alreadyActivating }
 
-      activating = true
-      defer { activating = false }
+      history.activating = true
+      defer { history.activating = false }
       cancelPendingIndex()
 
       // Commit intent before effects, as v3 does. Failed effects do not roll back history.
-      if current?.id != workspace.id { previous = current }
-      current = workspace
+      if current?.id != workspace.id { history.previous = current }
+      history.current = workspace
       let steps = workspace.workspace.expand(
         catalog: input.catalog, runningApplications: input.runningApplications, windows: input.windows,
         frontmostBundleIdentifier: input.frontmostBundleIdentifier,

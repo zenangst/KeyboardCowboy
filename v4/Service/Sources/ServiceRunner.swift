@@ -24,6 +24,7 @@ final class ServiceRunner {
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
     case workspace(Workspaces.SavedWorkspace)
+    case previousWorkspace
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case space(Spaces.Navigation)
@@ -35,7 +36,7 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: !contextReferences.isEmpty
-      case .openDestination, .application, .shortcut, .workspace: false
+      case .openDestination, .application, .shortcut, .workspace, .previousWorkspace: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -89,6 +90,7 @@ final class ServiceRunner {
     var keyboardTarget: Target?
     var contextVariables: [String: String] = [:]
     var commandOutput: String?
+    var workspaceHistory: Workspaces.ActivationHistory?
   }
 
   private enum RunFailure: Error {
@@ -100,8 +102,10 @@ final class ServiceRunner {
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
   private let runGate = ServiceRunGate()
   private let previousWindowFocus = PreviousWindowFocus()
+  private var workspaceHistory = Workspaces.ActivationHistory()
 
   func start() { previousWindowFocus.start() }
+  func resetWorkspaceHistory() { workspaceHistory = .init() }
 
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
@@ -156,6 +160,15 @@ final class ServiceRunner {
       case .workspace(let workspace):
         changed = try await Self.runWorkspace(workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild)
         output = step.metadata.name
+      case .previousWorkspace:
+        if let workspace = state.workspaceHistory?.previous {
+          changed = try await Self.runWorkspace(
+            workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild, returning: true,
+          )
+          output = "Back to \(step.metadata.name)"
+        } else {
+          changed = false
+        }
       case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
@@ -258,6 +271,7 @@ final class ServiceRunner {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
       case .workspace(let workspace, let metadata): return .init(metadata: metadata, payload: .workspace(workspace))
+      case .previousWorkspace(let metadata): return .init(metadata: metadata, payload: .previousWorkspace)
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
@@ -283,8 +297,10 @@ final class ServiceRunner {
   private static func runWorkspace(
     _ workspace: Workspaces.SavedWorkspace, parent: RunState, origin: WorkflowRuntime.Origin,
     windows: ServiceWindowCommands, runChild: WorkflowRuntime.Executor<Action, RunState>.RunChild,
+    returning: Bool = false,
   ) async throws -> Bool {
-    guard UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") != true
+    guard let history = parent.workspaceHistory,
+          UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") != true
     else { throw RunFailure.unsupportedWorkspaceEffect }
 
     let host = NSWorkspace.shared
@@ -313,6 +329,7 @@ final class ServiceRunner {
     var changed = false
     let childID = UUID().uuidString
     let executor = Workspaces.Executor<RunState>(
+      history: history,
       captureSnapshot: { RunState() },
       runChild: { step, snapshot in
         guard case .application(let app) = step else { throw RunFailure.unsupportedWorkspaceEffect }
@@ -332,7 +349,11 @@ final class ServiceRunner {
               runningBundleIdentifiers: Set(host.runningApplications.filter { !$0.isTerminated }.compactMap(\.bundleIdentifier)))
       },
     )
-    _ = try await executor.activate(workspace, input: input, parentSnapshot: parent)
+    if returning {
+      _ = try await executor.activatePrevious(input: input, parentSnapshot: parent)
+    } else {
+      _ = try await executor.activate(workspace, input: input, parentSnapshot: parent)
+    }
     return changed
   }
 
@@ -464,6 +485,9 @@ final class ServiceRunner {
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
+    // An in-flight run can finish against its old snapshot, but its Workspace
+    // steps must not repopulate history after a configuration reload.
+    let runWorkspaceHistory = direct ? nil : workspaceHistory
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
                              let launchDate = app.launchDate {
@@ -491,7 +515,7 @@ final class ServiceRunner {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
     }
 
-    var state = RunState()
+    var state = RunState(workspaceHistory: runWorkspaceHistory)
     if case .keyboardTrigger(let pid) = origin {
       guard let app = NSWorkspace.shared.frontmostApplication,
             app.processIdentifier == pid, let launchDate = app.launchDate else { return .init(.noOp) }

@@ -278,10 +278,15 @@ the step is a no-op; it doesn't clean the desktop. Required apps must be
 installed and unambiguous before any Workspace app step runs.
 
 Each app step runs inline with a fresh snapshot and empty workflow
-variables. Only the Workspace step's own display name can be assigned to
-its saved output variable. Dynamic membership, Previous Workspace, tiling,
-and hiding other apps aren't supported here; activation fails safely while
-Stage Manager is enabled.
+variables. The Workspace step can assign its display name to its saved
+output variable. An imported Previous Workspace step switches back to the
+last distinct Workspace in the loaded configuration, preferring to unhide
+apps rather than launch them where the legacy policy allows. With no
+previous Workspace, it does nothing. A new configuration snapshot clears
+the history.
+
+Dynamic membership, tiling, and hiding other apps aren't supported here;
+activation fails safely while Stage Manager is enabled.
 
 ## Spaces (macOS 27)
 

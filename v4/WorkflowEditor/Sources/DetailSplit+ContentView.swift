@@ -32,7 +32,7 @@ extension DetailSplit {
         Text(command.name)
         switch command.content {
         case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .open, .application, .appFocus, .workspace, .text, .shortcut, .runWorkflow:
+             .open, .application, .appFocus, .workspace, .previousWorkspace, .text, .shortcut, .runWorkflow:
           EmptyView()
         case let .keyboardSequence(sequence):
           if !sequence.isValid {

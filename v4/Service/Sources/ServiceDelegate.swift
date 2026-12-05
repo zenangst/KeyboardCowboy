@@ -172,6 +172,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
     switch update {
     case let .snapshot(document):
+      runner.resetWorkspaceHistory()
       configuration = document
       configurationError = nil
       keyboardModeID = nil

@@ -172,6 +172,12 @@ wasn't running. Also verify that a copy containing only an absent
 `onlyWhenRunning` app returns `noOp` without hiding apps, and that adding a
 missing required app prevents any of the Workspace's apps from opening.
 
+To test Previous Workspace, use two static Workspaces with different final
+apps. Before either has run, `kc workflow run previous-workspace --json`
+should report `noOp`. Activate A, then B twice. Verify that Previous
+Workspace takes you back to A and a second run returns to B. Reload a
+changed fixture and verify Previous Workspace returns `noOp` again.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file

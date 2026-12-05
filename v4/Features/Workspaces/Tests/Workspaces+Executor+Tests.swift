@@ -86,6 +86,24 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   #expect(executor.current == empty)
 }
 
+@Test @MainActor func workspaceHistorySurvivesChangingTheRunCallbacks() async throws {
+  let history = Workspaces.ActivationHistory()
+  let a = Workspaces.SavedWorkspace(id: "a", applications: [.init("one")])
+  let b = Workspaces.SavedWorkspace(id: "b", applications: [.init("two")])
+  let input = Workspaces.ActivationInput(catalog: catalog("one", "two"))
+  func executor(_ history: Workspaces.ActivationHistory) -> Executor {
+    .init(history: history, captureSnapshot: { 0 }, runChild: { _, _ in },
+          runTiling: { _, _ in Issue.record("Unexpected layout") })
+  }
+  _ = try await executor(history).activate(a, input: input, parentSnapshot: 0)
+  _ = try await executor(history).activate(b, input: input, parentSnapshot: 0)
+  _ = try await executor(history).activate(b, input: input, parentSnapshot: 0)
+  #expect(history.previous == a)
+  #expect(try await executor(history).activatePrevious(input: input, parentSnapshot: 0) == .completed)
+  #expect(history.current == a && history.previous == b)
+  #expect(try await executor(.init()).activatePrevious(input: input, parentSnapshot: 0) == .noPreviousWorkspace)
+}
+
 @Test(arguments: [false, true])
 @MainActor func failedOrCancelledActivationKeepsHistoryAndStopsDispatch(cancelled: Bool) async {
   enum ProbeError: Error { case effect }

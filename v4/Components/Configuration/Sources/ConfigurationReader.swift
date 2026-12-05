@@ -214,6 +214,13 @@ public enum ConfigurationReader {
 
           return .workspace(saved, metadata: try decode(meta))
         }
+        if let previous = kinds["activatePreviousWorkspace"] {
+          guard let command = (previous as? [String: Any])?["command"], let meta = fields["meta"]
+          else { return .invalid("Invalid Previous Workspace payload.") }
+
+          let _: Workspaces.SavedCommand.Previous = try decode(command)
+          return .previousWorkspace(try decode(meta))
+        }
         guard let tidy = kinds["tidy"] else { return .unsupported }
 
         let command = (tidy as? [String: Any])?["command"] as? [String: Any] ?? [:]

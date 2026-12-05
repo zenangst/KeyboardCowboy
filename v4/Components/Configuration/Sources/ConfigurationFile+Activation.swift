@@ -348,6 +348,7 @@ public extension ConfigurationDocument.Workflow {
     case application(Command.Application)
     case appFocus(Command.AppFocus)
     case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
+    case previousWorkspace(Command.Metadata)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
@@ -425,6 +426,8 @@ public extension ConfigurationDocument.Workflow {
         guard workspace.supportsStaticActivation else { return .unsupported }
 
         append(.workspace(workspace, metadata: metadata), metadata: metadata)
+      case let .previousWorkspace(metadata):
+        if metadata.isEnabled { append(.previousWorkspace(metadata), metadata: metadata) }
       case let .text(command):
         guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
         guard insertion.isValid else { return .unsupported }

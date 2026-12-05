@@ -12,7 +12,9 @@ private let fixture = URL(filePath: #filePath)
   #expect(file.requiresActivationReview)
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.control])
   file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.trigger"
+  file.configurations[0].groups[0].workflows[1].keyboardActivation = .init(keyCode: 13, modifiers: [.control])
   let workflow = file.configurations[0].groups[0].workflows[0]
+  let previous = file.configurations[0].groups[0].workflows[1]
   guard case .steps(let steps) = file.executionSupport(for: workflow), steps.count == 1,
         case .workspace(let workspace, let metadata) = steps[0] else {
     Issue.record("Expected a runnable static Workspace")
@@ -23,7 +25,13 @@ private let fixture = URL(filePath: #filePath)
   #expect(workspace.applications.map(\.onlyWhenRunning) == [false, true, false])
   #expect(metadata.variableName == "workspace")
   #expect(workflow.commands[0].legacyPayload?.source.contains("onlyWhenRunning") == true)
-  #expect(file.activationReview().runnableWorkflows.map(\.id) == [workflow.id])
+  guard case .steps(let back) = file.executionSupport(for: previous), back.count == 1,
+        case .previousWorkspace(let metadata) = back[0] else {
+    Issue.record("Expected imported Previous Workspace")
+    return
+  }
+  #expect(metadata.name == "Previous Workspace")
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == [workflow.id, previous.id])
   #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
 }
 

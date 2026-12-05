@@ -32,6 +32,18 @@
                 }
               }
             ]
+          },
+          {
+            "id": "previous-workspace",
+            "name": "Previous Workspace",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": { "activatePreviousWorkspace": { "command": { "id": "previous" } } },
+                  "meta": { "id": "back", "name": "Previous Workspace", "enabled": true }
+                }
+              }
+            ]
           }
         ]
       }
