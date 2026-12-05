@@ -1,0 +1,50 @@
+import Configuration
+import Foundation
+import Testing
+
+private let fixture = URL(filePath: #filePath)
+  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .appending(path: "Scripts/Fixtures/LegacyAppFocusWorkflows.json")
+
+@Test func legacyAppFocusRoundTripsThroughApprovedConfigurationAsAManualStep() async throws {
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixture)
+  var file = try #require(preview.document.file)
+  #expect(file.requiresActivationReview)
+  let workflows = file.configurations[0].groups[0].workflows
+  guard case .steps(let focus) = file.executionSupport(for: workflows[0]), focus.count == 1,
+        case .appFocus(let command) = focus[0],
+        case .steps(let center) = file.executionSupport(for: workflows[1]), center.count == 1,
+        case .appFocus(let centered) = center[0] else {
+    Issue.record("Expected imported App Focus steps")
+    return
+  }
+  #expect(command.bundleIdentifier == "com.apple.TextEdit")
+  #expect(command.tiling == nil)
+  #expect(command.meta.variableName == "focusedApp")
+  #expect(centered.tiling == .center)
+  #expect(workflows[0].commands[0].legacyPayload?.source.contains(#""bundleIdentifer""#) == true)
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.control])
+  file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["focus-textedit", "center-textedit"])
+  #expect(file.keyboardActivations().isEmpty)
+  #expect(file.applicationActivation() == nil)
+}
+
+@Test(arguments: [
+  ("bundleIdentifer", "*.*.current"), ("bundleIdentifer", "*.*.previous"),
+  ("hideOtherApps", "true"), ("tiling", "arrangeQuarters"),
+])
+func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throws {
+  let source = try String(contentsOf: fixture, encoding: .utf8)
+  let replacements = switch key {
+  case "hideOtherApps": (#""hideOtherApps": false"#, #""hideOtherApps": true"#)
+  case "tiling": (#""tiling": "center""#, #""tiling": "\#(value)""#)
+  default: (#""bundleIdentifer": "com.apple.TextEdit""#, #""bundleIdentifer": "\#(value)""#)
+  }
+  let document = try ConfigurationReader.parse(Data(source.replacingOccurrences(of: replacements.0, with: replacements.1).utf8))
+  let workflow = document.configurations[0].groups[0].workflows[1]
+  guard case .unsupported = workflow.commands[0].content, case .unsupported = workflow.executionSupport else {
+    Issue.record("Unsupported App Focus effects must not be silently discarded")
+    return
+  }
+}

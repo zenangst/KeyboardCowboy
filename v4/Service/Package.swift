@@ -14,6 +14,7 @@ let package = Package(
   products: [.executable(name: "KeyboardCowboy", targets: ["ServiceApp"])],
   dependencies: [
     .package(path: "../Components/AccessibilitySystem"),
+    .package(path: "../Components/ApplicationCatalog"),
     .package(path: "../Components/AppleScriptRuntime"),
     .package(path: "../Components/KeyCodeSystem"),
     .package(path: "../Components/MachPortSystem"),
@@ -23,6 +24,7 @@ let package = Package(
     .package(path: "../Components/ServiceIPC"),
     .package(path: "../Components/Spaces"),
     .package(path: "../Components/WorkflowRuntime"),
+    .package(path: "../Features/AppFocus"),
     .package(path: "../Features/Open"),
     .package(path: "../Features/Shortcuts"),
     .package(path: "../Features/Keyboard"),
@@ -41,6 +43,8 @@ let package = Package(
       dependencies: [
         .product(name: "ApplicationTriggers", package: "ApplicationTriggers"),
         "AccessibilitySystem",
+        "ApplicationCatalog",
+        .product(name: "AppFocusFeature", package: "AppFocus"),
         "Commands",
         "Configuration",
         "FileSystem",

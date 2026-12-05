@@ -345,6 +345,7 @@ public extension ConfigurationDocument.Workflow {
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
     case application(Command.Application)
+    case appFocus(Command.AppFocus)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
@@ -412,6 +413,11 @@ public extension ConfigurationDocument.Workflow {
         guard command.supportsManualExecution else { return .unsupported }
 
         append(.application(command), metadata: command.meta)
+      case let .appFocus(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isValid else { return .unsupported }
+
+        append(.appFocus(command), metadata: command.meta)
       case let .text(command):
         guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
         guard insertion.isValid else { return .unsupported }

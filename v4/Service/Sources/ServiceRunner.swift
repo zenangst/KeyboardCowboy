@@ -20,6 +20,7 @@ final class ServiceRunner {
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
+    case appFocus(Command.AppFocus)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case space(Spaces.Navigation)
@@ -32,6 +33,7 @@ final class ServiceRunner {
       switch self {
       case .open: !contextReferences.isEmpty
       case .openDestination, .application, .shortcut: false
+      case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
       }
@@ -137,6 +139,9 @@ final class ServiceRunner {
         let result = try await runChild(child, .shared(context))
         return .init(context: result.context, output: "")
       case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
+      case .appFocus(let command):
+        changed = try await windows.runAppFocus(command)
+        output = command.name
       case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
@@ -237,6 +242,7 @@ final class ServiceRunner {
     supported.map { step in
       switch step {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
+      case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))

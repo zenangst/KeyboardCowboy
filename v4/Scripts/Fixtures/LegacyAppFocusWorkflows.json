@@ -1,0 +1,51 @@
+[
+  {
+    "id": "fixture",
+    "name": "Legacy App Focus Fixture",
+    "groups": [
+      {
+        "id": "app-focus",
+        "name": "App Focus",
+        "workflows": [
+          {
+            "id": "focus-textedit",
+            "name": "Focus TextEdit",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "appFocus": {
+                      "command": { "id": "focus-target", "bundleIdentifer": "com.apple.TextEdit", "hideOtherApps": false }
+                    }
+                  },
+                  "meta": { "id": "focus-step", "name": "Focus TextEdit", "enabled": true, "variableName": "focusedApp" }
+                }
+              }
+            ]
+          },
+          {
+            "id": "center-textedit",
+            "name": "Focus and Center TextEdit",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "appFocus": {
+                      "command": {
+                        "id": "center-target",
+                        "bundleIdentifer": "com.apple.TextEdit",
+                        "hideOtherApps": false,
+                        "tiling": "center"
+                      }
+                    }
+                  },
+                  "meta": { "id": "center-step", "name": "Focus and Center TextEdit", "enabled": true }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

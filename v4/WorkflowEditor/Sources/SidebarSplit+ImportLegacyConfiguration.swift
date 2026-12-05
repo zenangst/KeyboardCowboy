@@ -55,7 +55,7 @@ extension SidebarSplit {
       let review = workflows.flatMap(\.commands).filter {
         switch $0.content {
         case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .keyboardSequence, .open, .application, .text, .shortcut, .runWorkflow: false
+             .keyboardSequence, .open, .application, .appFocus, .text, .shortcut, .runWorkflow: false
         case .unsupported, .invalid: true
         }
       }

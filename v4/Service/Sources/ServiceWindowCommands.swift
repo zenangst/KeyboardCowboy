@@ -1,15 +1,73 @@
 import AccessibilitySystem
+import AppFocusFeature
 import AppKit
+import ApplicationCatalog
 import Commands
 import SystemFeature
 import WindowFeature
 
 @MainActor
 final class ServiceWindowCommands {
+  private enum AppFocusFailure: Error { case ambiguousApplication, targetChanged, tilingUnavailable }
+
   private let focus = Window.Spatial.Focus()
   private let accessibility = AccessibilitySystem.Client()
   private lazy var system = SystemCommand.Executor()
   private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
+
+  func runAppFocus(_ command: Command.AppFocus) async throws -> Bool {
+    let workspace = NSWorkspace.shared
+    let bundleID = command.bundleIdentifier
+    guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
+          let url = workspace.urlForApplication(withBundleIdentifier: bundleID) else { return false }
+
+    func matchingApps() -> [NSRunningApplication] {
+      NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+    }
+    func target(_ process: AppFocus.Snapshot.Process) throws -> NSRunningApplication {
+      let matches = matchingApps()
+      guard matches.count == 1, let app = matches.first, app.processIdentifier == process.pid,
+            app.bundleIdentifier == process.bundleIdentifier else { throw AppFocusFailure.targetChanged }
+
+      return app
+    }
+    guard matchingApps().count <= 1 else { throw AppFocusFailure.ambiguousApplication }
+
+    let executor = AppFocus.Executor(snapshot: {
+      func process(_ app: NSRunningApplication) -> AppFocus.Snapshot.Process? {
+        guard !app.isTerminated, let id = app.bundleIdentifier else { return nil }
+
+        return .init(bundleIdentifier: id, pid: app.processIdentifier)
+      }
+      return .init(
+        frontmost: workspace.frontmostApplication.flatMap(process),
+        running: workspace.runningApplications.compactMap(process),
+        windows: Self.inventory().map {
+          .init(id: $0.id, owner: $0.owner, frame: $0.frame, ownerName: $0.ownerName, alpha: $0.alpha)
+        },
+      )
+    }, open: { _ in
+      guard matchingApps().count <= 1 else { throw AppFocusFailure.ambiguousApplication }
+
+      _ = try await workspace.openApplication(at: url, configuration: .init())
+    }, activateAll: { process in
+      _ = try target(process).activate(options: .activateAllWindows)
+    }, hideOtherApps: { _ in
+      // This subset never requests hiding other applications.
+    }, tile: { action, process in
+      let app = try target(process)
+      guard let window = try await self.focusedWindow(in: app) else { throw AppFocusFailure.targetChanged }
+      guard try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: self.accessibility)
+      else { throw AppFocusFailure.tilingUnavailable }
+    })
+    let app = ApplicationCatalog.Application(
+      bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path,
+    )
+    let tiling = command.tiling.flatMap { WindowTiling.Action(rawValue: $0.rawValue) }
+    let outcome = try await executor.run(.init(bundleIdentifier: bundleID, tiling: tiling), catalog: [app])
+    if outcome == .focusChanged { throw AppFocusFailure.targetChanged }
+    return outcome == .completed
+  }
 
   func runFocus(_ kind: Command.WindowFocus.Kind, in app: NSRunningApplication?) async throws -> Bool {
     if let cycle = kind.cycleAction {

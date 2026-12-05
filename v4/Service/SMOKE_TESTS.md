@@ -132,6 +132,17 @@ produce `workflowFailed` without inserting text. Changing `workflowID` to
 `parent` (a cycle) or a nonexistent ID should return `unsupportedWorkflow`
 before executing any steps.
 
+### Saved App Focus
+
+Import `v4/Scripts/Fixtures/LegacyAppFocusWorkflows.json` into a disposable
+configuration and approve it. Open a disposable TextEdit document, focus a
+different app, and use `kc workflow run focus-textedit --json`. Verify
+`kc window focused --json` identifies the TextEdit window. Then run
+`kc workflow run center-textedit --json` and verify that the window centers
+without resizing. Repeat after replacing `center` with `fill` in the fixture
+to verify native Fill; use an app and macOS version with those menu actions.
+Do not use an app with personal windows open when testing tiling.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file

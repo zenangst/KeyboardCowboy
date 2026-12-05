@@ -252,6 +252,16 @@ with leading and trailing newlines removed. If stdout is unavailable, the
 value is just the command name. Saved workflow runs do not export variables
 or Shortcut stdout to `kc`.
 
+### Saved App Focus
+
+An imported v3 App Focus step can focus an exact installed app by bundle ID.
+It opens the app if it has no eligible on-screen windows. Optional Fill or
+Center uses the app's native Window menu and requires Accessibility. App
+Focus runs only from manual saved workflows; it does not enable legacy
+triggers or change the target of later keyboard or text steps. Current and
+previous app targets, Hide Other Apps, and multi-window layouts are not yet
+supported.
+
 ## Spaces (macOS 27)
 
 ```sh

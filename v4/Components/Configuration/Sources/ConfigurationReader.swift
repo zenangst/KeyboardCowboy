@@ -182,8 +182,29 @@ public enum ConfigurationReader {
 
         return .dismissNotification(try decode(meta))
       case "bundledCommand":
-        guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1, let tidy = kinds["tidy"]
-        else { return .unsupported }
+        guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1 else { return .unsupported }
+
+        if let appFocus = kinds["appFocus"] {
+          struct LegacyAppFocus: Decodable {
+            let bundleIdentifer: String
+            let hideOtherApps: Bool
+            let tiling: String?
+          }
+          guard let command = (appFocus as? [String: Any])?["command"], let meta = fields["meta"]
+          else { return .invalid("Invalid App Focus payload.") }
+
+          let legacy: LegacyAppFocus = try decode(command)
+          let tiling = legacy.tiling.flatMap(Command.AppFocus.Tiling.init(rawValue:))
+          // The legacy createNewWindow switch applies only to the deferred current-app target.
+          guard !legacy.hideOtherApps, Command.Open.isBundleIdentifier(legacy.bundleIdentifer),
+                legacy.tiling == nil || tiling != nil
+          else { return .unsupported }
+
+          return .appFocus(.init(
+            bundleIdentifier: legacy.bundleIdentifer, tiling: tiling, meta: try decode(meta),
+          ))
+        }
+        guard let tidy = kinds["tidy"] else { return .unsupported }
 
         let command = (tidy as? [String: Any])?["command"] as? [String: Any] ?? [:]
         if let rules = command["rules"], let meta = fields["meta"] {

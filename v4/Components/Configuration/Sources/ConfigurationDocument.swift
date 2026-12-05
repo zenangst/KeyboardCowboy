@@ -140,6 +140,7 @@ public struct ConfigurationDocument: Sendable {
       case keyboardSequence(Command.KeyboardSequence)
       case open(Command.Open)
       case application(Command.Application)
+      case appFocus(Command.AppFocus)
       case text(Command.Text)
       case shortcut(Command.Shortcut)
       case runWorkflow(Command.WorkflowCall)
