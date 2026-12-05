@@ -31,7 +31,7 @@ private let fixture = URL(filePath: #filePath)
 }
 
 @Test(arguments: [
-  ("bundleIdentifer", "*.*.current"), ("bundleIdentifer", "*.*.previous"),
+  ("bundleIdentifer", "*.*.future"),
   ("hideOtherApps", "true"), ("tiling", "arrangeQuarters"),
 ])
 func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throws {
@@ -46,5 +46,30 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
   guard case .unsupported = workflow.commands[0].content, case .unsupported = workflow.executionSupport else {
     Issue.record("Unsupported App Focus effects must not be silently discarded")
     return
+  }
+}
+
+@Test(arguments: [("*.*.current", Optional(false)), ("*.*.current", nil), ("*.*.previous", nil)])
+func legacyRelativeAppFocusPreservesTheTargetAndReopenOption(bundleID: String, createNewWindow: Bool?) throws {
+  var source = try String(contentsOf: fixture, encoding: .utf8)
+  source = source.replacingOccurrences(of: "com.apple.TextEdit", with: bundleID)
+  if let createNewWindow {
+    source = source.replacingOccurrences(
+      of: #""hideOtherApps": false"#, with: #""hideOtherApps": false, "createNewWindow": \#(createNewWindow)"#,
+    )
+  }
+  let document = try ConfigurationReader.parse(Data(source.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .appFocus(let command) = steps[0] else {
+    Issue.record("Expected a manual relative App Focus step")
+    return
+  }
+  #expect(command.bundleIdentifier == bundleID)
+  #expect(command.createNewWindow == createNewWindow)
+  switch command.target {
+  case .current: #expect(bundleID == "*.*.current")
+  case .previous: #expect(bundleID == "*.*.previous")
+  case .application: Issue.record("Expected a relative target")
   }
 }

@@ -189,20 +189,21 @@ public enum ConfigurationReader {
             let bundleIdentifer: String
             let hideOtherApps: Bool
             let tiling: String?
+            let createNewWindow: Bool?
           }
           guard let command = (appFocus as? [String: Any])?["command"], let meta = fields["meta"]
           else { return .invalid("Invalid App Focus payload.") }
 
           let legacy: LegacyAppFocus = try decode(command)
           let tiling = legacy.tiling.flatMap(Command.AppFocus.Tiling.init(rawValue:))
-          // The legacy createNewWindow switch applies only to the deferred current-app target.
-          guard !legacy.hideOtherApps, Command.Open.isBundleIdentifier(legacy.bundleIdentifer),
-                legacy.tiling == nil || tiling != nil
+          guard !legacy.hideOtherApps, legacy.tiling == nil || tiling != nil
           else { return .unsupported }
 
-          return .appFocus(.init(
-            bundleIdentifier: legacy.bundleIdentifer, tiling: tiling, meta: try decode(meta),
-          ))
+          let focus = Command.AppFocus(
+            bundleIdentifier: legacy.bundleIdentifer, tiling: tiling, createNewWindow: legacy.createNewWindow,
+            meta: try decode(meta),
+          )
+          return focus.isValid ? .appFocus(focus) : .unsupported
         }
         guard let tidy = kinds["tidy"] else { return .unsupported }
 

@@ -15,11 +15,20 @@ final class ServiceWindowCommands {
   private lazy var system = SystemCommand.Executor()
   private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
 
-  func runAppFocus(_ command: Command.AppFocus) async throws -> Bool {
+  func runAppFocus(
+    _ command: Command.AppFocus, current: NSRunningApplication?, previousBundleID: String?,
+  ) async throws -> Bool {
     let workspace = NSWorkspace.shared
-    let bundleID = command.bundleIdentifier
-    guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
-          let url = workspace.urlForApplication(withBundleIdentifier: bundleID) else { return false }
+    let resolved: (id: String?, url: URL?) = switch command.target {
+    case .current: (current?.bundleIdentifier, current?.bundleURL)
+    case .previous:
+      (previousBundleID, previousBundleID.flatMap {
+        NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated }?.bundleURL
+      })
+    case .application(let id): (id, nil)
+    }
+    guard let bundleID = resolved.id, Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
+          let url = resolved.url ?? workspace.urlForApplication(withBundleIdentifier: bundleID) else { return false }
 
     func matchingApps() -> [NSRunningApplication] {
       NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
@@ -64,7 +73,14 @@ final class ServiceWindowCommands {
       bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path,
     )
     let tiling = command.tiling.flatMap { WindowTiling.Action(rawValue: $0.rawValue) }
-    let outcome = try await executor.run(.init(bundleIdentifier: bundleID, tiling: tiling), catalog: [app])
+    let request = AppFocus.Request(
+      bundleIdentifier: command.bundleIdentifier, createNewWindow: command.createNewWindow ?? true, tiling: tiling,
+    )
+    let outcome = switch command.target {
+    case .current: try await executor.run(request, catalog: [], current: app)
+    case .previous: try await executor.run(request, catalog: [], previous: app)
+    case .application: try await executor.run(request, catalog: [app])
+    }
     if outcome == .focusChanged { throw AppFocusFailure.targetChanged }
     return outcome == .completed
   }

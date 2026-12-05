@@ -254,13 +254,16 @@ or Shortcut stdout to `kc`.
 
 ### Saved App Focus
 
-An imported v3 App Focus step can focus an exact installed app by bundle ID.
-It opens the app if it has no eligible on-screen windows. Optional Fill or
-Center uses the app's native Window menu and requires Accessibility. App
-Focus runs only from manual saved workflows; it does not enable legacy
-triggers or change the target of later keyboard or text steps. Current and
-previous app targets, Hide Other Apps, and multi-window layouts are not yet
-supported.
+An imported v3 App Focus step can focus an app by exact bundle ID, the
+current app (`*.*.current`), or the previous distinct app observed since
+the Service started (`*.*.previous`). With no previous app, the step is a
+no-op. It opens the target if it has no eligible on-screen windows.
+Current App also requests reopening by default unless the saved
+`createNewWindow` option is `false`; the app decides whether to make a
+window. Optional Fill or Center uses the app's native Window menu and
+requires Accessibility. App Focus is manual-only and does not retarget
+later keyboard or text steps. Hide Other Apps and multi-window layouts
+are not yet supported.
 
 ## Spaces (macOS 27)
 

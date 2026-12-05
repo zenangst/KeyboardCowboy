@@ -140,7 +140,12 @@ final class ServiceRunner {
         return .init(context: result.context, output: "")
       case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
       case .appFocus(let command):
-        changed = try await windows.runAppFocus(command)
+        let previous: String? = if case .previous = command.target {
+          previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)
+        } else {
+          nil
+        }
+        changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
         output = command.name
       case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)

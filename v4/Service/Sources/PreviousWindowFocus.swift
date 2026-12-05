@@ -32,12 +32,25 @@ final class PreviousWindowFocus {
     }
   }
 
+  struct ApplicationHistory {
+    private var current: String?
+    private(set) var previous: String?
+
+    mutating func record(_ bundleID: String) {
+      guard current != bundleID else { return }
+
+      previous = current
+      current = bundleID
+    }
+  }
+
   private let accessibility = AccessibilitySystem.Client()
   private let observation = AccessibilitySystem.WindowObservation()
   private var observers: [NSObjectProtocol] = []
   private var observedPID: pid_t?
   private var capture: Task<Void, Never>?
   private var history = History()
+  private var applicationHistory = ApplicationHistory()
   private var recentByPID: [pid_t: AppHistory] = [:]
   private var switching = false
   private var started = false
@@ -76,7 +89,13 @@ final class PreviousWindowFocus {
     observedPID = nil
     capture?.cancel()
     capture = nil
+    applicationHistory = .init()
     recentByPID.removeAll()
+  }
+
+  func previousAppBundleIdentifier(relativeTo app: NSRunningApplication?) -> String? {
+    recordApplication(app)
+    return applicationHistory.previous
   }
 
   func lastWindow(in app: NSRunningApplication) -> Window? {
@@ -97,10 +116,18 @@ final class PreviousWindowFocus {
     recentByPID[window.pid, default: AppHistory()].record(window)
   }
 
+  private func recordApplication(_ app: NSRunningApplication?) {
+    guard let app, !app.isTerminated, app.processIdentifier != getpid(),
+          let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else { return }
+
+    applicationHistory.record(id)
+  }
+
   private func refresh() {
     guard started else { return }
 
     let app = NSWorkspace.shared.frontmostApplication
+    recordApplication(app)
     if observedPID != app?.processIdentifier {
       observation.stop()
       observedPID = nil

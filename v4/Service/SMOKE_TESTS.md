@@ -143,6 +143,13 @@ without resizing. Repeat after replacing `center` with `fill` in the fixture
 to verify native Fill; use an app and macOS version with those menu actions.
 Do not use an app with personal windows open when testing tiling.
 
+In disposable copies, replace the target bundle ID with `*.*.current`
+and `*.*.previous` respectively. For Current App, test both values of
+`createNewWindow` with an app that handles reopen requests. For Previous
+App, activate two disposable apps after Service startup and verify that
+each run switches to the other app without requiring a focused-window
+history or Accessibility when no tiling is configured.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file
