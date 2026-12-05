@@ -162,9 +162,12 @@ cannot be captured, paste does not replace it. Exiting the Service during
 a paste can interrupt restoration.
 
 Saved `textCommand` steps use `Instant`, `Paste`, or `Typing` and can opt
-in to `insertEnter`. The input is literal; it is not interpolated. Typing is
-limited to 256 characters, saved input to 16 KiB, and direct arguments to
-2 KiB. Avoid passing secrets on the command line.
+in to `insertEnter`. `$name` in saved Text can use a variable set by an
+earlier step in the same workflow. A `$` with no matching variable name is
+left unchanged, and inserted values are not re-expanded. Direct `kc` Text
+arguments stay literal. Typing is limited to 256 characters, saved input to
+16 KiB (including after expansion), and direct arguments to 2 KiB. Avoid
+passing secrets on the command line.
 
 ### Apple Shortcuts
 
@@ -177,6 +180,10 @@ stdout. An IPC timeout does not imply that the shortcut stopped.
 Saved `runShortcut` steps can use a UUID or an exact legacy name. A legacy
 name must match exactly one installed shortcut; missing or ambiguous matches
 fail the workflow. A failed shortcut prevents later steps from running.
+Set a saved step's `meta.variableName` to let later Text steps use its
+output. As in v3, the value is the saved command name, a space, and stdout
+with leading and trailing newlines removed. If stdout is unavailable, the
+value is just the command name.
 
 ## Spaces (macOS 27)
 

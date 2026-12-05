@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Shortcut Output Fixture",
+      "groups": [
+        {
+          "id": "shortcuts",
+          "name": "Shortcuts",
+          "symbol": "square.on.square",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "shortcut-output-to-text",
+              "name": "Insert Shortcut Output",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "shortcut",
+                  "name": "Shortcut result:",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": { "_0": {
+                      "shortcutIdentifier": "00000000-0000-0000-0000-000000000000",
+                      "meta": { "id": "shortcut", "name": "Shortcut result:", "enabled": true, "variableName": "result" }
+                    } }
+                  }
+                },
+                {
+                  "id": "text",
+                  "name": "Insert Result",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "[$result]",
+                      "mode": "Instant",
+                      "meta": { "id": "text", "name": "Insert Result", "enabled": true }
+                    } } } } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

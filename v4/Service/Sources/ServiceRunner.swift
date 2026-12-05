@@ -133,10 +133,16 @@ final class ServiceRunner {
            ) {
           changed = focused
         } else {
-          changed = try await HostOpen.runApplication(action, bundleID: bundleID, modifiers: modifiers, openEditor: openEditor)
+          changed = try await HostOpen.runApplication(
+            action,
+            bundleID: bundleID,
+            modifiers: modifiers,
+            openEditor: openEditor,
+          )
         }
       case .text(let insertion):
-        changed = try await HostInput.insertText(insertion, to: frontmost, using: poster, layouts: layouts)
+        let resolved = try ServiceWorkflowValues.resolve(insertion, variables: context.variables)
+        changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
       case .shortcut(let command):
         let id: UUID
         if let uuid = UUID(uuidString: command.shortcutIdentifier) {
@@ -149,7 +155,8 @@ final class ServiceRunner {
 
           id = matches[0].id
         }
-        output = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch) ?? ""
+        let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
+        output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
         changed = true
       }
       state.changed = state.changed || changed
@@ -158,7 +165,10 @@ final class ServiceRunner {
   }
 
   func run(
-    _ id: String, in configuration: ConfigurationDocument?, reloadFailed: Bool, origin: WorkflowRuntime.Origin = .manual,
+    _ id: String,
+    in configuration: ConfigurationDocument?,
+    reloadFailed: Bool,
+    origin: WorkflowRuntime.Origin = .manual,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !reloadFailed else { throw .staleConfiguration }
@@ -246,7 +256,12 @@ final class ServiceRunner {
         action = .moveWindowToDesktop(desktop)
       default: throw .invalidRequest
       }
-      return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
+      return try await execute(
+        [.init(metadata: .init(), payload: action)],
+        id: id.rawValue,
+        lane: .serial,
+        direct: true,
+      )
     }
     let action: Action = switch id {
     case .nextWindowInStack: .focus(.moveFocusToNextWindowInStack)
@@ -300,12 +315,20 @@ final class ServiceRunner {
          .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace,
          .moveWindowToDesktop: throw .invalidRequest
     }
-    return try await execute([.init(metadata: .init(), payload: action)], id: id.rawValue, lane: .serial, direct: true)
+    return try await execute(
+      [.init(metadata: .init(), payload: action)],
+      id: id.rawValue,
+      lane: .serial,
+      direct: true,
+    )
   }
 
   private func execute(
-    _ steps: [WorkflowRuntime.Step<Action>], id: String, lane: WorkflowRuntime.Lane,
-    origin: WorkflowRuntime.Origin = .manual, direct: Bool = false,
+    _ steps: [WorkflowRuntime.Step<Action>],
+    id: String,
+    lane: WorkflowRuntime.Lane,
+    origin: WorkflowRuntime.Origin = .manual,
+    direct: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,

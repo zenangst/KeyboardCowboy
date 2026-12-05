@@ -82,6 +82,19 @@ Service with that copy as its `--configuration`, and run
 `kc workflow run run-shortcut --json`. For failure coverage, use a UUID
 known not to exist and check that a later disposable marker step does not run.
 
+### Shortcut output into saved Text
+
+Use a harmless, non-interactive shortcut that returns a known text value
+such as `Hello`. Confirm the value with `/usr/bin/shortcuts run <uuid>`.
+Replace the placeholder UUID in a copy of
+`v4/Scripts/Fixtures/SavedShortcutOutputWorkflow.json`, then load that copy
+as the signed Service's `--configuration`. With a blank, disposable
+TextEdit document frontmost, run `kc workflow run shortcut-output-to-text --json`
+without changing focus. For `Hello`, expect exactly `[Shortcut result: Hello]`.
+The result includes the saved command name, as in v3. With a nonexistent UUID,
+expect `workflowFailed` and no inserted text. To check direct Text stays
+literal, run `kc command run text.insert '$result'` in the same way.
+
 ### Saved and direct Text
 
 Start the authorized Service with `v4/Scripts/Fixtures/SavedTextWorkflow.json`
