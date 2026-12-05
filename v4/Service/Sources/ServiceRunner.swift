@@ -24,6 +24,7 @@ final class ServiceRunner {
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
     case workspace(Workspaces.SavedWorkspace)
+    case workspaceHide([Command.Application], protectedIDs: Set<String>, target: RunState.Target)
     case previousWorkspace
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
@@ -36,7 +37,8 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: !contextReferences.isEmpty
-      case .openDestination, .application, .shortcut, .workspace, .previousWorkspace: false
+      case .openDestination, .application, .shortcut, .workspaceHide, .previousWorkspace: false
+      case .workspace(let workspace): workspace.tiling != nil
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -95,7 +97,7 @@ final class ServiceRunner {
 
   private enum RunFailure: Error {
     case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused
-    case workspaceApplicationUnavailable, unsupportedWorkspaceEffect
+    case workspaceApplicationUnavailable, workspaceTargetChanged, unsupportedWorkspaceEffect
   }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
@@ -160,6 +162,8 @@ final class ServiceRunner {
       case .workspace(let workspace):
         changed = try await Self.runWorkspace(workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild)
         output = step.metadata.name
+      case .workspaceHide(let applications, let protectedIDs, let target):
+        changed = try await Self.hideWorkspacePeers(applications, protectedIDs: protectedIDs, target: target)
       case .previousWorkspace:
         if let workspace = state.workspaceHistory?.previous {
           changed = try await Self.runWorkspace(
@@ -326,23 +330,44 @@ final class ServiceRunner {
       },
       windows: windows.workspaceWindows(), frontmostBundleIdentifier: host.frontmostApplication?.bundleIdentifier,
     )
+    let protectedIDs = Set(workspace.applications.map(\.bundleIdentifier))
     var changed = false
     let childID = UUID().uuidString
     let executor = Workspaces.Executor<RunState>(
       history: history,
       captureSnapshot: { RunState() },
       runChild: { step, snapshot in
-        guard case .application(let app) = step else { throw RunFailure.unsupportedWorkspaceEffect }
+        let action: Action
+        let name: String
+        switch step {
+        case .application(let app):
+          name = app.name
+          action = .application(app.action, bundleID: app.application.bundleIdentifier, modifiers: app.modifiers)
+        case .hideAllApps(let label, _):
+          name = label
+          let targetApp = try await Self.workspaceEffectTarget(members: catalog)
+          guard let bundleID = targetApp.bundleIdentifier, let launchDate = targetApp.launchDate
+          else { throw RunFailure.workspaceTargetChanged }
 
+          let ordered = catalog.filter { $0.bundleIdentifier != bundleID } + catalog.filter { $0.bundleIdentifier == bundleID }
+          action = .workspaceHide(
+            ordered.map { .init(application: $0) }, protectedIDs: protectedIDs,
+            target: .init(pid: targetApp.processIdentifier, launchDate: launchDate),
+          )
+        case .tiling: throw RunFailure.unsupportedWorkspaceEffect
+        }
         let request = WorkflowRuntime.Request<Action>(workflowID: childID, origin: origin, steps: [
-          .init(metadata: .init(name: app.name), payload: .application(
-            app.action, bundleID: app.application.bundleIdentifier, modifiers: app.modifiers,
-          )),
+          .init(metadata: .init(name: name), payload: action),
         ])
         let result = try await runChild(request, .isolated(snapshot: snapshot), policy: .delayAfterSuccessAndAbortOnFailure)
         changed = changed || result.context.snapshot.changed
       },
-      runTiling: { _, _ in throw RunFailure.unsupportedWorkspaceEffect },
+      runTiling: { tiling, _ in
+        let target = try await Self.workspaceEffectTarget(members: catalog)
+        guard try await windows.runWorkspaceTiling(tiling, in: target) else { throw RunFailure.unsupportedWorkspaceEffect }
+
+        changed = true
+      },
       resetFocus: { windows.resetFocus() },
       readFocusState: {
         .init(menuBarOwner: host.menuBarOwningApplication?.bundleIdentifier,
@@ -355,6 +380,48 @@ final class ServiceRunner {
       _ = try await executor.activate(workspace, input: input, parentSnapshot: parent)
     }
     return changed
+  }
+
+  private static func workspaceEffectTarget(members: [ApplicationCatalog.Application]) async throws -> NSRunningApplication {
+    let host = NSWorkspace.shared
+    let initial = host.frontmostApplication
+    func uniqueApp(_ id: String) -> NSRunningApplication? {
+      let apps = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
+      return apps.count == 1 ? apps.first : nil
+    }
+    if let initial, let id = initial.bundleIdentifier, members.contains(where: { $0.bundleIdentifier == id }),
+       uniqueApp(id) == initial { return initial }
+    guard let target = members.reversed().lazy.compactMap({ uniqueApp($0.bundleIdentifier) }).first
+    else { throw RunFailure.workspaceTargetChanged }
+
+    try Task.checkCancellation()
+    _ = target.activate(options: .activateAllWindows)
+    for _ in 0 ..< 10 {
+      let frontmost = host.frontmostApplication
+      if frontmost == target, !target.isTerminated { return target }
+      guard frontmost == initial, !target.isTerminated else { break }
+
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    throw RunFailure.workspaceTargetChanged
+  }
+
+  private static func hideWorkspacePeers(
+    _ applications: [Command.Application], protectedIDs: Set<String>, target: RunState.Target,
+  ) async throws -> Bool {
+    let host = NSWorkspace.shared
+    guard target.matches(host.frontmostApplication) else { throw RunFailure.workspaceTargetChanged }
+
+    let peers = host.runningApplications.filter { app in
+      !app.isTerminated && !app.isHidden && !protectedIDs.contains(app.bundleIdentifier ?? "")
+    }
+    try await SystemCommand.hideAllApps(
+      workflowApplications: applications, limitingTo: Set(peers.map(\.processIdentifier)),
+      canHide: { target.matches(host.frontmostApplication) },
+    )
+    guard target.matches(host.frontmostApplication) else { throw RunFailure.workspaceTargetChanged }
+
+    return peers.contains { !$0.isTerminated && $0.isHidden }
   }
 
   func run(

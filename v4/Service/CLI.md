@@ -285,8 +285,12 @@ apps rather than launch them where the legacy policy allows. With no
 previous Workspace, it does nothing. A new configuration snapshot clears
 the history.
 
-Dynamic membership, tiling, and hiding other apps aren't supported here;
-activation fails safely while Stage Manager is enabled.
+A static Workspace can apply native tiling after app activation. Tiling
+requires Accessibility, and macOS chooses which visible windows participate
+in an arrangement. **Hide Other Apps** protects all listed members and hides
+eligible peers on the target display. Previous Workspace skips tiling but
+keeps the saved hide option. AeroSpace suppresses both effects. Dynamic
+membership isn't supported, and activation fails safely with Stage Manager on.
 
 ## Spaces (macOS 27)
 

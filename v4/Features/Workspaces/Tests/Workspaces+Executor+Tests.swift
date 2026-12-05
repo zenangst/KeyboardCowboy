@@ -86,6 +86,27 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   #expect(executor.current == empty)
 }
 
+@Test @MainActor func previousWorkspaceSkipsTilingButKeepsTheHideStep() async throws {
+  var effects: [String] = []
+  let executor = Executor(
+    captureSnapshot: { 0 },
+    runChild: { step, _ in
+      if case .hideAllApps = step { effects.append("hide") }
+    },
+    runTiling: { _, _ in effects.append("tile") },
+    sleep: { _ in },
+  )
+  let input = Workspaces.ActivationInput(catalog: catalog("one", "two"))
+  let a = Workspaces.SavedWorkspace(id: "a", applications: [.init("one")], tiling: .fill, hideOtherApps: true)
+  let b = Workspaces.SavedWorkspace(id: "b", applications: [.init("two")])
+  _ = try await executor.activate(a, input: input, parentSnapshot: 0)
+  #expect(effects == ["tile", "hide"])
+  _ = try await executor.activate(b, input: input, parentSnapshot: 0)
+  effects.removeAll()
+  _ = try await executor.activatePrevious(input: input, parentSnapshot: 0)
+  #expect(effects == ["hide"])
+}
+
 @Test @MainActor func workspaceHistorySurvivesChangingTheRunCallbacks() async throws {
   let history = Workspaces.ActivationHistory()
   let a = Workspaces.SavedWorkspace(id: "a", applications: [.init("one")])

@@ -36,8 +36,7 @@ private let fixture = URL(filePath: #filePath)
 }
 
 @Test(arguments: [
-  (#""hideOtherApps": false"#, #""hideOtherApps": true"#),
-  (#""hideOtherApps": false"#, #""hideOtherApps": false, "tiling": "center""#),
+  (#""hideOtherApps": false"#, #""hideOtherApps": false, "defaultForDynamicWorkspace": true"#),
   (#""hideOtherApps": false"#, #""hideOtherApps": false, "bundleIdentifiers": []"#),
   (#""onlyWhenRunning""#, #""futureOption""#),
 ])
@@ -50,4 +49,17 @@ func unsupportedWorkspaceOptionsDoNotRun(original: String, replacement: String) 
     Issue.record("Expected unsupported Workspace")
     return
   }
+}
+
+@Test func staticWorkspacePreservesTilingAndHideOptions() throws {
+  let source = try String(contentsOf: fixture, encoding: .utf8)
+    .replacingOccurrences(of: #""hideOtherApps": false"#, with: #""hideOtherApps": true, "tiling": "arrangeQuarters""#)
+  let document = try ConfigurationReader.parse(Data(source.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .workspace(let workspace, _) = steps[0] else {
+    Issue.record("Expected a runnable Workspace with layout and hiding")
+    return
+  }
+  #expect(workspace.tiling == .arrangeQuarters && workspace.hideOtherApps)
 }

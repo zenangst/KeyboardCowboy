@@ -178,6 +178,13 @@ should report `noOp`. Activate A, then B twice. Verify that Previous
 Workspace takes you back to A and a second run returns to B. Reload a
 changed fixture and verify Previous Workspace returns `noOp` again.
 
+On a disposable Space, give a static Workspace a `tiling` such as
+`arrangeQuarters`: one eligible window should fill, while two should
+arrange side by side. Verify a Previous Workspace run doesn't reapply the
+layout. With `hideOtherApps` enabled, verify workspace members stay visible
+and a disposable peer on the target display hides without terminating. Do
+not run the arrangement or hide cases on a personal desktop.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file

@@ -458,6 +458,6 @@ extension Workspaces.SavedWorkspace {
         $0.bundleIdentifier.utf8.count <= 255 && Command.Open.isBundleIdentifier($0.bundleIdentifier)
       }
       && Set(applications.map(\.bundleIdentifier)).count == applications.count
-      && tiling == nil && !hideOtherApps && appToggleModifiers.isEmpty && !defaultForDynamicWorkspace
+      && appToggleModifiers.isEmpty && !defaultForDynamicWorkspace
   }
 }
