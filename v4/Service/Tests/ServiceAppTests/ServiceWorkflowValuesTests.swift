@@ -125,11 +125,44 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
 }
 
 @Test func focusedDocumentPathAcceptsOnlyLocalFiles() {
-  #expect(ServiceWorkflowContext.localDocumentPath("file:///tmp/a%20file.txt") == "/tmp/a file.txt")
-  #expect(ServiceWorkflowContext.localDocumentPath("/tmp/a file.txt") == "/tmp/a file.txt")
-  #expect(ServiceWorkflowContext.localDocumentPath("file://other.example/tmp/file") == nil)
-  #expect(ServiceWorkflowContext.localDocumentPath("https://example.com/document") == nil)
-  #expect(ServiceWorkflowContext.localDocumentPath("relative/file") == nil)
+  func capture(_ value: String) -> [String: String] {
+    ServiceWorkflowContext.documentVariables(value, references: [.filePath])
+  }
+  #expect(capture("file:///tmp/a%20file.txt") == ["FILEPATH": "/tmp/a file.txt"])
+  #expect(capture("/tmp/a file.txt") == ["FILEPATH": "/tmp/a file.txt"])
+  #expect(capture("file://other.example/tmp/file").isEmpty)
+  #expect(capture("https://example.com/document").isEmpty)
+  #expect(capture("relative/file").isEmpty)
+}
+
+@Test func savedDocumentVariablesUseTheLongestNameAndDecodeFileComponents() throws {
+  let template = Command.Text.Insertion(input: "$FILE | $FILENAME | $EXTENSION | $DIRECTORY | $CURRENT_WORKING_DIRECTORY")
+  let requested = Command.ContextVariable.referenced(in: template.input)
+  #expect(requested == [.file, .filename, .fileExtension, .directory, .currentWorkingDirectory])
+  #expect(Command.ContextVariable.referenced(in: "$FILEPATH and $FILENAME") == [.filePath, .filename])
+  let variables = ServiceWorkflowContext.documentVariables("file:///tmp/folder/a%20file.tar.gz", references: requested)
+  let text = try ServiceWorkflowValues.resolve(template, variables: variables)
+  #expect(text.input == "a file.tar.gz | a file.tar | gz | /tmp/folder | /tmp/folder")
+}
+
+@Test func workingDirectoryDistinguishesDirectoriesFromExtensionlessFiles() {
+  func capture(_ path: String) -> [String: String] {
+    ServiceWorkflowContext.documentVariables(path, references: [.currentWorkingDirectory, .fileExtension])
+  }
+  #expect(capture("file:///tmp/smoke/") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke", "EXTENSION": ""])
+  #expect(capture("file:///tmp/smoke/Makefile") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke", "EXTENSION": ""])
+}
+
+@Test func unavailableDocumentVariablesStayLiteralInTextAndFailInOpen() throws {
+  let variables = ["FILE": "a runtime value"]
+  let text = try ServiceWorkflowValues.resolve(Command.Text.Insertion(input: "$FILENAME"), variables: variables)
+  #expect(text.input == "$FILENAME")
+  let open = Command.Open(path: "https://example.com/?ext=$EXTENSION")
+  #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
+    try ServiceWorkflowValues.resolve(open, variables: variables)
+  }
+  let resolved = try ServiceWorkflowValues.resolve(open, variables: ["EXTENSION": ""])
+  #expect(resolved.url.absoluteString == "https://example.com/?ext=")
 }
 
 @Test func savedOpenFailsWhenItsRequestedFilePathIsUnavailable() throws {

@@ -17,8 +17,13 @@ enum ServiceWorkflowValues {
     _ insertion: Command.Text.Insertion,
     variables: [String: String],
   ) throws -> Command.Text.Insertion {
+    var replacements = variables
+    for reference in Command.ContextVariable.referenced(in: insertion.input)
+      where reference.usesDocument && replacements[reference.rawValue] == nil {
+      replacements[reference.rawValue] = "$" + reference.rawValue
+    }
     let result = Command.Text.Insertion(
-      input: try expand(insertion.input, variables: variables, failure: .invalidText),
+      input: try expand(insertion.input, variables: replacements, failure: .invalidText),
       mode: insertion.mode,
       actions: insertion.actions,
       meta: insertion.meta,
@@ -29,8 +34,9 @@ enum ServiceWorkflowValues {
   }
 
   static func resolve(_ command: Command.Open, variables: [String: String]) throws -> (url: URL, output: String) {
-    guard !Command.ContextVariable.referenced(in: command.path).contains(.filePath)
-      || variables[Command.ContextVariable.filePath.rawValue] != nil else { throw Failure.invalidOpenDestination }
+    guard Command.ContextVariable.referenced(in: command.path).allSatisfy({
+      !$0.usesDocument || variables[$0.rawValue] != nil
+    }) else { throw Failure.invalidOpenDestination }
 
     var resolved = command
     resolved.path = try expand(command.path, variables: variables, failure: .invalidOpenDestination)

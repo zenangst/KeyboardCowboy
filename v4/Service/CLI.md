@@ -163,7 +163,7 @@ Safari web apps, or other browsers. Custom URL schemes remain unsupported.
 
 ### Saved workflow context variables
 
-Saved Text and Open steps can use `$SELECTED_TEXT` and `$FILEPATH`. The
+Saved Text and Open steps can use `$SELECTED_TEXT` and document variables. The
 Service reads only the requested values from the frontmost app at the
 start of the workflow, before running any steps, so later focus changes
 do not change the captured values. This requires Accessibility, including
@@ -174,8 +174,15 @@ literal.
   an empty string when there is no selection. Secure input is rejected;
   the Service does not simulate Copy or read the clipboard.
 - `$FILEPATH` uses the focused window's local document path as reported by
-  macOS. Non-file URLs are not used. When no path is available, Text leaves
-  the placeholder as written and Open rejects a destination that needs it.
+  macOS. Non-file URLs are not used.
+- `$FILE` is the last path component, `$FILENAME` removes its final
+  extension, and `$EXTENSION` is that extension without the dot.
+- `$DIRECTORY` is the path's parent directory. `$CURRENT_WORKING_DIRECTORY`
+  uses that parent for a file, or the directory itself for a directory
+  document. It is not the terminal's working directory.
+
+When no local document is available, Text leaves its document placeholders
+as written and Open rejects a destination that needs them.
 
 Captured values take precedence over workflow outputs with the same name.
 They are substituted as text and are not expanded again or URL-encoded as

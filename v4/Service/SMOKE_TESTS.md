@@ -105,6 +105,9 @@ without activating the terminal. Verify the selection is replaced by the
 marker and the decoded local path. For a separate Open workflow, set the
 destination to `$FILEPATH` and verify it opens the same file. In an unsaved
 document, the Open workflow should fail without opening a destination.
+Repeat with `[$FILE] [$FILENAME] [$EXTENSION] [$DIRECTORY] [$CURRENT_WORKING_DIRECTORY]`
+and check each component against the same saved file. An extensionless
+file should have an empty extension and use its parent as the working directory.
 Test `$SELECTED_TEXT` in a disposable secure text field and verify the
 workflow refuses the request without posting keys or changing the clipboard.
 

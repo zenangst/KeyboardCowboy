@@ -6,10 +6,24 @@ import Commands
 enum ServiceWorkflowContext {
   enum Failure: Error { case sourceChanged, secureSelection }
 
-  static func localDocumentPath(_ value: String) -> String? {
-    guard let url = Command.Open(path: value).literalURL, url.isFileURL else { return nil }
+  static func documentVariables(_ value: String, references: Set<Command.ContextVariable>) -> [String: String] {
+    guard let url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
 
-    return url.path
+    let directory = url.deletingLastPathComponent().path
+    let isDirectory = url.hasDirectoryPath || value.hasSuffix("/")
+    return references.reduce(into: [:]) { variables, reference in
+      let expansion: String
+      switch reference {
+      case .selectedText: return
+      case .filePath: expansion = url.path
+      case .file: expansion = url.lastPathComponent
+      case .filename: expansion = url.deletingPathExtension().lastPathComponent
+      case .fileExtension: expansion = url.pathExtension
+      case .directory: expansion = directory
+      case .currentWorkingDirectory: expansion = isDirectory ? url.path : directory
+      }
+      variables[reference.rawValue] = expansion
+    }
   }
 
   @MainActor
@@ -37,9 +51,9 @@ enum ServiceWorkflowContext {
         }
         values[Command.ContextVariable.selectedText.rawValue] = selection
       }
-      if references.contains(.filePath), let window = try session.focusedWindow(),
+      if references.contains(where: \.usesDocument), let window = try session.focusedWindow(),
          let document = try? session.read(.document, of: window) {
-        values[Command.ContextVariable.filePath.rawValue] = localDocumentPath(document)
+        values.merge(documentVariables(document, references: references)) { _, document in document }
       }
       return values
     }
