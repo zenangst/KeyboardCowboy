@@ -24,10 +24,14 @@ public extension ServiceIPC {
   }
 
   static func runCommand(
-    _ id: String, argument: String? = nil, applicationBundleID: String? = nil, at endpoint: Endpoint,
+    _ id: String, argument: String? = nil, applicationBundleID: String? = nil,
+    includeOutput: Bool = false, at endpoint: Endpoint,
   ) throws -> Response {
-    try request(
-      applicationBundleID == nil ? .commandRun : .commandRunInApp,
+    let method: Method = if includeOutput { .commandRunWithOutput } else if applicationBundleID != nil {
+      .commandRunInApp
+    } else { .commandRun }
+    return try request(
+      method,
       at: endpoint, commandID: id, commandArgument: argument, applicationBundleID: applicationBundleID,
     )
   }
@@ -73,8 +77,13 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     if response.windowList != nil { payloads.append(.windowList) }
-    let responseMethod = method == .commandRunInApp ? .commandRun : method
+    let responseMethod = switch method {
+    case .commandRunInApp, .commandRunWithOutput: Method.commandRun
+    default: method
+    }
     guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
+    let expectsOutput = method == .commandRunWithOutput && response.commandRun == .succeeded
+    guard expectsOutput == (response.commandOutput != nil) else { throw Failure.invalidResponse }
 
     return response
   }

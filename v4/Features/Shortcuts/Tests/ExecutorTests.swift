@@ -75,6 +75,14 @@ func successfulOutput(stdout: Data?, expected: String?) async throws {
   }
 }
 
+@Test(arguments: [(nil as Data?, "" as String?), (Data([0xFF]), nil), (Data("🧪\n".utf8), "🧪\n")])
+func capturedStdoutDistinguishesEmptyFromInvalidUTF8(stdout: Data?, expected: String?) async throws {
+  let mock = ProcessSystem.Process.Mock(readStandardOutput: { stdout })
+  try await ProcessSystem.Process.Testing.$mock.withValue(mock) { () async throws in
+    #expect(try await Shortcuts.Executor.testing().runCapturingStdout("name", cancellation: .ignore) == expected)
+  }
+}
+
 @Test(arguments: [(Data("error\n".utf8) as Data?, "error\n"), (Data(), ""), (nil, ""), (Data([0xFF]), "")])
 func failedOutput(stderr: Data?, expected: String) async {
   let mock = ProcessSystem.Process.Mock(terminationStatus: 42, readStandardOutput: { Data("ignored".utf8) }, readStandardError: { stderr })

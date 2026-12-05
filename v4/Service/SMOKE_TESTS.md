@@ -11,6 +11,22 @@ requested.
 - [Synthetic Space swipe probe](#synthetic-space-swipe-probe-macos-27)
 - [Accessibility and capture](#accessibility-and-capture)
 
+## Bundled `kc` acceptance
+
+Use a signed Release bundle with the bundled `kc` and a private test socket
+as described in [Debugging](DEBUGGING.md#kc-connection-and-configuration).
+With the Service stopped, verify that `kc --help` works and
+`kc status --json` exits `3` with `unavailable`. Start the Service with a
+disposable configuration, verify `status`, `workflow list`, and
+`command list`, then run one saved workflow and one direct command. Verify
+the expected effect, not just the JSON outcome.
+
+For the documented [PATH setup](README.md#put-kc-on-path), use a temporary
+`bin` directory and link `kc` to the disposable bundle. Replace that bundle
+at the same path with another signed Release build, restart the test Service,
+and confirm that the same link still runs `kc`. Leave the installed app and
+shell profile alone during this test.
+
 ## Synthetic Space swipe probe (macOS 27)
 
 This signed Debug-only probe does not start the Service listener or load
@@ -81,6 +97,12 @@ in a copy of `v4/Scripts/Fixtures/SavedShortcutWorkflow.json`, start the
 Service with that copy as its `--configuration`, and run
 `kc workflow run run-shortcut --json`. For failure coverage, use a UUID
 known not to exist and check that a later disposable marker step does not run.
+
+For direct stdout, compare `kc command run shortcut.run <uuid> --output`
+with `/usr/bin/shortcuts run <uuid>` using a harmless Shortcut. Check that
+`--output --json` includes the same `commandOutput` and that ordinary
+`--json` omits it. With an unknown UUID, expect `commandFailed` and no
+output; with an older Service, expect `unsupportedMethod` and no launch.
 
 ### Shortcut output into saved Text
 

@@ -17,7 +17,7 @@ enum KC {
          kc command run open.url <http-or-https-url> [--app <bundle-id>] [--json]
          kc command run open.file <absolute-path-or-file-url> [--app <bundle-id>] [--json]
          kc command run text.insert|text.paste|text.type <text> [--json]
-         kc command run shortcut.run <uuid> [--json]
+         kc command run shortcut.run <uuid> [--output] [--json]
          kc command run mode.set <mode-id> [--json]
          kc command run mode.clear [--json]
          kc command run space.next|space.previous [--wrap] [--json]
@@ -32,7 +32,9 @@ enum KC {
     let arguments = Array(CommandLine.arguments.dropFirst())
     switch arguments {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
-         ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "focused", "--help"],
+         ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "list", "-h"],
+         ["window", "focused", "--help"], ["window", "focused", "-h"],
+         ["workflow", "--help"], ["workflow", "-h"], ["command", "--help"], ["command", "-h"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
          ["command", "list", "--help"], ["command", "list", "-h"],
@@ -75,6 +77,8 @@ enum KC {
     var options = arguments.dropFirst()
     let json = options.last == "--json"
     if json { options.removeLast() }
+    let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue && options.count == 2 && options.last == "--output"
+    if includeOutput { options.removeLast() }
     if id == ServiceIPC.CommandID.openApp.rawValue, options.count == 2, options.last == "--switch-space" {
       id = ServiceIPC.CommandID.openAppInSpace.rawValue
       options.removeLast()
@@ -90,8 +94,12 @@ enum KC {
     guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
 
     run(json: json, request: {
-      try ServiceIPC.runCommand(id, argument: options.first, applicationBundleID: applicationBundleID, at: $0)
-    })
+      try ServiceIPC.runCommand(
+        id, argument: options.first, applicationBundleID: applicationBundleID, includeOutput: includeOutput, at: $0,
+      )
+    }) { response in
+      if let output = response.commandOutput { FileHandle.standardOutput.write(Data(output.utf8)) }
+    }
   }
 
   private static func runWorkflow(_ arguments: ArraySlice<String>) {

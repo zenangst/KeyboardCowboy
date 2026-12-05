@@ -6,7 +6,7 @@ public extension ServiceIPC {
   /// One bounded request per connection. Execution does not block the listener.
   final class Server {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
-    public typealias RunCommand = @Sendable (CommandID, String?, String?) async throws(Failure) -> RunOutcome
+    public typealias RunCommand = @Sendable (CommandID, String?, String?, Bool) async throws(Failure) -> CommandResult
     public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
     private typealias Execution = @Sendable () async throws -> Response
 
@@ -134,7 +134,7 @@ public extension ServiceIPC {
         else { throw .invalidRequest }
 
         return { Response(requestID: request.requestID, workflowRun: try await runWorkflow(id)) }
-      case .commandRun, .commandRunInApp:
+      case .commandRun, .commandRunInApp, .commandRunWithOutput:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
@@ -145,12 +145,27 @@ public extension ServiceIPC {
         else { throw .invalidRequest }
 
         let bundleID = request.applicationBundleID
+        let includeOutput = method == .commandRunWithOutput
+        guard !includeOutput || command == .runShortcut else { throw .invalidRequest }
+
         if method == .commandRunInApp {
           guard command.supportsApplicationBundleID, let bundleID, !bundleID.isEmpty,
                 bundleID.utf8.count <= 255, !bundleID.utf8.contains(0) else { throw .invalidRequest }
         }
 
-        return { Response(requestID: request.requestID, commandRun: try await runCommand(command, argument, bundleID)) }
+        return {
+          let result = try await runCommand(command, argument, bundleID, includeOutput)
+          let output: String?
+          if includeOutput, result.outcome == .succeeded {
+            guard let text = result.output else { throw Failure.shortcutOutputUnavailable }
+            guard text.utf8.count <= method.responseLimit else { throw Failure.responseTooLarge }
+
+            output = text
+          } else {
+            output = nil
+          }
+          return Response(requestID: request.requestID, commandRun: result.outcome, commandOutput: output)
+        }
       case .windowList:
         guard let listWindows else { throw .unsupportedMethod }
         guard let scope = request.windowScope, request.workflowID == nil,

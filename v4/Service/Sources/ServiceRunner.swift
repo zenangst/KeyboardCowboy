@@ -21,7 +21,7 @@ final class ServiceRunner {
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case text(Command.Text.Insertion)
-    case shortcut(Command.Shortcut)
+    case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
     case dismissNotification
@@ -83,6 +83,7 @@ final class ServiceRunner {
     var changed = false
     var keyboardTarget: Target?
     var contextVariables: [String: String] = [:]
+    var commandOutput: String?
   }
 
   private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused }
@@ -184,7 +185,7 @@ final class ServiceRunner {
         let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
         let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
         changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
-      case .shortcut(let command):
+      case .shortcut(let command, let captureOutput):
         let id: UUID
         if let uuid = UUID(uuidString: command.shortcutIdentifier) {
           id = uuid
@@ -196,8 +197,12 @@ final class ServiceRunner {
 
           id = matches[0].id
         }
-        let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
-        output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
+        if captureOutput {
+          state.commandOutput = try await shortcuts.runCapturingStdout(id.uuidString, cancellation: .checkBeforeLaunch)
+        } else {
+          let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
+          output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
+        }
         changed = true
       }
       state.changed = state.changed || changed
@@ -225,7 +230,7 @@ final class ServiceRunner {
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     guard case .steps(let supported) = file.executionSupport(for: workflow) else { throw .unsupportedWorkflow }
 
-    return try await execute(Self.makeSteps(supported), id: id, lane: lane, origin: origin)
+    return try await execute(Self.makeSteps(supported), id: id, lane: lane, origin: origin).outcome
   }
 
   private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
@@ -255,8 +260,8 @@ final class ServiceRunner {
   }
 
   func run(
-    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil,
-  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil, includeOutput: Bool,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     if let applicationBundleID {
       guard id.supportsApplicationBundleID, Command.Open.isBundleIdentifier(applicationBundleID)
       else { throw .invalidRequest }
@@ -297,7 +302,7 @@ final class ServiceRunner {
       case .runShortcut:
         guard let uuid = UUID(uuidString: argument) else { throw .invalidRequest }
 
-        action = .shortcut(.init(shortcutIdentifier: uuid.uuidString))
+        action = .shortcut(.init(shortcutIdentifier: uuid.uuidString), captureOutput: includeOutput)
       case .desktopSpace:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
 
@@ -381,7 +386,7 @@ final class ServiceRunner {
     lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
-  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
                              let launchDate = app.launchDate {
@@ -396,11 +401,11 @@ final class ServiceRunner {
     } else {
       .enqueue
     }
-    guard try await runGate.acquire(policy) else { return .noOp }
+    guard try await runGate.acquire(policy) else { return .init(.noOp) }
 
     defer { runGate.release() }
     guard !Task.isCancelled, !runGate.isStopped else { throw .unavailable }
-    guard !steps.isEmpty else { return .noOp }
+    guard !steps.isEmpty else { return .init(.noOp) }
 
     if steps.contains(where: { $0.payload.needsAccessibility }) {
       guard AXIsProcessTrusted() else { throw .accessibilityRequired }
@@ -412,7 +417,7 @@ final class ServiceRunner {
     var state = RunState()
     if case .keyboardTrigger(let pid) = origin {
       guard let app = NSWorkspace.shared.frontmostApplication,
-            app.processIdentifier == pid, let launchDate = app.launchDate else { return .noOp }
+            app.processIdentifier == pid, let launchDate = app.launchDate else { return .init(.noOp) }
 
       state.keyboardTarget = .init(pid: pid, launchDate: launchDate)
     }
@@ -420,7 +425,7 @@ final class ServiceRunner {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
       guard let app = NSWorkspace.shared.frontmostApplication,
             let launchDate = app.launchDate, app.processIdentifier != getpid(),
-            !direct || submittedTarget?.matches(app) == true else { return .noOp }
+            !direct || submittedTarget?.matches(app) == true else { return .init(.noOp) }
 
       state.keyboardTarget = .init(pid: app.processIdentifier, launchDate: launchDate)
     }
@@ -432,7 +437,7 @@ final class ServiceRunner {
       let references = Set(steps.flatMap(\.payload.contextReferences))
       if !references.isEmpty {
         guard let app = NSWorkspace.shared.frontmostApplication,
-              state.keyboardTarget?.matches(app) ?? true else { return .noOp }
+              state.keyboardTarget?.matches(app) ?? true else { return .init(.noOp) }
 
         state.contextVariables = try await ServiceWorkflowContext.capture(references, in: app)
       }
@@ -447,7 +452,8 @@ final class ServiceRunner {
       } else {
         try await run.value
       }
-      return result.context.snapshot.changed ? .succeeded : .noOp
+      let snapshot = result.context.snapshot
+      return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)
     } catch {
       if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")

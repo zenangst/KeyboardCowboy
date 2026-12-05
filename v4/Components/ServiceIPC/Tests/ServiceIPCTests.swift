@@ -143,20 +143,20 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 @Test func listsAndRunsOnlyAllowlistedCommands() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument, bundleID async throws(ServiceIPC.Failure) in
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument, bundleID, _ async throws(ServiceIPC.Failure) in
     switch id {
-    case .nextWindowInSpace: return .noOp
+    case .nextWindowInSpace: return .init(.noOp)
     case .previousWindowInSpace: throw .commandFailed
-    case .lastFocusedWindow: return argument == "--across-spaces" ? .succeeded : .noOp
-    case .openApp, .openAppInSpace: return argument == "com.example.fixture" ? .succeeded : .noOp
+    case .lastFocusedWindow: return .init(argument == "--across-spaces" ? .succeeded : .noOp)
+    case .openApp, .openAppInSpace: return .init(argument == "com.example.fixture" ? .succeeded : .noOp)
     case .openURL, .openFile:
       let expected = id == .openURL ? "https://example.com/" : "/tmp/a file.txt"
-      return argument == expected && bundleID == "com.example.fixture" ? .succeeded : .noOp
-    case .typeText: return argument == "one two" ? .succeeded : .noOp
-    case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
-    case .desktopSpace, .moveWindowToDesktop: return argument == "3" ? .succeeded : .noOp
-    case .nextSpace, .previousSpace: return argument == "--wrap" ? .noOp : .succeeded
-    default: return .succeeded
+      return .init(argument == expected && bundleID == "com.example.fixture" ? .succeeded : .noOp)
+    case .typeText: return .init(argument == "one two" ? .succeeded : .noOp)
+    case .runShortcut: return .init(argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp)
+    case .desktopSpace, .moveWindowToDesktop: return .init(argument == "3" ? .succeeded : .noOp)
+    case .nextSpace, .previousSpace: return .init(argument == "--wrap" ? .noOp : .succeeded)
+    default: return .init(.succeeded)
     }
   }) { status }
   defer { server.stop() }
@@ -241,6 +241,24 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     try ServiceIPC.Server(at: endpoint) { status }
   }
   #expect(try Data(contentsOf: endpoint.socket) == marker)
+}
+
+@Test func outputRequestsAreShortcutOnlyAndUseABoundedResponse() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let text = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { _, argument, _, _ throws(ServiceIPC.Failure) in
+    switch argument {
+    case "over": .init(.succeeded, output: String(repeating: "x", count: ServiceIPC.Method.commandRunWithOutput.responseLimit))
+    default: .init(.succeeded, output: text)
+    }
+  }) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "any", at: endpoint).commandOutput == nil)
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "any", includeOutput: true, at: endpoint).commandOutput == text)
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "over", includeOutput: true, at: endpoint).error == .responseTooLarge)
+  #expect(try ServiceIPC.runCommand("window.focus.cycle-stack", includeOutput: true, at: endpoint).error == .invalidRequest)
 }
 
 private func temporaryEndpoint() -> ServiceIPC.Endpoint {

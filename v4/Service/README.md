@@ -41,6 +41,44 @@ retain permissions across rebuilds. Grant permissions once to the installed
 v4 app, even if you already granted them to a smoke-test build. The installer
 uses `/Applications/Keyboard Cowboy v4.app`; it does not replace v3 or start v4.
 
+### Put `kc` on `PATH`
+
+After installing v4, link to its bundled CLI rather than copying the binary.
+The link keeps working when the installer replaces the app at the same path.
+The installer doesn't edit your shell configuration or replace an existing `kc`.
+
+```sh
+bundled='/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc'
+link="$HOME/.local/bin/kc"
+mkdir -p "$HOME/.local/bin"
+if [ -e "$link" ] || [ -L "$link" ]; then
+  printf 'Already exists; inspect before replacing: %s\n' "$link" >&2
+elif [ -x "$bundled" ]; then
+  ln -s "$bundled" "$link"
+else
+  printf 'Install Keyboard Cowboy v4 first: %s\n' "$bundled" >&2
+fi
+```
+
+If `~/.local/bin` isn't on `PATH`, add this to your zsh or Bash startup file:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For Fish, run this once:
+
+```fish
+fish_add_path "$HOME/.local/bin"
+```
+
+Run `command -v kc` to verify that your shell resolves the link, then
+`kc --help`. With the Service running, check `kc status --json`. If an alias
+or another binary wins, use `type -a kc` to find it. For scripts that don't
+load your shell profile, use the bundled binary's absolute path.
+
+### Call `kc` from v3
+
 In a v3 **Shell Script** command, call the bundled CLI by its quoted absolute
 path, for example:
 

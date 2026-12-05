@@ -135,6 +135,16 @@ public enum ServiceIPC {
     case succeeded, noOp
   }
 
+  public struct CommandResult: Sendable {
+    public let outcome: RunOutcome
+    public let output: String?
+
+    public init(_ outcome: RunOutcome, output: String? = nil) {
+      self.outcome = outcome
+      self.output = output
+    }
+  }
+
   public enum Failure: String, Codable, LocalizedError, Sendable {
     case unavailable, accessDenied, timedOut, protocolMismatch, unsupportedMethod
     case invalidRequest, invalidResponse, transportError
@@ -142,7 +152,7 @@ public enum ServiceIPC {
     case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown
-    case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown
+    case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed
 
@@ -157,7 +167,7 @@ public enum ServiceIPC {
       case .invalidResponse: "The Service returned an invalid response."
       case .transportError: "Could not communicate with Keyboard Cowboy v4 Service."
       case .noConfigurationSnapshot: "The Service has not loaded a workflow configuration."
-      case .responseTooLarge: "The list exceeds the Service response limit."
+      case .responseTooLarge: "The response exceeds the Service limit. A submitted command may already have run."
       case .staleConfiguration: "Fix the configuration reload error before running workflows."
       case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
       case .workflowNotFound: "No saved workflow has that ID."
@@ -173,6 +183,7 @@ public enum ServiceIPC {
       case .commandQueueTimedOut: "The command waited too long in the queue and did not run."
       case .commandFailed: "The Service could not complete the command."
       case .commandOutcomeUnknown: "The command outcome is unknown. It may still have run; do not retry automatically."
+      case .shortcutOutputUnavailable: "The shortcut ran, but its stdout was not available as UTF-8 text."
       case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."
       case .windowQueryFailed: "The Service could not read the window inventory."
       }
@@ -187,19 +198,21 @@ public enum ServiceIPC {
     case commandRun = "command.run"
     // Use a distinct method so older Services cannot silently drop the app target.
     case commandRunInApp = "command.run-in-app"
+    // Older Services must reject this request before launching a shortcut.
+    case commandRunWithOutput = "command.run-with-output"
     case windowList = "window.list"
 
     var unknownOutcome: Failure? {
       switch self {
       case .workflowRun: .workflowOutcomeUnknown
-      case .commandRun, .commandRunInApp: .commandOutcomeUnknown
+      case .commandRun, .commandRunInApp, .commandRunWithOutput: .commandOutcomeUnknown
       default: nil
       }
     }
 
     var responseLimit: Int {
       switch self {
-      case .workflowList, .windowList: 1_048_576
+      case .workflowList, .windowList, .commandRunWithOutput: 1_048_576
       default: Socket.defaultFrameLimit
       }
     }
@@ -224,6 +237,7 @@ public enum ServiceIPC {
     public let workflowRun: RunOutcome?
     public let commandList: [String]?
     public let commandRun: RunOutcome?
+    public let commandOutput: String?
     public let windowList: WindowList?
     public let error: Failure?
 
@@ -234,7 +248,7 @@ public enum ServiceIPC {
     init(
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
-      windowList: WindowList? = nil, error: Failure? = nil,
+      commandOutput: String? = nil, windowList: WindowList? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -243,6 +257,7 @@ public enum ServiceIPC {
       self.workflowRun = workflowRun
       self.commandList = commandList
       self.commandRun = commandRun
+      self.commandOutput = commandOutput
       self.windowList = windowList
       self.error = error
     }

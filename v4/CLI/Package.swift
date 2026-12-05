@@ -9,5 +9,6 @@ let package = Package(
   dependencies: [.package(path: "../Components/ServiceIPC")],
   targets: [
     .executableTarget(name: "KC", dependencies: ["ServiceIPC"], path: "Sources"),
+    .testTarget(name: "KCTests", dependencies: ["KC", "ServiceIPC"], path: "Tests"),
   ],
 )

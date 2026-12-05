@@ -50,10 +50,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { throw .unavailable }
 
         return try await self.runWorkflow(id)
-      }, runCommand: { [weak self] id, argument, applicationBundleID async throws(ServiceIPC.Failure) in
+      }, runCommand: { [weak self] id, argument, applicationBundleID, includeOutput async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
 
-        return try await self.runCommand(id, argument: argument, applicationBundleID: applicationBundleID)
+        return try await self.runCommand(
+          id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput,
+        )
       }, listWindows: { scope async throws(ServiceIPC.Failure) in
         try await WindowQuery.list(scope)
       }, status: { state.withLock { $0.status } })
@@ -105,8 +107,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func runCommand(
-    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?,
-  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     guard !isQuitting else { throw .unavailable }
 
     switch id {
@@ -117,12 +119,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       guard !file.requiresActivationReview else { throw .activationReviewRequired }
       guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
 
-      return selectKeyboardMode(argument)
+      return .init(selectKeyboardMode(argument))
     case .clearKeyboardMode:
-      return selectKeyboardMode(nil)
+      return .init(selectKeyboardMode(nil))
     default: break
     }
-    return try await runner.run(id, argument: argument, applicationBundleID: applicationBundleID)
+    return try await runner.run(id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput)
   }
 
   private func selectKeyboardMode(_ id: String?) -> ServiceIPC.RunOutcome {

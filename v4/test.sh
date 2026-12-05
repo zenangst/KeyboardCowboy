@@ -25,7 +25,7 @@ run_tests() {
       swift test --package-path "$package_dir" "$@"
     fi
   done
-  for package in WorkflowEditor Service; do
+  for package in WorkflowEditor Service CLI; do
     printf '\n=== Testing %s ===\n' "$package"
     swift test --package-path "$root_dir/$package" "$@"
   done

@@ -4,6 +4,7 @@
 
 ## Usage
 
+Use the bundled binary or [put it on `PATH`](README.md#put-kc-on-path).
 Start the v4 Service first; `kc` does not launch it. The command syntax is:
 
 ```text
@@ -17,9 +18,10 @@ kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--switch-space] [--json]
 kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
 kc command run window.focus.last [--across-spaces] [--json]
-kc command run open.url <http-or-https-url> [--json]
+kc command run open.url <http-or-https-url> [--app <bundle-id>] [--json]
+kc command run open.file <absolute-path-or-file-url> [--app <bundle-id>] [--json]
 kc command run text.insert|text.paste|text.type <text> [--json]
-kc command run shortcut.run <uuid> [--json]
+kc command run shortcut.run <uuid> [--output] [--json]
 kc command run mode.set <mode-id> [--json]
 kc command run mode.clear [--json]
 kc command run space.next|space.previous [--wrap] [--json]
@@ -224,8 +226,22 @@ passing secrets on the command line.
 Use `shortcuts list --show-identifiers` to find a shortcut's UUID, then run
 `kc command run shortcut.run <uuid>`. The Service invokes the installed
 shortcut without needing Accessibility. The shortcut itself may prompt for
-permissions or interaction. `kc` reports success or failure, not shortcut
-stdout. An IPC timeout does not imply that the shortcut stopped.
+permissions or interaction. By default the run reports only the outcome.
+Request stdout explicitly:
+
+```sh
+kc command run shortcut.run <uuid> --output
+kc command run shortcut.run <uuid> --output --json
+```
+
+Plain mode writes the UTF-8 text without adding a newline. JSON includes
+`commandOutput` alongside `commandRun`, with `""` for successful empty
+stdout. A failed shortcut returns `commandFailed` without output. If the
+shortcut succeeded but stdout isn't UTF-8 or the JSON response exceeds
+1 MiB, `kc` reports `shortcutOutputUnavailable` or `responseTooLarge`
+respectively. In either case the shortcut has already run. An older Service
+rejects `--output` before launching the shortcut. An IPC timeout does not
+imply that the shortcut stopped.
 
 Saved `runShortcut` steps can use a UUID or an exact legacy name. A legacy
 name must match exactly one installed shortcut; missing or ambiguous matches
@@ -233,7 +249,8 @@ fail the workflow. A failed shortcut prevents later steps from running.
 Set a saved step's `meta.variableName` to let later Text steps use its
 output. As in v3, the value is the saved command name, a space, and stdout
 with leading and trailing newlines removed. If stdout is unavailable, the
-value is just the command name.
+value is just the command name. Saved workflow runs do not export variables
+or Shortcut stdout to `kc`.
 
 ## Spaces (macOS 27)
 
@@ -373,5 +390,7 @@ seconds expire without running. Saved workflows retain their existing busy behav
 A completed run reports `succeeded` if any step changed
 focus or a window frame or submitted keys; a later no-op does not erase an
 earlier effect. A run with no applicable effect reports `noOp`. If the
-connection drops or the reply times out after submission, the outcome is
-unknown. `kc` does not cancel or retry the run.
+connection drops or the reply does not arrive within ten seconds of
+submission, `kc` exits `4` and reports `workflowOutcomeUnknown` or
+`commandOutcomeUnknown`. Interrupting `kc` stops the client, not an
+already-submitted run. `kc` does not cancel or retry the run.
