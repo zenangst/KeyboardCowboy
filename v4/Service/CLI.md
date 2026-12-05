@@ -114,12 +114,17 @@ kc command run app.hide com.apple.TextEdit
 kc command run app.unhide com.apple.TextEdit
 kc command run app.close com.apple.TextEdit
 kc command run open.url 'https://example.com/'
+kc command run open.url 'https://example.com/' --app com.apple.Safari
+kc command run open.file '/tmp/notes.txt' --app com.apple.TextEdit
 ```
 
-The Service resolves installed apps by bundle ID and uses the macOS default
-handler for direct HTTP(S) URLs. App and Open actions do not need
-Accessibility or Automation. Saved `applicationCommand` steps support
-`open`, `hide`, `unhide`, and `close`. Saved Open can use `background`,
+`open.url` accepts HTTP(S). `open.file` accepts a local `file:` URL, absolute
+path, or quoted `~/` path. Both use the macOS default handler unless
+`--app <bundle-id>` selects an installed app. If the selected app is missing
+or rejects the destination, the command fails without falling back. Direct
+destinations are literal. App and Open actions do not need Accessibility or
+Automation. Saved `applicationCommand` steps support
+`open`, `hide`, `unhide`, and `close`. Saved app launches can use `background`,
 `hidden`, `onlyIfNotRunning`, and `waitForAppToLaunch`.
 
 Hide and unhide are no-ops when the app is already in the requested state.
@@ -129,15 +134,19 @@ Close is an ordinary quit request, not a force quit. An app may show a save
 prompt or decline to exit. The Service cannot be closed, hidden, or unhidden
 through these commands; use its Quit menu. Peek is unsupported.
 
-A saved `openCommand` supports literal HTTP(S), local `file:`
-URLs, absolute paths, and paths starting with `~/`, optionally with an installed app
-selected by bundle ID. See `Scripts/Fixtures/SavedOpenWorkflow.json`.
+A saved `openCommand` supports the same destinations, optionally with an
+installed app selected by bundle ID. A destination can use `$name` from an
+earlier enabled step in the same workflow. Values are substituted once as
+text, not URL-encoded as individual components. The resolved destination must
+pass the same checks before the Service opens it. An invalid result fails
+the workflow without opening it or running later steps. See
+`Scripts/Fixtures/SavedShortcutOutputOpenWorkflow.json` for an example.
 Opening the v4 Service itself opens its Workflow Editor instead of launching
 another Service process.
 
 Opening reports that macOS accepted the request; it doesn't guarantee a
-window gained focus or a web page loaded. Tab reuse, variable interpolation,
-and custom schemes are not wired into the Service.
+window gained focus or a web page loaded. Browser tab reuse, built-in v3
+snapshot variables, and custom schemes are not wired into the Service.
 
 ### Text insertion
 

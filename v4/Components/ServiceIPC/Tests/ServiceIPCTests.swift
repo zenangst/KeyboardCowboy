@@ -143,12 +143,15 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 @Test func listsAndRunsOnlyAllowlistedCommands() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument async throws(ServiceIPC.Failure) in
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument, bundleID async throws(ServiceIPC.Failure) in
     switch id {
     case .nextWindowInSpace: return .noOp
     case .previousWindowInSpace: throw .commandFailed
     case .lastFocusedWindow: return argument == "--across-spaces" ? .succeeded : .noOp
     case .openApp, .openAppInSpace: return argument == "com.example.fixture" ? .succeeded : .noOp
+    case .openURL, .openFile:
+      let expected = id == .openURL ? "https://example.com/" : "/tmp/a file.txt"
+      return argument == expected && bundleID == "com.example.fixture" ? .succeeded : .noOp
     case .typeText: return argument == "one two" ? .succeeded : .noOp
     case .runShortcut: return argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp
     case .desktopSpace, .moveWindowToDesktop: return argument == "3" ? .succeeded : .noOp
@@ -188,6 +191,15 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand("open.app.in-space", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("open.app.in-space", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.url", argument: "", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("open.file", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("open.url", argument: "https://example.com/", at: endpoint).commandRun == .noOp)
+  for (id, destination) in [("open.url", "https://example.com/"), ("open.file", "/tmp/a file.txt")] {
+    #expect(try ServiceIPC.runCommand(
+      id, argument: destination, applicationBundleID: "com.example.fixture", at: endpoint,
+    ).commandRun == .succeeded)
+    #expect(try ServiceIPC.runCommand(id, argument: destination, applicationBundleID: "", at: endpoint).error == .invalidRequest)
+  }
+  #expect(try ServiceIPC.runCommand(fill, applicationBundleID: "com.example.fixture", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("text.type", argument: "one two", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("text.paste", at: endpoint).error == .invalidRequest)

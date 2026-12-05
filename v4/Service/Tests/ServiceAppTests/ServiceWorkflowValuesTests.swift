@@ -5,6 +5,14 @@ import Foundation
 import Testing
 import WorkflowRuntime
 
+private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocument.Workflow {
+  let file = URL(filePath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appending(path: "Scripts/Fixtures/\(filename)")
+  let document = try ConfigurationReader.load(from: file)
+  return try #require(document.configurations.first?.groups.first?.workflows.first)
+}
+
 @Test func shortcutWorkflowOutputUsesV3Formatting() {
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: "\n🧪 result \n\n") == "Probe 🧪 result ")
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: "") == "Probe ")
@@ -12,11 +20,7 @@ import WorkflowRuntime
 }
 
 @Test @MainActor func savedShortcutOutputReachesLaterTextStep() async throws {
-  let file = URL(filePath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    .appending(path: "Scripts/Fixtures/SavedShortcutOutputWorkflow.json")
-  let document = try ConfigurationReader.load(from: file)
-  let workflow = try #require(document.configurations.first?.groups.first?.workflows.first)
+  let workflow = try loadWorkflowFixture("SavedShortcutOutputWorkflow.json")
   guard case .steps(let supported) = workflow.executionSupport, supported.count == 2,
         case .shortcut(let shortcut) = supported[0], case .text(let text) = supported[1] else {
     Issue.record("Expected a saved shortcut followed by Text")
@@ -38,6 +42,54 @@ import WorkflowRuntime
   }
   let result = try await executor.run(request, from: .init(snapshot: "", variables: ["other": "not recursively expanded"]))
   #expect(result.context.snapshot == "[Shortcut result: 🧪 $other]")
+}
+
+@Test @MainActor func savedShortcutOutputReachesLaterOpenStep() async throws {
+  let workflow = try loadWorkflowFixture("SavedShortcutOutputOpenWorkflow.json")
+  guard case .steps(let supported) = workflow.executionSupport, supported.count == 2,
+        case .shortcut(let shortcut) = supported[0], case .open(let open) = supported[1] else {
+    Issue.record("Expected a saved shortcut followed by Open")
+    return
+  }
+
+  let request = WorkflowRuntime.Request<Bool>(workflowID: workflow.id, origin: .manual, steps: [
+    .init(metadata: shortcut.meta, payload: true), .init(metadata: open.meta, payload: false),
+  ])
+  let executor = WorkflowRuntime.Executor<Bool, URL?> { step, _, context in
+    if step.payload {
+      return .init(snapshot: context.snapshot, output: ServiceWorkflowValues.shortcutOutput(
+        name: shortcut.name, stdout: "hello world\n",
+      ))
+    }
+
+    let resolved = try ServiceWorkflowValues.resolve(open, variables: context.variables)
+    #expect(resolved.output == "Open local URL")
+    return .init(snapshot: resolved.url, output: resolved.output)
+  }
+  let result = try await executor.run(request, from: .init(snapshot: nil))
+  let url = try #require(result.context.snapshot)
+  #expect(url.host == "127.0.0.1")
+  #expect(url.port == 8080)
+  #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+    .init(name: "value", value: "Shortcut result: hello world"),
+  ])
+}
+
+@Test func savedOpenResolvesLocalPathsAndUsesThePathWhenUnnamed() throws {
+  let command = Command.Open(path: "$base/$file", meta: .init(name: ""))
+  let result = try ServiceWorkflowValues.resolve(command, variables: ["base": "/tmp", "file": "a file.txt"])
+  #expect(result.url.isFileURL && result.url.path == "/tmp/a file.txt")
+  #expect(result.output == "/tmp/a file.txt")
+}
+
+@Test(arguments: [
+  "custom:payload", "file://remote.example/tmp/file", "https:/missing-host", "relative/file", "https://example.com/\0",
+  String(repeating: "/", count: 16_385),
+])
+func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
+  #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
+    try ServiceWorkflowValues.resolve(Command.Open(path: "$value"), variables: ["value": value])
+  }
 }
 
 @Test func savedTextExpansionKeepsModesActionsAndUnknownPlaceholders() throws {

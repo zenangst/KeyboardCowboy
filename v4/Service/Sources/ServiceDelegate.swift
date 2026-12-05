@@ -50,10 +50,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { throw .unavailable }
 
         return try await self.runWorkflow(id)
-      }, runCommand: { [weak self] id, argument async throws(ServiceIPC.Failure) in
+      }, runCommand: { [weak self] id, argument, applicationBundleID async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
 
-        return try await self.runCommand(id, argument: argument)
+        return try await self.runCommand(id, argument: argument, applicationBundleID: applicationBundleID)
       }, listWindows: { scope async throws(ServiceIPC.Failure) in
         try await WindowQuery.list(scope)
       }, status: { state.withLock { $0.status } })
@@ -104,7 +104,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     return try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
   }
 
-  private func runCommand(_ id: ServiceIPC.CommandID, argument: String?) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  private func runCommand(
+    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
     switch id {
@@ -120,7 +122,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       return selectKeyboardMode(nil)
     default: break
     }
-    return try await runner.run(id, argument: argument)
+    return try await runner.run(id, argument: argument, applicationBundleID: applicationBundleID)
   }
 
   private func selectKeyboardMode(_ id: String?) -> ServiceIPC.RunOutcome {

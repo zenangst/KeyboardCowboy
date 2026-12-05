@@ -6,6 +6,7 @@ for key, directory in pairs({
 	e = "WorkflowEditor/Sources",
 	f = "Features",
 	k = "Triggers",
+	i = "CLI/Sources",
 }) do
 	vim.keymap.set("n", "<leader>j" .. key, function()
 		require("oil").open_float(vim.fs.joinpath(workspace, directory))

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": false,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved Shortcut Output Open Fixture",
+      "groups": [
+        {
+          "id": "open",
+          "name": "Open",
+          "symbol": "arrow.up.forward.app",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "shortcut-output-to-open",
+              "name": "Open URL with Shortcut Output",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "shortcut",
+                  "name": "Shortcut result:",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": { "_0": {
+                      "shortcutIdentifier": "00000000-0000-0000-0000-000000000000",
+                      "meta": { "id": "shortcut", "name": "Shortcut result:", "enabled": true, "variableName": "result" }
+                    } }
+                  }
+                },
+                {
+                  "id": "open",
+                  "name": "Open local URL",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": { "_0": {
+                      "path": "http://127.0.0.1:8080/?value=$result",
+                      "meta": { "id": "open", "name": "Open local URL", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,8 @@ enum KC {
          kc command run <command-id> [--json]
          kc command run open.app <bundle-id> [--switch-space] [--json]
          kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
-         kc command run open.url <http-or-https-url> [--json]
+         kc command run open.url <http-or-https-url> [--app <bundle-id>] [--json]
+         kc command run open.file <absolute-path-or-file-url> [--app <bundle-id>] [--json]
          kc command run text.insert|text.paste|text.type <text> [--json]
          kc command run shortcut.run <uuid> [--json]
          kc command run mode.set <mode-id> [--json]
@@ -79,9 +80,18 @@ enum KC {
       options.removeLast()
     }
     let command = ServiceIPC.CommandID(rawValue: id)
+    var applicationBundleID: String?
+    if command?.supportsApplicationBundleID == true, options.count == 3, options.dropFirst().first == "--app" {
+      guard let bundleID = options.last, !bundleID.isEmpty, !bundleID.hasPrefix("-") else { invalidUsage() }
+
+      applicationBundleID = bundleID
+      options.removeLast(2)
+    }
     guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
 
-    run(json: json, request: { try ServiceIPC.runCommand(id, argument: options.first, at: $0) })
+    run(json: json, request: {
+      try ServiceIPC.runCommand(id, argument: options.first, applicationBundleID: applicationBundleID, at: $0)
+    })
   }
 
   private static func runWorkflow(_ arguments: ArraySlice<String>) {

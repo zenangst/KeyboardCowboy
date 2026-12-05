@@ -23,13 +23,18 @@ public extension ServiceIPC {
     try request(.windowList, at: endpoint, windowScope: scope)
   }
 
-  static func runCommand(_ id: String, argument: String? = nil, at endpoint: Endpoint) throws -> Response {
-    try request(.commandRun, at: endpoint, commandID: id, commandArgument: argument)
+  static func runCommand(
+    _ id: String, argument: String? = nil, applicationBundleID: String? = nil, at endpoint: Endpoint,
+  ) throws -> Response {
+    try request(
+      applicationBundleID == nil ? .commandRun : .commandRunInApp,
+      at: endpoint, commandID: id, commandArgument: argument, applicationBundleID: applicationBundleID,
+    )
   }
 
   private static func request(
     _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
-    commandArgument: String? = nil, windowScope: WindowScope? = nil,
+    commandArgument: String? = nil, applicationBundleID: String? = nil, windowScope: WindowScope? = nil,
   ) throws -> Response {
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
@@ -40,7 +45,8 @@ public extension ServiceIPC {
 
     let request = Request(
       protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
-      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument, windowScope: windowScope,
+      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
+      applicationBundleID: applicationBundleID, windowScope: windowScope,
     )
     try Socket.send(request, to: descriptor, deadline: deadline)
     do {
@@ -67,7 +73,8 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     if response.windowList != nil { payloads.append(.windowList) }
-    guard response.error == nil ? payloads == [method] : payloads.isEmpty else { throw Failure.invalidResponse }
+    let responseMethod = method == .commandRunInApp ? .commandRun : method
+    guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
 
     return response
   }

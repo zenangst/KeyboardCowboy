@@ -265,6 +265,27 @@ Launch the Service with `v4/Scripts/Fixtures/SavedOpenWorkflow.json` as its
 Check that the app launches and the URL reaches the default handler. Passing
 a non-HTTP(S) URL to the direct command should return `invalidRequest`.
 
+For explicit app selection, open a harmless URL with
+`kc command run open.url 'http://127.0.0.1:8080/' --app com.apple.Safari --json`
+and a disposable text file with
+`kc command run open.file '/tmp/kc-open-fixture.txt' --app com.apple.TextEdit --json`.
+Verify the selected app, not just the Service outcome. A nonexistent app
+must fail without opening the default handler. `open.file` rejects web URLs
+and remote `file:` URLs.
+
+### Shortcut output into saved Open
+
+Run a disposable HTTP receiver on loopback, for example
+`python3 -m http.server 8080 --bind 127.0.0.1 --directory "$scratch"` with
+an empty scratch directory. In a copy of
+`v4/Scripts/Fixtures/SavedShortcutOutputOpenWorkflow.json`, replace the
+placeholder UUID with a harmless shortcut that returns known text. Load the
+copy as the signed Service's `--configuration` and run
+`kc workflow run shortcut-output-to-open --json`. Verify the receiver gets
+the expected `value` query parameter, including the Shortcut step's name.
+Change the path to `$result` with a shortcut that yields non-URL text. The
+Service should report `workflowFailed` without opening a destination.
+
 ### App lifecycle
 
 Use an app with no open personal documents, such as Calculator. Open it,

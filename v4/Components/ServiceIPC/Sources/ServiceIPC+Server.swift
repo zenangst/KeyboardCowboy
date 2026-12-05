@@ -6,7 +6,7 @@ public extension ServiceIPC {
   /// One bounded request per connection. Execution does not block the listener.
   final class Server {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
-    public typealias RunCommand = @Sendable (CommandID, String?) async throws(Failure) -> RunOutcome
+    public typealias RunCommand = @Sendable (CommandID, String?, String?) async throws(Failure) -> RunOutcome
     public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
     private typealias Execution = @Sendable () async throws -> Response
 
@@ -125,6 +125,7 @@ public extension ServiceIPC {
       for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
+      guard method == .commandRunInApp || request.applicationBundleID == nil else { throw .invalidRequest }
 
       switch method {
       case .workflowRun:
@@ -133,7 +134,7 @@ public extension ServiceIPC {
         else { throw .invalidRequest }
 
         return { Response(requestID: request.requestID, workflowRun: try await runWorkflow(id)) }
-      case .commandRun:
+      case .commandRun, .commandRunInApp:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
@@ -143,7 +144,13 @@ public extension ServiceIPC {
               argument.map({ !$0.isEmpty && $0.utf8.count <= 2048 && !$0.utf8.contains(0) }) ?? true
         else { throw .invalidRequest }
 
-        return { Response(requestID: request.requestID, commandRun: try await runCommand(command, argument)) }
+        let bundleID = request.applicationBundleID
+        if method == .commandRunInApp {
+          guard command.supportsApplicationBundleID, let bundleID, !bundleID.isEmpty,
+                bundleID.utf8.count <= 255, !bundleID.utf8.contains(0) else { throw .invalidRequest }
+        }
+
+        return { Response(requestID: request.requestID, commandRun: try await runCommand(command, argument, bundleID)) }
       case .windowList:
         guard let listWindows else { throw .unsupportedMethod }
         guard let scope = request.windowScope, request.workflowID == nil,

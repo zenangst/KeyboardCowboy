@@ -208,6 +208,35 @@ import Testing
   #expect(launch.modifiers == [.background, .onlyIfNotRunning])
 }
 
+@Test func savedOpenCanUseAVariableFromAnEarlierEnabledStep() throws {
+  let document = try ConfigurationReader.parse(Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
+    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"on","name":"Probe","enabled":true,"variableName":"result"}}},
+    {"openCommand":{"path":"$result","meta":{"id":"open","name":"Open","enabled":true}}},
+    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"off","name":"Probe","enabled":false,"variableName":"result"}}}
+  ]}]}]}]
+  """.utf8))
+  var workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport else {
+    Issue.record("Expected Open to accept the earlier step's variable")
+    return
+  }
+  #expect(steps.count == 2)
+
+  let producer = workflow.commands.removeFirst()
+  workflow.commands.append(producer)
+  guard case .unsupported = workflow.executionSupport else {
+    Issue.record("A later variable producer must not make the workflow runnable")
+    return
+  }
+  workflow.commands.removeLast()
+  workflow.commands.reverse()
+  guard case .unsupported = workflow.executionSupport else {
+    Issue.record("A disabled variable producer must not make the workflow runnable")
+    return
+  }
+}
+
 @Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Text","commands":[

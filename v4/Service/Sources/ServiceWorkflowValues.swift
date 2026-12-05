@@ -2,7 +2,7 @@ import Commands
 import Foundation
 
 enum ServiceWorkflowValues {
-  enum Failure: Error { case invalidText }
+  enum Failure: Error { case invalidText, invalidOpenDestination }
 
   static func shortcutOutput(name: String, stdout: String?) -> String {
     // v3 assigns the display name plus the newline-trimmed stdout, not raw stdout.
@@ -13,15 +13,35 @@ enum ServiceWorkflowValues {
     _ insertion: Command.Text.Insertion,
     variables: [String: String],
   ) throws -> Command.Text.Insertion {
-    guard !variables.isEmpty, insertion.input.contains("$") else { return insertion }
+    let result = Command.Text.Insertion(
+      input: try expand(insertion.input, variables: variables, failure: .invalidText),
+      mode: insertion.mode,
+      actions: insertion.actions,
+      meta: insertion.meta,
+    )
+    guard result.isValid else { throw Failure.invalidText }
+
+    return result
+  }
+
+  static func resolve(_ command: Command.Open, variables: [String: String]) throws -> (url: URL, output: String) {
+    var resolved = command
+    resolved.path = try expand(command.path, variables: variables, failure: .invalidOpenDestination)
+    guard let url = resolved.literalURL else { throw Failure.invalidOpenDestination }
+
+    return (url, command.name.isEmpty ? resolved.path : command.name)
+  }
+
+  private static func expand(_ input: String, variables: [String: String], failure: Failure) throws -> String {
+    guard !variables.isEmpty, input.contains("$") else { return input }
 
     let tokens = variables.keys.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-    var remaining = insertion.input[...]
+    var remaining = input[...]
     var resolved = ""
     var byteCount = 0
     func append(_ part: Substring) throws {
       byteCount += part.utf8.count
-      guard byteCount <= 16384 else { throw Failure.invalidText }
+      guard byteCount <= 16_384 else { throw failure }
 
       resolved += part
     }
@@ -38,14 +58,6 @@ enum ServiceWorkflowValues {
     }
     try append(remaining)
 
-    let result = Command.Text.Insertion(
-      input: resolved,
-      mode: insertion.mode,
-      actions: insertion.actions,
-      meta: insertion.meta,
-    )
-    guard result.isValid else { throw Failure.invalidText }
-
-    return result
+    return resolved
   }
 }

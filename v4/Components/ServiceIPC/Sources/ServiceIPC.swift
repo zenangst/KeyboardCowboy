@@ -94,6 +94,7 @@ public enum ServiceIPC {
     case openApp = "open.app"
     case openAppInSpace = "open.app.in-space"
     case openURL = "open.url"
+    case openFile = "open.file"
     case insertText = "text.insert"
     case pasteText = "text.paste"
     case typeText = "text.type"
@@ -112,12 +113,14 @@ public enum ServiceIPC {
 
     public var requiresArgument: Bool {
       switch self {
-      case .openApp, .openAppInSpace, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
+      case .openApp, .openAppInSpace, .openURL, .openFile, .insertText, .pasteText, .typeText, .runShortcut,
            .closeApp, .hideApp, .unhideApp: true
       case .setKeyboardMode, .desktopSpace, .moveWindowToDesktop: true
       default: false
       }
     }
+
+    public var supportsApplicationBundleID: Bool { self == .openURL || self == .openFile }
 
     public func acceptsArgument(_ argument: String?) -> Bool {
       switch self {
@@ -182,12 +185,14 @@ public enum ServiceIPC {
     case workflowRun = "workflow.run"
     case commandList = "command.list"
     case commandRun = "command.run"
+    // Use a distinct method so older Services cannot silently drop the app target.
+    case commandRunInApp = "command.run-in-app"
     case windowList = "window.list"
 
     var unknownOutcome: Failure? {
       switch self {
       case .workflowRun: .workflowOutcomeUnknown
-      case .commandRun: .commandOutcomeUnknown
+      case .commandRun, .commandRunInApp: .commandOutcomeUnknown
       default: nil
       }
     }
@@ -207,6 +212,7 @@ public enum ServiceIPC {
     var workflowID: String? = nil
     var commandID: String? = nil
     var commandArgument: String? = nil
+    var applicationBundleID: String? = nil
     var windowScope: WindowScope? = nil
   }
 

@@ -18,7 +18,7 @@ final class ServiceRunner {
   private enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
-    case open(URL, in: String?)
+    case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
@@ -29,7 +29,7 @@ final class ServiceRunner {
 
     var needsAccessibility: Bool {
       switch self {
-      case .open, .application, .shortcut: false
+      case .open, .openDestination, .application, .shortcut: false
       default: true
       }
     }
@@ -123,7 +123,11 @@ final class ServiceRunner {
       case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
-      case .open(let url, let bundleID):
+      case .open(let command):
+        let resolved = try ServiceWorkflowValues.resolve(command, variables: context.variables)
+        changed = try await HostOpen.openLiteral(resolved.url, in: command.application?.bundleIdentifier, openEditor: openEditor)
+        output = resolved.output
+      case .openDestination(let url, let bundleID):
         changed = try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
       case .application(let action, let bundleID, let modifiers):
         if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
@@ -184,7 +188,7 @@ final class ServiceRunner {
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     guard case .steps(let supported) = workflow.executionSupport else { throw .unsupportedWorkflow }
 
-    let steps: [WorkflowRuntime.Step<Action>] = supported.compactMap { step in
+    let steps: [WorkflowRuntime.Step<Action>] = supported.map { step in
       switch step {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
@@ -194,9 +198,7 @@ final class ServiceRunner {
       case .dismissNotification(let metadata): return .init(metadata: metadata, payload: .dismissNotification)
       case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
       case .open(let command):
-        guard let url = command.literalURL else { return nil }
-
-        return .init(metadata: command.meta, payload: .open(url, in: command.application?.bundleIdentifier))
+        return .init(metadata: command.meta, payload: .open(command))
       case .application(let command):
         return .init(metadata: command.meta, payload: .application(
           command.action, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
@@ -207,12 +209,16 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .shortcut(command))
       }
     }
-    guard steps.count == supported.count else { throw .unsupportedWorkflow }
-
     return try await execute(steps, id: id, lane: lane, origin: origin)
   }
 
-  func run(_ id: ServiceIPC.CommandID, argument: String?) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  func run(
+    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    if let applicationBundleID {
+      guard id.supportsApplicationBundleID, Command.Open.isBundleIdentifier(applicationBundleID)
+      else { throw .invalidRequest }
+    }
     if id.requiresArgument {
       guard let argument else { throw .invalidRequest }
 
@@ -235,7 +241,11 @@ final class ServiceRunner {
       case .openURL:
         guard let url = Command.Open.webURL(argument) else { throw .invalidRequest }
 
-        action = .open(url, in: nil)
+        action = .openDestination(url, applicationBundleID: applicationBundleID)
+      case .openFile:
+        guard let url = Command.Open(path: argument).literalURL, url.isFileURL else { throw .invalidRequest }
+
+        action = .openDestination(url, applicationBundleID: applicationBundleID)
       case .insertText, .pasteText, .typeText:
         let mode: Command.Text.Insertion.Mode = id == .insertText ? .instant : id == .pasteText ? .paste : .typing
         let insertion = Command.Text.Insertion(input: argument, mode: mode)
@@ -311,7 +321,7 @@ final class ServiceRunner {
     case .nextSpace: .space(.adjacent(.next, wrap: argument == "--wrap"))
     case .previousSpace: .space(.adjacent(.previous, wrap: argument == "--wrap"))
     case .backSpace: .space(.back)
-    case .openApp, .openAppInSpace, .openURL, .insertText, .pasteText, .typeText, .runShortcut,
+    case .openApp, .openAppInSpace, .openURL, .openFile, .insertText, .pasteText, .typeText, .runShortcut,
          .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace,
          .moveWindowToDesktop: throw .invalidRequest
     }

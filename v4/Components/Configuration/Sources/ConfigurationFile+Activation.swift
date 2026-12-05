@@ -300,60 +300,67 @@ public extension ConfigurationDocument.Workflow {
 
   var executionSupport: ExecutionSupport {
     var steps: [ExecutionStep] = []
+    var outputVariables: Set<String> = []
+    func append(_ step: ExecutionStep, metadata: Command.Metadata) {
+      steps.append(step)
+      if let name = metadata.variableName, !name.isEmpty { outputVariables.insert(name) }
+    }
+
     for row in commands where row.isEnabled != false {
       switch row.content {
       case let .windowFocus(command):
         guard command.meta.isEnabled else { continue }
         guard command.kind.isSupportedManually else { return .unsupported }
 
-        steps.append(.windowFocus(command.kind, metadata: command.meta))
+        append(.windowFocus(command.kind, metadata: command.meta), metadata: command.meta)
       case let .windowTiling(command):
         guard command.meta.isEnabled else { continue }
 
-        steps.append(.windowTiling(command))
+        append(.windowTiling(command), metadata: command.meta)
       case let .windowManagement(command):
         guard command.meta.isEnabled else { continue }
         guard command.kind.isValid else { return .unsupported }
 
-        steps.append(.windowManagement(command))
+        append(.windowManagement(command), metadata: command.meta)
       case let .windowTidy(command):
         guard command.meta.isEnabled else { continue }
         guard command.rules.allSatisfy(\.isValid) else { return .unsupported }
 
-        steps.append(.windowTidy(command))
+        append(.windowTidy(command), metadata: command.meta)
       case let .windowSystem(command):
         guard command.meta.isEnabled else { continue }
 
-        steps.append(.windowSystem(command))
+        append(.windowSystem(command), metadata: command.meta)
       case let .dismissNotification(metadata):
-        if metadata.isEnabled { steps.append(.dismissNotification(metadata)) }
+        if metadata.isEnabled { append(.dismissNotification(metadata), metadata: metadata) }
       case let .keyboardSequence(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
-        steps.append(.keyboardSequence(command))
+        append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
         guard command.meta.isEnabled else { continue }
-        guard command.literalURL != nil,
+        let hasVariable = !command.path.utf8.contains(0) && outputVariables.contains { command.path.contains("$" + $0) }
+        guard command.literalURL != nil || hasVariable,
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
         else { return .unsupported }
 
-        steps.append(.open(command))
+        append(.open(command), metadata: command.meta)
       case let .application(command):
         guard command.meta.isEnabled else { continue }
         guard command.supportsManualExecution else { return .unsupported }
 
-        steps.append(.application(command))
+        append(.application(command), metadata: command.meta)
       case let .text(command):
         guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
         guard insertion.isValid else { return .unsupported }
 
-        if !insertion.input.isEmpty { steps.append(.text(insertion)) }
+        if !insertion.input.isEmpty { append(.text(insertion), metadata: insertion.meta) }
       case let .shortcut(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
-        steps.append(.shortcut(command))
+        append(.shortcut(command), metadata: command.meta)
       case .unsupported, .invalid:
         return .unsupported
       }
