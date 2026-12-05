@@ -79,7 +79,7 @@ import Testing
   let prefix = matcher.decide(first, at: .zero, pid: 1, bundleID: "com.example.fixture")
   #expect(prefix.match == .partial)
   #expect(prefix.disposition == .suppress)
-  #expect(leader.receive(first, decision: prefix) == nil)
+  #expect(leader.receive(first, decision: prefix).isEmpty)
   let repeatSuppressed = leader.suppressPairEvent(.keyDown, keyCode: first.keyCode, isRepeat: true)
   let prefixReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: first.keyCode, isRepeat: false)
   #expect(repeatSuppressed)
@@ -88,8 +88,8 @@ import Testing
   let match = matcher.decide(second, at: .milliseconds(100), pid: 1, bundleID: "com.example.fixture")
   #expect(match.match == .exact("leader"))
   #expect(match.disposition == .suppress)
-  #expect(leader.receive(second, decision: match, completesLeader: matcher.completesLeader(match)) == nil)
-  #expect(leader.takePrefix() == nil)
+  #expect(leader.receive(second, decision: match, completesLeader: matcher.completesLeader(match)).isEmpty)
+  #expect(leader.takePrefix().isEmpty)
   let suffixReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: second.keyCode, isRepeat: false)
   #expect(suffixReleaseSuppressed)
   #expect(!leader.isDraining)
@@ -110,7 +110,7 @@ import Testing
   #expect(match.match == .exact("single"))
   #expect(match.disposition == .suppress)
   #expect(!matcher.completesLeader(match))
-  #expect(leader.receive(single, decision: match, completesLeader: matcher.completesLeader(match)) == first)
+  #expect(leader.receive(single, decision: match, completesLeader: matcher.completesLeader(match)) == [first])
   let release = leader.suppressPairEvent(.keyUp, keyCode: single.keyCode, isRepeat: false)
   #expect(release)
 }
@@ -124,20 +124,20 @@ import Testing
     .init(workflowID: "leader", signature: first, continuation: [second], allowRepeat: false),
   ])
   var leader = KeyboardActivation.LeaderInput()
-  func press(_ key: KeyboardTriggers.Signature, at time: Duration) -> KeyboardTriggers.Signature? {
+  func press(_ key: KeyboardTriggers.Signature, at time: Duration) -> [KeyboardTriggers.Signature] {
     leader.receive(key, decision: matcher.decide(key, at: time, pid: 1, bundleID: "com.example.fixture"))
   }
 
-  #expect(press(first, at: .zero) == nil)
-  #expect(press(wrong, at: .milliseconds(100)) == first)
-  #expect(leader.takePrefix() == nil)
+  #expect(press(first, at: .zero).isEmpty)
+  #expect(press(wrong, at: .milliseconds(100)) == [first])
+  #expect(leader.takePrefix().isEmpty)
   let wrongReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: wrong.keyCode, isRepeat: false)
   let mismatchedPrefixReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: first.keyCode, isRepeat: false)
   #expect(!wrongReleaseSuppressed)
   #expect(mismatchedPrefixReleaseSuppressed)
-  #expect(press(first, at: .milliseconds(200)) == nil)
-  #expect(press(second, at: .milliseconds(950)) == first)
-  #expect(leader.takePrefix() == nil)
+  #expect(press(first, at: .milliseconds(200)).isEmpty)
+  #expect(press(second, at: .milliseconds(950)) == [first])
+  #expect(leader.takePrefix().isEmpty)
   let expiredPrefixReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: first.keyCode, isRepeat: false)
   #expect(expiredPrefixReleaseSuppressed)
 }
@@ -151,9 +151,9 @@ import Testing
   ])
   var leader = KeyboardActivation.LeaderInput()
   _ = leader.receive(first, decision: matcher.decide(first, at: .zero, pid: 1, bundleID: "com.example.fixture"))
-  #expect(leader.takePrefix() == first)
+  #expect(leader.takePrefix() == [first])
   matcher.reset()
-  #expect(leader.takePrefix() == nil)
+  #expect(leader.takePrefix().isEmpty)
   #expect(matcher.decide(second, at: .milliseconds(50), pid: 1, bundleID: "com.example.fixture").match == .noMatch)
   #expect(leader.isDraining)
   let firstReleaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: first.keyCode, isRepeat: false)
@@ -161,4 +161,70 @@ import Testing
   #expect(firstReleaseSuppressed)
   #expect(!secondReleaseSuppressed)
   #expect(!leader.isDraining)
+}
+
+@Test(arguments: [true, false])
+@MainActor
+func threeChordSequenceDoesNotRunUntilItCompletes(suppresses: Bool) {
+  let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
+  let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
+  let third = KeyboardTriggers.Signature(keyCode: 2, flags: 1)
+  var matcher = KeyboardActivation.MatchingSession(rules: [
+    .init(workflowID: "chain", signature: first, continuation: [second, third], passthrough: !suppresses),
+  ])
+  var leader = KeyboardActivation.LeaderInput()
+  let expectedDisposition: KeyboardTriggers.Decision.Disposition = suppresses ? .suppress : .passThrough
+  for (index, key) in [first, second, third].enumerated() {
+    let decision = matcher.decide(key, at: .milliseconds(index * 500), pid: 1, bundleID: "com.example.fixture")
+    #expect(decision.match == (index == 2 ? .exact("chain") : .partial))
+    #expect(decision.disposition == expectedDisposition)
+    let replay = leader.receive(
+      key, decision: decision, extendsPrefix: matcher.pendingChordCount > 1,
+      completesLeader: matcher.completesLeader(decision),
+    )
+    #expect(replay.isEmpty)
+    let releaseSuppressed = leader.suppressPairEvent(.keyUp, keyCode: key.keyCode, isRepeat: false)
+    #expect(releaseSuppressed == suppresses)
+  }
+  #expect(leader.takePrefix().isEmpty)
+}
+
+@Test(arguments: ["mismatch", "restart", "timeout", "reload"])
+@MainActor
+func interruptedLeaderChainReplaysAllBufferedChordsInOrder(interruption: String) {
+  let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
+  let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
+  let third = KeyboardTriggers.Signature(keyCode: 2, flags: 1)
+  let wrong = KeyboardTriggers.Signature(keyCode: 13, flags: 1)
+  var matcher = KeyboardActivation.MatchingSession(rules: [
+    .init(workflowID: "chain", signature: first, continuation: [second, third]),
+  ])
+  var leader = KeyboardActivation.LeaderInput()
+  func press(_ key: KeyboardTriggers.Signature, at time: Duration) -> [KeyboardTriggers.Signature] {
+    let decision = matcher.decide(key, at: time, pid: 1, bundleID: "com.example.fixture")
+    return leader.receive(
+      key, decision: decision, extendsPrefix: matcher.pendingChordCount > 1,
+      completesLeader: matcher.completesLeader(decision),
+    )
+  }
+  #expect(press(first, at: .zero).isEmpty)
+  let firstRelease = leader.suppressPairEvent(.keyUp, keyCode: first.keyCode, isRepeat: false)
+  #expect(firstRelease)
+  #expect(press(second, at: .milliseconds(100)).isEmpty)
+  #expect(leader.prefix == [first, second])
+  switch interruption {
+  case "restart":
+    #expect(press(first, at: .milliseconds(200)) == [first, second])
+    #expect(leader.takePrefix() == [first])
+  case "timeout":
+    #expect(press(third, at: .milliseconds(850)) == [first, second])
+  case "reload":
+    matcher.reset()
+    #expect(leader.takePrefix() == [first, second])
+  default:
+    #expect(press(wrong, at: .milliseconds(200)) == [first, second])
+  }
+  #expect(leader.takePrefix().isEmpty)
+  let secondRelease = leader.suppressPairEvent(.keyUp, keyCode: second.keyCode, isRepeat: false)
+  #expect(secondRelease)
 }

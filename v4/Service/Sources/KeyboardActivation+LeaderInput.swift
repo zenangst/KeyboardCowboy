@@ -3,7 +3,7 @@ import KeyboardTriggers
 
 extension KeyboardActivation {
   struct LeaderInput {
-    private(set) var prefix: KeyboardTriggers.Signature?
+    private(set) var prefix: [KeyboardTriggers.Signature] = []
     private var held: Set<UInt16> = []
 
     var isDraining: Bool { !held.isEmpty }
@@ -11,21 +11,25 @@ extension KeyboardActivation {
     /// Completing a leader consumes its prefix. A different binding may suppress its own key
     /// without consuming that unused prefix.
     mutating func receive(
-      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision, completesLeader: Bool = false,
-    ) -> KeyboardTriggers.Signature? {
+      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision,
+      extendsPrefix: Bool = false, completesLeader: Bool = false,
+    ) -> [KeyboardTriggers.Signature] {
+      if decision.disposition == .suppress, decision.match == .partial {
+        let unused = extendsPrefix ? [] : takePrefix()
+        prefix.append(signature)
+        held.insert(signature.keyCode)
+        return unused
+      }
+
       let unused = takePrefix()
       guard decision.disposition == .suppress else { return unused }
 
       held.insert(signature.keyCode)
-      if decision.match == .partial {
-        prefix = signature
-        return unused
-      }
-      return completesLeader ? nil : unused
+      return completesLeader ? [] : unused
     }
 
-    mutating func takePrefix() -> KeyboardTriggers.Signature? {
-      defer { prefix = nil }
+    mutating func takePrefix() -> [KeyboardTriggers.Signature] {
+      defer { prefix = [] }
       return prefix
     }
 

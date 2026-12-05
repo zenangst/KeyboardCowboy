@@ -52,16 +52,13 @@ public extension ConfigurationFile {
     public let sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation
     public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
 
-    fileprivate struct Signature: Hashable {
-      let first: UInt16
-      let second: UInt16
-      let firstModifiers: Set<ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord.Modifier>
-      let secondModifiers: Set<ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord.Modifier>
+    fileprivate struct ChordSignature: Hashable {
+      let keyCode: UInt16
+      let modifiers: Set<ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord.Modifier>
     }
 
-    fileprivate var signature: Signature {
-      .init(first: sequence.first.keyCode, second: sequence.second.keyCode,
-            firstModifiers: Set(sequence.first.modifiers), secondModifiers: Set(sequence.second.modifiers))
+    fileprivate var signature: [ChordSignature] {
+      sequence.chords.map { .init(keyCode: $0.keyCode, modifiers: Set($0.modifiers)) }
     }
   }
 
@@ -105,7 +102,7 @@ public extension ConfigurationFile {
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
   var keyboardModeIDs: Set<String> { Set(keyboardCandidates().compactMap(\.chord.modeID)) }
 
-  /// Resolve two-chord sequences without replacing existing single-chord claims.
+  /// Resolve sequences without replacing existing shorter activation claims.
   func keyboardSequenceActivations() -> [KeyboardSequenceActivation] {
     let counts = workflowIDCounts
     let chords = keyboardCandidates()
@@ -113,14 +110,13 @@ public extension ConfigurationFile {
     for workflow in explicitKeyboardWorkflows {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
             let sequence = workflow.keyboardSequenceActivation,
-            sequence.first.keyCode < 128, sequence.second.keyCode < 128,
-            sequence.first.modifiers.contains(where: { $0 != .shift }),
-            Set(sequence.first.modifiers).count == sequence.first.modifiers.count,
-            Set(sequence.second.modifiers).count == sequence.second.modifiers.count,
+            ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths.contains(sequence.chords.count),
+            let first = sequence.chords.first, first.modifiers.contains(where: { $0 != .shift }),
+            sequence.chords.allSatisfy({ $0.keyCode < 128 && Set($0.modifiers).count == $0.modifiers.count }),
             sequence.leaderKey != true || sequence.bundleIdentifier != nil,
             sequence.bundleIdentifier.map(Self.isExactBundleID) ?? true else { continue }
 
-      let prefix = Set(sequence.first.modifiers.compactMap {
+      let prefix = Set(first.modifiers.compactMap {
         ConfigurationDocument.Workflow.KeyboardActivation.Modifier(rawValue: $0.rawValue)
       })
       let scope = sequence.bundleIdentifier
@@ -128,7 +124,7 @@ public extension ConfigurationFile {
         let otherScope = route.chord.bundleIdentifier
         let modifiers = Set(route.chord.modifiers)
         let sequenceModifiers = modifiers.contains(.function) ? prefix : prefix.subtracting([.function])
-        return route.chord.keyCode == sequence.first.keyCode && modifiers == sequenceModifiers
+        return route.chord.keyCode == first.keyCode && modifiers == sequenceModifiers
           && (scope == nil || otherScope == nil || scope == otherScope)
       }) else { continue }
 
@@ -143,13 +139,13 @@ public extension ConfigurationFile {
       return !candidates.contains { other in
         other.sequence.leaderKey != true
           && (other.sequence.bundleIdentifier == nil || other.sequence.bundleIdentifier == scope)
-          && other.signature.first == signature.first && other.signature.firstModifiers == signature.firstModifiers
+          && other.signature.first == signature.first
       }
     }
-    let claims = compatible.reduce(into: [KeyboardSequenceActivation.Signature: [String?: Int]]()) {
+    let claims = compatible.reduce(into: [[KeyboardSequenceActivation.ChordSignature]: [String?: Int]]()) {
       $0[$1.signature, default: [:]][$1.sequence.bundleIdentifier, default: 0] += 1
     }
-    return compatible.compactMap { candidate in
+    let resolved: [KeyboardSequenceActivation] = compatible.compactMap { candidate in
       let scope = candidate.sequence.bundleIdentifier
       guard let scopes = claims[candidate.signature], scopes[scope] == 1,
             counts[candidate.workflowID] == 1 else { return nil }
@@ -158,6 +154,29 @@ public extension ConfigurationFile {
       if scope == nil { route.excludedBundleIdentifiers = Set(scopes.keys.compactMap { $0 }) }
       return route
     }
+
+    // A shorter binding must run immediately. Do not install a longer chain
+    // in an app where the shorter one would cut it off.
+    var reachable: [KeyboardSequenceActivation] = []
+    for var route in resolved.sorted(by: { $0.sequence.chords.count < $1.sequence.chords.count }) {
+      let signature = route.signature
+      let prefixes = reachable.filter { shorter in
+        let prefix = shorter.signature
+        return prefix.count < signature.count && signature.starts(with: prefix)
+      }
+      if let scope = route.sequence.bundleIdentifier {
+        guard !prefixes.contains(where: {
+          $0.sequence.bundleIdentifier == scope
+            || ($0.sequence.bundleIdentifier == nil && !$0.excludedBundleIdentifiers.contains(scope))
+        }) else { continue }
+      } else {
+        guard !prefixes.contains(where: { $0.sequence.bundleIdentifier == nil }) else { continue }
+        route.excludedBundleIdentifiers.formUnion(prefixes.compactMap(\.sequence.bundleIdentifier))
+      }
+      reachable.append(route)
+    }
+    let routesByID = Dictionary(uniqueKeysWithValues: reachable.map { ($0.workflowID, $0) })
+    return resolved.compactMap { routesByID[$0.workflowID] }
   }
 
   private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {

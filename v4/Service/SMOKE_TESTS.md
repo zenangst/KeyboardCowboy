@@ -420,8 +420,10 @@ In a copy of `SavedWindowFocusWorkflow.json`, add this to `window-stack`:
 
 ```json
 "keyboardSequenceActivation": {
-  "first": { "keyCode": 12, "modifiers": ["control", "option"] },
-  "second": { "keyCode": 1, "modifiers": ["control", "option"] }
+  "chords": [
+    { "keyCode": 12, "modifiers": ["control", "option"] },
+    { "keyCode": 1, "modifiers": ["control", "option"] }
+  ]
 }
 ```
 
@@ -433,6 +435,21 @@ enough to repeat, then press S after 750 ms: the repeats must not refresh the
 deadline. Repeat with an app switch or config reload between the two chords.
 Verify both chords still reach the test app. Give `previous-in-stack` a
 single chord equal to the prefix and reload: only the single chord should run.
+
+### Three-chord activation
+
+In a separate copy of that configuration, append
+`{ "keyCode": 2, "modifiers": ["control", "option"] }` to `chords`. In
+the disposable app, Control–Option–Q, then S, then D should cycle focus
+only on D, with up to 750 ms between each pair of chords. Verify all three
+chords pass through. Try Q then S without D, a wrong final chord, and a final
+chord after the timeout: none should run.
+
+For the app-scoped leader variant below, Q then S must stay suppressed
+while the Service waits for D. A match consumes all three chords. On
+mismatch, timeout, or reload after S, expect one balanced down/up pair
+for Q and then S, and no replayed repeats. Switching apps after S must
+drop the whole buffered prefix.
 
 ### App-scoped leader key
 

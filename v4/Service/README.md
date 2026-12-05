@@ -185,37 +185,46 @@ remain ineligible for keyboard activation. Disabled steps are skipped.
 If a step fails or the original app is no longer frontmost before a later
 step, remaining steps do not run. Earlier effects are not undone.
 
-### Two-chord shortcuts
+### Keyboard chord chains
 
 Use `keyboardSequenceActivation` instead of the single-chord or mode fields.
-For example, this explicitly binds **Fn+Q, then Fn+S**:
+For example, this explicitly binds **Fn+Q, then Fn+S, then D**:
 
 ```json
 "keyboardSequenceActivation": {
-  "first": { "keyCode": 12, "modifiers": ["function"] },
-  "second": { "keyCode": 1, "modifiers": ["function"] }
+  "chords": [
+    { "keyCode": 12, "modifiers": ["function"] },
+    { "keyCode": 1, "modifiers": ["function"] },
+    { "keyCode": 2, "modifiers": [] }
+  ]
 }
 ```
 
-Press the second chord within 750 ms. The prefix alone never runs anything;
-both chords still reach the frontmost app. Repeats do not advance or extend
+The array can contain 2–32 chords. Press each next chord within 750 ms of
+the preceding one. Only the full chain runs the workflow; ordinary chains
+let every chord reach the frontmost app. Repeats do not advance or extend
 the sequence. A mismatched key discards the prefix and can start a new
 shortcut. App changes, mode changes, and configuration reload discard the prefix.
 
-The first chord must include Control, Option, Command, or Fn. The second
+The first chord must include Control, Option, Command, or Fn. Later chords
 can be unmodified. An optional exact `bundleIdentifier` scopes the sequence.
-Distinct sequences may share a prefix. Conflicting identical sequences follow
-the same app-scope rules as single chords. A sequence whose prefix overlaps
-a single-chord claim (including a mode claim) is not installed; existing
-single-chord bindings keep working. Sequences are not assigned to modes in
-this version.
+Chains can share a prefix and then diverge. If one binding completes before
+another on the same prefix, the shorter chain takes precedence in that
+scope. A chain whose first chord overlaps a single-chord claim (including
+a mode claim) is not installed. Identical chains follow the same app-scope
+conflict rules as single chords. Chains are not assigned to modes in this
+version.
+
+Existing saved v4 `first`/`second` bindings still load. New writes use
+`chords`; older Service builds cannot read that array format.
 
 ### Leader-key suppression
 
 Add `"leaderKey": true` and an exact `bundleIdentifier` inside
-`keyboardSequenceActivation` to opt in. A matched leader sequence consumes
-both physical key pairs. If the second chord is wrong or the 750 ms timeout
-expires, v4 replays the unused prefix as one tagged key-down/key-up pair.
+`keyboardSequenceActivation` to opt in. A matched leader chain consumes
+every physical key pair. On a mismatch or a 750 ms timeout between chords,
+v4 replays the unused prefix in order, one tagged key-down/key-up pair per
+buffered chord.
 Reload also resolves an unused prefix. Replay targets the original app only
 if it is still frontmost; switching apps discards the prefix instead. Repeats
 of a suppressed key do not advance the sequence or reach the app.

@@ -87,17 +87,37 @@ public struct ConfigurationDocument: Sendable {
         }
       }
 
-      public let first: Chord
-      public let second: Chord
+      public static let supportedLengths = 2 ... 32
+
+      public let chords: [Chord]
       public let bundleIdentifier: String?
       /// An app-scoped opt-in to suppress a match and replay an unused prefix.
       public let leaderKey: Bool?
 
-      public init(first: Chord, second: Chord, bundleIdentifier: String? = nil, leaderKey: Bool? = nil) {
-        self.first = first
-        self.second = second
+      public init(chords: [Chord], bundleIdentifier: String? = nil, leaderKey: Bool? = nil) {
+        self.chords = chords
         self.bundleIdentifier = bundleIdentifier
         self.leaderKey = leaderKey
+      }
+
+      private enum CodingKeys: String, CodingKey { case chords, first, second, bundleIdentifier, leaderKey }
+
+      public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        if fields.contains(.chords) {
+          chords = try fields.decode([Chord].self, forKey: .chords)
+        } else {
+          chords = [try fields.decode(Chord.self, forKey: .first), try fields.decode(Chord.self, forKey: .second)]
+        }
+        bundleIdentifier = try fields.decodeIfPresent(String.self, forKey: .bundleIdentifier)
+        leaderKey = try fields.decodeIfPresent(Bool.self, forKey: .leaderKey)
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(chords, forKey: .chords)
+        try fields.encodeIfPresent(bundleIdentifier, forKey: .bundleIdentifier)
+        try fields.encodeIfPresent(leaderKey, forKey: .leaderKey)
       }
     }
   }

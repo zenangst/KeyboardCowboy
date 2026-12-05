@@ -184,10 +184,10 @@ private let source = #"""
   var workflows = file.configurations[0].groups[0].workflows
   let prefix = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 12, modifiers: [.control])
   let suffix = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 1, modifiers: [])
-  workflows[0].keyboardSequenceActivation = .init(first: prefix, second: suffix)
-  workflows[1].keyboardSequenceActivation = .init(first: prefix, second: .init(keyCode: 2, modifiers: [.function]))
+  workflows[0].keyboardSequenceActivation = .init(chords: [prefix, suffix])
+  workflows[1].keyboardSequenceActivation = .init(chords: [prefix, .init(keyCode: 2, modifiers: [.function])])
   let app = "com.example.fixture"
-  workflows[2].keyboardSequenceActivation = .init(first: prefix, second: suffix, bundleIdentifier: app)
+  workflows[2].keyboardSequenceActivation = .init(chords: [prefix, suffix], bundleIdentifier: app)
   workflows[3].keyboardSequenceActivation = workflows[2].keyboardSequenceActivation
   file.configurations[0].groups[0].workflows = workflows
   let restored = try JSONDecoder().decode(ConfigurationFile.self, from: JSONEncoder().encode(file))
@@ -209,19 +209,57 @@ private let source = #"""
   let first = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 12, modifiers: [.function])
   let second = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord(keyCode: 1, modifiers: [.function])
   let app = "com.example.fixture"
-  workflows[0].keyboardSequenceActivation = .init(first: first, second: second, leaderKey: true)
+  workflows[0].keyboardSequenceActivation = .init(chords: [first, second], leaderKey: true)
   file.configurations[0].groups[0].workflows = workflows
   #expect(file.keyboardSequenceActivations().isEmpty)
 
-  workflows[0].keyboardSequenceActivation = .init(first: first, second: second, bundleIdentifier: app, leaderKey: true)
+  workflows[0].keyboardSequenceActivation = .init(chords: [first, second], bundleIdentifier: app, leaderKey: true)
   file.configurations[0].groups[0].workflows = workflows
   #expect(file.keyboardSequenceActivations().first?.sequence.leaderKey == true)
 
-  workflows[1].keyboardSequenceActivation = .init(first: first, second: second)
+  workflows[1].keyboardSequenceActivation = .init(chords: [first, second])
   file.configurations[0].groups[0].workflows = workflows
   let ordinary = file.keyboardSequenceActivations()
   #expect(ordinary.map(\.workflowID) == [workflows[1].id])
   #expect(ordinary.first?.excludedBundleIdentifiers.isEmpty == true)
+}
+
+@Test func savedV4TwoChordBindingDecodesAndEncodesAsAnArray() throws {
+  typealias Sequence = ConfigurationDocument.Workflow.KeyboardSequenceActivation
+  let original = Data(#"""
+  {"first":{"keyCode":12,"modifiers":["control"]},"second":{"keyCode":1,"modifiers":[]},"bundleIdentifier":"com.example.fixture","leaderKey":true}
+  """#.utf8)
+  let sequence = try JSONDecoder().decode(Sequence.self, from: original)
+  #expect(sequence.chords.map(\.keyCode) == [12, 1])
+  #expect(sequence.bundleIdentifier == "com.example.fixture" && sequence.leaderKey == true)
+  let data = try JSONEncoder().encode(sequence)
+  let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(json["chords"] != nil && json["first"] == nil && json["second"] == nil)
+}
+
+@Test func longerSequencesValidateEveryChordAndRespectShorterAppScopedClaims() throws {
+  var file = try #require(ConfigurationReader.load(from: windowFocusFixtureURL).file)
+  var workflows = file.configurations[0].groups[0].workflows
+  typealias Chord = ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord
+  let a = Chord(keyCode: 12, modifiers: [.control])
+  let b = Chord(keyCode: 1, modifiers: [])
+  let c = Chord(keyCode: 2, modifiers: [])
+  let app = "com.example.fixture"
+  workflows[0].keyboardSequenceActivation = .init(chords: [a, b, c])
+  workflows[1].keyboardSequenceActivation = .init(chords: [a, b], bundleIdentifier: app)
+  workflows[2].keyboardSequenceActivation = .init(chords: [a, b, .init(keyCode: 128, modifiers: [])])
+  workflows[3].keyboardSequenceActivation = .init(chords: [a, b, .init(keyCode: 3, modifiers: [.shift, .shift])])
+  file.configurations[0].groups[0].workflows = workflows
+  let routes = file.keyboardSequenceActivations()
+  #expect(routes.map(\.workflowID) == [workflows[0].id, workflows[1].id])
+  #expect(routes.first?.sequence.chords.map(\.keyCode) == [12, 1, 2])
+  #expect(routes.first?.excludedBundleIdentifiers == [app])
+
+  workflows[1].keyboardSequenceActivation = .init(chords: [a, b])
+  workflows[2].keyboardSequenceActivation = .init(chords: [a])
+  workflows[3].keyboardSequenceActivation = .init(chords: [a] + Array(repeating: c, count: 32))
+  file.configurations[0].groups[0].workflows = workflows
+  #expect(file.keyboardSequenceActivations().map(\.workflowID) == [workflows[1].id])
 }
 
 @Test func keyboardActivationScopesConflictsAndGlobalFallbackToTheExactApp() throws {

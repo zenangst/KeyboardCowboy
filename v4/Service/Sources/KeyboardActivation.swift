@@ -64,12 +64,15 @@ final class KeyboardActivation {
       rule(for: route, flags: flags.union(.maskSecondaryFn))
     }
     let rules = fnAliases + singleRoutes.map { rule(for: $0.0, flags: $0.1) }
-    let sequenceRules = sequences.map { route in
-      KeyboardTriggers.Rule(
-        workflowID: route.workflowID, signature: Self.signature(for: route.sequence.first),
+    let sequenceRules = sequences.compactMap { route -> KeyboardTriggers.Rule? in
+      let signatures = route.sequence.chords.map(Self.signature(for:))
+      guard let first = signatures.first else { return nil }
+
+      return KeyboardTriggers.Rule(
+        workflowID: route.workflowID, signature: first,
         allowedBundleIdentifiers: route.sequence.bundleIdentifier.map { [$0] } ?? [],
         disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
-        continuation: [Self.signature(for: route.sequence.second)],
+        continuation: Array(signatures.dropFirst()),
         passthrough: route.sequence.leaderKey != true, allowRepeat: false,
       )
     }
@@ -236,7 +239,7 @@ final class KeyboardActivation {
     guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
                                                  pid: app.processIdentifier, bundleID: app.bundleIdentifier)
     else { return true }
-    if decision.disposition == .suppress, decision.match == .partial || leader.prefix != nil,
+    if decision.disposition == .suppress, decision.match == .partial || !leader.prefix.isEmpty,
        !CGPreflightPostEventAccess() {
       abandonSequence(replay: false)
       return true
@@ -246,11 +249,13 @@ final class KeyboardActivation {
     leaderTimeout?.cancel()
     leaderTimeout = nil
     leaderTarget = nil
-    let completesLeader = binding?.matcher.completesLeader(decision) == true
-    if let unused = leader.receive(signature, decision: decision, completesLeader: completesLeader) {
-      replay(unused, to: previousTarget)
-    }
-    if leader.prefix != nil {
+    let unused = leader.receive(
+      signature, decision: decision,
+      extendsPrefix: (binding?.matcher.pendingChordCount ?? 0) > 1,
+      completesLeader: binding?.matcher.completesLeader(decision) == true,
+    )
+    replay(unused, to: previousTarget)
+    if !leader.prefix.isEmpty {
       leaderTarget = app
       leaderTimeout = Task { [weak self] in
         do { try await Task.sleep(for: Self.sequenceTimeout) } catch { return }
@@ -269,6 +274,8 @@ final class KeyboardActivation {
     private var session: KeyboardTriggers.SequenceSession
     private let leaderIDs: Set<String>
     private var pid: pid_t?
+
+    var pendingChordCount: Int { session.pendingChordCount }
 
     init(rules: [KeyboardTriggers.Rule]) {
       session = .init(matcher: .init(rules: rules), timeout: KeyboardActivation.sequenceTimeout)
@@ -336,25 +343,32 @@ final class KeyboardActivation {
   private func abandonSequence(replay shouldReplay: Bool) {
     leaderTimeout?.cancel()
     leaderTimeout = nil
-    if let unused = leader.takePrefix(), shouldReplay { replay(unused, to: leaderTarget) }
+    let unused = leader.takePrefix()
+    if shouldReplay { replay(unused, to: leaderTarget) }
     leaderTarget = nil
     binding?.matcher.reset()
   }
 
-  private func replay(_ signature: KeyboardTriggers.Signature, to target: NSRunningApplication?) {
-    guard let target, let launchDate = target.launchDate, !target.isTerminated,
+  private func replay(_ signatures: [KeyboardTriggers.Signature], to target: NSRunningApplication?) {
+    guard !signatures.isEmpty, let target, let launchDate = target.launchDate, !target.isTerminated,
           NSWorkspace.shared.frontmostApplication == target, CGPreflightPostEventAccess() else { return }
 
     do {
-      let flags = CGEventFlags(rawValue: signature.flags)
-      let down = try replayPoster.createEvent(keyCode: signature.keyCode, action: .down, flags: flags)
-      let up = try replayPoster.createEvent(keyCode: signature.keyCode, action: .up, flags: flags)
-      guard NSWorkspace.shared.frontmostApplication == target, target.launchDate == launchDate else { return }
+      let pairs = try signatures.map { signature in
+        let flags = CGEventFlags(rawValue: signature.flags)
+        return (
+          try replayPoster.createEvent(keyCode: signature.keyCode, action: .down, flags: flags),
+          try replayPoster.createEvent(keyCode: signature.keyCode, action: .up, flags: flags),
+        )
+      }
+      for (down, up) in pairs {
+        guard NSWorkspace.shared.frontmostApplication == target, target.launchDate == launchDate else { return }
 
-      down.postToPid(target.processIdentifier)
-      up.postToPid(target.processIdentifier)
+        down.postToPid(target.processIdentifier)
+        up.postToPid(target.processIdentifier)
+      }
     } catch {
-      log.error("Could not prepare an unused leader key pair for replay")
+      log.error("Could not prepare unused leader key pairs for replay")
     }
   }
 

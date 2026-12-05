@@ -20,6 +20,9 @@ public extension KeyboardTriggers {
     private static let leaderGrace = Duration.milliseconds(100)
     private static let rapidLeaderWindow = Duration.milliseconds(300)
 
+    /// The pending prefix length after a partial match, including this key.
+    public var pendingChordCount: Int { prefix.count }
+
     private struct RepeatBinding: Sendable {
       let signature: Signature
       let workflowID: String

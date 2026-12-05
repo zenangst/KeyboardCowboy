@@ -61,7 +61,7 @@ extension SidebarSplit {
                   }
                 }
                 if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
-                  let chords = [route.sequence.first, route.sequence.second].map { chord in
+                  let chords = route.sequence.chords.map { chord in
                     (chord.modifiers.map(\.rawValue) + ["key code \(chord.keyCode)"]).joined(separator: " + ")
                   }
                   Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
