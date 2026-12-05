@@ -8,13 +8,13 @@ let package = Package(
   products: [.library(name: "WorkflowRuntime", targets: ["WorkflowRuntime"])],
   dependencies: [
     .package(path: "../Commands"),
-    .package(path: "../../Triggers/Application"),
+    .package(path: "../../Triggers/ApplicationTriggers"),
   ],
   targets: [
     .target(name: "WorkflowRuntime", dependencies: ["Commands"], path: "Sources"),
     .testTarget(
       name: "WorkflowRuntimeTests",
-      dependencies: ["WorkflowRuntime", "Commands", .product(name: "ApplicationTriggers", package: "Application")],
+      dependencies: ["WorkflowRuntime", "Commands", .product(name: "ApplicationTriggers", package: "ApplicationTriggers")],
       path: "Tests",
     ),
   ],

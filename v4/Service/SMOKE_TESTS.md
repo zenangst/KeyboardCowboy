@@ -95,6 +95,19 @@ The result includes the saved command name, as in v3. With a nonexistent UUID,
 expect `workflowFailed` and no inserted text. To check direct Text stays
 literal, run `kc command run text.insert '$result'` in the same way.
 
+### Selected text and focused document variables
+
+Grant the signed Service Accessibility and use a disposable TextEdit file
+with a space in the filename. In a copy of `SavedTextWorkflow.json`, set an
+Instant step's input to `[$SELECTED_TEXT] <$FILEPATH>` and disable the other
+steps. Select a distinctive marker in the saved file and run the workflow
+without activating the terminal. Verify the selection is replaced by the
+marker and the decoded local path. For a separate Open workflow, set the
+destination to `$FILEPATH` and verify it opens the same file. In an unsaved
+document, the Open workflow should fail without opening a destination.
+Test `$SELECTED_TEXT` in a disposable secure text field and verify the
+workflow refuses the request without posting keys or changing the clipboard.
+
 ### Saved and direct Text
 
 Start the authorized Service with `v4/Scripts/Fixtures/SavedTextWorkflow.json`

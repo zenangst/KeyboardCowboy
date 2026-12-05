@@ -32,14 +32,14 @@ let package = Package(
     .package(path: "../Features/System"),
     .package(path: "../Features/UIAutomation"),
     .package(path: "../Features/Window"),
-    .package(path: "../Triggers/Application"),
+    .package(path: "../Triggers/ApplicationTriggers"),
     .package(path: "../Triggers/KeyboardTriggers"),
   ],
   targets: [
     .executableTarget(
       name: "ServiceApp",
       dependencies: [
-        .product(name: "ApplicationTriggers", package: "Application"),
+        .product(name: "ApplicationTriggers", package: "ApplicationTriggers"),
         "AccessibilitySystem",
         "Commands",
         "Configuration",

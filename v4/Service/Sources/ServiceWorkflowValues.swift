@@ -4,6 +4,10 @@ import Foundation
 enum ServiceWorkflowValues {
   enum Failure: Error { case invalidText, invalidOpenDestination }
 
+  static func inputVariables(_ runtime: [String: String], snapshot: [String: String]) -> [String: String] {
+    runtime.merging(snapshot) { _, captured in captured }
+  }
+
   static func shortcutOutput(name: String, stdout: String?) -> String {
     // v3 assigns the display name plus the newline-trimmed stdout, not raw stdout.
     stdout.map { name + " " + $0.trimmingCharacters(in: .newlines) } ?? name
@@ -25,6 +29,9 @@ enum ServiceWorkflowValues {
   }
 
   static func resolve(_ command: Command.Open, variables: [String: String]) throws -> (url: URL, output: String) {
+    guard !Command.ContextVariable.referenced(in: command.path).contains(.filePath)
+      || variables[Command.ContextVariable.filePath.rawValue] != nil else { throw Failure.invalidOpenDestination }
+
     var resolved = command
     resolved.path = try expand(command.path, variables: variables, failure: .invalidOpenDestination)
     guard let url = resolved.literalURL else { throw Failure.invalidOpenDestination }

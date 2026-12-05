@@ -237,6 +237,21 @@ import Testing
   }
 }
 
+@Test func savedOpenCanUseTheFocusedDocumentWithoutAPrecedingStep() throws {
+  let document = try ConfigurationReader.parse(Data("""
+  [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
+    {"openCommand":{"path":"$FILEPATH","meta":{"id":"open","name":"Open document","enabled":true}}}
+  ]}]}]}]
+  """.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .open(let command) = steps[0] else {
+    Issue.record("Expected a runnable Open template")
+    return
+  }
+  #expect(command.path == "$FILEPATH")
+}
+
 @Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Text","commands":[

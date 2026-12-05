@@ -359,7 +359,10 @@ public extension ConfigurationDocument.Workflow {
         append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
         guard command.meta.isEnabled else { continue }
-        let hasVariable = !command.path.utf8.contains(0) && outputVariables.contains { command.path.contains("$" + $0) }
+        let hasVariable = !command.path.utf8.contains(0) && (
+          !Command.ContextVariable.referenced(in: command.path).isEmpty
+            || outputVariables.contains { command.path.contains("$" + $0) }
+        )
         guard command.literalURL != nil || hasVariable,
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
         else { return .unsupported }

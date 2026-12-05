@@ -29,8 +29,17 @@ final class ServiceRunner {
 
     var needsAccessibility: Bool {
       switch self {
-      case .open, .openDestination, .application, .shortcut: false
+      case .open: !contextReferences.isEmpty
+      case .openDestination, .application, .shortcut: false
       default: true
+      }
+    }
+
+    var contextReferences: Set<Command.ContextVariable> {
+      switch self {
+      case .open(let command): Command.ContextVariable.referenced(in: command.path)
+      case .text(let insertion): Command.ContextVariable.referenced(in: insertion.input)
+      default: []
       }
     }
 
@@ -68,6 +77,7 @@ final class ServiceRunner {
 
     var changed = false
     var keyboardTarget: Target?
+    var contextVariables: [String: String] = [:]
   }
 
   private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused }
@@ -136,7 +146,8 @@ final class ServiceRunner {
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let command):
-        let resolved = try ServiceWorkflowValues.resolve(command, variables: context.variables)
+        let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
+        let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
         if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
           changed = true
         } else {
@@ -161,7 +172,8 @@ final class ServiceRunner {
           )
         }
       case .text(let insertion):
-        let resolved = try ServiceWorkflowValues.resolve(insertion, variables: context.variables)
+        let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
+        let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
         changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
       case .shortcut(let command):
         let id: UUID
@@ -403,6 +415,13 @@ final class ServiceRunner {
       workflowID: id, origin: origin, steps: steps,
     )
     do {
+      let references = Set(steps.flatMap(\.payload.contextReferences))
+      if !references.isEmpty {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              state.keyboardTarget?.matches(app) ?? true else { return .noOp }
+
+        state.contextVariables = try await ServiceWorkflowContext.capture(references, in: app)
+      }
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
       let result: WorkflowRuntime.Result<RunState> = if case .keyboardTrigger = origin {
         // Replacing the binding cancels its caller, not the scheduler's task.

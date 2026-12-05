@@ -159,8 +159,28 @@ uses macOS Automation to select an existing tab with the exact resolved
 HTTP(S) URL, including its path, query, and fragment. If there is no match,
 Safari is not running, or Automation is denied or fails, the Service opens
 the URL normally. This opt-in does not affect direct `kc` commands, files,
-Safari web apps, or other browsers. Built-in v3 snapshot variables and
-custom schemes are not wired into the Service.
+Safari web apps, or other browsers. Custom URL schemes remain unsupported.
+
+### Saved workflow context variables
+
+Saved Text and Open steps can use `$SELECTED_TEXT` and `$FILEPATH`. The
+Service reads only the requested values from the frontmost app at the
+start of the workflow, before running any steps, so later focus changes
+do not change the captured values. This requires Accessibility, including
+for Open steps that use these variables. Direct `kc` arguments remain
+literal.
+
+- `$SELECTED_TEXT` uses the focused element's Accessibility selection, or
+  an empty string when there is no selection. Secure input is rejected;
+  the Service does not simulate Copy or read the clipboard.
+- `$FILEPATH` uses the focused window's local document path as reported by
+  macOS. Non-file URLs are not used. When no path is available, Text leaves
+  the placeholder as written and Open rejects a destination that needs it.
+
+Captured values take precedence over workflow outputs with the same name.
+They are substituted as text and are not expanded again or URL-encoded as
+individual components. Other v3 snapshot variables are not wired into the
+Service yet.
 
 ### Text insertion
 

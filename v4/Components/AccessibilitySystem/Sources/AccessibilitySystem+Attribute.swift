@@ -69,6 +69,15 @@ public extension AccessibilitySystem.Attribute where Value == String {
   static var roleDescription: Self { string(named: kAXRoleDescriptionAttribute) }
   static var textValue: Self { string(named: kAXValueAttribute) }
   static var selectedText: Self { string(named: kAXSelectedTextAttribute) }
+  static var document: Self {
+    Self(name: kAXDocumentAttribute) { value in
+      switch value {
+      case .string(let path): return path
+      case .url(let url): return url.absoluteString
+      default: throw AccessibilitySystem.Failure(.malformedValue, operation: kAXDocumentAttribute)
+      }
+    }
+  }
 
   private static func string(named name: String) -> Self {
     Self(name: name) { value in

@@ -113,3 +113,32 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
     try ServiceWorkflowValues.resolve(typing, variables: ["value": "a\0b"])
   }
 }
+
+@Test func savedTextUsesCapturedSelectionAndFilePathBeforeRuntimeValues() throws {
+  let template = Command.Text.Insertion(input: "$SELECTED_TEXT\n$FILEPATH\n$result")
+  let variables = ServiceWorkflowValues.inputVariables(
+    ["SELECTED_TEXT": "not the snapshot", "result": "from earlier step"],
+    snapshot: ["SELECTED_TEXT": "selected $result", "FILEPATH": "/tmp/a file.txt"],
+  )
+  #expect(try ServiceWorkflowValues.resolve(template, variables: variables).input ==
+    "selected $result\n/tmp/a file.txt\nfrom earlier step")
+}
+
+@Test func focusedDocumentPathAcceptsOnlyLocalFiles() {
+  #expect(ServiceWorkflowContext.localDocumentPath("file:///tmp/a%20file.txt") == "/tmp/a file.txt")
+  #expect(ServiceWorkflowContext.localDocumentPath("/tmp/a file.txt") == "/tmp/a file.txt")
+  #expect(ServiceWorkflowContext.localDocumentPath("file://other.example/tmp/file") == nil)
+  #expect(ServiceWorkflowContext.localDocumentPath("https://example.com/document") == nil)
+  #expect(ServiceWorkflowContext.localDocumentPath("relative/file") == nil)
+}
+
+@Test func savedOpenFailsWhenItsRequestedFilePathIsUnavailable() throws {
+  let command = Command.Open(path: "https://example.com/?document=$FILEPATH")
+  #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
+    try ServiceWorkflowValues.resolve(command, variables: [:])
+  }
+  let result = try ServiceWorkflowValues.resolve(Command.Open(path: "$FILEPATH"), variables: [
+    "FILEPATH": "/tmp/a file.txt",
+  ])
+  #expect(result.url.isFileURL && result.url.path == "/tmp/a file.txt")
+}
