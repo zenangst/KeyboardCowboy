@@ -15,7 +15,10 @@ extension AppFocus {
     case .arrangeDynamicQuarters:
       guard let display = snapshot.displays.first(where: { $0.intersects(first.frame) }) else { return .fill }
 
-      let tile = WindowFeature.Window.Tiling.classify(first.frame, in: display, margin: snapshot.tilingMargin)
+      // Existing windows may retain their inset after the user changes the system preference.
+      let tile = [snapshot.tilingMargin, 0, 8].lazy.compactMap {
+        WindowFeature.Window.Tiling.classify(first.frame, in: display, margin: $0)
+      }.first
       let preferLeft = tile.map { [.left, .topLeft, .bottomLeft, .fill].contains($0) } ?? false
       return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count, dynamicSide: preferLeft ? .left : .right)
     default:

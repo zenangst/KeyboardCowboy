@@ -59,6 +59,26 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   #expect(calls == ["open", "activate", "wait activation", "wait window", "tile"])
 }
 
+@Test @MainActor func dynamicLayoutDispatchesUsingOnlyTheTargetAppsEligibleWindows() async throws {
+  let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
+  let left = AppFocus.Window(id: 1, owner: 42, frame: CGRect(x: 8, y: 8, width: 488, height: 784))
+  let state = AppFocus.Snapshot(
+    frontmost: target, running: [target, other],
+    windows: [window(4, owner: 43), left, window(2), window(3, onScreen: false)],
+    displays: [display],
+  )
+  var actions: [WindowFeature.Window.Tiling.Action] = []
+  let executor = AppFocus.Executor(
+    snapshot: { state }, open: { _ in Issue.record("Target already has windows") },
+    activateAll: { #expect($0 == target) },
+    hideOtherApps: { _ in Issue.record("Unexpected hide") },
+    tile: { action, process in #expect(process == target); actions.append(action) },
+  )
+  let result = try await executor.run(.init(bundleIdentifier: app.bundleIdentifier, tiling: .arrangeDynamicQuarters), catalog: [app])
+  #expect(result == .completed)
+  #expect(actions == [.arrangeLeftRight])
+}
+
 @Test(arguments: [false, true])
 @MainActor func timeoutsAreBoundedAndDoNotTouchUnrelatedWindows(activated: Bool) async throws {
   var delays: [Duration] = []

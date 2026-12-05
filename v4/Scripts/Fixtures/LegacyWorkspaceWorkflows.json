@@ -1,0 +1,40 @@
+[
+  {
+    "id": "fixture",
+    "name": "Legacy Workspace Fixture",
+    "groups": [
+      {
+        "id": "workspaces",
+        "name": "Workspaces",
+        "workflows": [
+          {
+            "id": "static-workspace",
+            "name": "Activate Static Workspace",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "workspace": {
+                      "command": {
+                        "id": "static-apps",
+                        "applications": [
+                          { "bundleIdentifier": "com.apple.calculator" },
+                          { "bundleIdentifier": "com.apple.TextEdit", "options": ["onlyWhenRunning"] },
+                          { "bundleIdentifier": "com.apple.Dictionary" }
+                        ],
+                        "hideOtherApps": false
+                      }
+                    }
+                  },
+                  "meta": {
+                    "id": "activate", "name": "Activate Static Workspace", "enabled": true, "variableName": "workspace"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -260,10 +260,28 @@ the Service started (`*.*.previous`). With no previous app, the step is a
 no-op. It opens the target if it has no eligible on-screen windows.
 Current App also requests reopening by default unless the saved
 `createNewWindow` option is `false`; the app decides whether to make a
-window. Optional Fill or Center uses the app's native Window menu and
-requires Accessibility. App Focus is manual-only and does not retarget
-later keyboard or text steps. Hide Other Apps and multi-window layouts
-are not yet supported.
+window. Optional tiling uses the app's native Window menu and requires
+Accessibility. Multi-window layouts use the eligible window count, with
+the legacy fallbacks to simpler layouts when there are too few windows.
+**Hide Other Apps** hides eligible apps with visible windows on the target's
+display, without hiding the target. It stops hiding more apps if the target
+loses focus. As in v3, App Focus skips both hiding and tiling when AeroSpace
+is running. App Focus is manual-only and does not retarget later keyboard
+or text steps.
+
+### Saved Workspace
+
+An imported static v3 Workspace can open or unhide its listed apps from a
+manual saved workflow. Apps marked `onlyWhenRunning` are skipped if they
+aren't running when Workspace activation starts. If nothing is eligible,
+the step is a no-op; it doesn't clean the desktop. Required apps must be
+installed and unambiguous before any Workspace app step runs.
+
+Each app step runs inline with a fresh snapshot and empty workflow
+variables. Only the Workspace step's own display name can be assigned to
+its saved output variable. Dynamic membership, Previous Workspace, tiling,
+and hiding other apps aren't supported here; activation fails safely while
+Stage Manager is enabled.
 
 ## Spaces (macOS 27)
 

@@ -9,11 +9,13 @@ let package = Package(
   dependencies: [
     .package(path: "../Commands"),
     .package(path: "../FileSystem"),
+    .package(path: "../../Features/Workspaces"),
   ],
   targets: [
     .target(name: "Configuration", dependencies: [
       "Commands",
       "FileSystem",
+      .product(name: "WorkspacesFeature", package: "Workspaces"),
     ], path: "Sources"),
     .testTarget(name: "ConfigurationTests", dependencies: ["Configuration"], path: "Tests"),
   ],

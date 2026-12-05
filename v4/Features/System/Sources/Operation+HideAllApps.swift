@@ -29,8 +29,10 @@ extension Operation {
     let ownPID: Int32
     let pause: @MainActor () async throws -> Void
 
-    func callAsFunction(_ commands: [Command.Application]) async throws {
+    func callAsFunction(_ commands: [Command.Application], canHide: @MainActor () -> Bool = { true }) async throws {
       try Task.checkCancellation()
+      guard canHide() else { return }
+
       let frames = screens()
       guard let main = frames.first else { return }
 
@@ -42,7 +44,7 @@ extension Operation {
         && !protectedIDs.contains(finder)
       let earlyFinder = hideFinderFirst ? apps.first { $0.bundleID == finder && $0.pid != ownPID } : nil
       try Task.checkCancellation()
-      earlyFinder?.hide()
+      if let earlyFinder, canHide() { earlyFinder.hide() }
 
       let inventory = windows()
       let targetID = commands.last?.application.bundleIdentifier
@@ -62,9 +64,12 @@ extension Operation {
 
       for app in candidates {
         try Task.checkCancellation()
+        guard canHide() else { return }
+
         app.hide()
         for _ in 0 ..< 10 {
           try Task.checkCancellation()
+          guard canHide() else { return }
           if app.isHidden() { break }
           try await pause()
         }
@@ -77,6 +82,7 @@ extension Operation {
 
       for _ in 0 ..< 100 {
         try Task.checkCancellation()
+        guard canHide() else { return }
         if visiblePIDs(in: frame, windows: windows()).isDisjoint(with: attempted) { return }
         try await pause()
       }

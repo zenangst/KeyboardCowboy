@@ -1,5 +1,6 @@
 import AccessibilitySystem
 import AppKit
+import ApplicationCatalog
 import ApplicationServices
 import Commands
 import Configuration
@@ -12,6 +13,7 @@ import ShortcutsFeature
 import Spaces
 import SystemFeature
 import WorkflowRuntime
+import WorkspacesFeature
 
 @MainActor
 final class ServiceRunner {
@@ -21,6 +23,7 @@ final class ServiceRunner {
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
+    case workspace(Workspaces.SavedWorkspace)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case space(Spaces.Navigation)
@@ -32,7 +35,7 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: !contextReferences.isEmpty
-      case .openDestination, .application, .shortcut: false
+      case .openDestination, .application, .shortcut, .workspace: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -88,7 +91,10 @@ final class ServiceRunner {
     var commandOutput: String?
   }
 
-  private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused }
+  private enum RunFailure: Error {
+    case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused
+    case workspaceApplicationUnavailable, unsupportedWorkspaceEffect
+  }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
@@ -147,6 +153,9 @@ final class ServiceRunner {
         }
         changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
         output = command.name
+      case .workspace(let workspace):
+        changed = try await Self.runWorkspace(workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild)
+        output = step.metadata.name
       case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
       case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
       case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
@@ -248,6 +257,7 @@ final class ServiceRunner {
       switch step {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
+      case .workspace(let workspace, let metadata): return .init(metadata: metadata, payload: .workspace(workspace))
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
@@ -268,6 +278,62 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: makeSteps(child)))
       }
     }
+  }
+
+  private static func runWorkspace(
+    _ workspace: Workspaces.SavedWorkspace, parent: RunState, origin: WorkflowRuntime.Origin,
+    windows: ServiceWindowCommands, runChild: WorkflowRuntime.Executor<Action, RunState>.RunChild,
+  ) async throws -> Bool {
+    guard UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") != true
+    else { throw RunFailure.unsupportedWorkspaceEffect }
+
+    let host = NSWorkspace.shared
+    let running = host.runningApplications.filter { !$0.isTerminated }
+    let byID = Dictionary(grouping: running) { $0.bundleIdentifier }
+    // A workspace with no eligible members must not expand to Clean Workspace.
+    let eligible = workspace.applications.filter { !$0.onlyWhenRunning || byID[$0.bundleIdentifier] != nil }
+    guard !eligible.isEmpty else { return false }
+
+    let catalog: [ApplicationCatalog.Application] = try eligible.map { member in
+      let bundleID = member.bundleIdentifier
+      guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
+            (byID[bundleID]?.count ?? 0) <= 1, let url = host.urlForApplication(withBundleIdentifier: bundleID)
+      else { throw RunFailure.workspaceApplicationUnavailable }
+
+      return .init(bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path)
+    }
+    let input = Workspaces.ActivationInput(
+      catalog: catalog,
+      runningApplications: running.map {
+        .init(pid: $0.processIdentifier, bundleIdentifier: $0.bundleIdentifier,
+              isHidden: $0.isHidden, isFinishedLaunching: $0.isFinishedLaunching)
+      },
+      windows: windows.workspaceWindows(), frontmostBundleIdentifier: host.frontmostApplication?.bundleIdentifier,
+    )
+    var changed = false
+    let childID = UUID().uuidString
+    let executor = Workspaces.Executor<RunState>(
+      captureSnapshot: { RunState() },
+      runChild: { step, snapshot in
+        guard case .application(let app) = step else { throw RunFailure.unsupportedWorkspaceEffect }
+
+        let request = WorkflowRuntime.Request<Action>(workflowID: childID, origin: origin, steps: [
+          .init(metadata: .init(name: app.name), payload: .application(
+            app.action, bundleID: app.application.bundleIdentifier, modifiers: app.modifiers,
+          )),
+        ])
+        let result = try await runChild(request, .isolated(snapshot: snapshot), policy: .delayAfterSuccessAndAbortOnFailure)
+        changed = changed || result.context.snapshot.changed
+      },
+      runTiling: { _, _ in throw RunFailure.unsupportedWorkspaceEffect },
+      resetFocus: { windows.resetFocus() },
+      readFocusState: {
+        .init(menuBarOwner: host.menuBarOwningApplication?.bundleIdentifier,
+              runningBundleIdentifiers: Set(host.runningApplications.filter { !$0.isTerminated }.compactMap(\.bundleIdentifier)))
+      },
+    )
+    _ = try await executor.activate(workspace, input: input, parentSnapshot: parent)
+    return changed
   }
 
   func run(

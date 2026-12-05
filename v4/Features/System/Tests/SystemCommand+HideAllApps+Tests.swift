@@ -31,7 +31,7 @@ private final class Fixture {
     inventory.append(.init(id: windowID, pid: pid, owner: owner, frame: frame, alpha: alpha))
   }
 
-  func run(_ commands: [Command.Application] = []) async throws {
+  func run(_ commands: [Command.Application] = [], canHide: @MainActor () -> Bool = { true }) async throws {
     let operation = HideAllApps(screens: { self.frames }, applications: { self.apps }, windows: {
       self.inventoryReads += 1
       return self.inventory.filter { !self.hidden.contains($0.pid) }
@@ -39,7 +39,7 @@ private final class Fixture {
       self.pauses += 1
       try self.onPause()
     })
-    try await operation(commands)
+    try await operation(commands, canHide: canHide)
   }
 }
 
@@ -107,6 +107,20 @@ private final class Fixture {
   let task = Task { @MainActor in try await fixture.run() }
   await #expect(throws: CancellationError.self) { try await task.value }
   #expect(fixture.calls == [1])
+}
+
+@Test @MainActor func hideStopsWhenTheProtectedAppLosesFocus() async throws {
+  let fixture = Fixture()
+  fixture.add(1, "target")
+  fixture.add(2, "first")
+  fixture.add(3, "second")
+  var targetIsActive = true
+  fixture.onPause = { targetIsActive = false }
+
+  try await fixture.run([command("target", .open)], canHide: { targetIsActive })
+
+  #expect(fixture.calls == [2])
+  #expect(fixture.pauses == 1)
 }
 
 @Test @MainActor func dispatchesHideAllAppsWithOrderedWorkflowContext() async throws {

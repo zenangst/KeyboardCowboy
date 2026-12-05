@@ -27,7 +27,7 @@ public extension Workspaces {
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       id = try container.decode(String.self, forKey: .id)
-      if let legacy = try? container.decodeIfPresent([String].self, forKey: .bundleIdentifiers) {
+      if let legacy = try container.decodeIfPresent([String].self, forKey: .bundleIdentifiers) {
         applications = legacy.map { Application($0) }
       } else {
         applications = try container.decodeIfPresent([Application].self, forKey: .applications) ?? []

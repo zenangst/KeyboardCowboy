@@ -5,6 +5,7 @@ import ApplicationCatalog
 import Commands
 import SystemFeature
 import WindowFeature
+import WorkspacesFeature
 
 @MainActor
 final class ServiceWindowCommands {
@@ -14,6 +15,17 @@ final class ServiceWindowCommands {
   private let accessibility = AccessibilitySystem.Client()
   private lazy var system = SystemCommand.Executor()
   private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
+
+  func resetFocus() {
+    focus.reset()
+    appHistory = nil
+  }
+
+  func workspaceWindows() -> [Workspaces.Window] {
+    Self.inventory().map {
+      .init(id: Int($0.id), pid: $0.owner, ownerName: $0.ownerName, size: $0.frame.size, alpha: $0.alpha)
+    }
+  }
 
   func runAppFocus(
     _ command: Command.AppFocus, current: NSRunningApplication?, previousBundleID: String?,
@@ -42,6 +54,10 @@ final class ServiceWindowCommands {
     }
     guard matchingApps().count <= 1 else { throw AppFocusFailure.ambiguousApplication }
 
+    let app = ApplicationCatalog.Application(
+      bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path,
+    )
+    let tiling = command.tiling.flatMap { WindowTiling.Action(rawValue: $0.rawValue) }
     let executor = AppFocus.Executor(snapshot: {
       func process(_ app: NSRunningApplication) -> AppFocus.Snapshot.Process? {
         guard !app.isTerminated, let id = app.bundleIdentifier else { return nil }
@@ -54,6 +70,8 @@ final class ServiceWindowCommands {
         windows: Self.inventory().map {
           .init(id: $0.id, owner: $0.owner, frame: $0.frame, ownerName: $0.ownerName, alpha: $0.alpha)
         },
+        displays: tiling == .arrangeDynamicQuarters ? Self.displays().map(\.visibleBounds) : [],
+        tilingMargin: tiling == .arrangeDynamicQuarters ? Self.preferredNativeTilingMargin() : 0,
       )
     }, open: { _ in
       guard matchingApps().count <= 1 else { throw AppFocusFailure.ambiguousApplication }
@@ -61,20 +79,24 @@ final class ServiceWindowCommands {
       _ = try await workspace.openApplication(at: url, configuration: .init())
     }, activateAll: { process in
       _ = try target(process).activate(options: .activateAllWindows)
-    }, hideOtherApps: { _ in
-      // This subset never requests hiding other applications.
+    }, hideOtherApps: { process in
+      let active = try target(process)
+      guard Self.isFrontmost(active) else { throw AppFocusFailure.targetChanged }
+
+      let pids = Set(workspace.runningApplications.map(\.processIdentifier))
+      try await SystemCommand.hideAllApps(workflowApplications: [.init(application: app)], limitingTo: pids) {
+        Self.isFrontmost(active)
+      }
+      guard Self.isFrontmost(active) else { throw AppFocusFailure.targetChanged }
     }, tile: { action, process in
       let app = try target(process)
       guard let window = try await self.focusedWindow(in: app) else { throw AppFocusFailure.targetChanged }
       guard try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: self.accessibility)
       else { throw AppFocusFailure.tilingUnavailable }
     })
-    let app = ApplicationCatalog.Application(
-      bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path,
-    )
-    let tiling = command.tiling.flatMap { WindowTiling.Action(rawValue: $0.rawValue) }
     let request = AppFocus.Request(
-      bundleIdentifier: command.bundleIdentifier, createNewWindow: command.createNewWindow ?? true, tiling: tiling,
+      bundleIdentifier: command.bundleIdentifier, createNewWindow: command.createNewWindow ?? true,
+      hideOtherApps: command.hideOtherApps ?? false, tiling: tiling,
     )
     let outcome = switch command.target {
     case .current: try await executor.run(request, catalog: [], current: app)
@@ -290,13 +312,16 @@ final class ServiceWindowCommands {
   }
 
   private static func nativeTilingMargin(for frame: CGRect, in visible: CGRect) -> CGFloat? {
+    nativeTilingMargin(for: frame, in: visible, preferred: preferredNativeTilingMargin())
+  }
+
+  private static func preferredNativeTilingMargin() -> CGFloat {
     let settings = UserDefaults(suiteName: "com.apple.WindowManager")
-    let preferred: CGFloat = if settings?.bool(forKey: "EnableTiledWindowMargins") == true {
+    return if settings?.bool(forKey: "EnableTiledWindowMargins") == true {
       (settings?.object(forKey: "TiledWindowSpacing") as? NSNumber).map { CGFloat($0.doubleValue) } ?? 8
     } else {
       0
     }
-    return nativeTilingMargin(for: frame, in: visible, preferred: preferred)
   }
 
   static func nativeTilingMargin(for frame: CGRect, in visible: CGRect, preferred: CGFloat) -> CGFloat? {

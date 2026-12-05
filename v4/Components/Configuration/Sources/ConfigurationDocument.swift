@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import WorkspacesFeature
 
 public struct ConfigurationDocument: Sendable {
   /// The bytes read from disk, used as the optimistic save revision.
@@ -141,6 +142,7 @@ public struct ConfigurationDocument: Sendable {
       case open(Command.Open)
       case application(Command.Application)
       case appFocus(Command.AppFocus)
+      case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
       case text(Command.Text)
       case shortcut(Command.Shortcut)
       case runWorkflow(Command.WorkflowCall)

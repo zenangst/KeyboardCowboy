@@ -150,6 +150,28 @@ App, activate two disposable apps after Service startup and verify that
 each run switches to the other app without requiring a focused-window
 history or Accessibility when no tiling is configured.
 
+For multi-window tiling, replace `center` with `arrangeQuarters`. Start
+with one disposable window and verify Fill. Repeat with two eligible
+windows and verify a side-by-side layout. With Dynamic Quarters, place
+the front window in a native left or right tile first and verify that the
+result follows that side. Keep unrelated apps' windows off the test display.
+
+Test Hide Other Apps on a disposable Space with two disposable apps and
+no personal windows. Set `hideOtherApps` to `true` in the legacy fixture
+before importing. Verify the target stays visible and the peer becomes
+hidden, not terminated. If another display is available, keep a disposable
+control window there and verify it stays visible.
+
+### Saved static Workspace
+
+Import `v4/Scripts/Fixtures/LegacyWorkspaceWorkflows.json` in a disposable
+configuration and approve it. With Stage Manager off, run
+`kc workflow run static-workspace --json`. Verify Calculator and Dictionary
+open and Dictionary becomes frontmost. TextEdit should not launch if it
+wasn't running. Also verify that a copy containing only an absent
+`onlyWhenRunning` app returns `noOp` without hiding apps, and that adding a
+missing required app prevents any of the Workspace's apps from opening.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file

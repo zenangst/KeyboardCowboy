@@ -1,6 +1,7 @@
 import Commands
 import CoreFoundation
 import Foundation
+import WorkspacesFeature
 
 public enum ConfigurationReader {
   public enum ReadError: LocalizedError {
@@ -196,14 +197,22 @@ public enum ConfigurationReader {
 
           let legacy: LegacyAppFocus = try decode(command)
           let tiling = legacy.tiling.flatMap(Command.AppFocus.Tiling.init(rawValue:))
-          guard !legacy.hideOtherApps, legacy.tiling == nil || tiling != nil
-          else { return .unsupported }
+          guard legacy.tiling == nil || tiling != nil else { return .unsupported }
 
           let focus = Command.AppFocus(
             bundleIdentifier: legacy.bundleIdentifer, tiling: tiling, createNewWindow: legacy.createNewWindow,
-            meta: try decode(meta),
+            hideOtherApps: legacy.hideOtherApps, meta: try decode(meta),
           )
           return focus.isValid ? .appFocus(focus) : .unsupported
+        }
+        if let workspace = kinds["workspace"] {
+          guard let command = (workspace as? [String: Any])?["command"], let meta = fields["meta"]
+          else { return .invalid("Invalid Workspace payload.") }
+
+          let saved: Workspaces.SavedWorkspace = try decode(command)
+          guard saved.supportsStaticActivation else { return .unsupported }
+
+          return .workspace(saved, metadata: try decode(meta))
         }
         guard let tidy = kinds["tidy"] else { return .unsupported }
 

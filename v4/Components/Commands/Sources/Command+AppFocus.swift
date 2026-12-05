@@ -3,6 +3,9 @@ public extension Command {
   struct AppFocus: MetaDataProviding {
     public enum Tiling: String, Codable, Sendable {
       case fill, center
+      case arrangeLeftRight, arrangeRightLeft, arrangeTopBottom, arrangeBottomTop
+      case arrangeLeftQuarters, arrangeRightQuarters, arrangeTopQuarters, arrangeBottomQuarters
+      case arrangeQuarters, arrangeDynamicQuarters
     }
 
     public enum Target: Sendable {
@@ -12,14 +15,17 @@ public extension Command {
     public let bundleIdentifier: String
     public let tiling: Tiling?
     public let createNewWindow: Bool?
+    public let hideOtherApps: Bool?
     public var meta: Metadata
 
     public init(
-      bundleIdentifier: String, tiling: Tiling? = nil, createNewWindow: Bool? = nil, meta: Metadata = .init(),
+      bundleIdentifier: String, tiling: Tiling? = nil, createNewWindow: Bool? = nil,
+      hideOtherApps: Bool? = nil, meta: Metadata = .init(),
     ) {
       self.bundleIdentifier = bundleIdentifier
       self.tiling = tiling
       self.createNewWindow = createNewWindow
+      self.hideOtherApps = hideOtherApps
       self.meta = meta
     }
 

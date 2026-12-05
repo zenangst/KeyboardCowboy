@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import WorkspacesFeature
 
 public extension ConfigurationFile {
   static let serviceBundleIdentifier = "com.zenangst.keyboardcowboy.v4"
@@ -346,6 +347,7 @@ public extension ConfigurationDocument.Workflow {
     case open(Command.Open)
     case application(Command.Application)
     case appFocus(Command.AppFocus)
+    case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
@@ -418,6 +420,11 @@ public extension ConfigurationDocument.Workflow {
         guard command.isValid else { return .unsupported }
 
         append(.appFocus(command), metadata: command.meta)
+      case let .workspace(workspace, metadata):
+        guard metadata.isEnabled else { continue }
+        guard workspace.supportsStaticActivation else { return .unsupported }
+
+        append(.workspace(workspace, metadata: metadata), metadata: metadata)
       case let .text(command):
         guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
         guard insertion.isValid else { return .unsupported }
@@ -438,5 +445,16 @@ public extension ConfigurationDocument.Workflow {
       }
     }
     return .steps(steps)
+  }
+}
+
+extension Workspaces.SavedWorkspace {
+  var supportsStaticActivation: Bool {
+    !id.isEmpty && !applications.isEmpty && applications.count <= 64
+      && applications.allSatisfy {
+        $0.bundleIdentifier.utf8.count <= 255 && Command.Open.isBundleIdentifier($0.bundleIdentifier)
+      }
+      && Set(applications.map(\.bundleIdentifier)).count == applications.count
+      && tiling == nil && !hideOtherApps && appToggleModifiers.isEmpty && !defaultForDynamicWorkspace
   }
 }

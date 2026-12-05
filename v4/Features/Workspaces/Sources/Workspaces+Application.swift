@@ -11,7 +11,7 @@ public extension Workspaces {
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
       bundleIdentifier = try container.decode(String.self, forKey: .bundleIdentifier)
-      let options = try? container.decodeIfPresent([Option].self, forKey: .options)
+      let options = try container.decodeIfPresent([Option].self, forKey: .options)
       onlyWhenRunning = options?.contains(.onlyWhenRunning) ?? false
     }
 

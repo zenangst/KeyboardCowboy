@@ -20,6 +20,7 @@ private let fixture = URL(filePath: #filePath)
   }
   #expect(command.bundleIdentifier == "com.apple.TextEdit")
   #expect(command.tiling == nil)
+  #expect(command.hideOtherApps == false)
   #expect(command.meta.variableName == "focusedApp")
   #expect(centered.tiling == .center)
   #expect(workflows[0].commands[0].legacyPayload?.source.contains(#""bundleIdentifer""#) == true)
@@ -32,12 +33,11 @@ private let fixture = URL(filePath: #filePath)
 
 @Test(arguments: [
   ("bundleIdentifer", "*.*.future"),
-  ("hideOtherApps", "true"), ("tiling", "arrangeQuarters"),
+  ("tiling", "futureLayout"),
 ])
 func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
   let replacements = switch key {
-  case "hideOtherApps": (#""hideOtherApps": false"#, #""hideOtherApps": true"#)
   case "tiling": (#""tiling": "center""#, #""tiling": "\#(value)""#)
   default: (#""bundleIdentifer": "com.apple.TextEdit""#, #""bundleIdentifer": "\#(value)""#)
   }
@@ -47,6 +47,37 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
     Issue.record("Unsupported App Focus effects must not be silently discarded")
     return
   }
+}
+
+@Test func legacyAppFocusPreservesHideOtherApps() throws {
+  let source = try String(contentsOf: fixture, encoding: .utf8)
+    .replacingOccurrences(of: #""hideOtherApps": false"#, with: #""hideOtherApps": true"#)
+  let document = try ConfigurationReader.parse(Data(source.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[0]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .appFocus(let command) = steps[0] else {
+    Issue.record("Expected an executable App Focus step")
+    return
+  }
+  #expect(command.hideOtherApps == true)
+}
+
+@Test(arguments: [
+  "arrangeLeftRight", "arrangeRightLeft", "arrangeTopBottom", "arrangeBottomTop",
+  "arrangeLeftQuarters", "arrangeRightQuarters", "arrangeTopQuarters", "arrangeBottomQuarters",
+  "arrangeQuarters", "arrangeDynamicQuarters",
+])
+func legacyAppFocusImportsItsMultiWindowLayouts(tiling: String) throws {
+  let source = try String(contentsOf: fixture, encoding: .utf8)
+    .replacingOccurrences(of: #""tiling": "center""#, with: #""tiling": "\#(tiling)""#)
+  let document = try ConfigurationReader.parse(Data(source.utf8))
+  let workflow = document.configurations[0].groups[0].workflows[1]
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .appFocus(let command) = steps[0] else {
+    Issue.record("Expected a runnable App Focus layout")
+    return
+  }
+  #expect(command.tiling?.rawValue == tiling)
 }
 
 @Test(arguments: [("*.*.current", Optional(false)), ("*.*.current", nil), ("*.*.previous", nil)])

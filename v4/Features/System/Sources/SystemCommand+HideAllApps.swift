@@ -5,7 +5,8 @@ public extension SystemCommand {
   @MainActor
   static func hideAllApps(
     workflowApplications: [Command.Application], limitingTo processIdentifiers: Set<Int32>,
+    canHide: @MainActor () -> Bool = { true },
   ) async throws {
-    try await Operation.HideAllApps.live(limitingTo: processIdentifiers)(workflowApplications)
+    try await Operation.HideAllApps.live(limitingTo: processIdentifiers)(workflowApplications, canHide: canHide)
   }
 }
