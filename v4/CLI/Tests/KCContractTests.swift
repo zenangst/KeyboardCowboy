@@ -2,7 +2,7 @@ import Darwin
 import Dispatch
 import Foundation
 import os
-import ServiceIPC
+@testable import ServiceIPC
 import Testing
 
 private let loaded = ServiceIPC.Status(serviceVersion: "fixture", configuration: .loaded, hasSnapshot: true)
@@ -13,13 +13,20 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   let result = try fixture.run(arguments)
   #expect(result.code == 0)
   #expect(result.stdout.hasPrefix("Usage: kc status"))
+  #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
   #expect(result.stderr.isEmpty)
 }
 
 @Test(arguments: [
   ["workflow", "run", "--json"], ["command", "run", "open.url", "https://example.com/", "--app", "--json"],
-  ["command", "run", "text.insert", "--json"], ["status", "--unexpected", "--json"],
+  ["command", "run", "text.insert"], ["command", "run", "text.insert", "--json"],
+  ["status", "--unexpected", "--json"],
   ["command", "run", "text.insert", "literal", "--output"],
+  ["command", "run", "text.insert", "", "--json"],
+  ["command", "run", "shortcut.run", "--output", "--json"],
+  ["command", "run", "open.app", "--switch-space"],
+  ["command", "run", "open.url", "--app", "com.example.fixture"],
+  ["command", "run", "mode.set", "--json", "--json"],
 ])
 func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   let fixture = try EndpointFixture()
@@ -81,6 +88,9 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   }, runCommand: { id, argument, bundleID, _ throws(ServiceIPC.Failure) in
     switch (id, argument, bundleID) {
     case (.openFile, "/tmp/a file.txt", "com.example.fixture"): .init(.succeeded)
+    case (.openAppInSpace, "com.example.fixture", nil): .init(.succeeded)
+    case (.insertText, "--output", nil): .init(.succeeded)
+    case (.insertText, "--json", nil): .init(.succeeded)
     case (.nextWindowInSpace, nil, nil): .init(.noOp)
     case (.previousWindowInSpace, nil, nil): throw .commandFailed
     default: throw .invalidRequest
@@ -97,6 +107,18 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   let command = try fixture.run(["command", "run", "open.file", "/tmp/a file.txt", "--app", "com.example.fixture", "--json"])
   #expect(command.code == 0)
   #expect(try command.decode().commandRun == .succeeded)
+  for args in [
+    ["open.app", "com.example.fixture", "--switch-space"],
+    ["open.app.in-space", "com.example.fixture"],
+    ["text.insert", "--output"],
+    ["text.insert", "--", "--json"],
+  ] {
+    let result = try fixture.run(["command", "run"] + args + ["--json"])
+    #expect(result.code == 0)
+    #expect(try result.decode().commandRun == .succeeded)
+  }
+  let literal = try fixture.run(["command", "run", "text.insert", "--", "--json"])
+  #expect(literal.code == 0 && literal.stdout.isEmpty && literal.stderr.isEmpty)
   let silent = try fixture.run(["command", "run", "window.focus.next-in-space"])
   #expect(silent.code == 0)
   #expect(silent.stdout.isEmpty && silent.stderr.isEmpty)
@@ -145,6 +167,37 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   continuation.yield(())
   #expect(finished.wait(timeout: .now() + .seconds(2)) == .success)
   #expect(calls.withLock { $0 } == 1)
+}
+
+@Test func unexpectedReplyPayloadDoesNotReportSuccess() throws {
+  for (arguments, expected) in [
+    (["status"], ServiceIPC.Failure.invalidResponse),
+    (["command", "run", "window.focus.cycle-stack"], .commandOutcomeUnknown),
+  ] {
+    let fixture = try EndpointFixture()
+    let listener = try ServiceIPC.Socket.open()
+    defer { close(listener) }
+    try #require(ServiceIPC.Socket.withAddress(fixture.endpoint.socket, { bind(listener, $0, $1) }) == 0)
+    try #require(listen(listener, 1) == 0)
+
+    let result = try fixture.run(arguments + ["--json"]) { _ in
+      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&ready, 1, 2000) == 1)
+      let client = accept(listener, nil, nil)
+      try #require(client >= 0)
+      defer { close(client) }
+      try ServiceIPC.Socket.configure(client)
+      let deadline = DispatchTime.now() + .seconds(2)
+      let request = try ServiceIPC.Socket.receive(client, deadline: deadline)
+      let decoded = try JSONDecoder().decode(ServiceIPC.Request.self, from: request)
+      let response = ServiceIPC.Response(requestID: decoded.requestID, workflowRun: .succeeded)
+      try ServiceIPC.Socket.send(response, to: client, deadline: deadline)
+    }
+    #expect(result.code == 4)
+    let response = try result.decode()
+    #expect(response.error == expected)
+    #expect(response.workflowRun == nil)
+  }
 }
 
 @Test func shortcutOutputIsOptInAndKeepsEmptyOutputDistinctFromFailure() throws {
@@ -231,7 +284,7 @@ private final class EndpointFixture {
 
   deinit { try? FileManager.default.removeItem(at: endpoint.directory) }
 
-  func run(_ arguments: [String], afterLaunch: (Process) -> Void = { _ in }) throws -> Result {
+  func run(_ arguments: [String], afterLaunch: (Process) throws -> Void = { _ in }) throws -> Result {
     let process = Process()
     process.executableURL = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent().appending(path: "kc")
     process.environment = ProcessInfo.processInfo.environment.merging(["KC_SOCKET_DIRECTORY": endpoint.directory.path]) {
@@ -249,7 +302,13 @@ private final class EndpointFixture {
     process.standardOutput = stdout
     process.standardError = stderr
     try process.run()
-    afterLaunch(process)
+    do {
+      try afterLaunch(process)
+    } catch {
+      if process.isRunning { process.terminate() }
+      process.waitUntilExit()
+      throw error
+    }
     process.waitUntilExit()
     return Result(
       code: process.terminationStatus, reason: process.terminationReason,

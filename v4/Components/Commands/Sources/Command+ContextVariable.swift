@@ -7,8 +7,10 @@ public extension Command {
     case fileExtension = "EXTENSION"
     case directory = "DIRECTORY"
     case currentWorkingDirectory = "CURRENT_WORKING_DIRECTORY"
+    case pasteboard = "PASTEBOARD"
 
-    public var usesDocument: Bool { self != .selectedText }
+    public var usesDocument: Bool { self != .selectedText && self != .pasteboard }
+    public var usesAccessibility: Bool { self != .pasteboard }
 
     private static let longestFirst = allCases.sorted { $0.rawValue.count > $1.rawValue.count }
 

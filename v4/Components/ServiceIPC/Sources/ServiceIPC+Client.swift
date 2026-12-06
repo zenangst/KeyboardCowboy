@@ -40,19 +40,25 @@ public extension ServiceIPC {
     _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
     commandArgument: String? = nil, applicationBundleID: String? = nil, windowScope: WindowScope? = nil,
   ) throws -> Response {
+    let request = Request(
+      protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
+      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
+      applicationBundleID: applicationBundleID, windowScope: windowScope,
+    )
+    let frame: Data
+    do {
+      frame = try Socket.encodeFrame(request)
+    } catch Failure.responseTooLarge {
+      throw Failure.invalidRequest
+    }
+
     try endpoint.validateDirectory(create: false)
     let descriptor = try Socket.open()
     defer { close(descriptor) }
     let deadline = DispatchTime.now() + .seconds(2)
     try Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
     try Socket.verifyPeer(descriptor)
-
-    let request = Request(
-      protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
-      workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
-      applicationBundleID: applicationBundleID, windowScope: windowScope,
-    )
-    try Socket.send(request, to: descriptor, deadline: deadline)
+    try Socket.sendFrame(frame, to: descriptor, deadline: deadline)
     do {
       let replyDeadline = method.unknownOutcome != nil ? DispatchTime.now() + .seconds(10) : deadline
       return try readResponse(for: request, method: method, from: descriptor, deadline: replyDeadline)

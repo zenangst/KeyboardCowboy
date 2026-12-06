@@ -94,10 +94,18 @@ extension ServiceIPC {
     static func send(
       _ value: some Encodable, to descriptor: Int32, deadline: DispatchTime, limit: Int = defaultFrameLimit,
     ) throws {
+      try sendFrame(encodeFrame(value, limit: limit), to: descriptor, deadline: deadline)
+    }
+
+    static func encodeFrame(_ value: some Encodable, limit: Int = defaultFrameLimit) throws -> Data {
       var frame = try JSONEncoder().encode(value)
       guard frame.count <= limit else { throw Failure.responseTooLarge }
 
       frame.append(0x0A)
+      return frame
+    }
+
+    static func sendFrame(_ frame: Data, to descriptor: Int32, deadline: DispatchTime) throws {
       try frame.withUnsafeBytes { bytes in
         guard let base = bytes.baseAddress else { throw Failure.transportError }
 

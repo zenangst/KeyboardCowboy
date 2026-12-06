@@ -175,3 +175,34 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
   ])
   #expect(result.url.isFileURL && result.url.path == "/tmp/a file.txt")
 }
+
+@Test @MainActor func pasteboardIsReadOnceOnlyWhenRequestedAndDoesNotNeedAFocusedApp() async throws {
+  var reads = 0
+  let read = {
+    reads += 1
+    return "clipboard $result"
+  }
+  let unused = try await ServiceWorkflowContext.capture([], in: nil, readPasteboard: read)
+  #expect(unused.isEmpty && reads == 0)
+
+  let text = Command.Text.Insertion(input: "$PASTEBOARD / $PASTEBOARD")
+  let references = Command.ContextVariable.referenced(in: text.input)
+  #expect(references == [.pasteboard])
+  let snapshot = try await ServiceWorkflowContext.capture(references, in: nil, readPasteboard: read)
+  let variables = ServiceWorkflowValues.inputVariables(["PASTEBOARD": "runtime", "result": "expanded"], snapshot: snapshot)
+  #expect(try ServiceWorkflowValues.resolve(text, variables: variables).input == "clipboard $result / clipboard $result")
+  #expect(reads == 1)
+}
+
+@Test @MainActor func savedOpenUsesClipboardURLButRejectsMissingClipboardText() async throws {
+  let open = Command.Open(path: "$PASTEBOARD")
+  let snapshot = try await ServiceWorkflowContext.capture([.pasteboard], in: nil) { "file:///tmp/a%20file.txt" }
+  #expect(try ServiceWorkflowValues.resolve(open, variables: snapshot).url.path == "/tmp/a file.txt")
+
+  let missing = try await ServiceWorkflowContext.capture([.pasteboard], in: nil) { nil }
+  let text = Command.Text.Insertion(input: "$PASTEBOARD")
+  #expect(try ServiceWorkflowValues.resolve(text, variables: missing).input == "$PASTEBOARD")
+  #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
+    try ServiceWorkflowValues.resolve(Command.Open(path: "https://example.com/?q=$PASTEBOARD"), variables: missing)
+  }
+}

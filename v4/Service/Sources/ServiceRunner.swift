@@ -31,7 +31,7 @@ final class ServiceRunner {
 
     var needsAccessibility: Bool {
       switch self {
-      case .open: !contextReferences.isEmpty
+      case .open: contextReferences.contains(where: \.usesAccessibility)
       case .openDestination, .application, .shortcut: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
@@ -447,8 +447,9 @@ final class ServiceRunner {
     do {
       let references = Set(steps.flatMap(\.payload.contextReferences))
       if !references.isEmpty {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              state.keyboardTarget?.matches(app) ?? true else { return .init(.noOp) }
+        let app = NSWorkspace.shared.frontmostApplication
+        guard state.keyboardTarget?.matches(app) ?? true,
+              app != nil || !references.contains(where: \.usesAccessibility) else { return .init(.noOp) }
 
         state.contextVariables = try await ServiceWorkflowContext.capture(references, in: app)
       }

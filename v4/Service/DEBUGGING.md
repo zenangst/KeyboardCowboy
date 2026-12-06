@@ -59,7 +59,8 @@ query the Service and request supported manual runs; the endpoint does not
 accept or reveal command payloads. Only one Service listener can own a given
 endpoint. For an isolated instance, use the same short, absolute
 `KC_SOCKET_DIRECTORY` for both processes. Its parent must exist, and the
-endpoint directory must be private to the current user. For example, from the
+endpoint directory must be owned by the current user, have no group or other
+permissions, and have no extended ACL. For example, from the
 repository root with `app` set to the assembled bundle:
 
 ```sh

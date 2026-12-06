@@ -172,7 +172,11 @@ public extension ServiceIPC {
               request.commandID == nil, request.commandArgument == nil else { throw .invalidRequest }
 
         return { Response(requestID: request.requestID, windowList: try await listWindows(scope)) }
-      default: return nil
+      case .status, .workflowList, .commandList:
+        guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
+        else { throw .invalidRequest }
+
+        return nil
       }
     }
 

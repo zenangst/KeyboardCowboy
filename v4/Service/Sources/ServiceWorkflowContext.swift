@@ -14,7 +14,7 @@ enum ServiceWorkflowContext {
     return references.reduce(into: [:]) { variables, reference in
       let expansion: String
       switch reference {
-      case .selectedText: return
+      case .selectedText, .pasteboard: return
       case .filePath: expansion = url.path
       case .file: expansion = url.lastPathComponent
       case .filename: expansion = url.deletingPathExtension().lastPathComponent
@@ -28,8 +28,16 @@ enum ServiceWorkflowContext {
 
   @MainActor
   static func capture(
-    _ references: Set<Command.ContextVariable>, in app: NSRunningApplication,
+    _ references: Set<Command.ContextVariable>, in app: NSRunningApplication?,
+    readPasteboard: () -> String? = { NSPasteboard.general.string(forType: .string) },
   ) async throws -> [String: String] {
+    var captured: [String: String] = [:]
+    if references.contains(.pasteboard) {
+      captured[Command.ContextVariable.pasteboard.rawValue] = readPasteboard()
+    }
+    guard references.contains(where: \.usesAccessibility) else { return captured }
+    guard let app else { throw Failure.sourceChanged }
+
     let pid = app.processIdentifier
     guard pid != getpid(), !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else {
       throw Failure.sourceChanged
@@ -61,6 +69,7 @@ enum ServiceWorkflowContext {
     guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw Failure.sourceChanged }
     if readsSelection, IsSecureEventInputEnabled() { throw Failure.secureSelection }
 
-    return values
+    captured.merge(values) { _, value in value }
+    return captured
   }
 }

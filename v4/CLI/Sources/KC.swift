@@ -13,6 +13,7 @@ enum KC {
          kc command list [--json]
          kc command run <command-id> [--json]
          kc command run open.app <bundle-id> [--switch-space] [--json]
+         kc command run open.app.in-space <bundle-id> [--json]
          kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
          kc command run open.url <http-or-https-url> [--app <bundle-id>] [--json]
          kc command run open.file <absolute-path-or-file-url> [--app <bundle-id>] [--json]
@@ -75,7 +76,13 @@ enum KC {
     guard var id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
 
     var options = arguments.dropFirst()
-    let json = options.last == "--json"
+    let takesLiteralText: Bool = switch ServiceIPC.CommandID(rawValue: id) {
+    case .insertText, .pasteText, .typeText: true
+    default: false
+    }
+    let explicitText = takesLiteralText && options.first == "--" && options.count > 1
+    if explicitText { options.removeFirst() }
+    let json = options.last == "--json" && (!explicitText || options.count > 1)
     if json { options.removeLast() }
     let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue && options.count == 2 && options.last == "--output"
     if includeOutput { options.removeLast() }
@@ -91,11 +98,21 @@ enum KC {
       applicationBundleID = bundleID
       options.removeLast(2)
     }
-    guard options.count <= 1, command?.acceptsArgument(options.first) ?? options.isEmpty else { invalidUsage() }
+    let argument = options.first
+    guard options.count <= 1, command?.acceptsArgument(argument) ?? options.isEmpty else { invalidUsage() }
+
+    if let argument, command?.requiresArgument == true {
+      guard !argument.isEmpty else { invalidUsage() }
+      if !takesLiteralText {
+        // These flags cannot supply a missing operand; text commands can take them literally.
+        guard !["--json", "--output", "--switch-space", "--app", "--wrap", "--across-spaces", "--help", "-h"]
+          .contains(argument) else { invalidUsage() }
+      }
+    }
 
     run(json: json, request: {
       try ServiceIPC.runCommand(
-        id, argument: options.first, applicationBundleID: applicationBundleID, includeOutput: includeOutput, at: $0,
+        id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput, at: $0,
       )
     }) { response in
       if let output = response.commandOutput { FileHandle.standardOutput.write(Data(output.utf8)) }

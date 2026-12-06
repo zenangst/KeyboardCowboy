@@ -6,6 +6,30 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
+@Test(arguments: ["everyone allow list", "everyone deny list"])
+func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  try endpoint.validateDirectory(create: true)
+  let chmod = Process()
+  chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+  chmod.arguments = ["+a", entry, endpoint.directory.path]
+  try chmod.run()
+  chmod.waitUntilExit()
+  try #require(chmod.terminationStatus == 0)
+  #expect(throws: ServiceIPC.Failure.accessDenied) {
+    try endpoint.validateDirectory(create: false)
+  }
+}
+
+@Test func oversizedRequestFailsBeforeConnectingToAnOfflineService() {
+  let endpoint = temporaryEndpoint()
+  let oversized = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)
+  #expect(throws: ServiceIPC.Failure.invalidRequest) {
+    try ServiceIPC.runWorkflow(oversized, at: endpoint)
+  }
+}
+
 @Test func exchangesStatusAndRejectsUnknownRequests() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
@@ -69,6 +93,36 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowList(.all, at: endpoint).windowList == all)
   #expect(try ServiceIPC.windowList(.focused, at: endpoint).windowList == focused)
   #expect(try ServiceIPC.windowList(.visible, at: endpoint).windowList?.windows == [])
+}
+
+@Test func rejectsUnexpectedArgumentsOnReadOnlyRequests() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint) { status }
+  defer { server.stop() }
+
+  let requests = [
+    ServiceIPC.Request(
+      protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "status", workflowID: "workflow",
+    ),
+    ServiceIPC.Request(
+      protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "workflow.list", commandID: "window.fill",
+    ),
+    ServiceIPC.Request(
+      protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "command.list", commandArgument: "unexpected",
+    ),
+  ]
+  for request in requests {
+    let descriptor = try ServiceIPC.Socket.open()
+    defer { close(descriptor) }
+    let deadline = DispatchTime.now() + .seconds(2)
+    try ServiceIPC.Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
+    try ServiceIPC.Socket.send(request, to: descriptor, deadline: deadline)
+    let bytes = try ServiceIPC.Socket.receive(descriptor, deadline: deadline)
+    let response = try JSONDecoder().decode(ServiceIPC.Response.self, from: bytes)
+    #expect(response.requestID == request.requestID)
+    #expect(response.error == .invalidRequest)
+  }
 }
 
 @Test func exchangesWorkflowListsLargerThanTheStatusFrame() throws {
@@ -202,6 +256,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.runCommand(fill, applicationBundleID: "com.example.fixture", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("text.type", argument: "one two", at: endpoint).commandRun == .succeeded)
+  let oversizedText = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)
+  #expect(throws: ServiceIPC.Failure.invalidRequest) {
+    try ServiceIPC.runCommand("text.type", argument: oversizedText, at: endpoint)
+  }
   #expect(try ServiceIPC.runCommand("text.paste", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("shortcut.run", argument: "00000000-0000-0000-0000-000000000000", at: endpoint).commandRun
     == .succeeded)

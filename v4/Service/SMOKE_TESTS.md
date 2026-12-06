@@ -27,6 +27,13 @@ at the same path with another signed Release build, restart the test Service,
 and confirm that the same link still runs `kc`. Leave the installed app and
 shell profile alone during this test.
 
+For a non-interactive repeat of the transport and upgrade checks, run
+`v4/Scripts/smoke-kc-acceptance.sh <signed-release-app> <signed-replacement-app>`
+with two Developer ID–signed v4 bundles. The script uses a temporary socket,
+configuration, and `PATH` link. It checks offline behavior, discovery,
+saved and direct runs against an absent app, and bundle replacement at the
+same path. It does not replace the installed app or change the desktop.
+
 ## Synthetic Space swipe probe (macOS 27)
 
 This signed Debug-only probe does not start the Service listener or load
@@ -186,6 +193,12 @@ and check each component against the same saved file. An extensionless
 file should have an empty extension and use its parent as the working directory.
 Test `$SELECTED_TEXT` in a disposable secure text field and verify the
 workflow refuses the request without posting keys or changing the clipboard.
+
+For `$PASTEBOARD`, copy a disposable marker and run a saved Text step
+with `[$PASTEBOARD]` in a disposable editor. Verify it inserts the marker.
+Then copy a disposable local file URL and run a saved Open step whose
+destination is `$PASTEBOARD`; it should open only that file. A direct
+`kc command run text.insert '$PASTEBOARD'` should insert the literal placeholder.
 
 ### Saved and direct Text
 

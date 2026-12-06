@@ -19,7 +19,7 @@ enum ServiceWorkflowValues {
   ) throws -> Command.Text.Insertion {
     var replacements = variables
     for reference in Command.ContextVariable.referenced(in: insertion.input)
-      where reference.usesDocument && replacements[reference.rawValue] == nil {
+      where reference != .selectedText && replacements[reference.rawValue] == nil {
       replacements[reference.rawValue] = "$" + reference.rawValue
     }
     let result = Command.Text.Insertion(
@@ -35,7 +35,7 @@ enum ServiceWorkflowValues {
 
   static func resolve(_ command: Command.Open, variables: [String: String]) throws -> (url: URL, output: String) {
     guard Command.ContextVariable.referenced(in: command.path).allSatisfy({
-      !$0.usesDocument || variables[$0.rawValue] != nil
+      $0 == .selectedText || variables[$0.rawValue] != nil
     }) else { throw Failure.invalidOpenDestination }
 
     var resolved = command

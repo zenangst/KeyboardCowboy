@@ -16,6 +16,7 @@ kc workflow run <workflow-id> [--json]
 kc command list [--json]
 kc command run <command-id> [--json]
 kc command run open.app <bundle-id> [--switch-space] [--json]
+kc command run open.app.in-space <bundle-id> [--json]
 kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
 kc command run window.focus.last [--across-spaces] [--json]
 kc command run open.url <http-or-https-url> [--app <bundle-id>] [--json]
@@ -165,16 +166,18 @@ Safari web apps, or other browsers. Custom URL schemes remain unsupported.
 
 ### Saved workflow context variables
 
-Saved Text and Open steps can use `$SELECTED_TEXT` and document variables. The
-Service reads only the requested values from the frontmost app at the
-start of the workflow, before running any steps, so later focus changes
-do not change the captured values. This requires Accessibility, including
-for Open steps that use these variables. Direct `kc` arguments remain
-literal.
+Saved Text and Open steps can use `$PASTEBOARD`, `$SELECTED_TEXT`, and
+document variables. The Service captures only the requested values at the
+start of the workflow, before any steps run. Selection and document
+capture require Accessibility; reading the pasteboard alone does not.
+Direct `kc` arguments remain literal.
 
+- `$PASTEBOARD` uses plain text from the general clipboard. If no plain
+  text is available, Text leaves the placeholder as written and Open
+  rejects a destination that needs it.
 - `$SELECTED_TEXT` uses the focused element's Accessibility selection, or
   an empty string when there is no selection. Secure input is rejected;
-  the Service does not simulate Copy or read the clipboard.
+  the Service does not simulate Copy or fall back to the clipboard.
 - `$FILEPATH` uses the focused window's local document path as reported by
   macOS. Non-file URLs are not used.
 - `$FILE` is the last path component, `$FILENAME` removes its final
@@ -188,8 +191,8 @@ as written and Open rejects a destination that needs them.
 
 Captured values take precedence over workflow outputs with the same name.
 They are substituted as text and are not expanded again or URL-encoded as
-individual components. Other v3 snapshot variables are not wired into the
-Service yet.
+individual components. The v3 `$LAST_KEY` and `$LAST_KEY_CODE` variables
+are not wired into the Service yet.
 
 ### Text insertion
 
@@ -217,9 +220,11 @@ Saved `textCommand` steps use `Instant`, `Paste`, or `Typing` and can opt
 in to `insertEnter`. `$name` in saved Text can use a variable set by an
 earlier step in the same workflow. A `$` with no matching variable name is
 left unchanged, and inserted values are not re-expanded. Direct `kc` Text
-arguments stay literal. Typing is limited to 256 characters, saved input to
-16 KiB (including after expansion), and direct arguments to 2 KiB. Avoid
-passing secrets on the command line.
+arguments stay literal. To insert the text `--json`, use
+`kc command run text.insert -- --json`; append another `--json` to request
+JSON output. Typing is limited to 256 characters, saved input to 16 KiB
+(including after expansion), and direct arguments to 2 KiB. Avoid passing
+secrets on the command line.
 
 ### Apple Shortcuts
 

@@ -40,6 +40,14 @@ public extension ServiceIPC {
       }
       guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR), info.st_uid == geteuid(),
             info.st_mode & 0o077 == 0 else { throw Failure.accessDenied }
+
+      // Extended ACLs can grant access beyond the directory's POSIX mode.
+      if let acl = acl_get_link_np(directory.path, ACL_TYPE_EXTENDED) {
+        acl_free(UnsafeMutableRawPointer(acl))
+        throw Failure.accessDenied
+      }
+      // Darwin returns ENOENT when the directory has no extended ACL.
+      guard errno == ENOENT || errno == EOPNOTSUPP else { throw Failure.accessDenied }
     }
 
     func lockListener() throws -> Int32 {
