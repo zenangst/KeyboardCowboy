@@ -9,15 +9,18 @@ Start the v4 Service first; `kc` does not launch it. The command syntax is:
 
 ```text
 kc status [--json]
-kc display list [--json]
-kc display get <display-id> [--json]
-kc space list [--json]
+kc display list [--fields <name,name,...>] [--json]
+kc display list --space <space-id> [--json]
+kc display list --window <window-id> [--json]
+kc display get <display-id|current|index:N|first|last|prev|next> [--json]
+kc space list [--fields <name,name,...>] [--json]
 kc space list --display <display-id> [--json]
-kc space get <space-id> [--json]
-kc window list [--all] [--json]
+kc space list --window <window-id> [--json]
+kc space get <space-id|current|index:N|first|last|prev|next> [--json]
+kc window list [--all] [--fields <name,name,...>] [--json]
 kc window list --display <display-id> [--json]
 kc window list --space <space-id> [--json]
-kc window get <window-id> [--json]
+kc window get <window-id|current> [--json]
 kc window get <window-id> --fields <name,name,...> [--json]
 kc window focused [--json]
 kc workflow list [--json]
@@ -92,6 +95,39 @@ ID is absent. `queryMembershipUnavailable` means the Service couldn't
 establish the relationship, for example when displays share a Space
 group that cannot be mapped to an individual display.
 
+`display list --space` reports the display that owns the Space.
+`space list --window` reports all known Spaces containing the window,
+grouped in native order; a window known to have no memberships returns
+an empty list. `display list --window` returns one display only if all
+reported memberships resolve to that same online display. These
+reverse lookups require macOS 27, work with off-screen windows, and do not need
+Accessibility. They do not pick a display based on the window's frame.
+
+On macOS 27, `display get current` reports the active menu-bar display,
+and `space get current` reports the globally active Space. These are not
+the display under the pointer or an arbitrary visible Space. If the
+Service cannot verify a stable native result, it returns
+`queryCurrentUnavailable` rather than guessing.
+
+`display get index:N` uses the one-based native managed-display order.
+An online display that macOS doesn't include in this order (such as a
+mirror) can still appear in `display list` without having an index.
+`space get index:N` uses the one-based Mission Control order across
+displays, including fullscreen Spaces. These lookups require macOS 27
+and return `queryOrderUnavailable` if the Service cannot verify the
+order. A known order with no such index returns `queryTargetNotFound`.
+Bare numbers still select native IDs. Space indexes are not the
+per-display desktop numbers used by `space.desktop`; indexes can change
+when displays or Spaces are rearranged.
+
+`display get first` and `last` select the ends of native display order;
+`space get first` and `last` select the ends of Mission Control order.
+`prev` and `next` select a neighbor of the verified current display or
+Space, without wrapping. Space neighbors can cross displays. An unknown
+current item returns `queryCurrentUnavailable`; a known edge with no
+neighbor returns `queryTargetNotFound`. These lookups do not switch
+displays or Spaces.
+
 ## Window queries
 
 `kc window list` lists on-screen WindowServer windows on all displays, in
@@ -122,6 +158,11 @@ frame coordinates, and already include off-screen windows. Don't combine
 them with `--all`. A window on multiple Spaces appears at most once per
 query. A Space known to have no matching windows returns an empty list;
 unknown membership returns an error rather than an incomplete list.
+`window get current` returns the verified focused window and requires
+Accessibility. If focus cannot be verified, it returns
+`queryCurrentUnavailable`; the existing `window focused` command can still
+return an empty list. `current` applies only to the plain `get` forms;
+`window get --fields` and list filters still take explicit IDs.
 
 ### Single-window field selection
 
@@ -147,6 +188,34 @@ Accessibility is unavailable or the Service cannot verify the AX window's
 identity, requested AX fields are `null`; other fields are still returned.
 The Service also returns native fields without waiting for an AX worker
 that is busy or exceeds the query's 750 ms enrichment budget.
+
+### List field selection
+
+Add `--fields` after the list's existing filter (if used) and before `--json`:
+
+```sh
+kc display list --fields id,uuid,frame --json
+kc space list --display 1 --fields id,desktopNumber,isVisible --json
+kc window list --space 42 --fields id,app,spaceIDs --json
+```
+
+The Service returns only the selected columns in `inventoryProjection.rows`,
+in inventory order. Each Space is one row, including Spaces with no
+windows. Empty groups do not produce rows; use unprojected `space list`
+if group structure matters. Optional values that are missing are `null`.
+Plain output has one tab-separated line per row with JSON values in
+request order and no header. Existing unprojected lists are unchanged.
+
+| List | Fields |
+| --- | --- |
+| Display | `id`, `uuid`, `frame` |
+| Space | `id`, `uuid`, `type`, `desktopNumber`, `isFullscreen`, `isVisible`, `displayIdentifier`, `displayID`, `displayUUID`, `currentSpaceID` |
+| Window | `id`, `pid`, `app`, `bundleID`, `frame`, `layer`, `isOnScreen`, `spaceIDs` |
+
+List field selection does not look up Accessibility metadata or titles.
+Use `window get --fields` for an individual window's AX fields. Older
+Services reject a projection with `unsupportedMethod`; `kc` does not
+fall back to an unprojected list.
 
 ## Status and saved workflows
 

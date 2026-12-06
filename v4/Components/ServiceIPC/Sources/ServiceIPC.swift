@@ -135,6 +135,17 @@ public enum ServiceIPC {
     case succeeded, noOp
   }
 
+  public enum OrderedSelector: String, Codable, Equatable, Sendable {
+    case first, last, prev, next
+
+    public var requiresCurrent: Bool { self == .prev || self == .next }
+  }
+
+  public enum DisplayOwnerSelector: Sendable, Equatable {
+    case space(UInt64)
+    case window(UInt32)
+  }
+
   public enum SpaceSelector: Sendable, Equatable {
     case id(UInt64)
     case display(UInt32)
@@ -186,6 +197,10 @@ public enum ServiceIPC {
     case queryTargetNotFound
     /// The requested membership could not be determined or was ambiguous.
     case queryMembershipUnavailable
+    /// The current display, Space, or window is unknown or changed during the query.
+    case queryCurrentUnavailable
+    /// The Service could not determine the ordering of displays or Spaces.
+    case queryOrderUnavailable
     case runNotFound, runCancelled, runIDAlreadyExists, runCapacityReached, runIDCapacityReached
 
     public var errorDescription: String? {
@@ -222,6 +237,8 @@ public enum ServiceIPC {
       case .spaceQueryUnavailable: "The Service could not read the Space inventory."
       case .queryTargetNotFound: "The Service could not find the requested display, Space, or window."
       case .queryMembershipUnavailable: "The Service could not determine the requested display or Space membership."
+      case .queryCurrentUnavailable: "The Service could not determine the current display, Space, or window."
+      case .queryOrderUnavailable: "The Service could not determine the order of displays or Spaces."
       case .runNotFound: "No run with that ID is retained by the Service."
       case .runCancelled: "The run was cancelled. Actions already taken were not undone."
       case .runIDAlreadyExists: "That run ID has already been used in this Service session."
@@ -255,13 +272,26 @@ public enum ServiceIPC {
     case spaceList = "space.list"
     // Older Services must reject selectors instead of returning an unfiltered list.
     case displayGet = "display.get"
+    case displayListOnSpace = "display.list-on-space"
+    case displayListOnWindow = "display.list-on-window"
     case spaceGet = "space.get"
     case spaceListOnDisplay = "space.list-on-display"
+    case spaceListForWindow = "space.list-for-window"
     case windowGet = "window.get"
     // Older Services must reject a projection instead of returning the legacy window row.
     case windowDetails = "window.details"
     case windowListOnDisplay = "window.list-on-display"
     case windowListOnSpace = "window.list-on-space"
+    // Older Services must reject list projections instead of returning a legacy list.
+    case inventoryProject = "inventory.project"
+    case displayCurrent = "display.current"
+    case spaceCurrent = "space.current"
+    case windowCurrent = "window.current"
+    // Older Services must reject index lookups instead of returning an unfiltered list.
+    case displayAtIndex = "display.at-index"
+    case spaceAtIndex = "space.at-index"
+    case displayOrdered = "display.ordered"
+    case spaceOrdered = "space.ordered"
 
     var isDetached: Bool {
       self == .workflowRunDetached || self == .commandRunDetached
@@ -288,14 +318,30 @@ public enum ServiceIPC {
     }
 
     var isInventoryQuery: Bool {
-      self == .windowList || self == .displayList || self == .spaceList || selectorIDField != nil
+      switch self {
+      case .windowList, .displayList, .spaceList, .inventoryProject, .displayCurrent, .spaceCurrent, .windowCurrent,
+           .displayAtIndex, .spaceAtIndex, .displayOrdered, .spaceOrdered: true
+      default: selectorIDField != nil
+      }
+    }
+
+    var isCurrentQuery: Bool {
+      self == .displayCurrent || self == .spaceCurrent || self == .windowCurrent
+    }
+
+    var isIndexQuery: Bool {
+      self == .displayAtIndex || self == .spaceAtIndex
+    }
+
+    var isOrderedQuery: Bool {
+      self == .displayOrdered || self == .spaceOrdered
     }
 
     var selectorIDField: String? {
       switch self {
       case .displayGet, .spaceListOnDisplay, .windowListOnDisplay: "displayID"
-      case .spaceGet, .windowListOnSpace: "spaceID"
-      case .windowGet, .windowDetails: "windowID"
+      case .spaceGet, .windowListOnSpace, .displayListOnSpace: "spaceID"
+      case .windowGet, .windowDetails, .displayListOnWindow, .spaceListForWindow: "windowID"
       default: nil
       }
     }
@@ -331,6 +377,22 @@ public enum ServiceIPC {
     var displayID: UInt32? = nil
     var spaceID: UInt64? = nil
     var windowID: UInt32? = nil
+    var index: UInt32? = nil
+
+    private struct Envelope: Decodable {
+      let protocolVersion: Int
+      let requestID: UUID
+      let method: String
+    }
+
+    // Preserve correlation when strict query validation rejects unrelated fields that fail to decode.
+    static func recoverEnvelope(from bytes: Data) -> Self? {
+      guard let envelope = try? JSONDecoder().decode(Envelope.self, from: bytes),
+            let method = Method(rawValue: envelope.method),
+            method == .inventoryProject || method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery
+      else { return nil }
+      return Self(protocolVersion: envelope.protocolVersion, requestID: envelope.requestID, method: envelope.method)
+    }
   }
 
   public struct Response: Codable, Sendable {
@@ -346,6 +408,7 @@ public enum ServiceIPC {
     public let windowDetails: WindowDetails?
     public let displayList: DisplayList?
     public let spaceList: SpaceList?
+    public let inventoryProjection: InventoryProjection?
     public let run: Run?
     public let error: Failure?
 
@@ -357,7 +420,8 @@ public enum ServiceIPC {
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
       commandOutput: String? = nil, windowList: WindowList? = nil, windowDetails: WindowDetails? = nil,
-      displayList: DisplayList? = nil, spaceList: SpaceList? = nil, run: Run? = nil, error: Failure? = nil,
+      displayList: DisplayList? = nil, spaceList: SpaceList? = nil, inventoryProjection: InventoryProjection? = nil,
+      run: Run? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -371,6 +435,7 @@ public enum ServiceIPC {
       self.windowDetails = windowDetails
       self.displayList = displayList
       self.spaceList = spaceList
+      self.inventoryProjection = inventoryProjection
       self.run = run
       self.error = error
     }

@@ -11,12 +11,31 @@ private let chosenRunID = UUID(uuidString: "158E8B41-20D4-4646-A543-ABBC10387C56
 
 private let nativeSelectors = [
   (["display", "get", "\(UInt32.max)"], "display.get"),
+  (["display", "list", "--space", "\(UInt64.max)"], "display.list-on-space"),
+  (["display", "list", "--window", "\(UInt32.max)"], "display.list-on-window"),
   (["space", "get", "\(UInt64.max)"], "space.get"),
   (["space", "list", "--display", "\(UInt32.max)"], "space.list-on-display"),
+  (["space", "list", "--window", "\(UInt32.max)"], "space.list-for-window"),
   (["window", "get", "\(UInt32.max)"], "window.get"),
   (["window", "list", "--display", "\(UInt32.max)"], "window.list-on-display"),
   (["window", "list", "--space", "\(UInt64.max)"], "window.list-on-space"),
 ]
+
+private let currentQueries = [
+  (["display", "get", "current"], "display.current"),
+  (["space", "get", "current"], "space.current"),
+  (["window", "get", "current"], "window.current"),
+]
+
+private let indexQueries = [
+  (["display", "get", "index:0001"], "display.at-index"),
+  (["space", "get", "index:\(UInt32.max)"], "space.at-index"),
+]
+
+private let orderedSelectors = ["first", "last", "prev", "next"]
+private let orderedQueries = ["display", "space"].flatMap { command in
+  orderedSelectors.map { ([command, "get", $0], "\(command).ordered") }
+}
 
 @Test(arguments: [
   ["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"],
@@ -24,25 +43,46 @@ private let nativeSelectors = [
   ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
   ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
   ["display", "get", "--help"], ["space", "get", "-h"], ["window", "get", "--help"], ["window", "list", "-h"],
-])
+  ["display", "get", "current", "--help"], ["display", "get", "current", "-h"],
+  ["space", "get", "current", "--help"], ["space", "get", "current", "-h"],
+  ["window", "get", "current", "--help"], ["window", "get", "current", "-h"],
+] + orderedQueries.flatMap { arguments, _ in [arguments + ["--help"], arguments + ["-h"]] })
 func helpIsAvailableOffline(arguments: [String]) throws {
   let fixture = try EndpointFixture()
-  let result = try fixture.run(arguments)
+  let result = try fixture.withListener { _ in try fixture.run(arguments) }
   #expect(result.code == 0)
   #expect(result.stdout.hasPrefix("Usage: kc status"))
   #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
   #expect(result.stdout.contains("kc run status <run-id> [--json]"))
   #expect(result.stdout.contains("kc run cancel <run-id> [--json]"))
   #expect(result.stdout.contains("kc display list [--json]"))
+  #expect(result.stdout.contains("kc display list --space <space-id> [--json]"))
+  #expect(result.stdout.contains("kc display list --window <window-id> [--json]"))
   #expect(result.stdout.contains("kc space list [--json]"))
   #expect(result.stdout.contains("kc display get <display-id> [--json]"))
+  #expect(result.stdout.contains("kc display get current [--json]"))
+  #expect(result.stdout.contains("kc display get index:N [--json]"))
+  #expect(result.stdout.contains("kc display get first|last|prev|next [--json]"))
   #expect(result.stdout.contains("kc space get <space-id> [--json]"))
+  #expect(result.stdout.contains("kc space get current [--json]"))
+  #expect(result.stdout.contains("kc space get index:N [--json]"))
+  #expect(result.stdout.contains("kc space get first|last|prev|next [--json]"))
+  #expect(result.stdout.contains("index:N selects a one-based position"))
+  #expect(result.stdout.contains("Spaces use Mission Control order"))
+  #expect(!result.stdout.contains("kc window get index:"))
+  #expect(!result.stdout.contains("kc window get first|last|prev|next"))
   #expect(result.stdout.contains("kc space list --display <display-id> [--json]"))
+  #expect(result.stdout.contains("kc space list --window <window-id> [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> [--json]"))
+  #expect(result.stdout.contains("kc window get current [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> --fields <comma-separated-field-names> [--json]"))
   #expect(result.stdout.contains(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", ")))
   #expect(result.stdout.contains("kc window list --display <display-id> [--json]"))
   #expect(result.stdout.contains("kc window list --space <space-id> [--json]"))
+  #expect(result.stdout.contains("Append --fields <comma-separated-field-names> [--json]"))
+  #expect(result.stdout.contains("Display: id, uuid, frame"))
+  #expect(result.stdout.contains("displayIdentifier, displayID, displayUUID, currentSpaceID"))
+  #expect(result.stdout.contains("Window: id, pid, app, bundleID, frame, layer, isOnScreen, spaceIDs"))
   #expect(result.stdout.contains("--detach cannot be used with --output."))
   #expect(result.stderr.isEmpty)
 }
@@ -106,6 +146,149 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   #expect(result.stderr.hasPrefix("Usage:"))
 }
 
+@Test(arguments: ["display", "space", "window"])
+func invalidCurrentArgumentsPrintUsageWithoutConnecting(command: String) throws {
+  let fixture = try EndpointFixture()
+  let prefix = [command, "get"]
+  let invalidOperands = [
+    ["Current"], ["current", "42"], ["42", "current"], ["--json", "current"],
+    ["current", "--json", "--json"], ["current", "--all"], ["current", "--json", "--help"],
+    ["current", "--fields", "id"], ["current", "--fields", "id", "--json"],
+    ["current", "--json", "--fields", "id"],
+  ]
+  for arguments in invalidOperands.map({ prefix + $0 }) + [
+    [command, "list", "current"],
+    [command, "list", "--display", "current"],
+    [command, "list", "--space", "current"],
+    [command, "list", "--window", "current"],
+  ] {
+    let result = try fixture.withListener { _ in try fixture.run(arguments) }
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+}
+
+@Test(arguments: ["display", "space"])
+func invalidIndexArgumentsPrintUsageWithoutConnecting(command: String) throws {
+  let fixture = try EndpointFixture()
+  let invalidOperands = [
+    ["index:"], ["index:0"], ["index:-1"], ["index:+1"], ["index:1.0"], ["index: 1"],
+    ["index:0x1"], ["index:１"], ["index:4294967296"], ["Index:1"], ["index", "1"],
+    ["--json", "index:1"], ["index:1", "--json", "--json"], ["index:1", "--fields", "id"],
+  ]
+  for operand in invalidOperands {
+    let result = try fixture.withListener { _ in try fixture.run([command, "get"] + operand) }
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+}
+
+@Test(arguments: [
+  ["window", "get", "index:1"], ["window", "get", "index:1", "--fields", "title"],
+  ["display", "list", "index:1"], ["space", "list", "index:1"],
+  ["display", "list", "--space", "index:1"], ["display", "list", "--window", "index:1"],
+  ["space", "list", "--display", "index:1"], ["space", "list", "--window", "index:1"],
+  ["window", "list", "--display", "index:1"], ["window", "list", "--space", "index:1"],
+  ["space", "list", "--display", "index:1", "--fields", "id"],
+])
+func indicesAreRejectedOutsideDisplayAndSpaceGet(arguments: [String]) throws {
+  let fixture = try EndpointFixture()
+  let result = try fixture.withListener { _ in try fixture.run(arguments) }
+  #expect(result.code == 2)
+  #expect(result.stdout.isEmpty)
+  #expect(result.stderr.hasPrefix("Usage:"))
+}
+
+@Test(arguments: ["display", "space"])
+func invalidOrderedArgumentsPrintUsageWithoutConnecting(command: String) throws {
+  let fixture = try EndpointFixture()
+  let invalidOperands = [
+    ["First"], ["previous"], ["next:1"], ["prev", "1"], ["first", "last"],
+    ["--json", "next"], ["last", "--json", "--json"], ["next", "--json", "--help"],
+    ["prev", "--fields", "id"], ["first", "--fields", "id", "--json"],
+  ]
+  for operand in invalidOperands {
+    let result = try fixture.withListener { _ in try fixture.run([command, "get"] + operand) }
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+}
+
+@Test(arguments: orderedSelectors)
+func orderedSelectorsAreRejectedOutsideDisplayAndSpaceGet(selector: String) throws {
+  let fixture = try EndpointFixture()
+  for prefix in [
+    ["window", "get"], ["display", "list"], ["space", "list"], ["window", "list"],
+    ["display", "list", "--space"], ["display", "list", "--window"],
+    ["space", "list", "--display"], ["space", "list", "--window"],
+    ["window", "list", "--display"], ["window", "list", "--space"],
+  ] {
+    let result = try fixture.withListener { _ in try fixture.run(prefix + [selector, "--json"]) }
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+  for arguments in [
+    ["window", "get", selector, "--fields", "title"],
+    ["space", "list", "--display", selector, "--fields", "id"],
+  ] {
+    let result = try fixture.withListener { _ in try fixture.run(arguments) }
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+}
+
+@Test(arguments: [
+  ["display", "list", "--fields"], ["display", "list", "--fields", ""],
+  ["display", "list", "--fields", "id,"], ["display", "list", "--fields", "id,,uuid"],
+  ["display", "list", "--fields", "id,id"], ["display", "list", "--fields", "id, uuid"],
+  ["display", "list", "--fields", "UUID"], ["display", "list", "--fields", "displayUUID"],
+  ["display", "list", "--window", "+42", "--fields", "id"],
+  ["display", "list", "--space", "18446744073709551616", "--fields", "id"],
+  ["space", "list", "--display", "0", "--fields", "id"],
+  ["space", "list", "--window", "4294967296", "--fields", "id"],
+  ["space", "list", "--fields", "frame"], ["space", "list", "--fields", "id", "--display", "42"],
+  ["window", "list", "--space", "42", "--all", "--fields", "id"],
+  ["window", "list", "--all", "--fields", "isMinimized"],
+  ["window", "list", "--json", "--all", "--fields", "id"],
+  ["window", "list", "--all", "--json", "--fields", "id"],
+  ["window", "list", "--fields", "id", "--json", "--json"],
+  ["window", "list", "--fields", "id", "--fields", "app"], ["window", "list", "--fields=id"],
+])
+func invalidInventoryProjectionsPrintUsageWithoutConnecting(arguments: [String]) throws {
+  let fixture = try EndpointFixture()
+  let result = try fixture.withListener { _ in try fixture.run(arguments) }
+  #expect(result.code == 2)
+  #expect(result.stdout.isEmpty)
+  #expect(result.stderr.hasPrefix("Usage:"))
+}
+
+@Test(arguments: [
+  (["display", "list", "--space"], "18446744073709551616", "--window"),
+  (["display", "list", "--window"], "4294967296", "--space"),
+  (["space", "list", "--window"], "4294967296", "--display"),
+])
+func invalidMembershipSelectorsPrintUsageOffline(prefix: [String], overflow: String, otherSelector: String) throws {
+  let fixture = try EndpointFixture()
+  for suffix in [
+    [], ["--json"], [""], ["0"], ["-1"], ["+1"], ["1.0"], [" 1"], ["0x1"], [overflow],
+    ["1", "--json", "--json"], ["1", prefix[2], "2"], ["1", otherSelector, "2"], ["1", "--all"],
+  ] {
+    let result = try fixture.run(prefix + suffix)
+    #expect(result.code == 2)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.hasPrefix("Usage:"))
+  }
+  let misplacedJSON = try fixture.run(Array(prefix.prefix(2)) + ["--json", prefix[2], "1"])
+  #expect(misplacedJSON.code == 2)
+  #expect(misplacedJSON.stdout.isEmpty)
+  #expect(misplacedJSON.stderr.hasPrefix("Usage:"))
+}
+
 @Test func offlineRequestsDoNotPretendToExecuteLocally() throws {
   let fixture = try EndpointFixture()
   for args in [
@@ -113,7 +296,7 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
     ["run", "status", chosenRunID.uuidString], ["run", "cancel", chosenRunID.uuidString],
     ["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString],
     ["display", "list"], ["space", "list"],
-  ] {
+  ] + (nativeSelectors + currentQueries + indexQueries + orderedQueries).map(\.0) {
     let json = try fixture.run(args + ["--json"])
     #expect(json.code == 3)
     #expect(try json.decode().error == .unavailable)
@@ -236,14 +419,21 @@ func inventoryErrorsPreserveServiceFailureWithoutRetrying(command: String, query
   }
 }
 
-@Test(arguments: nativeSelectors)
-func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], method: String) throws {
+@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries)
+func inventorySelectorsSendExactRequestsAndReuseInventoryOutput(arguments: [String], method: String) throws {
   let fixture = try EndpointFixture()
+  let expectedIndex: UInt32? = switch method {
+  case "display.at-index": 1
+  case "space.at-index": .max
+  default: nil
+  }
+  let expectedSelector = method.hasSuffix(".ordered") ? arguments[2] : nil
+  let currentSpaceID: UInt64 = method == "space.current" ? .max : 1
   let display = ServiceIPC.DisplayList(displays: [
     .init(id: .max, uuid: nil, frame: .init(x: 0, y: 0, width: 1920, height: 1080)),
   ])
   let space = ServiceIPC.SpaceList(groups: [
-    .init(displayIdentifier: "Main", displayID: .max, displayUUID: nil, currentSpaceID: 1, spaces: [
+    .init(displayIdentifier: "Main", displayID: .max, displayUUID: nil, currentSpaceID: currentSpaceID, spaces: [
       .init(id: .max, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: false),
     ]),
   ])
@@ -252,13 +442,14 @@ func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], met
       id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: false,
       frame: .init(x: 0, y: 0, width: 400, height: 300), spaceIDs: [.max],
     ),
-  ], focusedWindowID: nil)
+  ], focusedWindowID: method == "window.current" ? .max : nil)
   let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
     #expect(request.method == method)
     #expect(request.windowScope == nil)
     #expect(request.displayID == (method == "display.get" || method.hasSuffix("-on-display") ? .max : nil))
-    #expect(request.spaceID == (method == "space.get" || method == "window.list-on-space" ? .max : nil))
-    #expect(request.windowID == (method == "window.get" ? .max : nil))
+    #expect(request.spaceID == (method == "space.get" || method.hasSuffix("-on-space") ? .max : nil))
+    let selectsWindow = ["window.get", "display.list-on-window", "space.list-for-window"].contains(method)
+    #expect(request.windowID == (selectsWindow ? .max : nil))
 
     switch arguments[0] {
     case "display": return .init(requestID: request.requestID, displayList: display)
@@ -267,7 +458,9 @@ func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], met
     }
   }
 
-  let json = try fixture.runWithReply(arguments + ["--json"], reply: reply)
+  let json = try fixture.runWithReply(
+    arguments + ["--json"], expectedIndex: expectedIndex, expectedSelector: expectedSelector, reply: reply,
+  )
   #expect(json.code == 0)
   let response = try json.decode()
   #expect(response.requestID != nil)
@@ -276,15 +469,105 @@ func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], met
   #expect(response.spaceList == (arguments[0] == "space" ? space : nil))
   #expect(response.windowList == (arguments[0] == "window" ? window : nil))
 
-  let plain = try fixture.runWithReply(arguments, reply: reply)
+  let plain = try fixture.runWithReply(
+    arguments, expectedIndex: expectedIndex, expectedSelector: expectedSelector, reply: reply,
+  )
   #expect(plain.code == 0)
   #expect(plain.stderr.isEmpty)
   let expected = switch arguments[0] {
   case "display": "\(UInt32.max)\t\t0.0\t0.0\t1920.0\t1080.0\n"
-  case "space": "Main\t\(UInt32.max)\t\t1\t\(UInt64.max)\t\t\t\t\tfalse\n"
+  case "space": "Main\t\(UInt32.max)\t\t\(currentSpaceID)\t\(UInt64.max)\t\t\t\t\tfalse\n"
   default: "\(UInt32.max)\t42\tFixture\n"
   }
   #expect(plain.stdout == expected)
+}
+
+@Test(arguments: [
+  (["display", "list"], ServiceIPC.InventoryListQuery.displays),
+  (["display", "list", "--space", "\(UInt64.max)"], .displaysOnSpace(.max)),
+  (["display", "list", "--window", "\(UInt32.max)"], .displaysOnWindow(.max)),
+  (["space", "list"], .spaces),
+  (["space", "list", "--display", "\(UInt32.max)"], .spacesOnDisplay(.max)),
+  (["space", "list", "--window", "\(UInt32.max)"], .spacesForWindow(.max)),
+  (["window", "list"], .windows(all: false)),
+  (["window", "list", "--all"], .windows(all: true)),
+  (["window", "list", "--display", "\(UInt32.max)"], .windowsOnDisplay(.max)),
+  (["window", "list", "--space", "\(UInt64.max)"], .windowsOnSpace(.max)),
+])
+func inventoryProjectionsSendExactSelectorsAndPrintNoRowsForEmptyLists(
+  arguments: [String], query: ServiceIPC.InventoryListQuery,
+) throws {
+  let fixture = try EndpointFixture()
+  let result = try fixture.runWithInventoryReply(arguments + ["--fields", "id"]) { request in
+    #expect(request.query == query)
+    #expect(request.fields == ["id"])
+    return .init(requestID: request.requestID, inventoryProjection: .init(rows: []))
+  }
+  #expect(result.code == 0)
+  #expect(result.stdout.isEmpty)
+  #expect(result.stderr.isEmpty)
+}
+
+@Test func inventoryProjectionsPrintOrderedJSONValuesAndPreserveTheEnvelope() throws {
+  let fixture = try EndpointFixture()
+  let fields = ["app", "spaceIDs", "bundleID", "frame", "isOnScreen", "id"]
+  let arguments = ["window", "list", "--all", "--fields", fields.joined(separator: ",")]
+  let app = "Café 🧪\t\"quoted\"\nsecond line"
+  let frame = ServiceIPC.WindowList.Row.Frame(x: -20.5, y: 2, width: 400, height: 300)
+  let projection = ServiceIPC.InventoryProjection(rows: [
+    [
+      "app": .string(app), "spaceIDs": .spaceIDs([UInt64.max]), "bundleID": .null,
+      "frame": .frame(frame), "isOnScreen": .bool(false), "id": .integer(Int64(UInt32.max)),
+    ],
+    [
+      "app": .string("Other"), "spaceIDs": .null, "bundleID": .string("com.example.fixture"),
+      "frame": .frame(frame), "isOnScreen": .bool(true), "id": .integer(1),
+    ],
+  ])
+  let reply: (ServiceIPC.InventoryProjectionRequest) -> ServiceIPC.Response = { request in
+    #expect(request.query == .windows(all: true))
+    #expect(request.fields == fields)
+    return .init(requestID: request.requestID, inventoryProjection: projection)
+  }
+
+  let plain = try fixture.runWithInventoryReply(arguments, reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stderr.isEmpty)
+  #expect(plain.stdout == """
+    "Café 🧪\\t\\"quoted\\"\\nsecond line"\t[\(UInt64.max)]\tnull\t{"height":300,"width":400,"x":-20.5,"y":2}\tfalse\t\(UInt32.max)
+    "Other"\tnull\t"com.example.fixture"\t{"height":300,"width":400,"x":-20.5,"y":2}\ttrue\t1
+
+    """)
+
+  let json = try fixture.runWithInventoryReply(arguments + ["--json"], reply: reply)
+  #expect(json.code == 0)
+  let response = try json.decode()
+  #expect(response.requestID != nil)
+  #expect(response.error == nil)
+  #expect(response.inventoryProjection == projection)
+  #expect(response.windowList == nil)
+}
+
+@Test func olderServiceRejectsInventoryProjectionsWithoutFallback() throws {
+  let fixture = try EndpointFixture()
+  let arguments = ["space", "list", "--window", "42", "--fields", "displayID"]
+  let reply: (ServiceIPC.InventoryProjectionRequest) -> ServiceIPC.Response = { request in
+    #expect(request.query == .spacesForWindow(42))
+    #expect(request.fields == ["displayID"])
+    return .failed(.unsupportedMethod, requestID: request.requestID)
+  }
+
+  let plain = try fixture.runWithInventoryReply(arguments, reply: reply)
+  #expect(plain.code == 4)
+  #expect(plain.stdout.isEmpty)
+  #expect(plain.stderr == ServiceIPC.Failure.unsupportedMethod.localizedDescription + "\n")
+
+  let json = try fixture.runWithInventoryReply(arguments + ["--json"], reply: reply)
+  #expect(json.code == 4)
+  let response = try json.decode()
+  #expect(response.error == .unsupportedMethod)
+  #expect(response.requestID != nil)
+  #expect(response.inventoryProjection == nil)
 }
 
 @Test func windowDetailsPreserveProjectionAndPlainFieldOrder() throws {
@@ -381,28 +664,48 @@ func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], met
   #expect(response.windowDetails == nil)
 }
 
-@Test(arguments: nativeSelectors)
-func nativeSelectorsPreserveFailuresWithoutFallingBack(arguments: [String], method: String) throws {
+@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries)
+func inventorySelectorsPreserveFailuresWithoutFallingBack(arguments: [String], method: String) throws {
   let fixture = try EndpointFixture()
-  for failure in [
-    ServiceIPC.Failure.unsupportedMethod, .queryTargetNotFound, .queryMembershipUnavailable,
-  ] {
+  let expectedSelector = method.hasSuffix(".ordered") ? arguments[2] : nil
+  let failures: [ServiceIPC.Failure] = switch method {
+  case "display.ordered", "space.ordered":
+    [.unsupportedMethod, .queryTargetNotFound, .queryOrderUnavailable]
+      + (expectedSelector == "prev" || expectedSelector == "next" ? [.queryCurrentUnavailable] : [])
+  case "display.at-index", "space.at-index": [.unsupportedMethod, .queryTargetNotFound, .queryOrderUnavailable]
+  case "display.current", "space.current", "window.current": [.unsupportedMethod, .queryCurrentUnavailable]
+  default: [.unsupportedMethod, .queryTargetNotFound, .queryMembershipUnavailable]
+  }
+  for failure in failures {
     let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
       #expect(request.method == method)
       return .failed(failure, requestID: request.requestID)
     }
 
-    let json = try fixture.runWithReply(arguments + ["--json"], reply: reply)
+    let json = try fixture.runWithReply(arguments + ["--json"], expectedSelector: expectedSelector, reply: reply)
     #expect(json.code == 4)
     let response = try json.decode()
     #expect(response.requestID != nil)
     #expect(response.error == failure)
+    #expect(response.displayList == nil && response.spaceList == nil && response.windowList == nil)
 
-    let plain = try fixture.runWithReply(arguments, reply: reply)
+    let plain = try fixture.runWithReply(arguments, expectedSelector: expectedSelector, reply: reply)
     #expect(plain.code == 4)
     #expect(plain.stdout.isEmpty)
     #expect(plain.stderr == failure.localizedDescription + "\n")
   }
+}
+
+@Test func windowFocusedStillUsesTheLegacyWindowList() throws {
+  let fixture = try EndpointFixture()
+  let list = ServiceIPC.WindowList(windows: [], focusedWindowID: nil)
+  let result = try fixture.runWithReply(["window", "focused", "--json"]) { request in
+    #expect(request.method == "window.list")
+    #expect(request.windowScope == .focused)
+    return .init(requestID: request.requestID, windowList: list)
+  }
+  #expect(result.code == 0)
+  #expect(try result.decode().windowList == list)
 }
 
 @Test func olderServiceStillAcceptsUnfilteredWindowListAll() throws {
@@ -815,33 +1118,67 @@ private final class EndpointFixture {
   deinit { try? FileManager.default.removeItem(at: endpoint.directory) }
 
   func runWithReply(
-    _ arguments: [String], expectedWindowFields: [ServiceIPC.WindowField]? = nil,
+    _ arguments: [String], expectedWindowFields: [ServiceIPC.WindowField]? = nil, expectedIndex: UInt32? = nil,
+    expectedSelector: String? = nil,
     reply: (ServiceIPC.Request) throws -> ServiceIPC.Response,
   ) throws -> Result {
+    try runWithWireReply(arguments) { bytes in
+      if let expectedWindowFields {
+        let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(Set(object.keys) == ["protocolVersion", "requestID", "method", "windowID", "fields"])
+        #expect(object["fields"] as? [String] == expectedWindowFields.map(\.rawValue))
+      }
+      if let expectedIndex {
+        let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(Set(object.keys) == ["protocolVersion", "requestID", "method", "index"])
+        #expect(object["index"] as? UInt32 == expectedIndex)
+      }
+      if let expectedSelector {
+        let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(Set(object.keys) == ["protocolVersion", "requestID", "method", "selector"])
+        #expect(object["selector"] as? String == expectedSelector)
+      }
+      return try reply(JSONDecoder().decode(ServiceIPC.Request.self, from: bytes))
+    }
+  }
+
+  func runWithInventoryReply(
+    _ arguments: [String], reply: (ServiceIPC.InventoryProjectionRequest) throws -> ServiceIPC.Response,
+  ) throws -> Result {
+    try runWithWireReply(arguments) { bytes in
+      let request = try JSONDecoder().decode(ServiceIPC.InventoryProjectionRequest.self, from: bytes)
+      #expect(request.method == "inventory.project")
+      return try reply(request)
+    }
+  }
+
+  private func runWithWireReply(
+    _ arguments: [String], reply: (Data) throws -> ServiceIPC.Response,
+  ) throws -> Result {
+    try withListener { listener in
+      try run(arguments) { _ in
+        var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        try #require(poll(&ready, 1, 2000) == 1)
+        let client = accept(listener, nil, nil)
+        try #require(client >= 0)
+        defer { close(client) }
+        try ServiceIPC.Socket.configure(client)
+        let deadline = DispatchTime.now() + .seconds(2)
+        let bytes = try ServiceIPC.Socket.receive(client, deadline: deadline)
+        try ServiceIPC.Socket.send(reply(bytes), to: client, deadline: deadline)
+      }
+    }
+  }
+
+  func withListener<Result>(_ body: (Int32) throws -> Result) throws -> Result {
     let listener = try ServiceIPC.Socket.open()
     defer { close(listener) }
     try #require(ServiceIPC.Socket.withAddress(endpoint.socket, { bind(listener, $0, $1) }) == 0)
     defer { try? FileManager.default.removeItem(at: endpoint.socket) }
     try #require(listen(listener, 1) == 0)
 
-    let result = try run(arguments) { _ in
-      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-      try #require(poll(&ready, 1, 2000) == 1)
-      let client = accept(listener, nil, nil)
-      try #require(client >= 0)
-      defer { close(client) }
-      try ServiceIPC.Socket.configure(client)
-      let deadline = DispatchTime.now() + .seconds(2)
-      let bytes = try ServiceIPC.Socket.receive(client, deadline: deadline)
-      if let expectedWindowFields {
-        let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
-        #expect(Set(object.keys) == ["protocolVersion", "requestID", "method", "windowID", "fields"])
-        #expect(object["fields"] as? [String] == expectedWindowFields.map(\.rawValue))
-      }
-      let request = try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes)
-      try ServiceIPC.Socket.send(reply(request), to: client, deadline: deadline)
-    }
-    // A second connection would mean the CLI retried or fell back to an older method.
+    let result = try body(listener)
+    // Detect any unexpected connection, including a retry or fallback to an older method.
     var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
     #expect(poll(&ready, 1, 0) == 0)
     return result

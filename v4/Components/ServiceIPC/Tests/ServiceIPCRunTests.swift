@@ -411,6 +411,14 @@ private func runTestStatus() -> ServiceIPC.Status {
 func testPeer(
   at endpoint: ServiceIPC.Endpoint, reply: @escaping @Sendable (ServiceIPC.Request) -> ServiceIPC.Response?,
 ) throws -> any DispatchSourceRead {
+  try testWirePeer(at: endpoint) { bytes in
+    reply(try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes))
+  }
+}
+
+func testWirePeer(
+  at endpoint: ServiceIPC.Endpoint, reply: @escaping @Sendable (Data) throws -> ServiceIPC.Response?,
+) throws -> any DispatchSourceRead {
   try endpoint.validateDirectory(create: true)
   let listener = try ServiceIPC.Socket.open()
   do {
@@ -429,8 +437,7 @@ func testPeer(
     do {
       try ServiceIPC.Socket.configure(client)
       let bytes = try ServiceIPC.Socket.receive(client, deadline: deadline)
-      let request = try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes)
-      if let response = reply(request) {
+      if let response = try reply(bytes) {
         try ServiceIPC.Socket.send(response, to: client, deadline: deadline)
       }
     } catch {

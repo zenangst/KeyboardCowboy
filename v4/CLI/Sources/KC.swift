@@ -11,12 +11,22 @@ enum KC {
          kc window list --space <space-id> [--json]
          kc window get <window-id> [--json]
          kc window get <window-id> --fields <comma-separated-field-names> [--json]
+         kc window get current [--json]
          kc window focused [--json]
          kc display list [--json]
+         kc display list --space <space-id> [--json]
+         kc display list --window <window-id> [--json]
          kc display get <display-id> [--json]
+         kc display get current [--json]
+         kc display get index:N [--json]
+         kc display get first|last|prev|next [--json]
          kc space list [--json]
          kc space list --display <display-id> [--json]
+         kc space list --window <window-id> [--json]
          kc space get <space-id> [--json]
+         kc space get current [--json]
+         kc space get index:N [--json]
+         kc space get first|last|prev|next [--json]
          kc workflow list [--json]
          kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
          kc run status <run-id> [--json]
@@ -39,14 +49,30 @@ enum KC {
          kc command run system.notifications.dismiss [--json]
          kc command run window.focus.last [--across-spaces] [--json]
 
-  Selectors take positive native IDs in decimal. Filtered window lists include
-  off-screen windows; --all is only for the unfiltered window list.
+  Bare numbers and list filters take positive native IDs in decimal.
+  For display and space get, index:N selects a one-based position. Displays
+  use native arrangement order; Spaces use Mission Control order across
+  displays, including fullscreen Spaces. N is a positive decimal UInt32.
+  first and last select the endpoints of the same order. prev and next select
+  the neighbor of the current display or Space without wrapping.
+  Index and ordered lookups require macOS 27 and Service support.
+  Filtered window lists include off-screen windows; --all is only for the
+  unfiltered window list.
   Inventory queries use tab-separated columns without headers by default.
   Window: ID, PID, app.
   Display: ID, UUID, x, y, width, height.
   Space: display identifier, display ID, display UUID, current space ID, space ID,
          space UUID, type, desktop number, fullscreen, visible.
   Unknown inventory values are empty.
+
+  Append --fields <comma-separated-field-names> [--json] to any display, space,
+  or window list form, after any selector or --all. Use distinct field names:
+    Display: id, uuid, frame
+    Space: id, uuid, type, desktopNumber, isFullscreen, isVisible,
+           displayIdentifier, displayID, displayUUID, currentSpaceID
+    Window: id, pid, app, bundleID, frame, layer, isOnScreen, spaceIDs
+  Projected lists print one headerless tab-separated line per result, with JSON
+  values (including null) in the order requested. --json prints the response envelope.
 
   Window details accept a comma-separated list of distinct field names:
     \(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", "))
@@ -68,11 +94,14 @@ enum KC {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
          ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "list", "-h"],
          ["window", "get", "--help"], ["window", "get", "-h"],
+         ["window", "get", "current", "--help"], ["window", "get", "current", "-h"],
          ["window", "focused", "--help"], ["window", "focused", "-h"],
          ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
          ["display", "get", "--help"], ["display", "get", "-h"],
+         ["display", "get", "current", "--help"], ["display", "get", "current", "-h"],
          ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
          ["space", "get", "--help"], ["space", "get", "-h"],
+         ["space", "get", "current", "--help"], ["space", "get", "current", "-h"],
          ["workflow", "--help"], ["workflow", "-h"], ["command", "--help"], ["command", "-h"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
@@ -81,8 +110,15 @@ enum KC {
          ["run", "--help"], ["run", "-h"], ["run", "status", "--help"], ["run", "status", "-h"],
          ["run", "cancel", "--help"], ["run", "cancel", "-h"]:
       print(usage)
+    case _ where arguments.count == 4 && (arguments[0] == "display" || arguments[0] == "space")
+      && arguments[1] == "get" && ServiceIPC.OrderedSelector(rawValue: arguments[2]) != nil
+      && (arguments[3] == "--help" || arguments[3] == "-h"):
+      print(usage)
     case ["status"], ["status", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
+    case _ where ["display", "space", "window"].contains(arguments.first ?? "")
+      && arguments.dropFirst().first == "list" && arguments.contains("--fields"):
+      projectInventory(arguments)
     case ["window", "list"], ["window", "list", "--json"]:
       listWindows(.visible, json: arguments.contains("--json"))
     case ["window", "list", "--all"], ["window", "list", "--all", "--json"], ["window", "list", "--json", "--all"]:
@@ -91,6 +127,8 @@ enum KC {
       runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onDisplay:at:), printText: printWindows)
     case _ where arguments.starts(with: ["window", "list", "--space"]):
       runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onSpace:at:), printText: printWindows)
+    case ["window", "get", "current"], ["window", "get", "current", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.windowCurrent(at:), printText: printWindows)
     case _ where arguments.starts(with: ["window", "get"]) && arguments.dropFirst(3).first == "--fields":
       getWindowDetails(arguments.dropFirst(2))
     case _ where arguments.starts(with: ["window", "get"]):
@@ -99,14 +137,32 @@ enum KC {
       listWindows(.focused, json: arguments.contains("--json"))
     case ["display", "list"], ["display", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.displayList(at:), printText: printDisplays)
+    case _ where arguments.starts(with: ["display", "list", "--space"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.displayList(onSpace:at:), printText: printDisplays)
+    case _ where arguments.starts(with: ["display", "list", "--window"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.displayList(onWindow:at:), printText: printDisplays)
+    case ["display", "get", "current"], ["display", "get", "current", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.displayCurrent(at:), printText: printDisplays)
     case _ where arguments.starts(with: ["display", "get"]):
-      runQuery(arguments.dropFirst(2), request: ServiceIPC.displayGet(_:at:), printText: printDisplays)
+      runQuery(
+        arguments.dropFirst(2), request: ServiceIPC.displayGet(_:at:),
+        atIndex: ServiceIPC.displayAtIndex(_:at:), ordered: ServiceIPC.displayOrdered(_:at:),
+        printText: printDisplays,
+      )
     case ["space", "list"], ["space", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.spaceList(at:), printText: printSpaces)
     case _ where arguments.starts(with: ["space", "list", "--display"]):
       runQuery(arguments.dropFirst(3), request: ServiceIPC.spaceList(onDisplay:at:), printText: printSpaces)
+    case _ where arguments.starts(with: ["space", "list", "--window"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.spaceList(forWindow:at:), printText: printSpaces)
+    case ["space", "get", "current"], ["space", "get", "current", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.spaceCurrent(at:), printText: printSpaces)
     case _ where arguments.starts(with: ["space", "get"]):
-      runQuery(arguments.dropFirst(2), request: ServiceIPC.spaceGet(_:at:), printText: printSpaces)
+      runQuery(
+        arguments.dropFirst(2), request: ServiceIPC.spaceGet(_:at:),
+        atIndex: ServiceIPC.spaceAtIndex(_:at:), ordered: ServiceIPC.spaceOrdered(_:at:),
+        printText: printSpaces,
+      )
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
@@ -128,6 +184,40 @@ enum KC {
 
   private static func listWindows(_ scope: ServiceIPC.WindowScope, json: Bool) {
     run(json: json, request: { try ServiceIPC.windowList(scope, at: $0) }, printText: printWindows)
+  }
+
+  private static func projectInventory(_ arguments: [String]) {
+    guard let fieldsIndex = arguments.firstIndex(of: "--fields") else { invalidUsage() }
+
+    let options = arguments[(fieldsIndex + 1)...]
+    guard options.count == 1 || (options.count == 2 && options.last == "--json"),
+          let names = options.first else { invalidUsage() }
+
+    let fields = names.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+    let selector = arguments[..<fieldsIndex]
+    let query: ServiceIPC.InventoryListQuery? = switch Array(selector) {
+    case ["display", "list"]: .displays
+    case ["space", "list"]: .spaces
+    case ["window", "list"]: .windows(all: false)
+    case ["window", "list", "--all"]: .windows(all: true)
+    default:
+      switch Array(selector.dropLast()) {
+      case ["display", "list", "--space"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.displaysOnSpace)
+      case ["display", "list", "--window"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.displaysOnWindow)
+      case ["space", "list", "--display"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.spacesOnDisplay)
+      case ["space", "list", "--window"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.spacesForWindow)
+      case ["window", "list", "--display"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.windowsOnDisplay)
+      case ["window", "list", "--space"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.windowsOnSpace)
+      default: nil
+      }
+    }
+    guard let query, query.isValid(fields: fields) else { invalidUsage() }
+
+    run(json: options.count == 2, request: { try ServiceIPC.projectInventory(query, fields: fields, at: $0) }) { response in
+      for row in response.inventoryProjection?.rows ?? [] {
+        print(fields.map { jsonString(row[$0] ?? .null) }.joined(separator: "\t"))
+      }
+    }
   }
 
   private static func getWindowDetails(_ arguments: ArraySlice<String>) {
@@ -160,12 +250,26 @@ enum KC {
   private static func runQuery<ID: FixedWidthInteger & UnsignedInteger>(
     _ arguments: ArraySlice<String>,
     request: (ID, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+    atIndex: ((UInt32, ServiceIPC.Endpoint) throws -> ServiceIPC.Response)? = nil,
+    ordered: ((ServiceIPC.OrderedSelector, ServiceIPC.Endpoint) throws -> ServiceIPC.Response)? = nil,
     printText: (ServiceIPC.Response) -> Void,
   ) {
     guard arguments.count == 1 || (arguments.count == 2 && arguments.last == "--json"),
-          let id: ID = selectorID(arguments.first) else { invalidUsage() }
+          let operand = arguments.first else { invalidUsage() }
 
-    run(json: arguments.count == 2, request: { try request(id, $0) }, printText: printText)
+    let json = arguments.count == 2
+    let indexPrefix = "index:"
+    if let ordered, let selector = ServiceIPC.OrderedSelector(rawValue: operand) {
+      run(json: json, request: { try ordered(selector, $0) }, printText: printText)
+    } else if let atIndex, operand.hasPrefix(indexPrefix) {
+      guard let index: UInt32 = selectorID(String(operand.dropFirst(indexPrefix.count))) else { invalidUsage() }
+
+      run(json: json, request: { try atIndex(index, $0) }, printText: printText)
+    } else {
+      guard let id: ID = selectorID(operand) else { invalidUsage() }
+
+      run(json: json, request: { try request(id, $0) }, printText: printText)
+    }
   }
 
   private static func runCommand(_ arguments: ArraySlice<String>) {

@@ -9,11 +9,10 @@ public extension ServiceIPC {
 
     fileprivate func accepts(_ value: WindowDetails.Value, windowID: UInt32) -> Bool {
       switch (self, value) {
-      case let (.id, .integer(id)): id == Int64(windowID)
+      case (.id, _): value.unsignedInteger == UInt64(windowID)
       case let (.pid, .integer(pid)): pid > 0 && Int32(exactly: pid) != nil
       case (.layer, .integer), (.app, .string), (.isOnScreen, .bool): true
-      case let (.frame, .frame(frame)):
-        [frame.x, frame.y, frame.width, frame.height].allSatisfy(\.isFinite) && frame.width >= 0 && frame.height >= 0
+      case let (.frame, .frame(frame)): frame.isValid
       case (.bundleID, .string), (.role, .string), (.subrole, .string), (.title, .string): true
       case (.isAppHidden, .bool), (.isMinimized, .bool), (.spaceIDs, .spaceIDs): true
       case let (.alpha, .integer(alpha)): (0...1).contains(alpha)
@@ -31,6 +30,7 @@ public extension ServiceIPC {
       case bool(Bool)
       case string(String)
       case integer(Int64)
+      case unsigned(UInt64)
       case number(Double)
       case frame(WindowList.Row.Frame)
       case spaceIDs([UInt64])
@@ -41,6 +41,7 @@ public extension ServiceIPC {
         else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
         else if let string = try? value.decode(String.self) { self = .string(string) }
         else if let integer = try? value.decode(Int64.self) { self = .integer(integer) }
+        else if let unsigned = try? value.decode(UInt64.self) { self = .unsigned(unsigned) }
         else if let number = try? value.decode(Double.self) { self = .number(number) }
         else if let ids = try? value.decode([UInt64].self) { self = .spaceIDs(ids) }
         else if let frame = try? value.decode([String: Double].self), frame.count == 4,
@@ -58,9 +59,18 @@ public extension ServiceIPC {
         case let .bool(value): try container.encode(value)
         case let .string(value): try container.encode(value)
         case let .integer(value): try container.encode(value)
+        case let .unsigned(value): try container.encode(value)
         case let .number(value): try container.encode(value)
         case let .frame(value): try container.encode(value)
         case let .spaceIDs(value): try container.encode(value)
+        }
+      }
+
+      var unsignedInteger: UInt64? {
+        switch self {
+        case let .integer(value): UInt64(exactly: value)
+        case let .unsigned(value): value
+        default: nil
         }
       }
     }

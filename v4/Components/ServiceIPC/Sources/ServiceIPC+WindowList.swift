@@ -17,6 +17,10 @@ public extension ServiceIPC {
           self.width = width
           self.height = height
         }
+
+        var isValid: Bool {
+          [x, y, width, height].allSatisfy(\.isFinite) && width >= 0 && height >= 0
+        }
       }
 
       public let id: UInt32

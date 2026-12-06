@@ -19,5 +19,9 @@ public extension ServiceIPC {
     public init(displays: [Row]) {
       self.displays = displays
     }
+
+    var isValidSingleResult: Bool {
+      displays.count == 1 && displays[0].id != 0
+    }
   }
 }

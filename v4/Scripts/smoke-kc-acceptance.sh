@@ -3,11 +3,15 @@ set -euo pipefail
 
 root="${0:A:h:h}"
 mode="${3:-}"
-if (( $# < 2 || $# > 3 )) || [[ -n "$mode" && "$mode" != "--run-lifecycle" && "$mode" != "--inventory" &&
-                                "$mode" != "--selectors" && "$mode" != "--window-fields" ]]; then
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors|--window-fields]"
+usage() {
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered]"
   exit 2
-fi
+}
+(( $# >= 2 && $# <= 3 )) || usage
+case "$mode" in
+  ""|--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered) ;;
+  *) usage ;;
+esac
 if ! command -v jq > /dev/null; then
   print -u2 "This smoke test requires jq."
   exit 1
@@ -105,6 +109,217 @@ expect_membership_filter() {
   return 1
 }
 
+expect_window_projection() {
+  local columns="$1" before after result attempt before_exit after_exit result_exit
+  local filter='($columns | split(",")) as $keys |
+    .windowList.windows | map(. as $row | reduce $keys[] as $key ({}; .[$key] = $row[$key]))'
+  shift
+  for attempt in {1..5}; do
+    before_exit=0 after_exit=0 result_exit=0
+    before="$(kc window list "$@" --json)" || before_exit=$?
+    result="$(kc window list "$@" --fields "$columns" --json)" || result_exit=$?
+    after="$(kc window list "$@" --json)" || after_exit=$?
+    if (( before_exit || after_exit || result_exit )); then
+      if jq -se '
+        any(.[]; .error == "queryMembershipUnavailable" or .error == "queryTargetNotFound") and
+        all(.[]; (.error // "") | IN("", "queryMembershipUnavailable", "queryTargetNotFound"))
+      ' <<< "$before"$'\n'"$result"$'\n'"$after" > /dev/null; then
+        continue
+      fi
+      print -u2 "Projection failed: kc window list $*, exits $before_exit/$result_exit/$after_exit"
+      return 1
+    fi
+    before="$(jq -ec --arg columns "$columns" "$filter" <<< "$before")"
+    after="$(jq -ec --arg columns "$columns" "$filter" <<< "$after")"
+    [[ "$before" == "$after" ]] || continue
+    if ! jq -e --argjson expected "$before" '
+      ($expected | length > 0) and .inventoryProjection.rows == $expected
+    ' <<< "$result" > /dev/null; then
+      print -u2 "Projected window rows don't match the stable, nonempty ordinary inventory: $*"
+      return 1
+    fi
+    return 0
+  done
+  print -u2 "Window inventory did not stabilize during the projected list check: $*"
+  return 1
+}
+
+reverse_query_fixture() {
+  local topology displays
+  topology="$(kc space list --json)"
+  displays="$(kc display list --json)"
+  kc window list --json | jq -c --argjson topology "$topology" --argjson displays "$displays" '
+    .windowList.windows as $windows |
+    first(
+      $topology.spaceList.groups[] | select(.displayID and .currentSpaceID) as $group |
+      ($group.spaces | map(.id)) as $ids |
+      $displays.displayList.displays[] | select(.id == $group.displayID) as $display |
+      $windows[] | select(.isOnScreen and .layer == 0 and
+        (.spaceIDs // [] | index($group.currentSpaceID) != null) and
+        all(.spaceIDs[]; . as $id | $ids | index($id) != null)) |
+      .spaceIDs as $memberships |
+      {windowID: .id, spaceID: $group.currentSpaceID, display: $display,
+       group: ($group | .spaces |= map(select(.id as $id | $memberships | index($id) != null)))}
+    )
+  '
+}
+
+focused_window_reference() {
+  local result exit_code=0
+  result="$(kc window focused --json)" || exit_code=$?
+  if (( exit_code )); then
+    [[ "$exit_code" == 4 ]] && jq -ce 'select(.error == "accessibilityRequired") | {error}' <<< "$result"
+  else
+    jq -ce '.windowList |
+      if .focusedWindowID then {id: .focusedWindowID} else {error: "queryCurrentUnavailable"} end
+    ' <<< "$result"
+  fi
+}
+
+expect_current_window() {
+  local before after result exit_code attempt
+  for attempt in {1..5}; do
+    before="$(focused_window_reference)"
+    exit_code=0
+    result="$(kc window get current --json)" || exit_code=$?
+    after="$(focused_window_reference)"
+    [[ "$before" == "$after" ]] || continue
+    if jq -e 'has("id")' <<< "$before" > /dev/null; then
+      [[ "$exit_code" == 0 ]]
+      jq -e --argjson reference "$before" '
+        .windowList | .focusedWindowID == $reference.id and
+          (.windows | length == 1 and .[0].id == $reference.id)
+      ' <<< "$result" > /dev/null
+      print "PASS: current window matches stable verified Accessibility focus"
+    else
+      [[ "$exit_code" == 4 ]]
+      jq -e --argjson reference "$before" '.error == $reference.error' <<< "$result" > /dev/null
+      print "PASS: current window does not guess when Accessibility focus is unavailable"
+    fi
+    return 0
+  done
+  print -u2 "Window focus did not stabilize during the current-selector check."
+  return 1
+}
+
+expect_yabai_current() {
+  local domain="$1" jq_filter="$2" before after actual attempt
+  for attempt in {1..5}; do
+    before="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" id "--$domain" | jq -er '.id')"
+    actual="$(kc "$domain" get current --json | jq -er "$jq_filter")"
+    after="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" id "--$domain" | jq -er '.id')"
+    [[ "$before" == "$after" ]] || continue
+    if [[ "$actual" != "$before" ]]; then
+      print -u2 "Current $domain differed from the stable yabai reference: kc=$actual yabai=$before"
+      return 1
+    fi
+    print "PASS: current $domain matches independent yabai read"
+    return 0
+  done
+  print -u2 "Reference $domain did not stabilize during the current-selector check."
+  return 1
+}
+
+expect_yabai_indexes() {
+  local domain="$1" jq_filter="$2" before after rows index id result failed attempt beyond beyond_exit
+  for attempt in {1..5}; do
+    before="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" index,id | jq -ec 'sort_by(.index) | select(length > 0)')"
+    if ! jq -e 'all(to_entries[]; .value.index == (.key + 1) and .value.id > 0)' <<< "$before" > /dev/null; then
+      print -u2 "The yabai $domain reference must contain contiguous one-based indexes and nonzero IDs."
+      return 1
+    fi
+    rows="$(jq -r '.[] | [.index, .id] | @tsv' <<< "$before")"
+    failed=0
+    while IFS=$'\t' read -r index id; do
+      if ! result="$(kc "$domain" get "index:$index" --json)" ||
+         ! jq -e --argjson expected "$id" "($jq_filter) == \$expected" <<< "$result" > /dev/null; then
+        failed=1
+      fi
+    done <<< "$rows"
+    beyond="$(jq -er 'length + 1' <<< "$before")"
+    beyond_exit=0
+    result="$(kc "$domain" get "index:$beyond" --json)" || beyond_exit=$?
+    if [[ "$beyond_exit" != 4 ]] || ! jq -e '.error == "queryTargetNotFound"' <<< "$result" > /dev/null; then
+      failed=1
+    fi
+    after="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" index,id | jq -ec 'sort_by(.index) | select(length > 0)')"
+    [[ "$before" == "$after" ]] || continue
+    if [[ "$failed" == 1 ]]; then
+      print -u2 "Native $domain indexes disagree with the stable yabai reference. Verify that yabai uses native display order."
+      return 1
+    fi
+    print "PASS: all signed $domain indexes match the stable yabai reference"
+    return 0
+  done
+  print -u2 "Reference $domain ordering did not stabilize during the index check."
+  return 1
+}
+
+yabai_ordered_anchor() {
+  local domain="$1" selector="$2" jq_filter="$3" reference_order native_id reference_id
+  reference_order="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" index,id | jq -ec '
+    sort_by(.index) | select(length > 0 and all(to_entries[]; .value.index == (.key + 1))) | map(.id)
+  ')"
+  reference_id="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" id "--$domain" | jq -er '.id')"
+  native_id="$(kc "$domain" get current --json | jq -er "$jq_filter")"
+  jq -nec --argjson order "$reference_order" --argjson reference "$reference_id" --argjson native "$native_id" \
+    --arg selector "$selector" '
+      ($order | index($reference)) as $index |
+      select($index != null) |
+      {reference: $reference, native: $native,
+       atEdge: ($index == (if $selector == "prev" then 0 else ($order | length) - 1 end))}
+    '
+}
+
+yabai_ordered_reference() {
+  local domain="$1" selector="$2" anchor="$3" result exit_code=0 neighbor=next
+  [[ "$selector" != prev ]] || neighbor=previous
+  result="$("$KC_SMOKE_YABAI_REFERENCE" -m query "--${domain}s" id "--$domain" "$selector" 2>&1)" || exit_code=$?
+  if [[ "$exit_code" == 0 ]]; then
+    jq -ce 'select(.id > 0) | {id}' <<< "$result"
+  elif [[ "$exit_code" == 1 && "$result" == "could not locate the $neighbor $domain." ]] &&
+       jq -e '.atEdge == true' <<< "$anchor" > /dev/null; then
+    print -r -- '{"error":"queryTargetNotFound"}'
+  else
+    print -u2 "Unexpected yabai result for $domain $selector: $result"
+    return 1
+  fi
+}
+
+expect_yabai_ordered() {
+  local domain="$1" selector="$2" jq_filter="$3" before after result exit_code attempt anchor
+  for attempt in {1..5}; do
+    anchor=null
+    if [[ "$selector" == prev || "$selector" == next ]]; then
+      anchor="$(yabai_ordered_anchor "$domain" "$selector" "$jq_filter")"
+      if jq -e '.native != .reference' <<< "$anchor" > /dev/null; then
+        [[ "$anchor" == "$(yabai_ordered_anchor "$domain" "$selector" "$jq_filter")" ]] || continue
+        print "SKIP: kc and yabai use different current $domain anchors for $selector"
+        return 0
+      fi
+    fi
+    before="$(yabai_ordered_reference "$domain" "$selector" "$anchor")"
+    exit_code=0
+    result="$(kc "$domain" get "$selector" --json)" || exit_code=$?
+    if [[ "$anchor" != null ]]; then
+      [[ "$anchor" == "$(yabai_ordered_anchor "$domain" "$selector" "$jq_filter")" ]] || continue
+    fi
+    after="$(yabai_ordered_reference "$domain" "$selector" "$anchor")"
+    [[ "$before" == "$after" ]] || continue
+    if jq -e 'has("id")' <<< "$before" > /dev/null; then
+      [[ "$exit_code" == 0 ]]
+      jq -e --argjson expected "$before" "($jq_filter) == \$expected.id" <<< "$result" > /dev/null
+    else
+      [[ "$exit_code" == 4 ]]
+      jq -e --argjson expected "$before" '.error == $expected.error' <<< "$result" > /dev/null
+    fi
+    print "PASS: signed $domain $selector matches the stable yabai reference"
+    return 0
+  done
+  print -u2 "The yabai $domain $selector result did not stabilize."
+  return 1
+}
+
 expect_app_absent() {
   local match
   match="$(/usr/bin/lsappinfo find "bundleID=$absent_app")"
@@ -194,6 +409,40 @@ if [[ "$mode" == "--window-fields" ]]; then
     expect_json 4 '.error == "unsupportedMethod"' window get 1 --fields id,alpha
   print "PASS: older Service refuses field selection rather than returning unprojected data"
 fi
+if [[ "$mode" == "--reverse-queries" ]]; then
+  new_kc="$2/Contents/MacOS/kc"
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' display list --space 1
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' display list --window 1
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' space list --window 1
+  print "PASS: older Service refuses reverse selectors rather than returning unfiltered lists"
+fi
+if [[ "$mode" == "--list-fields" ]]; then
+  new_kc="$2/Contents/MacOS/kc"
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' display list --fields id
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' space list --fields id
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' window list --fields id
+  print "PASS: older Service refuses list projection rather than returning unprojected data"
+fi
+if [[ "$mode" == "--current" ]]; then
+  new_kc="$2/Contents/MacOS/kc"
+  for domain in display space window; do
+    KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' "$domain" get current
+  done
+  print "PASS: older Service refuses current selectors without guessing or falling back"
+fi
+if [[ "$mode" == "--indexes" ]]; then
+  new_kc="$2/Contents/MacOS/kc"
+  for domain in display space; do
+    KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' "$domain" get index:1
+  done
+  print "PASS: older Service refuses index selectors rather than treating them as IDs"
+fi
+if [[ "$mode" == "--ordered" ]]; then
+  new_kc="$2/Contents/MacOS/kc"
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' display get first
+  KC_SMOKE_CLIENT="$new_kc" expect_json 4 '.error == "unsupportedMethod"' space get prev
+  print "PASS: older Service refuses ordered selectors without fallback"
+fi
 
 stop_service
 check_offline
@@ -278,6 +527,147 @@ if [[ "$mode" == "--window-fields" ]]; then
     [[ "$focus_status" == 4 ]]
     jq -e '.error == "accessibilityRequired"' <<< "$focus" > /dev/null
     print "SKIP: live AX projection requires existing Accessibility access"
+  fi
+fi
+
+if [[ "$mode" == "--reverse-queries" ]]; then
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    stable=0
+    for attempt in {1..5}; do
+      fixture="$(reverse_query_fixture)"
+      if [[ -z "$fixture" ]]; then
+        print -u2 "Reverse-query smoke needs an on-screen app window whose Spaces all resolve to one display."
+        exit 1
+      fi
+      current_space="$(jq -er '.spaceID' <<< "$fixture")"
+      window_id="$(jq -er '.windowID' <<< "$fixture")"
+      failed=0
+      owner_by_space="$(kc display list --space "$current_space" --json)" || failed=1
+      owner_by_window="$(kc display list --window "$window_id" --json)" || failed=1
+      spaces_by_window="$(kc space list --window "$window_id" --json)" || failed=1
+      [[ "$fixture" == "$(reverse_query_fixture)" ]] || continue
+      if [[ "$failed" == 1 ]]; then
+        print -u2 "Reverse query failed with a stable fixture: $owner_by_space $owner_by_window $spaces_by_window"
+        exit 1
+      fi
+      jq -e --argjson fixture "$fixture" '.displayList.displays == [$fixture.display]' <<< "$owner_by_space" > /dev/null
+      jq -e --argjson fixture "$fixture" '.displayList.displays == [$fixture.display]' <<< "$owner_by_window" > /dev/null
+      jq -e --argjson fixture "$fixture" '.spaceList.groups == [$fixture.group]' <<< "$spaces_by_window" > /dev/null
+      stable=1
+      break
+    done
+    if [[ "$stable" != 1 ]]; then
+      print -u2 "Window membership and display topology did not stabilize during the reverse-query check."
+      exit 1
+    fi
+    print "PASS: signed reverse queries match native display, Space, and window membership"
+  else
+    window_id="$(kc window list --json | jq -er '.windowList.windows[0].id')"
+    expect_json 4 '.error == "queryMembershipUnavailable"' display list --space 1
+    expect_json 4 '.error == "queryMembershipUnavailable"' display list --window "$window_id"
+    expect_json 4 '.error == "queryMembershipUnavailable"' space list --window "$window_id"
+    print "PASS: reverse ownership reports unavailable outside macOS 27"
+  fi
+fi
+
+if [[ "$mode" == "--list-fields" ]]; then
+  display_rows="$(kc display list --json | jq -ec '.displayList.displays | select(length > 0) | map({id, uuid})')"
+  expect_json 0 ".inventoryProjection.rows == $display_rows" display list --fields id,uuid
+  expect_window_projection id,app --all
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    fixture="$(reverse_query_fixture)"
+    if [[ -z "$fixture" ]]; then
+      print -u2 "List projection smoke needs an on-screen app window whose Spaces resolve to one display."
+      exit 1
+    fi
+    space_id="$(jq -er '.spaceID' <<< "$fixture")"
+    display_id="$(jq -er '.display.id' <<< "$fixture")"
+    space_rows="$(kc space list --display "$display_id" --json | jq -ec '
+      [.spaceList.groups[] | .displayID as $display | .spaces[] | {id, displayID: $display}]
+      | select(length > 0)
+    ')"
+    expect_json 0 ".inventoryProjection.rows == $space_rows" space list --display "$display_id" --fields id,displayID
+    expect_window_projection id,app,spaceIDs --space "$space_id"
+    print "PASS: signed filtered Space and window list projections"
+  else
+    expect_json 4 '.error == "spaceQueryUnavailable"' space list --fields id
+    print "PASS: projected Space list reports unavailable outside macOS 27"
+  fi
+  print "PASS: signed display and unfiltered window list projections"
+fi
+
+if [[ "$mode" == "--current" ]]; then
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    display="$(kc display get current --json | jq -ec '.displayList.displays | select(length == 1) | .[0]')"
+    space="$(kc space get current --json | jq -ec '
+      .spaceList.groups | select(length == 1) | .[0] |
+      select((.spaces | length == 1) and .spaces[0].id == .currentSpaceID and .spaces[0].isVisible)
+    ')"
+    group_id="$(jq -ec '.displayIdentifier' <<< "$space")"
+    space_id="$(jq -er '.currentSpaceID' <<< "$space")"
+    space_row="$(jq -ec '.spaces[0]' <<< "$space")"
+    expect_json 0 ".displayList.displays | index($display) != null" display list
+    expect_json 0 ".spaceList.groups | any(.[]; .displayIdentifier == $group_id and
+      .currentSpaceID == $space_id and (.spaces | index($space_row) != null))" space list
+    print "PASS: active display and globally active Space are verified inventory entries"
+    if [[ -n "${KC_SMOKE_YABAI_REFERENCE:-}" ]]; then
+      expect_yabai_current display '.displayList.displays[0].id'
+      expect_yabai_current space '.spaceList.groups[0].spaces[0].id'
+    fi
+  else
+    expect_json 4 '.error == "queryCurrentUnavailable"' display get current
+    expect_json 4 '.error == "queryCurrentUnavailable"' space get current
+    print "PASS: current display and Space do not guess on unsupported macOS"
+  fi
+  expect_current_window
+fi
+
+if [[ "$mode" == "--indexes" ]]; then
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    indexed_display="$(kc display get index:1 --json | jq -er '.displayList.displays | select(length == 1) | .[0].id')"
+    indexed_space="$(kc space get index:1 --json | jq -er '
+      .spaceList.groups | select(length == 1) | .[0].spaces | select(length == 1) | .[0].id
+    ')"
+    expect_json 0 ".displayList.displays | any(.[]; .id == $indexed_display)" display list
+    expect_json 0 ".spaceList.groups | [.[] | .spaces[]][0].id == $indexed_space" space list
+    expect_json 4 '.error == "queryTargetNotFound"' display get index:4294967295
+    expect_json 4 '.error == "queryTargetNotFound"' space get index:4294967295
+    print "PASS: indexed rows match inventory membership and out-of-range lookups fail"
+    if [[ -n "${KC_SMOKE_YABAI_REFERENCE:-}" ]]; then
+      expect_yabai_indexes display '.displayList.displays | select(length == 1) | .[0].id'
+      expect_yabai_indexes space '
+        .spaceList.groups | select(length == 1) | .[0].spaces | select(length == 1) | .[0].id
+      '
+    fi
+  else
+    expect_json 4 '.error == "queryOrderUnavailable"' display get index:1
+    expect_json 4 '.error == "queryOrderUnavailable"' space get index:1
+    print "PASS: index selectors report unavailable outside macOS 27"
+  fi
+fi
+
+if [[ "$mode" == "--ordered" ]]; then
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    display_filter='.displayList.displays | select(length == 1) | .[0].id'
+    space_filter='.spaceList.groups | select(length == 1) | .[0].spaces | select(length == 1) | .[0].id'
+    for domain in display space; do
+      filter="$display_filter"
+      [[ "$domain" != space ]] || filter="$space_filter"
+      first_id="$(kc "$domain" get index:1 --json | jq -er "$filter")"
+      expect_json 0 "($filter) == $first_id" "$domain" get first
+      if [[ -n "${KC_SMOKE_YABAI_REFERENCE:-}" ]]; then
+        for selector in first last prev next; do
+          expect_yabai_ordered "$domain" "$selector" "$filter"
+        done
+      else
+        print "SKIP: $domain last, prev, and next validation needs KC_SMOKE_YABAI_REFERENCE"
+      fi
+    done
+    print "PASS: first display and Space match index 1"
+  else
+    expect_json 4 '.error == "queryOrderUnavailable"' display get first
+    expect_json 4 '.error == "queryOrderUnavailable"' space get last
+    print "PASS: ordered selectors report unavailable outside macOS 27"
   fi
 fi
 

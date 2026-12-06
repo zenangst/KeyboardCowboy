@@ -13,6 +13,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     id: .max, uuid: UUID(), frame: .init(x: 0, y: 0, width: 640, height: 480),
   )
   let displays = ServiceIPC.DisplayList(displays: [display])
+  let windowDisplays = ServiceIPC.DisplayList(displays: [
+    .init(id: 1, uuid: UUID(), frame: .init(x: 640, y: 0, width: 640, height: 480)),
+  ])
   let space = ServiceIPC.SpaceList.Row(
     id: .max, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil,
   )
@@ -39,6 +42,16 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case .display(display.id): return emptyWindows
     default: throw .queryMembershipUnavailable
     }
+  }, queryDisplayOwner: { selector throws(ServiceIPC.Failure) in
+    switch selector {
+    case .space(space.id): return displays
+    case .window(window.id): return windowDisplays
+    case .space: throw .queryTargetNotFound
+    case .window: throw .queryMembershipUnavailable
+    }
+  }, querySpacesForWindow: { id throws(ServiceIPC.Failure) in
+    guard id == window.id else { throw .queryTargetNotFound }
+    return spaces
   }) { status }
   defer { server.stop() }
 
@@ -48,25 +61,43 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let windowReply = try ServiceIPC.windowGet(window.id, at: endpoint)
   let windowsOnDisplay = try ServiceIPC.windowList(onDisplay: display.id, at: endpoint)
   let windowsOnSpace = try ServiceIPC.windowList(onSpace: space.id, at: endpoint)
+  let displaysOnSpace = try ServiceIPC.displayList(onSpace: space.id, at: endpoint)
+  let displaysOnWindow = try ServiceIPC.displayList(onWindow: window.id, at: endpoint)
+  let spacesForWindow = try ServiceIPC.spaceList(forWindow: window.id, at: endpoint)
   #expect(displayReply.displayList == displays)
   #expect(spaceReply.spaceList == spaces)
   #expect(spacesOnDisplay.spaceList == spaces)
   #expect(windowReply.windowList == windows)
   #expect(windowsOnDisplay.windowList == emptyWindows)
   #expect(windowsOnSpace.windowList == windows)
-  for response in [displayReply, spaceReply, spacesOnDisplay, windowReply, windowsOnDisplay, windowsOnSpace] {
+  #expect(displaysOnSpace.displayList == displays)
+  #expect(displaysOnWindow.displayList == windowDisplays)
+  #expect(spacesForWindow.spaceList == spaces)
+  for response in [
+    displayReply, spaceReply, spacesOnDisplay, windowReply, windowsOnDisplay, windowsOnSpace,
+    displaysOnSpace, displaysOnWindow, spacesForWindow,
+  ] {
     #expect(response.run == nil)
     #expect(try ServiceIPC.runStatus(try #require(response.requestID), at: endpoint).error == .runNotFound)
   }
   #expect(try ServiceIPC.displayGet(1, at: endpoint).error == .queryTargetNotFound)
   #expect(try ServiceIPC.windowList(onSpace: 1, at: endpoint).error == .queryMembershipUnavailable)
+  #expect(try ServiceIPC.displayList(onSpace: 1, at: endpoint).error == .queryTargetNotFound)
+  #expect(try ServiceIPC.displayList(onWindow: 1, at: endpoint).error == .queryMembershipUnavailable)
+  #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .queryTargetNotFound)
   #expect(throws: ServiceIPC.Failure.invalidRequest) { try ServiceIPC.spaceGet(0, at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidRequest) { try ServiceIPC.displayList(onSpace: 0, at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidRequest) { try ServiceIPC.displayList(onWindow: 0, at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidRequest) { try ServiceIPC.spaceList(forWindow: 0, at: endpoint) }
 }
 
 @Test(arguments: [
   ("display.get", "displayID", "spaceID"),
+  ("display.list-on-space", "spaceID", "windowID"),
+  ("display.list-on-window", "windowID", "spaceID"),
   ("space.get", "spaceID", "displayID"),
   ("space.list-on-display", "displayID", "spaceID"),
+  ("space.list-for-window", "windowID", "displayID"),
   ("window.get", "windowID", "spaceID"),
   ("window.list-on-display", "displayID", "windowID"),
   ("window.list-on-space", "spaceID", "displayID"),
@@ -83,6 +114,12 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   }, queryWindows: { _ in
     Issue.record("Invalid request invoked the window query")
     return .init(windows: [], focusedWindowID: nil)
+  }, queryDisplayOwner: { _ in
+    Issue.record("Invalid request invoked the display owner query")
+    return .init(displays: [])
+  }, querySpacesForWindow: { _ in
+    Issue.record("Invalid request invoked the window membership query")
+    return .init(groups: [])
   }) { status }
   defer { server.stop() }
 
@@ -136,6 +173,24 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.windowGet(1, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.windowList(onDisplay: 1, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.windowList(onSpace: 1, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.displayList(onSpace: 1, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.displayList(onWindow: 1, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
+}
+
+@Test func reverseInventorySelectorsRequireExplicitHostCallbacks() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(
+    at: endpoint, listDisplays: { .init(displays: []) }, listSpaces: { .init(groups: []) },
+  ) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.displayList(at: endpoint).displayList != nil)
+  #expect(try ServiceIPC.spaceList(at: endpoint).spaceList != nil)
+  #expect(try ServiceIPC.displayList(onSpace: 1, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.displayList(onWindow: 1, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
 }
 
 @Test func inventorySelectorsRejectMismatchedReplyPayloads() throws {
@@ -147,6 +202,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   defer { peer.cancel() }
 
   #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.windowList(onSpace: 1, at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.spaceList(forWindow: 1, at: endpoint) }
 }
 
 @Test func inventorySelectorsUseBoundedListFrames() throws {

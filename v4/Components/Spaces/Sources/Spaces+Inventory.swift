@@ -1,5 +1,6 @@
 import ColorSync
 import CoreGraphics
+import Darwin
 import Foundation
 
 public extension Spaces {
@@ -11,6 +12,22 @@ public extension Spaces {
 
     /// The managed-display reader does not report which Space has global focus.
     public var focusedSpaceID: UInt64? { nil }
+  }
+
+  struct CurrentInventory: Sendable {
+    public let inventory: Inventory
+    /// The online display with the globally active menu bar, when verified.
+    public let displayID: UInt32?
+    /// The globally active Space, when verified in the managed topology.
+    public let spaceID: UInt64?
+  }
+
+  struct RelativeInventory: Sendable {
+    public let ordered: OrderedInventory
+    /// The online display with the globally active menu bar, when verified.
+    public let displayID: UInt32?
+    /// The globally active Space, when verified in the managed topology.
+    public let spaceID: UInt64?
   }
 
   struct Display: Sendable {
@@ -49,6 +66,107 @@ public extension Spaces {
   static func inventory() -> Inventory {
     let displays = onlineDisplays()
     return Inventory(displays: displays, spaceGroups: decodeSpaceGroups(managedDisplaySpaceRows(), displays: displays))
+  }
+
+  /// Reads the inventory bracketed by independent observations of the global display and Space.
+  @MainActor
+  static func currentInventory() -> CurrentInventory {
+    withActiveInventorySignals { readDisplayIdentifier, readSpaceID in
+      currentInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID, readInventory: inventory)
+    }
+  }
+
+  /// Reads the ordered inventory bracketed by independent observations of the global display and Space.
+  @MainActor
+  static func relativeInventory() -> RelativeInventory {
+    withActiveInventorySignals { readDisplayIdentifier, readSpaceID in
+      relativeInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
+                        readOrderedInventory: orderedInventory)
+    }
+  }
+
+  @MainActor
+  private static func withActiveInventorySignals<Result>(
+    _ read: (_ readDisplayIdentifier: () -> String?, _ readSpaceID: () -> UInt64?) -> Result
+  ) -> Result {
+    typealias Connection = @convention(c) () -> Int32
+    typealias CopyActiveDisplay = @convention(c) (Int32) -> Unmanaged<CFString>?
+    typealias GetActiveSpace = @convention(c) (Int32) -> UInt64
+    guard isSupported,
+          let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
+    else { return read({ nil }, { nil }) }
+
+    defer { dlclose(library) }
+    guard let connectionSymbol = dlsym(library, "SLSMainConnectionID") else {
+      return read({ nil }, { nil })
+    }
+
+    let connection = unsafeBitCast(connectionSymbol, to: Connection.self)()
+    let copyDisplay = dlsym(library, "SLSCopyActiveMenuBarDisplayIdentifier").map {
+      unsafeBitCast($0, to: CopyActiveDisplay.self)
+    }
+    let getSpace = dlsym(library, "SLSGetActiveSpace").map {
+      unsafeBitCast($0, to: GetActiveSpace.self)
+    }
+    return read(
+      {
+        guard let identifier = copyDisplay?(connection)?.takeRetainedValue() else { return nil }
+        return identifier as String
+      },
+      { getSpace?(connection) }
+    )
+  }
+
+  internal static func currentInventory(
+    readDisplayIdentifier: () -> String?,
+    readSpaceID: () -> UInt64?,
+    readInventory: () -> Inventory
+  ) -> CurrentInventory {
+    let (inventory, displayID, spaceID) = activeInventory(
+      readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
+      readTopology: readInventory, inventoryAt: \.self
+    )
+    return CurrentInventory(inventory: inventory, displayID: displayID, spaceID: spaceID)
+  }
+
+  internal static func relativeInventory(
+    readDisplayIdentifier: () -> String?,
+    readSpaceID: () -> UInt64?,
+    readOrderedInventory: () -> OrderedInventory
+  ) -> RelativeInventory {
+    let (ordered, displayID, spaceID) = activeInventory(
+      readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
+      readTopology: readOrderedInventory, inventoryAt: \.inventory
+    )
+    return RelativeInventory(ordered: ordered, displayID: displayID, spaceID: spaceID)
+  }
+
+  private static func activeInventory<Topology>(
+    readDisplayIdentifier: () -> String?,
+    readSpaceID: () -> UInt64?,
+    readTopology: () -> Topology,
+    inventoryAt inventoryPath: KeyPath<Topology, Inventory>
+  ) -> (Topology, UInt32?, UInt64?) {
+    let displayBefore = validUUID(readDisplayIdentifier())
+    let spaceBefore = readSpaceID()
+    let topology = readTopology()
+    let spaceAfter = readSpaceID()
+    let displayAfter = validUUID(readDisplayIdentifier())
+    let inventory = topology[keyPath: inventoryPath]
+
+    var displayID: UInt32?
+    if let displayBefore, displayBefore == displayAfter {
+      let matches = inventory.displays?.filter { $0.uuid == displayBefore }
+      if matches?.count == 1 { displayID = matches?.first?.id }
+    }
+
+    var spaceID: UInt64?
+    if let spaceBefore, spaceBefore != 0, spaceBefore == spaceAfter {
+      let groups = inventory.spaceGroups?.filter { group in group.spaces.contains { $0.id == spaceBefore } }
+      if groups?.count == 1, groups?.first?.currentSpaceID == spaceBefore { spaceID = spaceBefore }
+    }
+
+    return (topology, displayID, spaceID)
   }
 
   /// Reads online displays without querying managed Space data.
@@ -135,7 +253,7 @@ public extension Spaces {
     return UInt64(number.stringValue)
   }
 
-  private static func validUUID(_ value: Any?) -> UUID? {
+  internal static func validUUID(_ value: Any?) -> UUID? {
     guard let string = value as? String, let uuid = UUID(uuidString: string),
           uuid != UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) else { return nil }
     return uuid

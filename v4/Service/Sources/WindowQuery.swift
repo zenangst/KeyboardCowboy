@@ -12,6 +12,41 @@ enum WindowQuery {
     let spaceIDs: Set<UInt64>
   }
 
+  struct FrontmostApplication {
+    let processIdentifier: pid_t
+    let launchDate: Date?
+    let isTerminated: Bool
+    var native: NSRunningApplication? = nil
+
+    static func observe() -> Self? {
+      guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+
+      return .init(processIdentifier: app.processIdentifier, launchDate: app.launchDate,
+                   isTerminated: app.isTerminated, native: app)
+    }
+
+    func representsSameApplication(as other: Self?) -> Bool {
+      guard let other else { return false }
+
+      return processIdentifier == other.processIdentifier && native == other.native
+    }
+  }
+
+  @MainActor
+  struct Sources {
+    var nativeRows: (CGWindowListOption) -> [[String: Any]]?
+    var isAccessibilityTrusted: () -> Bool
+    var spaceIDs: @MainActor (CGWindowID) -> [UInt64]?
+    var frontmostApplication: @MainActor () -> FrontmostApplication? = FrontmostApplication.observe
+    var focusedID: @MainActor (pid_t) async throws -> CGWindowID? = WindowQuery.focusedID(in:)
+
+    static let live = Self(
+      nativeRows: { CGWindowListCopyWindowInfo($0, kCGNullWindowID) as? [[String: Any]] },
+      isAccessibilityTrusted: AXIsProcessTrusted,
+      spaceIDs: Spaces.windowSpaceIDs,
+    )
+  }
+
   static func query(_ selector: ServiceIPC.WindowSelector) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
     switch selector {
     case .id(let id):
@@ -23,14 +58,17 @@ enum WindowQuery {
     }
   }
 
-  private static func windows(on selector: ServiceIPC.SpaceSelector) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
-    let target = try membershipTarget(for: selector, in: Spaces.inventory())
-    let inventory = try await list(.all)
-    // The focus lookup can suspend before the window inventory and membership reads.
-    guard (try? membershipTarget(for: selector, in: Spaces.inventory())) == target
+  static func windows(
+    on selector: ServiceIPC.SpaceSelector, includeFocus: Bool = true,
+    inventory: @MainActor () -> Spaces.Inventory = Spaces.inventory, using sources: Sources = .live,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    let target = try membershipTarget(for: selector, in: inventory())
+    let windows = try await list(.all, includeFocus: includeFocus, using: sources)
+    // Recheck topology across the window inventory and membership reads.
+    guard (try? membershipTarget(for: selector, in: inventory())) == target
     else { throw .queryMembershipUnavailable }
 
-    return try windows(in: inventory, matching: target.spaceIDs)
+    return try self.windows(in: windows, matching: target.spaceIDs)
   }
 
   nonisolated static func membershipTarget(
@@ -58,6 +96,36 @@ enum WindowQuery {
     return .init(windows: matches, focusedWindowID: inventory.focusedWindowID == id ? id : nil)
   }
 
+  static func current(using sources: Sources = .live) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    let snapshot = try await listSnapshot(.focused, includeFocus: true, using: sources)
+    let selection = try current(in: snapshot.list)
+    guard let frontmost = snapshot.frontmost, let id = selection.focusedWindowID else {
+      throw .queryCurrentUnavailable
+    }
+
+    func isStillFrontmost() -> Bool {
+      guard let observed = sources.frontmostApplication(), frontmost.representsSameApplication(as: observed),
+            !frontmost.isTerminated, !observed.isTerminated else { return false }
+
+      return frontmost.launchDate == nil || observed.launchDate == frontmost.launchDate
+    }
+
+    // Focus can move between windows while the frontmost application stays the same.
+    guard isStillFrontmost(), (try? await sources.focusedID(frontmost.processIdentifier)) == id,
+          isStillFrontmost() else { throw .queryCurrentUnavailable }
+
+    return selection
+  }
+
+  nonisolated static func current(in inventory: ServiceIPC.WindowList) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    guard let id = inventory.focusedWindowID, id != 0,
+          inventory.windows.count == 1, inventory.windows.first?.id == id else {
+      throw .queryCurrentUnavailable
+    }
+
+    return inventory
+  }
+
   nonisolated static func windows(
     in inventory: ServiceIPC.WindowList, matching spaceIDs: Set<UInt64>,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
@@ -72,22 +140,31 @@ enum WindowQuery {
     return .init(windows: matches, focusedWindowID: matches.contains { $0.id == focus } ? focus : nil)
   }
 
-  static func list(_ scope: ServiceIPC.WindowScope) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
-    let trusted = AXIsProcessTrusted()
+  static func list(
+    _ scope: ServiceIPC.WindowScope, includeFocus: Bool = true, using sources: Sources = .live,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    try await listSnapshot(scope, includeFocus: includeFocus, using: sources).list
+  }
+
+  private static func listSnapshot(
+    _ scope: ServiceIPC.WindowScope, includeFocus: Bool, using sources: Sources,
+  ) async throws(ServiceIPC.Failure) -> (list: ServiceIPC.WindowList, frontmost: FrontmostApplication?) {
+    let readFocus = scope == .focused || includeFocus
+    let trusted = readFocus && sources.isAccessibilityTrusted()
     if scope == .focused, !trusted { throw .accessibilityRequired }
 
-    let frontmost = NSWorkspace.shared.frontmostApplication
+    let frontmost = readFocus ? sources.frontmostApplication() : nil
     let candidate = if trusted, let frontmost {
-      try? await focusedID(in: frontmost.processIdentifier)
+      try? await sources.focusedID(frontmost.processIdentifier)
     } else {
       nil as CGWindowID?
     }
     let options: CGWindowListOption = [scope == .all ? .optionAll : .optionOnScreenOnly, .excludeDesktopElements]
-    guard let inventory = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+    guard let inventory = sources.nativeRows(options) else {
       throw .windowQueryFailed
     }
 
-    let focus = if let candidate, let frontmost, NSWorkspace.shared.frontmostApplication == frontmost,
+    let focus = if let candidate, let frontmost, frontmost.representsSameApplication(as: sources.frontmostApplication()),
                    inventory.filter({ $0[kCGWindowNumber as String] as? CGWindowID == candidate }).count == 1 {
       candidate
     } else {
@@ -106,11 +183,12 @@ enum WindowQuery {
       let isOnScreen = scope != .all || row[kCGWindowIsOnscreen as String] as? Bool == true
       if scope == .focused, id != focus || pid != frontmost?.processIdentifier || !isOnScreen { return nil }
       return .init(id: id, pid: pid, app: app, bundleID: bundles[pid] ?? nil, layer: layer, isOnScreen: isOnScreen,
-                    frame: frame, spaceIDs: Spaces.windowSpaceIDs(id))
+                    frame: frame, spaceIDs: sources.spaceIDs(id))
     }
-    return .init(windows: rows, focusedWindowID: rows.first {
+    let list = ServiceIPC.WindowList(windows: rows, focusedWindowID: rows.first {
       $0.id == focus && $0.pid == frontmost?.processIdentifier && $0.isOnScreen
     }?.id)
+    return (list, frontmost)
   }
 
   nonisolated static func frame(

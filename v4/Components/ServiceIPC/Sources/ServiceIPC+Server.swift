@@ -15,6 +15,9 @@ public extension ServiceIPC {
     public typealias QuerySpaces = @Sendable (SpaceSelector) async throws(Failure) -> SpaceList
     public typealias QueryWindows = @Sendable (WindowSelector) async throws(Failure) -> WindowList
     public typealias QueryWindowDetails = @Sendable (UInt32, [WindowField]) async throws(Failure) -> WindowDetails
+    public typealias QueryDisplayOwner = @Sendable (DisplayOwnerSelector) async throws(Failure) -> DisplayList
+    public typealias QuerySpacesForWindow = @Sendable (UInt32) async throws(Failure) -> SpaceList
+    public typealias ProjectInventory = @Sendable (InventoryListQuery, [String]) async throws(Failure) -> InventoryProjection
     internal typealias Execution = @Sendable () async throws(Failure) -> ExecutionResult
 
     private let source: any DispatchSourceRead
@@ -32,6 +35,16 @@ public extension ServiceIPC {
       querySpaces: QuerySpaces? = nil,
       queryWindows: QueryWindows? = nil,
       queryWindowDetails: QueryWindowDetails? = nil,
+      queryDisplayOwner: QueryDisplayOwner? = nil,
+      querySpacesForWindow: QuerySpacesForWindow? = nil,
+      projectInventory: ProjectInventory? = nil,
+      currentDisplay: ListDisplays? = nil,
+      currentSpace: ListSpaces? = nil,
+      currentWindow: (@Sendable () async throws(Failure) -> WindowList)? = nil,
+      displayAtIndex: (@Sendable (UInt32) async throws(Failure) -> DisplayList)? = nil,
+      spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)? = nil,
+      displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)? = nil,
+      spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -72,7 +85,10 @@ public extension ServiceIPC {
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
           listWindows: listWindows, listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay,
           querySpaces: querySpaces, queryWindows: queryWindows, queryWindowDetails: queryWindowDetails,
-          operations: operations,
+          queryDisplayOwner: queryDisplayOwner, querySpacesForWindow: querySpacesForWindow,
+          projectInventory: projectInventory, currentDisplay: currentDisplay, currentSpace: currentSpace,
+          currentWindow: currentWindow, displayAtIndex: displayAtIndex, spaceAtIndex: spaceAtIndex,
+          displayOrdered: displayOrdered, spaceOrdered: spaceOrdered, operations: operations,
         )
       }
       source.setCancelHandler {
@@ -96,7 +112,14 @@ public extension ServiceIPC {
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
       runCommand: RunCommand?, listWindows: ListWindows?, listDisplays: ListDisplays?, listSpaces: ListSpaces?,
       queryDisplay: QueryDisplay?, querySpaces: QuerySpaces?, queryWindows: QueryWindows?,
-      queryWindowDetails: QueryWindowDetails?, operations: Operations,
+      queryWindowDetails: QueryWindowDetails?, queryDisplayOwner: QueryDisplayOwner?,
+      querySpacesForWindow: QuerySpacesForWindow?, projectInventory: ProjectInventory?,
+      currentDisplay: ListDisplays?, currentSpace: ListSpaces?,
+      currentWindow: (@Sendable () async throws(Failure) -> WindowList)?,
+      displayAtIndex: (@Sendable (UInt32) async throws(Failure) -> DisplayList)?,
+      spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)?,
+      displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)?,
+      spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)?, operations: Operations,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -104,16 +127,26 @@ public extension ServiceIPC {
       try Socket.verifyPeer(client)
       let deadline = DispatchTime.now() + .seconds(2)
       let bytes = try Socket.receive(client, deadline: deadline)
-      let request = try? JSONDecoder().decode(Request.self, from: bytes)
+      let request = (try? JSONDecoder().decode(Request.self, from: bytes))
+        ?? Request.recoverEnvelope(from: bytes)
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
         do throws(Failure) {
           var windowFields: [WindowField]?
-          if let selectorID = method.selectorIDField {
-            // Codable ignores unknown keys and treats null as missing. Require the exact selector request fields.
-            var expectedKeys: Set = ["protocolVersion", "requestID", "method", selectorID]
+          var orderedSelector: OrderedSelector?
+          if method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery || method.selectorIDField != nil {
+            // Codable ignores unknown keys and treats null as missing. Require the exact request fields.
+            var expectedKeys: Set = ["protocolVersion", "requestID", "method"]
+            if let selectorID = method.selectorIDField { expectedKeys.insert(selectorID) }
+            if method.isIndexQuery { expectedKeys.insert("index") }
+            if method.isOrderedQuery { expectedKeys.insert("selector") }
             if method == .windowDetails { expectedKeys.insert("fields") }
             guard let fields = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
                   Set(fields.keys) == expectedKeys else { throw .invalidRequest }
+            if method.isOrderedQuery {
+              guard let name = fields["selector"] as? String, let selector = OrderedSelector(rawValue: name)
+              else { throw .invalidRequest }
+              orderedSelector = selector
+            }
             if method == .windowDetails {
               guard let names = fields["fields"] as? [String] else { throw .invalidRequest }
               let selection = names.compactMap(WindowField.init(rawValue:))
@@ -122,10 +155,16 @@ public extension ServiceIPC {
               windowFields = selection
             }
           }
+          let projection = method == .inventoryProject ? try InventoryProjectionRequest.validated(from: bytes) : nil
           if let execute = try execution(
             for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
             listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay, querySpaces: querySpaces,
-            queryWindows: queryWindows, queryWindowDetails: queryWindowDetails, windowFields: windowFields,
+            queryWindows: queryWindows, queryWindowDetails: queryWindowDetails, queryDisplayOwner: queryDisplayOwner,
+            querySpacesForWindow: querySpacesForWindow, windowFields: windowFields,
+            projection: projection, projectInventory: projectInventory, currentDisplay: currentDisplay,
+            currentSpace: currentSpace, currentWindow: currentWindow,
+            displayAtIndex: displayAtIndex, spaceAtIndex: spaceAtIndex,
+            orderedSelector: orderedSelector, displayOrdered: displayOrdered, spaceOrdered: spaceOrdered,
           ) {
             let run = try operations.start(
               request, method: method, replyClient: method.isDetached ? nil : client, execute: execute,
@@ -168,7 +207,15 @@ public extension ServiceIPC {
       for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
       listDisplays: ListDisplays?, listSpaces: ListSpaces?, queryDisplay: QueryDisplay?,
       querySpaces: QuerySpaces?, queryWindows: QueryWindows?, queryWindowDetails: QueryWindowDetails?,
-      windowFields: [WindowField]?,
+      queryDisplayOwner: QueryDisplayOwner?, querySpacesForWindow: QuerySpacesForWindow?, windowFields: [WindowField]?,
+      projection: InventoryProjectionRequest?, projectInventory: ProjectInventory?,
+      currentDisplay: ListDisplays?, currentSpace: ListSpaces?,
+      currentWindow: (@Sendable () async throws(Failure) -> WindowList)?,
+      displayAtIndex: (@Sendable (UInt32) async throws(Failure) -> DisplayList)?,
+      spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)?,
+      orderedSelector: OrderedSelector?,
+      displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)?,
+      spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
       guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
@@ -176,6 +223,7 @@ public extension ServiceIPC {
       else { throw .invalidRequest }
       guard method.selectorIDField != nil || (request.displayID == nil && request.spaceID == nil && request.windowID == nil)
       else { throw .invalidRequest }
+      guard method.isIndexQuery || request.index == nil else { throw .invalidRequest }
 
       switch method {
       case .workflowRun, .workflowRunTracked, .workflowRunDetached:
@@ -215,6 +263,15 @@ public extension ServiceIPC {
         guard let id = request.displayID, id != 0 else { throw .invalidRequest }
         guard let queryDisplay else { throw .unsupportedMethod }
         return { () async throws(Failure) in .displayList(try await queryDisplay(id)) }
+      case .displayListOnSpace, .displayListOnWindow:
+        let selector: DisplayOwnerSelector
+        switch (request.spaceID, request.windowID) {
+        case let (id?, nil) where id != 0: selector = .space(id)
+        case let (nil, id?) where id != 0: selector = .window(id)
+        default: throw .invalidRequest
+        }
+        guard let queryDisplayOwner else { throw .unsupportedMethod }
+        return { () async throws(Failure) in .displayList(try await queryDisplayOwner(selector)) }
       case .spaceGet, .spaceListOnDisplay:
         let selector: SpaceSelector
         switch (request.spaceID, request.displayID) {
@@ -224,6 +281,10 @@ public extension ServiceIPC {
         }
         guard let querySpaces else { throw .unsupportedMethod }
         return { () async throws(Failure) in .spaceList(try await querySpaces(selector)) }
+      case .spaceListForWindow:
+        guard let id = request.windowID, id != 0 else { throw .invalidRequest }
+        guard let querySpacesForWindow else { throw .unsupportedMethod }
+        return { () async throws(Failure) in .spaceList(try await querySpacesForWindow(id)) }
       case .windowGet, .windowListOnDisplay, .windowListOnSpace:
         let selector: WindowSelector
         switch (request.windowID, request.displayID, request.spaceID) {
@@ -241,6 +302,55 @@ public extension ServiceIPC {
           let details = try await queryWindowDetails(id, fields)
           guard details.matches(id, requestedFields: fields) else { throw .invalidResponse }
           return .windowDetails(details)
+        }
+      case .inventoryProject:
+        guard let projection else { throw .invalidRequest }
+        guard let projectInventory else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let result = try await projectInventory(projection.query, projection.fields)
+          guard result.matches(projection.query, fields: projection.fields) else { throw .invalidResponse }
+          return .inventoryProjection(result)
+        }
+      case .displayCurrent:
+        guard let currentDisplay else { throw .unsupportedMethod }
+        return { () async throws(Failure) in .displayList(try await currentDisplay()) }
+      case .spaceCurrent:
+        guard let currentSpace else { throw .unsupportedMethod }
+        return { () async throws(Failure) in .spaceList(try await currentSpace()) }
+      case .windowCurrent:
+        guard let currentWindow else { throw .unsupportedMethod }
+        return { () async throws(Failure) in .windowList(try await currentWindow()) }
+      case .displayAtIndex:
+        guard let index = request.index, index > 0 else { throw .invalidRequest }
+        guard let displayAtIndex else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let displays = try await displayAtIndex(index)
+          guard displays.isValidSingleResult else { throw .invalidResponse }
+          return .displayList(displays)
+        }
+      case .spaceAtIndex:
+        guard let index = request.index, index > 0 else { throw .invalidRequest }
+        guard let spaceAtIndex else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let spaces = try await spaceAtIndex(index)
+          guard spaces.isValidSingleResult else { throw .invalidResponse }
+          return .spaceList(spaces)
+        }
+      case .displayOrdered:
+        guard let orderedSelector else { throw .invalidRequest }
+        guard let displayOrdered else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let displays = try await displayOrdered(orderedSelector)
+          guard displays.isValidSingleResult else { throw .invalidResponse }
+          return .displayList(displays)
+        }
+      case .spaceOrdered:
+        guard let orderedSelector else { throw .invalidRequest }
+        guard let spaceOrdered else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let spaces = try await spaceOrdered(orderedSelector)
+          guard spaces.isValidSingleResult else { throw .invalidResponse }
+          return .spaceList(spaces)
         }
       case .displayList, .spaceList, .status, .workflowList, .commandList, .runStatus, .runCancel:
         guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
@@ -266,13 +376,14 @@ public extension ServiceIPC {
       case windowDetails(WindowDetails)
       case displayList(DisplayList)
       case spaceList(SpaceList)
+      case inventoryProjection(InventoryProjection)
 
       var runState: Run.State? {
         let outcome: RunOutcome
         switch self {
         case let .workflow(value): outcome = value
         case let .command(result): outcome = result.outcome
-        case .windowList, .windowDetails, .displayList, .spaceList: return nil
+        case .windowList, .windowDetails, .displayList, .spaceList, .inventoryProjection: return nil
         }
         return outcome == .succeeded ? .succeeded : .noOp
       }
@@ -297,6 +408,8 @@ public extension ServiceIPC {
           return Response(requestID: requestID, displayList: list)
         case let .spaceList(list):
           return Response(requestID: requestID, spaceList: list)
+        case let .inventoryProjection(projection):
+          return Response(requestID: requestID, inventoryProjection: projection)
         }
       }
     }

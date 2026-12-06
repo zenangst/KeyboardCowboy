@@ -82,3 +82,122 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(Spaces.decodeSpaceGroups(rows([]) + rows([], display: firstDisplay.uuidString.lowercased()),
                                   displays: nil) == nil)
 }
+
+@Test func currentInventoryBracketsTheTopologyWithGlobalSignals() {
+  let inventory = currentFixture()
+  var calls: [String] = []
+  let current = Spaces.currentInventory(
+    readDisplayIdentifier: {
+      calls.append("display")
+      return calls.count == 1 ? secondDisplay.uuidString.lowercased() : secondDisplay.uuidString
+    },
+    readSpaceID: {
+      calls.append("space")
+      return 22
+    },
+    readInventory: {
+      calls.append("inventory")
+      return inventory
+    }
+  )
+
+  #expect(calls == ["display", "space", "inventory", "space", "display"])
+  #expect(current.displayID == 33)
+  #expect(current.spaceID == 22)
+  #expect(current.inventory.displays?.map(\.id) == [11, 33])
+  #expect(current.inventory.spaceGroups?.map(\.currentSpaceID) == [21, 22])
+  #expect(current.inventory.focusedSpaceID == nil)
+}
+
+@Test func currentInventoryRejectsOnlyTheSignalThatChanged() {
+  let inventory = currentFixture()
+  var displayIdentifiers = [secondDisplay.uuidString, firstDisplay.uuidString].makeIterator()
+  let changedDisplay = Spaces.currentInventory(
+    readDisplayIdentifier: { displayIdentifiers.next() },
+    readSpaceID: { 22 },
+    readInventory: { inventory }
+  )
+  #expect(changedDisplay.displayID == nil)
+  #expect(changedDisplay.spaceID == 22)
+
+  var spaceIDs = [UInt64(22), 21].makeIterator()
+  let changedSpace = Spaces.currentInventory(
+    readDisplayIdentifier: { secondDisplay.uuidString },
+    readSpaceID: { spaceIDs.next() },
+    readInventory: { inventory }
+  )
+  #expect(changedSpace.displayID == 33)
+  #expect(changedSpace.spaceID == nil)
+}
+
+@Test func currentInventoryRequiresAUniqueOnlineDisplayUUID() {
+  let display = Spaces.Display(id: 11, uuid: firstDisplay, frame: .zero)
+  let duplicate = Spaces.Display(id: 33, uuid: firstDisplay, frame: .zero)
+  let inventory = currentFixture(displays: [display, duplicate])
+  let ambiguous = resolveCurrent(inventory, display: firstDisplay.uuidString, space: 22)
+  #expect(ambiguous.displayID == nil)
+  #expect(ambiguous.spaceID == 22)
+
+  let singleDisplay = currentFixture(displays: [display])
+  let unknownIdentifiers: [String?] = [nil, "Main", "unknown", secondDisplay.uuidString]
+  for identifier in unknownIdentifiers {
+    let unknown = resolveCurrent(singleDisplay, display: identifier, space: 22)
+    #expect(unknown.displayID == nil)
+    #expect(unknown.spaceID == 22)
+  }
+
+  let noDisplays = resolveCurrent(currentFixture(displays: nil), display: secondDisplay.uuidString, space: 22)
+  #expect(noDisplays.displayID == nil)
+  #expect(noDisplays.spaceID == 22)
+}
+
+@Test func currentInventoryRequiresAGloballyUniqueSpaceReportedCurrentByItsGroup() {
+  let inventory = currentFixture()
+  let unknownSpaces: [UInt64?] = [nil, 0, 23, 99]
+  for id in unknownSpaces {
+    let unknown = resolveCurrent(inventory, display: secondDisplay.uuidString, space: id)
+    #expect(unknown.displayID == 33)
+    #expect(unknown.spaceID == nil)
+  }
+
+  let duplicateMembership = resolveCurrent(currentFixture(firstGroupOtherSpaceID: 22),
+                                           display: secondDisplay.uuidString, space: 22)
+  #expect(duplicateMembership.displayID == 33)
+  #expect(duplicateMembership.spaceID == nil)
+
+  let noGroups = Spaces.Inventory(displays: inventory.displays, spaceGroups: nil)
+  let unknownTopology = resolveCurrent(noGroups, display: secondDisplay.uuidString, space: 22)
+  #expect(unknownTopology.displayID == 33)
+  #expect(unknownTopology.spaceID == nil)
+}
+
+@Test func currentInventoryCanVerifyTheSpaceInASharedGroup() {
+  let displays = currentFixture().displays
+  let rows: [[String: Any]] = [
+    ["Display Identifier": "Main", "Current Space": ["id64": 22], "Spaces": [["id64": 22]]],
+  ]
+  let inventory = Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))
+  let current = resolveCurrent(inventory, display: "Main", space: 22)
+  #expect(current.displayID == nil)
+  #expect(current.spaceID == 22)
+}
+
+private func resolveCurrent(_ inventory: Spaces.Inventory, display: String?, space: UInt64?) -> Spaces.CurrentInventory {
+  Spaces.currentInventory(readDisplayIdentifier: { display }, readSpaceID: { space }, readInventory: { inventory })
+}
+
+private func currentFixture(
+  displays: [Spaces.Display]? = [
+    Spaces.Display(id: 11, uuid: firstDisplay, frame: .zero),
+    Spaces.Display(id: 33, uuid: secondDisplay, frame: .zero),
+  ],
+  firstGroupOtherSpaceID: UInt64 = 20
+) -> Spaces.Inventory {
+  let rows: [[String: Any]] = [
+    ["Display Identifier": firstDisplay.uuidString,
+     "Current Space": ["id64": 21], "Spaces": [["id64": 21], ["id64": firstGroupOtherSpaceID]]],
+    ["Display Identifier": secondDisplay.uuidString,
+     "Current Space": ["id64": 22], "Spaces": [["id64": 22], ["id64": 23]]],
+  ]
+  return Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))
+}

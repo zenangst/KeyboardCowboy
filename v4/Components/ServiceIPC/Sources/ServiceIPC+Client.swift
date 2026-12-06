@@ -31,6 +31,10 @@ public extension ServiceIPC {
     try request(.windowList, at: endpoint, windowScope: scope)
   }
 
+  static func windowCurrent(at endpoint: Endpoint) throws -> Response {
+    try request(.windowCurrent, at: endpoint)
+  }
+
   static func windowGet(_ id: UInt32, at endpoint: Endpoint) throws -> Response {
     try request(.windowGet, at: endpoint, windowID: id)
   }
@@ -53,6 +57,29 @@ public extension ServiceIPC {
     try request(.displayList, at: endpoint)
   }
 
+  static func displayCurrent(at endpoint: Endpoint) throws -> Response {
+    try request(.displayCurrent, at: endpoint)
+  }
+
+  /// Looks up a display by its one-based index in the Service's display order.
+  static func displayAtIndex(_ index: UInt32, at endpoint: Endpoint) throws -> Response {
+    guard index > 0 else { throw Failure.invalidRequest }
+    return try request(.displayAtIndex, at: endpoint, index: index)
+  }
+
+  /// Selects one display in the Service's display order.
+  static func displayOrdered(_ selector: OrderedSelector, at endpoint: Endpoint) throws -> Response {
+    try request(.displayOrdered, at: endpoint, orderedSelector: selector)
+  }
+
+  static func displayList(onSpace id: UInt64, at endpoint: Endpoint) throws -> Response {
+    try request(.displayListOnSpace, at: endpoint, spaceID: id)
+  }
+
+  static func displayList(onWindow id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.displayListOnWindow, at: endpoint, windowID: id)
+  }
+
   static func displayGet(_ id: UInt32, at endpoint: Endpoint) throws -> Response {
     try request(.displayGet, at: endpoint, displayID: id)
   }
@@ -61,12 +88,37 @@ public extension ServiceIPC {
     try request(.spaceList, at: endpoint)
   }
 
+  static func spaceCurrent(at endpoint: Endpoint) throws -> Response {
+    try request(.spaceCurrent, at: endpoint)
+  }
+
+  /// Looks up a Space by its one-based index in the Service's Space order.
+  static func spaceAtIndex(_ index: UInt32, at endpoint: Endpoint) throws -> Response {
+    guard index > 0 else { throw Failure.invalidRequest }
+    return try request(.spaceAtIndex, at: endpoint, index: index)
+  }
+
+  /// Selects one Space in the Service's Space order.
+  static func spaceOrdered(_ selector: OrderedSelector, at endpoint: Endpoint) throws -> Response {
+    try request(.spaceOrdered, at: endpoint, orderedSelector: selector)
+  }
+
   static func spaceGet(_ id: UInt64, at endpoint: Endpoint) throws -> Response {
     try request(.spaceGet, at: endpoint, spaceID: id)
   }
 
   static func spaceList(onDisplay id: UInt32, at endpoint: Endpoint) throws -> Response {
     try request(.spaceListOnDisplay, at: endpoint, displayID: id)
+  }
+
+  static func spaceList(forWindow id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.spaceListForWindow, at: endpoint, windowID: id)
+  }
+
+  /// Requests exactly the specified inventory columns. Unavailable optional fields are returned as null.
+  static func projectInventory(_ query: InventoryListQuery, fields: [String], at endpoint: Endpoint) throws -> Response {
+    guard query.isValid(fields: fields) else { throw Failure.invalidRequest }
+    return try request(.inventoryProject, at: endpoint, projection: (query, fields))
   }
 
   /// Submits a command. Detached runs cannot request stdout.
@@ -113,11 +165,21 @@ public extension ServiceIPC {
     let fields: [WindowField]
   }
 
+  private struct OrderedRequest: Encodable {
+    let protocolVersion: Int
+    let requestID: UUID
+    let method: String
+    let selector: OrderedSelector
+  }
+
+  private typealias ProjectionSelection = (query: InventoryListQuery, fields: [String])
+
   private static func request(
     _ method: Method, at endpoint: Endpoint, requestID: UUID? = nil, workflowID: String? = nil,
     commandID: String? = nil, commandArgument: String? = nil, applicationBundleID: String? = nil,
     windowScope: WindowScope? = nil, runID: UUID? = nil,
     displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil, windowFields: [WindowField]? = nil,
+    projection: ProjectionSelection? = nil, index: UInt32? = nil, orderedSelector: OrderedSelector? = nil,
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
@@ -125,7 +187,7 @@ public extension ServiceIPC {
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
       applicationBundleID: applicationBundleID, windowScope: windowScope, runID: runID,
-      displayID: displayID, spaceID: spaceID, windowID: windowID,
+      displayID: displayID, spaceID: spaceID, windowID: windowID, index: index,
     )
     let frame: Data
     do {
@@ -133,6 +195,16 @@ public extension ServiceIPC {
         frame = try Socket.encodeFrame(WindowDetailsRequest(
           protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
           windowID: windowID, fields: windowFields,
+        ))
+      } else if let projection {
+        frame = try Socket.encodeFrame(InventoryProjectionRequest(
+          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
+          query: projection.query, fields: projection.fields,
+        ))
+      } else if let orderedSelector {
+        frame = try Socket.encodeFrame(OrderedRequest(
+          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
+          selector: orderedSelector,
         ))
       } else {
         frame = try Socket.encodeFrame(request)
@@ -151,7 +223,8 @@ public extension ServiceIPC {
     do {
       let replyDeadline = method.unknownOutcome != nil ? DispatchTime.now() + .seconds(10) : deadline
       return try readResponse(
-        for: request, method: method, windowFields: windowFields, from: descriptor, deadline: replyDeadline,
+        for: request, method: method, windowFields: windowFields, projection: projection,
+        from: descriptor, deadline: replyDeadline,
       )
     } catch {
       if let unknown = method.unknownOutcome { throw unknown }
@@ -160,8 +233,8 @@ public extension ServiceIPC {
   }
 
   private static func readResponse(
-    for request: Request, method: Method, windowFields: [WindowField]?, from descriptor: Int32,
-    deadline: DispatchTime,
+    for request: Request, method: Method, windowFields: [WindowField]?, projection: ProjectionSelection?,
+    from descriptor: Int32, deadline: DispatchTime,
   ) throws -> Response {
     let bytes = try Socket.receive(descriptor, deadline: deadline, limit: method.responseLimit)
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
@@ -180,8 +253,20 @@ public extension ServiceIPC {
             details.matches(windowID, requestedFields: windowFields) else { throw Failure.invalidResponse }
       payloads.append(.windowDetails)
     }
-    if response.displayList != nil { payloads.append(.displayList) }
-    if response.spaceList != nil { payloads.append(.spaceList) }
+    let requiresSingleResult = method.isIndexQuery || method.isOrderedQuery
+    if let displays = response.displayList {
+      guard !requiresSingleResult || displays.isValidSingleResult else { throw Failure.invalidResponse }
+      payloads.append(.displayList)
+    }
+    if let spaces = response.spaceList {
+      guard !requiresSingleResult || spaces.isValidSingleResult else { throw Failure.invalidResponse }
+      payloads.append(.spaceList)
+    }
+    if let inventory = response.inventoryProjection {
+      guard let projection, inventory.matches(projection.query, fields: projection.fields)
+      else { throw Failure.invalidResponse }
+      payloads.append(.inventoryProject)
+    }
     if let run = response.run {
       guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
       payloads.append(.runStatus)
@@ -191,9 +276,11 @@ public extension ServiceIPC {
     case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
          .commandRunWithOutputTracked: Method.commandRun
     case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
-    case .displayGet: Method.displayList
-    case .spaceGet, .spaceListOnDisplay: Method.spaceList
-    case .windowGet, .windowListOnDisplay, .windowListOnSpace: Method.windowList
+    case .displayGet, .displayListOnSpace, .displayListOnWindow, .displayCurrent, .displayAtIndex,
+         .displayOrdered: Method.displayList
+    case .spaceGet, .spaceListOnDisplay, .spaceListForWindow, .spaceCurrent, .spaceAtIndex,
+         .spaceOrdered: Method.spaceList
+    case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent: Method.windowList
     default: method
     }
     guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }

@@ -72,6 +72,38 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         try await WindowQuery.query(selector)
       }, queryWindowDetails: { id, fields async throws(ServiceIPC.Failure) in
         try await WindowDetailsQuery.query(id, fields: fields)
+      }, queryDisplayOwner: { selector async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.displayOwner(selector)
+      }, querySpacesForWindow: { id async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.spaces(forWindow: id)
+      }, projectInventory: { query, fields async throws(ServiceIPC.Failure) in
+        try await InventoryProjectionQuery.project(query, fields: fields)
+      }, currentDisplay: { () async throws(ServiceIPC.Failure) in
+        let current = await Spaces.currentInventory()
+        return try InventoryQuery.currentDisplay(current.displayID, in: current.inventory)
+      }, currentSpace: { () async throws(ServiceIPC.Failure) in
+        let current = await Spaces.currentInventory()
+        return try InventoryQuery.currentSpace(current.spaceID, in: current.inventory)
+      }, currentWindow: { () async throws(ServiceIPC.Failure) in
+        try await WindowQuery.current()
+      }, displayAtIndex: { index async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.displayAtIndex(index, in: Spaces.orderedInventory())
+      }, spaceAtIndex: { index async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.spaceAtIndex(index, in: Spaces.orderedInventory())
+      }, displayOrdered: { selector async throws(ServiceIPC.Failure) in
+        if selector.requiresCurrent {
+          let snapshot = await Spaces.relativeInventory()
+          return try InventoryQuery.displayOrdered(selector, in: snapshot.ordered, currentID: snapshot.displayID)
+        }
+
+        return try await InventoryQuery.displayOrdered(selector, in: Spaces.orderedInventory())
+      }, spaceOrdered: { selector async throws(ServiceIPC.Failure) in
+        if selector.requiresCurrent {
+          let snapshot = await Spaces.relativeInventory()
+          return try InventoryQuery.spaceOrdered(selector, in: snapshot.ordered, currentID: snapshot.spaceID)
+        }
+
+        return try await InventoryQuery.spaceOrdered(selector, in: Spaces.orderedInventory())
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")

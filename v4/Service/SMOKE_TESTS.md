@@ -52,6 +52,31 @@ titles, move windows, or change permissions. If the test Service can
 identify the focused window, the script requires a live AX role; otherwise
 it reports that check as skipped. The independent minimized, hidden, and
 off-screen cases are covered by automated fixtures.
+Use `--reverse-queries` with a pre-reverse-query bundle first to check that
+the replacement maps a Space and an on-screen window to their display,
+and returns the window's observed Space memberships. This does not switch
+Spaces, focus a window, or request Accessibility.
+Use `--list-fields` with a pre-projection bundle first. It compares signed
+projected rows with ordinary inventories, checks filtered Space and window
+lists on macOS 27, and verifies refusal by an older Service. No titles or
+Accessibility-only fields are requested.
+Use `--current` with a pre-current-selector bundle first to compare
+the replacement's active display and Space with its inventories and
+current window with its existing verified focus query. The test does not
+move the pointer, change focus, or grant permissions. Optionally set
+`KC_SMOKE_YABAI_REFERENCE` to a running yabai client binary to compare
+active display and Space with a stable independent read. For multi-display
+acceptance, repeat with a non-first display active.
+Use `--indexes` with a pre-index-selector bundle first to verify
+`display get index:N` and `space get index:N` without rearranging
+anything. With `KC_SMOKE_YABAI_REFERENCE` set, it compares every index
+against a stable yabai inventory using native display arrangement order.
+Use `--ordered` with a pre-ordered-selector bundle to verify `first`,
+`last`, `prev`, and `next`. Setting `KC_SMOKE_YABAI_REFERENCE` compares
+all four selectors for each domain. Relative comparisons require matching
+stable current IDs and treat a failure as an edge only at the verified
+end of the reference order. Without the reference, only `first` is
+checked against index 1. The test never switches Spaces.
 
 ## Synthetic Space swipe probe (macOS 27)
 
