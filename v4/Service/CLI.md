@@ -10,8 +10,14 @@ Start the v4 Service first; `kc` does not launch it. The command syntax is:
 ```text
 kc status [--json]
 kc display list [--json]
+kc display get <display-id> [--json]
 kc space list [--json]
+kc space list --display <display-id> [--json]
+kc space get <space-id> [--json]
 kc window list [--all] [--json]
+kc window list --display <display-id> [--json]
+kc window list --space <space-id> [--json]
+kc window get <window-id> [--json]
 kc window focused [--json]
 kc workflow list [--json]
 kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
@@ -76,6 +82,15 @@ Space output has one row per Space: display identifier, display ID,
 display UUID, current Space ID, Space ID, Space UUID, type, desktop
 number, fullscreen, and visible. Use JSON to preserve empty groups.
 
+Use `display get` or `space get` with an ID from the inventory to narrow
+the existing response to one display or Space. The Space reply retains
+its group context. `space list --display` returns the matched managed
+group, including empty Spaces. These arguments are native numeric IDs,
+not desktop numbers or display indexes. `queryTargetNotFound` means the
+ID is absent. `queryMembershipUnavailable` means the Service couldn't
+establish the relationship, for example when displays share a Space
+group that cannot be mapped to an individual display.
+
 ## Window queries
 
 `kc window list` lists on-screen WindowServer windows on all displays, in
@@ -99,6 +114,13 @@ become stale. Window titles are not returned.
 list` does not require it, but `focusedWindowID` is omitted when the Service
 cannot verify the focused window. Plain output is tab-separated ID, PID, and
 application name.
+
+`window get` looks up a native window ID, including off-screen windows.
+`window list --space` and `--display` use reported Space membership, not
+frame coordinates, and already include off-screen windows. Don't combine
+them with `--all`. A window on multiple Spaces appears at most once per
+query. A Space known to have no matching windows returns an empty list;
+unknown membership returns an error rather than an incomplete list.
 
 ## Status and saved workflows
 

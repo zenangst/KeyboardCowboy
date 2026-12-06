@@ -9,11 +9,21 @@ private let loaded = ServiceIPC.Status(serviceVersion: "fixture", configuration:
 
 private let chosenRunID = UUID(uuidString: "158E8B41-20D4-4646-A543-ABBC10387C56")!
 
+private let nativeSelectors = [
+  (["display", "get", "\(UInt32.max)"], "display.get"),
+  (["space", "get", "\(UInt64.max)"], "space.get"),
+  (["space", "list", "--display", "\(UInt32.max)"], "space.list-on-display"),
+  (["window", "get", "\(UInt32.max)"], "window.get"),
+  (["window", "list", "--display", "\(UInt32.max)"], "window.list-on-display"),
+  (["window", "list", "--space", "\(UInt64.max)"], "window.list-on-space"),
+]
+
 @Test(arguments: [
   ["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"],
   ["run", "--help"], ["run", "status", "-h"], ["run", "cancel", "--help"],
   ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
   ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
+  ["display", "get", "--help"], ["space", "get", "-h"], ["window", "get", "--help"], ["window", "list", "-h"],
 ])
 func helpIsAvailableOffline(arguments: [String]) throws {
   let fixture = try EndpointFixture()
@@ -25,6 +35,12 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   #expect(result.stdout.contains("kc run cancel <run-id> [--json]"))
   #expect(result.stdout.contains("kc display list [--json]"))
   #expect(result.stdout.contains("kc space list [--json]"))
+  #expect(result.stdout.contains("kc display get <display-id> [--json]"))
+  #expect(result.stdout.contains("kc space get <space-id> [--json]"))
+  #expect(result.stdout.contains("kc space list --display <display-id> [--json]"))
+  #expect(result.stdout.contains("kc window get <window-id> [--json]"))
+  #expect(result.stdout.contains("kc window list --display <display-id> [--json]"))
+  #expect(result.stdout.contains("kc window list --space <space-id> [--json]"))
   #expect(result.stdout.contains("--detach cannot be used with --output."))
   #expect(result.stderr.isEmpty)
 }
@@ -35,6 +51,14 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   ["status", "--unexpected", "--json"],
   ["display"], ["display", "list", "--all"], ["display", "list", "--json", "--json"],
   ["space"], ["space", "list", "extra"], ["space", "list", "--json", "--help"],
+  ["display", "get"], ["display", "get", ""], ["display", "get", "0"], ["display", "get", "+1"],
+  ["display", "get", "4294967296"], ["display", "get", "1", "--json", "--json"],
+  ["space", "get", "18446744073709551616"], ["space", "get", " 1"], ["space", "get", "0x1"],
+  ["space", "list", "--display", "--json"], ["space", "list", "--display", "1", "--all"],
+  ["window", "get", "-1"], ["window", "get", "1.0"], ["window", "get", "4294967296"],
+  ["window", "list", "--display", "4294967296"], ["window", "list", "--space", "18446744073709551616"],
+  ["window", "list", "--all", "--display", "1"], ["window", "list", "--display", "1", "--all", "--json"],
+  ["window", "list", "--space", "1", "--all"], ["window", "list", "--space", "1", "--display", "2"],
   ["command", "run", "text.insert", "literal", "--output"],
   ["command", "run", "text.insert", "", "--json"],
   ["command", "run", "shortcut.run", "--output", "--json"],
@@ -194,6 +218,95 @@ func inventoryErrorsPreserveServiceFailureWithoutRetrying(command: String, query
     #expect(plain.code == 4)
     #expect(plain.stdout.isEmpty)
     #expect(plain.stderr == failure.localizedDescription + "\n")
+  }
+}
+
+@Test(arguments: nativeSelectors)
+func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], method: String) throws {
+  let fixture = try EndpointFixture()
+  let display = ServiceIPC.DisplayList(displays: [
+    .init(id: .max, uuid: nil, frame: .init(x: 0, y: 0, width: 1920, height: 1080)),
+  ])
+  let space = ServiceIPC.SpaceList(groups: [
+    .init(displayIdentifier: "Main", displayID: .max, displayUUID: nil, currentSpaceID: 1, spaces: [
+      .init(id: .max, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: false),
+    ]),
+  ])
+  let window = ServiceIPC.WindowList(windows: [
+    .init(
+      id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: false,
+      frame: .init(x: 0, y: 0, width: 400, height: 300), spaceIDs: [.max],
+    ),
+  ], focusedWindowID: nil)
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == method)
+    #expect(request.windowScope == nil)
+    #expect(request.displayID == (method == "display.get" || method.hasSuffix("-on-display") ? .max : nil))
+    #expect(request.spaceID == (method == "space.get" || method == "window.list-on-space" ? .max : nil))
+    #expect(request.windowID == (method == "window.get" ? .max : nil))
+
+    switch arguments[0] {
+    case "display": return .init(requestID: request.requestID, displayList: display)
+    case "space": return .init(requestID: request.requestID, spaceList: space)
+    default: return .init(requestID: request.requestID, windowList: window)
+    }
+  }
+
+  let json = try fixture.runWithReply(arguments + ["--json"], reply: reply)
+  #expect(json.code == 0)
+  let response = try json.decode()
+  #expect(response.requestID != nil)
+  #expect(response.error == nil)
+  #expect(response.displayList == (arguments[0] == "display" ? display : nil))
+  #expect(response.spaceList == (arguments[0] == "space" ? space : nil))
+  #expect(response.windowList == (arguments[0] == "window" ? window : nil))
+
+  let plain = try fixture.runWithReply(arguments, reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stderr.isEmpty)
+  let expected = switch arguments[0] {
+  case "display": "\(UInt32.max)\t\t0.0\t0.0\t1920.0\t1080.0\n"
+  case "space": "Main\t\(UInt32.max)\t\t1\t\(UInt64.max)\t\t\t\t\tfalse\n"
+  default: "\(UInt32.max)\t42\tFixture\n"
+  }
+  #expect(plain.stdout == expected)
+}
+
+@Test(arguments: nativeSelectors)
+func nativeSelectorsPreserveFailuresWithoutFallingBack(arguments: [String], method: String) throws {
+  let fixture = try EndpointFixture()
+  for failure in [
+    ServiceIPC.Failure.unsupportedMethod, .queryTargetNotFound, .queryMembershipUnavailable,
+  ] {
+    let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+      #expect(request.method == method)
+      return .failed(failure, requestID: request.requestID)
+    }
+
+    let json = try fixture.runWithReply(arguments + ["--json"], reply: reply)
+    #expect(json.code == 4)
+    let response = try json.decode()
+    #expect(response.requestID != nil)
+    #expect(response.error == failure)
+
+    let plain = try fixture.runWithReply(arguments, reply: reply)
+    #expect(plain.code == 4)
+    #expect(plain.stdout.isEmpty)
+    #expect(plain.stderr == failure.localizedDescription + "\n")
+  }
+}
+
+@Test func olderServiceStillAcceptsUnfilteredWindowListAll() throws {
+  let fixture = try EndpointFixture()
+  for flags in [["--all", "--json"], ["--json", "--all"]] {
+    let json = try fixture.runWithReply(["window", "list"] + flags) { request in
+      #expect(request.method == "window.list")
+      #expect(request.windowScope == .all)
+      #expect(request.windowID == nil && request.displayID == nil && request.spaceID == nil)
+      return .init(requestID: request.requestID, windowList: .init(windows: [], focusedWindowID: nil))
+    }
+    #expect(json.code == 0)
+    #expect(try json.decode().windowList == .init(windows: [], focusedWindowID: nil))
   }
 }
 

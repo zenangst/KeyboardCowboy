@@ -135,6 +135,17 @@ public enum ServiceIPC {
     case succeeded, noOp
   }
 
+  public enum SpaceSelector: Sendable, Equatable {
+    case id(UInt64)
+    case display(UInt32)
+  }
+
+  public enum WindowSelector: Sendable, Equatable {
+    case id(UInt32)
+    case display(UInt32)
+    case space(UInt64)
+  }
+
   public struct Run: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
       case running, cancellationRequested, succeeded, noOp, failed, cancelled
@@ -171,6 +182,10 @@ public enum ServiceIPC {
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed, displayQueryFailed, spaceQueryUnavailable
+    /// The requested display, Space, or window is known to be absent.
+    case queryTargetNotFound
+    /// The requested membership could not be determined or was ambiguous.
+    case queryMembershipUnavailable
     case runNotFound, runCancelled, runIDAlreadyExists, runCapacityReached, runIDCapacityReached
 
     public var errorDescription: String? {
@@ -205,6 +220,8 @@ public enum ServiceIPC {
       case .windowQueryFailed: "The Service could not read the window inventory."
       case .displayQueryFailed: "The Service could not read the display inventory."
       case .spaceQueryUnavailable: "The Service could not read the Space inventory."
+      case .queryTargetNotFound: "The Service could not find the requested display, Space, or window."
+      case .queryMembershipUnavailable: "The Service could not determine the requested display or Space membership."
       case .runNotFound: "No run with that ID is retained by the Service."
       case .runCancelled: "The run was cancelled. Actions already taken were not undone."
       case .runIDAlreadyExists: "That run ID has already been used in this Service session."
@@ -236,6 +253,13 @@ public enum ServiceIPC {
     case windowList = "window.list"
     case displayList = "display.list"
     case spaceList = "space.list"
+    // Older Services must reject selectors instead of returning an unfiltered list.
+    case displayGet = "display.get"
+    case spaceGet = "space.get"
+    case spaceListOnDisplay = "space.list-on-display"
+    case windowGet = "window.get"
+    case windowListOnDisplay = "window.list-on-display"
+    case windowListOnSpace = "window.list-on-space"
 
     var isDetached: Bool {
       self == .workflowRunDetached || self == .commandRunDetached
@@ -262,7 +286,16 @@ public enum ServiceIPC {
     }
 
     var isInventoryQuery: Bool {
-      self == .windowList || self == .displayList || self == .spaceList
+      self == .windowList || self == .displayList || self == .spaceList || selectorIDField != nil
+    }
+
+    var selectorIDField: String? {
+      switch self {
+      case .displayGet, .spaceListOnDisplay, .windowListOnDisplay: "displayID"
+      case .spaceGet, .windowListOnSpace: "spaceID"
+      case .windowGet: "windowID"
+      default: nil
+      }
     }
 
     var unknownOutcome: Failure? {
@@ -275,10 +308,10 @@ public enum ServiceIPC {
     }
 
     var responseLimit: Int {
+      if isInventoryQuery { return 1_048_576 }
       switch self {
-      case .workflowList, .windowList, .displayList, .spaceList,
-           .commandRunWithOutput, .commandRunWithOutputTracked: 1_048_576
-      default: Socket.defaultFrameLimit
+      case .workflowList, .commandRunWithOutput, .commandRunWithOutputTracked: return 1_048_576
+      default: return Socket.defaultFrameLimit
       }
     }
   }
@@ -293,6 +326,9 @@ public enum ServiceIPC {
     var applicationBundleID: String? = nil
     var windowScope: WindowScope? = nil
     var runID: UUID? = nil
+    var displayID: UInt32? = nil
+    var spaceID: UInt64? = nil
+    var windowID: UInt32? = nil
   }
 
   public struct Response: Codable, Sendable {

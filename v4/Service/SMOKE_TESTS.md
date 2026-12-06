@@ -40,6 +40,12 @@ entered the Service, and history clearing on restart with the replacement.
 Use `--inventory` with a pre-inventory bundle first to check mixed-version
 refusal and the replacement's display and Space lists without moving
 windows or switching Spaces.
+Use `--selectors` with an inventory-only bundle first to verify native-ID
+lookup and window membership filters. Run it in a logged-in graphical
+session with an on-screen window and, on macOS 27, at least one managed
+Space group linked to a display whose visible Space contains a window.
+The checks don't alter those windows or
+Spaces.
 
 ## Synthetic Space swipe probe (macOS 27)
 

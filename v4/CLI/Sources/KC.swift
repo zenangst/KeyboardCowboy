@@ -7,9 +7,15 @@ enum KC {
   private static let usage = """
   Usage: kc status [--json]
          kc window list [--all] [--json]
+         kc window list --display <display-id> [--json]
+         kc window list --space <space-id> [--json]
+         kc window get <window-id> [--json]
          kc window focused [--json]
          kc display list [--json]
+         kc display get <display-id> [--json]
          kc space list [--json]
+         kc space list --display <display-id> [--json]
+         kc space get <space-id> [--json]
          kc workflow list [--json]
          kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
          kc run status <run-id> [--json]
@@ -32,7 +38,10 @@ enum KC {
          kc command run system.notifications.dismiss [--json]
          kc command run window.focus.last [--across-spaces] [--json]
 
-  Display and space lists use tab-separated columns without headers by default.
+  Selectors take positive native IDs in decimal. Filtered window lists include
+  off-screen windows; --all is only for the unfiltered window list.
+  Inventory queries use tab-separated columns without headers by default.
+  Window: ID, PID, app.
   Display: ID, UUID, x, y, width, height.
   Space: display identifier, display ID, display UUID, current space ID, space ID,
          space UUID, type, desktop number, fullscreen, visible.
@@ -52,9 +61,12 @@ enum KC {
     switch arguments {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
          ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "list", "-h"],
+         ["window", "get", "--help"], ["window", "get", "-h"],
          ["window", "focused", "--help"], ["window", "focused", "-h"],
          ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
+         ["display", "get", "--help"], ["display", "get", "-h"],
          ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
+         ["space", "get", "--help"], ["space", "get", "-h"],
          ["workflow", "--help"], ["workflow", "-h"], ["command", "--help"], ["command", "-h"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
@@ -69,12 +81,24 @@ enum KC {
       listWindows(.visible, json: arguments.contains("--json"))
     case ["window", "list", "--all"], ["window", "list", "--all", "--json"], ["window", "list", "--json", "--all"]:
       listWindows(.all, json: arguments.contains("--json"))
+    case _ where arguments.starts(with: ["window", "list", "--display"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onDisplay:at:), printText: printWindows)
+    case _ where arguments.starts(with: ["window", "list", "--space"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onSpace:at:), printText: printWindows)
+    case _ where arguments.starts(with: ["window", "get"]):
+      runQuery(arguments.dropFirst(2), request: ServiceIPC.windowGet(_:at:), printText: printWindows)
     case ["window", "focused"], ["window", "focused", "--json"]:
       listWindows(.focused, json: arguments.contains("--json"))
     case ["display", "list"], ["display", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.displayList(at:), printText: printDisplays)
+    case _ where arguments.starts(with: ["display", "get"]):
+      runQuery(arguments.dropFirst(2), request: ServiceIPC.displayGet(_:at:), printText: printDisplays)
     case ["space", "list"], ["space", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.spaceList(at:), printText: printSpaces)
+    case _ where arguments.starts(with: ["space", "list", "--display"]):
+      runQuery(arguments.dropFirst(3), request: ServiceIPC.spaceList(onDisplay:at:), printText: printSpaces)
+    case _ where arguments.starts(with: ["space", "get"]):
+      runQuery(arguments.dropFirst(2), request: ServiceIPC.spaceGet(_:at:), printText: printSpaces)
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
@@ -95,11 +119,19 @@ enum KC {
   }
 
   private static func listWindows(_ scope: ServiceIPC.WindowScope, json: Bool) {
-    run(json: json, request: { try ServiceIPC.windowList(scope, at: $0) }) { response in
-      for window in response.windowList?.windows ?? [] {
-        print("\(window.id)\t\(window.pid)\t\(window.app)")
-      }
-    }
+    run(json: json, request: { try ServiceIPC.windowList(scope, at: $0) }, printText: printWindows)
+  }
+
+  private static func runQuery<ID: FixedWidthInteger & UnsignedInteger>(
+    _ arguments: ArraySlice<String>,
+    request: (ID, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+    printText: (ServiceIPC.Response) -> Void,
+  ) {
+    guard arguments.count == 1 || (arguments.count == 2 && arguments.last == "--json"),
+          let operand = arguments.first, operand.utf8.allSatisfy({ (48...57).contains($0) }),
+          let id = ID(operand), id > 0 else { invalidUsage() }
+
+    run(json: arguments.count == 2, request: { try request(id, $0) }, printText: printText)
   }
 
   private static func runCommand(_ arguments: ArraySlice<String>) {
@@ -324,6 +356,12 @@ enum KC {
     }
     for workflow in list.workflows {
       print("\(workflow.id)\t\(workflow.name)\t\(workflow.isEnabled ? "enabled" : "disabled")")
+    }
+  }
+
+  private static func printWindows(_ response: ServiceIPC.Response) {
+    for window in response.windowList?.windows ?? [] {
+      print("\(window.id)\t\(window.pid)\t\(window.app)")
     }
   }
 

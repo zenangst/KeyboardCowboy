@@ -31,12 +31,36 @@ public extension ServiceIPC {
     try request(.windowList, at: endpoint, windowScope: scope)
   }
 
+  static func windowGet(_ id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.windowGet, at: endpoint, windowID: id)
+  }
+
+  static func windowList(onDisplay id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.windowListOnDisplay, at: endpoint, displayID: id)
+  }
+
+  static func windowList(onSpace id: UInt64, at endpoint: Endpoint) throws -> Response {
+    try request(.windowListOnSpace, at: endpoint, spaceID: id)
+  }
+
   static func displayList(at endpoint: Endpoint) throws -> Response {
     try request(.displayList, at: endpoint)
   }
 
+  static func displayGet(_ id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.displayGet, at: endpoint, displayID: id)
+  }
+
   static func spaceList(at endpoint: Endpoint) throws -> Response {
     try request(.spaceList, at: endpoint)
+  }
+
+  static func spaceGet(_ id: UInt64, at endpoint: Endpoint) throws -> Response {
+    try request(.spaceGet, at: endpoint, spaceID: id)
+  }
+
+  static func spaceList(onDisplay id: UInt32, at endpoint: Endpoint) throws -> Response {
+    try request(.spaceListOnDisplay, at: endpoint, displayID: id)
   }
 
   /// Submits a command. Detached runs cannot request stdout.
@@ -79,12 +103,15 @@ public extension ServiceIPC {
     _ method: Method, at endpoint: Endpoint, requestID: UUID? = nil, workflowID: String? = nil,
     commandID: String? = nil, commandArgument: String? = nil, applicationBundleID: String? = nil,
     windowScope: WindowScope? = nil, runID: UUID? = nil,
+    displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil,
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
+    guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
     let request = Request(
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
       applicationBundleID: applicationBundleID, windowScope: windowScope, runID: runID,
+      displayID: displayID, spaceID: spaceID, windowID: windowID,
     )
     let frame: Data
     do {
@@ -135,6 +162,9 @@ public extension ServiceIPC {
     case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
          .commandRunWithOutputTracked: Method.commandRun
     case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
+    case .displayGet: Method.displayList
+    case .spaceGet, .spaceListOnDisplay: Method.spaceList
+    case .windowGet, .windowListOnDisplay, .windowListOnSpace: Method.windowList
     default: method
     }
     guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }

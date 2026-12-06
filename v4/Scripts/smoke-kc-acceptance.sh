@@ -3,8 +3,8 @@ set -euo pipefail
 
 root="${0:A:h:h}"
 mode="${3:-}"
-if [[ $# != 2 && ( $# != 3 || ( "$mode" != "--run-lifecycle" && "$mode" != "--inventory" ) ) ]]; then
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory]"
+if [[ $# != 2 && ( $# != 3 || ( "$mode" != "--run-lifecycle" && "$mode" != "--inventory" && "$mode" != "--selectors" ) ) ]]; then
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors]"
   exit 2
 fi
 if ! command -v jq > /dev/null; then
@@ -75,6 +75,33 @@ expect_json() {
     print -u2 "kc $*: expected exit $expected_exit and $check; got exit $actual_exit: $result"
     exit 1
   fi
+}
+
+expected_window_membership() {
+  kc window list --all --json | jq -ce --argjson spaces "$1" '
+    .windowList as $list |
+    ($list.windows | map(select(any(.spaceIDs[]?; . as $id | $spaces | index($id) != null)) | .id)) as $ids |
+    {ids: $ids, focus: (if $ids | index($list.focusedWindowID) != null then $list.focusedWindowID else null end)}
+  '
+}
+
+expect_membership_filter() {
+  local spaces="$1" before after result actual attempt
+  shift
+  for attempt in {1..5}; do
+    before="$(expected_window_membership "$spaces")"
+    result="$(kc window list "$@" --json)"
+    after="$(expected_window_membership "$spaces")"
+    [[ "$before" == "$after" ]] || continue
+    actual="$(jq -ce '.windowList | {ids: (.windows | map(.id)), focus: (.focusedWindowID // null)}' <<< "$result")"
+    if ! jq -e '.ids | length > 0' <<< "$before" > /dev/null || [[ "$actual" != "$before" ]]; then
+      print -u2 "kc window list $*: expected a nonempty membership match $before, got $actual"
+      return 1
+    fi
+    return 0
+  done
+  print -u2 "Window membership did not stabilize during the read-only check."
+  return 1
 }
 
 expect_app_absent() {
@@ -155,6 +182,12 @@ if [[ "$mode" == "--inventory" ]]; then
   KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' space list
   print "PASS: new read-only inventory clients fail clearly against the older Service"
 fi
+if [[ "$mode" == "--selectors" ]]; then
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' display get 1
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' space get 1
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' window list --space 1
+  print "PASS: older Service refuses selectors rather than returning unfiltered lists"
+fi
 
 stop_service
 check_offline
@@ -179,6 +212,30 @@ if [[ "$mode" == "--inventory" ]]; then
     expect_json 4 '.error == "spaceQueryUnavailable"' space list
   fi
   print "PASS: signed display and Space inventory replies"
+fi
+
+if [[ "$mode" == "--selectors" ]]; then
+  display_id="$(kc display list --json | jq -er '.displayList.displays[0].id')"
+  expect_json 0 ".displayList.displays | length == 1 and .[0].id == $display_id" display get "$display_id"
+
+  window_id="$(kc window list --all --json | jq -er '.windowList.windows | map(select(.isOnScreen and .layer == 0))[0].id')"
+  expect_json 0 ".windowList.windows | length == 1 and .[0].id == $window_id" window get "$window_id"
+
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    group="$(kc space list --json | jq -ec '.spaceList.groups | map(select(.displayID and .currentSpaceID))[0]')"
+    display_id="$(jq -er '.displayID' <<< "$group")"
+    space_id="$(jq -er '.currentSpaceID' <<< "$group")"
+    display_spaces="$(jq -ec '.spaces | map(.id)' <<< "$group")"
+    expect_json 0 ".spaceList.groups == [$group]" space list --display "$display_id"
+    expect_json 0 ".spaceList.groups | length == 1 and (.[0].spaces | length == 1 and .[0].id == $space_id)" space get "$space_id"
+    expect_membership_filter "[$space_id]" --space "$space_id"
+    expect_membership_filter "$display_spaces" --display "$display_id"
+    print "PASS: signed Space lookup and complete ordered WindowServer membership filters"
+  else
+    expect_json 4 '.error == "queryMembershipUnavailable"' window list --display "$display_id"
+    print "PASS: membership filters report unavailable outside macOS 27"
+  fi
+  print "PASS: signed display and window ID lookup"
 fi
 
 if [[ "$mode" == "--run-lifecycle" ]]; then

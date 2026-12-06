@@ -6,6 +6,72 @@ import Spaces
 
 @MainActor
 enum WindowQuery {
+  struct MembershipTarget: Equatable {
+    let displayIdentifier: String
+    let displayID: UInt32?
+    let spaceIDs: Set<UInt64>
+  }
+
+  static func query(_ selector: ServiceIPC.WindowSelector) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    switch selector {
+    case .id(let id):
+      try window(id, in: await list(.all))
+    case .display(let id):
+      try await windows(on: .display(id))
+    case .space(let id):
+      try await windows(on: .id(id))
+    }
+  }
+
+  private static func windows(on selector: ServiceIPC.SpaceSelector) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    let target = try membershipTarget(for: selector, in: Spaces.inventory())
+    let inventory = try await list(.all)
+    // The focus lookup can suspend before the window inventory and membership reads.
+    guard (try? membershipTarget(for: selector, in: Spaces.inventory())) == target
+    else { throw .queryMembershipUnavailable }
+
+    return try windows(in: inventory, matching: target.spaceIDs)
+  }
+
+  nonisolated static func membershipTarget(
+    for selector: ServiceIPC.SpaceSelector, in inventory: Spaces.Inventory,
+  ) throws(ServiceIPC.Failure) -> MembershipTarget {
+    let selection = try InventoryQuery.spaces(selector, in: inventory)
+    guard let group = selection.groups.first else { throw .queryMembershipUnavailable }
+
+    let ids = Set(group.spaces.map(\.id))
+    let occurrences = inventory.spaceGroups?.flatMap { group in
+      group.spaces.filter { ids.contains($0.id) }
+    }
+    guard occurrences?.count == ids.count else { throw .queryMembershipUnavailable }
+
+    return .init(displayIdentifier: group.displayIdentifier, displayID: group.displayID, spaceIDs: ids)
+  }
+
+  nonisolated static func window(
+    _ id: UInt32, in inventory: ServiceIPC.WindowList,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    let matches = inventory.windows.filter { $0.id == id }
+    guard !matches.isEmpty else { throw .queryTargetNotFound }
+    guard matches.count == 1 else { throw .queryMembershipUnavailable }
+
+    return .init(windows: matches, focusedWindowID: inventory.focusedWindowID == id ? id : nil)
+  }
+
+  nonisolated static func windows(
+    in inventory: ServiceIPC.WindowList, matching spaceIDs: Set<UInt64>,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+    guard !spaceIDs.isEmpty else { return .init(windows: [], focusedWindowID: nil) }
+
+    var matches: [ServiceIPC.WindowList.Row] = []
+    for window in inventory.windows {
+      guard let membership = window.spaceIDs else { throw .queryMembershipUnavailable }
+      if !spaceIDs.isDisjoint(with: membership) { matches.append(window) }
+    }
+    let focus = inventory.focusedWindowID
+    return .init(windows: matches, focusedWindowID: matches.contains { $0.id == focus } ? focus : nil)
+  }
+
   static func list(_ scope: ServiceIPC.WindowScope) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
     let trusted = AXIsProcessTrusted()
     if scope == .focused, !trusted { throw .accessibilityRequired }
