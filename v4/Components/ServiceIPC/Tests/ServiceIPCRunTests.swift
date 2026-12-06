@@ -26,7 +26,7 @@ import Testing
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let methods = OSAllocatedUnfairLock(initialState: [String]())
   let effects = OSAllocatedUnfairLock(initialState: 0)
-  let server = try runTestPeer(at: endpoint) { request in
+  let server = try testPeer(at: endpoint) { request in
     methods.withLock { $0.append(request.method) }
     switch request.method {
     case "workflow.run":
@@ -75,7 +75,7 @@ import Testing
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let recorded = OSAllocatedUnfairLock(initialState: UUID?.none)
-  let server = try runTestPeer(at: endpoint) { request in
+  let server = try testPeer(at: endpoint) { request in
     switch request.method {
     case "workflow.run-tracked":
       recorded.withLock { $0 = request.requestID }
@@ -408,7 +408,7 @@ private func runTestStatus() -> ServiceIPC.Status {
   .init(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 }
 
-private func runTestPeer(
+func testPeer(
   at endpoint: ServiceIPC.Endpoint, reply: @escaping @Sendable (ServiceIPC.Request) -> ServiceIPC.Response?,
 ) throws -> any DispatchSourceRead {
   try endpoint.validateDirectory(create: true)

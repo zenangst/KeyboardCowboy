@@ -31,6 +31,14 @@ public extension ServiceIPC {
     try request(.windowList, at: endpoint, windowScope: scope)
   }
 
+  static func displayList(at endpoint: Endpoint) throws -> Response {
+    try request(.displayList, at: endpoint)
+  }
+
+  static func spaceList(at endpoint: Endpoint) throws -> Response {
+    try request(.spaceList, at: endpoint)
+  }
+
   /// Submits a command. Detached runs cannot request stdout.
   /// Detachment and required tracking need a caller-supplied ID. Tracking defaults to required when an ID is supplied.
   /// Set `requireTracking` to false to use the legacy blocking method with a supplied ID.
@@ -116,6 +124,8 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     if response.windowList != nil { payloads.append(.windowList) }
+    if response.displayList != nil { payloads.append(.displayList) }
+    if response.spaceList != nil { payloads.append(.spaceList) }
     if let run = response.run {
       guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
       payloads.append(.runStatus)

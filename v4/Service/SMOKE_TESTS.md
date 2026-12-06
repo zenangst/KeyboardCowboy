@@ -37,6 +37,9 @@ Add `--run-lifecycle` with a pre-lifecycle bundle first. This tests
 new-client refusal against an older Service, then checks run lookup,
 detachment, duplicate-ID refusal, cancellation after a delayed no-op has
 entered the Service, and history clearing on restart with the replacement.
+Use `--inventory` with a pre-inventory bundle first to check mixed-version
+refusal and the replacement's display and Space lists without moving
+windows or switching Spaces.
 
 ## Synthetic Space swipe probe (macOS 27)
 

@@ -8,6 +8,8 @@ enum KC {
   Usage: kc status [--json]
          kc window list [--all] [--json]
          kc window focused [--json]
+         kc display list [--json]
+         kc space list [--json]
          kc workflow list [--json]
          kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
          kc run status <run-id> [--json]
@@ -30,6 +32,12 @@ enum KC {
          kc command run system.notifications.dismiss [--json]
          kc command run window.focus.last [--across-spaces] [--json]
 
+  Display and space lists use tab-separated columns without headers by default.
+  Display: ID, UUID, x, y, width, height.
+  Space: display identifier, display ID, display UUID, current space ID, space ID,
+         space UUID, type, desktop number, fullscreen, visible.
+  Unknown values are empty.
+
   Workflow and command runs wait by default. Add --detach to return the run ID
   and state without waiting, and --run-id <uuid> to choose the run ID.
   Both options require a Service that supports run tracking.
@@ -45,6 +53,8 @@ enum KC {
     case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
          ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "list", "-h"],
          ["window", "focused", "--help"], ["window", "focused", "-h"],
+         ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
+         ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
          ["workflow", "--help"], ["workflow", "-h"], ["command", "--help"], ["command", "-h"],
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
@@ -61,6 +71,10 @@ enum KC {
       listWindows(.all, json: arguments.contains("--json"))
     case ["window", "focused"], ["window", "focused", "--json"]:
       listWindows(.focused, json: arguments.contains("--json"))
+    case ["display", "list"], ["display", "list", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.displayList(at:), printText: printDisplays)
+    case ["space", "list"], ["space", "list", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.spaceList(at:), printText: printSpaces)
     case ["workflow", "list"], ["workflow", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.workflowList(at:), printText: printWorkflows)
     case _ where arguments.starts(with: ["workflow", "run"]):
@@ -310,6 +324,34 @@ enum KC {
     }
     for workflow in list.workflows {
       print("\(workflow.id)\t\(workflow.name)\t\(workflow.isEnabled ? "enabled" : "disabled")")
+    }
+  }
+
+  private static func printDisplays(_ response: ServiceIPC.Response) {
+    for display in response.displayList?.displays ?? [] {
+      let frame = display.frame
+      let columns = [
+        String(display.id), display.uuid?.uuidString ?? "",
+        String(frame.x), String(frame.y), String(frame.width), String(frame.height),
+      ]
+      print(columns.joined(separator: "\t"))
+    }
+  }
+
+  private static func printSpaces(_ response: ServiceIPC.Response) {
+    for group in response.spaceList?.groups ?? [] {
+      let displayColumns = [
+        group.displayIdentifier, group.displayID.map { String($0) } ?? "",
+        group.displayUUID?.uuidString ?? "", group.currentSpaceID.map { String($0) } ?? "",
+      ]
+      for space in group.spaces {
+        let spaceColumns = [
+          String(space.id), space.uuid?.uuidString ?? "", space.type.map { String($0) } ?? "",
+          space.desktopNumber.map { String($0) } ?? "", space.isFullscreen.map { String($0) } ?? "",
+          space.isVisible.map { String($0) } ?? "",
+        ]
+        print((displayColumns + spaceColumns).joined(separator: "\t"))
+      }
     }
   }
 

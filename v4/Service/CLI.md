@@ -9,6 +9,8 @@ Start the v4 Service first; `kc` does not launch it. The command syntax is:
 
 ```text
 kc status [--json]
+kc display list [--json]
+kc space list [--json]
 kc window list [--all] [--json]
 kc window focused [--json]
 kc workflow list [--json]
@@ -44,6 +46,35 @@ swift run --package-path v4/CLI kc workflow run keyboard-sequence --json
 swift run --package-path v4/CLI kc command run window.focus.cycle-stack --json
 swift run --package-path v4/CLI kc command run window.fill --json
 ```
+
+## Display and Space inventories
+
+```sh
+kc display list --json
+kc space list --json
+```
+
+`display list` reads online Core Graphics displays. `displayList.displays`
+contains each display's numeric `id`, optional `uuid`, and `frame` in
+global Core Graphics coordinates. Core Graphics display IDs are not
+display indexes or persistent hardware identifiers.
+
+On macOS 27, `space list` reads `spaceList.groups` in macOS's reported
+order, including Spaces without windows. Each group has a
+`displayIdentifier`, optional Core Graphics `displayID` and `displayUUID`,
+optional `currentSpaceID`, and its ordered `spaces`. Space rows report raw
+`id`, optional `uuid` and raw `type`, a per-group `desktopNumber` where
+known, and optional `isFullscreen` and `isVisible`. A visible Space on a
+display is not necessarily the globally focused Space. A shared Space
+group can lack a Core Graphics display ID. A successful empty list is distinct
+from `spaceQueryUnavailable`, which includes unsupported macOS versions.
+Neither query needs Accessibility or changes focus or Spaces.
+
+Plain output is tab-separated, with no header and empty columns for
+unknown values. Display columns are ID, UUID, x, y, width, and height.
+Space output has one row per Space: display identifier, display ID,
+display UUID, current Space ID, Space ID, Space UUID, type, desktop
+number, fullscreen, and visible. Use JSON to preserve empty groups.
 
 ## Window queries
 

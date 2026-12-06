@@ -45,6 +45,8 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
   #expect(try ServiceIPC.workflowList(at: endpoint).error == .noConfigurationSnapshot)
   #expect(try ServiceIPC.commandList(at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.windowList(.visible, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.displayList(at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.spaceList(at: endpoint).error == .unsupportedMethod)
 
   for (version, method, error) in [
     (ServiceIPC.protocolVersion + 1, "status", ServiceIPC.Failure.protocolMismatch),
@@ -123,6 +125,135 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
     #expect(response.requestID == request.requestID)
     #expect(response.error == .invalidRequest)
   }
+}
+
+@Test(arguments: ["display.list", "space.list"])
+func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint, listDisplays: {
+    Issue.record("Invalid request invoked the display query")
+    return .init(displays: [])
+  }, listSpaces: {
+    Issue.record("Invalid request invoked the Space query")
+    return .init(groups: [])
+  }) { status }
+  defer { server.stop() }
+
+  let id = UUID()
+  let version = ServiceIPC.protocolVersion
+  let requests = [
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, workflowID: "workflow"),
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, commandID: "window.fill"),
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, commandArgument: "argument"),
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, applicationBundleID: "com.example.app"),
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, windowScope: .all),
+    ServiceIPC.Request(protocolVersion: version, requestID: id, method: method, runID: UUID()),
+  ]
+  for request in requests {
+    let descriptor = try ServiceIPC.Socket.open()
+    defer { close(descriptor) }
+    let deadline = DispatchTime.now() + .seconds(2)
+    try ServiceIPC.Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
+    try ServiceIPC.Socket.send(request, to: descriptor, deadline: deadline)
+    let bytes = try ServiceIPC.Socket.receive(descriptor, deadline: deadline)
+    let response = try JSONDecoder().decode(ServiceIPC.Response.self, from: bytes)
+    #expect(response.requestID == id)
+    #expect(response.error == .invalidRequest)
+  }
+}
+
+@Test func exchangesDisplayAndSpaceListsWithoutRegisteringRuns() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let uuid = UUID()
+  let displays = ServiceIPC.DisplayList(displays: [
+    .init(id: 42, uuid: uuid, frame: .init(x: -640, y: 12, width: 640, height: 480)),
+  ])
+  let spaces = ServiceIPC.SpaceList(groups: [
+    .init(displayIdentifier: uuid.uuidString, displayID: 42, displayUUID: uuid, currentSpaceID: .max, spaces: [
+      .init(id: .max, uuid: uuid, type: 4, desktopNumber: 2, isFullscreen: true, isVisible: true),
+    ]),
+    .init(displayIdentifier: "unmatched", displayID: nil, displayUUID: nil, currentSpaceID: nil, spaces: [
+      .init(id: 1, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil),
+    ]),
+  ])
+  let server = try ServiceIPC.Server(at: endpoint, listDisplays: { displays }, listSpaces: { spaces }) { status }
+  defer { server.stop() }
+
+  let displayReply = try ServiceIPC.displayList(at: endpoint)
+  #expect(displayReply.displayList == displays)
+  #expect(displayReply.spaceList == nil)
+  let spaceReply = try ServiceIPC.spaceList(at: endpoint)
+  #expect(spaceReply.spaceList == spaces)
+  #expect(spaceReply.displayList == nil)
+  for response in [displayReply, spaceReply] {
+    #expect(response.run == nil)
+    #expect(try ServiceIPC.runStatus(try #require(response.requestID), at: endpoint).error == .runNotFound)
+  }
+}
+
+@Test func displayAndSpaceQueriesReturnTypedFailures() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let server = try ServiceIPC.Server(at: endpoint, listDisplays: { () throws(ServiceIPC.Failure) in
+    throw .displayQueryFailed
+  }, listSpaces: { () throws(ServiceIPC.Failure) in
+    throw .spaceQueryUnavailable
+  }) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.displayList(at: endpoint).error == .displayQueryFailed)
+  #expect(try ServiceIPC.spaceList(at: endpoint).error == .spaceQueryUnavailable)
+}
+
+@Test func inventoryQueriesUseBoundedListFrames() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let row = ServiceIPC.DisplayList.Row(id: 1, uuid: UUID(), frame: .init(x: 0, y: 0, width: 640, height: 480))
+  let displays = ServiceIPC.DisplayList(displays: Array(repeating: row, count: 100))
+  #expect(try JSONEncoder().encode(displays).count > ServiceIPC.Socket.defaultFrameLimit)
+  let spaces = ServiceIPC.SpaceList(groups: [
+    .init(
+      displayIdentifier: String(repeating: "x", count: ServiceIPC.Method.spaceList.responseLimit),
+      displayID: nil, displayUUID: nil, currentSpaceID: nil, spaces: [],
+    ),
+  ])
+  let server = try ServiceIPC.Server(at: endpoint, listDisplays: { displays }, listSpaces: { spaces }) { status }
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.displayList(at: endpoint).displayList == displays)
+  #expect(try ServiceIPC.spaceList(at: endpoint).error == .responseTooLarge)
+}
+
+@Test func rejectsMismatchedInventoryRepliesAndAcceptsLegacyStatus() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let peer = try testPeer(at: endpoint) { request in
+    switch request.method {
+    case "display.list":
+      .init(requestID: request.requestID, spaceList: .init(groups: []))
+    case "space.list":
+      .init(requestID: request.requestID, spaceList: .init(groups: []), error: .spaceQueryUnavailable)
+    case "workflow.list":
+      .init(
+        requestID: request.requestID, workflowList: .init(workflows: [], isStale: false), displayList: .init(displays: []),
+      )
+    case "status":
+      .init(requestID: request.requestID, status: status)
+    default:
+      .failed(.unsupportedMethod, requestID: request.requestID)
+    }
+  }
+  defer { peer.cancel() }
+
+  #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.displayList(at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.spaceList(at: endpoint) }
+  #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.workflowList(at: endpoint) }
+  let response = try ServiceIPC.status(at: endpoint)
+  #expect(response.status == status)
+  #expect(response.displayList == nil)
+  #expect(response.spaceList == nil)
 }
 
 @Test func exchangesWorkflowListsLargerThanTheStatusFrame() throws {

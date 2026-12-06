@@ -51,7 +51,9 @@ public extension Spaces {
     return Inventory(displays: displays, spaceGroups: decodeSpaceGroups(managedDisplaySpaceRows(), displays: displays))
   }
 
-  private static func onlineDisplays() -> [Display]? {
+  /// Reads online displays without querying managed Space data.
+  @MainActor
+  static func onlineDisplays() -> [Display]? {
     var count: UInt32 = 0
     guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return nil }
     guard count > 0 else { return [] }

@@ -2,8 +2,9 @@
 set -euo pipefail
 
 root="${0:A:h:h}"
-if [[ $# != 2 && ( $# != 3 || "$3" != "--run-lifecycle" ) ]]; then
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle]"
+mode="${3:-}"
+if [[ $# != 2 && ( $# != 3 || ( "$mode" != "--run-lifecycle" && "$mode" != "--inventory" ) ) ]]; then
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory]"
   exit 2
 fi
 if ! command -v jq > /dev/null; then
@@ -136,7 +137,7 @@ start_service
 check_online
 print "PASS: status, discovery, and saved and direct no-op runs against an absent app"
 
-if [[ $# == 3 ]]; then
+if [[ "$mode" == "--run-lifecycle" ]]; then
   old_service_id="$(/usr/bin/uuidgen)"
   KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
     expect_json 0 '.workflowRun == "noOp"' workflow run close-absent-app
@@ -149,6 +150,11 @@ if [[ $# == 3 ]]; then
   expect_app_absent
   print "PASS: the new client keeps ordinary runs compatible and refuses tracked runs on the older Service"
 fi
+if [[ "$mode" == "--inventory" ]]; then
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' display list
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' space list
+  print "PASS: new read-only inventory clients fail clearly against the older Service"
+fi
 
 stop_service
 check_offline
@@ -158,7 +164,24 @@ start_service
 check_online
 print "PASS: unchanged PATH link reaches the restarted Service after bundle replacement"
 
-if [[ $# == 3 ]]; then
+if [[ "$mode" == "--inventory" ]]; then
+  expect_json 0 '
+    .displayList.displays | type == "array" and length > 0 and
+      all(.[]; (.id | type == "number") and (.frame | has("x") and has("width")))
+  ' display list
+  if [[ "$(/usr/bin/sw_vers -productVersion)" == 27.* ]]; then
+    expect_json 0 '
+      .spaceList.groups | type == "array" and any(.[]; (.spaces | length > 0)) and
+        all(.[]; (.displayIdentifier | type == "string") and
+          (.spaces | type == "array" and all(.[]; (.id | type == "number"))))
+    ' space list
+  else
+    expect_json 4 '.error == "spaceQueryUnavailable"' space list
+  fi
+  print "PASS: signed display and Space inventory replies"
+fi
+
+if [[ "$mode" == "--run-lifecycle" ]]; then
   # Delay after a no-op step gives us a cancellation point without changing the desktop.
   jq '.configurations[0].groups[0].workflows += [
     (.configurations[0].groups[0].workflows[0]

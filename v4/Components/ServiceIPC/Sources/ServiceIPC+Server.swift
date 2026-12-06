@@ -9,6 +9,8 @@ public extension ServiceIPC {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
     public typealias RunCommand = @Sendable (CommandID, String?, String?, Bool) async throws(Failure) -> CommandResult
     public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
+    public typealias ListDisplays = @Sendable () async throws(Failure) -> DisplayList
+    public typealias ListSpaces = @Sendable () async throws(Failure) -> SpaceList
     internal typealias Execution = @Sendable () async throws(Failure) -> ExecutionResult
 
     private let source: any DispatchSourceRead
@@ -20,6 +22,8 @@ public extension ServiceIPC {
       runWorkflow: RunWorkflow? = nil,
       runCommand: RunCommand? = nil,
       listWindows: ListWindows? = nil,
+      listDisplays: ListDisplays? = nil,
+      listSpaces: ListSpaces? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -58,7 +62,7 @@ public extension ServiceIPC {
 
         try? Self.handle(
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
-          listWindows: listWindows, operations: operations,
+           listWindows: listWindows, listDisplays: listDisplays, listSpaces: listSpaces, operations: operations,
         )
       }
       source.setCancelHandler {
@@ -80,7 +84,8 @@ public extension ServiceIPC {
 
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
-      runCommand: RunCommand?, listWindows: ListWindows?, operations: Operations,
+      runCommand: RunCommand?, listWindows: ListWindows?, listDisplays: ListDisplays?, listSpaces: ListSpaces?,
+      operations: Operations,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -92,7 +97,8 @@ public extension ServiceIPC {
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
         do throws(Failure) {
           if let execute = try execution(
-            for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
+             for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
+             listDisplays: listDisplays, listSpaces: listSpaces,
           ) {
             let run = try operations.start(
               request, method: method, replyClient: method.isDetached ? nil : client, execute: execute,
@@ -133,6 +139,7 @@ public extension ServiceIPC {
 
     private static func execution(
       for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
+      listDisplays: ListDisplays?, listSpaces: ListSpaces?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
       guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
@@ -173,11 +180,20 @@ public extension ServiceIPC {
               request.commandID == nil, request.commandArgument == nil else { throw .invalidRequest }
 
         return { () async throws(Failure) in .windowList(try await listWindows(scope)) }
-      case .status, .workflowList, .commandList, .runStatus, .runCancel:
+      case .displayList, .spaceList, .status, .workflowList, .commandList, .runStatus, .runCancel:
         guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
         else { throw .invalidRequest }
 
-        return nil
+        switch method {
+        case .displayList:
+          guard let listDisplays else { throw .unsupportedMethod }
+          return { () async throws(Failure) in .displayList(try await listDisplays()) }
+        case .spaceList:
+          guard let listSpaces else { throw .unsupportedMethod }
+          return { () async throws(Failure) in .spaceList(try await listSpaces()) }
+        default:
+          return nil
+        }
       }
     }
 
@@ -185,13 +201,15 @@ public extension ServiceIPC {
       case workflow(RunOutcome)
       case command(CommandResult)
       case windowList(WindowList)
+      case displayList(DisplayList)
+      case spaceList(SpaceList)
 
       var runState: Run.State? {
         let outcome: RunOutcome
         switch self {
         case let .workflow(value): outcome = value
         case let .command(result): outcome = result.outcome
-        case .windowList: return nil
+        case .windowList, .displayList, .spaceList: return nil
         }
         return outcome == .succeeded ? .succeeded : .noOp
       }
@@ -210,6 +228,10 @@ public extension ServiceIPC {
           return Response(requestID: requestID, commandRun: result.outcome, commandOutput: output)
         case let .windowList(list):
           return Response(requestID: requestID, windowList: list)
+        case let .displayList(list):
+          return Response(requestID: requestID, displayList: list)
+        case let .spaceList(list):
+          return Response(requestID: requestID, spaceList: list)
         }
       }
     }
@@ -219,7 +241,7 @@ public extension ServiceIPC {
 
       private enum ID: Hashable {
         case run(UUID)
-        case windowQuery(UUID)
+        case inventoryQuery(UUID)
       }
 
       private enum Claim {
@@ -268,9 +290,9 @@ public extension ServiceIPC {
           guard !state.stopped else { return .failure(.unavailable) }
           let run: Run?
           let id: ID
-          if method == .windowList {
+          if method.isInventoryQuery {
             run = nil
-            id = .windowQuery(UUID())
+            id = .inventoryQuery(UUID())
           } else {
             id = .run(request.requestID)
             state.expireCompleted()

@@ -12,6 +12,8 @@ private let chosenRunID = UUID(uuidString: "158E8B41-20D4-4646-A543-ABBC10387C56
 @Test(arguments: [
   ["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"],
   ["run", "--help"], ["run", "status", "-h"], ["run", "cancel", "--help"],
+  ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
+  ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
 ])
 func helpIsAvailableOffline(arguments: [String]) throws {
   let fixture = try EndpointFixture()
@@ -21,6 +23,8 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
   #expect(result.stdout.contains("kc run status <run-id> [--json]"))
   #expect(result.stdout.contains("kc run cancel <run-id> [--json]"))
+  #expect(result.stdout.contains("kc display list [--json]"))
+  #expect(result.stdout.contains("kc space list [--json]"))
   #expect(result.stdout.contains("--detach cannot be used with --output."))
   #expect(result.stderr.isEmpty)
 }
@@ -29,6 +33,8 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   ["workflow", "run", "--json"], ["command", "run", "open.url", "https://example.com/", "--app", "--json"],
   ["command", "run", "text.insert"], ["command", "run", "text.insert", "--json"],
   ["status", "--unexpected", "--json"],
+  ["display"], ["display", "list", "--all"], ["display", "list", "--json", "--json"],
+  ["space"], ["space", "list", "extra"], ["space", "list", "--json", "--help"],
   ["command", "run", "text.insert", "literal", "--output"],
   ["command", "run", "text.insert", "", "--json"],
   ["command", "run", "shortcut.run", "--output", "--json"],
@@ -67,6 +73,7 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
     ["status"], ["workflow", "run", "fixture"], ["command", "run", "window.focus.cycle-stack"],
     ["run", "status", chosenRunID.uuidString], ["run", "cancel", chosenRunID.uuidString],
     ["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString],
+    ["display", "list"], ["space", "list"],
   ] {
     let json = try fixture.run(args + ["--json"])
     #expect(json.code == 3)
@@ -103,6 +110,91 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   let unsupported = try fixture.run(["command", "run", "open.file", "/tmp/a file.txt", "--app", "com.example.fixture", "--json"])
   #expect(unsupported.code == 4)
   #expect(try unsupported.decode().error == .unsupportedMethod)
+}
+
+@Test func displayListPrintsServiceRowsAndPreservesJSONEnvelope() throws {
+  let fixture = try EndpointFixture()
+  let uuid = UUID(uuidString: "71A09DDE-36B0-4442-B159-813680B5CDE3")!
+  let list = ServiceIPC.DisplayList(displays: [
+    .init(id: 8, uuid: uuid, frame: .init(x: -1280.5, y: 20, width: 1280, height: 720)),
+    .init(id: 2, uuid: nil, frame: .init(x: 0, y: 0, width: 1920, height: 1080)),
+  ])
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "display.list")
+    return .init(requestID: request.requestID, displayList: list)
+  }
+
+  let json = try fixture.runWithReply(["display", "list", "--json"], reply: reply)
+  #expect(json.code == 0)
+  let response = try json.decode()
+  #expect(response.requestID != nil)
+  #expect(response.displayList == list)
+  #expect(response.error == nil)
+
+  let plain = try fixture.runWithReply(["display", "list"], reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stdout == "8\t\(uuid.uuidString)\t-1280.5\t20.0\t1280.0\t720.0\n2\t\t0.0\t0.0\t1920.0\t1080.0\n")
+  #expect(plain.stderr.isEmpty)
+}
+
+@Test func spaceListPrintsGroupedRowsWithUnknownFieldsBlankAndPreservesJSONEnvelope() throws {
+  let fixture = try EndpointFixture()
+  let displayUUID = UUID(uuidString: "71A09DDE-36B0-4442-B159-813680B5CDE3")!
+  let spaceUUID = UUID(uuidString: "53CC565B-6BA1-46DC-B7BC-5071CF247A5A")!
+  let currentSpaceID: UInt64 = 9_007_199_254_740_993
+  let list = ServiceIPC.SpaceList(groups: [
+    .init(displayIdentifier: "Main", displayID: 8, displayUUID: displayUUID, currentSpaceID: currentSpaceID, spaces: [
+      .init(id: currentSpaceID, uuid: spaceUUID, type: 0, desktopNumber: 1, isFullscreen: false, isVisible: true),
+      .init(id: 41, uuid: nil, type: 4, desktopNumber: nil, isFullscreen: true, isVisible: false),
+    ]),
+    .init(displayIdentifier: "Unmatched", displayID: nil, displayUUID: nil, currentSpaceID: nil, spaces: [
+      .init(id: 193, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil),
+    ]),
+  ])
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "space.list")
+    return .init(requestID: request.requestID, spaceList: list)
+  }
+
+  let json = try fixture.runWithReply(["space", "list", "--json"], reply: reply)
+  #expect(json.code == 0)
+  let response = try json.decode()
+  #expect(response.requestID != nil)
+  #expect(response.spaceList == list)
+  #expect(response.error == nil)
+
+  let plain = try fixture.runWithReply(["space", "list"], reply: reply)
+  let prefix = "Main\t8\t\(displayUUID.uuidString)\t\(currentSpaceID)\t"
+  #expect(plain.code == 0)
+  #expect(plain.stdout == prefix + "\(currentSpaceID)\t\(spaceUUID.uuidString)\t0\t1\tfalse\ttrue\n"
+    + prefix + "41\t\t4\t\ttrue\tfalse\n"
+    + "Unmatched\t\t\t\t193\t\t\t\t\t\n")
+  #expect(plain.stderr.isEmpty)
+}
+
+@Test(arguments: [
+  ("display", ServiceIPC.Failure.displayQueryFailed),
+  ("space", ServiceIPC.Failure.spaceQueryUnavailable),
+])
+func inventoryErrorsPreserveServiceFailureWithoutRetrying(command: String, queryFailure: ServiceIPC.Failure) throws {
+  let fixture = try EndpointFixture()
+  for failure in [ServiceIPC.Failure.unsupportedMethod, queryFailure] {
+    let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+      #expect(request.method == "\(command).list")
+      return .failed(failure, requestID: request.requestID)
+    }
+
+    let json = try fixture.runWithReply([command, "list", "--json"], reply: reply)
+    #expect(json.code == 4)
+    let response = try json.decode()
+    #expect(response.error == failure)
+    #expect(response.requestID != nil)
+
+    let plain = try fixture.runWithReply([command, "list"], reply: reply)
+    #expect(plain.code == 4)
+    #expect(plain.stdout.isEmpty)
+    #expect(plain.stderr == failure.localizedDescription + "\n")
+  }
 }
 
 @Test func runRepliesPreserveOutcomesAndFailures() throws {

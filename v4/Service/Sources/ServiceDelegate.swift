@@ -4,6 +4,7 @@ import Configuration
 import os
 import OSLog
 import ServiceIPC
+import Spaces
 
 @MainActor
 final class ServiceDelegate: NSObject, NSApplicationDelegate {
@@ -58,6 +59,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         )
       }, listWindows: { scope async throws(ServiceIPC.Failure) in
         try await WindowQuery.list(scope)
+      }, listDisplays: { () async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.displays(Spaces.onlineDisplays())
+      }, listSpaces: { () async throws(ServiceIPC.Failure) in
+        let inventory = await Spaces.inventory()
+        return try InventoryQuery.spaces(inventory.spaceGroups)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")

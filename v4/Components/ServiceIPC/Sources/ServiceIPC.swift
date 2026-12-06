@@ -170,7 +170,7 @@ public enum ServiceIPC {
     case workflowFailed, workflowOutcomeUnknown
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
-    case keyboardModeNotFound, windowQueryFailed
+    case keyboardModeNotFound, windowQueryFailed, displayQueryFailed, spaceQueryUnavailable
     case runNotFound, runCancelled, runIDAlreadyExists, runCapacityReached, runIDCapacityReached
 
     public var errorDescription: String? {
@@ -203,6 +203,8 @@ public enum ServiceIPC {
       case .shortcutOutputUnavailable: "The shortcut ran, but its stdout was not available as UTF-8 text."
       case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."
       case .windowQueryFailed: "The Service could not read the window inventory."
+      case .displayQueryFailed: "The Service could not read the display inventory."
+      case .spaceQueryUnavailable: "The Service could not read the Space inventory."
       case .runNotFound: "No run with that ID is retained by the Service."
       case .runCancelled: "The run was cancelled. Actions already taken were not undone."
       case .runIDAlreadyExists: "That run ID has already been used in this Service session."
@@ -232,6 +234,8 @@ public enum ServiceIPC {
     case runStatus = "run.status"
     case runCancel = "run.cancel"
     case windowList = "window.list"
+    case displayList = "display.list"
+    case spaceList = "space.list"
 
     var isDetached: Bool {
       self == .workflowRunDetached || self == .commandRunDetached
@@ -257,6 +261,10 @@ public enum ServiceIPC {
       self == .runStatus || self == .runCancel
     }
 
+    var isInventoryQuery: Bool {
+      self == .windowList || self == .displayList || self == .spaceList
+    }
+
     var unknownOutcome: Failure? {
       switch self {
       case .workflowRun, .workflowRunTracked, .workflowRunDetached: .workflowOutcomeUnknown
@@ -268,7 +276,8 @@ public enum ServiceIPC {
 
     var responseLimit: Int {
       switch self {
-      case .workflowList, .windowList, .commandRunWithOutput, .commandRunWithOutputTracked: 1_048_576
+      case .workflowList, .windowList, .displayList, .spaceList,
+           .commandRunWithOutput, .commandRunWithOutputTracked: 1_048_576
       default: Socket.defaultFrameLimit
       }
     }
@@ -296,6 +305,8 @@ public enum ServiceIPC {
     public let commandRun: RunOutcome?
     public let commandOutput: String?
     public let windowList: WindowList?
+    public let displayList: DisplayList?
+    public let spaceList: SpaceList?
     public let run: Run?
     public let error: Failure?
 
@@ -306,7 +317,8 @@ public enum ServiceIPC {
     init(
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
-      commandOutput: String? = nil, windowList: WindowList? = nil, run: Run? = nil, error: Failure? = nil,
+      commandOutput: String? = nil, windowList: WindowList? = nil, displayList: DisplayList? = nil,
+      spaceList: SpaceList? = nil, run: Run? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -317,6 +329,8 @@ public enum ServiceIPC {
       self.commandRun = commandRun
       self.commandOutput = commandOutput
       self.windowList = windowList
+      self.displayList = displayList
+      self.spaceList = spaceList
       self.run = run
       self.error = error
     }
