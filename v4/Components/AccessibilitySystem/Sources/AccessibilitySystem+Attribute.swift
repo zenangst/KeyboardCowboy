@@ -48,6 +48,7 @@ public extension AccessibilitySystem.Attribute where Value == NSRange {
 public extension AccessibilitySystem.Attribute where Value == Bool {
   static var enabled: Self { boolean(named: kAXEnabledAttribute) }
   static var focused: Self { boolean(named: kAXFocusedAttribute) }
+  static var minimized: Self { boolean(named: kAXMinimizedAttribute) }
   static var selected: Self { boolean(named: kAXSelectedAttribute) }
 
   private static func boolean(named name: String) -> Self {

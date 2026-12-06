@@ -39,6 +39,8 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   #expect(result.stdout.contains("kc space get <space-id> [--json]"))
   #expect(result.stdout.contains("kc space list --display <display-id> [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> [--json]"))
+  #expect(result.stdout.contains("kc window get <window-id> --fields <comma-separated-field-names> [--json]"))
+  #expect(result.stdout.contains(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", ")))
   #expect(result.stdout.contains("kc window list --display <display-id> [--json]"))
   #expect(result.stdout.contains("kc window list --space <space-id> [--json]"))
   #expect(result.stdout.contains("--detach cannot be used with --output."))
@@ -56,6 +58,19 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   ["space", "get", "18446744073709551616"], ["space", "get", " 1"], ["space", "get", "0x1"],
   ["space", "list", "--display", "--json"], ["space", "list", "--display", "1", "--all"],
   ["window", "get", "-1"], ["window", "get", "1.0"], ["window", "get", "4294967296"],
+  ["window", "get", "42", "--fields"], ["window", "get", "--fields", "title"],
+  ["window", "get", "42", "--fields", ""], ["window", "get", "42", "--fields", ",title"],
+  ["window", "get", "42", "--fields", "title,"], ["window", "get", "42", "--fields", "id,,title"],
+  ["window", "get", "42", "--fields", "id, id"], ["window", "get", "42", "--fields", "title,id,title"],
+  ["window", "get", "42", "--fields", "title,unknown"], ["window", "get", "42", "--fields", "Title"],
+  ["window", "get", "+42", "--fields", "title"], ["window", "get", "0", "--fields", "title"],
+  ["window", "get", "4294967296", "--fields", "title"],
+  ["window", "get", "42", "--json", "--fields", "title"], ["window", "get", "42", "--fields=title"],
+  ["window", "get", "42", "--fields", "title", "--json", "--json"],
+  ["window", "get", "42", "--fields", "title", "--fields", "id"],
+  ["window", "list", "--fields", "title"], ["window", "list", "--display", "42", "--fields", "title"],
+  ["window", "list", "--space", "42", "--fields", "title"], ["window", "focused", "--fields", "title"],
+  ["display", "get", "42", "--fields", "id"], ["space", "get", "42", "--fields", "id"],
   ["window", "list", "--display", "4294967296"], ["window", "list", "--space", "18446744073709551616"],
   ["window", "list", "--all", "--display", "1"], ["window", "list", "--display", "1", "--all", "--json"],
   ["window", "list", "--space", "1", "--all"], ["window", "list", "--space", "1", "--display", "2"],
@@ -270,6 +285,100 @@ func nativeSelectorsSendExactIDsAndReuseInventoryOutput(arguments: [String], met
   default: "\(UInt32.max)\t42\tFixture\n"
   }
   #expect(plain.stdout == expected)
+}
+
+@Test func windowDetailsPreserveProjectionAndPlainFieldOrder() throws {
+  let fixture = try EndpointFixture()
+  let title = "Café 🧪\t\"quoted\"\nsecond line"
+  let fields: [ServiceIPC.WindowField] = [
+    .title, .bundleID, .id, .pid, .app, .frame, .layer, .isOnScreen, .spaceIDs,
+    .alpha, .isAppHidden, .isMinimized, .role, .subrole,
+  ]
+  let details = ServiceIPC.WindowDetails(id: .max, fields: [
+    "title": .string(title), "bundleID": .null, "id": .integer(Int64(UInt32.max)),
+    "pid": .integer(42), "app": .string("Fixture"),
+    "frame": .frame(.init(x: -20.5, y: 2, width: 400, height: 300)),
+    "layer": .integer(0), "isOnScreen": .bool(true), "spaceIDs": .spaceIDs([UInt64.max]),
+    "alpha": .number(0.5), "isAppHidden": .bool(false), "isMinimized": .bool(true),
+    "role": .string("AXWindow"), "subrole": .null,
+  ])
+  let arguments = ["window", "get", "\(UInt32.max)", "--fields", fields.map(\.rawValue).joined(separator: ",")]
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "window.details")
+    #expect(request.windowID == .max)
+    return .init(requestID: request.requestID, windowDetails: details)
+  }
+
+  let plain = try fixture.runWithReply(arguments, expectedWindowFields: fields, reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stderr.isEmpty)
+  #expect(plain.stdout == """
+    title\t"Café 🧪\\t\\"quoted\\"\\nsecond line"
+    bundleID\tnull
+    id\t\(UInt32.max)
+    pid\t42
+    app\t"Fixture"
+    frame\t{"height":300,"width":400,"x":-20.5,"y":2}
+    layer\t0
+    isOnScreen\ttrue
+    spaceIDs\t[\(UInt64.max)]
+    alpha\t0.5
+    isAppHidden\tfalse
+    isMinimized\ttrue
+    role\t"AXWindow"
+    subrole\tnull
+
+    """)
+
+  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: fields, reply: reply)
+  #expect(json.code == 0)
+  let response = try json.decode()
+  #expect(response.requestID != nil)
+  #expect(response.error == nil)
+  #expect(response.windowDetails == details)
+  #expect(response.windowList == nil)
+}
+
+@Test func windowDetailsRequestOnlyTheNamedFields() throws {
+  let fixture = try EndpointFixture()
+  let details = ServiceIPC.WindowDetails(id: 42, fields: ["isMinimized": .null])
+  let arguments = ["window", "get", "42", "--fields", "isMinimized"]
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "window.details")
+    #expect(request.windowID == 42)
+    return .init(requestID: request.requestID, windowDetails: details)
+  }
+
+  let plain = try fixture.runWithReply(arguments, expectedWindowFields: [.isMinimized], reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stdout == "isMinimized\tnull\n")
+  #expect(plain.stderr.isEmpty)
+
+  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: [.isMinimized], reply: reply)
+  #expect(json.code == 0)
+  #expect(try json.decode().windowDetails == details)
+}
+
+@Test func olderServiceRejectsWindowDetailsWithoutFallback() throws {
+  let fixture = try EndpointFixture()
+  let arguments = ["window", "get", "42", "--fields", "title"]
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "window.details")
+    #expect(request.windowID == 42)
+    return .failed(.unsupportedMethod, requestID: request.requestID)
+  }
+
+  let plain = try fixture.runWithReply(arguments, expectedWindowFields: [.title], reply: reply)
+  #expect(plain.code == 4)
+  #expect(plain.stdout.isEmpty)
+  #expect(plain.stderr == ServiceIPC.Failure.unsupportedMethod.localizedDescription + "\n")
+
+  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: [.title], reply: reply)
+  #expect(json.code == 4)
+  let response = try json.decode()
+  #expect(response.error == .unsupportedMethod)
+  #expect(response.requestID != nil)
+  #expect(response.windowDetails == nil)
 }
 
 @Test(arguments: nativeSelectors)
@@ -706,7 +815,8 @@ private final class EndpointFixture {
   deinit { try? FileManager.default.removeItem(at: endpoint.directory) }
 
   func runWithReply(
-    _ arguments: [String], reply: (ServiceIPC.Request) throws -> ServiceIPC.Response,
+    _ arguments: [String], expectedWindowFields: [ServiceIPC.WindowField]? = nil,
+    reply: (ServiceIPC.Request) throws -> ServiceIPC.Response,
   ) throws -> Result {
     let listener = try ServiceIPC.Socket.open()
     defer { close(listener) }
@@ -723,6 +833,11 @@ private final class EndpointFixture {
       try ServiceIPC.Socket.configure(client)
       let deadline = DispatchTime.now() + .seconds(2)
       let bytes = try ServiceIPC.Socket.receive(client, deadline: deadline)
+      if let expectedWindowFields {
+        let object = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(Set(object.keys) == ["protocolVersion", "requestID", "method", "windowID", "fields"])
+        #expect(object["fields"] as? [String] == expectedWindowFields.map(\.rawValue))
+      }
       let request = try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes)
       try ServiceIPC.Socket.send(reply(request), to: client, deadline: deadline)
     }

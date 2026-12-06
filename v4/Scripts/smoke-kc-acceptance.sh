@@ -3,8 +3,9 @@ set -euo pipefail
 
 root="${0:A:h:h}"
 mode="${3:-}"
-if [[ $# != 2 && ( $# != 3 || ( "$mode" != "--run-lifecycle" && "$mode" != "--inventory" && "$mode" != "--selectors" ) ) ]]; then
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors]"
+if (( $# < 2 || $# > 3 )) || [[ -n "$mode" && "$mode" != "--run-lifecycle" && "$mode" != "--inventory" &&
+                                "$mode" != "--selectors" && "$mode" != "--window-fields" ]]; then
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors|--window-fields]"
   exit 2
 fi
 if ! command -v jq > /dev/null; then
@@ -188,6 +189,11 @@ if [[ "$mode" == "--selectors" ]]; then
   KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" expect_json 4 '.error == "unsupportedMethod"' window list --space 1
   print "PASS: older Service refuses selectors rather than returning unfiltered lists"
 fi
+if [[ "$mode" == "--window-fields" ]]; then
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
+    expect_json 4 '.error == "unsupportedMethod"' window get 1 --fields id,alpha
+  print "PASS: older Service refuses field selection rather than returning unprojected data"
+fi
 
 stop_service
 check_offline
@@ -236,6 +242,43 @@ if [[ "$mode" == "--selectors" ]]; then
     print "PASS: membership filters report unavailable outside macOS 27"
   fi
   print "PASS: signed display and window ID lookup"
+fi
+
+if [[ "$mode" == "--window-fields" ]]; then
+  base_window="$(kc window list --json | jq -ec '
+    .windowList.windows | map(select(.isOnScreen and .layer == 0 and .bundleID))[0]
+  ')"
+  window_id="$(jq -er '.id' <<< "$base_window")"
+  details="$(kc window get "$window_id" --fields id,pid,app,frame,alpha,isOnScreen,isAppHidden,isMinimized,role,subrole --json)"
+  jq -e --argjson window "$base_window" '
+    .windowDetails | .id == $window.id and
+      (.fields | keys == ["alpha", "app", "frame", "id", "isAppHidden", "isMinimized",
+                          "isOnScreen", "pid", "role", "subrole"]) and
+      (.fields | .id == $window.id and .pid == $window.pid and .app == $window.app and .frame == $window.frame and
+        .isOnScreen == $window.isOnScreen and (.alpha | type == "number" and . >= 0 and . <= 1) and
+        (.isAppHidden | type == "boolean") and
+        (.isMinimized | type == "boolean" or type == "null") and
+        (.role | type == "string" or type == "null") and
+        (.subrole | type == "string" or type == "null"))
+  ' <<< "$details" > /dev/null
+  print "PASS: signed window field projection matches native inventory and omits unrequested fields"
+
+  focus_status=0
+  focus="$(kc window focused --json)" || focus_status=$?
+  if [[ "$focus_status" == 0 ]]; then
+    focused_id="$(jq -r '.windowList.focusedWindowID // empty' <<< "$focus")"
+    if [[ -n "$focused_id" ]]; then
+      expect_json 0 ".windowDetails.id == $focused_id and
+        (.windowDetails.fields.role | type == \"string\" and length > 0)" window get "$focused_id" --fields role
+      print "PASS: signed projected AX role for the focused window"
+    else
+      print "SKIP: live AX projection requires an identifiable focused window"
+    fi
+  else
+    [[ "$focus_status" == 4 ]]
+    jq -e '.error == "accessibilityRequired"' <<< "$focus" > /dev/null
+    print "SKIP: live AX projection requires existing Accessibility access"
+  fi
 fi
 
 if [[ "$mode" == "--run-lifecycle" ]]; then

@@ -44,8 +44,14 @@ Use `--selectors` with an inventory-only bundle first to verify native-ID
 lookup and window membership filters. Run it in a logged-in graphical
 session with an on-screen window and, on macOS 27, at least one managed
 Space group linked to a display whose visible Space contains a window.
-The checks don't alter those windows or
-Spaces.
+The checks don't alter those windows or Spaces.
+Use `--window-fields` with a pre-projection bundle first to check mixed-version
+refusal and compare a selected window's projected fields with its native
+inventory row. Use an on-screen app window. The script does not request
+titles, move windows, or change permissions. If the test Service can
+identify the focused window, the script requires a live AX role; otherwise
+it reports that check as skipped. The independent minimized, hidden, and
+off-screen cases are covered by automated fixtures.
 
 ## Synthetic Space swipe probe (macOS 27)
 

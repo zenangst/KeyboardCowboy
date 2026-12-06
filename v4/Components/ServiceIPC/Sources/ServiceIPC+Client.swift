@@ -35,6 +35,12 @@ public extension ServiceIPC {
     try request(.windowGet, at: endpoint, windowID: id)
   }
 
+  /// Requests exactly the specified fields for one window. Unavailable optional fields are returned as null.
+  static func windowDetails(_ id: UInt32, fields: [WindowField], at endpoint: Endpoint) throws -> Response {
+    guard WindowField.isValidSelection(fields) else { throw Failure.invalidRequest }
+    return try request(.windowDetails, at: endpoint, windowID: id, windowFields: fields)
+  }
+
   static func windowList(onDisplay id: UInt32, at endpoint: Endpoint) throws -> Response {
     try request(.windowListOnDisplay, at: endpoint, displayID: id)
   }
@@ -99,11 +105,19 @@ public extension ServiceIPC {
     try request(.runCancel, at: endpoint, runID: runID)
   }
 
+  private struct WindowDetailsRequest: Encodable {
+    let protocolVersion: Int
+    let requestID: UUID
+    let method: String
+    let windowID: UInt32
+    let fields: [WindowField]
+  }
+
   private static func request(
     _ method: Method, at endpoint: Endpoint, requestID: UUID? = nil, workflowID: String? = nil,
     commandID: String? = nil, commandArgument: String? = nil, applicationBundleID: String? = nil,
     windowScope: WindowScope? = nil, runID: UUID? = nil,
-    displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil,
+    displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil, windowFields: [WindowField]? = nil,
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
@@ -115,7 +129,14 @@ public extension ServiceIPC {
     )
     let frame: Data
     do {
-      frame = try Socket.encodeFrame(request)
+      if let windowID, let windowFields {
+        frame = try Socket.encodeFrame(WindowDetailsRequest(
+          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
+          windowID: windowID, fields: windowFields,
+        ))
+      } else {
+        frame = try Socket.encodeFrame(request)
+      }
     } catch Failure.responseTooLarge {
       throw Failure.invalidRequest
     }
@@ -129,7 +150,9 @@ public extension ServiceIPC {
     try Socket.sendFrame(frame, to: descriptor, deadline: deadline)
     do {
       let replyDeadline = method.unknownOutcome != nil ? DispatchTime.now() + .seconds(10) : deadline
-      return try readResponse(for: request, method: method, from: descriptor, deadline: replyDeadline)
+      return try readResponse(
+        for: request, method: method, windowFields: windowFields, from: descriptor, deadline: replyDeadline,
+      )
     } catch {
       if let unknown = method.unknownOutcome { throw unknown }
       throw error
@@ -137,7 +160,8 @@ public extension ServiceIPC {
   }
 
   private static func readResponse(
-    for request: Request, method: Method, from descriptor: Int32, deadline: DispatchTime,
+    for request: Request, method: Method, windowFields: [WindowField]?, from descriptor: Int32,
+    deadline: DispatchTime,
   ) throws -> Response {
     let bytes = try Socket.receive(descriptor, deadline: deadline, limit: method.responseLimit)
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
@@ -151,6 +175,11 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     if response.windowList != nil { payloads.append(.windowList) }
+    if let details = response.windowDetails {
+      guard let windowID = request.windowID, let windowFields,
+            details.matches(windowID, requestedFields: windowFields) else { throw Failure.invalidResponse }
+      payloads.append(.windowDetails)
+    }
     if response.displayList != nil { payloads.append(.displayList) }
     if response.spaceList != nil { payloads.append(.spaceList) }
     if let run = response.run {

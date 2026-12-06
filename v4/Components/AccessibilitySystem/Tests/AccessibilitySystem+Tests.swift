@@ -429,6 +429,20 @@ func directionalWindowHitResolvesAWindowOrItsRelationship(direct: Bool) async th
   }
 }
 
+@Test func boundedWindowEnumerationRejectsOverflow() async throws {
+  let client = AX.Client(makeTransport: { Fixture() })
+  try await client.withApplication(processIdentifier: 42) { session in
+    do {
+      _ = try session.windows(limit: 1)
+      Issue.record("Expected a window enumeration limit failure")
+    } catch let error as AX.Failure {
+      #expect(error.kind == .traversalLimitReached)
+      #expect(error.operation == kAXWindowsAttribute)
+    }
+    #expect(try session.windows(limit: 2) == session.windows())
+  }
+}
+
 @Test func nativeDecoderValidatesGeometryWithoutRemoteCalls() throws {
   var position = CGPoint(x: -140, y: 40)
   var size = CGSize(width: 30, height: 10)

@@ -100,20 +100,29 @@ enum WindowQuery {
             let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
             let app = row[kCGWindowOwnerName as String] as? String,
             let layer = row[kCGWindowLayer as String] as? Int,
-            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-            let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-            [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+            let frame = frame(from: row[kCGWindowBounds as String])
       else { return nil }
 
       let isOnScreen = scope != .all || row[kCGWindowIsOnscreen as String] as? Bool == true
       if scope == .focused, id != focus || pid != frontmost?.processIdentifier || !isOnScreen { return nil }
       return .init(id: id, pid: pid, app: app, bundleID: bundles[pid] ?? nil, layer: layer, isOnScreen: isOnScreen,
-                   frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
-                   spaceIDs: Spaces.windowSpaceIDs(id))
+                    frame: frame, spaceIDs: Spaces.windowSpaceIDs(id))
     }
     return .init(windows: rows, focusedWindowID: rows.first {
       $0.id == focus && $0.pid == frontmost?.processIdentifier && $0.isOnScreen
     }?.id)
+  }
+
+  nonisolated static func frame(
+    from value: Any?, requiringNonnegativeDimensions: Bool = false,
+  ) -> ServiceIPC.WindowList.Row.Frame? {
+    guard let bounds = value as? NSDictionary,
+          let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+          !requiringNonnegativeDimensions || (frame.size.width >= 0 && frame.size.height >= 0),
+          [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+    else { return nil }
+
+    return .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
   }
 
   private static func focusedID(in pid: pid_t) async throws -> CGWindowID? {

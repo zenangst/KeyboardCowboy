@@ -53,6 +53,21 @@ extension AccessibilitySystem {
       return try Self.decode(value, operation: name)
     }
 
+    func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle] {
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
+
+      var values: CFArray?
+      // Ask for one extra element so an incomplete list cannot look unique.
+      try check(AXUIElementCopyAttributeValues(native, name as CFString, 0, limit + 1, &values), operation: name)
+      guard let values else { throw Failure(.malformedValue, operation: name) }
+      guard CFArrayGetCount(values) <= limit else { throw Failure(.traversalLimitReached, operation: name) }
+      guard case .elements(let elements) = try Self.decode(values, operation: name) else {
+        throw Failure(.malformedValue, operation: name)
+      }
+
+      return elements
+    }
+
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect {
       let name = kAXBoundsForRangeParameterizedAttribute
       guard range.location >= 0, range.location != NSNotFound, range.length >= 0,

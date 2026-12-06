@@ -70,6 +70,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         try await InventoryQuery.spaces(selector, in: Spaces.inventory())
       }, queryWindows: { selector async throws(ServiceIPC.Failure) in
         try await WindowQuery.query(selector)
+      }, queryWindowDetails: { id, fields async throws(ServiceIPC.Failure) in
+        try await WindowDetailsQuery.query(id, fields: fields)
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")

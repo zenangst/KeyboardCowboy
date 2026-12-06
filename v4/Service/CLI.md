@@ -18,6 +18,7 @@ kc window list [--all] [--json]
 kc window list --display <display-id> [--json]
 kc window list --space <space-id> [--json]
 kc window get <window-id> [--json]
+kc window get <window-id> --fields <name,name,...> [--json]
 kc window focused [--json]
 kc workflow list [--json]
 kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
@@ -121,6 +122,31 @@ frame coordinates, and already include off-screen windows. Don't combine
 them with `--all`. A window on multiple Spaces appears at most once per
 query. A Space known to have no matching windows returns an empty list;
 unknown membership returns an error rather than an incomplete list.
+
+### Single-window field selection
+
+```sh
+kc window get 42 --fields id,app,isOnScreen,isAppHidden,isMinimized --json
+```
+
+The projection returns `windowDetails` with the native window `id` and
+a `fields` object containing exactly the requested keys. Unavailable
+optional values are `null`. If a requested `pid`, `app`, `frame`, or
+`layer` cannot be read, the query fails. Without `--json`, each requested
+field is printed in request order as its name, a tab, and its JSON value.
+The unprojected `window get` and both window lists are unchanged. Older
+Services return `unsupportedMethod` instead of unprojected data.
+
+Available fields: `id`, `pid`, `app`, `bundleID`, `frame`, `layer`,
+`isOnScreen`, `spaceIDs`, `alpha`, `isAppHidden`, `isMinimized`, `role`,
+`subrole`, and `title`. WindowServer alpha is not a measure of occlusion.
+`isAppHidden` is the owning app's Hide state; `isMinimized` is a separate
+Accessibility attribute for the window. Neither is inferred from
+`isOnScreen`. Title is read only when explicitly requested. If
+Accessibility is unavailable or the Service cannot verify the AX window's
+identity, requested AX fields are `null`; other fields are still returned.
+The Service also returns native fields without waiting for an AX worker
+that is busy or exceeds the query's 750 ms enrichment budget.
 
 ## Status and saved workflows
 

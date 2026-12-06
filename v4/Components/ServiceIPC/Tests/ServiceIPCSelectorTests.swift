@@ -169,7 +169,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.windowList(onDisplay: 1, at: endpoint).error == .responseTooLarge)
 }
 
-private func selectorWireReply(
+func selectorWireReply(
   _ method: String, version: Int, fields: [String: Any], at endpoint: ServiceIPC.Endpoint,
 ) throws -> ServiceIPC.Response {
   let descriptor = try ServiceIPC.Socket.open()

@@ -62,6 +62,16 @@ public extension AccessibilitySystem {
       return try elements(kAXWindowsAttribute, of: application)
     }
 
+    /// Throws if the application reports more windows than the supplied limit.
+    public func windows(limit: Int) throws -> [Element] {
+      let name = kAXWindowsAttribute
+      guard limit > 0, limit < Int.max else { throw Failure(.invalidConfiguration, operation: name) }
+
+      let handles = try transport.readElements(name, from: handle(for: application), limit: limit)
+      try checkpoint()
+      return try handles.map { try element($0) }
+    }
+
     /// Reads another application's windows without leaving this transaction.
     public func windows(in processIdentifier: Int32) throws -> [Element] {
       try checkpoint()
@@ -85,6 +95,22 @@ public extension AccessibilitySystem {
       let candidate = WindowID.withLookup { lookup in handle.native.flatMap(lookup) }
       try checkpoint()
       return candidate ?? nil
+    }
+
+    public func processIdentifier(of element: Element) throws -> pid_t {
+      let operation = "AXUIElementGetPid"
+      guard let native = try handle(for: element).native else {
+        throw Failure(.invalidElement, operation: operation)
+      }
+
+      var pid: pid_t = 0
+      let status = AXUIElementGetPid(native, &pid)
+      try checkpoint()
+      guard status == .success, pid > 0 else {
+        throw Failure(.invalidElement, operation: operation, rawAXStatus: status.rawValue)
+      }
+
+      return pid
     }
 
     #if DEBUG || WINDOW_FOCUS_VALIDATION

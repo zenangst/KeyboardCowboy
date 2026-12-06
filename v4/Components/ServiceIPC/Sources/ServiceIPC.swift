@@ -258,6 +258,8 @@ public enum ServiceIPC {
     case spaceGet = "space.get"
     case spaceListOnDisplay = "space.list-on-display"
     case windowGet = "window.get"
+    // Older Services must reject a projection instead of returning the legacy window row.
+    case windowDetails = "window.details"
     case windowListOnDisplay = "window.list-on-display"
     case windowListOnSpace = "window.list-on-space"
 
@@ -293,7 +295,7 @@ public enum ServiceIPC {
       switch self {
       case .displayGet, .spaceListOnDisplay, .windowListOnDisplay: "displayID"
       case .spaceGet, .windowListOnSpace: "spaceID"
-      case .windowGet: "windowID"
+      case .windowGet, .windowDetails: "windowID"
       default: nil
       }
     }
@@ -341,6 +343,7 @@ public enum ServiceIPC {
     public let commandRun: RunOutcome?
     public let commandOutput: String?
     public let windowList: WindowList?
+    public let windowDetails: WindowDetails?
     public let displayList: DisplayList?
     public let spaceList: SpaceList?
     public let run: Run?
@@ -353,8 +356,8 @@ public enum ServiceIPC {
     init(
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
-      commandOutput: String? = nil, windowList: WindowList? = nil, displayList: DisplayList? = nil,
-      spaceList: SpaceList? = nil, run: Run? = nil, error: Failure? = nil,
+      commandOutput: String? = nil, windowList: WindowList? = nil, windowDetails: WindowDetails? = nil,
+      displayList: DisplayList? = nil, spaceList: SpaceList? = nil, run: Run? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -365,6 +368,7 @@ public enum ServiceIPC {
       self.commandRun = commandRun
       self.commandOutput = commandOutput
       self.windowList = windowList
+      self.windowDetails = windowDetails
       self.displayList = displayList
       self.spaceList = spaceList
       self.run = run

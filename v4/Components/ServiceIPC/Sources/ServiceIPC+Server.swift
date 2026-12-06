@@ -14,6 +14,7 @@ public extension ServiceIPC {
     public typealias QueryDisplay = @Sendable (UInt32) async throws(Failure) -> DisplayList
     public typealias QuerySpaces = @Sendable (SpaceSelector) async throws(Failure) -> SpaceList
     public typealias QueryWindows = @Sendable (WindowSelector) async throws(Failure) -> WindowList
+    public typealias QueryWindowDetails = @Sendable (UInt32, [WindowField]) async throws(Failure) -> WindowDetails
     internal typealias Execution = @Sendable () async throws(Failure) -> ExecutionResult
 
     private let source: any DispatchSourceRead
@@ -30,6 +31,7 @@ public extension ServiceIPC {
       queryDisplay: QueryDisplay? = nil,
       querySpaces: QuerySpaces? = nil,
       queryWindows: QueryWindows? = nil,
+      queryWindowDetails: QueryWindowDetails? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -68,8 +70,9 @@ public extension ServiceIPC {
 
         try? Self.handle(
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
-           listWindows: listWindows, listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay,
-           querySpaces: querySpaces, queryWindows: queryWindows, operations: operations,
+          listWindows: listWindows, listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay,
+          querySpaces: querySpaces, queryWindows: queryWindows, queryWindowDetails: queryWindowDetails,
+          operations: operations,
         )
       }
       source.setCancelHandler {
@@ -92,7 +95,8 @@ public extension ServiceIPC {
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
       runCommand: RunCommand?, listWindows: ListWindows?, listDisplays: ListDisplays?, listSpaces: ListSpaces?,
-      queryDisplay: QueryDisplay?, querySpaces: QuerySpaces?, queryWindows: QueryWindows?, operations: Operations,
+      queryDisplay: QueryDisplay?, querySpaces: QuerySpaces?, queryWindows: QueryWindows?,
+      queryWindowDetails: QueryWindowDetails?, operations: Operations,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -103,16 +107,25 @@ public extension ServiceIPC {
       let request = try? JSONDecoder().decode(Request.self, from: bytes)
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
         do throws(Failure) {
+          var windowFields: [WindowField]?
           if let selectorID = method.selectorIDField {
             // Codable ignores unknown keys and treats null as missing. Require the exact selector request fields.
+            var expectedKeys: Set = ["protocolVersion", "requestID", "method", selectorID]
+            if method == .windowDetails { expectedKeys.insert("fields") }
             guard let fields = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
-                  Set(fields.keys) == ["protocolVersion", "requestID", "method", selectorID]
-            else { throw .invalidRequest }
+                  Set(fields.keys) == expectedKeys else { throw .invalidRequest }
+            if method == .windowDetails {
+              guard let names = fields["fields"] as? [String] else { throw .invalidRequest }
+              let selection = names.compactMap(WindowField.init(rawValue:))
+              guard selection.count == names.count, WindowField.isValidSelection(selection)
+              else { throw .invalidRequest }
+              windowFields = selection
+            }
           }
           if let execute = try execution(
             for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
             listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay, querySpaces: querySpaces,
-            queryWindows: queryWindows,
+            queryWindows: queryWindows, queryWindowDetails: queryWindowDetails, windowFields: windowFields,
           ) {
             let run = try operations.start(
               request, method: method, replyClient: method.isDetached ? nil : client, execute: execute,
@@ -154,7 +167,8 @@ public extension ServiceIPC {
     private static func execution(
       for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
       listDisplays: ListDisplays?, listSpaces: ListSpaces?, queryDisplay: QueryDisplay?,
-      querySpaces: QuerySpaces?, queryWindows: QueryWindows?,
+      querySpaces: QuerySpaces?, queryWindows: QueryWindows?, queryWindowDetails: QueryWindowDetails?,
+      windowFields: [WindowField]?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
       guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
@@ -220,6 +234,14 @@ public extension ServiceIPC {
         }
         guard let queryWindows else { throw .unsupportedMethod }
         return { () async throws(Failure) in .windowList(try await queryWindows(selector)) }
+      case .windowDetails:
+        guard let id = request.windowID, id != 0, let fields = windowFields else { throw .invalidRequest }
+        guard let queryWindowDetails else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let details = try await queryWindowDetails(id, fields)
+          guard details.matches(id, requestedFields: fields) else { throw .invalidResponse }
+          return .windowDetails(details)
+        }
       case .displayList, .spaceList, .status, .workflowList, .commandList, .runStatus, .runCancel:
         guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
         else { throw .invalidRequest }
@@ -241,6 +263,7 @@ public extension ServiceIPC {
       case workflow(RunOutcome)
       case command(CommandResult)
       case windowList(WindowList)
+      case windowDetails(WindowDetails)
       case displayList(DisplayList)
       case spaceList(SpaceList)
 
@@ -249,7 +272,7 @@ public extension ServiceIPC {
         switch self {
         case let .workflow(value): outcome = value
         case let .command(result): outcome = result.outcome
-        case .windowList, .displayList, .spaceList: return nil
+        case .windowList, .windowDetails, .displayList, .spaceList: return nil
         }
         return outcome == .succeeded ? .succeeded : .noOp
       }
@@ -268,6 +291,8 @@ public extension ServiceIPC {
           return Response(requestID: requestID, commandRun: result.outcome, commandOutput: output)
         case let .windowList(list):
           return Response(requestID: requestID, windowList: list)
+        case let .windowDetails(details):
+          return Response(requestID: requestID, windowDetails: details)
         case let .displayList(list):
           return Response(requestID: requestID, displayList: list)
         case let .spaceList(list):

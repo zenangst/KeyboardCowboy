@@ -8,6 +8,7 @@ extension AccessibilitySystem {
     func element(at point: CGPoint) throws -> Handle
     func setTimeout(_ seconds: Float, on handle: Handle) throws
     func read(_ name: String, from handle: Handle) throws -> ReadValue
+    func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle]
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect
     func actionNames(on handle: Handle) throws -> [String]
     func perform(_ action: Action, on handle: Handle) throws
@@ -19,5 +20,18 @@ extension AccessibilitySystem {
 }
 
 extension AccessibilitySystem.Transport {
+  func readElements(
+    _ name: String, from handle: AccessibilitySystem.Handle, limit: Int,
+  ) throws -> [AccessibilitySystem.Handle] {
+    guard case .elements(let elements) = try read(name, from: handle) else {
+      throw AccessibilitySystem.Failure(.malformedValue, operation: name)
+    }
+    guard elements.count <= limit else {
+      throw AccessibilitySystem.Failure(.traversalLimitReached, operation: name)
+    }
+
+    return elements
+  }
+
   func actionNames(on handle: AccessibilitySystem.Handle) throws -> [String] { [] }
 }

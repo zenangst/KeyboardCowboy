@@ -10,6 +10,7 @@ enum KC {
          kc window list --display <display-id> [--json]
          kc window list --space <space-id> [--json]
          kc window get <window-id> [--json]
+         kc window get <window-id> --fields <comma-separated-field-names> [--json]
          kc window focused [--json]
          kc display list [--json]
          kc display get <display-id> [--json]
@@ -45,7 +46,12 @@ enum KC {
   Display: ID, UUID, x, y, width, height.
   Space: display identifier, display ID, display UUID, current space ID, space ID,
          space UUID, type, desktop number, fullscreen, visible.
-  Unknown values are empty.
+  Unknown inventory values are empty.
+
+  Window details accept a comma-separated list of distinct field names:
+    \(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", "))
+  Only requested fields are read. Without --json, each line is a field name,
+  a tab, and a JSON value (including null), in the order requested.
 
   Workflow and command runs wait by default. Add --detach to return the run ID
   and state without waiting, and --run-id <uuid> to choose the run ID.
@@ -85,6 +91,8 @@ enum KC {
       runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onDisplay:at:), printText: printWindows)
     case _ where arguments.starts(with: ["window", "list", "--space"]):
       runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onSpace:at:), printText: printWindows)
+    case _ where arguments.starts(with: ["window", "get"]) && arguments.dropFirst(3).first == "--fields":
+      getWindowDetails(arguments.dropFirst(2))
     case _ where arguments.starts(with: ["window", "get"]):
       runQuery(arguments.dropFirst(2), request: ServiceIPC.windowGet(_:at:), printText: printWindows)
     case ["window", "focused"], ["window", "focused", "--json"]:
@@ -122,14 +130,40 @@ enum KC {
     run(json: json, request: { try ServiceIPC.windowList(scope, at: $0) }, printText: printWindows)
   }
 
+  private static func getWindowDetails(_ arguments: ArraySlice<String>) {
+    let options = arguments.dropFirst(2)
+    guard let id: UInt32 = selectorID(arguments.first),
+          options.count == 1 || (options.count == 2 && options.last == "--json"),
+          let names = options.first?.split(separator: ",", omittingEmptySubsequences: false) else { invalidUsage() }
+
+    let fields = names.compactMap { ServiceIPC.WindowField(rawValue: String($0)) }
+    guard !fields.isEmpty, fields.count == names.count, Set(fields).count == fields.count else { invalidUsage() }
+
+    run(json: options.count == 2, request: { try ServiceIPC.windowDetails(id, fields: fields, at: $0) }) { response in
+      guard let details = response.windowDetails else { return }
+
+      for field in fields {
+        if let value = details.fields[field.rawValue] {
+          print("\(field.rawValue)\t\(jsonString(value))")
+        }
+      }
+    }
+  }
+
+  private static func selectorID<ID: FixedWidthInteger & UnsignedInteger>(_ operand: String?) -> ID? {
+    guard let operand, operand.utf8.allSatisfy({ (48...57).contains($0) }),
+          let id = ID(operand), id > 0 else { return nil }
+
+    return id
+  }
+
   private static func runQuery<ID: FixedWidthInteger & UnsignedInteger>(
     _ arguments: ArraySlice<String>,
     request: (ID, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
     printText: (ServiceIPC.Response) -> Void,
   ) {
     guard arguments.count == 1 || (arguments.count == 2 && arguments.last == "--json"),
-          let operand = arguments.first, operand.utf8.allSatisfy({ (48...57).contains($0) }),
-          let id = ID(operand), id > 0 else { invalidUsage() }
+          let id: ID = selectorID(arguments.first) else { invalidUsage() }
 
     run(json: arguments.count == 2, request: { try request(id, $0) }, printText: printText)
   }
@@ -318,10 +352,14 @@ enum KC {
   }
 
   private static func printJSON(_ response: some Encodable) {
+    print(jsonString(response))
+  }
+
+  private static func jsonString(_ value: some Encodable) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     do {
-      print(String(decoding: try encoder.encode(response), as: UTF8.self))
+      return String(decoding: try encoder.encode(value), as: UTF8.self)
     } catch {
       write(ServiceIPC.Failure.invalidResponse.localizedDescription, to: .standardError)
       exit(4)
