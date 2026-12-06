@@ -1,7 +1,6 @@
 import Commands
 import CoreFoundation
 import Foundation
-import WorkspacesFeature
 
 public enum ConfigurationReader {
   public enum ReadError: LocalizedError {
@@ -204,38 +203,6 @@ public enum ConfigurationReader {
             hideOtherApps: legacy.hideOtherApps, meta: try decode(meta),
           )
           return focus.isValid ? .appFocus(focus) : .unsupported
-        }
-        if let workspace = kinds["workspace"] {
-          guard let command = (workspace as? [String: Any])?["command"], let meta = fields["meta"]
-          else { return .invalid("Invalid Workspace payload.") }
-
-          let saved: Workspaces.SavedWorkspace = try decode(command)
-          guard saved.supportsManualActivation else { return .unsupported }
-
-          return .workspace(saved, metadata: try decode(meta))
-        }
-        if let assignment = kinds["assignToWorkspace"] {
-          guard let command = (assignment as? [String: Any])?["command"], let meta = fields["meta"]
-          else { return .invalid("Invalid Workspace assignment payload.") }
-
-          let target: Workspaces.SavedCommand.Assignment = try decode(command)
-          return .assignWorkspace(workspaceID: target.workspaceID, metadata: try decode(meta))
-        }
-        if let move = kinds["moveToWorkspace"] {
-          guard let command = (move as? [String: Any])?["command"], let meta = fields["meta"]
-          else { return .invalid("Invalid Workspace move payload.") }
-
-          let target: Workspaces.SavedCommand.Move = try decode(command)
-          guard target.workspace.supportsManualActivation else { return .unsupported }
-
-          return .moveWorkspace(target.workspace, metadata: try decode(meta))
-        }
-        if let previous = kinds["activatePreviousWorkspace"] {
-          guard let command = (previous as? [String: Any])?["command"], let meta = fields["meta"]
-          else { return .invalid("Invalid Previous Workspace payload.") }
-
-          let _: Workspaces.SavedCommand.Previous = try decode(command)
-          return .previousWorkspace(try decode(meta))
         }
         guard let tidy = kinds["tidy"] else { return .unsupported }
 

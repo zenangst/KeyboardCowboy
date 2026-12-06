@@ -5,7 +5,6 @@ import ApplicationCatalog
 import Commands
 import SystemFeature
 import WindowFeature
-import WorkspacesFeature
 
 @MainActor
 final class ServiceWindowCommands {
@@ -15,54 +14,6 @@ final class ServiceWindowCommands {
   private let accessibility = AccessibilitySystem.Client()
   private lazy var system = SystemCommand.Executor()
   private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
-
-  func resetFocus() {
-    focus.reset()
-    appHistory = nil
-  }
-
-  static func workspaceWindows() -> [Workspaces.Window] {
-    Self.inventory().map {
-      .init(id: Int($0.id), pid: $0.owner, ownerName: $0.ownerName, size: $0.frame.size, alpha: $0.alpha)
-    }
-  }
-
-  func runWorkspaceTiling(_ tiling: Workspaces.Tiling, in app: NSRunningApplication) async throws -> Bool {
-    guard let action = WindowTiling.Action(rawValue: tiling.rawValue),
-          let window = try await focusedWindow(in: app) else { return false }
-
-    if action == .fill || action == .center {
-      return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
-    }
-    guard let display = Self.display(for: window.frame, in: Self.displays()) else { return false }
-
-    let visible = display.visibleBounds
-    let count = Self.inventory().count {
-      $0.id > 0 && $0.alpha == 1 && $0.frame.width > 300 && $0.frame.height > 200 && $0.frame.intersects(visible)
-    }
-    guard let resolved = Self.workspaceLayout(action, count: count, frame: window.frame, visible: visible,
-                                              preferredMargin: Self.preferredNativeTilingMargin()) else { return false }
-
-    return try await WindowTiling.execute(resolved, onFocusedWindow: window.id, of: app, using: accessibility)
-  }
-
-  static func workspaceLayout(
-    _ action: WindowTiling.Action, count: Int, frame: CGRect, visible: CGRect, preferredMargin: CGFloat,
-  ) -> WindowTiling.Action? {
-    let side: WindowTiling.ArrangementSide?
-    if action == .arrangeDynamicQuarters, count > 1 {
-      let tile = nativeTilingMargin(for: frame, in: visible, preferred: preferredMargin).flatMap {
-        WindowTiling.classify(frame, in: visible, margin: $0)
-      }
-      switch tile {
-      case .left, .topLeft, .bottomLeft, .fill: side = .left
-      default: side = .right
-      }
-    } else {
-      side = nil
-    }
-    return WindowTiling.resolvedAction(action, eligibleWindowCount: count, dynamicSide: side)
-  }
 
   func runAppFocus(
     _ command: Command.AppFocus, current: NSRunningApplication?, previousBundleID: String?,

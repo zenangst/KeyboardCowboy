@@ -154,13 +154,13 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func refreshKeyboardActivation() {
-    keyboard.replace(from: configuration, activeModeID: keyboardModeID) { [weak self] id, pid, workspaceToggle in
+    keyboard.replace(from: configuration, activeModeID: keyboardModeID) { [weak self] id, pid in
       guard let self else { return }
 
       do throws(ServiceIPC.Failure) {
         let outcome = try await runner.run(
           id, in: configuration, reloadFailed: configurationError != nil,
-          origin: .keyboardTrigger(processIdentifier: pid), workspaceToggle: workspaceToggle,
+          origin: .keyboardTrigger(processIdentifier: pid),
         )
         log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
       } catch {
@@ -172,7 +172,6 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
     switch update {
     case let .snapshot(document):
-      runner.resetWorkspaceSession(from: document.file)
       configuration = document
       configurationError = nil
       keyboardModeID = nil
@@ -199,7 +198,6 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       reportConfigurationError(error.localizedDescription)
     case .recovered:
       configurationError = nil
-      runner.setAutomaticWorkspaceMembership(configuration?.file?.requiresActivationReview == false)
       refreshActivation()
       publishStatus(.loaded)
       log.notice("Configuration recovered with the same snapshot")
@@ -210,7 +208,6 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ message: String, state: ServiceIPC.Status.Configuration = .reloadError,
   ) {
     configurationError = message
-    runner.setAutomaticWorkspaceMembership(false)
     keyboardModeID = nil
     activation.stop()
     keyboard.stop()

@@ -34,7 +34,6 @@ let package = Package(
     .package(path: "../Features/System"),
     .package(path: "../Features/UIAutomation"),
     .package(path: "../Features/Window"),
-    .package(path: "../Features/Workspaces"),
     .package(path: "../Triggers/ApplicationTriggers"),
     .package(path: "../Triggers/KeyboardTriggers"),
   ],
@@ -60,7 +59,6 @@ let package = Package(
         .product(name: "SystemFeature", package: "System"),
         "WorkflowRuntime",
         .product(name: "WindowFeature", package: "Window"),
-        .product(name: "WorkspacesFeature", package: "Workspaces"),
       ],
       path: "Sources",
       linkerSettings: [.unsafeFlags([

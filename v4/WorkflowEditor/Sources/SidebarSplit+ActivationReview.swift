@@ -43,7 +43,7 @@ extension SidebarSplit {
                   Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
                     .font(.caption)
                 }
-                if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == row.id && !$0.movesWorkspace }) {
+                if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == row.id }) {
                   let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
                   Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
                     .font(.caption)
@@ -59,13 +59,6 @@ extension SidebarSplit {
                     let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
                     Text("Global except in: \(bundles).").font(.caption)
                   }
-                }
-                let toggles = draft.review.keyboardActivations.filter { $0.workflowID == row.id && $0.movesWorkspace }
-                ForEach(toggles.indices, id: \.self) { index in
-                  let chord = toggles[index].chord
-                  let modifiers = chord.modifiers.map(\.rawValue).joined(separator: " + ")
-                  Text("Move or remove frontmost app: \(modifiers) + key code \(chord.keyCode). Passes through.")
-                    .font(.caption)
                 }
                 if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
                   let chords = route.sequence.chords.map { chord in

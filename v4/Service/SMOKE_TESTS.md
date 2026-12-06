@@ -162,60 +162,14 @@ before importing. Verify the target stays visible and the peer becomes
 hidden, not terminated. If another display is available, keep a disposable
 control window there and verify it stays visible.
 
-### Saved static Workspace
+### Retired Workspace commands
 
-Import `v4/Scripts/Fixtures/LegacyWorkspaceWorkflows.json` in a disposable
-configuration and approve it. With Stage Manager off, run
-`kc workflow run static-workspace --json`. Verify Calculator and Dictionary
-open and Dictionary becomes frontmost. TextEdit should not launch if it
-wasn't running. Also verify that a copy containing only an absent
-`onlyWhenRunning` app returns `noOp` without hiding apps, and that adding a
-missing required app prevents any of the Workspace's apps from opening.
-
-To test Previous Workspace, use two static Workspaces with different final
-apps. Before either has run, `kc workflow run previous-workspace --json`
-should report `noOp`. Activate A, then B twice. Verify that Previous
-Workspace takes you back to A and a second run returns to B. Reload a
-changed fixture and verify Previous Workspace returns `noOp` again.
-
-On a disposable Space, give a static Workspace a `tiling` such as
-`arrangeQuarters`: one eligible window should fill, while two should
-arrange side by side. Verify a Previous Workspace run doesn't reapply the
-layout. With `hideOtherApps` enabled, verify workspace members stay visible
-and a disposable peer on the target display hides without terminating. Do
-not run the arrangement or hide cases on a personal desktop.
-
-For explicit membership, import `v4/Scripts/Fixtures/LegacyDynamicWorkspaceWorkflows.json`.
-With no assignments, `kc workflow run dynamic-workspace --json` should
-return `noOp`. Bring a disposable app forward and run
-`kc workflow run assign-app --json`; switch to a peer app and verify that
-activating the Workspace focuses the assigned app. Quit that app and retry:
-it must not relaunch. Assign another app, reload a changed configuration,
-and verify assignments were cleared.
-
-With the same fixture, assign a disposable app and then run
-`kc workflow run move-app --json` while it is frontmost. Verify that
-`dynamic-workspace` now does nothing and `moved-workspace` activates the
-moved app. Run `move-app` a second time with the same app frontmost and
-verify the destination is now empty. The app should not quit or hide.
-
-For automatic assignment, set `appToggleModifiers` to `["~"]` on the
-empty Workspace in the disposable fixture. Assign one test app and
-activate the Workspace, then launch a second disposable app. Close the
-first, hide the second, and activate the Workspace: it should restore the
-second app without a manual assignment. To check default seeding, set
-`defaultForDynamicWorkspace` to `true` in an approved fixture with only
-disposable windows visible. Verify activation restores those apps, but that
-loading the fixture alone doesn't activate, hide, or tile anything.
-
-For generated Workspace toggles, use an approved disposable fixture with
-one Workspace step, `"appToggleModifiers": ["~"]`, and an explicit v4
-Control–Q chord (`keyCode: 12`, `modifiers: ["control"]`). Verify the
-activation review lists Control–Option–Q as a move/remove chord. With a
-disposable app frontmost, press Control–Option–Q once to move it into the
-Workspace, then again to remove it. Use `kc workflow run` on the Workspace
-to verify membership. Add a conflicting explicit chord to the fixture and
-verify the generated variant disappears without changing the base chord.
+Import `v4/Scripts/Fixtures/LegacyWorkspaceWorkflows.json` and
+`v4/Scripts/Fixtures/LegacyDynamicWorkspaceWorkflows.json` into disposable
+configurations. Verify the Workspace steps are listed as unsupported on
+import and none of their workflows run after approval. The v3 files should
+remain unchanged. Test desktop switching separately with the
+[Space commands](CLI.md#spaces-macos-27).
 
 ### Selected text and focused document variables
 

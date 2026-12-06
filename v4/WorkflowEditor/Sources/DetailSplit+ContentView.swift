@@ -32,9 +32,11 @@ extension DetailSplit {
         Text(command.name)
         switch command.content {
         case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .open, .application, .appFocus, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .text, .shortcut,
-             .runWorkflow:
+             .open, .application, .appFocus, .text, .shortcut, .runWorkflow:
           EmptyView()
+        case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
+          Text("Workspace commands are no longer supported. Use macOS Spaces to switch desktops.")
+            .foregroundStyle(.secondary)
         case let .keyboardSequence(sequence):
           if !sequence.isValid {
             Text("Invalid keyboard sequence.").foregroundStyle(.secondary)

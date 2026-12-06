@@ -27,7 +27,7 @@ final class KeyboardActivation {
 
   func replace(
     from document: ConfigurationDocument?, activeModeID: String?,
-    run: @escaping @MainActor (String, pid_t, Bool) async -> Void,
+    run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
     clearBinding(replayLeader: true)
     defer { refreshTap() }
@@ -50,30 +50,20 @@ final class KeyboardActivation {
       }
       return (route, flags)
     }
-    func rule(for route: ConfigurationFile.KeyboardActivation, flags: CGEventFlags, dispatchID: String? = nil) -> KeyboardTriggers.Rule {
+    func rule(for route: ConfigurationFile.KeyboardActivation, flags: CGEventFlags) -> KeyboardTriggers.Rule {
       KeyboardTriggers.Rule(
-        workflowID: dispatchID ?? route.workflowID,
+        workflowID: route.workflowID,
         signature: .init(keyCode: route.chord.keyCode, flags: flags.rawValue),
         allowedBundleIdentifiers: route.chord.bundleIdentifier.map { [$0] } ?? [],
         disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
         passthrough: route.chord.consumesInput != true, allowRepeat: false,
       )
     }
-    let primary = singleRoutes.filter { !$0.0.movesWorkspace }
-    // Preserve the legacy ignored Fn flag for primary chords, not generated moves.
-    let fnAliases = primary.filter { !$0.1.contains(.maskSecondaryFn) }.map { route, flags in
+    // Preserve the legacy ignored Fn flag, but prefer an exact Fn chord in the same scope.
+    let fnAliases = singleRoutes.filter { !$0.1.contains(.maskSecondaryFn) }.map { route, flags in
       rule(for: route, flags: flags.union(.maskSecondaryFn))
     }
-    var toggleIDs: [String: String] = [:]
-    var usedIDs = Set(routes.map(\.workflowID) + sequences.map(\.workflowID))
-    let toggles = singleRoutes.filter { $0.0.movesWorkspace }.map { route, flags in
-      var id = UUID().uuidString
-      while !usedIDs.insert(id).inserted { id = UUID().uuidString }
-
-      toggleIDs[id] = route.workflowID
-      return rule(for: route, flags: flags, dispatchID: id)
-    }
-    let rules = fnAliases + primary.map { rule(for: $0.0, flags: $0.1) } + toggles
+    let rules = fnAliases + singleRoutes.map { rule(for: $0.0, flags: $0.1) }
     let sequenceRules = sequences.compactMap { route -> KeyboardTriggers.Rule? in
       let signatures = route.sequence.chords.map(Self.signature(for:))
       guard let first = signatures.first else { return nil }
@@ -87,10 +77,7 @@ final class KeyboardActivation {
       )
     }
     let allRules = rules + sequenceRules
-    let workspaceMoves = toggleIDs
-    binding = (MatchingSession(rules: allRules), allRules.contains { !$0.passthrough }, { id, pid in
-      await run(workspaceMoves[id] ?? id, pid, workspaceMoves[id] != nil)
-    })
+    binding = (MatchingSession(rules: allRules), allRules.contains { !$0.passthrough }, run)
     if !sequences.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,

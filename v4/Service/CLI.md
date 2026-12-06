@@ -269,50 +269,13 @@ loses focus. As in v3, App Focus skips both hiding and tiling when AeroSpace
 is running. App Focus is manual-only and does not retarget later keyboard
 or text steps.
 
-### Saved Workspace
-
-An imported static v3 Workspace can open or unhide its listed apps from a
-manual saved workflow. Apps marked `onlyWhenRunning` are skipped if they
-aren't running when Workspace activation starts. If nothing is eligible,
-the step is a no-op; it doesn't clean the desktop. Required apps must be
-installed and unambiguous before any Workspace app step runs.
-
-Each app step runs inline with a fresh snapshot and empty workflow
-variables. The Workspace step can assign its display name to its saved
-output variable. An imported Previous Workspace step switches back to the
-last distinct Workspace in the loaded configuration, preferring to unhide
-apps rather than launch them where the legacy policy allows. With no
-previous Workspace, it does nothing. A new configuration snapshot clears
-the history.
-
-A static Workspace can apply native tiling after app activation. Tiling
-requires Accessibility, and macOS chooses which visible windows participate
-in an arrangement. **Hide Other Apps** protects all listed members and hides
-eligible peers on the target display. Previous Workspace skips tiling but
-keeps the saved hide option. AeroSpace suppresses both effects. Dynamic
-members can also be added using an imported **Assign to Workspace** step:
-run it while the app you want to assign is frontmost. The destination must
-be an enabled, unambiguous Workspace in the loaded configuration. Assigned
-apps stay in memory until they quit or a new configuration snapshot loads.
-An empty Workspace activates just its assigned apps; with none, it is a
-no-op. An imported **Move to Workspace** step moves the frontmost app
-from its other dynamic memberships into the embedded destination. If the
-app is already assigned there, it removes the assignment instead.
-It activates the destination when needed, but never hides or quits an app
-just because it was removed. Saved static app lists are unaffected.
-An approved `defaultForDynamicWorkspace` starts with eligible visible
-apps, excluding Finder, without activating the Workspace. If the current
-Workspace has no static apps and has saved toggle modifiers, newly
-launched apps join it automatically. For a workflow that runs just that
-Workspace, set an explicit v4 keyboard chord or mode chord to enable
-the base action and its generated move/remove variants. Each supported
-saved Shift, Control, Option, or Command modifier is added separately
-to the base chord. The variants pass through input and are omitted if
-they conflict with explicit chords or sequence prefixes, or with one
-another. Legacy shortcut bindings remain inactive; Stage Manager
-activation is not supported.
-
 ## Spaces (macOS 27)
+
+v4 uses macOS Spaces for desktop switching. Legacy Workspace, Previous
+Workspace, Assign to Workspace, and Move to Workspace steps are retained
+as unsupported; they are not converted into Space commands. Workflows
+with an enabled unsupported step cannot run until that step is removed
+or disabled.
 
 ```sh
 kc command run space.next

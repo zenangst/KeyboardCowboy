@@ -142,6 +142,7 @@ public struct ConfigurationDocument: Sendable {
       case open(Command.Open)
       case application(Command.Application)
       case appFocus(Command.AppFocus)
+      // Keep existing v4 files decodable even though Workspace steps no longer run.
       case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
       case assignWorkspace(workspaceID: String, metadata: Command.Metadata)
       case moveWorkspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
