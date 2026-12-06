@@ -12,9 +12,11 @@ kc status [--json]
 kc window list [--all] [--json]
 kc window focused [--json]
 kc workflow list [--json]
-kc workflow run <workflow-id> [--json]
+kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
+kc run status <run-id> [--json]
+kc run cancel <run-id> [--json]
 kc command list [--json]
-kc command run <command-id> [--json]
+kc command run <command-id> [--detach] [--run-id <uuid>] [--json]
 kc command run open.app <bundle-id> [--switch-space] [--json]
 kc command run open.app.in-space <bundle-id> [--json]
 kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
@@ -421,4 +423,40 @@ earlier effect. A run with no applicable effect reports `noOp`. If the
 connection drops or the reply does not arrive within ten seconds of
 submission, `kc` exits `4` and reports `workflowOutcomeUnknown` or
 `commandOutcomeUnknown`. Interrupting `kc` stops the client, not an
-already-submitted run. `kc` does not cancel or retry the run.
+already-submitted run. `kc` does not cancel or retry the run automatically.
+
+## Run IDs, detachment, and cancellation
+
+Saved and direct runs still wait by default. The JSON `requestID` on a run
+reply also identifies the run. To query a blocking run from a second shell,
+choose its ID before submission:
+
+```sh
+id="$(uuidgen)"
+kc workflow run <workflow-id> --run-id "$id" --json
+# From another shell:
+kc run status "$id" --json
+kc run cancel "$id" --json
+```
+
+Add `--detach` to get a run ID without waiting for completion. The reply
+confirms acceptance, not success. Place run flags after the command's own
+arguments and before `--json`. Do not combine `--detach` with
+`shortcut.run --output`: captured stdout is available only in the blocking
+reply and is not stored in run history. Explicit `--run-id` and `--detach`
+require a Service that supports run tracking; older Services reject those
+requests without running them.
+
+`run cancel` requests cooperative cancellation. `cancellationRequested`
+does not mean the run has stopped; query its status again for the terminal
+state. It can still finish successfully if completion won the race.
+Already-started operations, such as an Apple Shortcut, may continue, and
+completed effects are not undone.
+
+Run history is in memory and cleared on restart. The Service keeps up to
+256 completed runs for 15 minutes and accepts at most 64 active runs.
+Explicit and detached run IDs stay reserved even after their status expires,
+up to 4,096 such IDs per Service session. If a submission loses its reply,
+look up the known ID rather than retrying automatically. A missing record
+does not prove the run never happened. Always generate a new UUID for a
+different run, including after a restart.

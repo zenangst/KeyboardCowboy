@@ -135,6 +135,22 @@ public enum ServiceIPC {
     case succeeded, noOp
   }
 
+  public struct Run: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
+      case running, cancellationRequested, succeeded, noOp, failed, cancelled
+    }
+
+    public let id: UUID
+    public let state: State
+    public let error: Failure?
+
+    public init(id: UUID, state: State, error: Failure? = nil) {
+      self.id = id
+      self.state = state
+      self.error = error
+    }
+  }
+
   public struct CommandResult: Sendable {
     public let outcome: RunOutcome
     public let output: String?
@@ -155,6 +171,7 @@ public enum ServiceIPC {
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed
+    case runNotFound, runCancelled, runIDAlreadyExists, runCapacityReached, runIDCapacityReached
 
     public var errorDescription: String? {
       switch self {
@@ -186,6 +203,11 @@ public enum ServiceIPC {
       case .shortcutOutputUnavailable: "The shortcut ran, but its stdout was not available as UTF-8 text."
       case .keyboardModeNotFound: "No eligible keyboard binding declares that mode ID."
       case .windowQueryFailed: "The Service could not read the window inventory."
+      case .runNotFound: "No run with that ID is retained by the Service."
+      case .runCancelled: "The run was cancelled. Actions already taken were not undone."
+      case .runIDAlreadyExists: "That run ID has already been used in this Service session."
+      case .runCapacityReached: "The Service has reached its limit for active runs. This run did not start."
+      case .runIDCapacityReached: "The Service has reached its session limit for reserved run IDs. This run did not start."
       }
     }
   }
@@ -194,25 +216,59 @@ public enum ServiceIPC {
     case status
     case workflowList = "workflow.list"
     case workflowRun = "workflow.run"
+    // A Service that cannot guarantee tracking must reject these requests before running anything.
+    case workflowRunTracked = "workflow.run-tracked"
+    case workflowRunDetached = "workflow.run-detached"
     case commandList = "command.list"
     case commandRun = "command.run"
     // Use a distinct method so older Services cannot silently drop the app target.
     case commandRunInApp = "command.run-in-app"
     // Older Services must reject this request before launching a shortcut.
     case commandRunWithOutput = "command.run-with-output"
+    case commandRunTracked = "command.run-tracked"
+    case commandRunInAppTracked = "command.run-in-app-tracked"
+    case commandRunWithOutputTracked = "command.run-with-output-tracked"
+    case commandRunDetached = "command.run-detached"
+    case runStatus = "run.status"
+    case runCancel = "run.cancel"
     case windowList = "window.list"
+
+    var isDetached: Bool {
+      self == .workflowRunDetached || self == .commandRunDetached
+    }
+
+    var reservesRunID: Bool {
+      switch self {
+      case .workflowRunTracked, .workflowRunDetached, .commandRunTracked, .commandRunInAppTracked,
+           .commandRunWithOutputTracked, .commandRunDetached: true
+      default: false
+      }
+    }
+
+    var requiresApplicationBundleID: Bool {
+      self == .commandRunInApp || self == .commandRunInAppTracked
+    }
+
+    var includesCommandOutput: Bool {
+      self == .commandRunWithOutput || self == .commandRunWithOutputTracked
+    }
+
+    var isRunLookup: Bool {
+      self == .runStatus || self == .runCancel
+    }
 
     var unknownOutcome: Failure? {
       switch self {
-      case .workflowRun: .workflowOutcomeUnknown
-      case .commandRun, .commandRunInApp, .commandRunWithOutput: .commandOutcomeUnknown
+      case .workflowRun, .workflowRunTracked, .workflowRunDetached: .workflowOutcomeUnknown
+      case .commandRun, .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
+           .commandRunWithOutputTracked, .commandRunDetached: .commandOutcomeUnknown
       default: nil
       }
     }
 
     var responseLimit: Int {
       switch self {
-      case .workflowList, .windowList, .commandRunWithOutput: 1_048_576
+      case .workflowList, .windowList, .commandRunWithOutput, .commandRunWithOutputTracked: 1_048_576
       default: Socket.defaultFrameLimit
       }
     }
@@ -227,6 +283,7 @@ public enum ServiceIPC {
     var commandArgument: String? = nil
     var applicationBundleID: String? = nil
     var windowScope: WindowScope? = nil
+    var runID: UUID? = nil
   }
 
   public struct Response: Codable, Sendable {
@@ -239,6 +296,7 @@ public enum ServiceIPC {
     public let commandRun: RunOutcome?
     public let commandOutput: String?
     public let windowList: WindowList?
+    public let run: Run?
     public let error: Failure?
 
     public static func failed(_ error: Failure, requestID: UUID? = nil) -> Self {
@@ -248,7 +306,7 @@ public enum ServiceIPC {
     init(
       requestID: UUID?, status: Status? = nil, workflowList: WorkflowList? = nil,
       workflowRun: RunOutcome? = nil, commandList: [String]? = nil, commandRun: RunOutcome? = nil,
-      commandOutput: String? = nil, windowList: WindowList? = nil, error: Failure? = nil,
+      commandOutput: String? = nil, windowList: WindowList? = nil, run: Run? = nil, error: Failure? = nil,
     ) {
       protocolVersion = ServiceIPC.protocolVersion
       self.requestID = requestID
@@ -259,6 +317,7 @@ public enum ServiceIPC {
       self.commandRun = commandRun
       self.commandOutput = commandOutput
       self.windowList = windowList
+      self.run = run
       self.error = error
     }
   }

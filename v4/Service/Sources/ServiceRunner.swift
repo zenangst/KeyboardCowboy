@@ -226,6 +226,7 @@ final class ServiceRunner {
     reloadFailed: Bool,
     origin: WorkflowRuntime.Origin = .manual,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !reloadFailed else { throw .staleConfiguration }
     guard let file = configuration.file, !file.requiresActivationReview else { throw .activationReviewRequired }
@@ -273,6 +274,7 @@ final class ServiceRunner {
   func run(
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
+    guard !Task.isCancelled else { throw .runCancelled }
     if let applicationBundleID {
       guard id.supportsApplicationBundleID, Command.Open.isBundleIdentifier(applicationBundleID)
       else { throw .invalidRequest }
@@ -415,7 +417,8 @@ final class ServiceRunner {
     guard try await runGate.acquire(policy) else { return .init(.noOp) }
 
     defer { runGate.release() }
-    guard !Task.isCancelled, !runGate.isStopped else { throw .unavailable }
+    guard !runGate.isStopped else { throw .unavailable }
+    guard !Task.isCancelled else { throw origin == .manual ? .runCancelled : .unavailable }
     guard !steps.isEmpty else { return .init(.noOp) }
 
     if steps.contains(where: { $0.payload.needsAccessibility }) {
@@ -453,19 +456,24 @@ final class ServiceRunner {
 
         state.contextVariables = try await ServiceWorkflowContext.capture(references, in: app)
       }
+      if origin == .manual { try Task.checkCancellation() }
+
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
-      let result: WorkflowRuntime.Result<RunState> = if case .keyboardTrigger = origin {
-        // Replacing the binding cancels its caller, not the scheduler's task.
-        try await withTaskCancellationHandler {
+      let result: WorkflowRuntime.Result<RunState>
+      switch origin {
+      case .manual, .keyboardTrigger:
+        result = try await withTaskCancellationHandler {
           try await run.value
         } onCancel: {
           run.cancel()
         }
-      } else {
-        try await run.value
+      case .applicationTrigger:
+        result = try await run.value
       }
       let snapshot = result.context.snapshot
       return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)
+    } catch is CancellationError where origin == .manual {
+      throw .runCancelled
     } catch {
       if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")

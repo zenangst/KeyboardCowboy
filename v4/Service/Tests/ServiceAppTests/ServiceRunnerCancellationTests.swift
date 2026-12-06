@@ -1,0 +1,64 @@
+import Configuration
+import Foundation
+@testable import ServiceApp
+import ServiceIPC
+import Testing
+
+@MainActor
+@Test func cancelledManualRunsStopBeforePreflight() async {
+  let runner = ServiceRunner { Issue.record("A cancelled run opened the editor") }
+  let saved = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try await runner.run("missing", in: nil, reloadFailed: false)
+  }
+  let direct = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try await runner.run(.openURL, argument: nil, includeOutput: false)
+  }
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await saved.value }
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await direct.value }
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
+  let bundlePath = Bundle.main.bundleURL.path
+  let document = try nested ? nestedWorkflow(opening: bundlePath) : nil
+  var effects = 0
+  let runner = ServiceRunner {
+    effects += 1
+    if effects == 1 { try await Task.sleep(for: .seconds(2)) }
+  }
+  let run = Task {
+    if let document { return try await runner.run("parent", in: document, reloadFailed: false) }
+    return try await runner.run(.openFile, argument: bundlePath, includeOutput: false).outcome
+  }
+  defer { run.cancel() }
+  let deadline = ContinuousClock.now + .seconds(1)
+  while effects == 0, ContinuousClock.now < deadline {
+    try await Task.sleep(for: .milliseconds(1))
+  }
+  try #require(effects == 1)
+  run.cancel()
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await run.value }
+  #expect(effects == 1)
+
+  let next = try await runner.run(.openFile, argument: bundlePath, includeOutput: false)
+  #expect(next.outcome == .succeeded)
+  #expect(effects == 2)
+}
+
+private func nestedWorkflow(opening path: String) throws -> ConfigurationDocument {
+  let fixture = URL(filePath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appending(path: "Scripts/Fixtures/SavedNestedWorkflow.json")
+  let document = try ConfigurationReader.load(from: fixture)
+  var file = try #require(document.file)
+  let encodedPath = String(decoding: try JSONEncoder().encode(path), as: UTF8.self)
+  let open = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
+  {"id":"open","name":"Open","content":{"open":{"_0":{"path":\#(encodedPath),"meta":{"id":"open","name":"Open","enabled":true}}}}}
+  """#.utf8))
+  file.configurations[0].groups[0].workflows[0].commands[1] = open
+  file.configurations[0].groups[0].workflows[1].commands = [open]
+  return try ConfigurationReader.parse(JSONEncoder().encode(file))
+}

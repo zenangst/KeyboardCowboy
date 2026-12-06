@@ -61,6 +61,19 @@ public extension Spaces {
 
   @MainActor
   static func snapshot(displayID: String? = nil) -> Snapshot? {
+    guard let rows = managedDisplaySpaceRows() else { return nil }
+
+    if displayID == nil, rows.count == 1 { return Snapshot(row: rows[0]) }
+    guard let id = displayID ?? pointerDisplayID(),
+          let row = rows.first(where: {
+            ($0["Display Identifier"] as? String)?.caseInsensitiveCompare(id) == .orderedSame
+          }) else { return nil }
+
+    return Snapshot(row: row)
+  }
+
+  @MainActor
+  internal static func managedDisplaySpaceRows() -> [[String: Any]]? {
     typealias Connection = @convention(c) () -> Int32
     typealias ReadSpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
     guard isSupported,
@@ -72,15 +85,7 @@ public extension Spaces {
 
     let connection = unsafeBitCast(connectionSymbol, to: Connection.self)()
     let read = unsafeBitCast(spacesSymbol, to: ReadSpaces.self)
-    guard let rows = read(connection)?.takeRetainedValue() as? [[String: Any]] else { return nil }
-
-    if displayID == nil, rows.count == 1 { return Snapshot(row: rows[0]) }
-    guard let id = displayID ?? pointerDisplayID(),
-          let row = rows.first(where: {
-            ($0["Display Identifier"] as? String)?.caseInsensitiveCompare(id) == .orderedSame
-          }) else { return nil }
-
-    return Snapshot(row: row)
+    return read(connection)?.takeRetainedValue() as? [[String: Any]]
   }
 
   /// Returns a destination only when the window belongs to exactly one Space on the pointer's display.

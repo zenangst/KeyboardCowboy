@@ -31,7 +31,8 @@ final class ServiceRunGate {
   /// Returns false if a newer navigation request replaced this one.
   @discardableResult
   func acquire(_ policy: Policy) async throws(ServiceIPC.Failure) -> Bool {
-    guard !isStopped, !Task.isCancelled else { throw .unavailable }
+    guard !isStopped else { throw .unavailable }
+    guard !Task.isCancelled else { throw .runCancelled }
     guard occupied else {
       occupied = true
       return true
@@ -61,9 +62,15 @@ final class ServiceRunGate {
         waiters.append(.init(id: id, deadline: deadline, policy: policy, continuation: continuation))
       }
     } onCancel: {
-      Task { @MainActor in self.reject(id, with: .unavailable) }
+      Task { @MainActor in self.reject(id, with: .runCancelled) }
     }
-    return try admission.get()
+    let acquired = try admission.get()
+    if Task.isCancelled {
+      // A handoff can grant the slot before the cancellation handler removes the waiter.
+      if acquired { release() }
+      throw .runCancelled
+    }
+    return acquired
   }
 
   func release() {

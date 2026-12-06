@@ -319,7 +319,7 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
   #expect(try ServiceIPC.runCommand("window.focus.cycle-stack", includeOutput: true, at: endpoint).error == .invalidRequest)
 }
 
-private func temporaryEndpoint() -> ServiceIPC.Endpoint {
+func temporaryEndpoint() -> ServiceIPC.Endpoint {
   // Use the OS's short per-user temp path; sockaddr_un has a 104-byte limit.
   let name = "kc-" + UUID().uuidString.prefix(12)
   return ServiceIPC.Endpoint(directory: URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: String(name)))

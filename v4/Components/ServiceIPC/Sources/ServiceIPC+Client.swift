@@ -11,8 +11,16 @@ public extension ServiceIPC {
     try request(.workflowList, at: endpoint)
   }
 
-  static func runWorkflow(_ id: String, at endpoint: Endpoint) throws -> Response {
-    try request(.workflowRun, at: endpoint, workflowID: id)
+  /// Submits a workflow. A detached reply acknowledges acceptance.
+  /// Detachment and required tracking need a caller-supplied ID. Tracking defaults to required when an ID is supplied.
+  /// Set `requireTracking` to false to use the legacy blocking method with a supplied ID.
+  /// Tracked and detached IDs are reserved for the current Service session, up to its reservation limit.
+  static func runWorkflow(
+    _ id: String, detach: Bool = false, requestID: UUID? = nil, requireTracking: Bool? = nil, at endpoint: Endpoint,
+  ) throws -> Response {
+    let tracked = requireTracking ?? (requestID != nil)
+    let method: Method = if detach { .workflowRunDetached } else if tracked { .workflowRunTracked } else { .workflowRun }
+    return try request(method, at: endpoint, requestID: requestID, workflowID: id)
   }
 
   static func commandList(at endpoint: Endpoint) throws -> Response {
@@ -23,27 +31,52 @@ public extension ServiceIPC {
     try request(.windowList, at: endpoint, windowScope: scope)
   }
 
+  /// Submits a command. Detached runs cannot request stdout.
+  /// Detachment and required tracking need a caller-supplied ID. Tracking defaults to required when an ID is supplied.
+  /// Set `requireTracking` to false to use the legacy blocking method with a supplied ID.
+  /// Tracked and detached IDs are reserved for the current Service session, up to its reservation limit.
   static func runCommand(
     _ id: String, argument: String? = nil, applicationBundleID: String? = nil,
-    includeOutput: Bool = false, at endpoint: Endpoint,
+    includeOutput: Bool = false, detach: Bool = false, requestID: UUID? = nil, requireTracking: Bool? = nil,
+    at endpoint: Endpoint,
   ) throws -> Response {
-    let method: Method = if includeOutput { .commandRunWithOutput } else if applicationBundleID != nil {
-      .commandRunInApp
-    } else { .commandRun }
+    guard !detach || !includeOutput else { throw Failure.invalidRequest }
+    let tracked = requireTracking ?? (requestID != nil)
+    let method: Method = if detach {
+      .commandRunDetached
+    } else if includeOutput {
+      tracked ? .commandRunWithOutputTracked : .commandRunWithOutput
+    } else if applicationBundleID != nil {
+      tracked ? .commandRunInAppTracked : .commandRunInApp
+    } else {
+      tracked ? .commandRunTracked : .commandRun
+    }
     return try request(
-      method,
-      at: endpoint, commandID: id, commandArgument: argument, applicationBundleID: applicationBundleID,
+      method, at: endpoint, requestID: requestID, commandID: id, commandArgument: argument,
+      applicationBundleID: applicationBundleID,
     )
   }
 
+  /// Looks up a run in the current Service session without returning stdout.
+  static func runStatus(_ runID: UUID, at endpoint: Endpoint) throws -> Response {
+    try request(.runStatus, at: endpoint, runID: runID)
+  }
+
+  /// Requests cooperative cancellation and returns the run's current state.
+  static func cancelRun(_ runID: UUID, at endpoint: Endpoint) throws -> Response {
+    try request(.runCancel, at: endpoint, runID: runID)
+  }
+
   private static func request(
-    _ method: Method, at endpoint: Endpoint, workflowID: String? = nil, commandID: String? = nil,
-    commandArgument: String? = nil, applicationBundleID: String? = nil, windowScope: WindowScope? = nil,
+    _ method: Method, at endpoint: Endpoint, requestID: UUID? = nil, workflowID: String? = nil,
+    commandID: String? = nil, commandArgument: String? = nil, applicationBundleID: String? = nil,
+    windowScope: WindowScope? = nil, runID: UUID? = nil,
   ) throws -> Response {
+    guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     let request = Request(
-      protocolVersion: protocolVersion, requestID: UUID(), method: method.rawValue,
+      protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
-      applicationBundleID: applicationBundleID, windowScope: windowScope,
+      applicationBundleID: applicationBundleID, windowScope: windowScope, runID: runID,
     )
     let frame: Data
     do {
@@ -83,12 +116,19 @@ public extension ServiceIPC {
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
     if response.windowList != nil { payloads.append(.windowList) }
+    if let run = response.run {
+      guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
+      payloads.append(.runStatus)
+    }
     let responseMethod = switch method {
-    case .commandRunInApp, .commandRunWithOutput: Method.commandRun
+    case .workflowRunTracked: Method.workflowRun
+    case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
+         .commandRunWithOutputTracked: Method.commandRun
+    case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
     default: method
     }
     guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
-    let expectsOutput = method == .commandRunWithOutput && response.commandRun == .succeeded
+    let expectsOutput = method.includesCommandOutput && response.commandRun == .succeeded
     guard expectsOutput == (response.commandOutput != nil) else { throw Failure.invalidResponse }
 
     return response

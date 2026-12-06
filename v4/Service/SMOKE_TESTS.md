@@ -33,6 +33,10 @@ with two Developer ID–signed v4 bundles. The script uses a temporary socket,
 configuration, and `PATH` link. It checks offline behavior, discovery,
 saved and direct runs against an absent app, and bundle replacement at the
 same path. It does not replace the installed app or change the desktop.
+Add `--run-lifecycle` with a pre-lifecycle bundle first. This tests
+new-client refusal against an older Service, then checks run lookup,
+detachment, duplicate-ID refusal, cancellation after a delayed no-op has
+entered the Service, and history clearing on restart with the replacement.
 
 ## Synthetic Space swipe probe (macOS 27)
 

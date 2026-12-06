@@ -2,8 +2,8 @@
 set -euo pipefail
 
 root="${0:A:h:h}"
-if [[ $# != 2 ]]; then
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app>"
+if [[ $# != 2 && ( $# != 3 || "$3" != "--run-lifecycle" ) ]]; then
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle]"
   exit 2
 fi
 if ! command -v jq > /dev/null; then
@@ -12,7 +12,7 @@ if ! command -v jq > /dev/null; then
 fi
 
 requirement='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
-for source_app in "$@"; do
+for source_app in "$1" "$2"; do
   /usr/bin/codesign --verify --deep --strict -R="$requirement" "$source_app"
   /usr/bin/codesign --verify --strict -R="$requirement" "$source_app/Contents/MacOS/kc"
 done
@@ -69,7 +69,7 @@ jq --arg bundle "$absent_app" --arg app_path "$scratch/Absent.app" '
 expect_json() {
   local expected_exit="$1" check="$2" result actual_exit=0
   shift 2
-  result="$(kc "$@" --json)" || actual_exit=$?
+  result="$("${KC_SMOKE_CLIENT:-kc}" "$@" --json)" || actual_exit=$?
   if [[ "$actual_exit" != "$expected_exit" ]] || ! jq -e "$check" <<< "$result" > /dev/null; then
     print -u2 "kc $*: expected exit $expected_exit and $check; got exit $actual_exit: $result"
     exit 1
@@ -136,6 +136,20 @@ start_service
 check_online
 print "PASS: status, discovery, and saved and direct no-op runs against an absent app"
 
+if [[ $# == 3 ]]; then
+  old_service_id="$(/usr/bin/uuidgen)"
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
+    expect_json 0 '.workflowRun == "noOp"' workflow run close-absent-app
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
+    expect_json 0 '.commandRun == "noOp"' command run app.close "$absent_app"
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
+    expect_json 4 '.error == "unsupportedMethod"' workflow run close-absent-app --run-id "$old_service_id"
+  KC_SMOKE_CLIENT="$2/Contents/MacOS/kc" \
+    expect_json 4 '.error == "unsupportedMethod"' command run app.close "$absent_app" --run-id "$old_service_id"
+  expect_app_absent
+  print "PASS: the new client keeps ordinary runs compatible and refuses tracked runs on the older Service"
+fi
+
 stop_service
 check_offline
 mv "$app" "$scratch/Original.app"
@@ -143,3 +157,61 @@ mv "$app" "$scratch/Original.app"
 start_service
 check_online
 print "PASS: unchanged PATH link reaches the restarted Service after bundle replacement"
+
+if [[ $# == 3 ]]; then
+  # Delay after a no-op step gives us a cancellation point without changing the desktop.
+  jq '.configurations[0].groups[0].workflows += [
+    (.configurations[0].groups[0].workflows[0]
+    | .id = "delayed-close"
+    | .commands[0].content.application._0.meta.delay = 30000)
+  ]' "$config" > "$scratch/reload.json"
+  mv "$scratch/reload.json" "$config"
+  loaded=0
+  for attempt in {1..50}; do
+    if result="$(kc workflow list --json)" && jq -e '
+      .workflowList | (.isStale == false and any(.workflows[]; .id == "delayed-close"))
+    ' <<< "$result" > /dev/null; then
+      loaded=1
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$loaded" == 1 ]]
+
+  direct_id="$(/usr/bin/uuidgen)"
+  expect_json 0 '.commandRun == "noOp"' command run app.close "$absent_app" --run-id "$direct_id"
+  expect_json 0 '.run.state == "noOp"' run status "$direct_id"
+
+  saved_id="$(/usr/bin/uuidgen)"
+  expect_json 0 ".run.id == \"$saved_id\" and .run.state == \"running\"" \
+    workflow run delayed-close --detach --run-id "$saved_id"
+  expect_json 0 '.run.state == "running"' run status "$saved_id"
+  expect_json 4 '.error == "runIDAlreadyExists"' workflow run delayed-close --detach --run-id "$saved_id"
+  busy=0
+  for attempt in {1..50}; do
+    # A second workflow can see the busy gate only after the detached run entered the host.
+    result="$(kc workflow run close-absent-app --json)" || true
+    if jq -e '.error == "workflowBusy"' <<< "$result" > /dev/null; then
+      busy=1
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$busy" == 1 ]]
+  expect_json 0 '.run.state == "cancellationRequested" or .run.state == "cancelled"' run cancel "$saved_id"
+  cancelled=0
+  for attempt in {1..50}; do
+    if result="$(kc run status "$saved_id" --json)" && jq -e '.run.state == "cancelled"' <<< "$result" > /dev/null; then
+      cancelled=1
+      break
+    fi
+    sleep 0.1
+  done
+  [[ "$cancelled" == 1 ]]
+  expect_app_absent
+
+  stop_service
+  start_service
+  expect_json 4 '.error == "runNotFound"' run status "$saved_id"
+  print "PASS: run IDs, detached status, duplicate refusal, cancellation, and session-only history"
+fi

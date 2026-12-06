@@ -7,13 +7,21 @@ import Testing
 
 private let loaded = ServiceIPC.Status(serviceVersion: "fixture", configuration: .loaded, hasSnapshot: true)
 
-@Test(arguments: [["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"]])
+private let chosenRunID = UUID(uuidString: "158E8B41-20D4-4646-A543-ABBC10387C56")!
+
+@Test(arguments: [
+  ["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"],
+  ["run", "--help"], ["run", "status", "-h"], ["run", "cancel", "--help"],
+])
 func helpIsAvailableOffline(arguments: [String]) throws {
   let fixture = try EndpointFixture()
   let result = try fixture.run(arguments)
   #expect(result.code == 0)
   #expect(result.stdout.hasPrefix("Usage: kc status"))
   #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
+  #expect(result.stdout.contains("kc run status <run-id> [--json]"))
+  #expect(result.stdout.contains("kc run cancel <run-id> [--json]"))
+  #expect(result.stdout.contains("--detach cannot be used with --output."))
   #expect(result.stderr.isEmpty)
 }
 
@@ -27,6 +35,23 @@ func helpIsAvailableOffline(arguments: [String]) throws {
   ["command", "run", "open.app", "--switch-space"],
   ["command", "run", "open.url", "--app", "com.example.fixture"],
   ["command", "run", "mode.set", "--json", "--json"],
+  ["workflow", "run", "fixture", "--run-id", "not-a-uuid"],
+  ["workflow", "run", "fixture", "--run-id", "--detach"],
+  ["workflow", "run", "fixture", "--detach", "--detach"],
+  ["workflow", "run", "fixture", "--run-id", chosenRunID.uuidString, "--run-id", chosenRunID.uuidString],
+  ["command", "run", "shortcut.run", chosenRunID.uuidString, "--output", "--detach"],
+  ["command", "run", "mode.set", "--detach"],
+  ["command", "run", "text.insert", "--detach"],
+  ["command", "run", "text.insert", "--detach", "--json"],
+  ["command", "run", "text.insert", "--run-id"],
+  ["command", "run", "text.insert", "--run-id", chosenRunID.uuidString],
+  ["command", "run", "text.paste", "--run-id", "--json"],
+  ["command", "run", "text.type", "--json", "--detach"],
+  ["command", "run", "text.insert", "--json", "--json", "--detach"],
+  ["run", "status"],
+  ["run", "cancel", "not-a-uuid", "--json"],
+  ["run", "status", chosenRunID.uuidString, "--detach"],
+  ["run", "cancel", chosenRunID.uuidString, "--json", "--json"],
 ])
 func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   let fixture = try EndpointFixture()
@@ -38,7 +63,11 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
 
 @Test func offlineRequestsDoNotPretendToExecuteLocally() throws {
   let fixture = try EndpointFixture()
-  for args in [["status"], ["workflow", "run", "fixture"], ["command", "run", "window.focus.cycle-stack"]] {
+  for args in [
+    ["status"], ["workflow", "run", "fixture"], ["command", "run", "window.focus.cycle-stack"],
+    ["run", "status", chosenRunID.uuidString], ["run", "cancel", chosenRunID.uuidString],
+    ["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString],
+  ] {
     let json = try fixture.run(args + ["--json"])
     #expect(json.code == 3)
     #expect(try json.decode().error == .unavailable)
@@ -111,6 +140,7 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
     ["open.app", "com.example.fixture", "--switch-space"],
     ["open.app.in-space", "com.example.fixture"],
     ["text.insert", "--output"],
+    ["text.insert", "--json"],
     ["text.insert", "--", "--json"],
   ] {
     let result = try fixture.run(["command", "run"] + args + ["--json"])
@@ -159,9 +189,10 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   defer { server.stop() }
   defer { continuation.finish() }
 
-  let result = try fixture.run(["workflow", "run", "fixture", "--json"])
+  let result = try fixture.run(["workflow", "run", "fixture", "--run-id", chosenRunID.uuidString, "--json"])
   #expect(result.code == 4)
   #expect(try result.decode().error == .workflowOutcomeUnknown)
+  #expect(try result.decode().requestID == chosenRunID)
   #expect(calls.withLock { $0 } == 1)
   #expect(finished.wait(timeout: .now()) == .timedOut)
   continuation.yield(())
@@ -175,28 +206,213 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
     (["command", "run", "window.focus.cycle-stack"], .commandOutcomeUnknown),
   ] {
     let fixture = try EndpointFixture()
-    let listener = try ServiceIPC.Socket.open()
-    defer { close(listener) }
-    try #require(ServiceIPC.Socket.withAddress(fixture.endpoint.socket, { bind(listener, $0, $1) }) == 0)
-    try #require(listen(listener, 1) == 0)
-
-    let result = try fixture.run(arguments + ["--json"]) { _ in
-      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
-      try #require(poll(&ready, 1, 2000) == 1)
-      let client = accept(listener, nil, nil)
-      try #require(client >= 0)
-      defer { close(client) }
-      try ServiceIPC.Socket.configure(client)
-      let deadline = DispatchTime.now() + .seconds(2)
-      let request = try ServiceIPC.Socket.receive(client, deadline: deadline)
-      let decoded = try JSONDecoder().decode(ServiceIPC.Request.self, from: request)
-      let response = ServiceIPC.Response(requestID: decoded.requestID, workflowRun: .succeeded)
-      try ServiceIPC.Socket.send(response, to: client, deadline: deadline)
+    let result = try fixture.runWithReply(arguments + ["--json"]) { request in
+      .init(requestID: request.requestID, workflowRun: .succeeded)
     }
     #expect(result.code == 4)
     let response = try result.decode()
     #expect(response.error == expected)
     #expect(response.workflowRun == nil)
+    if expected == .commandOutcomeUnknown {
+      #expect(response.requestID != nil)
+    }
+  }
+}
+
+@Test func explicitRunIDsPreserveBlockingOutputAndAllowStatusLookup() throws {
+  let fixture = try EndpointFixture()
+  let server = try ServiceIPC.Server(at: fixture.endpoint, runWorkflow: { _ in .noOp }, runCommand: { _, _, _, output in
+    .init(.succeeded, output: output ? "shortcut output" : nil)
+  }) { loaded }
+  defer { server.stop() }
+
+  let run = try fixture.run(["workflow", "run", "fixture", "--json", "--run-id", chosenRunID.uuidString])
+  #expect(run.code == 0)
+  let response = try run.decode()
+  #expect(response.requestID == chosenRunID)
+  #expect(response.workflowRun == .noOp)
+
+  let status = try fixture.run(["run", "status", chosenRunID.uuidString, "--json"])
+  #expect(status.code == 0)
+  let statusResponse = try status.decode()
+  #expect(statusResponse.requestID != nil && statusResponse.requestID != chosenRunID)
+  #expect(statusResponse.run == .init(id: chosenRunID, state: .noOp))
+
+  let cancel = try fixture.run(["run", "cancel", chosenRunID.uuidString])
+  #expect(cancel.code == 0)
+  #expect(cancel.stdout == "\(chosenRunID.uuidString)\tnoOp\n")
+  #expect(cancel.stderr.isEmpty)
+
+  let duplicate = try fixture.run(["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString, "--json"])
+  #expect(duplicate.code == 4)
+  #expect(try duplicate.decode().error == .runIDAlreadyExists)
+  #expect(try duplicate.decode().requestID == chosenRunID)
+
+  for verb in ["status", "cancel"] {
+    let missing = try fixture.run(["run", verb, UUID().uuidString, "--json"])
+    #expect(missing.code == 4)
+    #expect(try missing.decode().error == .runNotFound)
+  }
+
+  let output = try fixture.run(["command", "run", "shortcut.run", "fixture", "--output", "--run-id", UUID().uuidString])
+  #expect(output.code == 0)
+  #expect(output.stdout == "shortcut output")
+  #expect(output.stderr.isEmpty)
+
+  let detached = try fixture.run(["command", "run", "shortcut.run", "fixture", "--detach", "--json"])
+  #expect(detached.code == 0)
+  let detachedResponse = try detached.decode()
+  #expect(try #require(detachedResponse.run).id == detachedResponse.requestID)
+  #expect(detachedResponse.commandOutput == nil)
+}
+
+@Test(arguments: [
+  (["workflow", "run", "fixture"], "workflow.run"),
+  (["command", "run", "window.focus.cycle-stack"], "command.run"),
+  (["command", "run", "open.url", "https://example.com", "--app", "com.example.fixture"], "command.run-in-app"),
+  (["command", "run", "shortcut.run", "fixture", "--output"], "command.run-with-output"),
+])
+func olderServiceAcceptsDefaultRunsButRejectsExplicitRunIDs(arguments: [String], legacyMethod: String) throws {
+  let fixture = try EndpointFixture()
+  for explicitRunID in [false, true] {
+    let flags = explicitRunID ? ["--run-id", chosenRunID.uuidString] : []
+    let result = try fixture.runWithReply(arguments + flags + ["--json"]) { request in
+      if explicitRunID {
+        #expect(request.requestID == chosenRunID)
+        #expect(request.method == "\(legacyMethod)-tracked")
+      } else {
+        #expect(request.method == legacyMethod)
+      }
+
+      // An older Service executes only the legacy methods.
+      switch request.method {
+      case "workflow.run":
+        return .init(requestID: request.requestID, workflowRun: .succeeded)
+      case "command.run", "command.run-in-app":
+        return .init(requestID: request.requestID, commandRun: .succeeded)
+      case "command.run-with-output":
+        return .init(requestID: request.requestID, commandRun: .succeeded, commandOutput: "shortcut output")
+      default:
+        return .failed(.unsupportedMethod, requestID: request.requestID)
+      }
+    }
+    let response = try result.decode()
+    if explicitRunID {
+      #expect(result.code == 4)
+      #expect(response.error == .unsupportedMethod)
+      #expect(response.requestID == chosenRunID)
+    } else {
+      #expect(result.code == 0)
+      #expect(response.error == nil)
+    }
+  }
+}
+
+@Test func detachedRunCanBeCancelledByAnotherInvocation() throws {
+  let fixture = try EndpointFixture()
+  let (release, continuation) = AsyncStream<Void>.makeStream()
+  let started = DispatchSemaphore(value: 0)
+  let cancelled = DispatchSemaphore(value: 0)
+  let server = try ServiceIPC.Server(at: fixture.endpoint, runWorkflow: { _ throws(ServiceIPC.Failure) in
+    started.signal()
+    for await _ in release { break }
+    if Task.isCancelled {
+      cancelled.signal()
+      throw .runCancelled
+    }
+    return .succeeded
+  }) { loaded }
+  defer { server.stop() }
+  defer { continuation.finish() }
+
+  let detach = try fixture.run(["workflow", "run", "fixture", "--run-id", chosenRunID.uuidString, "--detach"])
+  #expect(detach.code == 0)
+  #expect(detach.stdout == "\(chosenRunID.uuidString)\trunning\n")
+  #expect(detach.stderr.isEmpty)
+  try #require(started.wait(timeout: .now() + .seconds(2)) == .success)
+
+  let status = try fixture.run(["run", "status", chosenRunID.uuidString])
+  #expect(status.code == 0)
+  #expect(status.stdout == "\(chosenRunID.uuidString)\trunning\n")
+
+  let cancel = try fixture.run(["run", "cancel", chosenRunID.uuidString, "--json"])
+  #expect(cancel.code == 0)
+  let response = try cancel.decode()
+  #expect(response.requestID != nil && response.requestID != chosenRunID)
+  let run = try #require(response.run)
+  #expect(run.id == chosenRunID)
+  #expect(run.state == .cancellationRequested || run.state == .cancelled)
+  #expect(cancelled.wait(timeout: .now() + .seconds(2)) == .success)
+}
+
+@Test(arguments: [
+  ["--", "--json"], ["--", "--detach"], ["--", "--run-id"], ["--output"], ["--", "--output"], ["--", "--"],
+])
+func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
+  let fixture = try EndpointFixture()
+  let text = try #require(arguments.last)
+  let server = try ServiceIPC.Server(at: fixture.endpoint, runCommand: { id, argument, _, _ throws(ServiceIPC.Failure) in
+    guard id == .insertText, argument == text else { throw .invalidRequest }
+
+    return .init(.succeeded)
+  }) { loaded }
+  defer { server.stop() }
+
+  let blocking = try fixture.run(["command", "run", "text.insert"] + arguments)
+  #expect(blocking.code == 0)
+  #expect(blocking.stdout.isEmpty && blocking.stderr.isEmpty)
+
+  let blockingJSON = try fixture.run(["command", "run", "text.insert"] + arguments + ["--json"])
+  #expect(blockingJSON.code == 0)
+  #expect(try blockingJSON.decode().commandRun == .succeeded)
+
+  // A wire fixture makes the detached operand assertion independent of when execution starts.
+  let wireFixture = try EndpointFixture()
+  let detached = try wireFixture.runWithReply(
+    ["command", "run", "text.insert"] + arguments + ["--json", "--detach", "--run-id", chosenRunID.uuidString],
+  ) { request in
+    #expect(request.method == "command.run-detached")
+    #expect(request.commandArgument == text)
+    #expect(request.requestID == chosenRunID)
+    return .init(requestID: request.requestID, run: .init(id: request.requestID, state: .running))
+  }
+  #expect(detached.code == 0)
+  #expect(try detached.decode().run == .init(id: chosenRunID, state: .running))
+}
+
+@Test func ambiguousRepliesReportStableRunIDs() throws {
+  for json in [false, true] {
+    let fixture = try EndpointFixture()
+    let flags = json ? ["--json"] : []
+    let arguments = ["command", "run", "window.focus.cycle-stack", "--detach", "--run-id", chosenRunID.uuidString]
+    let detached = try fixture.runWithReply(arguments + flags) { request in
+      #expect(request.requestID == chosenRunID)
+      return .init(requestID: request.requestID)
+    }
+    #expect(detached.code == 4)
+    if json {
+      #expect(try detached.decode().error == .commandOutcomeUnknown)
+      #expect(try detached.decode().requestID == chosenRunID)
+    } else {
+      #expect(detached.stdout.isEmpty)
+      #expect(detached.stderr == "\(ServiceIPC.Failure.commandOutcomeUnknown.localizedDescription)\nRun ID: \(chosenRunID.uuidString)\n")
+    }
+
+    let cancel = try fixture.runWithReply(["run", "cancel", chosenRunID.uuidString] + flags) { request in
+      #expect(request.requestID != chosenRunID)
+      #expect(request.runID == chosenRunID)
+      return .init(requestID: request.requestID)
+    }
+    #expect(cancel.code == 4)
+    if json {
+      #expect(try cancel.decode().error == .invalidResponse)
+      #expect(try cancel.decode().requestID == nil)
+      let object = try JSONSerialization.jsonObject(with: Data(cancel.stdout.utf8)) as? [String: Any]
+      #expect(object?["runID"] as? String == chosenRunID.uuidString)
+    } else {
+      #expect(cancel.stdout.isEmpty)
+      #expect(cancel.stderr.contains("Run ID: \(chosenRunID.uuidString)"))
+    }
   }
 }
 
@@ -283,6 +499,33 @@ private final class EndpointFixture {
   }
 
   deinit { try? FileManager.default.removeItem(at: endpoint.directory) }
+
+  func runWithReply(
+    _ arguments: [String], reply: (ServiceIPC.Request) throws -> ServiceIPC.Response,
+  ) throws -> Result {
+    let listener = try ServiceIPC.Socket.open()
+    defer { close(listener) }
+    try #require(ServiceIPC.Socket.withAddress(endpoint.socket, { bind(listener, $0, $1) }) == 0)
+    defer { try? FileManager.default.removeItem(at: endpoint.socket) }
+    try #require(listen(listener, 1) == 0)
+
+    let result = try run(arguments) { _ in
+      var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+      try #require(poll(&ready, 1, 2000) == 1)
+      let client = accept(listener, nil, nil)
+      try #require(client >= 0)
+      defer { close(client) }
+      try ServiceIPC.Socket.configure(client)
+      let deadline = DispatchTime.now() + .seconds(2)
+      let bytes = try ServiceIPC.Socket.receive(client, deadline: deadline)
+      let request = try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes)
+      try ServiceIPC.Socket.send(reply(request), to: client, deadline: deadline)
+    }
+    // A second connection would mean the CLI retried or fell back to an older method.
+    var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+    #expect(poll(&ready, 1, 0) == 0)
+    return result
+  }
 
   func run(_ arguments: [String], afterLaunch: (Process) throws -> Void = { _ in }) throws -> Result {
     let process = Process()

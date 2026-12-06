@@ -1,6 +1,7 @@
 import Darwin
 import Dispatch
 import Foundation
+import os
 
 public extension ServiceIPC {
   /// One bounded request per connection. Execution does not block the listener.
@@ -8,9 +9,10 @@ public extension ServiceIPC {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
     public typealias RunCommand = @Sendable (CommandID, String?, String?, Bool) async throws(Failure) -> CommandResult
     public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
-    private typealias Execution = @Sendable () async throws -> Response
+    internal typealias Execution = @Sendable () async throws(Failure) -> ExecutionResult
 
     private let source: any DispatchSourceRead
+    private let operations: Operations
 
     public init(
       at endpoint: Endpoint,
@@ -49,13 +51,14 @@ public extension ServiceIPC {
 
       let queue = DispatchQueue(label: "ServiceIPC.Server")
       let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+      let operations = Operations()
       source.setEventHandler {
         let client = accept(descriptor, nil, nil)
         guard client >= 0 else { return }
 
         try? Self.handle(
           client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
-          listWindows: listWindows,
+          listWindows: listWindows, operations: operations,
         )
       }
       source.setCancelHandler {
@@ -64,16 +67,20 @@ public extension ServiceIPC {
         close(lock)
       }
       self.source = source
+      self.operations = operations
       source.activate()
     }
 
     deinit { stop() }
 
-    public func stop() { source.cancel() }
+    public func stop() {
+      operations.stop()
+      source.cancel()
+    }
 
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
-      runCommand: RunCommand?, listWindows: ListWindows?,
+      runCommand: RunCommand?, listWindows: ListWindows?, operations: Operations,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -83,27 +90,30 @@ public extension ServiceIPC {
       let bytes = try Socket.receive(client, deadline: deadline)
       let request = try? JSONDecoder().decode(Request.self, from: bytes)
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
-        let execute: Execution?
         do throws(Failure) {
-          execute = try execution(
+          if let execute = try execution(
             for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
-          )
+          ) {
+            let run = try operations.start(
+              request, method: method, replyClient: method.isDetached ? nil : client, execute: execute,
+            )
+            handedOff = !method.isDetached
+            if handedOff { return }
+            // Acceptance is committed before replying and survives a lost reply.
+            try? Socket.send(Response(requestID: request.requestID, run: run), to: client, deadline: deadline)
+            return
+          }
         } catch {
           try Socket.send(Response.failed(error, requestID: request.requestID), to: client, deadline: deadline)
           return
         }
-        if let execute {
-          handedOff = true
-          Task {
-            defer { close(client) }
-            let response: Response
-            do {
-              response = try await execute()
-            } catch {
-              response = .failed(error as? Failure ?? .transportError, requestID: request.requestID)
-            }
-            try? send(response, to: client, deadline: DispatchTime.now() + .seconds(2), limit: method.responseLimit)
+        if method.isRunLookup, let runID = request.runID {
+          let response = if let run = operations.lookup(runID, cancel: method == .runCancel) {
+            Response(requestID: request.requestID, run: run)
+          } else {
+            Response.failed(.runNotFound, requestID: request.requestID)
           }
+          try Socket.send(response, to: client, deadline: deadline)
           return
         }
       }
@@ -125,16 +135,19 @@ public extension ServiceIPC {
       for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
-      guard method == .commandRunInApp || request.applicationBundleID == nil else { throw .invalidRequest }
+      guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
+      guard method.requiresApplicationBundleID || method == .commandRunDetached || request.applicationBundleID == nil
+      else { throw .invalidRequest }
 
       switch method {
-      case .workflowRun:
+      case .workflowRun, .workflowRunTracked, .workflowRunDetached:
         guard let runWorkflow else { throw .unsupportedMethod }
         guard let id = request.workflowID, !id.isEmpty, request.commandID == nil, request.commandArgument == nil
         else { throw .invalidRequest }
 
-        return { Response(requestID: request.requestID, workflowRun: try await runWorkflow(id)) }
-      case .commandRun, .commandRunInApp, .commandRunWithOutput:
+        return { () async throws(Failure) in .workflow(try await runWorkflow(id)) }
+      case .commandRun, .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
+           .commandRunWithOutputTracked, .commandRunDetached:
         guard let runCommand else { throw .unsupportedMethod }
         guard let id = request.commandID, !id.isEmpty, request.workflowID == nil else { throw .invalidRequest }
         guard let command = CommandID(rawValue: id) else { throw .commandNotFound }
@@ -145,38 +158,220 @@ public extension ServiceIPC {
         else { throw .invalidRequest }
 
         let bundleID = request.applicationBundleID
-        let includeOutput = method == .commandRunWithOutput
+        let includeOutput = method.includesCommandOutput
         guard !includeOutput || command == .runShortcut else { throw .invalidRequest }
 
-        if method == .commandRunInApp {
+        if method.requiresApplicationBundleID || bundleID != nil {
           guard command.supportsApplicationBundleID, let bundleID, !bundleID.isEmpty,
                 bundleID.utf8.count <= 255, !bundleID.utf8.contains(0) else { throw .invalidRequest }
         }
 
-        return {
-          let result = try await runCommand(command, argument, bundleID, includeOutput)
-          let output: String?
-          if includeOutput, result.outcome == .succeeded {
-            guard let text = result.output else { throw Failure.shortcutOutputUnavailable }
-            guard text.utf8.count <= method.responseLimit else { throw Failure.responseTooLarge }
-
-            output = text
-          } else {
-            output = nil
-          }
-          return Response(requestID: request.requestID, commandRun: result.outcome, commandOutput: output)
-        }
+        return { () async throws(Failure) in .command(try await runCommand(command, argument, bundleID, includeOutput)) }
       case .windowList:
         guard let listWindows else { throw .unsupportedMethod }
         guard let scope = request.windowScope, request.workflowID == nil,
               request.commandID == nil, request.commandArgument == nil else { throw .invalidRequest }
 
-        return { Response(requestID: request.requestID, windowList: try await listWindows(scope)) }
-      case .status, .workflowList, .commandList:
+        return { () async throws(Failure) in .windowList(try await listWindows(scope)) }
+      case .status, .workflowList, .commandList, .runStatus, .runCancel:
         guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
         else { throw .invalidRequest }
 
         return nil
+      }
+    }
+
+    internal enum ExecutionResult {
+      case workflow(RunOutcome)
+      case command(CommandResult)
+      case windowList(WindowList)
+
+      var runState: Run.State? {
+        let outcome: RunOutcome
+        switch self {
+        case let .workflow(value): outcome = value
+        case let .command(result): outcome = result.outcome
+        case .windowList: return nil
+        }
+        return outcome == .succeeded ? .succeeded : .noOp
+      }
+
+      func response(requestID: UUID, method: Method) -> Response {
+        switch self {
+        case let .workflow(outcome):
+          return Response(requestID: requestID, workflowRun: outcome)
+        case let .command(result):
+          var output: String?
+          if method.includesCommandOutput, result.outcome == .succeeded {
+            guard let text = result.output else { return .failed(.shortcutOutputUnavailable, requestID: requestID) }
+            guard text.utf8.count <= method.responseLimit else { return .failed(.responseTooLarge, requestID: requestID) }
+            output = text
+          }
+          return Response(requestID: requestID, commandRun: result.outcome, commandOutput: output)
+        case let .windowList(list):
+          return Response(requestID: requestID, windowList: list)
+        }
+      }
+    }
+
+    internal final class Operations: Sendable {
+      typealias Schedule = @Sendable (@escaping @Sendable () async -> Void) -> Task<Void, Never>
+
+      private enum ID: Hashable {
+        case run(UUID)
+        case windowQuery(UUID)
+      }
+
+      private enum Claim {
+        case ready, cancellationRequested
+      }
+
+      private struct Active {
+        let task: Task<Void, Never>
+        let replyClient: Int32?
+        var run: Run?
+        var claimed = false
+      }
+
+      private struct Completed {
+        let run: Run
+        let expiration: ContinuousClock.Instant
+      }
+
+      private struct State {
+        var stopped = false
+        var active: [ID: Active] = [:]
+        var completed: [Completed] = []
+        var reservedRunIDs: Set<UUID> = []
+
+        mutating func expireCompleted() {
+          let now = ContinuousClock.now
+          completed.removeAll { $0.expiration <= now }
+        }
+      }
+
+      private let state = OSAllocatedUnfairLock(initialState: State())
+      private let schedule: Schedule
+      private static let activeRunLimit = 64
+      private static let completedRunLimit = 256
+      private static let completedRunTTL: Duration = .seconds(15 * 60)
+      static let reservedRunIDLimit = 4_096
+
+      init(schedule: @escaping Schedule = { operation in Task(operation: operation) }) {
+        self.schedule = schedule
+      }
+
+      func start(
+        _ request: Request, method: Method, replyClient: Int32?, execute: @escaping Execution,
+      ) throws(Failure) -> Run? {
+        let result: Result<Run?, Failure> = state.withLock { state in
+          guard !state.stopped else { return .failure(.unavailable) }
+          let run: Run?
+          let id: ID
+          if method == .windowList {
+            run = nil
+            id = .windowQuery(UUID())
+          } else {
+            id = .run(request.requestID)
+            state.expireCompleted()
+            guard state.active[id] == nil, !state.reservedRunIDs.contains(request.requestID),
+                  !state.completed.contains(where: { $0.run.id == request.requestID })
+            else { return .failure(.runIDAlreadyExists) }
+            guard state.active.values.count(where: { $0.run != nil }) < Self.activeRunLimit
+            else { return .failure(.runCapacityReached) }
+            if method.reservesRunID {
+              guard state.reservedRunIDs.count < Self.reservedRunIDLimit else { return .failure(.runIDCapacityReached) }
+              state.reservedRunIDs.insert(request.requestID)
+            }
+            run = Run(id: request.requestID, state: .running)
+          }
+
+          let task = schedule { [weak self] in
+            guard let claim = self?.claim(id) else { return }
+            let result: Result<ExecutionResult, Failure>
+            do throws(Failure) {
+              guard claim == .ready, !Task.isCancelled else { throw .runCancelled }
+              result = .success(try await execute())
+            } catch {
+              result = .failure(error)
+            }
+            guard let client = self?.complete(id, result: result) else { return }
+            defer { close(client) }
+            let response: Response
+            switch result {
+            case let .success(value): response = value.response(requestID: request.requestID, method: method)
+            case let .failure(error): response = .failed(error, requestID: request.requestID)
+            }
+            try? send(response, to: client, deadline: DispatchTime.now() + .seconds(2), limit: method.responseLimit)
+          }
+          state.active[id] = Active(task: task, replyClient: replyClient, run: run)
+          return .success(run)
+        }
+        return try result.get()
+      }
+
+      func lookup(_ runID: UUID, cancel: Bool) -> Run? {
+        let (run, task): (Run?, Task<Void, Never>?) = state.withLock { state in
+          state.expireCompleted()
+          let id = ID.run(runID)
+          guard let run = state.active[id]?.run else {
+            return (state.completed.first { $0.run.id == runID }?.run, nil)
+          }
+          guard cancel, run.state == .running else { return (run, nil) }
+          let update = Run(id: runID, state: .cancellationRequested)
+          state.active[id]?.run = update
+          return (update, state.active[id]?.task)
+        }
+        task?.cancel()
+        return run
+      }
+
+      func stop() {
+        let active = state.withLock { state in
+          state.stopped = true
+          let active = state.active
+          state.active.removeAll()
+          state.completed.removeAll()
+          state.reservedRunIDs.removeAll()
+          return active
+        }
+        for operation in active.values { operation.task.cancel() }
+        for operation in active.values {
+          if let client = operation.replyClient { close(client) }
+        }
+      }
+
+      private func claim(_ id: ID) -> Claim? {
+        state.withLock { state in
+          // Registration and shutdown share this lock. A worker that loses to stop never invokes the host.
+          guard !state.stopped, let active = state.active[id], !active.claimed else { return nil }
+          state.active[id]?.claimed = true
+          return active.run?.state == .cancellationRequested ? .cancellationRequested : .ready
+        }
+      }
+
+      private func complete(_ id: ID, result: Result<ExecutionResult, Failure>) -> Int32? {
+        state.withLock { state in
+          guard let active = state.active.removeValue(forKey: id) else { return nil }
+          if case let .run(runID) = id {
+            let run: Run
+            switch result {
+            case let .success(value):
+              if let runState = value.runState {
+                run = Run(id: runID, state: runState)
+              } else {
+                run = Run(id: runID, state: .failed, error: .transportError)
+              }
+            case let .failure(error):
+              run = Run(id: runID, state: error == .runCancelled ? .cancelled : .failed, error: error)
+            }
+            state.expireCompleted()
+            let expiration = ContinuousClock.now.advanced(by: Self.completedRunTTL)
+            state.completed.append(Completed(run: run, expiration: expiration))
+            if state.completed.count > Self.completedRunLimit { state.completed.removeFirst() }
+          }
+          return active.replyClient
+        }
       }
     }
 

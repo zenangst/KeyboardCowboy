@@ -9,9 +9,11 @@ enum KC {
          kc window list [--all] [--json]
          kc window focused [--json]
          kc workflow list [--json]
-         kc workflow run <workflow-id> [--json]
+         kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
+         kc run status <run-id> [--json]
+         kc run cancel <run-id> [--json]
          kc command list [--json]
-         kc command run <command-id> [--json]
+         kc command run <command-id> [--detach] [--run-id <uuid>] [--json]
          kc command run open.app <bundle-id> [--switch-space] [--json]
          kc command run open.app.in-space <bundle-id> [--json]
          kc command run app.close|app.hide|app.unhide <bundle-id> [--json]
@@ -27,6 +29,14 @@ enum KC {
          kc command run window.move.to-desktop <number> [--json]
          kc command run system.notifications.dismiss [--json]
          kc command run window.focus.last [--across-spaces] [--json]
+
+  Workflow and command runs wait by default. Add --detach to return the run ID
+  and state without waiting, and --run-id <uuid> to choose the run ID.
+  Both options require a Service that supports run tracking.
+  Put these options and --json after the operands and command-specific options.
+  --detach cannot be used with --output.
+  To pass a run option as literal Text, put -- before it, e.g.:
+    kc command run text.insert -- --json --detach
   """
 
   static func main() {
@@ -39,7 +49,9 @@ enum KC {
          ["workflow", "list", "--help"], ["workflow", "list", "-h"],
          ["workflow", "run", "--help"], ["workflow", "run", "-h"],
          ["command", "list", "--help"], ["command", "list", "-h"],
-         ["command", "run", "--help"], ["command", "run", "-h"]:
+         ["command", "run", "--help"], ["command", "run", "-h"],
+         ["run", "--help"], ["run", "-h"], ["run", "status", "--help"], ["run", "status", "-h"],
+         ["run", "cancel", "--help"], ["run", "cancel", "-h"]:
       print(usage)
     case ["status"], ["status", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
@@ -59,6 +71,10 @@ enum KC {
       }
     case _ where arguments.starts(with: ["command", "run"]):
       runCommand(arguments.dropFirst(2))
+    case _ where arguments.starts(with: ["run", "status"]):
+      manageRun(arguments.dropFirst(2), cancel: false)
+    case _ where arguments.starts(with: ["run", "cancel"]):
+      manageRun(arguments.dropFirst(2), cancel: true)
     default:
       invalidUsage()
     }
@@ -82,9 +98,18 @@ enum KC {
     }
     let explicitText = takesLiteralText && options.first == "--" && options.count > 1
     if explicitText { options.removeFirst() }
-    let json = options.last == "--json" && (!explicitText || options.count > 1)
-    if json { options.removeLast() }
+    // Keep the legacy `--json --json` spelling; otherwise require `--` for literal run options.
+    if takesLiteralText, !explicitText, let first = options.first, RunOptions.isFlag(first),
+       !options.elementsEqual(["--json", "--json"]) {
+      invalidUsage()
+    }
+    let suffixStart = options.dropFirst(takesLiteralText ? 1 : 0).firstIndex(where: RunOptions.isFlag)
+      ?? options.endIndex
+    let runOptions = RunOptions(options[suffixStart...])
+    options = options[..<suffixStart]
+
     let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue && options.count == 2 && options.last == "--output"
+    guard !includeOutput || !runOptions.detach else { invalidUsage() }
     if includeOutput { options.removeLast() }
     if id == ServiceIPC.CommandID.openApp.rawValue, options.count == 2, options.last == "--switch-space" {
       id = ServiceIPC.CommandID.openAppInSpace.rawValue
@@ -110,22 +135,77 @@ enum KC {
       }
     }
 
-    run(json: json, request: {
+    run(json: runOptions.json, submittedRunID: runOptions.requestID, request: {
       try ServiceIPC.runCommand(
-        id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput, at: $0,
+        id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput,
+        detach: runOptions.detach, requestID: runOptions.requestID, requireTracking: runOptions.hasExplicitRunID, at: $0,
       )
     }) { response in
-      if let output = response.commandOutput { FileHandle.standardOutput.write(Data(output.utf8)) }
+      if runOptions.detach {
+        printRun(response)
+      } else if let output = response.commandOutput {
+        FileHandle.standardOutput.write(Data(output.utf8))
+      }
     }
   }
 
   private static func runWorkflow(_ arguments: ArraySlice<String>) {
     guard let id = arguments.first, !id.isEmpty, !id.hasPrefix("-") else { invalidUsage() }
 
-    let options = Array(arguments.dropFirst())
-    guard options.isEmpty || options == ["--json"] else { invalidUsage() }
+    let options = RunOptions(arguments.dropFirst())
+    run(json: options.json, submittedRunID: options.requestID, request: {
+      try ServiceIPC.runWorkflow(
+        id, detach: options.detach, requestID: options.requestID, requireTracking: options.hasExplicitRunID, at: $0,
+      )
+    }) { response in
+      if options.detach { printRun(response) }
+    }
+  }
 
-    run(json: !options.isEmpty, request: { try ServiceIPC.runWorkflow(id, at: $0) })
+  private struct RunOptions {
+    let json: Bool
+    let detach: Bool
+    let requestID: UUID
+    let hasExplicitRunID: Bool
+
+    init(_ arguments: ArraySlice<String>) {
+      var options = arguments
+      var json = false
+      var detach = false
+      var requestID: UUID?
+      while let flag = options.popFirst() {
+        switch flag {
+        case "--json" where !json: json = true
+        case "--detach" where !detach: detach = true
+        case "--run-id" where requestID == nil:
+          guard let value = options.popFirst(), let id = UUID(uuidString: value) else { invalidUsage() }
+
+          requestID = id
+        default: invalidUsage()
+        }
+      }
+      self.json = json
+      self.detach = detach
+      self.requestID = requestID ?? UUID()
+      hasExplicitRunID = requestID != nil
+    }
+
+    static func isFlag(_ argument: String) -> Bool {
+      switch argument {
+      case "--json", "--detach", "--run-id": true
+      default: false
+      }
+    }
+  }
+
+  private static func manageRun(_ arguments: ArraySlice<String>, cancel: Bool) {
+    guard let id = arguments.first.flatMap(UUID.init(uuidString:)),
+          arguments.count == 1 || (arguments.count == 2 && arguments.last == "--json") else { invalidUsage() }
+
+    run(json: arguments.count == 2, cancellationTarget: cancel ? id : nil, request: {
+      if cancel { return try ServiceIPC.cancelRun(id, at: $0) }
+      return try ServiceIPC.runStatus(id, at: $0)
+    }, printText: printRun)
   }
 
   private static func invalidUsage() -> Never {
@@ -134,19 +214,48 @@ enum KC {
   }
 
   private static func run(
-    json: Bool, request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
+    json: Bool, submittedRunID: UUID? = nil, cancellationTarget: UUID? = nil,
+    request: (ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
     printText: (ServiceIPC.Response) -> Void = { _ in },
   ) {
     let response = fetch(request)
+    if let error = response.error {
+      let uncertainRunID: UUID? = switch error {
+      case .workflowOutcomeUnknown, .commandOutcomeUnknown, .responseTooLarge: submittedRunID ?? cancellationTarget
+      case .timedOut, .invalidResponse, .transportError, .protocolMismatch: cancellationTarget
+      default: nil
+      }
+      if json {
+        if let uncertainRunID, cancellationTarget != nil {
+          printJSON(UncertainCancellation(response: response, runID: uncertainRunID))
+        } else if let uncertainRunID, response.requestID == nil {
+          printJSON(ServiceIPC.Response.failed(error, requestID: uncertainRunID))
+        } else {
+          printJSON(response)
+        }
+      } else {
+        let runID = uncertainRunID.map { "\nRun ID: \($0.uuidString)" } ?? ""
+        write(error.localizedDescription + runID, to: .standardError)
+      }
+      exit(error == .unavailable ? 3 : 4)
+    }
     if json {
       printJSON(response)
-    } else if let error = response.error {
-      write(error.localizedDescription, to: .standardError)
     } else {
       printText(response)
     }
-    if let error = response.error {
-      exit(error == .unavailable ? 3 : 4)
+  }
+
+  private struct UncertainCancellation: Encodable {
+    let response: ServiceIPC.Response
+    let runID: UUID
+
+    private enum CodingKeys: String, CodingKey { case runID }
+
+    func encode(to encoder: Encoder) throws {
+      try response.encode(to: encoder)
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(runID, forKey: .runID)
     }
   }
 
@@ -162,7 +271,7 @@ enum KC {
     }
   }
 
-  private static func printJSON(_ response: ServiceIPC.Response) {
+  private static func printJSON(_ response: some Encodable) {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     do {
@@ -171,6 +280,12 @@ enum KC {
       write(ServiceIPC.Failure.invalidResponse.localizedDescription, to: .standardError)
       exit(4)
     }
+  }
+
+  private static func printRun(_ response: ServiceIPC.Response) {
+    guard let run = response.run else { return }
+
+    print("\(run.id.uuidString)\t\(run.state.rawValue)")
   }
 
   private static func printStatus(_ response: ServiceIPC.Response) {

@@ -110,6 +110,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     guard !isQuitting else { throw .unavailable }
+    guard !Task.isCancelled else { throw .runCancelled }
 
     switch id {
     case .setKeyboardMode:
@@ -119,15 +120,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       guard !file.requiresActivationReview else { throw .activationReviewRequired }
       guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
 
-      return .init(selectKeyboardMode(argument))
+      return .init(try selectKeyboardMode(argument))
     case .clearKeyboardMode:
-      return .init(selectKeyboardMode(nil))
+      return .init(try selectKeyboardMode(nil))
     default: break
     }
     return try await runner.run(id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput)
   }
 
-  private func selectKeyboardMode(_ id: String?) -> ServiceIPC.RunOutcome {
+  private func selectKeyboardMode(_ id: String?) throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    guard !Task.isCancelled else { throw .runCancelled }
     guard keyboardModeID != id else { return .noOp }
 
     keyboardModeID = id

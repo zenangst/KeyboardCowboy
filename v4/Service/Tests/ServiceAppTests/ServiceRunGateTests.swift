@@ -80,6 +80,63 @@ import Testing
 }
 
 @MainActor
+@Test func cancellingAQueuedCommandRemovesOnlyItsWaiter() async throws {
+  let gate = ServiceRunGate()
+  try await gate.acquire(.rejectIfBusy)
+  defer { gate.stop() }
+  let cancelled = Task { try await gate.acquire(.enqueue) }
+  try await waitForPending(1, in: gate)
+  let next = Task {
+    let acquired = try await gate.acquire(.enqueue)
+    if acquired { gate.release() }
+    return acquired
+  }
+  try await waitForPending(2, in: gate)
+
+  cancelled.cancel()
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await cancelled.value }
+  #expect(gate.pendingCount == 1)
+  await #expect(throws: ServiceIPC.Failure.workflowBusy) { try await gate.acquire(.rejectIfBusy) }
+  gate.release()
+  #expect(try await next.value)
+}
+
+@MainActor
+@Test func cancellingBeforeNavigationReplacementReportsCancellation() async throws {
+  let gate = ServiceRunGate()
+  try await gate.acquire(.rejectIfBusy)
+  defer { gate.stop() }
+  let queued = Task { try await gate.acquire(.latestNavigation) }
+  try await waitForPending(1, in: gate)
+  let finish = Task {
+    let result = await queued.result
+    gate.release()
+    return result
+  }
+
+  // Replace the waiter on this actor before its cancellation handler can remove it.
+  queued.cancel()
+  try #require(try await gate.acquire(.latestNavigation))
+  gate.release()
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await finish.value.get() }
+}
+
+@MainActor
+@Test func cancellingAfterHandoffReturnsTheSlot() async throws {
+  let gate = ServiceRunGate()
+  try await gate.acquire(.rejectIfBusy)
+  defer { gate.stop() }
+  let queued = Task { try await gate.acquire(.enqueue) }
+  try await waitForPending(1, in: gate)
+
+  gate.release()
+  queued.cancel()
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await queued.value }
+  #expect(try await gate.acquire(.rejectIfBusy))
+  gate.release()
+}
+
+@MainActor
 @Test func stoppingRejectsQueuedCommands() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
