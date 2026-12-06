@@ -7,6 +7,13 @@ public extension Workspaces {
     fileprivate var activating = false
 
     public init() {}
+
+    /// A default can establish the active Workspace without dispatching any effects.
+    public func seedCurrent(_ workspace: SavedWorkspace) {
+      guard !activating, current == nil else { return }
+
+      current = workspace
+    }
   }
 
   @MainActor

@@ -290,7 +290,27 @@ requires Accessibility, and macOS chooses which visible windows participate
 in an arrangement. **Hide Other Apps** protects all listed members and hides
 eligible peers on the target display. Previous Workspace skips tiling but
 keeps the saved hide option. AeroSpace suppresses both effects. Dynamic
-membership isn't supported, and activation fails safely with Stage Manager on.
+members can also be added using an imported **Assign to Workspace** step:
+run it while the app you want to assign is frontmost. The destination must
+be an enabled, unambiguous Workspace in the loaded configuration. Assigned
+apps stay in memory until they quit or a new configuration snapshot loads.
+An empty Workspace activates just its assigned apps; with none, it is a
+no-op. An imported **Move to Workspace** step moves the frontmost app
+from its other dynamic memberships into the embedded destination. If the
+app is already assigned there, it removes the assignment instead.
+It activates the destination when needed, but never hides or quits an app
+just because it was removed. Saved static app lists are unaffected.
+An approved `defaultForDynamicWorkspace` starts with eligible visible
+apps, excluding Finder, without activating the Workspace. If the current
+Workspace has no static apps and has saved toggle modifiers, newly
+launched apps join it automatically. For a workflow that runs just that
+Workspace, set an explicit v4 keyboard chord or mode chord to enable
+the base action and its generated move/remove variants. Each supported
+saved Shift, Control, Option, or Command modifier is added separately
+to the base chord. The variants pass through input and are omitted if
+they conflict with explicit chords or sequence prefixes, or with one
+another. Legacy shortcut bindings remain inactive; Stage Manager
+activation is not supported.
 
 ## Spaces (macOS 27)
 

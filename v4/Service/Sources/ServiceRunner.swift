@@ -24,6 +24,8 @@ final class ServiceRunner {
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
     case workspace(Workspaces.SavedWorkspace)
+    case assignWorkspace(String)
+    case moveWorkspace(Workspaces.SavedWorkspace)
     case workspaceHide([Command.Application], protectedIDs: Set<String>, target: RunState.Target)
     case previousWorkspace
     case text(Command.Text.Insertion)
@@ -37,8 +39,8 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: !contextReferences.isEmpty
-      case .openDestination, .application, .shortcut, .workspaceHide, .previousWorkspace: false
-      case .workspace(let workspace): workspace.tiling != nil
+      case .openDestination, .application, .shortcut, .workspaceHide, .assignWorkspace, .previousWorkspace: false
+      case .workspace(let workspace), .moveWorkspace(let workspace): workspace.tiling != nil
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -92,22 +94,74 @@ final class ServiceRunner {
     var keyboardTarget: Target?
     var contextVariables: [String: String] = [:]
     var commandOutput: String?
-    var workspaceHistory: Workspaces.ActivationHistory?
+    var workspaceSession: ServiceWorkspaceSession?
   }
 
   private enum RunFailure: Error {
     case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused
-    case workspaceApplicationUnavailable, workspaceTargetChanged, unsupportedWorkspaceEffect
+    case workspaceApplicationUnavailable, workspaceTargetChanged, workspaceMembershipFull, unsupportedWorkspaceEffect
   }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
   private let runGate = ServiceRunGate()
   private let previousWindowFocus = PreviousWindowFocus()
-  private var workspaceHistory = Workspaces.ActivationHistory()
+  private var workspaceSession = ServiceWorkspaceSession()
+  private var workspaceObservers: [NSObjectProtocol] = []
 
-  func start() { previousWindowFocus.start() }
-  func resetWorkspaceHistory() { workspaceHistory = .init() }
+  func start() {
+    previousWindowFocus.start()
+    guard workspaceObservers.isEmpty else { return }
+
+    let center = NSWorkspace.shared.notificationCenter
+    workspaceObservers = [
+      center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+
+        MainActor.assumeIsolated {
+          guard let session = self?.workspaceSession, session.allowsAutomaticMembership, !Self.stageManagerEnabled,
+                session.history.current?.acceptsLaunchAssignments == true, let id = Self.eligibleWorkspaceAppID(app)
+          else { return }
+
+          session.recordLaunch(id)
+        }
+      },
+      center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+        guard let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+        else { return }
+
+        MainActor.assumeIsolated {
+          guard let session = self?.workspaceSession, let workspace = session.history.current else { return }
+
+          session.membership.recordFocus(id, in: workspace.id)
+        }
+      },
+      center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+        let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+        MainActor.assumeIsolated {
+          self?.workspaceSession.prune(NSWorkspace.shared.runningApplications, excluding: pid)
+        }
+      },
+    ]
+  }
+
+  func setAutomaticWorkspaceMembership(_ enabled: Bool) {
+    workspaceSession.allowsAutomaticMembership = enabled
+  }
+
+  func resetWorkspaceSession(from file: ConfigurationFile?) {
+    workspaceSession = .init()
+    setAutomaticWorkspaceMembership(file?.requiresActivationReview == false)
+    guard !Self.stageManagerEnabled, let workspace = file?.defaultDynamicWorkspace else { return }
+
+    let visiblePIDs = Set(ServiceWindowCommands.workspaceWindows().filter {
+      $0.id > 0 && $0.alpha == 1 && $0.size.width > 300 && $0.size.height > 200
+    }.map(\.pid))
+    let host = NSWorkspace.shared
+    let visibleIDs = host.runningApplications.filter { visiblePIDs.contains($0.processIdentifier) }
+      .compactMap(Self.eligibleWorkspaceAppID)
+    workspaceSession.seedDefault(workspace, visibleAppIDs: visibleIDs, frontmostID: host.frontmostApplication?.bundleIdentifier)
+  }
 
   init(openEditor: @escaping @MainActor () async throws -> Void) {
     let windows = ServiceWindowCommands()
@@ -162,10 +216,21 @@ final class ServiceRunner {
       case .workspace(let workspace):
         changed = try await Self.runWorkspace(workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild)
         output = step.metadata.name
+      case .assignWorkspace(let id):
+        if let name = try Self.assignWorkspace(id, current: frontmost, session: state.workspaceSession) {
+          changed = true
+          output = "Assign \(name) to \(step.metadata.name)"
+        } else {
+          changed = false
+        }
+      case .moveWorkspace(let workspace):
+        changed = try await Self.moveWorkspace(
+          workspace, current: frontmost, parent: state, origin: request.origin, windows: windows, runChild: runChild,
+        )
       case .workspaceHide(let applications, let protectedIDs, let target):
         changed = try await Self.hideWorkspacePeers(applications, protectedIDs: protectedIDs, target: target)
       case .previousWorkspace:
-        if let workspace = state.workspaceHistory?.previous {
+        if let workspace = state.workspaceSession?.history.previous {
           changed = try await Self.runWorkspace(
             workspace, parent: state, origin: request.origin, windows: windows, runChild: runChild, returning: true,
           )
@@ -251,6 +316,7 @@ final class ServiceRunner {
     in configuration: ConfigurationDocument?,
     reloadFailed: Bool,
     origin: WorkflowRuntime.Origin = .manual,
+    workspaceToggle: Bool = false,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !reloadFailed else { throw .staleConfiguration }
@@ -265,6 +331,15 @@ final class ServiceRunner {
 
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     guard case .steps(let supported) = file.executionSupport(for: workflow) else { throw .unsupportedWorkflow }
+    if workspaceToggle {
+      guard case .keyboardTrigger = origin, supported.count == 1,
+            case .workspace(let workspace, let metadata) = supported[0], !workspace.appToggleModifiers.isEmpty
+      else { throw .unsupportedWorkflow }
+
+      return try await execute(
+        [.init(metadata: metadata, payload: .moveWorkspace(workspace))], id: id, lane: .serial, origin: origin,
+      ).outcome
+    }
 
     return try await execute(Self.makeSteps(supported), id: id, lane: lane, origin: origin).outcome
   }
@@ -275,6 +350,8 @@ final class ServiceRunner {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
       case .workspace(let workspace, let metadata): return .init(metadata: metadata, payload: .workspace(workspace))
+      case .assignWorkspace(let id, let metadata): return .init(metadata: metadata, payload: .assignWorkspace(id))
+      case .moveWorkspace(let workspace, let metadata): return .init(metadata: metadata, payload: .moveWorkspace(workspace))
       case .previousWorkspace(let metadata): return .init(metadata: metadata, payload: .previousWorkspace)
       case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
@@ -298,24 +375,94 @@ final class ServiceRunner {
     }
   }
 
+  private static var stageManagerEnabled: Bool {
+    UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") == true
+  }
+
+  private static func eligibleWorkspaceAppID(_ app: NSRunningApplication) -> String? {
+    guard !app.isTerminated, app.activationPolicy == .regular,
+          let id = app.bundleIdentifier, app.processIdentifier != getpid(),
+          Bundle.main.bundleIdentifier?.caseInsensitiveCompare(id) != .orderedSame,
+          NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil,
+          NSRunningApplication.runningApplications(withBundleIdentifier: id).filter({ !$0.isTerminated }).count == 1
+    else { return nil }
+
+    return id
+  }
+
+  private static func workspaceMutationTarget(
+    _ current: NSRunningApplication?, session: ServiceWorkspaceSession?,
+  ) throws -> (id: String, session: ServiceWorkspaceSession)? {
+    guard let session, !stageManagerEnabled else { throw RunFailure.unsupportedWorkspaceEffect }
+
+    let host = NSWorkspace.shared
+    guard let current, host.frontmostApplication == current, let id = eligibleWorkspaceAppID(current) else { return nil }
+
+    session.prune(host.runningApplications)
+    return (id, session)
+  }
+
+  private static func assignWorkspace(
+    _ workspaceID: String, current: NSRunningApplication?, session: ServiceWorkspaceSession?,
+  ) throws -> String? {
+    guard let (id, session) = try workspaceMutationTarget(current, session: session) else { return nil }
+
+    guard session.membership.bundleIdentifiers(for: workspaceID).count < ServiceWorkspaceSession.memberLimit
+    else { throw RunFailure.workspaceMembershipFull }
+
+    session.membership.assign(id, to: workspaceID, stageManagerEnabled: false)
+    return current?.localizedName ?? id
+  }
+
+  private static func moveWorkspace(
+    _ workspace: Workspaces.SavedWorkspace, current: NSRunningApplication?, parent: RunState,
+    origin: WorkflowRuntime.Origin, windows: ServiceWindowCommands,
+    runChild: WorkflowRuntime.Executor<Action, RunState>.RunChild,
+  ) async throws -> Bool {
+    guard let current, let (id, session) = try workspaceMutationTarget(current, session: parent.workspaceSession)
+    else { return false }
+
+    try Task.checkCancellation()
+    var proposed = session.membership
+    let result = proposed.moveOrRemove(id, to: workspace.id, stageManagerEnabled: false)
+    guard proposed.bundleIdentifiers(for: workspace.id).count <= ServiceWorkspaceSession.memberLimit
+    else { throw RunFailure.workspaceMembershipFull }
+
+    session.membership = proposed
+    if result == .added, session.history.current?.id == workspace.id { return true }
+
+    _ = try await runWorkspace(workspace, parent: parent, origin: origin, windows: windows, runChild: runChild)
+    if result == .added, !current.isTerminated, let active = NSWorkspace.shared.frontmostApplication, active != current,
+       let activeID = active.bundleIdentifier,
+       workspace.applications.contains(where: { $0.bundleIdentifier == activeID })
+       || session.membership.bundleIdentifiers(for: workspace.id).contains(activeID) {
+      try Task.checkCancellation()
+      _ = current.activate(options: [])
+    }
+    return true
+  }
+
   private static func runWorkspace(
     _ workspace: Workspaces.SavedWorkspace, parent: RunState, origin: WorkflowRuntime.Origin,
     windows: ServiceWindowCommands, runChild: WorkflowRuntime.Executor<Action, RunState>.RunChild,
     returning: Bool = false,
   ) async throws -> Bool {
-    guard let history = parent.workspaceHistory,
-          UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") != true
-    else { throw RunFailure.unsupportedWorkspaceEffect }
+    guard let session = parent.workspaceSession, !stageManagerEnabled else { throw RunFailure.unsupportedWorkspaceEffect }
 
     let host = NSWorkspace.shared
     let running = host.runningApplications.filter { !$0.isTerminated }
+    session.prune(running)
     let byID = Dictionary(grouping: running) { $0.bundleIdentifier }
     // A workspace with no eligible members must not expand to Clean Workspace.
     let eligible = workspace.applications.filter { !$0.onlyWhenRunning || byID[$0.bundleIdentifier] != nil }
-    guard !eligible.isEmpty else { return false }
+    let staticIDs = Set(workspace.applications.map(\.bundleIdentifier))
+    let assigned = session.membership.bundleIdentifiers(for: workspace.id).filter { !staticIDs.contains($0) }
+    let dynamicIDs = Set(assigned)
+    let bundleIDs = assigned + eligible.map(\.bundleIdentifier)
+    guard !bundleIDs.isEmpty else { return false }
 
-    let catalog: [ApplicationCatalog.Application] = try eligible.map { member in
-      let bundleID = member.bundleIdentifier
+    var seen: Set<String> = []
+    let catalog: [ApplicationCatalog.Application] = try bundleIDs.filter { seen.insert($0).inserted }.map { bundleID in
       guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
             (byID[bundleID]?.count ?? 0) <= 1, let url = host.urlForApplication(withBundleIdentifier: bundleID)
       else { throw RunFailure.workspaceApplicationUnavailable }
@@ -328,21 +475,25 @@ final class ServiceRunner {
         .init(pid: $0.processIdentifier, bundleIdentifier: $0.bundleIdentifier,
               isHidden: $0.isHidden, isFinishedLaunching: $0.isFinishedLaunching)
       },
-      windows: windows.workspaceWindows(), frontmostBundleIdentifier: host.frontmostApplication?.bundleIdentifier,
+      windows: ServiceWindowCommands.workspaceWindows(), frontmostBundleIdentifier: host.frontmostApplication?.bundleIdentifier,
+      membership: session.membership,
     )
-    let protectedIDs = Set(workspace.applications.map(\.bundleIdentifier))
+    let protectedIDs = staticIDs.union(dynamicIDs)
     var changed = false
     let childID = UUID().uuidString
     let executor = Workspaces.Executor<RunState>(
-      history: history,
+      history: session.history,
       captureSnapshot: { RunState() },
       runChild: { step, snapshot in
         let action: Action
         let name: String
         switch step {
         case .application(let app):
+          let id = app.application.bundleIdentifier
+          if dynamicIDs.contains(id), byID[id]?.first?.isTerminated != false { return }
+
           name = app.name
-          action = .application(app.action, bundleID: app.application.bundleIdentifier, modifiers: app.modifiers)
+          action = .application(app.action, bundleID: id, modifiers: app.modifiers)
         case .hideAllApps(let label, _):
           name = label
           let targetApp = try await Self.workspaceEffectTarget(members: catalog)
@@ -554,7 +705,7 @@ final class ServiceRunner {
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     // An in-flight run can finish against its old snapshot, but its Workspace
     // steps must not repopulate history after a configuration reload.
-    let runWorkspaceHistory = direct ? nil : workspaceHistory
+    let runWorkspaceSession = direct ? nil : workspaceSession
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
                              let launchDate = app.launchDate {
@@ -582,7 +733,7 @@ final class ServiceRunner {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
     }
 
-    var state = RunState(workspaceHistory: runWorkspaceHistory)
+    var state = RunState(workspaceSession: runWorkspaceSession)
     if case .keyboardTrigger(let pid) = origin {
       guard let app = NSWorkspace.shared.frontmostApplication,
             app.processIdentifier == pid, let launchDate = app.launchDate else { return .init(.noOp) }
@@ -633,6 +784,8 @@ final class ServiceRunner {
   }
 
   func stop() {
+    for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+    workspaceObservers.removeAll()
     previousWindowFocus.stop()
     runGate.stop()
     scheduler.cancelAll()

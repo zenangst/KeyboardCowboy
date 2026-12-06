@@ -12,6 +12,10 @@ public extension Workspaces {
       .init(applications: applications, tiling: tiling, hideOtherApps: hideOtherApps)
     }
 
+    public var acceptsLaunchAssignments: Bool {
+      applications.isEmpty && !appToggleModifiers.isEmpty
+    }
+
     public init(
       id: String, applications: [Application] = [], tiling: Tiling? = nil,
       hideOtherApps: Bool = false, appToggleModifiers: [String] = [], defaultForDynamicWorkspace: Bool = false,

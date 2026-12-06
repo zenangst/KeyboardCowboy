@@ -1,0 +1,81 @@
+[
+  {
+    "id": "fixture",
+    "name": "Dynamic Workspace Fixture",
+    "groups": [
+      {
+        "id": "workspaces",
+        "name": "Workspaces",
+        "workflows": [
+          {
+            "id": "dynamic-workspace",
+            "name": "Activate Assigned Apps",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "workspace": {
+                      "command": { "id": "assigned-apps", "hideOtherApps": false }
+                    }
+                  },
+                  "meta": { "id": "activate", "name": "Activate Assigned Apps", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "assign-app",
+            "name": "Assign the Frontmost App",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "assignToWorkspace": {
+                      "command": { "id": "assignment", "workspaceID": "assigned-apps" }
+                    }
+                  },
+                  "meta": { "id": "assign", "name": "Assigned Apps", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "move-app",
+            "name": "Move or Remove the Frontmost App",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "moveToWorkspace": {
+                      "command": {
+                        "id": "move",
+                        "workspace": { "id": "moved-apps", "hideOtherApps": false }
+                      }
+                    }
+                  },
+                  "meta": { "id": "move-app", "name": "Moved Apps", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "moved-workspace",
+            "name": "Activate Moved Apps",
+            "commands": [
+              {
+                "bundledCommand": {
+                  "kind": {
+                    "workspace": {
+                      "command": { "id": "moved-apps", "hideOtherApps": false }
+                    }
+                  },
+                  "meta": { "id": "activate-moved", "name": "Activate Moved Apps", "enabled": true }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

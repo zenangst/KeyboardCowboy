@@ -143,6 +143,8 @@ public struct ConfigurationDocument: Sendable {
       case application(Command.Application)
       case appFocus(Command.AppFocus)
       case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
+      case assignWorkspace(workspaceID: String, metadata: Command.Metadata)
+      case moveWorkspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
       case previousWorkspace(Command.Metadata)
       case text(Command.Text)
       case shortcut(Command.Shortcut)

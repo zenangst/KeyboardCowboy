@@ -21,7 +21,7 @@ final class ServiceWindowCommands {
     appHistory = nil
   }
 
-  func workspaceWindows() -> [Workspaces.Window] {
+  static func workspaceWindows() -> [Workspaces.Window] {
     Self.inventory().map {
       .init(id: Int($0.id), pid: $0.owner, ownerName: $0.ownerName, size: $0.frame.size, alpha: $0.alpha)
     }

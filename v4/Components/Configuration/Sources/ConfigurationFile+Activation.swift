@@ -28,6 +28,7 @@ public extension ConfigurationFile {
   struct KeyboardActivation: Sendable {
     public let workflowID: String
     public let chord: ConfigurationDocument.Workflow.KeyboardActivation
+    public fileprivate(set) var movesWorkspace = false
     /// Apps that claim a global chord, including those with conflicting claims.
     public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
 
@@ -67,8 +68,10 @@ public extension ConfigurationFile {
   /// refer to variables already produced by its parent or an earlier child.
   func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow.ExecutionSupport {
     guard workflow.commands.contains(where: {
-      if case .runWorkflow = $0.content { return true }
-      return false
+      switch $0.content {
+      case .runWorkflow, .assignWorkspace: true
+      default: false
+      }
     }) else { return workflow.executionSupport }
 
     typealias Workflow = ConfigurationDocument.Workflow
@@ -76,12 +79,13 @@ public extension ConfigurationFile {
       group.workflows.map { (workflow: $0, groupEnabled: group.isEnabled) }
     }
     let byID = Dictionary(grouping: entries) { $0.workflow.id }
+    let assignable = Set(enabledWorkspacesByID.filter { $0.value.count == 1 }.keys)
     var remainingCalls = 256
     func plan(_ current: Workflow, ancestors: Set<String>, variables: inout Set<String>) -> Workflow.ExecutionSupport {
       guard ancestors.count < 16, !ancestors.contains(current.id) else { return .unsupported }
 
       let path = ancestors.union([current.id])
-      return current.executionSupport(variables: &variables) { id, variables in
+      return current.executionSupport(variables: &variables, assignableWorkspaces: assignable) { id, variables in
         guard remainingCalls > 0, let matches = byID[id], matches.count == 1, let target = matches.first,
               target.groupEnabled, target.workflow.isEnabled else { return nil }
 
@@ -93,6 +97,28 @@ public extension ConfigurationFile {
     }
     var variables: Set<String> = []
     return plan(workflow, ancestors: [], variables: &variables)
+  }
+
+  /// Seed only an explicitly approved, unambiguous default. This does not run the workflow.
+  var defaultDynamicWorkspace: Workspaces.SavedWorkspace? {
+    guard !requiresActivationReview else { return nil }
+
+    let grouped = enabledWorkspacesByID
+    let defaults = grouped.values.flatMap { $0 }.filter(\.defaultForDynamicWorkspace)
+    guard defaults.count == 1, let workspace = defaults.first, grouped[workspace.id]?.count == 1 else { return nil }
+
+    return workspace
+  }
+
+  private var enabledWorkspacesByID: [String: [Workspaces.SavedWorkspace]] {
+    let workspaces = configurations.flatMap(\.groups).filter(\.isEnabled)
+      .flatMap(\.workflows).filter(\.isEnabled).flatMap(\.commands).compactMap { row -> Workspaces.SavedWorkspace? in
+        guard row.isEnabled != false, case .workspace(let workspace, let metadata) = row.content,
+              metadata.isEnabled, workspace.supportsManualActivation else { return nil }
+
+        return workspace
+      }
+    return Dictionary(grouping: workspaces, by: \.id)
   }
 
   /// Describe effects the current Service supports after approval, without changing any settings.
@@ -117,19 +143,32 @@ public extension ConfigurationFile {
       }
     }
     let activation = applicationActivation()
+    let candidates = keyboardCandidates()
+    let keyboard = resolveKeyboardActivations(candidates, activeModeID: nil, preview: true)
     return ActivationReview(
       runnableWorkflows: runnable, legacyTriggerWorkflows: legacy,
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
-      keyboardActivations: resolveKeyboardActivations(keyboardCandidates(), activeModeID: nil, preview: true),
+      keyboardActivations: keyboard + workspaceToggleActivations(bases: keyboard, explicit: candidates),
       keyboardSequenceActivations: keyboardSequenceActivations(),
     )
   }
 
-  /// Find unambiguous explicit chords in saved order. The caller must also enforce approval.
+  /// Find unambiguous explicit chords and their Workspace toggles. The caller must enforce approval.
   func keyboardActivations(activeModeID: String? = nil) -> [KeyboardActivation] {
-    resolveKeyboardActivations(keyboardCandidates(), activeModeID: activeModeID)
+    let candidates = keyboardCandidates()
+    let active = resolveKeyboardActivations(candidates, activeModeID: activeModeID)
+    let preview = resolveKeyboardActivations(candidates, activeModeID: nil, preview: true)
+    let byID = Dictionary(uniqueKeysWithValues: active.map { ($0.workflowID, $0) })
+    let toggles = workspaceToggleActivations(bases: preview, explicit: candidates).compactMap { toggle -> KeyboardActivation? in
+      guard let base = byID[toggle.workflowID] else { return nil }
+
+      var route = toggle
+      route.excludedBundleIdentifiers = base.excludedBundleIdentifiers
+      return route
+    }
+    return active + toggles
   }
 
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
@@ -215,7 +254,13 @@ public extension ConfigurationFile {
   private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
     configurations.filter { $0.userModes == nil }.flatMap(\.groups)
       .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }.flatMap(\.workflows)
-      .filter { $0.isEnabled && !$0.id.isEmpty && $0.executionSupport.supportsKeyboardActivation }
+      .filter { workflow in
+        guard workflow.isEnabled, !workflow.id.isEmpty else { return false }
+
+        let support = workflow.executionSupport
+        return support.supportsKeyboardActivation
+          || (workflow.keyboardSequenceActivation == nil && support.workspaceToggleTarget != nil)
+      }
   }
 
   private func keyboardCandidates() -> [KeyboardActivation] {
@@ -231,6 +276,60 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       return .init(workflowID: workflow.id, chord: chord)
+    }
+  }
+
+  private func workspaceToggleActivations(
+    bases: [KeyboardActivation], explicit: [KeyboardActivation],
+  ) -> [KeyboardActivation] {
+    typealias Chord = ConfigurationDocument.Workflow.KeyboardActivation
+    typealias Modifier = Chord.Modifier
+    let tokens: [String: Modifier] = [
+      "$": .shift, "r$": .shift, "^": .control, "r^": .control,
+      "~": .option, "r~": .option, "@": .command, "r@": .command,
+    ]
+    let sourceIDs = Set(bases.map(\.workflowID))
+    let sources: [String: Workspaces.SavedWorkspace] = Dictionary(uniqueKeysWithValues: explicitKeyboardWorkflows.compactMap { workflow in
+      guard sourceIDs.contains(workflow.id), let workspace = workflow.executionSupport.workspaceToggleTarget
+      else { return nil }
+
+      return (workflow.id, workspace)
+    })
+    guard !sources.isEmpty else { return [] }
+
+    func overlaps(_ one: String?, _ two: String?) -> Bool { one == nil || two == nil || one == two }
+    func signature(_ keyCode: UInt16, _ modifiers: [Modifier]) -> KeyboardActivation.Signature {
+      // Fn fallbacks are shared by the key router. Reserve both spellings.
+      .init(keyCode: keyCode, modifiers: Set(modifiers).subtracting([.function]))
+    }
+    let reserved = explicit.map { (signature($0.chord.keyCode, $0.chord.modifiers), $0.chord.bundleIdentifier) }
+      + keyboardSequenceActivations().compactMap { route in
+        guard let first = route.sequence.chords.first else { return nil }
+
+        return (signature(first.keyCode, first.modifiers.compactMap { Modifier(rawValue: $0.rawValue) }),
+                route.sequence.bundleIdentifier)
+      }
+    let candidates = bases.flatMap { base -> [KeyboardActivation] in
+      guard let workspace = sources[base.workflowID] else { return [] }
+
+      var seen = Set(base.chord.modifiers)
+      return workspace.appToggleModifiers.compactMap { token in
+        guard let modifier = tokens[token], seen.insert(modifier).inserted else { return nil }
+
+        let chord = Chord(keyCode: base.chord.keyCode, modifiers: base.chord.modifiers + [modifier],
+                          bundleIdentifier: base.chord.bundleIdentifier, modeID: base.chord.modeID)
+        let key = signature(chord.keyCode, chord.modifiers)
+        guard !reserved.contains(where: { $0.0 == key && overlaps($0.1, chord.bundleIdentifier) }) else { return nil }
+
+        return KeyboardActivation(workflowID: base.workflowID, chord: chord, movesWorkspace: true,
+                                  excludedBundleIdentifiers: base.excludedBundleIdentifiers)
+      }
+    }
+    let grouped = Dictionary(grouping: candidates) { signature($0.chord.keyCode, $0.chord.modifiers) }
+    return candidates.filter { candidate in
+      let scope = candidate.chord.bundleIdentifier
+      let key = signature(candidate.chord.keyCode, candidate.chord.modifiers)
+      return grouped[key]?.filter { overlaps(scope, $0.chord.bundleIdentifier) }.count == 1
     }
   }
 
@@ -328,6 +427,13 @@ public extension ConfigurationDocument.Workflow {
       }
     }
 
+    fileprivate var workspaceToggleTarget: Workspaces.SavedWorkspace? {
+      guard case .steps(let steps) = self, steps.count == 1, case .workspace(let workspace, _) = steps[0],
+            !workspace.appToggleModifiers.isEmpty else { return nil }
+
+      return workspace
+    }
+
     fileprivate var supportsApplicationActivation: Bool {
       guard case .steps(let steps) = self, steps.count == 1,
             case let .windowFocus(kind, _) = steps[0] else { return false }
@@ -348,6 +454,8 @@ public extension ConfigurationDocument.Workflow {
     case application(Command.Application)
     case appFocus(Command.AppFocus)
     case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
+    case assignWorkspace(workspaceID: String, metadata: Command.Metadata)
+    case moveWorkspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
     case previousWorkspace(Command.Metadata)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
@@ -360,7 +468,8 @@ public extension ConfigurationDocument.Workflow {
   }
 
   fileprivate func executionSupport(
-    variables: inout Set<String>, resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
+    variables: inout Set<String>, assignableWorkspaces: Set<String> = [],
+    resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
@@ -423,9 +532,19 @@ public extension ConfigurationDocument.Workflow {
         append(.appFocus(command), metadata: command.meta)
       case let .workspace(workspace, metadata):
         guard metadata.isEnabled else { continue }
-        guard workspace.supportsStaticActivation else { return .unsupported }
+        guard workspace.supportsManualActivation else { return .unsupported }
 
         append(.workspace(workspace, metadata: metadata), metadata: metadata)
+      case let .assignWorkspace(workspaceID, metadata):
+        guard metadata.isEnabled else { continue }
+        guard assignableWorkspaces.contains(workspaceID) else { return .unsupported }
+
+        append(.assignWorkspace(workspaceID: workspaceID, metadata: metadata), metadata: metadata)
+      case let .moveWorkspace(workspace, metadata):
+        guard metadata.isEnabled else { continue }
+        guard workspace.supportsManualActivation else { return .unsupported }
+
+        append(.moveWorkspace(workspace, metadata: metadata), metadata: metadata)
       case let .previousWorkspace(metadata):
         if metadata.isEnabled { append(.previousWorkspace(metadata), metadata: metadata) }
       case let .text(command):
@@ -452,12 +571,14 @@ public extension ConfigurationDocument.Workflow {
 }
 
 extension Workspaces.SavedWorkspace {
-  var supportsStaticActivation: Bool {
-    !id.isEmpty && !applications.isEmpty && applications.count <= 64
+  var supportsManualActivation: Bool {
+    let modifiers: Set<String> = ["$", "^", "~", "@", "r$", "r^", "r~", "r@", "fn", "⇪"]
+    return !id.isEmpty && id.utf8.count <= 2048 && !id.utf8.contains(0) && applications.count <= 64
       && applications.allSatisfy {
         $0.bundleIdentifier.utf8.count <= 255 && Command.Open.isBundleIdentifier($0.bundleIdentifier)
       }
       && Set(applications.map(\.bundleIdentifier)).count == applications.count
-      && appToggleModifiers.isEmpty && !defaultForDynamicWorkspace
+      && appToggleModifiers.count <= modifiers.count && appToggleModifiers.allSatisfy(modifiers.contains)
+      && (!defaultForDynamicWorkspace || applications.isEmpty)
   }
 }
