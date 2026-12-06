@@ -135,6 +135,30 @@ func rightwardIntentFindsAnOffAxisWindowFromEitherUnequalLeftWindow(targetY: Dou
   }
 }
 
+@Test func downwardFocusPrefersTheOverlappingLeftWindowToTheBottomRight() throws {
+  // Frames captured from a 2560×1440 desktop. Focusing the tall left window
+  // can obscure both lower-left windows, whose frames are entirely inside it.
+  let display = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+  let topLeft = Search.Window(id: 1, frame: CGRect(x: 10, y: 48, width: 1610, height: 1382))
+  let bottomLeft = Search.Window(id: 2, frame: CGRect(x: 10, y: 879, width: 1610, height: 550))
+  let leftOverlay = Search.Window(id: 3, frame: bottomLeft.frame)
+  let bottomRight = Search.Window(id: 4, frame: CGRect(x: 1626, y: 858, width: 924, height: 571))
+  let topRight = Search.Window(id: 5, frame: CGRect(x: 1626, y: 48, width: 924, height: 805))
+  let stacking = [topLeft, leftOverlay, bottomLeft, bottomRight, topRight]
+  var resolved: [CGWindowID] = []
+  let match = try Search.select(
+    from: topLeft, windows: stacking, direction: .down, visibleFrames: [display],
+    mainDisplayFrame: display, forwardOnly: true, resolveAXIdentity: {
+      resolved.append($0.id)
+      return $0.id == leftOverlay.id ? nil : $0.id
+    },
+  ) { point in
+    stacking.first { $0.frame.contains(point) }?.id
+  }
+  #expect(match?.windowID == bottomLeft.id)
+  #expect(resolved.last == bottomLeft.id)
+}
+
 @Test func cancellationDuringDisplayCenterResolutionDoesNotReturnATarget() async {
   let task = Task {
     try Search.select(

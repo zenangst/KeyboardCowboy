@@ -10,18 +10,20 @@ extension WindowFocus.DirectionalSearch {
 
     let onDisplay = candidates.map { (window: $0, display: display(containing: $0.frame, among: displays)) }
 
-    // An off-axis window entirely ahead on this display is a better match than
-    // crossing displays or selecting a window that merely intersects the center.
-    let ahead = onDisplay.filter {
-      $0.display == source && direction.forwardGap(from: anchor.frame, to: $0.window.frame) >= 0
+    // A window that starts in the forward half of the anchor can be obscured
+    // by it. Try that aligned overlap before a diagonal or cross-display target.
+    let midpoint = CGRect(x: anchor.frame.midX, y: anchor.frame.midY, width: 0, height: 0)
+    let ahead = onDisplay.compactMap { entry -> (window: Window, distance: CGFloat)? in
+      guard entry.display == source else { return nil }
+
+      let frame = entry.window.frame
+      let forward = direction.forwardGap(from: anchor.frame, to: frame)
+      guard forward >= 0 || (!anchor.frame.intersection(frame).isEmpty
+        && direction.forwardGap(from: midpoint, to: frame) >= 0) else { return nil }
+
+      return (entry.window, hypot(max(0, forward), direction.perpendicularGap(anchor.frame, frame)))
     }
-    .map(\.window)
-    .sorted {
-      let a = direction.forwardGap(from: anchor.frame, to: $0.frame)
-      let b = direction.forwardGap(from: anchor.frame, to: $1.frame)
-      return hypot(a, direction.perpendicularGap(anchor.frame, $0.frame))
-        < hypot(b, direction.perpendicularGap(anchor.frame, $1.frame))
-    }
+    .sorted { $0.distance < $1.distance }
     var checked = Set<CGWindowID>()
     func verified(_ candidate: Window, branch: Match.Branch) throws -> Match? {
       guard checked.insert(candidate.id).inserted else { return nil }
@@ -33,7 +35,7 @@ extension WindowFocus.DirectionalSearch {
 
       return .init(windowID: candidate.id, direction: direction, branch: branch)
     }
-    for candidate in ahead {
+    for (candidate, _) in ahead {
       if let match = try verified(candidate, branch: .offAxis) { return match }
     }
 
