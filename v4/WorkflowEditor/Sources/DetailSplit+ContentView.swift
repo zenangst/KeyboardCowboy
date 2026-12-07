@@ -38,6 +38,13 @@ extension DetailSplit {
         case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
           Text("Workspace commands are no longer supported. Use macOS Spaces to switch desktops.")
             .foregroundStyle(.secondary)
+        case let .uiElement(element):
+          switch element.property {
+          case .title:
+            Text("Press Button with Title “\(element.value)” (Manual Only)").foregroundStyle(.secondary)
+          case .identifier:
+            Text("Press Button with AX Identifier “\(element.value)” (Manual Only)").foregroundStyle(.secondary)
+          }
         case let .keyboardSequence(sequence):
           if !sequence.isValid {
             Text("Invalid keyboard sequence.").foregroundStyle(.secondary)

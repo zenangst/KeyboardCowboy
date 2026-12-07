@@ -14,7 +14,7 @@ private func importManualActions() async throws -> ConfigurationDocument {
 }
 
 @MainActor
-@Test(arguments: ["saved-mouse", "saved-menu", "saved-last-app"])
+@Test(arguments: ["saved-mouse", "saved-menu", "saved-last-app", "saved-ui-element"])
 func `saved manual actions reject unapproved and nonmanual runs`(id: String) async throws {
   let pending = try await importManualActions()
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }

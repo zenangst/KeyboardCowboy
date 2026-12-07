@@ -165,6 +165,17 @@ public enum ConfigurationReader {
       case "menuBarCommand":
         let command: Command.MenuBar = try decode(payload)
         return command.isSupportedSavedMenuPath ? .menuBar(command) : .unsupported
+      case "uiElementCommand":
+        guard let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
+              let predicate = predicates.first, predicate["id"] is String, predicate["kind"] as? String == "button",
+              let compare = predicate["compare"] as? [String: Any], compare.count == 1,
+              let equals = compare["equals"] as? [String: Any], equals.isEmpty,
+              let properties = predicate["properties"] as? [String], properties.count == 1,
+              let property = Command.UIElement.Property(rawValue: properties[0]),
+              let value = predicate["value"] as? String, let meta = fields["meta"] else { return .unsupported }
+
+        let command = try Command.UIElement(property: property, value: value, meta: decode(meta))
+        return command.isValid ? .uiElement(command) : .unsupported
       case "openCommand": return .open(try decode(payload))
       case "applicationCommand" where fields["action"] as? String != "peek":
         return .application(try decode(payload))

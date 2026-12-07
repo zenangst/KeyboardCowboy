@@ -30,6 +30,7 @@ final class ServiceRunner {
     case appleScript(Command.Script)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)
+    case uiElement(Command.UIElement)
     case activateLastApplication
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
@@ -49,7 +50,7 @@ final class ServiceRunner {
 
     var requiresManualOrigin: Bool {
       switch self {
-      case .appleScript, .mouseClick, .menuBar, .activateLastApplication: true
+      case .appleScript, .mouseClick, .menuBar, .uiElement, .activateLastApplication: true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
       default: false
       }
@@ -318,6 +319,9 @@ final class ServiceRunner {
               changed = false
             }
             output = command.name
+          case let .uiElement(command):
+            changed = try await HostInput.pressSavedUIElement(command, in: state.originalFrontmostApplication)
+            output = command.name
           case .activateLastApplication:
             changed = try await previousWindowFocus.activateLastApplication(from: frontmost)
             output = step.metadata.name
@@ -384,6 +388,8 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .mouseClick(command))
       case let .menuBar(command):
         return .init(metadata: command.meta, payload: .menuBar(command))
+      case let .uiElement(command):
+        return .init(metadata: command.meta, payload: .uiElement(command))
       case let .activateLastApplication(metadata):
         return .init(metadata: metadata, payload: .activateLastApplication)
       case .runWorkflow(let command, let child):

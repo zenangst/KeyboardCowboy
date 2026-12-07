@@ -85,9 +85,9 @@ public extension AccessibilitySystem {
       return try window(containing: element(transport.element(at: point)))
     }
 
-    func window(containing hit: Element) throws -> Element? {
-      if try read(.role, of: hit) == .window { return hit }
-      return try relatedElement(kAXWindowAttribute, of: hit)
+    public func window(containing element: Element) throws -> Element? {
+      if try read(.role, of: element) == .window { return element }
+      return try relatedElement(kAXWindowAttribute, of: element)
     }
 
     /// An unverified candidate from the optional macOS compatibility bridge.

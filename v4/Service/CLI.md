@@ -482,6 +482,18 @@ or automatic triggers:
   predecessor, the step does nothing. It does not relaunch an app or
   retarget later keyboard or Text steps.
 
+### Saved UI Element
+
+An approved manual workflow can press one enabled button in the original
+app's still-focused window. It requires Accessibility and accepts one exact
+button title or AX identifier. Zero matches after a complete search is a
+no-op. Duplicate matches, an incomplete search, or a changed target fail
+without pressing anything. An AX press attempt is never retried.
+
+Fresh v3 imports recognize this subset of `uiElementCommand`. Pointer
+fallback, element capture, nested workflow calls to a UI Element workflow,
+automatic triggers, and direct `kc` commands are not supported.
+
 ### Saved App Focus
 
 An imported v3 App Focus step can focus an app by exact bundle ID, the

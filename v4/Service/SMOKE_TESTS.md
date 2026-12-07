@@ -254,6 +254,18 @@ For `saved-last-app`, activate two disposable apps in order after startup.
 Verify the previous one becomes frontmost when the workflow runs. Repeat
 after quitting that predecessor and verify it is not reopened.
 
+### Saved UI Element
+
+Use a reviewed, approved disposable import of
+`v4/Scripts/Fixtures/LegacyManualActions.json` with an isolated signed Service
+that has Accessibility. In a disposable app, focus a window with one enabled,
+harmless button whose AX title is exactly `Continue`. From a background shell,
+run `kc workflow run saved-ui-element --json` and verify one press.
+
+Repeat with no matching button and expect a no-op. Repeat with two matching
+buttons in that window and expect `workflowFailed` without pressing either.
+Do not use a production dialog or a button with irreversible effects.
+
 ### Saved workflow calls
 
 For a manual run, use `v4/Scripts/Fixtures/SavedNestedWorkflow.json` as a

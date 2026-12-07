@@ -48,6 +48,18 @@
                 }
               }
             ]
+          },
+          {
+            "id": "saved-ui-element",
+            "name": "Press Continue",
+            "commands": [
+              {
+                "uiElementCommand": {
+                  "meta": { "id": "ui-element", "name": "Press Continue", "enabled": true },
+                  "predicates": [{ "id": "predicate", "kind": "button", "compare": { "equals": {} }, "properties": ["title"], "value": "Continue" }]
+                }
+              }
+            ]
           }
         ]
       }

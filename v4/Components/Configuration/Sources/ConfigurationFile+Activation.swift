@@ -87,7 +87,11 @@ public extension ConfigurationFile {
               target.groupEnabled, target.workflow.isEnabled else { return nil }
 
         remainingCalls -= 1
-        guard case .steps(let steps) = plan(target.workflow, ancestors: path, variables: &variables) else { return nil }
+        guard case let .steps(steps) = plan(target.workflow, ancestors: path, variables: &variables),
+              !steps.contains(where: {
+                if case .uiElement = $0 { return true }
+                return false
+              }) else { return nil }
 
         return steps
       }
@@ -368,6 +372,7 @@ public extension ConfigurationDocument.Workflow {
     case appleScript(Command.Script)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)
+    case uiElement(Command.UIElement)
     case activateLastApplication(Command.Metadata)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
   }
@@ -470,6 +475,11 @@ public extension ConfigurationDocument.Workflow {
         guard command.isSupportedSavedMenuPath else { return .unsupported }
 
         append(.menuBar(command), metadata: command.meta)
+      case let .uiElement(command):
+        guard command.meta.isEnabled else { continue }
+        guard commands.count == 1, command.isValid else { return .unsupported }
+
+        append(.uiElement(command), metadata: command.meta)
       case let .activateLastApplication(metadata):
         if metadata.isEnabled { append(.activateLastApplication(metadata), metadata: metadata) }
       case let .runWorkflow(command):

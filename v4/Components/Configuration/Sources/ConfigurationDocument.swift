@@ -153,6 +153,7 @@ public struct ConfigurationDocument: Sendable {
       case script(Command.Script)
       case mouse(Command.Mouse)
       case menuBar(Command.MenuBar)
+      case uiElement(Command.UIElement)
       case activateLastApplication(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)
       case unsupported
