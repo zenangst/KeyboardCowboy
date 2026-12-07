@@ -53,9 +53,10 @@ public enum ConfigurationWriter {
     guard var file = snapshot.file else { throw SaveError.importRequired }
 
     let baseline = try file.encoded()
-    // Codable ignores unknown keys. Don't rewrite if encoding the unedited
-    // model would drop data from a versioned document.
-    guard try normalizedJSON(snapshot.source) == normalizedJSON(baseline) else {
+    // Codable ignores unknown keys, and normalizing JSON can collapse duplicate keys.
+    guard LegacyJSONSource.hasUniqueObjectKeys(in: snapshot.source),
+          try normalizedJSON(snapshot.source) == normalizedJSON(baseline)
+    else {
       throw SaveError.unsupportedSource
     }
 

@@ -72,7 +72,7 @@ public enum ApplicationCatalog {
     let path = bundle.bundlePath
     var app = Application(bundleIdentifier: identifier, bundleName: name,
                           displayName: files.displayName(atPath: path), path: path)
-    app.metadata.isAgent = info["LSUIElement"] != nil
+    app.metadata.isAgent = (info["LSUIElement"] as? Bool) ?? (info["LSUIElement"] as? String == "1")
     app.metadata.isElectron = bundle.privateFrameworksURL.map {
       files.fileExists(atPath: $0.appending(path: "Electron Framework.framework").path)
     } ?? false

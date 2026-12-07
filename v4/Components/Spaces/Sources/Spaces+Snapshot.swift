@@ -13,27 +13,16 @@ public extension Spaces {
     public var currentID: UInt64 { orderedIDs[currentIndex] }
 
     init?(row: [String: Any]) {
-      guard let displayID = row["Display Identifier"] as? String,
-            let rows = row["Spaces"] as? [[String: Any]],
-            let currentRow = row["Current Space"] as? [String: Any],
-            let current = Self.id(in: currentRow) else { return nil }
+      guard let group = Spaces.decodeSpaceGroups([row], displays: nil)?.first,
+            let current = group.currentSpaceID else { return nil }
 
-      let orderedIDs = rows.compactMap { Self.id(in: $0) }
-      guard orderedIDs.count == rows.count, Set(orderedIDs).count == orderedIDs.count,
-            let index = orderedIDs.firstIndex(of: current) else { return nil }
+      let orderedIDs = group.spaces.map(\.id)
+      guard let index = orderedIDs.firstIndex(of: current) else { return nil }
 
-      self.displayID = displayID
+      displayID = group.displayIdentifier
       self.orderedIDs = orderedIDs
-      desktopIDs = rows.compactMap { row in
-        guard (row["type"] as? NSNumber)?.intValue == 0 else { return nil }
-
-        return Self.id(in: row)
-      }
+      desktopIDs = group.spaces.compactMap { $0.desktopNumber == nil ? nil : $0.id }
       currentIndex = index
-    }
-
-    private static func id(in row: [String: Any]) -> UInt64? {
-      ((row["id64"] ?? row["ManagedSpaceID"]) as? NSNumber)?.uint64Value
     }
 
     public func adjacent(to direction: Direction, wrap: Bool = false) -> UInt64? {

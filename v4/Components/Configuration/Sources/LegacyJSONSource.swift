@@ -1,7 +1,7 @@
 import Foundation
 
 extension ConfigurationWriter {
-  /// Extracts original UTF-8 fragments during legacy import only.
+  /// Scans original UTF-8 JSON without collapsing object fields.
   struct LegacyJSONSource {
     private enum Byte: UInt8 {
       case quote = 0x22
@@ -24,6 +24,46 @@ extension ConfigurationWriter {
     init(_ data: Data) {
       bytes = Array(data)
       offset = bytes.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0
+    }
+
+    static func hasUniqueObjectKeys(in data: Data) -> Bool {
+      // Like Foundation, recognize UTF-16 and UTF-32 by BOM or the first ASCII JSON byte.
+      let prefix = Array(data.prefix(4))
+      guard prefix.count == 4 else { return false }
+
+      let encoding: String.Encoding? = switch true {
+      case prefix.starts(with: [0x00, 0x00, 0xFE, 0xFF]), prefix[0] == 0 && prefix[1] == 0: .utf32BigEndian
+      case prefix.starts(with: [0xFF, 0xFE, 0x00, 0x00]), prefix[2] == 0 && prefix[3] == 0: .utf32LittleEndian
+      case prefix.starts(with: [0xFE, 0xFF]), prefix[0] == 0: .utf16BigEndian
+      case prefix.starts(with: [0xFF, 0xFE]), prefix[1] == 0: .utf16LittleEndian
+      default: nil
+      }
+      var source: Self
+      if let encoding {
+        guard let text = String(data: data, encoding: encoding) else { return false }
+
+        source = Self(Data(text.utf8))
+      } else {
+        source = Self(data)
+      }
+      guard let root = source.root() else { return false }
+
+      return source.hasUniqueObjectKeys(in: root)
+    }
+
+    private mutating func hasUniqueObjectKeys(in range: Range<Int>) -> Bool {
+      switch Byte(rawValue: bytes[range.lowerBound]) {
+      case .objectOpen:
+        guard let fields = object(in: range) else { return false }
+
+        return fields.values.allSatisfy { hasUniqueObjectKeys(in: $0) }
+      case .arrayOpen:
+        guard let elements = array(in: range) else { return false }
+
+        return elements.allSatisfy { hasUniqueObjectKeys(in: $0) }
+      default:
+        return true
+      }
     }
 
     mutating func root() -> Range<Int>? { valueRange() }

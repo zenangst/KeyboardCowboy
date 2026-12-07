@@ -695,6 +695,25 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
   }
 }
 
+@Test(arguments: [
+  String.Encoding.utf8, .utf16, .utf16BigEndian, .utf16LittleEndian, .utf32BigEndian, .utf32LittleEndian,
+])
+func `refuses to rewrite duplicate versioned fields`(encoding: String.Encoding) async throws {
+  let snapshot = try await imported(source)
+  let text = String(decoding: snapshot.source, as: UTF8.self)
+  let clean = try ConfigurationReader.parse(#require(text.data(using: encoding)))
+  _ = try await renamed(clean, to: "After")
+
+  let duplicate = text
+    .replacingOccurrences(of: #""name" : "Before""#, with: #""name" : "Before", "na\u006de" : "Before""#)
+  try #require(duplicate != text)
+  let document = try ConfigurationReader.parse(#require(duplicate.data(using: encoding)))
+
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try await renamed(document, to: "After")
+  }
+}
+
 @Test func importsCheckedInV3FixtureWithoutTouchingIt() async throws {
   let fixture = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()

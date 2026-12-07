@@ -32,12 +32,12 @@ import Testing
                            extra: ["LSUIElement": true])
   try files.createDirectory(at: webApp.appending(path: "Contents/Frameworks/Electron Framework.framework"),
                             withIntermediateDirectories: true)
-  try makeApp(in: root, at: "Bravo.app", identifier: "com.example.bravo")
+  try makeApp(in: root, at: "Bravo.app", identifier: "com.example.bravo", extra: ["LSUIElement": false])
   try makeApp(in: root, at: "Bravo.app/Contents/Xcode Helper.app", identifier: "com.example.hidden")
   try makeApp(in: root, at: "Group/Deeper/Hidden.app", identifier: "com.example.deep")
   try makeApp(in: root, at: "Xcode.app", identifier: "com.apple.dt.Xcode")
   try makeApp(in: root, at: "Xcode.app/Contents/Applications/Instruments.app",
-              identifier: "com.apple.dt.Instruments")
+              identifier: "com.apple.dt.Instruments", extra: ["LSUIElement": "1"])
   try makeApp(in: root, at: "Invalid.app", identifier: "com.example.invalid", hasIcon: false)
 
   #expect(!ApplicationCatalog.scan([root]).contains { $0.bundleIdentifier == "com.example.deep" })
@@ -54,6 +54,9 @@ import Testing
   #expect(first.metadata.isAgent)
   #expect(first.metadata.isElectron)
   #expect(first.metadata.isSafariWebApp)
+  #expect(apps.first { $0.bundleIdentifier == "com.example.bravo" }?.metadata.isAgent == false)
+  #expect(apps.first { $0.bundleIdentifier == "com.apple.dt.Instruments" }?.metadata.isAgent == true)
+  #expect(apps.first { $0.bundleIdentifier == "com.apple.dt.Xcode" }?.metadata.isAgent == false)
 }
 
 @discardableResult

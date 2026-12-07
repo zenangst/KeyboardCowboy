@@ -33,7 +33,7 @@ import Testing
   let first = try snapshot(10)
   let middle = try snapshot(20)
   let third = try snapshot(30)
-  let otherDisplay = try snapshot(30, display: "Other")
+  let otherDisplay = try snapshot(30, display: "A1111111-1111-1111-1111-111111111111")
   let deleted = try snapshot(30, ids: [20, 30])
   var history = Spaces.History()
   func record(_ from: Spaces.Snapshot, _ to: Spaces.Snapshot, _ expected: UInt64) -> Bool {
@@ -74,6 +74,34 @@ import Testing
   #expect(Spaces.Snapshot(row: changed)?.route(toDesktop: 2)?.steps == 2)
   changed["Current Space"] = ["ManagedSpaceID": 80]
   #expect(Spaces.Snapshot(row: changed) == nil)
+}
+
+@Test func `navigation snapshot rejects invalid Space IDs and conflicting aliases`() {
+  let invalidRows: [[String: Any]] = [
+    ["id64": 0], ["id64": -1], ["id64": 2.5], ["id64": true],
+    ["id64": 2, "ManagedSpaceID": 3],
+  ]
+  for invalidRow in invalidRows {
+    #expect(Spaces.Snapshot(row: [
+      "Display Identifier": "Main", "Current Space": ["id64": 10],
+      "Spaces": [["id64": 10, "type": 0], invalidRow],
+    ]) == nil)
+  }
+  #expect(Spaces.Snapshot(row: [
+    "Display Identifier": "Main", "Current Space": ["id64": 10, "ManagedSpaceID": 20],
+    "Spaces": [["id64": 10, "type": 0], ["id64": 20, "type": 0]],
+  ]) == nil)
+}
+
+@Test func `navigation snapshot does not guess desktop numbers after an unknown type`() throws {
+  let snapshot = try #require(Spaces.Snapshot(row: [
+    "Display Identifier": "Main", "Current Space": ["id64": 10],
+    "Spaces": [["id64": 10, "type": 0], ["id64": 20, "type": false], ["id64": 30, "type": 0]],
+  ]))
+  #expect(snapshot.route(toDesktop: 1)?.id == 10)
+  #expect(snapshot.route(toDesktop: 2) == nil)
+  #expect(snapshot.adjacent(to: .next) == 20)
+  #expect(snapshot.distance(toSpace: 30) == 2)
 }
 
 @Test func dockSwipePayload() {
