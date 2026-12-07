@@ -31,6 +31,7 @@ public extension ApplicationCatalog {
     }
 
     public func encode(to encoder: any Encoder) throws {
+      // Read metadata from legacy payloads, but don't persist it in new ones.
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(bundleIdentifier, forKey: .bundleIdentifier)
       try container.encode(bundleName, forKey: .bundleName)
@@ -39,6 +40,7 @@ public extension ApplicationCatalog {
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
+      // Display name and metadata can change without changing identity.
       lhs.bundleIdentifier == rhs.bundleIdentifier && lhs.bundleName == rhs.bundleName && lhs.path == rhs.path
     }
 

@@ -23,13 +23,13 @@ public enum ApplicationCatalog {
 
   static func scan(_ roots: [URL]) -> [Application] {
     let files = FileManager.default
-    var visitedRoots: Set<String> = []
-    var visitedApps: Set<String> = []
-    var apps: [(name: String, application: Application)] = []
+    var seenRootPaths: Set<String> = []
+    var seenAppPaths: Set<String> = []
+    var apps: [(sortKey: String, application: Application)] = []
 
     for root in roots {
       let root = root.standardizedFileURL
-      guard visitedRoots.insert(root.path).inserted,
+      guard seenRootPaths.insert(root.path).inserted,
             let entries = files.enumerator(at: root, includingPropertiesForKeys: [],
                                            options: [.skipsHiddenFiles, .producesRelativePathURLs])
       else { continue }
@@ -39,29 +39,29 @@ public enum ApplicationCatalog {
         let isApp = url.hasDirectoryPath && url.pathExtension == "app"
         // Xcode ships tools such as Instruments in its bundle. Regular app
         // bundles are leaves; there is no need to enumerate their contents.
-        let isXcodePath = (isApp || depth > 2) && url.relativePath.contains("Xcode")
-        if depth > (isXcodePath ? 5 : 2) {
+        let allowsDeeperTraversal = (isApp || depth > 2) && url.relativePath.contains("Xcode")
+        guard depth <= (allowsDeeperTraversal ? 5 : 2) else {
           entries.skipDescendants()
           continue
         }
         guard isApp else { continue }
 
-        if !isXcodePath {
+        if !allowsDeeperTraversal {
           entries.skipDescendants()
         }
 
         let absoluteURL = url.absoluteURL
-        guard visitedApps.insert(absoluteURL.path).inserted,
-              let application = parse(absoluteURL, files: files)
+        guard seenAppPaths.insert(absoluteURL.path).inserted,
+              let application = readApplication(at: absoluteURL, files: files)
         else { continue }
 
         apps.append((application.displayName.lowercased(), application))
       }
     }
-    return apps.sorted { $0.name < $1.name }.map(\.application)
+    return apps.sorted { $0.sortKey < $1.sortKey }.map(\.application)
   }
 
-  private static func parse(_ url: URL, files: FileManager) -> Application? {
+  private static func readApplication(at url: URL, files: FileManager) -> Application? {
     guard let bundle = Bundle(url: url),
           let info = bundle.infoDictionary,
           let identifier = info["CFBundleIdentifier"] as? String,

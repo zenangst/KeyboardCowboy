@@ -301,32 +301,22 @@ public extension AccessibilitySystem {
         throw Failure(.invalidConfiguration, operation: "traversalBudget")
       }
 
-      let clock = ContinuousClock()
-      let deadline = clock.now.advanced(by: budget.elapsedLimit)
+      let deadline = ContinuousClock.now.advanced(by: budget.elapsedLimit)
       let previousDeadline = traversalDeadline
       traversalDeadline = min(previousDeadline ?? deadline, deadline)
       defer { traversalDeadline = previousDeadline }
       var visited: Set<Handle> = []
       var stack: [(remaining: ArraySlice<Handle>, depth: Int)] = [([rootHandle][...], 0)]
-      var count = 0
-
-      func checkBudget() throws {
-        try checkpoint()
-        guard clock.now < deadline else {
-          throw Failure(.traversalLimitReached, operation: "traversalDeadline")
-        }
-      }
 
       while let (siblings, depth) = stack.popLast() {
-        try checkBudget()
+        try checkpoint()
         var remaining = siblings
         guard let handle = remaining.popFirst() else { continue }
 
         if !remaining.isEmpty { stack.append((remaining, depth)) }
         guard visited.insert(handle).inserted else { continue }
 
-        count += 1
-        guard count <= budget.maximumNodes, depth <= budget.maximumDepth else {
+        guard visited.count <= budget.maximumNodes, depth <= budget.maximumDepth else {
           throw Failure(.traversalLimitReached, operation: "traversal")
         }
 
@@ -338,7 +328,7 @@ public extension AccessibilitySystem {
           } catch let failure as Failure
             where readChildrenBeforeVisit == .skipUnreadable
             && failure.kind != .traversalLimitReached && failure.kind != .expiredScope {
-            try checkBudget()
+            try checkpoint()
             continue
           }
         } else {
@@ -346,7 +336,7 @@ public extension AccessibilitySystem {
         }
         if includingRoot || depth > 0 {
           let decision = try visit(node, prefetched?.isEmpty == true)
-          try checkBudget()
+          try checkpoint()
           switch decision {
           case .match(let value): return value
           case .prune: continue
@@ -354,7 +344,7 @@ public extension AccessibilitySystem {
           }
         }
         let children = try prefetched ?? toleratingMissing(missingValue) { try elementHandles(kAXChildrenAttribute, of: node) } ?? []
-        try checkBudget()
+        try checkpoint()
         if !children.isEmpty { stack.append((children[...], depth + 1)) }
       }
       return nil
@@ -371,14 +361,9 @@ public extension AccessibilitySystem {
       }
     }
 
-    private func validate(_ element: Element) throws {
-      try checkpoint()
-      guard element.scope == scope else { throw Failure(.expiredScope, operation: "element") }
-    }
-
     private func handle(for element: Element) throws -> Handle {
-      try validate(element)
-      guard let handle = handles[element.key] else {
+      try checkpoint()
+      guard element.scope == scope, let handle = handles[element.key] else {
         throw Failure(.expiredScope, operation: "element")
       }
 

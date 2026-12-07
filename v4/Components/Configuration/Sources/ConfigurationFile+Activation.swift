@@ -211,10 +211,14 @@ public extension ConfigurationFile {
     return resolved.compactMap { routesByID[$0.workflowID] }
   }
 
-  private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
+  private var explicitActivationWorkflows: [ConfigurationDocument.Workflow] {
     configurations.filter { $0.userModes == nil }.flatMap(\.groups)
       .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }.flatMap(\.workflows)
-      .filter { $0.isEnabled && !$0.id.isEmpty && $0.executionSupport.supportsKeyboardActivation }
+      .filter { $0.isEnabled && !$0.id.isEmpty }
+  }
+
+  private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
+    explicitActivationWorkflows.filter { $0.executionSupport.supportsKeyboardActivation }
   }
 
   private func keyboardCandidates() -> [KeyboardActivation] {
@@ -266,17 +270,12 @@ public extension ConfigurationFile {
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.
   func applicationActivation(excluding serviceID: String = Self.serviceBundleIdentifier) -> ApplicationActivation? {
-    var candidates: [ApplicationActivation] = []
-    for configuration in configurations where configuration.userModes == nil {
-      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil {
-        for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
-          guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
-                Self.isExactBundleID(bundleID),
-                workflow.executionSupport.supportsApplicationActivation else { continue }
+    let candidates: [ApplicationActivation] = explicitActivationWorkflows.compactMap { workflow in
+      guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
+            Self.isExactBundleID(bundleID),
+            workflow.executionSupport.supportsApplicationActivation else { return nil }
 
-          candidates.append(.init(workflowID: workflow.id, bundleIdentifier: bundleID))
-        }
-      }
+      return .init(workflowID: workflow.id, bundleIdentifier: bundleID)
     }
     guard candidates.count == 1, let rule = candidates.first,
           workflowIDCounts[rule.workflowID] == 1 else { return nil }
