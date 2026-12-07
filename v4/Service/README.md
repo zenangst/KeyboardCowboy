@@ -190,6 +190,8 @@ identifier; wildcards are not supported. The workflow runs when that app
 becomes frontmost, not when the Service starts with the app already frontmost.
 Only one enabled stack or current-Space Window Focus cycle step is eligible.
 If multiple eligible app activation rules are configured, none are installed.
+If the app becomes frontmost again while its activation is pending or running,
+that transition is discarded, not replayed.
 
 ### Keyboard
 
