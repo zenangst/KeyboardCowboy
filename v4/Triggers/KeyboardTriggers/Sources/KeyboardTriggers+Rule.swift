@@ -18,6 +18,7 @@ public extension KeyboardTriggers {
     public let isWorkflowEnabled: Bool
 
     static let globalBundleIdentifier = "*"
+    var isSingleKey: Bool { continuation.isEmpty && !endsWithAnyKey }
 
     /// An empty allowed set or `*` permits global matching. Explicit IDs
     /// alongside `*` also qualify for app-specific precedence. A nonempty

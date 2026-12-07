@@ -77,6 +77,18 @@ private let currentApp = "com.example.current"
       .isEmpty)
 }
 
+@Test func runningChangesMatchOnlyEligibleLifecycleContexts() {
+  let rules: [Triggers.Rule] = [
+    .init(workflowID: "activate", bundleIdentifier: currentApp, contexts: [.frontMost]),
+    .init(workflowID: "launch", bundleIdentifier: currentApp, contexts: [.launched], isWorkflowEnabled: false),
+    .init(workflowID: "close", bundleIdentifier: previousApp, contexts: [.closed], requiredModeIDs: ["mode"]),
+  ]
+  let event = Triggers.Transition.runningApplications(previous: [previousApp], current: [currentApp])
+
+  #expect(Triggers.match(event, rules: rules).isEmpty)
+  #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["mode"]).map(\.workflowID) == ["close"])
+}
+
 @Test func simultaneousChangesPreserveRemovalThenInsertionOrder() {
   let rules = ["A", "B", "C", "D"].map {
     Triggers.Rule(workflowID: $0, bundleIdentifier: $0, contexts: [.closed, .launched])

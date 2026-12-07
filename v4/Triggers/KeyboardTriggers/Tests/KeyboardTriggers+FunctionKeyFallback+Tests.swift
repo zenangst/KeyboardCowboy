@@ -55,3 +55,16 @@ private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
   #expect(session.receive(f2, at: .milliseconds(2), frontmostBundleIdentifier: "app", enabledModeIDs: ["mode"])
     == .exact("leader"))
 }
+
+@Test func mismatchRetriesFunctionKeyFallbackAndRetainsResolvedPrefix() throws {
+  let b = Triggers.Signature(keyCode: UInt16(kVK_ANSI_B), flags: 0)
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "original", signature: a, continuation: [b]),
+    .init(workflowID: "fallback", signature: f1WithFn, continuation: [b]),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1), useLegacyFunctionKeyFallback: true)
+
+  try #require(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  try #require(session.receive(f1, at: .milliseconds(1), frontmostBundleIdentifier: nil) == .partial)
+  #expect(session.receive(b, at: .milliseconds(2), frontmostBundleIdentifier: nil) == .exact("fallback"))
+}

@@ -11,6 +11,10 @@ public extension ApplicationTriggers {
     public let isGroupEnabled: Bool
     public let isWorkflowEnabled: Bool
 
+    var hasEnabledContexts: Bool {
+      isGroupEnabled && isWorkflowEnabled && !contexts.isEmpty
+    }
+
     public init(
       workflowID: String,
       bundleIdentifier: String,

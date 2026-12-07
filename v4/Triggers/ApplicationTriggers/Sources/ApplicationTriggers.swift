@@ -9,7 +9,7 @@ public enum ApplicationTriggers {
     enabledModeIDs: Set<String> = [],
   ) -> [Match] {
     let eligible = rules.filter {
-      $0.isGroupEnabled && $0.isWorkflowEnabled && $0.requiredModeIDs.isSubset(of: enabledModeIDs)
+      $0.hasEnabledContexts && $0.requiredModeIDs.isSubset(of: enabledModeIDs)
     }
     var matches: [Match] = []
 
@@ -23,13 +23,17 @@ public enum ApplicationTriggers {
     case let .runningApplications(previous, current):
       // Match first launch and last exit by bundle, not each instance or a list reorder.
       // Preserve v3's removal-before-insertion ordering for distinct bundles.
-      var remaining = Set(current)
-      for bundleIdentifier in previous.reversed() where remaining.insert(bundleIdentifier).inserted {
-        append(.closed, for: bundleIdentifier, matching: bundleIdentifier)
+      if !previous.isEmpty, eligible.contains(where: { $0.contexts.contains(.closed) }) {
+        var remaining = Set(current)
+        for bundleIdentifier in previous.reversed() where remaining.insert(bundleIdentifier).inserted {
+          append(.closed, for: bundleIdentifier, matching: bundleIdentifier)
+        }
       }
-      var existing = Set(previous)
-      for bundleIdentifier in current where existing.insert(bundleIdentifier).inserted {
-        append(.launched, for: bundleIdentifier, matching: bundleIdentifier)
+      if !current.isEmpty, eligible.contains(where: { $0.contexts.contains(.launched) }) {
+        var existing = Set(previous)
+        for bundleIdentifier in current where existing.insert(bundleIdentifier).inserted {
+          append(.launched, for: bundleIdentifier, matching: bundleIdentifier)
+        }
       }
     case let .frontmostApplication(previous, current):
       guard previous != current else { return [] }

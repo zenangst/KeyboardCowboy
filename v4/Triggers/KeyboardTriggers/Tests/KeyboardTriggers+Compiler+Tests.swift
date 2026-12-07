@@ -2,6 +2,7 @@ import Carbon
 import CoreGraphics
 import Foundation
 import KeyboardTriggers
+import os
 import Testing
 
 private typealias Triggers = KeyboardTriggers
@@ -17,6 +18,21 @@ func prefersExactDisplayThenLowercaseDisplayThenLowercaseRaw(rank: Int) {
     }
   }
   #expect(compiler.signature(for: .init(key: "A"))?.keyCode == UInt16(10 + rank))
+}
+
+@Test(arguments: [
+  ("A", [("A", true), ("a", true), ("a", false)]),
+  ("a", [("a", true), ("a", false)]),
+])
+func triesEachDisplayLookupOnceBeforeRaw(key: String, expected: [(String, Bool)]) {
+  let lookups = OSAllocatedUnfairLock(initialState: [(String, Bool)]())
+  let compiler = Triggers.Compiler { key, display in
+    lookups.withLock { $0.append((key, display)) }
+    return display ? nil : 12
+  }
+
+  #expect(compiler.signature(for: .init(key: key))?.keyCode == 12)
+  #expect(lookups.withLock { $0 }.elementsEqual(expected, by: ==))
 }
 
 @Test func decodedShortcutMatchesInputWithoutCollapsingModifierSides() throws {

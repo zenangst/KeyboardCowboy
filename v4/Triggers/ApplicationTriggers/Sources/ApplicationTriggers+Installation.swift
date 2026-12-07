@@ -37,8 +37,11 @@ public extension ApplicationTriggers {
 
     /// Changing rules does not restart a live subscription. Modes only affect matching.
     public func update(rules: [Rule]) {
-      self.rules = rules.filter { $0.isGroupEnabled && $0.isWorkflowEnabled && !$0.contexts.isEmpty }
-      guard !self.rules.isEmpty else { stop(); return }
+      self.rules = rules.filter(\.hasEnabledContexts)
+      guard !self.rules.isEmpty else {
+        stop()
+        return
+      }
       guard baseline == nil else { return }
 
       baseline = source.snapshot()
@@ -48,6 +51,7 @@ public extension ApplicationTriggers {
 
         self.receive(change)
       }
+      // A synchronous event can stop this installation before observe returns.
       if self.generation == generation {
         self.observation = observation
       } else {

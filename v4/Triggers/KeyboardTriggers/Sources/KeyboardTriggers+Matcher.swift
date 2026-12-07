@@ -16,8 +16,14 @@ public extension KeyboardTriggers {
       frontmostBundleIdentifier: String?,
       enabledModeIDs: [String] = [],
     ) -> String? {
-      Self.winner(in: rulesBySignature[signature] ?? [], frontmostBundleIdentifier: frontmostBundleIdentifier,
-                  enabledModeIDs: enabledModeIDs) { $0.continuation.isEmpty && !$0.endsWithAnyKey }?.workflowID
+      guard let rules = rulesBySignature[signature] else { return nil }
+
+      return Self.winner(
+        in: rules,
+        frontmostBundleIdentifier: frontmostBundleIdentifier,
+        enabledModeIDs: enabledModeIDs,
+        accepting: \.isSingleKey,
+      )?.workflowID
     }
 
     func matchSequence(

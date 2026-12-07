@@ -46,6 +46,20 @@ func usedOrInvalidatedLeaderDoesNotReplay(reason: String) {
   #expect(session.completeLeaderTap(at: .seconds(1), frontmostBundleIdentifier: nil) == nil)
 }
 
+@Test func leaderReleasedAfterPartialContinuationDoesNotReplay() throws {
+  let last = Triggers.Signature(keyCode: 2, flags: 0)
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "sequence", signature: leader, continuation: [next, last], leaderKey: true),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  try #require(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  try #require(session.receive(next, at: .milliseconds(25), frontmostBundleIdentifier: nil) == .partial)
+  let release = session.releaseDecision(keyCode: leader.keyCode, at: .milliseconds(50))
+  #expect(release.disposition == .suppress)
+  #expect(release.leaderReplayDeadline == nil)
+  #expect(session.completeLeaderTap(at: .milliseconds(150), frontmostBundleIdentifier: nil) == nil)
+}
+
 @Test func sequenceTimeoutCanEndTheReplayGraceEarly() {
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .milliseconds(80))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)

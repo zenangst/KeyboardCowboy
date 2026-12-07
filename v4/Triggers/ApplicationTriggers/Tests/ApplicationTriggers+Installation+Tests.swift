@@ -93,6 +93,44 @@ private let rule = ApplicationTriggers.Rule(workflowID: "workflow", bundleIdenti
   #expect(matches.map(\.context) == [.closed])
 }
 
+@Test @MainActor func synchronousMatchDuringReinstallationKeepsRestartedObservation() throws {
+  var handlers: [@MainActor (ApplicationTriggers.Change) -> Void] = []
+  var cancelledObservations: [Int] = []
+  let source = ApplicationTriggers.Source(snapshot: {
+    .init(runningBundleIdentifiers: [], frontmostBundleIdentifier: nil)
+  }, observe: { handler in
+    let index = handlers.count
+    handlers.append(handler)
+    let observation = AnyCancellable { cancelledObservations.append(index) }
+    if index == 1 { handler(.runningApplications([app])) }
+    return observation
+  })
+  weak var installation: ApplicationTriggers.Installation?
+  var contexts: [ApplicationTriggers.Context] = []
+  let handle = ApplicationTriggers.install(rules: [rule], source: source) { matches in
+    contexts += matches.map(\.context)
+    if contexts == [.launched] {
+      installation?.stop()
+      installation?.update(rules: [rule])
+    }
+  }
+  installation = handle
+
+  handle.stop()
+  handle.update(rules: [rule])
+
+  try #require(handlers.count == 3)
+  #expect(contexts == [.launched])
+  #expect(cancelledObservations == [0, 1])
+  handlers[1](.frontmostApplication(app))
+  #expect(contexts == [.launched])
+  handlers[2](.frontmostApplication(app))
+  #expect(contexts == [.launched, .frontMost])
+
+  handle.stop()
+  #expect(cancelledObservations == [0, 1, 2])
+}
+
 @Test @MainActor func droppingInstallationCancelsObservation() {
   let events = AppEvents()
   var installation: ApplicationTriggers.Installation? =

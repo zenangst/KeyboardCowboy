@@ -20,7 +20,9 @@ public extension KeyboardTriggers {
       guard !shortcut.key.isEmpty, shortcut.key != "any" else { return nil }
 
       let lowercased = shortcut.key.lowercased()
-      guard let code = lookup(shortcut.key, true) ?? lookup(lowercased, true) ?? lookup(lowercased, false),
+      guard let code = lookup(shortcut.key, true)
+        ?? (lowercased == shortcut.key ? nil : lookup(lowercased, true))
+        ?? lookup(lowercased, false),
             let keyCode = UInt16(exactly: code) else { return nil }
 
       var flags = shortcut.modifiers.reduce(into: CGEventFlags.maskNonCoalesced) { $0.formUnion($1.flags) }

@@ -35,7 +35,7 @@ public extension ApplicationTriggers {
         Snapshot(runningBundleIdentifiers: workspace.runningApplications.compactMap(\.bundleIdentifier),
                  frontmostBundleIdentifier: workspace.frontmostApplication?.bundleIdentifier)
       }, observe: { handler in
-        let changes = workspace.publisher(for: \.runningApplications, options: [.new])
+        workspace.publisher(for: \.runningApplications, options: [.new])
           .map { Change.runningApplications($0.compactMap(\.bundleIdentifier)) }
           .merge(with: workspace.publisher(for: \.frontmostApplication, options: [.new])
             .map { Change.frontmostApplication($0?.bundleIdentifier) })
@@ -43,7 +43,6 @@ public extension ApplicationTriggers {
           .sink { @Sendable change in
             MainActor.assumeIsolated { handler(change) }
           }
-        return changes
       })
     }
   }

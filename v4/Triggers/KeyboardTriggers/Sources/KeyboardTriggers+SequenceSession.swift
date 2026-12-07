@@ -112,22 +112,24 @@ public extension KeyboardTriggers {
       let decision = result.decision
       if prefix.count > 1, decision.match != .noMatch { leader?.used = true }
       if decision.match == .partial {
-        if prefix.count == 1, let rule = result.rule, !rule.passthrough,
-           let duration = rule.holdDuration, duration > .zero {
-          heldPrefix = .init(keyCode: signature.keyCode, readyAt: time + duration)
-        } else if prefix.count == 1, let rule = result.rule, rule.leaderKey, !rule.passthrough {
-          if useLegacyRapidLeaderTap, let lastKeyRelease, time >= lastKeyRelease,
-             time - lastKeyRelease < Self.rapidLeaderWindow {
-            clearPrefix()
-            suppressedKeyCodes.insert(signature.keyCode)
-            return Decision(match: .noMatch, disposition: .suppress, immediateReplay: signature)
+        if prefix.count == 1, let rule = result.rule, !rule.passthrough {
+          if let duration = rule.holdDuration, duration > .zero {
+            heldPrefix = .init(keyCode: signature.keyCode, readyAt: time + duration)
+          } else if rule.leaderKey {
+            if useLegacyRapidLeaderTap, let lastKeyRelease, time >= lastKeyRelease,
+               time - lastKeyRelease < Self.rapidLeaderWindow {
+              clearPrefix()
+              suppressedKeyCodes.insert(signature.keyCode)
+              return Decision(match: .noMatch, disposition: .suppress, immediateReplay: signature)
+            }
+            leader = .init(signature: signature)
           }
-          leader = .init(signature: signature)
         }
         lastInput = time
         app = frontmostBundleIdentifier
         modes = enabledModeIDs
       } else if case .exact = decision.match, let leader, leader.releasedAt == nil {
+        // A still-pressed leader can start another continuation.
         prefix.removeLast(prefix.count - 1)
         lastInput = time
       } else {
@@ -138,24 +140,23 @@ public extension KeyboardTriggers {
       } else {
         suppressedKeyCodes.remove(signature.keyCode)
       }
-      if let rule = result.rule, case let .exact(workflowID) = decision.match {
-        if rule.continuation.isEmpty, !rule.endsWithAnyKey, let duration = rule.holdDuration, duration > .zero {
-          let deadline = time + duration
-          pendingHold = .init(keyCode: signature.keyCode, workflowID: workflowID, startedAt: time,
-                              deadline: deadline, app: frontmostBundleIdentifier, modes: enabledModeIDs)
-          return Decision(match: .noMatch, disposition: decision.disposition, holdDeadline: deadline)
-        }
-        if let minimumHold = rule.releaseAfter, minimumHold >= .zero {
-          pendingRelease = .init(keyCode: signature.keyCode, workflowID: workflowID,
-                                 startedAt: time, minimumHold: minimumHold)
-        } else if rule.allowRepeat {
-          repeating = .init(
-            signature: signature,
-            workflowID: workflowID,
-            app: frontmostBundleIdentifier,
-            modes: enabledModeIDs,
-          )
-        }
+      guard let rule = result.rule, case let .exact(workflowID) = decision.match else { return decision }
+      if rule.isSingleKey, let duration = rule.holdDuration, duration > .zero {
+        let deadline = time + duration
+        pendingHold = .init(keyCode: signature.keyCode, workflowID: workflowID, startedAt: time,
+                            deadline: deadline, app: frontmostBundleIdentifier, modes: enabledModeIDs)
+        return Decision(match: .noMatch, disposition: decision.disposition, holdDeadline: deadline)
+      }
+      if let minimumHold = rule.releaseAfter, minimumHold >= .zero {
+        pendingRelease = .init(keyCode: signature.keyCode, workflowID: workflowID,
+                               startedAt: time, minimumHold: minimumHold)
+      } else if rule.allowRepeat {
+        repeating = .init(
+          signature: signature,
+          workflowID: workflowID,
+          app: frontmostBundleIdentifier,
+          modes: enabledModeIDs,
+        )
       }
       return decision
     }
@@ -267,8 +268,7 @@ public extension KeyboardTriggers {
 
       self.pendingRelease = nil
       let match: SequenceMatch = if let time, time >= pendingRelease.startedAt,
-                                    time - pendingRelease.startedAt > pendingRelease
-                                      .minimumHold {
+                                    time - pendingRelease.startedAt > pendingRelease.minimumHold {
         .exact(pendingRelease.workflowID)
       } else {
         .noMatch

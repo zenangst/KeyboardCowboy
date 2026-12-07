@@ -19,6 +19,20 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .seconds(5), frontmostBundleIdentifier: nil) == .exact("held"))
 }
 
+@Test func heldWildcardCompletesAtThresholdWithoutAHoldDeadline() {
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "held", signature: a, endsWithAnyKey: true, holdDuration: .seconds(2)),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  #expect(session.receive(b, at: .milliseconds(1999), frontmostBundleIdentifier: nil) == .noMatch)
+  #expect(session.release(keyCode: a.keyCode) == .suppress)
+  #expect(session.receive(a, at: .seconds(3), frontmostBundleIdentifier: nil) == .partial)
+  let finish = session.receiveDecision(c, at: .seconds(5), frontmostBundleIdentifier: nil)
+  #expect(finish.match == .exact("held"))
+  #expect(finish.holdDeadline == nil)
+}
+
 @Test(arguments: ["release", "modifier", "timeout", "app", "reset"])
 func heldPrefixCannotFinishAfterInvalidation(reason: String) {
   let matcher = Triggers.Matcher(rules: [
