@@ -53,6 +53,14 @@ extension AccessibilitySystem {
       return try Self.decode(value, operation: name)
     }
 
+    func isSettable(_ name: String, on handle: Handle) throws -> Bool {
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
+
+      var settable = DarwinBoolean(false)
+      try check(AXUIElementIsAttributeSettable(native, name as CFString, &settable), operation: name)
+      return settable.boolValue
+    }
+
     func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle] {
       guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
 

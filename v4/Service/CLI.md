@@ -182,7 +182,8 @@ return an empty list. `current` applies only to the plain `get` forms;
 ### Single-window field selection
 
 ```sh
-kc window get 42 --fields id,app,isOnScreen,isAppHidden,isMinimized --json
+kc window get 42 --fields id,app,spaceIDs,displayID --json
+kc window get 42 --fields canMove,canResize --json
 ```
 
 The projection returns `windowDetails` with the native window `id` and
@@ -190,27 +191,39 @@ a `fields` object containing exactly the requested keys. Unavailable
 optional values are `null`. If a requested `pid`, `app`, `frame`, or
 `layer` cannot be read, the query fails. Without `--json`, each requested
 field is printed in request order as its name, a tab, and its JSON value.
-The unprojected `window get` and both window lists are unchanged. Older
-Services return `unsupportedMethod` instead of unprojected data.
+The unprojected `window get` and both window lists are unchanged. Services
+without projection support return `unsupportedMethod`; Services that support
+projection return `invalidRequest` for field names they don't recognize.
 
 Available fields: `id`, `pid`, `app`, `bundleID`, `frame`, `layer`,
-`isOnScreen`, `spaceIDs`, `alpha`, `isAppHidden`, `isMinimized`, `role`,
-`subrole`, and `title`. WindowServer alpha is not a measure of occlusion.
+`isOnScreen`, `spaceIDs`, `displayID`, `alpha`, `isAppHidden`, `isMinimized`,
+`canMove`, `canResize`, `role`, `subrole`, and `title`.
+
+On macOS 27, `displayID` is a native UInt32 display ID when all reported Space
+memberships resolve uniquely to the same online managed display, as with
+`display list --window`. It is `null` for empty, unavailable, or ambiguous
+membership. It uses neither the window frame nor Accessibility, and `spaceIDs`
+still reports the native membership even if the display cannot be verified.
+
+WindowServer alpha is not a measure of occlusion.
 `isAppHidden` is the owning app's Hide state; `isMinimized` is a separate
 Accessibility attribute for the window. Neither is inferred from
-`isOnScreen`. Title is read only when explicitly requested. If
-Accessibility is unavailable or the Service cannot verify the AX window's
-identity, requested AX fields are `null`; other fields are still returned.
-The Service also returns native fields without waiting for an AX worker
-that is busy or exceeds the query's 750 ms enrichment budget.
+`isOnScreen`. `canMove` and `canResize` report whether Accessibility allows
+setting the verified window's position and size, respectively. `false` means
+the attribute is confirmed to be read-only. These fields and `title` are read
+only when explicitly requested.
+
+If an Accessibility read fails, access is denied, the window's identity cannot
+be verified, or the AX worker is busy or exceeds the query's 750 ms enrichment
+budget, unavailable AX fields are `null`. Native fields are still returned.
 
 ### List field selection
 
 Add `--fields` after the list's existing filter (if used) and before `--json`:
 
 ```sh
-kc display list --fields id,uuid,frame --json
-kc space list --display 1 --fields id,desktopNumber,isVisible --json
+kc display list --fields id,index,hasFocus,spaceIDs --json
+kc space list --display 1 --fields id,index,hasFocus,isVisible --json
 kc window list --space 42 --fields id,app,spaceIDs --json
 ```
 
@@ -223,14 +236,32 @@ request order and no header. Existing unprojected lists are unchanged.
 
 | List | Fields |
 | --- | --- |
-| Display | `id`, `uuid`, `frame` |
-| Space | `id`, `uuid`, `type`, `desktopNumber`, `isFullscreen`, `isVisible`, `displayIdentifier`, `displayID`, `displayUUID`, `currentSpaceID` |
+| Display | `id`, `uuid`, `frame`, `index`, `hasFocus`, `spaceIDs` |
+| Space | `id`, `uuid`, `type`, `desktopNumber`, `isFullscreen`, `isVisible`, `displayIdentifier`, `displayID`, `displayUUID`, `currentSpaceID`, `index`, `hasFocus` |
 | Window | `id`, `pid`, `app`, `bundleID`, `frame`, `layer`, `isOnScreen`, `spaceIDs` |
 
+On macOS 27, `index` is the one-based position used by `get index:N`: native
+arrangement order for displays and Mission Control order across displays for
+Spaces, including fullscreen Spaces. Filtering does not renumber rows, and
+requesting `index` does not reorder them. The value is `null` if the order
+cannot be verified or the row is not in that order (for example, a mirror
+follower omitted from the display order).
+
+`hasFocus` uses the same verified identity as `get current`: the display with
+the globally active menu bar or the globally active Space. It is `true` for
+that row, `false` for other rows, and `null` when the current identity cannot
+be verified. A Space can be visible on its display without having global focus.
+
+For displays, `spaceIDs` reports the raw managed Space IDs in native group
+order, including fullscreen Spaces. Display filters still report the display's
+whole group. An empty verified group returns `[]`; unavailable or ambiguous
+membership returns `null`.
+
 List field selection does not look up Accessibility metadata or titles.
-Use `window get --fields` for an individual window's AX fields. Older
-Services reject a projection with `unsupportedMethod`; `kc` does not
-fall back to an unprojected list.
+Use `window get --fields` for an individual window's AX fields. Services
+without projection support return `unsupportedMethod`. Services that support
+projections but do not recognize a requested field return `invalidRequest`.
+`kc` does not fall back to an unprojected list.
 
 ## Status and saved workflows
 

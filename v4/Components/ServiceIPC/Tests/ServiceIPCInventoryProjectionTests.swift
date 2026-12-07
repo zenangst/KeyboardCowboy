@@ -8,15 +8,15 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 @MainActor
 struct InventoryProjectionTests {
   @Test(arguments: [
-    (ServiceIPC.InventoryListQuery.displays, ["id", "uuid", "frame"], "displayID"),
-    (.displaysOnSpace(.max), ["id", "uuid", "frame"], "app"),
-    (.displaysOnWindow(.max), ["id", "uuid", "frame"], "displayUUID"),
+    (ServiceIPC.InventoryListQuery.displays, ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "displayID"),
+    (.displaysOnSpace(.max), ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "app"),
+    (.displaysOnWindow(.max), ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "displayUUID"),
     (.spaces, ["id", "uuid", "type", "desktopNumber", "isFullscreen", "isVisible", "displayIdentifier",
-               "displayID", "displayUUID", "currentSpaceID"], "pid"),
-    (.spacesOnDisplay(.max), ["uuid", "displayUUID"], "frame"),
-    (.spacesForWindow(.max), ["currentSpaceID"], "displayId"),
-    (.windows(all: false), ["id", "pid", "app", "bundleID", "frame", "layer", "isOnScreen", "spaceIDs"], "title"),
-    (.windows(all: true), ["id"], "uuid"),
+               "displayID", "displayUUID", "currentSpaceID", "index", "hasFocus"], "pid"),
+    (.spacesOnDisplay(.max), ["uuid", "displayUUID", "index", "hasFocus"], "spaceIDs"),
+    (.spacesForWindow(.max), ["currentSpaceID", "index", "hasFocus"], "displayId"),
+    (.windows(all: false), ["id", "pid", "app", "bundleID", "frame", "layer", "isOnScreen", "spaceIDs"], "hasFocus"),
+    (.windows(all: true), ["id"], "index"),
     (.windowsOnDisplay(.max), ["spaceIDs"], "spaceIds"),
     (.windowsOnSpace(.max), ["bundleID"], "bundleId"),
   ])
@@ -48,20 +48,49 @@ struct InventoryProjectionTests {
     let firstUnsigned = UInt64(Int64.max) + 1
     let server = try ServiceIPC.Server(at: endpoint, projectInventory: { _, _ in
       .init(rows: [
-        ["id": .unsigned(.max), "type": .unsigned(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null],
-        ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null],
+        ["id": .unsigned(.max), "type": .unsigned(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null,
+         "index": .integer(3)],
+        ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
       ])
     }) { status }
     defer { server.stop() }
 
-    let reply = try ServiceIPC.projectInventory(.spaces, fields: ["id", "type", "currentSpaceID", "uuid"], at: endpoint)
+    let fields = ["id", "type", "currentSpaceID", "uuid", "index"]
+    let reply = try ServiceIPC.projectInventory(.spaces, fields: fields, at: endpoint)
     #expect(reply.inventoryProjection?.rows == [
-      ["id": .unsigned(.max), "type": .integer(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null],
-      ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null],
+      ["id": .unsigned(.max), "type": .integer(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null,
+       "index": .integer(3)],
+      ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
     ])
     let json = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
     #expect(json.contains(#""id":18446744073709551615"#))
     #expect(json.contains(#""uuid":null"#))
+  }
+
+  @Test(arguments: [
+    ServiceIPC.WindowDetails.Value.integer(0), .integer(-1), .integer(Int64(UInt32.max) + 1), .number(1.25), .string("2"),
+  ])
+  func rejectsInvalidIndexes(index: ServiceIPC.WindowDetails.Value) {
+    let projection = ServiceIPC.InventoryProjection(rows: [["index": index]])
+    #expect(!projection.matches(.displaysOnWindow(42), fields: ["index"]))
+    #expect(!projection.matches(.spacesOnDisplay(1), fields: ["index"]))
+  }
+
+  @Test(arguments: [
+    (ServiceIPC.WindowDetails.Value.bool(true), true), (.bool(false), true), (.null, true), (.integer(1), false),
+  ])
+  func requiresNullableBooleanForFocus(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
+    let projection = ServiceIPC.InventoryProjection(rows: [["hasFocus": value]])
+    #expect(projection.matches(.displaysOnSpace(42), fields: ["hasFocus"]) == valid)
+    #expect(projection.matches(.spacesForWindow(42), fields: ["hasFocus"]) == valid)
+  }
+
+  @Test(arguments: [
+    (ServiceIPC.WindowDetails.Value.spaceIDs([.max, 9]), true), (.spaceIDs([]), true), (.null, true), (.integer(9), false),
+  ])
+  func requiresNullableArrayForDisplaySpaceIDs(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
+    let projection = ServiceIPC.InventoryProjection(rows: [["spaceIDs": value]])
+    #expect(projection.matches(.displaysOnWindow(42), fields: ["spaceIDs"]) == valid)
   }
 
   @Test func rejectsMalformedRequests() throws {
@@ -94,6 +123,7 @@ struct InventoryProjectionTests {
       ["query": ["displaysOnWindow": ["_0": UInt64(UInt32.max) + 1]], "fields": ["id"]],
       ["query": ["displays": [:]], "fields": ["ID"]],
       ["query": ["displays": [:]], "fields": ["id", "id"]],
+      ["query": ["windows": ["all": false]], "fields": ["index"]],
     ] {
       let reply = try selectorWireReply("inventory.project", version: ServiceIPC.protocolVersion, fields: fields, at: endpoint)
       #expect(reply.error == .invalidRequest)

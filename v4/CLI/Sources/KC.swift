@@ -70,10 +70,16 @@ enum KC {
 
   Append --fields <comma-separated-field-names> [--json] to any display, space,
   or window list form, after any selector or --all. Use distinct field names:
-    Display: id, uuid, frame
+    Display: id, uuid, frame, index, hasFocus, spaceIDs
     Space: id, uuid, type, desktopNumber, isFullscreen, isVisible,
-           displayIdentifier, displayID, displayUUID, currentSpaceID
+           displayIdentifier, displayID, displayUUID, currentSpaceID, index, hasFocus
     Window: id, pid, app, bundleID, frame, layer, isOnScreen, spaceIDs
+  index uses the same verified order as get index:N, even on filtered lists.
+  It is null when unavailable and does not change row order.
+  hasFocus identifies the verified active menu-bar display or globally active
+  Space. It is null when the current identity is unavailable.
+  Display spaceIDs lists the raw managed Space IDs in native group order,
+  or null when the display's Space group cannot be verified.
   Projected lists print one headerless tab-separated line per result, with JSON
   values (including null) in the order requested. --json prints the response envelope.
 
@@ -81,6 +87,8 @@ enum KC {
     \(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", "))
   Only requested fields are read. Without --json, each line is a field name,
   a tab, and a JSON value (including null), in the order requested.
+  displayID is the verified managed display on macOS 27, or null if unknown.
+  canMove and canResize report whether Accessibility can set position and size.
 
   Workflow and command runs wait by default. Add --detach to return the run ID
   and state without waiting, and --run-id <uuid> to choose the run ID.

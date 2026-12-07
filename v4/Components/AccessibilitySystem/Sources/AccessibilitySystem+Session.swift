@@ -188,6 +188,13 @@ public extension AccessibilitySystem {
       return try attribute.decode(value)
     }
 
+    /// Queries whether the element allows setting the attribute. AX errors are thrown.
+    public func isSettable<Value>(_ attribute: WritableAttribute<Value>, of element: Element) throws -> Bool {
+      let settable = try transport.isSettable(attribute.name, on: handle(for: element))
+      try checkpoint()
+      return settable
+    }
+
     func bounds(for range: NSRange, of element: Element) throws -> CGRect {
       let handle = try handle(for: element)
       let bounds = try transport.bounds(for: range, from: handle)

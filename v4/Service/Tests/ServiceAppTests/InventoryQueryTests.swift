@@ -499,6 +499,31 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
 }
 
 @MainActor
+@Test func windowDetailsShareTheInitialMembershipReadForDisplayIDAndSpaceIDs() async throws {
+  let topology = spaceInventory(displays: [.max], groups: [spaceGroup(displayID: .max, spaceIDs: [52, .max])])
+  var sources = relationshipSources(spaceIDs: nil)
+  var membershipReads = 0
+  sources.spaceIDs = { _ in
+    membershipReads += 1
+    // The source's raw order and duplicates are preserved in the first snapshot.
+    return membershipReads == 1 ? [.max, 52, .max] : [52, .max]
+  }
+  let inventory: @MainActor () -> Spaces.Inventory = {
+    #expect(membershipReads == 1)
+    return topology
+  }
+
+  let details = try await WindowDetailsQuery.query(31, fields: [.spaceIDs, .displayID], using: sources, inventory: inventory)
+  #expect(details.fields == ["spaceIDs": .spaceIDs([.max, 52, .max]), "displayID": .integer(Int64(UInt32.max))])
+  #expect(membershipReads == 2)
+
+  membershipReads = 0
+  let displayOnly = try await WindowDetailsQuery.query(31, fields: [.displayID], using: sources, inventory: inventory)
+  #expect(displayOnly.fields == ["displayID": .integer(Int64(UInt32.max))])
+  #expect(membershipReads == 2)
+}
+
+@MainActor
 @Test func displayOwnerByWindowRequiresEverySpaceToResolveToOneOnlineDisplay() async throws {
   let first = spaceGroup(displayID: 30, spaceIDs: [52, 53])
   let sources = relationshipSources(spaceIDs: [53, 52])
@@ -518,11 +543,13 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
       try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: { topology })
     }
+    let details = try await WindowDetailsQuery.query(31, fields: [.displayID], using: sources, inventory: { topology })
+    #expect(details.fields == ["displayID": .null])
   }
 }
 
 @MainActor
-@Test func reverseWindowQueriesRejectIncompleteOrAmbiguousMembership() async {
+@Test func reverseWindowQueriesRejectIncompleteOrAmbiguousMembership() async throws {
   let sources = relationshipSources(spaceIDs: [52, 53])
   let partial = spaceGroup(displayID: 30, spaceIDs: [52])
   let complete = spaceGroup(displayID: 30, spaceIDs: [52, 53])
@@ -540,6 +567,8 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
       try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: { topology })
     }
+    let details = try await WindowDetailsQuery.query(31, fields: [.displayID], using: sources, inventory: { topology })
+    #expect(details.fields == ["displayID": .null])
   }
 }
 
@@ -555,6 +584,10 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
     try await InventoryQuery.displayOwner(.window(31), using: empty, inventory: inventory)
   }
+  let emptyDetails = try await WindowDetailsQuery.query(
+    31, fields: [.displayID, .spaceIDs], using: empty, inventory: inventory,
+  )
+  #expect(emptyDetails.fields == ["displayID": .null, "spaceIDs": .spaceIDs([])])
 
   var sources = relationshipSources(spaceIDs: nil)
   await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
@@ -563,6 +596,8 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
     try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: inventory)
   }
+  let details = try await WindowDetailsQuery.query(31, fields: [.displayID, .spaceIDs], using: sources, inventory: inventory)
+  #expect(details.fields == ["displayID": .null, "spaceIDs": .null])
   sources.spaceIDs = { _ in
     Issue.record("Membership should only be read for a verified window")
     return []
@@ -582,7 +617,7 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
 
 @MainActor
 @Test(arguments: [false, true])
-func reverseQueriesRejectWindowChangesAcrossTopologyRead(ownerChanged: Bool) async {
+func reverseQueriesRejectWindowChangesAcrossTopologyRead(ownerChanged: Bool) async throws {
   var changed = false
   var sources = relationshipSources(spaceIDs: [52])
   let nativeRows = sources.nativeRows
@@ -605,6 +640,9 @@ func reverseQueriesRejectWindowChangesAcrossTopologyRead(ownerChanged: Bool) asy
   await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
     try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: topology)
   }
+  changed = false
+  let details = try await WindowDetailsQuery.query(31, fields: [.displayID, .spaceIDs], using: sources, inventory: topology)
+  #expect(details.fields == ["displayID": .null, "spaceIDs": .spaceIDs([52])])
 }
 
 @Test func windowSelectorsUseReportedMembershipAndPreserveInventoryOrderAndFocus() throws {
@@ -758,7 +796,12 @@ func currentWindowRechecksFocusWithinTheSameApplication(updatedFocus: UInt32?) a
     .init(id: 12, uuid: nil, frame: .zero),
   ]
   let topology = Spaces.Inventory(displays: displays, spaceGroups: [spaceGroup(displayID: 30, spaceIDs: [.max])])
-  let list = try await InventoryProjectionQuery.project(.displays, fields: ["uuid", "id"], onlineDisplays: { displays })
+  let list = try await InventoryProjectionQuery.project(
+    .displays, fields: ["uuid", "id"], onlineDisplays: { displays }, inventory: {
+      Issue.record("Display projections without native metadata must only read online displays")
+      return topology
+    },
+  )
   #expect(list.rows == [["uuid": .string(uuid.uuidString), "id": .integer(30)], ["uuid": .null, "id": .integer(12)]])
 
   let bySpace = try await InventoryProjectionQuery.project(
@@ -775,6 +818,87 @@ func currentWindowRechecksFocusWithinTheSameApplication(updatedFocus: UInt32?) a
   }
   await #expect(throws: ServiceIPC.Failure.displayQueryFailed) {
     try await InventoryProjectionQuery.project(.displays, fields: ["id"], onlineDisplays: { nil })
+  }
+}
+
+@MainActor
+@Test(arguments: [
+  ServiceIPC.InventoryListQuery.displays, .displaysOnSpace(52), .displaysOnWindow(31),
+], [[], ["index"], ["hasFocus"], ["index", "hasFocus"]])
+func displayProjectionSpaceIDsShareTheSelectionSnapshot(
+  query: ServiceIPC.InventoryListQuery, otherFields: [String],
+) async throws {
+  let topology = spaceInventory(displays: [30, 12, 8], groups: [
+    spaceGroup(displayID: 30, spaceIDs: [.max, 52, 7], currentSpaceID: 52),
+    spaceGroup(displayID: 12, spaceIDs: []),
+  ])
+  let ordered = Spaces.OrderedInventory(inventory: topology, displayIDs: [12, 8, 30], spaceIDs: [.max, 52, 7])
+  var reads: [String] = []
+  let result = try await InventoryProjectionQuery.project(
+    query, fields: ["id", "spaceIDs"] + otherFields,
+    onlineDisplays: {
+      Issue.record("The display row must come from the snapshot with its Space group")
+      return nil
+    }, inventory: {
+      reads.append("inventory")
+      return topology
+    }, orderedInventory: {
+      reads.append("ordered")
+      return ordered
+    }, currentInventory: {
+      reads.append("current")
+      return .init(inventory: topology, displayID: 30, spaceID: 52)
+    }, relativeInventory: {
+      reads.append("relative")
+      return .init(ordered: ordered, displayID: 30, spaceID: 52)
+    }, windowDetailsSources: relationshipSources(spaceIDs: [52]),
+  )
+
+  let source = switch otherFields {
+  case ["index"]: "ordered"
+  case ["hasFocus"]: "current"
+  case ["index", "hasFocus"]: "relative"
+  default: "inventory"
+  }
+  #expect(reads == [source])
+
+  var expected: [[String: ServiceIPC.WindowDetails.Value]] = [
+    ["id": .integer(30), "spaceIDs": .spaceIDs([.max, 52, 7])],
+    ["id": .integer(12), "spaceIDs": .spaceIDs([])],
+    ["id": .integer(8), "spaceIDs": .null],
+  ]
+  for (offset, index) in [3, 1, 2].enumerated() {
+    if otherFields.contains("index") { expected[offset]["index"] = .integer(Int64(index)) }
+    if otherFields.contains("hasFocus") { expected[offset]["hasFocus"] = .bool(offset == 0) }
+  }
+  #expect(result.rows == (query == .displays ? expected : [expected[0]]))
+}
+
+@MainActor
+@Test func displayProjectionSpaceIDsRequireAnUnambiguousManagedGroup() async throws {
+  let uuid = UUID()
+  let otherUUID = UUID()
+  let display = Spaces.Display(id: 30, uuid: uuid, frame: .zero)
+  let other = Spaces.Display(id: 12, uuid: otherUUID, frame: .zero)
+  let main: [[String: Any]] = [["Display Identifier": "Main", "Spaces": [["id64": 9, "type": 4]]]]
+  let overlapping: [[String: Any]] = [
+    ["Display Identifier": uuid.uuidString, "Spaces": [["id64": 9], ["id64": 8]]],
+    ["Display Identifier": otherUUID.uuidString, "Spaces": [["id64": 8]]],
+  ]
+  let duplicateUUID = Spaces.Display(id: other.id, uuid: display.uuid, frame: other.frame)
+
+  let cases: [([Spaces.Display], [[String: Any]]?, [ServiceIPC.WindowDetails.Value])] = [
+    ([display], nil, [.null]),
+    ([display], [], [.null]),
+    ([display], main, [.spaceIDs([9])]),
+    ([display, other], main, [.null, .null]),
+    ([display, other], overlapping, [.null, .null]),
+    ([display, duplicateUUID], overlapping, [.null, .null]),
+  ]
+  for (displays, rows, expected) in cases {
+    let inventory = Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))
+    let result = try await InventoryProjectionQuery.project(.displays, fields: ["spaceIDs"], inventory: { inventory })
+    #expect(result.rows == expected.map { ["spaceIDs": $0] })
   }
 }
 
@@ -823,6 +947,124 @@ func currentWindowRechecksFocusWithinTheSameApplication(updatedFocus: UInt32?) a
     .spacesOnDisplay(12), fields: ["id"], inventory: { topology },
   )
   #expect(emptySelection.rows.isEmpty)
+}
+
+@MainActor
+@Test(arguments: [
+  (ServiceIPC.InventoryListQuery.displays, [2, 1, nil] as [Int64?]),
+  (.displaysOnSpace(52), [2]),
+  (.displaysOnWindow(31), [2]),
+  (.spaces, [1, 2, 3, 4]),
+  (.spacesOnDisplay(12), [3, 4]),
+  (.spacesForWindow(31), [2, 3]),
+])
+func inventoryProjectionsUseOneVerifiedSnapshotWithoutRenumbering(
+  query: ServiceIPC.InventoryListQuery, indexes: [Int64?],
+) async throws {
+  let topology = spaceInventory(displays: [30, 12, 8], groups: [
+    spaceGroup(displayID: 30, spaceIDs: [52, 53]),
+    spaceGroup(displayID: 12, spaceIDs: [61, 62]),
+  ])
+  let windowSources = relationshipSources(spaceIDs: query == .displaysOnWindow(31) ? [53] : [61, 53])
+  func unexpectedCurrent() -> Spaces.CurrentInventory {
+    Issue.record("A projection without hasFocus must not read current inventory")
+    return .init(inventory: topology, displayID: nil, spaceID: nil)
+  }
+  func unexpectedRelative() -> Spaces.RelativeInventory {
+    Issue.record("A projection without hasFocus must not read relative inventory")
+    return .init(ordered: .init(inventory: topology, displayIDs: nil, spaceIDs: nil), displayID: nil, spaceID: nil)
+  }
+
+  let plain = try await InventoryProjectionQuery.project(
+    query, fields: ["id"], onlineDisplays: { topology.displays }, inventory: { topology },
+    orderedInventory: {
+      Issue.record("A projection without index must not read ordered inventory")
+      return .init(inventory: topology, displayIDs: nil, spaceIDs: nil)
+    }, currentInventory: unexpectedCurrent, relativeInventory: unexpectedRelative, windowDetailsSources: windowSources,
+  )
+  try #require(plain.rows.count == indexes.count)
+
+  let snapshots: [(Spaces.OrderedInventory, [Int64?])] = [
+    (.init(inventory: topology, displayIDs: [12, 30], spaceIDs: [52, 53, 61, 62]), indexes),
+    (.init(inventory: topology, displayIDs: nil, spaceIDs: nil), indexes.map { _ in nil }),
+    (.init(inventory: topology, displayIDs: [12, 99], spaceIDs: [52, 61, 62]), indexes.map { _ in nil }),
+  ]
+  for (snapshot, expected) in snapshots {
+    var reads = 0
+    let projected = try await InventoryProjectionQuery.project(
+      query, fields: ["id", "index"], onlineDisplays: {
+        Issue.record("Indexed display rows must come from the ordered snapshot")
+        return nil
+      }, inventory: {
+        Issue.record("Indexed inventory rows must come from the ordered snapshot")
+        return topology
+      }, orderedInventory: {
+        reads += 1
+        return snapshot
+      }, currentInventory: unexpectedCurrent, relativeInventory: unexpectedRelative, windowDetailsSources: windowSources,
+    )
+    #expect(reads == 1)
+    #expect(projected.rows == zip(plain.rows, expected).map { row, index in
+      row.merging(["index": index.map(ServiceIPC.WindowDetails.Value.integer) ?? .null]) { _, value in value }
+    })
+  }
+}
+
+@MainActor
+@Test(arguments: [
+  (ServiceIPC.InventoryListQuery.displays, [true, false], [2, 1]),
+  (.displaysOnSpace(61), [false], [1]),
+  (.displaysOnWindow(31), [true], [2]),
+  (.spaces, [false, true, false, false], [1, 2, 3, 4]),
+  (.spacesOnDisplay(12), [false, false], [3, 4]),
+  (.spacesForWindow(31), [true, false], [2, 3]),
+], [false, true])
+func inventoryProjectionsVerifyGlobalFocusOnOneSnapshot(
+  selection: (ServiceIPC.InventoryListQuery, [Bool], [Int64]), includeIndex: Bool,
+) async throws {
+  let (query, focused, indexes) = selection
+  let topology = spaceInventory(displays: [30, 12], groups: [
+    spaceGroup(displayID: 30, spaceIDs: [52, 53], currentSpaceID: 53),
+    spaceGroup(displayID: 12, spaceIDs: [61, 62], currentSpaceID: 61),
+  ])
+  let windowSources = relationshipSources(spaceIDs: query == .displaysOnWindow(31) ? [53] : [61, 53])
+  let fields = includeIndex ? ["hasFocus", "index"] : ["hasFocus"]
+  let availability = includeIndex ? [(true, true), (false, true), (true, false)] : [(true, false), (false, false)]
+
+  for (focusAvailable, orderAvailable) in availability {
+    let displayID: UInt32? = focusAvailable ? 30 : nil
+    let spaceID: UInt64? = focusAvailable ? 53 : nil
+    let ordered = Spaces.OrderedInventory(
+      inventory: topology, displayIDs: orderAvailable ? [12, 30] : nil, spaceIDs: orderAvailable ? [52, 53, 61, 62] : nil,
+    )
+    var currentReads = 0
+    var relativeReads = 0
+    let result = try await InventoryProjectionQuery.project(
+      query, fields: fields, onlineDisplays: {
+        Issue.record("Focused display rows must come from the focus snapshot")
+        return nil
+      }, inventory: {
+        Issue.record("Focused inventory rows must come from the focus snapshot")
+        return topology
+      }, orderedInventory: {
+        Issue.record("Focus and index must use the same snapshot")
+        return ordered
+      }, currentInventory: {
+        currentReads += 1
+        return .init(inventory: topology, displayID: displayID, spaceID: spaceID)
+      }, relativeInventory: {
+        relativeReads += 1
+        return .init(ordered: ordered, displayID: displayID, spaceID: spaceID)
+      }, windowDetailsSources: windowSources,
+    )
+    #expect(currentReads == (includeIndex ? 0 : 1))
+    #expect(relativeReads == (includeIndex ? 1 : 0))
+    #expect(result.rows == zip(focused, indexes).map { hasFocus, index in
+      var row: [String: ServiceIPC.WindowDetails.Value] = ["hasFocus": focusAvailable ? .bool(hasFocus) : .null]
+      if includeIndex { row["index"] = orderAvailable ? .integer(index) : .null }
+      return row
+    })
+  }
 }
 
 @MainActor

@@ -42,12 +42,17 @@ public extension ServiceIPC {
 
     private static let displayColumns: [String: InventoryColumn] = [
       "id": .init(.uint32),
+      "index": .init(.index, nullable: true),
+      "hasFocus": .init(.bool, nullable: true),
       "uuid": .init(.string, nullable: true),
       "frame": .init(.frame),
+      "spaceIDs": .init(.spaceIDs, nullable: true),
     ]
 
     private static let spaceColumns: [String: InventoryColumn] = [
       "id": .init(.uint64),
+      "index": .init(.index, nullable: true),
+      "hasFocus": .init(.bool, nullable: true),
       "uuid": .init(.string, nullable: true),
       "type": .init(.uint64, nullable: true),
       "desktopNumber": .init(.integer, nullable: true),
@@ -111,7 +116,7 @@ public extension ServiceIPC {
 
   fileprivate struct InventoryColumn: Sendable {
     enum Kind: Sendable {
-      case uint32, uint64, integer, pid, string, bool, frame, spaceIDs
+      case uint32, uint64, integer, index, pid, string, bool, frame, spaceIDs
     }
 
     let kind: Kind
@@ -127,6 +132,7 @@ public extension ServiceIPC {
       case (_, .null): nullable
       case (.uint32, _): value.unsignedInteger.flatMap(UInt32.init(exactly:)) != nil
       case (.uint64, _): value.unsignedInteger != nil
+      case let (.index, .integer(index)): index > 0 && UInt32(exactly: index) != nil
       case let (.pid, .integer(pid)): pid > 0 && Int32(exactly: pid) != nil
       case let (.frame, .frame(frame)): frame.isValid
       case (.integer, .integer), (.string, .string), (.bool, .bool), (.spaceIDs, .spaceIDs): true

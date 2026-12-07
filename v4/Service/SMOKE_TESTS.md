@@ -78,6 +78,34 @@ stable current IDs and treat a failure as an edge only at the verified
 end of the reference order. Without the reference, only `first` is
 checked against index 1. The test never switches Spaces.
 
+### Directional and pointer selectors (macOS 27)
+
+Use the signed Release bundle, its bundled `kc`, and an isolated socket and
+configuration as above. First point the new client at a pre-positional Service.
+`display get east`, `display get mouse`, `space get mouse`, and `window get mouse`
+must each exit `4` with `unsupportedMethod` in `--json` output.
+
+On the new Service, activate a window on each display in turn. For a
+side-by-side pair, `display get east` from the left and `display get west`
+from the right must return the other display's native ID. The opposite
+direction must exit `4` with `queryTargetNotFound`. Repeat vertically for
+`north` and `south` when that layout is available.
+
+Focus a disposable window on one display and move the pointer onto an
+unobscured window on the other **without clicking**. Run from a background
+shell so the test itself doesn't change focus. With the pointer still:
+
+| Command (`--json`) | Expected result |
+| --- | --- |
+| `kc display get mouse` | The pointer display's ID, matching `yabai -m query --displays id --display mouse` |
+| `kc space get mouse` | The pointer display's `currentSpaceID` from `kc space list`, not the globally active Space |
+| `kc window get mouse` | The disposable window's ID and PID, matching `yabai -m query --windows id,pid --window mouse` |
+
+Check `display get current`, `space get current`, and `window focused` before
+and after; the active IDs must not change. Repeat with an Accessibility-denied
+test Service: `window get mouse` must exit `4` with `accessibilityRequired`,
+while the display and Space pointer queries still succeed.
+
 ## Synthetic Space swipe probe (macOS 27)
 
 This signed Debug-only probe does not start the Service listener or load

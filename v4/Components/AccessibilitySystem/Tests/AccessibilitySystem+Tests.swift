@@ -12,6 +12,8 @@ private final class Fixture: AX.Transport {
   var framePosition = CGPoint(x: -140, y: 40)
   var frameSize = CGSize(width: 30, height: 10)
   var geometryReadError = false
+  var settableAttributes: [String: Bool] = [:]
+  var settableError: AX.Failure?
   let app = AX.Handle()
   let otherApp = AX.Handle()
   let first = AX.Handle()
@@ -118,6 +120,16 @@ private final class Fixture: AX.Transport {
     throw AX.Failure(.attributeUnsupported, operation: name)
   }
 
+  func isSettable(_ name: String, on handle: AX.Handle) throws -> Bool {
+    #expect(timeoutHandles.contains(handle))
+    #expect(handle == second)
+    if let settableError { throw settableError }
+    guard let settable = settableAttributes[name] else {
+      throw AX.Failure(.attributeUnsupported, operation: name)
+    }
+    return settable
+  }
+
   func bounds(for range: NSRange, from handle: AX.Handle) throws -> CGRect {
     #expect(timeoutHandles.contains(handle))
     #expect(handle == first)
@@ -184,6 +196,31 @@ private final class Fixture: AX.Transport {
     let actions = try session.actionNames(on: window)
     #expect(actions == fixture.advertisedActions)
     try session.perform(.advertised(try #require(actions.last)), on: window)
+  }
+}
+
+@Test func queriesPositionAndSizeSettableWithoutWriting() throws {
+  try withGeometryFixture { fixture, session, window in
+    fixture.settableAttributes = [kAXPositionAttribute: true, kAXSizeAttribute: false]
+    let positionSettable = try session.isSettable(.position, of: window)
+    let sizeSettable = try session.isSettable(.size, of: window)
+    #expect(positionSettable)
+    #expect(!sizeSettable)
+    #expect(fixture.frameWrites.isEmpty)
+  }
+}
+
+@Test(arguments: [AX.Failure.Kind.attributeUnsupported, .cannotComplete])
+private func settableQueryPreservesTransportFailure(kind: AX.Failure.Kind) throws {
+  try withGeometryFixture { fixture, session, window in
+    let status: AXError = kind == .attributeUnsupported ? .attributeUnsupported : .cannotComplete
+    fixture.settableError = AX.Failure(kind, operation: kAXPositionAttribute, rawAXStatus: status.rawValue)
+    let failure = #expect(throws: AX.Failure.self) {
+      try session.isSettable(.position, of: window)
+    }
+    #expect(failure?.kind == kind)
+    #expect(failure?.operation == kAXPositionAttribute)
+    #expect(failure?.rawAXStatus == status.rawValue)
   }
 }
 

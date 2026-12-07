@@ -23,7 +23,8 @@ import Testing
     "id": .integer(31), "pid": .integer(42), "app": .string("Example"), "bundleID": .string("example.app"),
     "frame": .frame(.init(x: -10, y: 20, width: 100, height: 200)), "layer": .integer(0),
     "isOnScreen": .bool(false), "spaceIDs": .spaceIDs([]), "alpha": .number(0.75), "isAppHidden": .bool(false),
-    "isMinimized": .null, "role": .null, "subrole": .null, "title": .null,
+    "displayID": .null, "isMinimized": .null, "role": .null, "subrole": .null, "title": .null,
+    "canMove": .null, "canResize": .null,
   ]))
 }
 
@@ -55,6 +56,28 @@ import Testing
   let title = try await WindowDetailsQuery.query(31, fields: [.title], using: sources)
   #expect(title.fields == ["title": .string("Explicit title")])
   #expect(titleReads == 1)
+}
+
+@MainActor
+@Test func windowDetailsCapabilitiesAreOptInAndDistinguishFalseFromUnknown() async throws {
+  var sources = detailsSources()
+  var trustChecks = 0
+  sources.isAccessibilityTrusted = {
+    trustChecks += 1
+    return true
+  }
+  sources.application = { _, _ in .init(launchDate: launchDate, bundleID: nil, isHidden: nil) }
+  sources.accessibilityValues = { _, _, _, fields, _ in
+    #expect(fields == [.canMove, .canResize])
+    return [.canMove: .bool(false)]
+  }
+
+  let native = try await WindowDetailsQuery.query(31, fields: [.pid], using: sources)
+  #expect(native.fields == ["pid": .integer(42)])
+  #expect(trustChecks == 0)
+
+  let capabilities = try await WindowDetailsQuery.query(31, fields: [.canMove, .canResize], using: sources)
+  #expect(capabilities.fields == ["canMove": .bool(false), "canResize": .null])
 }
 
 @MainActor
@@ -105,10 +128,12 @@ func windowDetailsVerifiesIdentityBeforeReadingTitleAndBeforeReturning(_ failing
     }
     #expect(Task.isCancelled)
     signalFinished.yield(())
-    return [.title: .string("Late AX title")]
+    return [.title: .string("Late AX title"), .canMove: .bool(false), .canResize: .bool(true)]
   }
-  let fields: [ServiceIPC.WindowField] = [.pid, .title]
-  let expected: [String: ServiceIPC.WindowDetails.Value] = ["pid": .integer(42), "title": .null]
+  let fields: [ServiceIPC.WindowField] = [.pid, .title, .canMove, .canResize]
+  let expected: [String: ServiceIPC.WindowDetails.Value] = [
+    "pid": .integer(42), "title": .null, "canMove": .null, "canResize": .null,
+  ]
   let first = Task { try await WindowDetailsQuery.query(31, fields: fields, using: sources) }
   for await _ in started { break }
 
@@ -192,12 +217,17 @@ func windowDetailsDiscardsAXValuesWhenWindowIdentityChanges(_ race: WindowDetail
     case .ownerPIDChanges: currentRows = [detailsRow(pid: 99)]
     case .ownerPIDReused: currentLaunchDate += 1
     }
-    return [.title: .string("Stale title"), .isMinimized: .bool(true)]
+    return [.title: .string("Stale title"), .isMinimized: .bool(true), .canMove: .bool(false), .canResize: .bool(true)]
   }
 
-  let details = try await WindowDetailsQuery.query(31, fields: [.pid, .isOnScreen, .title, .isMinimized], using: sources)
+  let details = try await WindowDetailsQuery.query(
+    31, fields: [.pid, .isOnScreen, .title, .isMinimized, .canMove, .canResize], using: sources,
+  )
   #expect(nativeReads == 2)
-  #expect(details.fields == ["pid": .integer(42), "isOnScreen": .bool(false), "title": .null, "isMinimized": .null])
+  #expect(details.fields == [
+    "pid": .integer(42), "isOnScreen": .bool(false), "title": .null, "isMinimized": .null,
+    "canMove": .null, "canResize": .null,
+  ])
 }
 
 private let launchDate = Date(timeIntervalSinceReferenceDate: 100)

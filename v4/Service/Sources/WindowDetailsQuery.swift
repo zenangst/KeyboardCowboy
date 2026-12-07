@@ -15,6 +15,11 @@ enum WindowDetailsQuery {
     let isHidden: Bool?
   }
 
+  struct Membership: Equatable {
+    let ownerPID: pid_t
+    let spaceIDs: Set<UInt64>
+  }
+
   @MainActor
   struct Sources {
     var nativeRows: (CGWindowID) -> [NSDictionary]?
@@ -37,16 +42,19 @@ enum WindowDetailsQuery {
 
   static func query(
     _ id: CGWindowID, fields: [Field], using sources: Sources = .live,
+    inventory: @MainActor () -> Spaces.Inventory = Spaces.inventory,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowDetails {
     guard id != kCGNullWindowID else { throw .queryTargetNotFound }
 
     let row = try nativeRow(id, in: sources.nativeRows(id))
     let requested = Set(fields)
-    let axFields = requested.intersection([.role, .subrole, .isMinimized, .title])
+    let axFields = requested.intersection([.role, .subrole, .isMinimized, .title, .canMove, .canResize])
     let readAX = !axFields.isEmpty && sources.isAccessibilityTrusted()
     let readApplication = readAX || requested.contains(.bundleID) || requested.contains(.isAppHidden)
-    let pid = readApplication || requested.contains(.pid) ? ownerPID(of: row) : nil
+    let readDisplay = requested.contains(.displayID)
+    let pid = readApplication || requested.contains(.pid) || readDisplay ? ownerPID(of: row) : nil
     let app = readApplication ? pid.flatMap { sources.application($0, requested) } : nil
+    let spaceIDs = requested.contains(.spaceIDs) || (readDisplay && pid != nil) ? sources.spaceIDs(id) : nil
 
     var values: [String: Value] = [:]
     for field in requested {
@@ -68,10 +76,19 @@ enum WindowDetailsQuery {
         guard let layer = row[kCGWindowLayer] as? Int64 else { throw .windowQueryFailed }
         value = .integer(layer)
       case .isOnScreen: value = .bool(row[kCGWindowIsOnscreen] as? Bool == true)
-      case .spaceIDs: value = sources.spaceIDs(id).map(Value.spaceIDs) ?? .null
+      case .spaceIDs: value = spaceIDs.map(Value.spaceIDs) ?? .null
+      case .displayID:
+        if let pid, let spaceIDs, let display = try? InventoryQuery.displayOwner(
+          forWindow: id, using: sources, inventory: inventory,
+          initialMembership: .init(ownerPID: pid, spaceIDs: Set(spaceIDs)),
+        ) {
+          value = .integer(Int64(display.id))
+        } else {
+          value = .null
+        }
       case .alpha: value = alpha(in: row).map(Value.number) ?? .null
       case .isAppHidden: value = app?.isHidden.map(Value.bool) ?? .null
-      case .isMinimized, .role, .subrole, .title: value = .null
+      case .isMinimized, .role, .subrole, .title, .canMove, .canResize: value = .null
       }
       values[field.rawValue] = value
     }
@@ -91,6 +108,16 @@ enum WindowDetailsQuery {
       }
     }
     return .init(id: id, fields: values)
+  }
+
+  static func membership(_ id: CGWindowID, using sources: Sources) throws(ServiceIPC.Failure) -> Membership {
+    guard id != kCGNullWindowID else { throw .queryTargetNotFound }
+
+    let row = try nativeRow(id, in: sources.nativeRows(id))
+    guard let pid = ownerPID(of: row) else { throw .windowQueryFailed }
+    guard let ids = sources.spaceIDs(id) else { throw .queryMembershipUnavailable }
+
+    return .init(ownerPID: pid, spaceIDs: Set(ids))
   }
 
   private nonisolated static func nativeRows(_ id: CGWindowID) -> [NSDictionary]? {
@@ -177,6 +204,8 @@ enum WindowDetailsQuery {
         case .role: (try? session.read(.role, of: match)).map { .string($0.rawValue) }
         case .subrole: (try? session.read(.subrole, of: match)).map(Value.string)
         case .isMinimized: (try? session.read(.minimized, of: match)).map(Value.bool)
+        case .canMove: (try? session.isSettable(.position, of: match)).map(Value.bool)
+        case .canResize: (try? session.isSettable(.size, of: match)).map(Value.bool)
         case .title: (try? session.read(.title, of: match)).map(Value.string)
         default: nil
         }

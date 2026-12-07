@@ -131,46 +131,51 @@ enum InventoryQuery {
   static func displayAtIndex(
     _ index: UInt32, in snapshot: Spaces.OrderedInventory,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
-    let displays = snapshot.inventory.displays
-    // The managed-display order can exclude online displays (for example, a mirror).
-    let id = try orderedID(
-      at: index, order: snapshot.displayIDs, inventoryIDs: displays?.map(\.id), requireFullCoverage: false,
-    )
-    return try display(id, in: displays)
+    guard index > 0 else { throw .invalidRequest }
+
+    let id = try orderedID(at: index, in: displayOrder(in: snapshot))
+    return try display(id, in: snapshot.inventory.displays)
   }
 
   static func spaceAtIndex(
     _ index: UInt32, in snapshot: Spaces.OrderedInventory,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
-    let inventory = snapshot.inventory
-    let ids = inventory.spaceGroups?.flatMap { $0.spaces.map(\.id) }
-    let id = try orderedID(at: index, order: snapshot.spaceIDs, inventoryIDs: ids)
-    return try spaces(.id(id), in: inventory)
+    guard index > 0 else { throw .invalidRequest }
+
+    let id = try orderedID(at: index, in: spaceOrder(in: snapshot))
+    return try spaces(.id(id), in: snapshot.inventory)
   }
 
   static func displayOrdered(
     _ selector: ServiceIPC.OrderedSelector, in snapshot: Spaces.OrderedInventory, currentID: UInt32? = nil,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
-    let displays = snapshot.inventory.displays
-    let order = try verifiedOrder(snapshot.displayIDs, inventoryIDs: displays?.map(\.id), requireFullCoverage: false)
-    return try display(orderedID(selector, in: order, currentID: currentID), in: displays)
+    let order = try displayOrder(in: snapshot)
+    return try display(orderedID(selector, in: order, currentID: currentID), in: snapshot.inventory.displays)
   }
 
   static func spaceOrdered(
     _ selector: ServiceIPC.OrderedSelector, in snapshot: Spaces.OrderedInventory, currentID: UInt64? = nil,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
-    let inventory = snapshot.inventory
-    let ids = inventory.spaceGroups?.flatMap { $0.spaces.map(\.id) }
-    let order = try verifiedOrder(snapshot.spaceIDs, inventoryIDs: ids)
-    return try spaces(.id(orderedID(selector, in: order, currentID: currentID)), in: inventory)
+    let order = try spaceOrder(in: snapshot)
+    return try spaces(.id(orderedID(selector, in: order, currentID: currentID)), in: snapshot.inventory)
+  }
+
+  static func displayOrder(in snapshot: Spaces.OrderedInventory) throws(ServiceIPC.Failure) -> [UInt32] {
+    // The managed-display order can exclude online displays (for example, a mirror).
+    try verifiedOrder(
+      snapshot.displayIDs, inventoryIDs: snapshot.inventory.displays?.map(\.id), requireFullCoverage: false,
+    )
+  }
+
+  static func spaceOrder(in snapshot: Spaces.OrderedInventory) throws(ServiceIPC.Failure) -> [UInt64] {
+    let ids = snapshot.inventory.spaceGroups?.flatMap { $0.spaces.map(\.id) }
+    return try verifiedOrder(snapshot.spaceIDs, inventoryIDs: ids)
   }
 
   private static func orderedID<ID: UnsignedInteger>(
-    at index: UInt32, order: [ID]?, inventoryIDs: [ID]?, requireFullCoverage: Bool = true,
+    at index: UInt32, in order: [ID],
   ) throws(ServiceIPC.Failure) -> ID {
-    guard index > 0 else { throw .invalidRequest }
-    let order = try verifiedOrder(order, inventoryIDs: inventoryIDs, requireFullCoverage: requireFullCoverage)
-    let offset = Int(index - 1)
+    let offset = Int(index) - 1
     guard order.indices.contains(offset) else { throw .queryTargetNotFound }
     return order[offset]
   }
@@ -249,12 +254,22 @@ enum InventoryQuery {
     case .space(let id):
       let topology = inventory()
       let selection = try spaces(.id(id), in: topology)
-      return try displayOwner(of: selection, in: topology)
+      return try displays([owningDisplay(of: selection, in: topology)])
     case .window(let id):
-      guard let (selection, topology) = try await spacesAndTopology(forWindow: id, using: sources, inventory: inventory)
-      else { throw .queryMembershipUnavailable }
-      return try displayOwner(of: selection, in: topology)
+      return try displays([displayOwner(forWindow: id, using: sources, inventory: inventory)])
     }
+  }
+
+  @MainActor
+  static func displayOwner(
+    forWindow id: UInt32, using sources: WindowDetailsQuery.Sources, inventory: @MainActor () -> Spaces.Inventory,
+    initialMembership: WindowDetailsQuery.Membership? = nil,
+  ) throws(ServiceIPC.Failure) -> Spaces.Display {
+    guard let (selection, topology) = try spacesAndTopology(
+      forWindow: id, using: sources, inventory: inventory, initialMembership: initialMembership,
+    ) else { throw .queryMembershipUnavailable }
+
+    return try owningDisplay(of: selection, in: topology)
   }
 
   @MainActor
@@ -262,41 +277,28 @@ enum InventoryQuery {
     forWindow id: UInt32, using sources: WindowDetailsQuery.Sources = .live,
     inventory: @MainActor () -> Spaces.Inventory = Spaces.inventory,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
-    try await spacesAndTopology(forWindow: id, using: sources, inventory: inventory)?.selection ?? .init(groups: [])
+    try spacesAndTopology(forWindow: id, using: sources, inventory: inventory)?.selection ?? .init(groups: [])
   }
 
   @MainActor
   private static func spacesAndTopology(
     forWindow id: UInt32, using sources: WindowDetailsQuery.Sources,
     inventory: @MainActor () -> Spaces.Inventory,
-  ) async throws(ServiceIPC.Failure) -> (selection: ServiceIPC.SpaceList, topology: Spaces.Inventory)? {
-    let membership = try await windowMembership(id, using: sources)
+    initialMembership: WindowDetailsQuery.Membership? = nil,
+  ) throws(ServiceIPC.Failure) -> (selection: ServiceIPC.SpaceList, topology: Spaces.Inventory)? {
+    let membership = if let initialMembership {
+      initialMembership
+    } else {
+      try WindowDetailsQuery.membership(id, using: sources)
+    }
     guard !membership.spaceIDs.isEmpty else { return nil }
 
     let topology = inventory()
     // Verify that the owner and memberships still agree after the topology read.
-    guard (try? await windowMembership(id, using: sources)) == membership else {
+    guard (try? WindowDetailsQuery.membership(id, using: sources)) == membership else {
       throw .queryMembershipUnavailable
     }
     return (try spaces(matching: membership.spaceIDs, in: topology), topology)
-  }
-
-  private struct WindowMembership: Equatable {
-    let ownerPID: Int64
-    let spaceIDs: Set<UInt64>
-  }
-
-  @MainActor
-  private static func windowMembership(
-    _ id: UInt32, using sources: WindowDetailsQuery.Sources,
-  ) async throws(ServiceIPC.Failure) -> WindowMembership {
-    let details = try await WindowDetailsQuery.query(id, fields: [.pid, .spaceIDs], using: sources)
-    guard case .integer(let pid) = details.fields[ServiceIPC.WindowField.pid.rawValue],
-          case .spaceIDs(let ids) = details.fields[ServiceIPC.WindowField.spaceIDs.rawValue] else {
-      throw .queryMembershipUnavailable
-    }
-
-    return .init(ownerPID: pid, spaceIDs: Set(ids))
   }
 
   private static func spaces(
@@ -315,9 +317,9 @@ enum InventoryQuery {
     return .init(groups: selection)
   }
 
-  private static func displayOwner(
+  private static func owningDisplay(
     of selection: ServiceIPC.SpaceList, in inventory: Spaces.Inventory,
-  ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
+  ) throws(ServiceIPC.Failure) -> Spaces.Display {
     guard let id = selection.groups.first?.displayID, let displays = inventory.displays else {
       throw .queryMembershipUnavailable
     }
@@ -327,7 +329,7 @@ enum InventoryQuery {
       group.displayID == id && (group.displayUUID == nil || group.displayUUID == display.uuid)
     }) else { throw .queryMembershipUnavailable }
 
-    return try self.displays(online)
+    return display
   }
 
   private static func project(_ group: Spaces.SpaceGroup, spaces: [Spaces.Space]) -> ServiceIPC.SpaceList.Group {

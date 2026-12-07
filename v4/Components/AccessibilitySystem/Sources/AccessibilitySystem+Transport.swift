@@ -8,6 +8,7 @@ extension AccessibilitySystem {
     func element(at point: CGPoint) throws -> Handle
     func setTimeout(_ seconds: Float, on handle: Handle) throws
     func read(_ name: String, from handle: Handle) throws -> ReadValue
+    func isSettable(_ name: String, on handle: Handle) throws -> Bool
     func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle]
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect
     func actionNames(on handle: Handle) throws -> [String]

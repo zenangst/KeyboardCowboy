@@ -79,6 +79,8 @@ func helpIsAvailableOffline(topic: [String], flag: String) throws {
   #expect(result.stdout.contains("kc window get mouse [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> --fields <comma-separated-field-names> [--json]"))
   #expect(result.stdout.contains(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", ")))
+  #expect(result.stdout.contains("displayID is the verified managed display"))
+  #expect(result.stdout.contains("canMove and canResize report whether Accessibility can set position and size."))
   #expect(result.stdout.contains("kc window list --display <display-id> [--json]"))
   #expect(result.stdout.contains("kc window list --space <space-id> [--json]"))
   #expect(result.stdout.contains("Append --fields <comma-separated-field-names> [--json]"))
@@ -500,14 +502,49 @@ func inventoryProjectionsSendExactSelectorsAndPrintNoRowsForEmptyLists(
   arguments: [String], query: ServiceIPC.InventoryListQuery,
 ) throws {
   let fixture = try EndpointFixture()
-  let result = try fixture.runWithInventoryReply(arguments + ["--fields", "id"]) { request in
+  let fields = switch arguments[0] {
+  case "display": ["id", "index", "hasFocus", "spaceIDs"]
+  case "space": ["id", "index", "hasFocus"]
+  default: ["id"]
+  }
+  let result = try fixture.runWithInventoryReply(arguments + ["--fields", fields.joined(separator: ",")]) { request in
     #expect(request.query == query)
-    #expect(request.fields == ["id"])
+    #expect(request.fields == fields)
     return .init(requestID: request.requestID, inventoryProjection: .init(rows: []))
   }
   #expect(result.code == 0)
   #expect(result.stdout.isEmpty)
   #expect(result.stderr.isEmpty)
+}
+
+@Test func inventoryProjectionsPreserveDisplaySpaceIDOrderAndEmptyGroups() throws {
+  let fixture = try EndpointFixture()
+  let result = try fixture.runWithInventoryReply(["display", "list", "--fields", "spaceIDs"]) {
+    #expect($0.query == .displays)
+    #expect($0.fields == ["spaceIDs"])
+    return .init(requestID: $0.requestID, inventoryProjection: .init(rows: [
+      ["spaceIDs": .spaceIDs([.max, 9])],
+      ["spaceIDs": .spaceIDs([])],
+      ["spaceIDs": .null],
+    ]))
+  }
+  #expect(result.code == 0)
+  #expect(result.stdout == "[\(UInt64.max),9]\n[]\nnull\n")
+}
+
+@Test(arguments: [false, true])
+func inventoryProjectionsPrintFocusInRequestedColumnOrder(focusAvailable: Bool) throws {
+  let fixture = try EndpointFixture()
+  let result = try fixture.runWithInventoryReply(["space", "list", "--display", "42", "--fields", "hasFocus,index"]) {
+    #expect($0.query == .spacesOnDisplay(42))
+    #expect($0.fields == ["hasFocus", "index"])
+    return .init(requestID: $0.requestID, inventoryProjection: .init(rows: [
+      ["hasFocus": focusAvailable ? .bool(false) : .null, "index": .integer(2)],
+      ["hasFocus": focusAvailable ? .bool(true) : .null, "index": .integer(3)],
+    ]))
+  }
+  #expect(result.code == 0)
+  #expect(result.stdout == (focusAvailable ? "false\t2\ntrue\t3\n" : "null\t2\nnull\t3\n"))
 }
 
 @Test func inventoryProjectionsPrintOrderedJSONValuesAndPreserveTheEnvelope() throws {
@@ -550,24 +587,25 @@ func inventoryProjectionsSendExactSelectorsAndPrintNoRowsForEmptyLists(
   #expect(response.windowList == nil)
 }
 
-@Test func olderServiceRejectsInventoryProjectionsWithoutFallback() throws {
+@Test(arguments: [ServiceIPC.Failure.unsupportedMethod, .invalidRequest])
+func olderServiceRejectsIndexProjectionsWithoutFallback(failure: ServiceIPC.Failure) throws {
   let fixture = try EndpointFixture()
-  let arguments = ["space", "list", "--window", "42", "--fields", "displayID"]
+  let arguments = ["space", "list", "--window", "42", "--fields", "index"]
   let reply: (ServiceIPC.InventoryProjectionRequest) -> ServiceIPC.Response = { request in
     #expect(request.query == .spacesForWindow(42))
-    #expect(request.fields == ["displayID"])
-    return .failed(.unsupportedMethod, requestID: request.requestID)
+    #expect(request.fields == ["index"])
+    return .failed(failure, requestID: request.requestID)
   }
 
   let plain = try fixture.runWithInventoryReply(arguments, reply: reply)
   #expect(plain.code == 4)
   #expect(plain.stdout.isEmpty)
-  #expect(plain.stderr == ServiceIPC.Failure.unsupportedMethod.localizedDescription + "\n")
+  #expect(plain.stderr == failure.localizedDescription + "\n")
 
   let json = try fixture.runWithInventoryReply(arguments + ["--json"], reply: reply)
   #expect(json.code == 4)
   let response = try json.decode()
-  #expect(response.error == .unsupportedMethod)
+  #expect(response.error == failure)
   #expect(response.requestID != nil)
   #expect(response.inventoryProjection == nil)
 }
@@ -624,22 +662,49 @@ func inventoryProjectionsSendExactSelectorsAndPrintNoRowsForEmptyLists(
   #expect(response.windowList == nil)
 }
 
-@Test func windowDetailsRequestOnlyTheNamedFields() throws {
+@Test(arguments: [
+  (ServiceIPC.WindowField.isMinimized, ServiceIPC.WindowDetails.Value.null, "null"),
+  (.displayID, .null, "null"),
+  (.displayID, .integer(Int64(UInt32.max)), String(UInt32.max)),
+])
+func windowDetailsRequestOnlyTheNamedFields(
+  field: ServiceIPC.WindowField, value: ServiceIPC.WindowDetails.Value, rendered: String,
+) throws {
   let fixture = try EndpointFixture()
-  let details = ServiceIPC.WindowDetails(id: 42, fields: ["isMinimized": .null])
-  let arguments = ["window", "get", "42", "--fields", "isMinimized"]
+  let details = ServiceIPC.WindowDetails(id: 42, fields: [field.rawValue: value])
+  let arguments = ["window", "get", "42", "--fields", field.rawValue]
   let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
     #expect(request.method == "window.details")
     #expect(request.windowID == 42)
     return .init(requestID: request.requestID, windowDetails: details)
   }
 
-  let plain = try fixture.runWithReply(arguments, expectedWindowFields: [.isMinimized], reply: reply)
+  let plain = try fixture.runWithReply(arguments, expectedWindowFields: [field], reply: reply)
   #expect(plain.code == 0)
-  #expect(plain.stdout == "isMinimized\tnull\n")
+  #expect(plain.stdout == "\(field.rawValue)\t\(rendered)\n")
   #expect(plain.stderr.isEmpty)
 
-  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: [.isMinimized], reply: reply)
+  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: [field], reply: reply)
+  #expect(json.code == 0)
+  #expect(try json.decode().windowDetails == details)
+}
+
+@Test func windowDetailsPrintsMoveAndResizeCapabilities() throws {
+  let fixture = try EndpointFixture()
+  let fields: [ServiceIPC.WindowField] = [.canMove, .canResize]
+  let details = ServiceIPC.WindowDetails(id: 42, fields: ["canMove": .bool(false), "canResize": .null])
+  let arguments = ["window", "get", "42", "--fields", "canMove,canResize"]
+  let reply: (ServiceIPC.Request) -> ServiceIPC.Response = { request in
+    #expect(request.method == "window.details")
+    #expect(request.windowID == 42)
+    return .init(requestID: request.requestID, windowDetails: details)
+  }
+
+  let plain = try fixture.runWithReply(arguments, expectedWindowFields: fields, reply: reply)
+  #expect(plain.code == 0)
+  #expect(plain.stdout == "canMove\tfalse\ncanResize\tnull\n")
+
+  let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: fields, reply: reply)
   #expect(json.code == 0)
   #expect(try json.decode().windowDetails == details)
 }

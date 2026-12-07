@@ -9,7 +9,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let id = UInt32.max
   let title = "e\u{301} — 日本語\n\0"
-  let fields: [ServiceIPC.WindowField] = [.title, .id, .frame, .spaceIDs, .alpha, .bundleID, .isMinimized, .pid]
+  let fields: [ServiceIPC.WindowField] = [
+    .title, .id, .frame, .spaceIDs, .alpha, .bundleID, .isMinimized, .pid, .canMove, .canResize,
+  ]
   let details = ServiceIPC.WindowDetails(id: id, fields: [
     "title": .string(title),
     "id": .integer(Int64(id)),
@@ -19,6 +21,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     "bundleID": .null,
     "isMinimized": .bool(false),
     "pid": .integer(42),
+    "canMove": .bool(false),
+    "canResize": .null,
   ])
   let windows = ServiceIPC.WindowList(windows: [], focusedWindowID: nil)
   let server = try ServiceIPC.Server(
@@ -178,6 +182,14 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     (.alpha, .number(1.25)),
     (.alpha, .integer(-1)),
     (.alpha, .integer(2)),
+    (.displayID, .integer(-1)),
+    (.displayID, .integer(Int64(UInt32.max) + 1)),
+    (.displayID, .unsigned(.max)),
+    (.displayID, .number(1.5)),
+    (.displayID, .string("42")),
+    (.displayID, .bool(true)),
+    (.canMove, .integer(0)),
+    (.canResize, .string("false")),
   ]
   let hostOnlyValues: [(ServiceIPC.WindowField, ServiceIPC.WindowDetails.Value)] = [
     (.frame, .frame(.init(x: 0, y: 0, width: .infinity, height: 1))),
@@ -212,14 +224,18 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let frame = ServiceIPC.WindowList.Row.Frame(x: -2, y: -3, width: 0, height: 0)
   let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in
-    .init(id: id, fields: ["pid": .integer(Int64(Int32.max)), "frame": .frame(frame), "alpha": .integer(Int64(id) - 1)])
+    .init(id: id, fields: [
+      "pid": .integer(Int64(Int32.max)), "frame": .frame(frame), "alpha": .integer(Int64(id) - 1),
+      "displayID": id == 1 ? .integer(Int64(UInt32.max)) : .null,
+    ])
   }) { status }
   defer { server.stop() }
 
   for id: UInt32 in [1, 2] {
-    let response = try ServiceIPC.windowDetails(id, fields: [.pid, .frame, .alpha], at: endpoint)
+    let response = try ServiceIPC.windowDetails(id, fields: [.pid, .frame, .alpha, .displayID], at: endpoint)
     #expect(response.windowDetails?.fields == [
       "pid": .integer(Int64(Int32.max)), "frame": .frame(frame), "alpha": .number(Double(id) - 1),
+      "displayID": id == 1 ? .integer(Int64(UInt32.max)) : .null,
     ])
   }
 }

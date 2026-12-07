@@ -1,7 +1,7 @@
 public extension ServiceIPC {
   enum WindowField: String, Codable, CaseIterable, Sendable {
-    case id, pid, app, bundleID, frame, layer, isOnScreen, spaceIDs
-    case alpha, isAppHidden, isMinimized, role, subrole, title
+    case id, pid, app, bundleID, frame, layer, isOnScreen, spaceIDs, displayID
+    case alpha, isAppHidden, isMinimized, canMove, canResize, role, subrole, title
 
     static func isValidSelection(_ fields: [Self]) -> Bool {
       !fields.isEmpty && Set(fields).count == fields.count
@@ -10,11 +10,14 @@ public extension ServiceIPC {
     fileprivate func accepts(_ value: WindowDetails.Value, windowID: UInt32) -> Bool {
       switch (self, value) {
       case (.id, _): value.unsignedInteger == UInt64(windowID)
+      case (.displayID, .null): true
+      case (.displayID, _): value.unsignedInteger.flatMap(UInt32.init(exactly:)) != nil
       case let (.pid, .integer(pid)): pid > 0 && Int32(exactly: pid) != nil
       case (.layer, .integer), (.app, .string), (.isOnScreen, .bool): true
       case let (.frame, .frame(frame)): frame.isValid
       case (.bundleID, .string), (.role, .string), (.subrole, .string), (.title, .string): true
       case (.isAppHidden, .bool), (.isMinimized, .bool), (.spaceIDs, .spaceIDs): true
+      case (.canMove, .bool), (.canMove, .null), (.canResize, .bool), (.canResize, .null): true
       case let (.alpha, .integer(alpha)): (0...1).contains(alpha)
       case let (.alpha, .number(alpha)): (0...1).contains(alpha)
       case (.bundleID, .null), (.spaceIDs, .null), (.alpha, .null), (.isAppHidden, .null),
