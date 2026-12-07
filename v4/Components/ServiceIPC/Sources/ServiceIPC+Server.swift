@@ -151,12 +151,15 @@ public extension ServiceIPC {
             if method == .windowDetails { expectedKeys.insert("fields") }
             guard let fields = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
                   Set(fields.keys) == expectedKeys else { throw .invalidRequest }
+
             if hasSelector { selector = fields["selector"] as? String }
             if method == .windowDetails {
               guard let names = fields["fields"] as? [String] else { throw .invalidRequest }
+
               let selection = names.compactMap(WindowField.init(rawValue:))
               guard selection.count == names.count, WindowField.isValidSelection(selection)
               else { throw .invalidRequest }
+
               windowFields = selection
             }
           }
@@ -270,6 +273,7 @@ public extension ServiceIPC {
       case .displayGet:
         guard let id = request.displayID, id != 0 else { throw .invalidRequest }
         guard let queryDisplay else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .displayList(try await queryDisplay(id)) }
       case .displayListOnSpace, .displayListOnWindow:
         let selector: DisplayOwnerSelector
@@ -279,6 +283,7 @@ public extension ServiceIPC {
         default: throw .invalidRequest
         }
         guard let queryDisplayOwner else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .displayList(try await queryDisplayOwner(selector)) }
       case .spaceGet, .spaceListOnDisplay:
         let selector: SpaceSelector
@@ -288,10 +293,12 @@ public extension ServiceIPC {
         default: throw .invalidRequest
         }
         guard let querySpaces else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .spaceList(try await querySpaces(selector)) }
       case .spaceListForWindow:
         guard let id = request.windowID, id != 0 else { throw .invalidRequest }
         guard let querySpacesForWindow else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .spaceList(try await querySpacesForWindow(id)) }
       case .windowGet, .windowListOnDisplay, .windowListOnSpace:
         let selector: WindowSelector
@@ -302,84 +309,106 @@ public extension ServiceIPC {
         default: throw .invalidRequest
         }
         guard let queryWindows else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .windowList(try await queryWindows(selector)) }
       case .windowDetails:
         guard let id = request.windowID, id != 0, let fields = windowFields else { throw .invalidRequest }
         guard let queryWindowDetails else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let details = try await queryWindowDetails(id, fields)
           guard details.matches(id, requestedFields: fields) else { throw .invalidResponse }
+
           return .windowDetails(details)
         }
       case .inventoryProject:
         guard let projection else { throw .invalidRequest }
         guard let projectInventory else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let result = try await projectInventory(projection.query, projection.fields)
           guard result.matches(projection.query, fields: projection.fields) else { throw .invalidResponse }
+
           return .inventoryProjection(result)
         }
       case .displayCurrent:
         guard let currentDisplay else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .displayList(try await currentDisplay()) }
       case .spaceCurrent:
         guard let currentSpace else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .spaceList(try await currentSpace()) }
       case .windowCurrent:
         guard let currentWindow else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in .windowList(try await currentWindow()) }
       case .displayAtIndex:
         guard let index = request.index, index > 0 else { throw .invalidRequest }
         guard let displayAtIndex else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let displays = try await displayAtIndex(index)
           guard displays.isValidSingleResult else { throw .invalidResponse }
+
           return .displayList(displays)
         }
       case .spaceAtIndex:
         guard let index = request.index, index > 0 else { throw .invalidRequest }
         guard let spaceAtIndex else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let spaces = try await spaceAtIndex(index)
           guard spaces.isValidSingleResult else { throw .invalidResponse }
+
           return .spaceList(spaces)
         }
       case .displayOrdered:
         guard let selector, let orderedSelector = OrderedSelector(rawValue: selector) else { throw .invalidRequest }
         guard let displayOrdered else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let displays = try await displayOrdered(orderedSelector)
           guard displays.isValidSingleResult else { throw .invalidResponse }
+
           return .displayList(displays)
         }
       case .spaceOrdered:
         guard let selector, let orderedSelector = OrderedSelector(rawValue: selector) else { throw .invalidRequest }
         guard let spaceOrdered else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let spaces = try await spaceOrdered(orderedSelector)
           guard spaces.isValidSingleResult else { throw .invalidResponse }
+
           return .spaceList(spaces)
         }
       case .displayPosition:
         guard let selector, let position = DisplayPosition(rawValue: selector) else { throw .invalidRequest }
         guard let displayPosition else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let displays = try await displayPosition(position)
           guard displays.isValidSingleResult else { throw .invalidResponse }
+
           return .displayList(displays)
         }
       case .spaceMouse:
         guard let spaceMouse else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let spaces = try await spaceMouse()
           guard spaces.isValidSingleResult else { throw .invalidResponse }
+
           return .spaceList(spaces)
         }
       case .windowMouse:
         guard let windowMouse else { throw .unsupportedMethod }
+
         return { () async throws(Failure) in
           let windows = try await windowMouse()
           guard windows.isValidPointerResult else { throw .invalidResponse }
+
           return .windowList(windows)
         }
       case .displayList, .spaceList, .status, .workflowList, .commandList, .runStatus, .runCancel:
@@ -389,9 +418,11 @@ public extension ServiceIPC {
         switch method {
         case .displayList:
           guard let listDisplays else { throw .unsupportedMethod }
+
           return { () async throws(Failure) in .displayList(try await listDisplays()) }
         case .spaceList:
           guard let listSpaces else { throw .unsupportedMethod }
+
           return { () async throws(Failure) in .spaceList(try await listSpaces()) }
         default:
           return nil
@@ -427,6 +458,7 @@ public extension ServiceIPC {
           if method.includesCommandOutput, result.outcome == .succeeded {
             guard let text = result.output else { return .failed(.shortcutOutputUnavailable, requestID: requestID) }
             guard text.utf8.count <= method.responseLimit else { return .failed(.responseTooLarge, requestID: requestID) }
+
             output = text
           }
           return Response(requestID: requestID, commandRun: result.outcome, commandOutput: output)
@@ -485,7 +517,7 @@ public extension ServiceIPC {
       private static let activeRunLimit = 64
       private static let completedRunLimit = 256
       private static let completedRunTTL: Duration = .seconds(15 * 60)
-      static let reservedRunIDLimit = 4_096
+      static let reservedRunIDLimit = 4096
 
       init(schedule: @escaping Schedule = { operation in Task(operation: operation) }) {
         self.schedule = schedule
@@ -496,6 +528,7 @@ public extension ServiceIPC {
       ) throws(Failure) -> Run? {
         let result: Result<Run?, Failure> = state.withLock { state in
           guard !state.stopped else { return .failure(.unavailable) }
+
           let run: Run?
           let id: ID
           if method.isInventoryQuery {
@@ -509,8 +542,10 @@ public extension ServiceIPC {
             else { return .failure(.runIDAlreadyExists) }
             guard state.active.values.count(where: { $0.run != nil }) < Self.activeRunLimit
             else { return .failure(.runCapacityReached) }
+
             if method.reservesRunID {
               guard state.reservedRunIDs.count < Self.reservedRunIDLimit else { return .failure(.runIDCapacityReached) }
+
               state.reservedRunIDs.insert(request.requestID)
             }
             run = Run(id: request.requestID, state: .running)
@@ -518,19 +553,21 @@ public extension ServiceIPC {
 
           let task = schedule { [weak self] in
             guard let claim = self?.claim(id) else { return }
+
             let result: Result<ExecutionResult, Failure>
             do throws(Failure) {
               guard claim == .ready, !Task.isCancelled else { throw .runCancelled }
+
               result = .success(try await execute())
             } catch {
               result = .failure(error)
             }
             guard let client = self?.complete(id, result: result) else { return }
+
             defer { close(client) }
-            let response: Response
-            switch result {
-            case let .success(value): response = value.response(requestID: request.requestID, method: method)
-            case let .failure(error): response = .failed(error, requestID: request.requestID)
+            let response: Response = switch result {
+            case let .success(value): value.response(requestID: request.requestID, method: method)
+            case let .failure(error): .failed(error, requestID: request.requestID)
             }
             try? send(response, to: client, deadline: DispatchTime.now() + .seconds(2), limit: method.responseLimit)
           }
@@ -548,6 +585,7 @@ public extension ServiceIPC {
             return (state.completed.first { $0.run.id == runID }?.run, nil)
           }
           guard cancel, run.state == .running else { return (run, nil) }
+
           let update = Run(id: runID, state: .cancellationRequested)
           state.active[id]?.run = update
           return (update, state.active[id]?.task)
@@ -575,6 +613,7 @@ public extension ServiceIPC {
         state.withLock { state in
           // Registration and shutdown share this lock. A worker that loses to stop never invokes the host.
           guard !state.stopped, let active = state.active[id], !active.claimed else { return nil }
+
           state.active[id]?.claimed = true
           return active.run?.state == .cancellationRequested ? .cancellationRequested : .ready
         }
@@ -583,17 +622,17 @@ public extension ServiceIPC {
       private func complete(_ id: ID, result: Result<ExecutionResult, Failure>) -> Int32? {
         state.withLock { state in
           guard let active = state.active.removeValue(forKey: id) else { return nil }
+
           if case let .run(runID) = id {
-            let run: Run
-            switch result {
+            let run: Run = switch result {
             case let .success(value):
               if let runState = value.runState {
-                run = Run(id: runID, state: runState)
+                Run(id: runID, state: runState)
               } else {
-                run = Run(id: runID, state: .failed, error: .transportError)
+                Run(id: runID, state: .failed, error: .transportError)
               }
             case let .failure(error):
-              run = Run(id: runID, state: error == .runCancelled ? .cancelled : .failed, error: error)
+              Run(id: runID, state: error == .runCancelled ? .cancelled : .failed, error: error)
             }
             state.expireCompleted()
             let expiration = ContinuousClock.now.advanced(by: Self.completedRunTTL)

@@ -72,6 +72,7 @@ enum InventoryQuery {
   ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
     guard position != .mouse else { throw .invalidRequest }
     guard let displays = activeDisplays else { throw .displayQueryFailed }
+
     let origins = displays.filter { $0.id == currentID }
     guard let source = origins.first?.frame, origins.count == 1 else { throw .queryCurrentUnavailable }
 
@@ -120,6 +121,7 @@ enum InventoryQuery {
   ) throws(ServiceIPC.Failure) -> Spaces.Display {
     // Include online mirror members so overlapping bounds cannot silently select one.
     guard let point, point.x.isFinite, point.y.isFinite, let displays else { throw .queryPointerUnavailable }
+
     let matches = displays.filter { $0.frame.contains(point) }
     guard !matches.isEmpty else { throw .queryTargetNotFound }
     guard let display = matches.first, matches.count == 1, display.id != 0,
@@ -177,6 +179,7 @@ enum InventoryQuery {
   ) throws(ServiceIPC.Failure) -> ID {
     let offset = Int(index) - 1
     guard order.indices.contains(offset) else { throw .queryTargetNotFound }
+
     return order[offset]
   }
 
@@ -197,6 +200,7 @@ enum InventoryQuery {
 
       let offset = selector == .prev ? index - 1 : index + 1
       guard order.indices.contains(offset) else { throw .queryTargetNotFound }
+
       return order[offset]
     }
   }
@@ -298,6 +302,7 @@ enum InventoryQuery {
     guard (try? WindowDetailsQuery.membership(id, using: sources)) == membership else {
       throw .queryMembershipUnavailable
     }
+
     return (try spaces(matching: membership.spaceIDs, in: topology), topology)
   }
 

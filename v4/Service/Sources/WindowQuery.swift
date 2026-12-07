@@ -165,6 +165,7 @@ enum WindowQuery {
     var matches: [ServiceIPC.WindowList.Row] = []
     for window in inventory.windows {
       guard let membership = window.spaceIDs else { throw .queryMembershipUnavailable }
+
       if !spaceIDs.isDisjoint(with: membership) { matches.append(window) }
     }
     let focus = inventory.focusedWindowID

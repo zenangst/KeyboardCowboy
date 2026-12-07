@@ -4,12 +4,12 @@ set -euo pipefail
 root="${0:A:h:h}"
 mode="${3:-}"
 usage() {
-  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered]"
+  print -u2 "Usage: $0 <signed Release app> <signed replacement Release app> [--rollback|--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered]"
   exit 2
 }
 (( $# >= 2 && $# <= 3 )) || usage
 case "$mode" in
-  ""|--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered) ;;
+  ""|--rollback|--run-lifecycle|--inventory|--selectors|--window-fields|--reverse-queries|--list-fields|--current|--indexes|--ordered) ;;
   *) usage ;;
 esac
 if ! command -v jq > /dev/null; then
@@ -18,9 +18,12 @@ if ! command -v jq > /dev/null; then
 fi
 
 requirement='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+verify_signed_bundle() {
+  /usr/bin/codesign --verify --deep --strict -R="$requirement" "$1"
+  /usr/bin/codesign --verify --strict -R="$requirement" "$1/Contents/MacOS/kc"
+}
 for source_app in "$1" "$2"; do
-  /usr/bin/codesign --verify --deep --strict -R="$requirement" "$source_app"
-  /usr/bin/codesign --verify --strict -R="$requirement" "$source_app/Contents/MacOS/kc"
+  verify_signed_bundle "$source_app"
 done
 
 # Use the macOS per-user temp directory so the Unix socket path stays short.
@@ -354,7 +357,7 @@ check_offline() {
   expect_app_absent
 }
 
-check_online() {
+check_discovery() {
   expect_json 0 '.status.configuration == "loaded" and .status.hasSnapshot' status
   expect_json 0 '
     (.workflowList.isStale == false) and
@@ -362,6 +365,10 @@ check_online() {
       .[0].id == "close-absent-app" and .[0].isEnabled)
   ' workflow list
   expect_json 0 '.commandList | index("app.close") != null' command list
+}
+
+check_online() {
+  check_discovery
   expect_app_absent
   expect_json 0 '.workflowRun == "noOp"' workflow run close-absent-app
   expect_app_absent
@@ -369,8 +376,29 @@ check_online() {
   expect_app_absent
 }
 
+bundle_hash() {
+  /usr/bin/codesign -d --verbose=4 "$app" 2>&1 | sed -n 's/^CDHash=//p'
+}
+
+check_path_link() {
+  if [[ "$(command -v kc)" != "$scratch/bin/kc" ||
+        "$(/usr/bin/stat -f '%d:%i:%Y' "$scratch/bin/kc")" != "$original_link" ]]; then
+    print -u2 "The disposable PATH link changed."
+    exit 1
+  fi
+}
+
 /usr/bin/ditto "$1" "$app"
 ln -s "$app/Contents/MacOS/kc" "$scratch/bin/kc"
+if [[ "$mode" == "--rollback" ]]; then
+  unset KC_SMOKE_CLIENT
+  verify_signed_bundle "$app"
+  original_hash="$(bundle_hash)"
+  [[ -n "$original_hash" ]]
+  original_link="$(/usr/bin/stat -f '%d:%i:%Y' "$scratch/bin/kc")"
+  check_path_link
+  cp "$config" "$scratch/configuration.before.json"
+fi
 help="$(kc --help)"
 [[ "$help" == *'Usage: kc status'* ]]
 check_offline
@@ -448,9 +476,34 @@ stop_service
 check_offline
 mv "$app" "$scratch/Original.app"
 /usr/bin/ditto "$2" "$app"
+if [[ "$mode" == "--rollback" ]]; then
+  verify_signed_bundle "$app"
+  replacement_hash="$(bundle_hash)"
+  if [[ -z "$replacement_hash" || "$replacement_hash" == "$original_hash" ]]; then
+    print -u2 "Rollback requires a different signed replacement bundle."
+    exit 1
+  fi
+  check_path_link
+fi
 start_service
 check_online
 print "PASS: unchanged PATH link reaches the restarted Service after bundle replacement"
+
+if [[ "$mode" == "--rollback" ]]; then
+  stop_service
+  check_offline
+  cmp "$scratch/configuration.before.json" "$config"
+  mv "$app" "$scratch/Replacement.app"
+  mv "$scratch/Original.app" "$app"
+  verify_signed_bundle "$app"
+  [[ "$(bundle_hash)" == "$original_hash" ]]
+  check_path_link
+  start_service
+  check_discovery
+  stop_service
+  cmp "$scratch/configuration.before.json" "$config"
+  print "PASS: restored the original signed bundle at the same path; status and discovery work through the unchanged PATH link and configuration is byte-identical"
+fi
 
 if [[ "$mode" == "--inventory" ]]; then
   expect_json 0 '

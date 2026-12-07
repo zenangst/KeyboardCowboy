@@ -30,6 +30,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let emptyWindows = ServiceIPC.WindowList(windows: [], focusedWindowID: nil)
   let server = try ServiceIPC.Server(at: endpoint, queryDisplay: { id throws(ServiceIPC.Failure) in
     guard id == display.id else { throw .queryTargetNotFound }
+
     return displays
   }, querySpaces: { selector throws(ServiceIPC.Failure) in
     switch selector {
@@ -51,6 +52,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     }
   }, querySpacesForWindow: { id throws(ServiceIPC.Failure) in
     guard id == window.id else { throw .queryTargetNotFound }
+
     return spaces
   }) { status }
   defer { server.stop() }
@@ -215,7 +217,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   )
   let windows = ServiceIPC.WindowList(windows: Array(repeating: row, count: 100), focusedWindowID: nil)
   #expect(try JSONEncoder().encode(windows).count > ServiceIPC.Socket.defaultFrameLimit)
-  let largeList = ServiceIPC.WindowList(windows: Array(repeating: row, count: 10_000), focusedWindowID: nil)
+  let largeList = ServiceIPC.WindowList(windows: Array(repeating: row, count: 10000), focusedWindowID: nil)
   #expect(try JSONEncoder().encode(largeList).count > ServiceIPC.Method.windowList.responseLimit)
   let server = try ServiceIPC.Server(at: endpoint, queryWindows: { selector in
     selector == .space(1) ? windows : largeList

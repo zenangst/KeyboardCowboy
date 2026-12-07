@@ -35,6 +35,7 @@ enum ApplicationSpaceOpen {
     }
     guard let destination, destination != start.currentID else { return nil }
     guard try await spaces.reveal(destination, from: start) else { return false }
+
     log.info("Reached application window's Space before activation.")
 
     if let target {

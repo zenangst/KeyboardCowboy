@@ -141,6 +141,7 @@ public extension KeyboardTriggers {
         suppressedKeyCodes.remove(signature.keyCode)
       }
       guard let rule = result.rule, case let .exact(workflowID) = decision.match else { return decision }
+
       if rule.isSingleKey, let duration = rule.holdDuration, duration > .zero {
         let deadline = time + duration
         pendingHold = .init(keyCode: signature.keyCode, workflowID: workflowID, startedAt: time,

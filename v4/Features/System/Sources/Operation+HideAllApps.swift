@@ -70,6 +70,7 @@ extension Operation {
         for _ in 0 ..< 10 {
           try Task.checkCancellation()
           guard canHide() else { return }
+
           if app.isHidden() { break }
           try await pause()
         }
@@ -83,6 +84,7 @@ extension Operation {
       for _ in 0 ..< 100 {
         try Task.checkCancellation()
         guard canHide() else { return }
+
         if visiblePIDs(in: frame, windows: windows()).isDisjoint(with: attempted) { return }
         try await pause()
       }

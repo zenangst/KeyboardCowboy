@@ -487,6 +487,7 @@ private var windowFocusFixtureURL: URL {
     Issue.record("Expected a native app-open step")
     return
   }
+
   #expect(command.modifiers == [.switchSpace])
 
   command.action = .close
@@ -647,6 +648,7 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
     Issue.record("Expected the observer to start with a missing destination")
     return
   }
+
   #expect(url == location.url)
 
   do {
@@ -663,6 +665,7 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
     Issue.record("Expected the observer to publish the imported snapshot")
     return
   }
+
   let existing = try Data(contentsOf: location.url)
   #expect(document.source == existing)
   #expect(existing == preview.document.source)

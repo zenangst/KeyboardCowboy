@@ -54,7 +54,7 @@ enum ServiceWorkflowValues {
     var byteCount = 0
     func append(_ part: Substring) throws {
       byteCount += part.utf8.count
-      guard byteCount <= 16_384 else { throw failure }
+      guard byteCount <= 16384 else { throw failure }
 
       resolved += part
     }

@@ -127,6 +127,7 @@ private final class Fixture: AX.Transport {
     guard let settable = settableAttributes[name] else {
       throw AX.Failure(.attributeUnsupported, operation: name)
     }
+
     return settable
   }
 

@@ -120,6 +120,7 @@ extension AccessibilitySystem {
       guard let native = handle.native else {
         throw Failure(.invalidElement, operation: operation)
       }
+
       if case .advertised = action, try !actionNames(on: handle).contains(name) {
         throw Failure(.actionUnsupported, operation: "AXUIElementPerformAction")
       }

@@ -50,7 +50,10 @@ func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
 
 private func nestedWorkflow(opening path: String) throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
     .appending(path: "Scripts/Fixtures/SavedNestedWorkflow.json")
   let document = try ConfigurationReader.load(from: fixture)
   var file = try #require(document.file)

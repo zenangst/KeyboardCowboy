@@ -63,17 +63,21 @@ enum WindowDetailsQuery {
       case .id: value = .integer(Int64(id))
       case .pid:
         guard let pid else { throw .windowQueryFailed }
+
         value = .integer(Int64(pid))
       case .app:
         guard let name = row[kCGWindowOwnerName] as? String else { throw .windowQueryFailed }
+
         value = .string(name)
       case .bundleID: value = app?.bundleID.map(Value.string) ?? .null
       case .frame:
         guard let frame = WindowQuery.frame(from: row[kCGWindowBounds], requiringNonnegativeDimensions: true)
         else { throw .windowQueryFailed }
+
         value = .frame(frame)
       case .layer:
         guard let layer = row[kCGWindowLayer] as? Int64 else { throw .windowQueryFailed }
+
         value = .integer(layer)
       case .isOnScreen: value = .bool(row[kCGWindowIsOnscreen] as? Bool == true)
       case .spaceIDs: value = spaceIDs.map(Value.spaceIDs) ?? .null
@@ -151,7 +155,7 @@ enum WindowDetailsQuery {
   private static func alpha(in row: NSDictionary) -> Double? {
     guard let number = row[kCGWindowAlpha] as? NSNumber,
           CFGetTypeID(number) == CFNumberGetTypeID(),
-          number.doubleValue.isFinite, (0...1).contains(number.doubleValue)
+          number.doubleValue.isFinite, (0 ... 1).contains(number.doubleValue)
     else { return nil }
 
     return number.doubleValue

@@ -3,7 +3,10 @@ import Foundation
 import Testing
 
 private let fixture = URL(filePath: #filePath)
-  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures/LegacyAppFocusWorkflows.json")
 
 @Test func legacyAppFocusRoundTripsThroughApprovedConfigurationAsAManualStep() async throws {
@@ -18,6 +21,7 @@ private let fixture = URL(filePath: #filePath)
     Issue.record("Expected imported App Focus steps")
     return
   }
+
   #expect(command.bundleIdentifier == "com.apple.TextEdit")
   #expect(command.tiling == nil)
   #expect(command.hideOtherApps == false)
@@ -59,6 +63,7 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
     Issue.record("Expected an executable App Focus step")
     return
   }
+
   #expect(command.hideOtherApps == true)
 }
 
@@ -77,6 +82,7 @@ func legacyAppFocusImportsItsMultiWindowLayouts(tiling: String) throws {
     Issue.record("Expected a runnable App Focus layout")
     return
   }
+
   #expect(command.tiling?.rawValue == tiling)
 }
 
@@ -96,6 +102,7 @@ func legacyRelativeAppFocusPreservesTheTargetAndReopenOption(bundleID: String, c
     Issue.record("Expected a manual relative App Focus step")
     return
   }
+
   #expect(command.bundleIdentifier == bundleID)
   #expect(command.createNewWindow == createNewWindow)
   switch command.target {

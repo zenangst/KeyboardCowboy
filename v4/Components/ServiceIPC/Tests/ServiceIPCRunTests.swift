@@ -47,10 +47,12 @@ import Testing
   #expect(try ServiceIPC.runCommand("window.fill", requestID: id, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand(
     "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: id, at: endpoint,
-  ).error == .unsupportedMethod)
+  )
+  .error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand(
     "shortcut.run", argument: "shortcut", includeOutput: true, requestID: id, at: endpoint,
-  ).error == .unsupportedMethod)
+  )
+  .error == .unsupportedMethod)
   #expect(effects.withLock { $0 } == 0)
 
   let legacy = try ServiceIPC.runWorkflow("workflow", requestID: id, requireTracking: false, at: endpoint)
@@ -60,10 +62,12 @@ import Testing
   #expect(try ServiceIPC.runCommand(
     "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture",
     requestID: id, requireTracking: false, at: endpoint,
-  ).commandRun == .succeeded)
+  )
+  .commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand(
     "shortcut.run", argument: "shortcut", includeOutput: true, at: endpoint,
-  ).commandOutput == "stdout")
+  )
+  .commandOutput == "stdout")
   #expect(effects.withLock { $0 } == 4)
   #expect(methods.withLock { $0 } == [
     "workflow.run-tracked", "command.run-tracked", "command.run-in-app-tracked", "command.run-with-output-tracked",
@@ -84,6 +88,7 @@ import Testing
       guard let id = request.runID, id == recorded.withLock({ $0 }) else {
         return .failed(.runNotFound, requestID: request.requestID)
       }
+
       return .init(requestID: request.requestID, run: .init(id: id, state: .succeeded))
     default:
       return .failed(.runNotFound, requestID: request.requestID)
@@ -135,7 +140,8 @@ import Testing
   #expect(try ServiceIPC.runCommand(
     "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: UUID(),
     at: endpoint,
-  ).commandRun == .succeeded)
+  )
+  .commandRun == .succeeded)
 
   let failedID = UUID()
   #expect(try ServiceIPC.runCommand("window.fill", requestID: failedID, at: endpoint).error == .commandFailed)
@@ -176,7 +182,8 @@ func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async thr
   #expect(try ServiceIPC.runWorkflow("workflow", detach: true, requestID: id, at: endpoint).error == .runIDAlreadyExists)
   #expect(try ServiceIPC.runCommand(
     "window.fill", applicationBundleID: "com.example.fixture", detach: true, requestID: UUID(), at: endpoint,
-  ).error == .invalidRequest)
+  )
+  .error == .invalidRequest)
   #expect(throws: ServiceIPC.Failure.invalidRequest) {
     try ServiceIPC.runCommand("shortcut.run", argument: "shortcut", includeOutput: true, detach: true, at: endpoint)
   }
@@ -336,12 +343,14 @@ func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws 
       Issue.record("Timed out waiting for EOF on the pending reply")
       break
     }
+
     let ready = poll(&pipeState, 1, Int32(remaining / .milliseconds(1)) + 1)
     if ready < 0, errno == EINTR { continue }
     guard ready > 0 else {
       Issue.record(ready == 0 ? "Timed out waiting for EOF on the pending reply" : "poll failed: errno \(errno)")
       break
     }
+
     let count = read(reader, &byte, 1)
     let readError = count < 0 ? errno : 0
     if readError == EINTR { continue }
@@ -375,11 +384,14 @@ func completedHistoryEvictsStatusButPreservesActiveRunsAndReservedIDs() async th
   #expect(try ServiceIPC.runWorkflow("completed", requestID: trackedID, at: endpoint).workflowRun == .succeeded)
   #expect(try ServiceIPC.runWorkflow(
     "completed", detach: true, requestID: detachedID, requireTracking: false, at: endpoint,
-  ).run?.state == .running)
+  )
+  .run?
+  .state == .running)
   _ = try await waitForRun(detachedID, state: .succeeded, at: endpoint)
   #expect(try ServiceIPC.runWorkflow(
     "completed", requestID: legacyID, requireTracking: false, at: endpoint,
-  ).workflowRun == .succeeded)
+  )
+  .workflowRun == .succeeded)
   for _ in 0 ..< 256 {
     let reply = try ServiceIPC.runWorkflow("completed", at: endpoint)
     try #require(reply.workflowRun == .succeeded)
@@ -391,13 +403,15 @@ func completedHistoryEvictsStatusButPreservesActiveRunsAndReservedIDs() async th
     #expect(try ServiceIPC.runWorkflow("completed", requestID: id, at: endpoint).error == .runIDAlreadyExists)
     #expect(try ServiceIPC.runWorkflow(
       "completed", requestID: id, requireTracking: false, at: endpoint,
-    ).error == .runIDAlreadyExists)
+    )
+    .error == .runIDAlreadyExists)
     #expect(try ServiceIPC.cancelRun(id, at: endpoint).error == .runNotFound)
   }
   #expect(try ServiceIPC.runStatus(legacyID, at: endpoint).error == .runNotFound)
   #expect(try ServiceIPC.runWorkflow(
     "completed", requestID: legacyID, requireTracking: false, at: endpoint,
-  ).workflowRun == .succeeded)
+  )
+  .workflowRun == .succeeded)
 }
 
 @Test(.timeLimit(.minutes(1)))
@@ -417,7 +431,8 @@ func exhaustingRunIDReservationsFailsClosedWithoutBlockingLegacyRuns() throws {
   #expect(try ServiceIPC.runWorkflow("workflow", requestID: UUID(), at: endpoint).error == .runIDCapacityReached)
   #expect(try ServiceIPC.runWorkflow(
     "workflow", detach: true, requestID: UUID(), at: endpoint,
-  ).error == .runIDCapacityReached)
+  )
+  .error == .runIDCapacityReached)
   #expect(try ServiceIPC.runWorkflow("workflow", requestID: firstID, at: endpoint).error == .runIDAlreadyExists)
   #expect(try ServiceIPC.runWorkflow("workflow", at: endpoint).workflowRun == .succeeded)
 }
@@ -462,6 +477,7 @@ func testWirePeer(
   source.setEventHandler {
     let client = accept(listener, nil, nil)
     guard client >= 0 else { return }
+
     defer { close(client) }
     let deadline = DispatchTime.now() + .seconds(2)
     do {

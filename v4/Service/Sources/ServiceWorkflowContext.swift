@@ -42,6 +42,7 @@ enum ServiceWorkflowContext {
     guard pid != getpid(), !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else {
       throw Failure.sourceChanged
     }
+
     let readsSelection = references.contains(.selectedText)
     if readsSelection, IsSecureEventInputEnabled() { throw Failure.secureSelection }
 
@@ -67,6 +68,7 @@ enum ServiceWorkflowContext {
     }
     try Task.checkCancellation()
     guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw Failure.sourceChanged }
+
     if readsSelection, IsSecureEventInputEnabled() { throw Failure.secureSelection }
 
     captured.merge(values) { _, value in value }

@@ -19,6 +19,7 @@ import Testing
   ], focusedWindowID: nil)
   let server = try ServiceIPC.Server(at: endpoint, displayPosition: { position throws(ServiceIPC.Failure) in
     guard position == .north || position == .mouse else { throw .queryTargetNotFound }
+
     return displays
   }, spaceMouse: { spaces }, windowMouse: { windows }) {
     .init(serviceVersion: "fixture", configuration: .loaded, hasSnapshot: true)

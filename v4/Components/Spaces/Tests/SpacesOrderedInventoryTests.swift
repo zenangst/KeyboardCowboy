@@ -20,15 +20,16 @@ private func spaceRows(secondDesktopID: Int = 200) -> [[String: Any]] {
 }
 
 private func inventory(
-  displays: [Spaces.Display]? = onlineDisplays, rows: [[String: Any]]? = spaceRows()
+  displays: [Spaces.Display]? = onlineDisplays, rows: [[String: Any]]? = spaceRows(),
 ) -> Spaces.Inventory {
   Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))
 }
 
 private func displaySample(
-  _ displays: [Spaces.Display]? = onlineDisplays, mirrors: [UInt32: UInt32] = [:]
+  _ displays: [Spaces.Display]? = onlineDisplays, mirrors: [UInt32: UInt32] = [:],
 ) -> [UInt32: Spaces.OnlineDisplayIdentity]? {
   guard let displays, Set(displays.map(\.id)).count == displays.count else { return nil }
+
   return Dictionary(uniqueKeysWithValues: displays.map { display in
     (display.id, Spaces.OnlineDisplayIdentity(uuid: display.uuid, mirrorsDisplayID: mirrors[display.id]))
   })
@@ -52,7 +53,7 @@ private func displaySample(
     readInventory: {
       calls.append("inventory")
       return inventory()
-    }
+    },
   )
   #expect(calls == ["display", "online", "spaces", "inventory", "spaces", "online", "display"])
   #expect(snapshot.inventory.displays?.map(\.id) == [11, 33])
@@ -88,9 +89,9 @@ private func displaySample(
         readInventory: {
           calls.append("inventory")
           return inventory(rows: rows)
-        }
+        },
       )
-    }
+    },
   )
   #expect(calls == ["active display", "active space", "display order", "space order", "inventory",
                     "space order", "display order", "active space", "active display"])
@@ -105,8 +106,8 @@ private func displaySample(
 @Test func relativeInventoryKeepsVerifiedOrderWhenAnAnchorChangesOrDisappears() {
   let rows = relativeSpaceRows()
   let ordered = Spaces.orderedInventory(readDisplayIdentifiers: { displayIdentifiers },
-                                       readOnlineDisplayIdentities: { displaySample() },
-                                       readSpaceRows: { rows }, readInventory: { inventory(rows: rows) })
+                                        readOnlineDisplayIdentities: { displaySample() },
+                                        readSpaceRows: { rows }, readInventory: { inventory(rows: rows) })
   for displayAfter in [firstDisplay.uuidString, nil] {
     var displays = [secondDisplay.uuidString, displayAfter].makeIterator()
     let snapshot = Spaces.relativeInventory(readDisplayIdentifier: { displays.next() ?? nil },
@@ -136,7 +137,7 @@ private func displaySample(
     readOrderedInventory: {
       Spaces.orderedInventory(readDisplayIdentifiers: { nil }, readOnlineDisplayIdentities: { displaySample() },
                               readSpaceRows: { nil }, readInventory: { inventory(rows: rows) })
-    }
+    },
   )
   #expect(snapshot.ordered.displayIDs == nil)
   #expect(snapshot.ordered.spaceIDs == nil)
@@ -155,7 +156,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   let duplicateUUID = Spaces.Display(id: 55, uuid: firstDisplay, frame: .zero)
   let duplicateID = Spaces.Display(id: 11, uuid: nil, frame: .zero)
   let candidates: [[Spaces.Display]?] = [nil, [onlineDisplays[0]], onlineDisplays + [duplicateUUID],
-                                        onlineDisplays + [duplicateID]]
+                                         onlineDisplays + [duplicateID]]
   for displays in candidates {
     let snapshot = Spaces.orderedInventory(readDisplayIdentifiers: { displayIdentifiers },
                                            readOnlineDisplayIdentities: { displaySample(displays) },
@@ -191,7 +192,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { nativeDisplayReads.next() },
     readOnlineDisplayIdentities: { displaySample() },
     readSpaceRows: { spaceRows() },
-    readInventory: { inventory() }
+    readInventory: { inventory() },
   )
   #expect(changedDisplays.displayIDs == nil)
   #expect(changedDisplays.spaceIDs == [42, UInt64.max, 5, 200])
@@ -201,7 +202,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { displayIdentifiers },
     readOnlineDisplayIdentities: { displaySample() },
     readSpaceRows: { nativeSpaceReads.next() },
-    readInventory: { inventory() }
+    readInventory: { inventory() },
   )
   #expect(changedSpaces.displayIDs == [33, 11])
   #expect(changedSpaces.spaceIDs == nil)
@@ -215,7 +216,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { displayIdentifiers },
     readOnlineDisplayIdentities: { samples.next() ?? nil },
     readSpaceRows: { spaceRows() },
-    readInventory: { inventory(displays: reconnected) }
+    readInventory: { inventory(displays: reconnected) },
   )
   #expect(changed.displayIDs == nil)
   #expect(changed.spaceIDs == [42, UInt64.max, 5, 200])
@@ -224,7 +225,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { displayIdentifiers },
     readOnlineDisplayIdentities: { displaySample() },
     readSpaceRows: { spaceRows() },
-    readInventory: { inventory(displays: reconnected) }
+    readInventory: { inventory(displays: reconnected) },
   )
   #expect(inventoryMismatch.displayIDs == nil)
   #expect(inventoryMismatch.inventory.displays?.map(\.id) == [11, 55])
@@ -237,7 +238,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
       readDisplayIdentifiers: { identifiers },
       readOnlineDisplayIdentities: { displaySample() },
       readSpaceRows: { spaceRows() },
-      readInventory: { inventory() }
+      readInventory: { inventory() },
     )
     #expect(snapshot.displayIDs == nil)
     #expect(snapshot.spaceIDs == [42, UInt64.max, 5, 200])
@@ -249,7 +250,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { [firstDisplay.uuidString] },
     readOnlineDisplayIdentities: { displaySample(mirrors: [33: 11]) },
     readSpaceRows: { spaceRows() },
-    readInventory: { inventory() }
+    readInventory: { inventory() },
   )
   #expect(snapshot.displayIDs == [11])
   #expect(snapshot.inventory.displays?.map(\.id) == [11, 33])
@@ -260,7 +261,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
     readDisplayIdentifiers: { [firstDisplay.uuidString] },
     readOnlineDisplayIdentities: { samples.next() ?? nil },
     readSpaceRows: { spaceRows() },
-    readInventory: { inventory() }
+    readInventory: { inventory() },
   )
   #expect(changed.displayIDs == nil)
   #expect(changed.spaceIDs == [42, UInt64.max, 5, 200])

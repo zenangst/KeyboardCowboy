@@ -11,7 +11,7 @@ import OSLog
 final class KeyboardActivation {
   static let syntheticSignature: Int64 = 0x4B43_5634
   private static let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
-  nonisolated private static let sequenceTimeout = Duration.milliseconds(750)
+  private nonisolated static let sequenceTimeout = Duration.milliseconds(750)
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "KeyboardActivation")
   private let startedAt = ContinuousClock.now
   private var tap: MachPortSystem.EventTap?
@@ -176,6 +176,7 @@ final class KeyboardActivation {
       stopTap()
       return
     }
+
     let intercepts = binding?.intercepts == true || draining
     guard tap == nil || tapIntercepts != intercepts else { return }
 
@@ -282,6 +283,7 @@ final class KeyboardActivation {
     guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
                                                  pid: app.processIdentifier, bundleID: app.bundleIdentifier)
     else { return true }
+
     if decision.disposition == .suppress, decision.match == .partial || !leader.prefix.isEmpty,
        !CGPreflightPostEventAccess() {
       abandonSequence(replay: false)
@@ -340,6 +342,7 @@ final class KeyboardActivation {
 
       return leaderIDs.contains(id)
     }
+
     mutating func receive(
       _ signature: KeyboardTriggers.Signature, at time: Duration, pid: pid_t, bundleID: String?,
     ) -> String? {

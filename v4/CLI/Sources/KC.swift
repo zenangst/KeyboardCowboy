@@ -256,7 +256,7 @@ enum KC {
   }
 
   private static func selectorID<ID: FixedWidthInteger & UnsignedInteger>(_ operand: String?) -> ID? {
-    guard let operand, operand.utf8.allSatisfy({ (48...57).contains($0) }),
+    guard let operand, operand.utf8.allSatisfy({ (48 ... 57).contains($0) }),
           let id = ID(operand), id > 0 else { return nil }
 
     return id
@@ -312,6 +312,7 @@ enum KC {
 
     let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue && options.count == 2 && options.last == "--output"
     guard !includeOutput || !runOptions.detach else { invalidUsage() }
+
     if includeOutput { options.removeLast() }
     if id == ServiceIPC.CommandID.openApp.rawValue, options.count == 2, options.last == "--switch-space" {
       id = ServiceIPC.CommandID.openAppInSpace.rawValue
@@ -330,6 +331,7 @@ enum KC {
 
     if let argument, command?.requiresArgument == true {
       guard !argument.isEmpty else { invalidUsage() }
+
       if !takesLiteralText {
         // These flags cannot supply a missing operand; text commands can take them literally.
         guard !["--json", "--output", "--switch-space", "--app", "--wrap", "--across-spaces", "--help", "-h"]

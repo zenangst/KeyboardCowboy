@@ -59,6 +59,7 @@ public extension AppleScriptRuntime {
         }
         throw Error.unableToResolveAppleScript(path: url.absoluteString)
       }
+
       self.mode = mode
     }
 

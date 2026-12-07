@@ -33,6 +33,12 @@ with two Developer ID–signed v4 bundles. The script uses a temporary socket,
 configuration, and `PATH` link. It checks offline behavior, discovery,
 saved and direct runs against an absent app, and bundle replacement at the
 same path. It does not replace the installed app or change the desktop.
+Add `--rollback` with two distinct signed Release artifacts to also stop the
+replacement, restore the original copy at the same path, and restart it.
+The script checks status and discovery through the original `PATH` symlink
+and compares the disposable configuration byte for byte with its backup
+after the upgrade and after the rollback. Clean install and v3/v4 coexistence
+are separate checks.
 Add `--run-lifecycle` with a pre-lifecycle bundle first. This tests
 new-client refusal against an older Service, then checks run lookup,
 detachment, duplicate-ID refusal, cancellation after a delayed no-op has

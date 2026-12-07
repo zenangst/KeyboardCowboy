@@ -35,6 +35,7 @@ enum InventoryProjectionQuery {
         return snapshot.inventory
       }
       guard wantsIndex else { return inventory() }
+
       let snapshot = ordered ?? orderedInventory()
       ordered = snapshot
       return snapshot.inventory

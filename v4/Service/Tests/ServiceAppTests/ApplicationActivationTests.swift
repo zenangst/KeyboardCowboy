@@ -26,7 +26,10 @@ import Testing
 
 private func applicationActivationDocument(requiresActivationReview: Bool) throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
     .appending(path: "Scripts/Fixtures/SavedWindowFocusWorkflow.json")
   var file = try #require(ConfigurationReader.load(from: fixture).file)
   file.requiresActivationReview = requiresActivationReview

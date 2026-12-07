@@ -255,6 +255,7 @@ public extension ServiceIPC {
     if response.commandRun != nil { payloads.append(.commandRun) }
     if let windows = response.windowList {
       guard method != .windowMouse || windows.isValidPointerResult else { throw Failure.invalidResponse }
+
       payloads.append(.windowList)
     }
     if let details = response.windowDetails {

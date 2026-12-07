@@ -22,6 +22,7 @@ final class ServiceRunner {
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
+    case inputSource(Command.InputSource)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case space(Spaces.Navigation)
@@ -33,7 +34,7 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .application, .shortcut: false
+      case .openDestination, .application, .inputSource, .shortcut: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -227,6 +228,8 @@ final class ServiceRunner {
           changed = false
         }
       case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
+      case let .inputSource(command):
+        changed = try await layouts.selectInputSource(command)
       case .keyboardSequence(let sequence):
         changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
       case .open(let command):
@@ -318,6 +321,7 @@ final class ServiceRunner {
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
       case .windowSystem(let command): return .init(metadata: command.meta, payload: .bulk(command.kind))
       case .dismissNotification(let metadata): return .init(metadata: metadata, payload: .dismissNotification)
+      case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
       case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
       case .open(let command):
         return .init(metadata: command.meta, payload: .open(command))

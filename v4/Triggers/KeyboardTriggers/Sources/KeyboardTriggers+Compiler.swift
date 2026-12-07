@@ -23,7 +23,7 @@ public extension KeyboardTriggers {
       guard let code = lookup(shortcut.key, true)
         ?? (lowercased == shortcut.key ? nil : lookup(lowercased, true))
         ?? lookup(lowercased, false),
-            let keyCode = UInt16(exactly: code) else { return nil }
+        let keyCode = UInt16(exactly: code) else { return nil }
 
       var flags = shortcut.modifiers.reduce(into: CGEventFlags.maskNonCoalesced) { $0.formUnion($1.flags) }
       if Self.functionKeys.contains(code) { flags.insert(.maskSecondaryFn) }

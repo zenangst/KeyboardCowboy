@@ -1,5 +1,5 @@
-import AppleScriptRuntime
 import AppKit
+import AppleScriptRuntime
 import Commands
 import Foundation
 import OpenFeature

@@ -97,7 +97,7 @@ public extension Spaces {
 
   @MainActor
   private static func withActiveInventorySignals<Result>(
-    _ read: (_ readDisplayIdentifier: () -> String?, _ readSpaceID: () -> UInt64?) -> Result
+    _ read: (_ readDisplayIdentifier: () -> String?, _ readSpaceID: () -> UInt64?) -> Result,
   ) -> Result {
     typealias Connection = @convention(c) () -> Int32
     typealias CopyActiveDisplay = @convention(c) (Int32) -> Unmanaged<CFString>?
@@ -121,20 +121,21 @@ public extension Spaces {
     return read(
       {
         guard let identifier = copyDisplay?(connection)?.takeRetainedValue() else { return nil }
+
         return identifier as String
       },
-      { getSpace?(connection) }
+      { getSpace?(connection) },
     )
   }
 
   internal static func currentInventory(
     readDisplayIdentifier: () -> String?,
     readSpaceID: () -> UInt64?,
-    readInventory: () -> Inventory
+    readInventory: () -> Inventory,
   ) -> CurrentInventory {
     let (inventory, displayID, spaceID) = activeInventory(
       readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
-      readTopology: readInventory, inventoryAt: \.self
+      readTopology: readInventory, inventoryAt: \.self,
     )
     return CurrentInventory(inventory: inventory, displayID: displayID, spaceID: spaceID)
   }
@@ -142,11 +143,11 @@ public extension Spaces {
   internal static func relativeInventory(
     readDisplayIdentifier: () -> String?,
     readSpaceID: () -> UInt64?,
-    readOrderedInventory: () -> OrderedInventory
+    readOrderedInventory: () -> OrderedInventory,
   ) -> RelativeInventory {
     let (ordered, displayID, spaceID) = activeInventory(
       readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
-      readTopology: readOrderedInventory, inventoryAt: \.inventory
+      readTopology: readOrderedInventory, inventoryAt: \.inventory,
     )
     return RelativeInventory(ordered: ordered, displayID: displayID, spaceID: spaceID)
   }
@@ -155,7 +156,7 @@ public extension Spaces {
     readDisplayIdentifier: () -> String?,
     readSpaceID: () -> UInt64?,
     readTopology: () -> Topology,
-    inventoryAt inventoryPath: KeyPath<Topology, Inventory>
+    inventoryAt inventoryPath: KeyPath<Topology, Inventory>,
   ) -> (Topology, UInt32?, UInt64?) {
     let displayBefore = validUUID(readDisplayIdentifier())
     let spaceBefore = readSpaceID()
@@ -198,6 +199,7 @@ public extension Spaces {
 
     return ids.prefix(Int(count)).compactMap { id in
       guard id != 0 else { return nil }
+
       let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
       return Display(id: id, uuid: uuid.flatMap { validUUID(CFUUIDCreateString(nil, $0) as String) },
                      frame: CGDisplayBounds(id))
@@ -206,6 +208,7 @@ public extension Spaces {
 
   internal static func decodeSpaceGroups(_ rows: [[String: Any]]?, displays: [Display]?) -> [SpaceGroup]? {
     guard let rows else { return nil }
+
     var identifiers = Set<String>()
     var groups: [SpaceGroup] = []
     for row in rows {
@@ -220,6 +223,7 @@ public extension Spaces {
         display = matches?.count == 1 ? matches?.first : nil
       } else {
         guard identifier == "Main" else { return nil }
+
         // "Main" can describe a shared group, so only link it to hardware when unambiguous.
         display = rows.count == 1 && displays?.count == 1 ? displays?.first : nil
       }
@@ -237,11 +241,10 @@ public extension Spaces {
         let type = unsignedInteger(spaceRow["type"])
         if type == nil { desktopCount = nil }
         if type == 0 { desktopCount = desktopCount.map { $0 + 1 } }
-        let isFullscreen: Bool?
-        switch type {
-        case 0: isFullscreen = false
-        case 4: isFullscreen = true
-        default: isFullscreen = nil
+        let isFullscreen: Bool? = switch type {
+        case 0: false
+        case 4: true
+        default: nil
         }
         spaces.append(Space(id: id, uuid: validUUID(spaceRow["uuid"]), type: type,
                             desktopNumber: type == 0 ? desktopCount : nil,
@@ -261,17 +264,20 @@ public extension Spaces {
           (row["ManagedSpaceID"] == nil || alternate != nil),
           let id = primary ?? alternate, id != 0,
           alternate == nil || alternate == id else { return nil }
+
     return id
   }
 
   private static func unsignedInteger(_ value: Any?) -> UInt64? {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+
     return UInt64(number.stringValue)
   }
 
   internal static func validUUID(_ value: Any?) -> UUID? {
     guard let string = value as? String, let uuid = UUID(uuidString: string),
           uuid != UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) else { return nil }
+
     return uuid
   }
 }

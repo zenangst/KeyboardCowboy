@@ -4,7 +4,12 @@ public struct TextInsertCommand: Codable, Sendable, Equatable {
   public var meta: TextCommandMetadata
   public var actions: Set<TextExecution.Action>
 
-  public init(input: String, mode: TextExecution.Mode = .instant, meta: TextCommandMetadata = .init(), actions: Set<TextExecution.Action> = []) {
+  public init(
+    input: String,
+    mode: TextExecution.Mode = .instant,
+    meta: TextCommandMetadata = .init(),
+    actions: Set<TextExecution.Action> = [],
+  ) {
     self.input = input
     self.mode = mode
     self.meta = meta

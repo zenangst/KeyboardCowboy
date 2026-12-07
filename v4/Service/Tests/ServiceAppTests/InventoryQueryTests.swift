@@ -101,12 +101,12 @@ import Testing
   let displayUUID = UUID()
   let spaceUUID = UUID()
   let group = Spaces.SpaceGroup(displayIdentifier: displayUUID.uuidString, displayID: 30, displayUUID: displayUUID,
-                               spaces: [
-                                 .init(id: 52, uuid: nil, type: 0, desktopNumber: 1,
-                                       isFullscreen: false, isVisible: false),
-                                 .init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil,
-                                       isFullscreen: true, isVisible: true),
-                               ], currentSpaceID: .max)
+                                spaces: [
+                                  .init(id: 52, uuid: nil, type: 0, desktopNumber: 1,
+                                        isFullscreen: false, isVisible: false),
+                                  .init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil,
+                                        isFullscreen: true, isVisible: true),
+                                ], currentSpaceID: .max)
   let inventory = spaceInventory(displays: [12, 30], groups: [other, group])
 
   #expect(try InventoryQuery.currentSpace(.max, in: inventory).groups == [
@@ -459,10 +459,10 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   }
 
   let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                spaces: group.spaces, currentSpaceID: 53)
+                                 spaces: group.spaces, currentSpaceID: 53)
   let uuid = UUID()
   let previous = Spaces.SpaceGroup(displayIdentifier: uuid.uuidString, displayID: 30, displayUUID: uuid,
-                                  spaces: group.spaces, currentSpaceID: 53)
+                                   spaces: group.spaces, currentSpaceID: 53)
   let unavailable = [
     spaceInventory(displays: [30], groups: nil),
     spaceInventory(displays: [12, 30], groups: [shared]),
@@ -485,7 +485,7 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let second = spaceGroup(displayID: 12, spaceIDs: [62, 61], currentSpaceID: 61)
   let unrelated = spaceGroup(displayID: 25, spaceIDs: [70])
   let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                spaces: second.spaces, currentSpaceID: second.currentSpaceID)
+                                 spaces: second.spaces, currentSpaceID: second.currentSpaceID)
   let sources = relationshipSources(spaceIDs: [62, 52, 54])
   let topology = spaceInventory(displays: [12, 30, 25], groups: [first, unrelated, shared])
   let spaces = try await InventoryQuery.spaces(forWindow: 31, using: sources, inventory: { topology })
@@ -532,7 +532,7 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   #expect(owner.displays.map(\.id) == [30])
 
   let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                spaces: [first.spaces[1]], currentSpaceID: nil)
+                                 spaces: [first.spaces[1]], currentSpaceID: nil)
   let partial = spaceGroup(displayID: 30, spaceIDs: [52])
   let unavailable = [
     spaceInventory(displays: [30, 12], groups: [partial, spaceGroup(displayID: 12, spaceIDs: [53])]),

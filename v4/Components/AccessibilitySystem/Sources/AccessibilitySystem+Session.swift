@@ -189,7 +189,7 @@ public extension AccessibilitySystem {
     }
 
     /// Queries whether the element allows setting the attribute. AX errors are thrown.
-    public func isSettable<Value>(_ attribute: WritableAttribute<Value>, of element: Element) throws -> Bool {
+    public func isSettable(_ attribute: WritableAttribute<some Any>, of element: Element) throws -> Bool {
       let settable = try transport.isSettable(attribute.name, on: handle(for: element))
       try checkpoint()
       return settable
@@ -325,7 +325,6 @@ public extension AccessibilitySystem {
 
         if !remaining.isEmpty { stack.append((remaining, depth)) }
         guard visited.insert(handle).inserted else { continue }
-
         guard visited.count <= budget.maximumNodes, depth <= budget.maximumDepth else {
           throw Failure(.traversalLimitReached, operation: "traversal")
         }

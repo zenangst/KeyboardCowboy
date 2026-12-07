@@ -7,7 +7,10 @@ import WorkflowRuntime
 
 private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocument.Workflow {
   let file = URL(filePath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
     .appending(path: "Scripts/Fixtures/\(filename)")
   let document = try ConfigurationReader.load(from: file)
   return try #require(document.configurations.first?.groups.first?.workflows.first)
@@ -84,7 +87,7 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
 
 @Test(arguments: [
   "custom:payload", "file://remote.example/tmp/file", "https:/missing-host", "relative/file", "https://example.com/\0",
-  String(repeating: "/", count: 16_385),
+  String(repeating: "/", count: 16385),
 ])
 func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
   #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
@@ -107,7 +110,7 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
     try ServiceWorkflowValues.resolve(typing, variables: ["value": String(repeating: "x", count: 257)])
   }
   #expect(throws: ServiceWorkflowValues.Failure.invalidText) {
-    try ServiceWorkflowValues.resolve(paste, variables: ["value": String(repeating: "é", count: 4_097)])
+    try ServiceWorkflowValues.resolve(paste, variables: ["value": String(repeating: "é", count: 4097)])
   }
   #expect(throws: ServiceWorkflowValues.Failure.invalidText) {
     try ServiceWorkflowValues.resolve(typing, variables: ["value": "a\0b"])

@@ -358,6 +358,7 @@ public extension ConfigurationDocument.Workflow {
     case windowTidy(Command.WindowTidy)
     case windowSystem(Command.WindowSystem)
     case dismissNotification(Command.Metadata)
+    case inputSource(Command.InputSource)
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
     case application(Command.Application)
@@ -409,6 +410,11 @@ public extension ConfigurationDocument.Workflow {
         append(.windowSystem(command), metadata: command.meta)
       case let .dismissNotification(metadata):
         if metadata.isEnabled { append(.dismissNotification(metadata), metadata: metadata) }
+      case let .inputSource(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isValid else { return .unsupported }
+
+        append(.inputSource(command), metadata: command.meta)
       case let .keyboardSequence(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }

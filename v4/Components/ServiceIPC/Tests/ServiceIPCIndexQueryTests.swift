@@ -18,9 +18,11 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   ])
   let server = try ServiceIPC.Server(at: endpoint, displayAtIndex: { index throws(ServiceIPC.Failure) in
     guard index == 1 else { throw .queryTargetNotFound }
+
     return displays
   }, spaceAtIndex: { index throws(ServiceIPC.Failure) in
     guard index == .max else { throw .queryOrderUnavailable }
+
     return spaces
   }) { status }
   defer { server.stop() }
@@ -150,6 +152,7 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { request in
     guard let index = request.index else { return .failed(.invalidRequest, requestID: request.requestID) }
+
     let offset = Int(index) - 1
     switch request.method {
     case "display.at-index": return .init(requestID: request.requestID, displayList: displayLists[offset])

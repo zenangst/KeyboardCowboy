@@ -404,8 +404,9 @@ public enum ServiceIPC {
       guard let envelope = try? JSONDecoder().decode(Envelope.self, from: bytes),
             let method = Method(rawValue: envelope.method),
             method == .inventoryProject || method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery
-              || method.isPositionQuery
+            || method.isPositionQuery
       else { return nil }
+
       return Self(protocolVersion: envelope.protocolVersion, requestID: envelope.requestID, method: envelope.method)
     }
   }

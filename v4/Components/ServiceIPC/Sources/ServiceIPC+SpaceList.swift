@@ -46,6 +46,7 @@ public extension ServiceIPC {
 
     var isValidSingleResult: Bool {
       guard groups.count == 1, let group = groups.first else { return false }
+
       return group.spaces.count == 1 && group.spaces[0].id != 0
     }
   }

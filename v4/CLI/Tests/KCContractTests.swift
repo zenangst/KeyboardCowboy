@@ -36,6 +36,7 @@ private let orderedSelectors = ["first", "last", "prev", "next"]
 private let orderedQueries = ["display", "space"].flatMap { command in
   orderedSelectors.map { ([command, "get", $0], "\(command).ordered") }
 }
+
 private let positionQueries = ["north", "east", "south", "west", "mouse"].map {
   (["display", "get", $0], "display.position")
 } + [(["space", "get", "mouse"], "space.mouse"), (["window", "get", "mouse"], "window.mouse")]
@@ -573,10 +574,10 @@ func inventoryProjectionsPrintFocusInRequestedColumnOrder(focusAvailable: Bool) 
   #expect(plain.code == 0)
   #expect(plain.stderr.isEmpty)
   #expect(plain.stdout == """
-    "Café 🧪\\t\\"quoted\\"\\nsecond line"\t[\(UInt64.max)]\tnull\t{"height":300,"width":400,"x":-20.5,"y":2}\tfalse\t\(UInt32.max)
-    "Other"\tnull\t"com.example.fixture"\t{"height":300,"width":400,"x":-20.5,"y":2}\ttrue\t1
+  "Café 🧪\\t\\"quoted\\"\\nsecond line"\t[\(UInt64.max)]\tnull\t{"height":300,"width":400,"x":-20.5,"y":2}\tfalse\t\(UInt32.max)
+  "Other"\tnull\t"com.example.fixture"\t{"height":300,"width":400,"x":-20.5,"y":2}\ttrue\t1
 
-    """)
+  """)
 
   let json = try fixture.runWithInventoryReply(arguments + ["--json"], reply: reply)
   #expect(json.code == 0)
@@ -636,22 +637,22 @@ func olderServiceRejectsIndexProjectionsWithoutFallback(failure: ServiceIPC.Fail
   #expect(plain.code == 0)
   #expect(plain.stderr.isEmpty)
   #expect(plain.stdout == """
-    title\t"Café 🧪\\t\\"quoted\\"\\nsecond line"
-    bundleID\tnull
-    id\t\(UInt32.max)
-    pid\t42
-    app\t"Fixture"
-    frame\t{"height":300,"width":400,"x":-20.5,"y":2}
-    layer\t0
-    isOnScreen\ttrue
-    spaceIDs\t[\(UInt64.max)]
-    alpha\t0.5
-    isAppHidden\tfalse
-    isMinimized\ttrue
-    role\t"AXWindow"
-    subrole\tnull
+  title\t"Café 🧪\\t\\"quoted\\"\\nsecond line"
+  bundleID\tnull
+  id\t\(UInt32.max)
+  pid\t42
+  app\t"Fixture"
+  frame\t{"height":300,"width":400,"x":-20.5,"y":2}
+  layer\t0
+  isOnScreen\ttrue
+  spaceIDs\t[\(UInt64.max)]
+  alpha\t0.5
+  isAppHidden\tfalse
+  isMinimized\ttrue
+  role\t"AXWindow"
+  subrole\tnull
 
-    """)
+  """)
 
   let json = try fixture.runWithReply(arguments + ["--json"], expectedWindowFields: fields, reply: reply)
   #expect(json.code == 0)
@@ -1245,7 +1246,7 @@ private final class EndpointFixture {
   func withListener<Result>(_ body: (Int32) throws -> Result) throws -> Result {
     let listener = try ServiceIPC.Socket.open()
     defer { close(listener) }
-    try #require(ServiceIPC.Socket.withAddress(endpoint.socket, { bind(listener, $0, $1) }) == 0)
+    try #require(ServiceIPC.Socket.withAddress(endpoint.socket) { bind(listener, $0, $1) } == 0)
     defer { try? FileManager.default.removeItem(at: endpoint.socket) }
     try #require(listen(listener, 1) == 0)
 

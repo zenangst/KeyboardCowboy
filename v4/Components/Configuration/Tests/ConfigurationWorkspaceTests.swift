@@ -4,7 +4,10 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath)
-  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures")
 
 @Test(arguments: ["LegacyWorkspaceWorkflows.json", "LegacyDynamicWorkspaceWorkflows.json"])
@@ -46,6 +49,7 @@ func legacyWorkspaceImportPreservesUnsupportedCommands(_ name: String) async thr
       Issue.record("Expected saved Workspace command to be unsupported")
       continue
     }
+
     #expect(decoded.keyboardActivations().isEmpty)
     #expect(decoded.activationReview().runnableWorkflows.isEmpty)
   }

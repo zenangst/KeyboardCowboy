@@ -11,9 +11,9 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     ["Display Identifier": firstDisplay.uuidString.lowercased(),
      "Current Space": ["ManagedSpaceID": UInt64.max],
      "Spaces": [
-      ["id64": 42, "ManagedSpaceID": 42, "type": 0, "uuid": spaceUUID],
-      ["id64": UInt64.max, "type": 4, "uuid": ""],
-      ["id64": 5, "type": 0],
+       ["id64": 42, "ManagedSpaceID": 42, "type": 0, "uuid": spaceUUID],
+       ["id64": UInt64.max, "type": 4, "uuid": ""],
+       ["id64": 5, "type": 0],
      ]],
     ["Display Identifier": secondDisplay.uuidString,
      "Current Space": ["id64": 200],
@@ -80,7 +80,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(Spaces.decodeSpaceGroups(rows([], display: "invalid"), displays: nil) == nil)
   #expect(Spaces.decodeSpaceGroups([["Display Identifier": "Main"]], displays: nil) == nil)
   #expect(Spaces.decodeSpaceGroups(rows([]) + rows([], display: firstDisplay.uuidString.lowercased()),
-                                  displays: nil) == nil)
+                                   displays: nil) == nil)
 }
 
 @Test func currentInventoryBracketsTheTopologyWithGlobalSignals() {
@@ -98,7 +98,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     readInventory: {
       calls.append("inventory")
       return inventory
-    }
+    },
   )
 
   #expect(calls == ["display", "space", "inventory", "space", "display"])
@@ -115,7 +115,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   let changedDisplay = Spaces.currentInventory(
     readDisplayIdentifier: { displayIdentifiers.next() },
     readSpaceID: { 22 },
-    readInventory: { inventory }
+    readInventory: { inventory },
   )
   #expect(changedDisplay.displayID == nil)
   #expect(changedDisplay.spaceID == 22)
@@ -124,7 +124,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   let changedSpace = Spaces.currentInventory(
     readDisplayIdentifier: { secondDisplay.uuidString },
     readSpaceID: { spaceIDs.next() },
-    readInventory: { inventory }
+    readInventory: { inventory },
   )
   #expect(changedSpace.displayID == 33)
   #expect(changedSpace.spaceID == nil)
@@ -191,7 +191,7 @@ private func currentFixture(
     Spaces.Display(id: 11, uuid: firstDisplay, frame: .zero),
     Spaces.Display(id: 33, uuid: secondDisplay, frame: .zero),
   ],
-  firstGroupOtherSpaceID: UInt64 = 20
+  firstGroupOtherSpaceID: UInt64 = 20,
 ) -> Spaces.Inventory {
   let rows: [[String: Any]] = [
     ["Display Identifier": firstDisplay.uuidString,

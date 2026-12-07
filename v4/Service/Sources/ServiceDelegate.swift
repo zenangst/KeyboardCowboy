@@ -25,7 +25,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var isWaitingToTerminate = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
-      serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+      serviceVersion: Bundle.main
+        .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ??
+        "development",
       configuration: .loading, hasSnapshot: false,
     ),
     workflows: nil as [ServiceIPC.WorkflowList.Row]?,
@@ -190,7 +192,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       return .init(try selectKeyboardMode(nil))
     default: break
     }
-    return try await runner.run(id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput)
+    return try await runner.run(
+      id,
+      argument: argument,
+      applicationBundleID: applicationBundleID,
+      includeOutput: includeOutput,
+    )
   }
 
   private func selectKeyboardMode(_ id: String?) throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
@@ -225,19 +232,19 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       from: configuration, activeModeID: keyboardModeID,
       pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },
       releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
-    ) { [weak self] id, pid in
-      guard let self else { return }
+      run: { [weak self] id, pid in
+        guard let self else { return }
 
-      do throws(ServiceIPC.Failure) {
-        let outcome = try await runner.run(
-          id, in: configuration, reloadFailed: configurationError != nil,
-          origin: .keyboardTrigger(processIdentifier: pid),
-        )
-        log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
-      } catch {
-        log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
-      }
-    }
+        do throws(ServiceIPC.Failure) {
+          let outcome = try await runner.run(
+            id, in: configuration, reloadFailed: configurationError != nil,
+            origin: .keyboardTrigger(processIdentifier: pid),
+          )
+          log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
+        } catch {
+          log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
+        }
+      })
   }
 
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {

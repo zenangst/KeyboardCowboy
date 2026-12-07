@@ -88,6 +88,7 @@ public extension ServiceIPC {
       return rows.allSatisfy { row in
         row.count == fields.count && fields.allSatisfy { field in
           guard let value = row[field], let column = columns[field] else { return false }
+
           return column.accepts(value)
         }
       }
@@ -110,6 +111,7 @@ public extension ServiceIPC {
             let query = object["query"] as? [String: [String: Any]], query.count == 1,
             let arguments = query.values.first, Set(arguments.keys) == request.query.argumentKeys
       else { throw .invalidRequest }
+
       return request
     }
   }

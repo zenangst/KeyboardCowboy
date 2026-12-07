@@ -32,7 +32,7 @@ extension DetailSplit {
         Text(command.name)
         switch command.content {
         case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .open, .application, .appFocus, .text, .shortcut, .runWorkflow:
+             .inputSource, .open, .application, .appFocus, .text, .shortcut, .runWorkflow:
           EmptyView()
         case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
           Text("Workspace commands are no longer supported. Use macOS Spaces to switch desktops.")

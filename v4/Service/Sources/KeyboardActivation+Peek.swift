@@ -69,6 +69,7 @@ extension KeyboardActivation {
         cancel()
         return
       }
+
       if let observedTarget {
         if !Self.sameApplication(observedTarget, app) { cancel() }
       } else if app.bundleIdentifier == command.application.bundleIdentifier {

@@ -29,6 +29,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     at: endpoint, listWindows: { _ in windows }, queryWindows: { _ in windows },
     queryWindowDetails: { windowID, requestedFields throws(ServiceIPC.Failure) in
       guard windowID == id else { throw .queryTargetNotFound }
+
       #expect(requestedFields == fields)
       return details
     },
@@ -41,6 +42,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     Issue.record("Missing projected title")
     return
   }
+
   #expect(returnedTitle.utf8.elementsEqual(title.utf8))
   #expect(reply.windowList == nil)
   #expect(reply.run == nil)
@@ -204,6 +206,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { request in
     guard let id = request.windowID else { return nil }
+
     return .init(requestID: request.requestID, windowDetails: results[Int(id) - 1])
   }
   defer { peer.cancel() }
@@ -242,9 +245,9 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 
 @Test func windowDetailsValuesUseBareJSON() throws {
   let json = """
-    {"id":42,"fields":{"id":42,"isOnScreen":true,"alpha":1.0,"spaceIDs":[18446744073709551615],
-      "bundleID":null,"title":"Fixture","layer":-1,"frame":{"x":0,"y":1.5,"width":640,"height":480}}}
-    """
+  {"id":42,"fields":{"id":42,"isOnScreen":true,"alpha":1.0,"spaceIDs":[18446744073709551615],
+    "bundleID":null,"title":"Fixture","layer":-1,"frame":{"x":0,"y":1.5,"width":640,"height":480}}}
+  """
   let details = try JSONDecoder().decode(ServiceIPC.WindowDetails.self, from: Data(json.utf8))
   #expect(details.fields == [
     "id": .integer(42), "isOnScreen": .bool(true), "alpha": .number(1), "spaceIDs": .spaceIDs([.max]),

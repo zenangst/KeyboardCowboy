@@ -18,6 +18,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     }
   }, spaceOrdered: { selector throws(ServiceIPC.Failure) in
     guard selector == .last else { throw .queryTargetNotFound }
+
     return spaces
   }) { status }
   defer { server.stop() }

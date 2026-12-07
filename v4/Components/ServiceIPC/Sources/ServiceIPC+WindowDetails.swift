@@ -18,8 +18,8 @@ public extension ServiceIPC {
       case (.bundleID, .string), (.role, .string), (.subrole, .string), (.title, .string): true
       case (.isAppHidden, .bool), (.isMinimized, .bool), (.spaceIDs, .spaceIDs): true
       case (.canMove, .bool), (.canMove, .null), (.canResize, .bool), (.canResize, .null): true
-      case let (.alpha, .integer(alpha)): (0...1).contains(alpha)
-      case let (.alpha, .number(alpha)): (0...1).contains(alpha)
+      case let (.alpha, .integer(alpha)): (0 ... 1).contains(alpha)
+      case let (.alpha, .number(alpha)): (0 ... 1).contains(alpha)
       case (.bundleID, .null), (.spaceIDs, .null), (.alpha, .null), (.isAppHidden, .null),
            (.isMinimized, .null), (.role, .null), (.subrole, .null), (.title, .null): true
       default: false
@@ -104,6 +104,7 @@ public extension ServiceIPC {
     func matches(_ windowID: UInt32, requestedFields: [WindowField]) -> Bool {
       id == windowID && fields.count == requestedFields.count && requestedFields.allSatisfy { field in
         guard let value = fields[field.rawValue] else { return false }
+
         return field.accepts(value, windowID: windowID)
       }
     }

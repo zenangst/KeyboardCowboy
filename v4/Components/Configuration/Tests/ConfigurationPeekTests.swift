@@ -5,7 +5,8 @@ import Testing
 
 @Test(arguments: ["eligible", "extraDisabled", "passthrough", "mode", "sequence", "extraStep", "disabled", "invalidTarget", "self"])
 func peekOnlyResolvesAsOneEnabledStepOnAnExplicitConsumingChord(variant: String) throws {
-  let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/SavedAppActivationWorkflow.json")
   var file = try #require(ConfigurationReader.load(from: fixture).file)
   var workflow = file.configurations[0].groups[0].workflows[0]

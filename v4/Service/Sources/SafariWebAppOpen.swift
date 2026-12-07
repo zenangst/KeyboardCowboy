@@ -17,6 +17,7 @@ enum SafariWebAppOpen {
     open: () async throws -> Bool,
   ) async throws -> Bool {
     guard AXIsProcessTrusted() else { return try await open() }
+
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
     guard apps.count == 1, let app = apps.first, !app.isHidden,
           let target = try await bestEffort({ try await prepare(app, history: history, accessibility: accessibility) })
@@ -36,6 +37,7 @@ enum SafariWebAppOpen {
     _ = try await bestEffort {
       for _ in 0 ..< 8 {
         guard NSWorkspace.shared.frontmostApplication == app, !app.isTerminated else { return false }
+
         if try await matchingWindow(url, in: target, accessibility: accessibility) == target.id { return true }
         try await Task.sleep(for: .milliseconds(100))
       }
@@ -55,16 +57,16 @@ enum SafariWebAppOpen {
     _ app: NSRunningApplication, history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
   ) async throws -> WindowFocusTarget? {
     let source = NSWorkspace.shared.frontmostApplication
-    let target: WindowFocusTarget?
-    if source == app {
-      target = try await WindowFocusTarget.focused(in: app, using: accessibility)
+    let target: WindowFocusTarget? = if source == app {
+      try await WindowFocusTarget.focused(in: app, using: accessibility)
     } else {
       // Safari retains its key/main window when backgrounded. The window
       // observer can miss a focus change immediately before an app switch.
-      target = try await bestEffort({ try await WindowFocusTarget.preferred(in: app, using: accessibility) })
+      try await bestEffort { try await WindowFocusTarget.preferred(in: app, using: accessibility) }
         ?? history.lastWindow(in: app)
     }
     guard let target, NSWorkspace.shared.frontmostApplication == source else { return nil }
+
     if source != app, try await !target.focus(using: accessibility) { return nil }
     try Task.checkCancellation()
     log.info("Prepared the last active Safari web app window")
@@ -80,6 +82,7 @@ enum SafariWebAppOpen {
               try matches(window, url: url, in: session) else {
           return nil
         }
+
         return target.id
       }
 
@@ -99,7 +102,7 @@ enum SafariWebAppOpen {
     preferences.first(where: matching.contains) ?? matching.first
   }
 
-  nonisolated private static func matches(
+  private nonisolated static func matches(
     _ window: AccessibilitySystem.Element, url: URL, in session: AccessibilitySystem.Session,
   ) throws -> Bool {
     try session.firstValue(of: .url, atRole: .webArea, under: window,

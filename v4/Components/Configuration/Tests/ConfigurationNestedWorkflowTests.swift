@@ -3,7 +3,10 @@ import Foundation
 import Testing
 
 private let fixture = URL(filePath: #filePath)
-  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures/SavedNestedWorkflow.json")
 
 @Test func nestedWorkflowFixturePlansTheChildInline() throws {
@@ -16,6 +19,7 @@ private let fixture = URL(filePath: #filePath)
     Issue.record("Expected Shortcut child followed by parent Text")
     return
   }
+
   #expect(call.workflowID == "child")
   #expect(shortcut.meta.variableName == "result")
   #expect(text.input == "[$result]")
@@ -77,6 +81,7 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
     Issue.record("Expected \(reason) to reject the parent workflow")
     return
   }
+
   #expect(!file.activationReview().runnableWorkflows.contains { $0.id == "parent" })
 }
 
@@ -103,6 +108,7 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
     Issue.record("Expected Open references to resolve structurally across the call")
     return
   }
+
   #expect(steps.count == 3)
   guard case .unsupported = file.executionSupport(for: workflows[1]) else {
     Issue.record("Child must not assume inherited variables when run by itself")

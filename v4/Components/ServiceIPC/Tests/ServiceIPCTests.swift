@@ -383,7 +383,8 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   for (id, destination) in [("open.url", "https://example.com/"), ("open.file", "/tmp/a file.txt")] {
     #expect(try ServiceIPC.runCommand(
       id, argument: destination, applicationBundleID: "com.example.fixture", at: endpoint,
-    ).commandRun == .succeeded)
+    )
+    .commandRun == .succeeded)
     #expect(try ServiceIPC.runCommand(id, argument: destination, applicationBundleID: "", at: endpoint).error == .invalidRequest)
   }
   #expect(try ServiceIPC.runCommand(fill, applicationBundleID: "com.example.fixture", at: endpoint).error == .invalidRequest)

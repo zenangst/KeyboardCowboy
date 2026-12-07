@@ -221,6 +221,7 @@ import Testing
     Issue.record("Expected Open to accept the earlier step's variable")
     return
   }
+
   #expect(steps.count == 2)
 
   let producer = workflow.commands.removeFirst()
@@ -229,6 +230,7 @@ import Testing
     Issue.record("A later variable producer must not make the workflow runnable")
     return
   }
+
   workflow.commands.removeLast()
   workflow.commands.reverse()
   guard case .unsupported = workflow.executionSupport else {
@@ -249,6 +251,7 @@ import Testing
     Issue.record("Expected a runnable Open template")
     return
   }
+
   #expect(command.path == "$FILEPATH")
 }
 

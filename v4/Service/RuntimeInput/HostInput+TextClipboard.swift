@@ -61,6 +61,7 @@ extension HostInput {
     func restoreForShutdown(at now: ContinuousClock.Instant = .now) -> ContinuousClock.Instant? {
       isQuitting = true
       guard let lease = active else { return nil }
+
       if let deadline = lease.pasteDeadline, now < deadline, lease.ownsBoard { return deadline }
 
       restore(lease)

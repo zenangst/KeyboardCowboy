@@ -36,11 +36,12 @@ public extension Spaces {
     return orderedInventory(
       readDisplayIdentifiers: {
         guard let connection, connection != 0 else { return nil }
+
         return copyDisplays?(connection)?.takeRetainedValue() as? [String]
       },
       readOnlineDisplayIdentities: onlineDisplayIdentities,
       readSpaceRows: managedDisplaySpaceRows,
-      readInventory: inventory
+      readInventory: inventory,
     )
   }
 
@@ -48,7 +49,7 @@ public extension Spaces {
     readDisplayIdentifiers: () -> [String]?,
     readOnlineDisplayIdentities: () -> [UInt32: OnlineDisplayIdentity]?,
     readSpaceRows: () -> [[String: Any]]?,
-    readInventory: () -> Inventory
+    readInventory: () -> Inventory,
   ) -> OrderedInventory {
     let displaysBefore = displayUUIDs(readDisplayIdentifiers())
     let onlineBefore = readOnlineDisplayIdentities()
@@ -86,6 +87,7 @@ public extension Spaces {
   @MainActor
   private static func onlineDisplayIdentities() -> [UInt32: OnlineDisplayIdentity]? {
     guard let displays = onlineDisplays() else { return nil }
+
     var identities: [UInt32: OnlineDisplayIdentity] = [:]
     for display in displays {
       let primary = CGDisplayMirrorsDisplay(display.id)
@@ -98,16 +100,20 @@ public extension Spaces {
 
   private static func matchesInventory(_ online: [UInt32: OnlineDisplayIdentity], displays: [Display]) -> Bool {
     guard displays.count == online.count, Set(displays.map(\.id)).count == displays.count else { return false }
+
     return displays.allSatisfy { display in
       guard display.id != 0, let identity = online[display.id] else { return false }
+
       return display.uuid == identity.uuid
     }
   }
 
   private static func displayUUIDs(_ identifiers: [String]?) -> [UUID]? {
     guard let identifiers else { return nil }
+
     let uuids = identifiers.compactMap(validUUID)
     guard uuids.count == identifiers.count, Set(uuids).count == uuids.count else { return nil }
+
     return uuids
   }
 
@@ -116,6 +122,7 @@ public extension Spaces {
     for uuid in uuids {
       let matches = online.filter { $0.value.uuid == uuid }
       guard matches.count == 1, let id = matches.first?.key else { return nil }
+
       ids.append(id)
     }
 
