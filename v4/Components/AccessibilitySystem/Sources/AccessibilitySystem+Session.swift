@@ -82,7 +82,10 @@ public extension AccessibilitySystem {
     /// AXWindow relationship. The result remains scoped to this transaction.
     public func window(at point: CGPoint) throws -> Element? {
       try checkpoint()
-      let hit = try element(transport.element(at: point))
+      return try window(containing: element(transport.element(at: point)))
+    }
+
+    func window(containing hit: Element) throws -> Element? {
       if try read(.role, of: hit) == .window { return hit }
       return try relatedElement(kAXWindowAttribute, of: hit)
     }

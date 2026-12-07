@@ -4,7 +4,7 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test func projectsWindowFieldsWithoutChangingLegacyRepliesOrRegisteringRuns() throws {
+@Test @MainActor func projectsWindowFieldsWithoutChangingLegacyRepliesOrRegisteringRuns() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let id = UInt32.max
@@ -50,7 +50,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test func rejectsInvalidWindowDetailsRequests() throws {
+@Test @MainActor func rejectsInvalidWindowDetailsRequests() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in
@@ -87,7 +87,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try selectorWireReply("window.get", version: version, fields: valid, at: endpoint).error == .invalidRequest)
 }
 
-@Test func olderServiceRejectsProjectionAsADistinctMethod() throws {
+@Test @MainActor func olderServiceRejectsProjectionAsADistinctMethod() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -103,7 +103,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowDetails(1, fields: [.title], at: endpoint).error == .unsupportedMethod)
 }
 
-@Test func windowDetailsRequiresAnExplicitHostCallback() throws {
+@Test @MainActor func windowDetailsRequiresAnExplicitHostCallback() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindows: { _ in
@@ -115,7 +115,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowDetails(1, fields: [.title], at: endpoint).error == .unsupportedMethod)
 }
 
-@Test func windowDetailsRejectsInvalidHostResultsAndBoundsTheResponse() throws {
+@Test @MainActor func windowDetailsRejectsInvalidHostResultsAndBoundsTheResponse() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in
@@ -136,7 +136,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowDetails(5, fields: [.title], at: endpoint).error == .responseTooLarge)
 }
 
-@Test func windowDetailsClientRejectsMismatchedResultsFromPeers() throws {
+@Test @MainActor func windowDetailsClientRejectsMismatchedResultsFromPeers() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -161,7 +161,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test func windowDetailsRejectsOutOfRangeHostAndPeerValues() throws {
+@Test @MainActor func windowDetailsRejectsOutOfRangeHostAndPeerValues() throws {
   let endpoint = temporaryEndpoint()
   let peerEndpoint = temporaryEndpoint()
   defer {
@@ -207,7 +207,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test func windowDetailsAcceptsNumericBoundariesAndNegativeFrameOrigins() throws {
+@Test @MainActor func windowDetailsAcceptsNumericBoundariesAndNegativeFrameOrigins() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let frame = ServiceIPC.WindowList.Row.Frame(x: -2, y: -3, width: 0, height: 0)

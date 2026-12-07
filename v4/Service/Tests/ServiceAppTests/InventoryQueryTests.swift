@@ -134,6 +134,104 @@ import Testing
   }
 }
 
+@Test(arguments: [
+  (ServiceIPC.DisplayPosition.north, UInt32(2)), (.east, 3), (.south, 4), (.west, 5),
+])
+func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
+  position: ServiceIPC.DisplayPosition, expected: UInt32,
+) throws {
+  let displays: [Spaces.Display] = [
+    .init(id: 9, uuid: nil, frame: CGRect(x: 100, y: -100, width: 100, height: 100)), // corner only
+    .init(id: 1, uuid: nil, frame: CGRect(x: 0, y: 0, width: 100, height: 100)),
+    .init(id: 6, uuid: nil, frame: CGRect(x: 205, y: 0, width: 100, height: 100)), // farther east
+    .init(id: 2, uuid: nil, frame: CGRect(x: -30, y: -100, width: 100, height: 100)),
+    .init(id: 3, uuid: nil, frame: CGRect(x: 100, y: -25, width: 400, height: 50)),
+    .init(id: 7, uuid: nil, frame: CGRect(x: 100, y: 25, width: 100, height: 50)), // ties 3
+    .init(id: 4, uuid: nil, frame: CGRect(x: 40, y: 100, width: 100, height: 100)),
+    .init(id: 5, uuid: nil, frame: CGRect(x: -100, y: 20, width: 100, height: 100)),
+  ]
+
+  #expect(try InventoryQuery.directionalDisplay(position, from: 1, in: displays).displays.map(\.id) == [expected])
+  #expect(throws: ServiceIPC.Failure.queryTargetNotFound) {
+    try InventoryQuery.directionalDisplay(position, from: 1, in: Array(displays.prefix(2)))
+  }
+  #expect(throws: ServiceIPC.Failure.queryCurrentUnavailable) {
+    try InventoryQuery.directionalDisplay(position, from: nil, in: displays)
+  }
+}
+
+@Test func mouseDisplayAndSpaceRequireAnUnambiguousNativeJoin() throws {
+  let left = Spaces.Display(id: 1, uuid: nil, frame: CGRect(x: -100, y: 0, width: 100, height: 100))
+  let right = Spaces.Display(id: 2, uuid: nil, frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+  let mirror = Spaces.Display(id: 3, uuid: nil, frame: left.frame)
+  let point = CGPoint(x: -10, y: 20)
+  let displays = [left, right]
+  let groups = [spaceGroup(displayID: 2, spaceIDs: [30], currentSpaceID: 30),
+                spaceGroup(displayID: 1, spaceIDs: [10, 20], currentSpaceID: 20)]
+  let inventory = Spaces.Inventory(displays: displays, spaceGroups: groups)
+
+  #expect(try InventoryQuery.mouseDisplay(at: point, in: displays).displays.map(\.id) == [1])
+  #expect(try InventoryQuery.mouseSpace(at: point, in: inventory).groups.flatMap(\.spaces).map(\.id) == [20])
+  #expect(throws: ServiceIPC.Failure.queryTargetNotFound) {
+    try InventoryQuery.mouseDisplay(at: CGPoint(x: -101, y: 99), in: displays)
+  }
+  #expect(throws: ServiceIPC.Failure.queryPointerUnavailable) {
+    try InventoryQuery.mouseDisplay(at: point, in: displays + [mirror])
+  }
+  for unavailable in [
+    Spaces.Inventory(displays: displays, spaceGroups: nil),
+    Spaces.Inventory(displays: displays, spaceGroups: [groups[0]]),
+    Spaces.Inventory(displays: displays, spaceGroups: [spaceGroup(displayID: 1, spaceIDs: [20])]),
+    Spaces.Inventory(displays: displays, spaceGroups: groups + [spaceGroup(displayID: 2, spaceIDs: [20])]),
+  ] {
+    #expect(throws: ServiceIPC.Failure.queryPointerUnavailable) {
+      try InventoryQuery.mouseSpace(at: point, in: unavailable)
+    }
+  }
+}
+
+@MainActor
+@Test func mouseWindowJoinsOneFreshOnScreenRowByWindowIDAndOwner() async throws {
+  let point = CGPoint(x: -10, y: 20)
+  let row: [String: Any] = [
+    kCGWindowNumber as String: UInt32(31), kCGWindowOwnerPID as String: pid_t(42),
+    kCGWindowOwnerName as String: "Example", kCGWindowLayer as String: 0,
+    kCGWindowBounds as String: CGRect(x: -20, y: 0, width: 100, height: 100).dictionaryRepresentation,
+  ]
+  var rows = [row]
+  var trusted = true
+  let sources = WindowQuery.Sources(nativeRows: { options in
+    #expect(options == [.optionOnScreenOnly, .excludeDesktopElements])
+    return rows
+  }, isAccessibilityTrusted: { trusted }, spaceIDs: { _ in [20] }, frontmostApplication: {
+    Issue.record("A pointer query must not read focus")
+    return nil
+  })
+
+  let result = try await WindowQuery.mouse(using: sources, pointer: { point }) { sampled in
+    #expect(sampled == point)
+    return (31, 42)
+  }
+  #expect(result.windows.map(\.id) == [31])
+  #expect(result.focusedWindowID == nil)
+  await #expect(throws: ServiceIPC.Failure.queryTargetNotFound) {
+    try await WindowQuery.mouse(using: sources, pointer: { point }) { _ in nil }
+  }
+  for snapshot in [[], [row.merging([kCGWindowOwnerPID as String: pid_t(43)]) { _, updated in updated }], [row, row]] {
+    rows = snapshot
+    await #expect(throws: ServiceIPC.Failure.queryPointerUnavailable) {
+      try await WindowQuery.mouse(using: sources, pointer: { point }) { _ in (31, 42) }
+    }
+  }
+  trusted = false
+  await #expect(throws: ServiceIPC.Failure.accessibilityRequired) {
+    try await WindowQuery.mouse(using: sources, pointer: { point }) { _ in
+      Issue.record("Untrusted queries must not hit-test")
+      return nil
+    }
+  }
+}
+
 @Test func indexQueriesUseVerifiedOrderInsteadOfNativeIDsOrInventoryOrder() throws {
   let displayUUID = UUID()
   let spaceUUID = UUID()

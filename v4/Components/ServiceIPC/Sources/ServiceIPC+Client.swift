@@ -35,6 +35,18 @@ public extension ServiceIPC {
     try request(.windowCurrent, at: endpoint)
   }
 
+  static func windowMouse(at endpoint: Endpoint) throws -> Response {
+    try request(.windowMouse, at: endpoint)
+  }
+
+  static func spaceMouse(at endpoint: Endpoint) throws -> Response {
+    try request(.spaceMouse, at: endpoint)
+  }
+
+  static func displayPosition(_ position: DisplayPosition, at endpoint: Endpoint) throws -> Response {
+    try request(.displayPosition, at: endpoint, selector: position.rawValue)
+  }
+
   static func windowGet(_ id: UInt32, at endpoint: Endpoint) throws -> Response {
     try request(.windowGet, at: endpoint, windowID: id)
   }
@@ -71,7 +83,7 @@ public extension ServiceIPC {
 
   /// Selects one display in the Service's display order.
   static func displayOrdered(_ selector: OrderedSelector, at endpoint: Endpoint) throws -> Response {
-    try request(.displayOrdered, at: endpoint, orderedSelector: selector)
+    try request(.displayOrdered, at: endpoint, selector: selector.rawValue)
   }
 
   static func displayList(onSpace id: UInt64, at endpoint: Endpoint) throws -> Response {
@@ -103,7 +115,7 @@ public extension ServiceIPC {
 
   /// Selects one Space in the Service's Space order.
   static func spaceOrdered(_ selector: OrderedSelector, at endpoint: Endpoint) throws -> Response {
-    try request(.spaceOrdered, at: endpoint, orderedSelector: selector)
+    try request(.spaceOrdered, at: endpoint, selector: selector.rawValue)
   }
 
   static func spaceGet(_ id: UInt64, at endpoint: Endpoint) throws -> Response {
@@ -166,7 +178,7 @@ public extension ServiceIPC {
     let request: Request
     let fields: [String]?
     let query: InventoryListQuery?
-    let selector: OrderedSelector?
+    let selector: String?
 
     private enum CodingKeys: String, CodingKey { case fields, query, selector }
 
@@ -186,7 +198,7 @@ public extension ServiceIPC {
     commandID: String? = nil, commandArgument: String? = nil, applicationBundleID: String? = nil,
     windowScope: WindowScope? = nil, runID: UUID? = nil,
     displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil, windowFields: [WindowField]? = nil,
-    projection: ProjectionSelection? = nil, index: UInt32? = nil, orderedSelector: OrderedSelector? = nil,
+    projection: ProjectionSelection? = nil, index: UInt32? = nil, selector: String? = nil,
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
@@ -201,7 +213,7 @@ public extension ServiceIPC {
     do {
       frame = try Socket.encodeFrame(OutgoingRequest(
         request: request, fields: windowFields?.map(\.rawValue) ?? projection?.fields,
-        query: projection?.query, selector: orderedSelector,
+        query: projection?.query, selector: selector,
       ))
     } catch Failure.responseTooLarge {
       throw Failure.invalidRequest
@@ -241,14 +253,17 @@ public extension ServiceIPC {
     if response.workflowRun != nil { payloads.append(.workflowRun) }
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
-    if response.windowList != nil { payloads.append(.windowList) }
+    if let windows = response.windowList {
+      guard method != .windowMouse || windows.isValidPointerResult else { throw Failure.invalidResponse }
+      payloads.append(.windowList)
+    }
     if let details = response.windowDetails {
       guard let windowID = request.windowID, let windowFields,
             details.matches(windowID, requestedFields: windowFields) else { throw Failure.invalidResponse }
 
       payloads.append(.windowDetails)
     }
-    let requiresSingleResult = method.isIndexQuery || method.isOrderedQuery
+    let requiresSingleResult = method.isIndexQuery || method.isOrderedQuery || method.isPositionQuery
 
     if let displays = response.displayList {
       guard !requiresSingleResult || displays.isValidSingleResult else { throw Failure.invalidResponse }
@@ -281,10 +296,10 @@ public extension ServiceIPC {
          .commandRunWithOutputTracked: Method.commandRun
     case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
     case .displayGet, .displayListOnSpace, .displayListOnWindow, .displayCurrent, .displayAtIndex,
-         .displayOrdered: Method.displayList
+         .displayOrdered, .displayPosition: Method.displayList
     case .spaceGet, .spaceListOnDisplay, .spaceListForWindow, .spaceCurrent, .spaceAtIndex,
-         .spaceOrdered: Method.spaceList
-    case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent: Method.windowList
+         .spaceOrdered, .spaceMouse: Method.spaceList
+    case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent, .windowMouse: Method.windowList
     default: method
     }
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import ServiceIPC
 import Spaces
 
@@ -49,6 +50,82 @@ enum InventoryQuery {
     }
 
     return selection
+  }
+
+  @MainActor
+  static func display(_ position: ServiceIPC.DisplayPosition) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
+    if position == .mouse {
+      return try mouseDisplay(at: CGEvent(source: nil)?.location, in: Spaces.onlineDisplays())
+    }
+
+    let current = Spaces.currentActiveDisplays()
+    return try directionalDisplay(position, from: current.displayID, in: current.inventory.displays)
+  }
+
+  @MainActor
+  static func mouseSpace() throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
+    try mouseSpace(at: CGEvent(source: nil)?.location, in: Spaces.inventory())
+  }
+
+  static func directionalDisplay(
+    _ position: ServiceIPC.DisplayPosition, from currentID: UInt32?, in activeDisplays: [Spaces.Display]?,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
+    guard position != .mouse else { throw .invalidRequest }
+    guard let displays = activeDisplays else { throw .displayQueryFailed }
+    let origins = displays.filter { $0.id == currentID }
+    guard let source = origins.first?.frame, origins.count == 1 else { throw .queryCurrentUnavailable }
+
+    var best: (display: Spaces.Display, distance: CGFloat)?
+    for display in displays where display.id != currentID {
+      let target = display.frame
+      let overlapsX = target.maxX > source.minX && target.minX < source.maxX
+      let overlapsY = target.maxY > source.minY && target.minY < source.maxY
+      let distance: CGFloat
+      switch position {
+      case .north where overlapsX && target.minY < source.maxY: distance = abs(source.minY - target.maxY)
+      case .east where overlapsY && target.maxX > source.minX: distance = abs(target.minX - source.maxX)
+      case .south where overlapsX && target.maxY > source.minY: distance = abs(target.minY - source.maxY)
+      case .west where overlapsY && target.minX < source.maxX: distance = abs(source.minX - target.maxX)
+      default: continue
+      }
+      // yabai compares whole-point edge gaps and keeps the first active display on ties.
+      let gap = distance.rounded(.towardZero)
+      if best.map({ gap < $0.distance }) ?? true { best = (display, gap) }
+    }
+    guard let best else { throw .queryTargetNotFound }
+
+    return try self.displays([best.display])
+  }
+
+  static func mouseDisplay(
+    at point: CGPoint?, in displays: [Spaces.Display]?,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
+    try self.displays([pointerDisplay(at: point, in: displays)])
+  }
+
+  static func mouseSpace(
+    at point: CGPoint?, in inventory: Spaces.Inventory,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
+    let display = try pointerDisplay(at: point, in: inventory.displays)
+    let groups = inventory.spaceGroups?.filter { $0.displayID == display.id }
+    guard let group = groups?.first, groups?.count == 1, group.displayUUID == display.uuid,
+          let id = group.currentSpaceID, id != 0, let selection = try? spaces(.id(id), in: inventory),
+          selection.groups.first?.displayID == display.id else { throw .queryPointerUnavailable }
+
+    return selection
+  }
+
+  private static func pointerDisplay(
+    at point: CGPoint?, in displays: [Spaces.Display]?,
+  ) throws(ServiceIPC.Failure) -> Spaces.Display {
+    // Include online mirror members so overlapping bounds cannot silently select one.
+    guard let point, point.x.isFinite, point.y.isFinite, let displays else { throw .queryPointerUnavailable }
+    let matches = displays.filter { $0.frame.contains(point) }
+    guard !matches.isEmpty else { throw .queryTargetNotFound }
+    guard let display = matches.first, matches.count == 1, display.id != 0,
+          displays.filter({ $0.id == display.id }).count == 1 else { throw .queryPointerUnavailable }
+
+    return display
   }
 
   static func displayAtIndex(

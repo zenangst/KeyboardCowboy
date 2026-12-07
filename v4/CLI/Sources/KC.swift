@@ -12,6 +12,7 @@ enum KC {
          kc window get <window-id> [--json]
          kc window get <window-id> --fields <comma-separated-field-names> [--json]
          kc window get current [--json]
+         kc window get mouse [--json]
          kc window focused [--json]
          kc display list [--json]
          kc display list --space <space-id> [--json]
@@ -20,6 +21,7 @@ enum KC {
          kc display get current [--json]
          kc display get index:N [--json]
          kc display get first|last|prev|next [--json]
+         kc display get north|east|south|west|mouse [--json]
          kc space list [--json]
          kc space list --display <display-id> [--json]
          kc space list --window <window-id> [--json]
@@ -27,6 +29,7 @@ enum KC {
          kc space get current [--json]
          kc space get index:N [--json]
          kc space get first|last|prev|next [--json]
+         kc space get mouse [--json]
          kc workflow list [--json]
          kc workflow run <workflow-id> [--detach] [--run-id <uuid>] [--json]
          kc run status <run-id> [--json]
@@ -111,6 +114,8 @@ enum KC {
       runQuery(arguments.dropFirst(3), request: ServiceIPC.windowList(onSpace:at:), printText: printWindows)
     case ["window", "get", "current"], ["window", "get", "current", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.windowCurrent(at:), printText: printWindows)
+    case ["window", "get", "mouse"], ["window", "get", "mouse", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.windowMouse(at:), printText: printWindows)
     case _ where arguments.starts(with: ["window", "get"]) && arguments.dropFirst(3).first == "--fields":
       getWindowDetails(arguments.dropFirst(2))
     case _ where arguments.starts(with: ["window", "get"]):
@@ -129,7 +134,7 @@ enum KC {
       runQuery(
         arguments.dropFirst(2), request: ServiceIPC.displayGet(_:at:),
         atIndex: ServiceIPC.displayAtIndex(_:at:), ordered: ServiceIPC.displayOrdered(_:at:),
-        printText: printDisplays,
+        position: ServiceIPC.displayPosition(_:at:), printText: printDisplays,
       )
     case ["space", "list"], ["space", "list", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.spaceList(at:), printText: printSpaces)
@@ -139,6 +144,8 @@ enum KC {
       runQuery(arguments.dropFirst(3), request: ServiceIPC.spaceList(forWindow:at:), printText: printSpaces)
     case ["space", "get", "current"], ["space", "get", "current", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.spaceCurrent(at:), printText: printSpaces)
+    case ["space", "get", "mouse"], ["space", "get", "mouse", "--json"]:
+      run(json: arguments.contains("--json"), request: ServiceIPC.spaceMouse(at:), printText: printSpaces)
     case _ where arguments.starts(with: ["space", "get"]):
       runQuery(
         arguments.dropFirst(2), request: ServiceIPC.spaceGet(_:at:),
@@ -172,11 +179,13 @@ enum KC {
          ["window", "list"], ["display", "list"], ["space", "list"], ["workflow", "list"], ["command", "list"],
          ["window", "get"], ["display", "get"], ["space", "get"],
          ["window", "get", "current"], ["display", "get", "current"], ["space", "get", "current"],
+         ["window", "get", "mouse"], ["space", "get", "mouse"],
          ["window", "focused"], ["workflow", "run"], ["command", "run"], ["run", "status"], ["run", "cancel"]:
       return true
     default:
       return arguments.count == 4 && (arguments[0] == "display" || arguments[0] == "space")
-        && arguments[1] == "get" && ServiceIPC.OrderedSelector(rawValue: arguments[2]) != nil
+        && arguments[1] == "get" && (ServiceIPC.OrderedSelector(rawValue: arguments[2]) != nil
+          || (arguments[0] == "display" && ServiceIPC.DisplayPosition(rawValue: arguments[2]) != nil))
     }
   }
 
@@ -250,6 +259,7 @@ enum KC {
     request: (ID, ServiceIPC.Endpoint) throws -> ServiceIPC.Response,
     atIndex: ((UInt32, ServiceIPC.Endpoint) throws -> ServiceIPC.Response)? = nil,
     ordered: ((ServiceIPC.OrderedSelector, ServiceIPC.Endpoint) throws -> ServiceIPC.Response)? = nil,
+    position: ((ServiceIPC.DisplayPosition, ServiceIPC.Endpoint) throws -> ServiceIPC.Response)? = nil,
     printText: (ServiceIPC.Response) -> Void,
   ) {
     guard arguments.count == 1 || (arguments.count == 2 && arguments.last == "--json"),
@@ -259,6 +269,8 @@ enum KC {
     let indexPrefix = "index:"
     if let ordered, let selector = ServiceIPC.OrderedSelector(rawValue: operand) {
       run(json: json, request: { try ordered(selector, $0) }, printText: printText)
+    } else if let position, let selector = ServiceIPC.DisplayPosition(rawValue: operand) {
+      run(json: json, request: { try position(selector, $0) }, printText: printText)
     } else if let atIndex, operand.hasPrefix(indexPrefix) {
       guard let index: UInt32 = selectorID(String(operand.dropFirst(indexPrefix.count))) else { invalidUsage() }
 

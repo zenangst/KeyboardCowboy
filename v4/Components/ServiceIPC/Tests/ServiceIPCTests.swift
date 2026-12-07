@@ -30,7 +30,8 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
   }
 }
 
-@Test func exchangesStatusAndRejectsUnknownRequests() throws {
+// Keep blocking IPC clients off the cooperative pool used by the server callbacks.
+@Test @MainActor func exchangesStatusAndRejectsUnknownRequests() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint) { status }
@@ -71,7 +72,7 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
   #expect(try ServiceIPC.status(at: endpoint).status == status)
 }
 
-@Test func exchangesWindowQueriesAndLargeWindowLists() throws {
+@Test @MainActor func exchangesWindowQueriesAndLargeWindowLists() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let rows = (1 ... 250).map { index in
@@ -97,7 +98,7 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
   #expect(try ServiceIPC.windowList(.visible, at: endpoint).windowList?.windows == [])
 }
 
-@Test func rejectsUnexpectedArgumentsOnReadOnlyRequests() throws {
+@Test @MainActor func rejectsUnexpectedArgumentsOnReadOnlyRequests() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint) { status }
@@ -128,6 +129,7 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
 }
 
 @Test(arguments: ["display.list", "space.list"])
+@MainActor
 func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
@@ -163,7 +165,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   }
 }
 
-@Test func exchangesDisplayAndSpaceListsWithoutRegisteringRuns() throws {
+@Test @MainActor func exchangesDisplayAndSpaceListsWithoutRegisteringRuns() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let uuid = UUID()
@@ -193,7 +195,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   }
 }
 
-@Test func displayAndSpaceQueriesReturnTypedFailures() throws {
+@Test @MainActor func displayAndSpaceQueriesReturnTypedFailures() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, listDisplays: { () throws(ServiceIPC.Failure) in
@@ -207,7 +209,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(try ServiceIPC.spaceList(at: endpoint).error == .spaceQueryUnavailable)
 }
 
-@Test func inventoryQueriesUseBoundedListFrames() throws {
+@Test @MainActor func inventoryQueriesUseBoundedListFrames() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let row = ServiceIPC.DisplayList.Row(id: 1, uuid: UUID(), frame: .init(x: 0, y: 0, width: 640, height: 480))
@@ -226,7 +228,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(try ServiceIPC.spaceList(at: endpoint).error == .responseTooLarge)
 }
 
-@Test func rejectsMismatchedInventoryRepliesAndAcceptsLegacyStatus() throws {
+@Test @MainActor func rejectsMismatchedInventoryRepliesAndAcceptsLegacyStatus() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -256,7 +258,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(response.spaceList == nil)
 }
 
-@Test func exchangesWorkflowListsLargerThanTheStatusFrame() throws {
+@Test @MainActor func exchangesWorkflowListsLargerThanTheStatusFrame() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let rows = (0 ..< 100).reversed().map { index in
@@ -276,7 +278,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(response.error == nil)
 }
 
-@Test func oversizedWorkflowListReturnsAnExplicitError() throws {
+@Test @MainActor func oversizedWorkflowListReturnsAnExplicitError() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let row = ServiceIPC.WorkflowList.Row(
@@ -290,7 +292,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(try ServiceIPC.status(at: endpoint).status == status)
 }
 
-@Test func runsOnlyWithAWorkflowIDAndReturnsTypedCompletion() throws {
+@Test @MainActor func runsOnlyWithAWorkflowIDAndReturnsTypedCompletion() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { id async throws(ServiceIPC.Failure) in
@@ -325,7 +327,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   }
 }
 
-@Test func listsAndRunsOnlyAllowlistedCommands() throws {
+@Test @MainActor func listsAndRunsOnlyAllowlistedCommands() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument, bundleID, _ async throws(ServiceIPC.Failure) in
@@ -432,7 +434,7 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(try Data(contentsOf: endpoint.socket) == marker)
 }
 
-@Test func outputRequestsAreShortcutOnlyAndUseABoundedResponse() throws {
+@Test @MainActor func outputRequestsAreShortcutOnlyAndUseABoundedResponse() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let text = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)

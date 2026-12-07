@@ -76,6 +76,16 @@ public extension Spaces {
     }
   }
 
+  /// Reads active displays in Core Graphics order with a verified menu-bar display.
+  @MainActor
+  static func currentActiveDisplays() -> CurrentInventory {
+    withActiveInventorySignals { readDisplayIdentifier, _ in
+      currentInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: { nil }) {
+        Inventory(displays: readDisplays(CGGetActiveDisplayList), spaceGroups: nil)
+      }
+    }
+  }
+
   /// Reads the ordered inventory bracketed by independent observations of the global display and Space.
   @MainActor
   static func relativeInventory() -> RelativeInventory {
@@ -172,12 +182,18 @@ public extension Spaces {
   /// Reads online displays without querying managed Space data.
   @MainActor
   static func onlineDisplays() -> [Display]? {
+    readDisplays(CGGetOnlineDisplayList)
+  }
+
+  private static func readDisplays(
+    _ read: (UInt32, UnsafeMutablePointer<CGDirectDisplayID>?, UnsafeMutablePointer<UInt32>?) -> CGError,
+  ) -> [Display]? {
     var count: UInt32 = 0
-    guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return nil }
+    guard read(0, nil, &count) == .success else { return nil }
     guard count > 0 else { return [] }
 
     var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-    guard CGGetOnlineDisplayList(count, &ids, &count) == .success,
+    guard read(count, &ids, &count) == .success,
           count <= ids.count else { return nil }
 
     return ids.prefix(Int(count)).compactMap { id in

@@ -50,6 +50,13 @@ public extension ServiceIPC {
     public let windows: [Row]
     public let focusedWindowID: UInt32?
 
+    var isValidPointerResult: Bool {
+      guard windows.count == 1, let window = windows.first else { return false }
+
+      return window.id != 0 && window.pid > 0 && window.isOnScreen && window.frame.isValid
+        && (focusedWindowID == nil || focusedWindowID == window.id)
+    }
+
     public init(windows: [Row], focusedWindowID: UInt32?) {
       self.windows = windows
       self.focusedWindowID = focusedWindowID

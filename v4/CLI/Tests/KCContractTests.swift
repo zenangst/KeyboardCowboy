@@ -36,13 +36,16 @@ private let orderedSelectors = ["first", "last", "prev", "next"]
 private let orderedQueries = ["display", "space"].flatMap { command in
   orderedSelectors.map { ([command, "get", $0], "\(command).ordered") }
 }
+private let positionQueries = ["north", "east", "south", "west", "mouse"].map {
+  (["display", "get", $0], "display.position")
+} + [(["space", "get", "mouse"], "space.mouse"), (["window", "get", "mouse"], "window.mouse")]
 
 @Test(arguments: [
   [], ["status"], ["window"], ["display"], ["space"], ["workflow"], ["command"], ["run"],
   ["window", "list"], ["display", "list"], ["space", "list"], ["workflow", "list"], ["command", "list"],
   ["window", "get"], ["display", "get"], ["space", "get"], ["window", "focused"],
   ["workflow", "run"], ["command", "run"], ["run", "status"], ["run", "cancel"],
-] + currentQueries.map(\.0) + orderedQueries.map(\.0), ["--help", "-h"])
+] + currentQueries.map(\.0) + orderedQueries.map(\.0) + positionQueries.map(\.0), ["--help", "-h"])
 func helpIsAvailableOffline(topic: [String], flag: String) throws {
   let fixture = try EndpointFixture()
   let result = try fixture.withListener { _ in try fixture.run(topic + [flag]) }
@@ -59,10 +62,12 @@ func helpIsAvailableOffline(topic: [String], flag: String) throws {
   #expect(result.stdout.contains("kc display get current [--json]"))
   #expect(result.stdout.contains("kc display get index:N [--json]"))
   #expect(result.stdout.contains("kc display get first|last|prev|next [--json]"))
+  #expect(result.stdout.contains("kc display get north|east|south|west|mouse [--json]"))
   #expect(result.stdout.contains("kc space get <space-id> [--json]"))
   #expect(result.stdout.contains("kc space get current [--json]"))
   #expect(result.stdout.contains("kc space get index:N [--json]"))
   #expect(result.stdout.contains("kc space get first|last|prev|next [--json]"))
+  #expect(result.stdout.contains("kc space get mouse [--json]"))
   #expect(result.stdout.contains("index:N selects a one-based position"))
   #expect(result.stdout.contains("Spaces use Mission Control order"))
   #expect(!result.stdout.contains("kc window get index:"))
@@ -71,6 +76,7 @@ func helpIsAvailableOffline(topic: [String], flag: String) throws {
   #expect(result.stdout.contains("kc space list --window <window-id> [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> [--json]"))
   #expect(result.stdout.contains("kc window get current [--json]"))
+  #expect(result.stdout.contains("kc window get mouse [--json]"))
   #expect(result.stdout.contains("kc window get <window-id> --fields <comma-separated-field-names> [--json]"))
   #expect(result.stdout.contains(ServiceIPC.WindowField.allCases.map(\.rawValue).joined(separator: ", ")))
   #expect(result.stdout.contains("kc window list --display <display-id> [--json]"))
@@ -292,7 +298,7 @@ func invalidMembershipSelectorsPrintUsageOffline(prefix: [String], overflow: Str
     ["run", "status", chosenRunID.uuidString], ["run", "cancel", chosenRunID.uuidString],
     ["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString],
     ["display", "list"], ["space", "list"],
-  ] + (nativeSelectors + currentQueries + indexQueries + orderedQueries).map(\.0) {
+  ] + (nativeSelectors + currentQueries + indexQueries + orderedQueries + positionQueries).map(\.0) {
     let json = try fixture.run(args + ["--json"])
     #expect(json.code == 3)
     #expect(try json.decode().error == .unavailable)
@@ -415,7 +421,7 @@ func inventoryErrorsPreserveServiceFailureWithoutRetrying(command: String, query
   }
 }
 
-@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries)
+@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries + positionQueries)
 func inventorySelectorsSendExactRequestsAndReuseInventoryOutput(arguments: [String], method: String) throws {
   let fixture = try EndpointFixture()
   let expectedIndex: UInt32? = switch method {
@@ -423,7 +429,7 @@ func inventorySelectorsSendExactRequestsAndReuseInventoryOutput(arguments: [Stri
   case "space.at-index": .max
   default: nil
   }
-  let expectedSelector = method.hasSuffix(".ordered") ? arguments[2] : nil
+  let expectedSelector = method.hasSuffix(".ordered") || method == "display.position" ? arguments[2] : nil
   let currentSpaceID: UInt64 = method == "space.current" ? .max : 1
   let display = ServiceIPC.DisplayList(displays: [
     .init(id: .max, uuid: nil, frame: .init(x: 0, y: 0, width: 1920, height: 1080)),
@@ -435,7 +441,7 @@ func inventorySelectorsSendExactRequestsAndReuseInventoryOutput(arguments: [Stri
   ])
   let window = ServiceIPC.WindowList(windows: [
     .init(
-      id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: false,
+      id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: method == "window.mouse",
       frame: .init(x: 0, y: 0, width: 400, height: 300), spaceIDs: [.max],
     ),
   ], focusedWindowID: method == "window.current" ? .max : nil)
@@ -660,16 +666,20 @@ func inventoryProjectionsSendExactSelectorsAndPrintNoRowsForEmptyLists(
   #expect(response.windowDetails == nil)
 }
 
-@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries)
+@Test(arguments: nativeSelectors + currentQueries + indexQueries + orderedQueries + positionQueries)
 func inventorySelectorsPreserveFailuresWithoutFallingBack(arguments: [String], method: String) throws {
   let fixture = try EndpointFixture()
-  let expectedSelector = method.hasSuffix(".ordered") ? arguments[2] : nil
+  let expectedSelector = method.hasSuffix(".ordered") || method == "display.position" ? arguments[2] : nil
   let failures: [ServiceIPC.Failure] = switch method {
   case "display.ordered", "space.ordered":
     [.unsupportedMethod, .queryTargetNotFound, .queryOrderUnavailable]
       + (expectedSelector == "prev" || expectedSelector == "next" ? [.queryCurrentUnavailable] : [])
   case "display.at-index", "space.at-index": [.unsupportedMethod, .queryTargetNotFound, .queryOrderUnavailable]
   case "display.current", "space.current", "window.current": [.unsupportedMethod, .queryCurrentUnavailable]
+  case "display.position" where expectedSelector != "mouse":
+    [.unsupportedMethod, .queryTargetNotFound, .queryCurrentUnavailable, .displayQueryFailed]
+  case "display.position", "space.mouse": [.unsupportedMethod, .queryTargetNotFound, .queryPointerUnavailable]
+  case "window.mouse": [.unsupportedMethod, .queryTargetNotFound, .queryPointerUnavailable, .accessibilityRequired]
   default: [.unsupportedMethod, .queryTargetNotFound, .queryMembershipUnavailable]
   }
   for failure in failures {

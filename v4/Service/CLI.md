@@ -12,15 +12,15 @@ kc status [--json]
 kc display list [--fields <name,name,...>] [--json]
 kc display list --space <space-id> [--json]
 kc display list --window <window-id> [--json]
-kc display get <display-id|current|index:N|first|last|prev|next> [--json]
+kc display get <display-id|current|index:N|first|last|prev|next|north|east|south|west|mouse> [--json]
 kc space list [--fields <name,name,...>] [--json]
 kc space list --display <display-id> [--json]
 kc space list --window <window-id> [--json]
-kc space get <space-id|current|index:N|first|last|prev|next> [--json]
+kc space get <space-id|current|index:N|first|last|prev|next|mouse> [--json]
 kc window list [--all] [--fields <name,name,...>] [--json]
 kc window list --display <display-id> [--json]
 kc window list --space <space-id> [--json]
-kc window get <window-id|current> [--json]
+kc window get <window-id|current|mouse> [--json]
 kc window get <window-id> --fields <name,name,...> [--json]
 kc window focused [--json]
 kc workflow list [--json]
@@ -127,6 +127,21 @@ Space, without wrapping. Space neighbors can cross displays. An unknown
 current item returns `queryCurrentUnavailable`; a known edge with no
 neighbor returns `queryTargetNotFound`. These lookups do not switch
 displays or Spaces.
+
+On macOS 27, `display get north|east|south|west` selects the nearest
+active display in that direction from the verified menu-bar display.
+Displays must overlap on the perpendicular axis; equal edge distances
+keep Core Graphics order. A known edge returns `queryTargetNotFound`.
+
+`display get mouse` selects the display containing the pointer.
+`space get mouse` selects that display's current Space (macOS 27), not
+the globally active Space. `window get mouse` requires Accessibility:
+it hit-tests once at the pointer and verifies the window ID and owner
+against on-screen Quartz data. It does not check or change focus.
+Ambiguous displays (including overlapping mirrors), unlinked Space
+groups, and unverifiable window hits return `queryPointerUnavailable`
+instead of falling back. These selectors reuse the existing inventory
+response shapes and require a Service that supports them.
 
 ## Window queries
 

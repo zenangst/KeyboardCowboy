@@ -6,7 +6,7 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test func routesInventorySelectorsWithoutRegisteringRuns() throws {
+@Test @MainActor func routesInventorySelectorsWithoutRegisteringRuns() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let display = ServiceIPC.DisplayList.Row(
@@ -102,6 +102,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   ("window.list-on-display", "displayID", "windowID"),
   ("window.list-on-space", "spaceID", "displayID"),
 ])
+@MainActor
 func rejectsMalformedInventorySelectors(method: String, selector: String, otherSelector: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
@@ -150,7 +151,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(legacyList.error == .invalidRequest)
 }
 
-@Test func olderServiceRejectsSelectorsWithoutReturningItsUnfilteredLists() throws {
+@Test @MainActor func olderServiceRejectsSelectorsWithoutReturningItsUnfilteredLists() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   // Emulate a peer that knows the original inventory methods and ignores extra request fields.
@@ -178,7 +179,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test func reverseInventorySelectorsRequireExplicitHostCallbacks() throws {
+@Test @MainActor func reverseInventorySelectorsRequireExplicitHostCallbacks() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(
@@ -193,7 +194,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test func inventorySelectorsRejectMismatchedReplyPayloads() throws {
+@Test @MainActor func inventorySelectorsRejectMismatchedReplyPayloads() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -205,7 +206,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.spaceList(forWindow: 1, at: endpoint) }
 }
 
-@Test func inventorySelectorsUseBoundedListFrames() throws {
+@Test @MainActor func inventorySelectorsUseBoundedListFrames() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let row = ServiceIPC.WindowList.Row(

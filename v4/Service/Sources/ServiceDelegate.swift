@@ -104,6 +104,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         }
 
         return try await InventoryQuery.spaceOrdered(selector, in: Spaces.orderedInventory())
+      }, displayPosition: { position async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.display(position)
+      }, spaceMouse: { () async throws(ServiceIPC.Failure) in
+        try await InventoryQuery.mouseSpace()
+      }, windowMouse: { () async throws(ServiceIPC.Failure) in
+        try await WindowQuery.mouse()
       }, status: { state.withLock { $0.status } })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")

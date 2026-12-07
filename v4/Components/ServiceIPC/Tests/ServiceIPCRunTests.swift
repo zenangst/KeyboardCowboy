@@ -21,7 +21,7 @@ import Testing
   }
 }
 
-@Test func olderServiceRejectsTrackedBlockingMethodsBeforeExecution() throws {
+@Test @MainActor func olderServiceRejectsTrackedBlockingMethodsBeforeExecution() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let methods = OSAllocatedUnfairLock(initialState: [String]())
@@ -71,7 +71,7 @@ import Testing
   ])
 }
 
-@Test func sdkCanRecoverAKnownRunIDAfterLosingItsReply() throws {
+@Test @MainActor func sdkCanRecoverAKnownRunIDAfterLosingItsReply() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let recorded = OSAllocatedUnfairLock(initialState: UUID?.none)
@@ -98,7 +98,7 @@ import Testing
   #expect(try ServiceIPC.runStatus(id, at: endpoint).run == .init(id: id, state: .succeeded))
 }
 
-@Test func blockingRunsKeepTheirReplyShapeAndExposeTerminalOutcomes() throws {
+@Test @MainActor func blockingRunsKeepTheirReplyShapeAndExposeTerminalOutcomes() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let stdout = String(repeating: "private stdout\n", count: 1024)
@@ -149,7 +149,9 @@ import Testing
   #expect(try ServiceIPC.cancelRun(missingID, at: endpoint).error == .runNotFound)
 }
 
-@Test(.timeLimit(.minutes(1))) func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async throws {
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (release, releaseRun) = AsyncStream<Void>.makeStream()
@@ -186,6 +188,7 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+@MainActor
 func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellation: Bool) async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
@@ -222,7 +225,9 @@ func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellat
   #expect(try ServiceIPC.cancelRun(id, at: endpoint).run == expected)
 }
 
-@Test(.timeLimit(.minutes(1))) func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws {
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (started, signalStarted) = AsyncStream<Void>.makeStream()
@@ -327,7 +332,9 @@ func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellat
   await task.value
 }
 
-@Test(.timeLimit(.minutes(1))) func completedHistoryEvictsStatusButPreservesActiveRunsAndReservedIDs() async throws {
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func completedHistoryEvictsStatusButPreservesActiveRunsAndReservedIDs() async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (release, releaseRun) = AsyncStream<Void>.makeStream()
@@ -373,7 +380,9 @@ func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellat
   ).workflowRun == .succeeded)
 }
 
-@Test(.timeLimit(.minutes(1))) func exhaustingRunIDReservationsFailsClosedWithoutBlockingLegacyRuns() throws {
+@Test(.timeLimit(.minutes(1)))
+@MainActor
+func exhaustingRunIDReservationsFailsClosedWithoutBlockingLegacyRuns() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { _ in .succeeded }, status: runTestStatus)
@@ -393,6 +402,7 @@ func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellat
   #expect(try ServiceIPC.runWorkflow("workflow", at: endpoint).workflowRun == .succeeded)
 }
 
+@MainActor
 private func waitForRun(
   _ id: UUID, state: ServiceIPC.Run.State, at endpoint: ServiceIPC.Endpoint,
 ) async throws -> ServiceIPC.Run {

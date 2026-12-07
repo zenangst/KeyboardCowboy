@@ -141,6 +141,10 @@ public enum ServiceIPC {
     public var requiresCurrent: Bool { self == .prev || self == .next }
   }
 
+  public enum DisplayPosition: String, Codable, Sendable {
+    case north, east, south, west, mouse
+  }
+
   public enum DisplayOwnerSelector: Sendable, Equatable {
     case space(UInt64)
     case window(UInt32)
@@ -199,6 +203,7 @@ public enum ServiceIPC {
     case queryMembershipUnavailable
     /// The current display, Space, or window is unknown or changed during the query.
     case queryCurrentUnavailable
+    case queryPointerUnavailable
     /// The Service could not determine the ordering of displays or Spaces.
     case queryOrderUnavailable
     case runNotFound, runCancelled, runIDAlreadyExists, runCapacityReached, runIDCapacityReached
@@ -238,6 +243,7 @@ public enum ServiceIPC {
       case .queryTargetNotFound: "The Service could not find the requested display, Space, or window."
       case .queryMembershipUnavailable: "The Service could not determine the requested display or Space membership."
       case .queryCurrentUnavailable: "The Service could not determine the current display, Space, or window."
+      case .queryPointerUnavailable: "The Service could not verify the display, Space, or window under the pointer."
       case .queryOrderUnavailable: "The Service could not determine the order of displays or Spaces."
       case .runNotFound: "No run with that ID is retained by the Service."
       case .runCancelled: "The run was cancelled. Actions already taken were not undone."
@@ -292,6 +298,9 @@ public enum ServiceIPC {
     case spaceAtIndex = "space.at-index"
     case displayOrdered = "display.ordered"
     case spaceOrdered = "space.ordered"
+    case displayPosition = "display.position"
+    case spaceMouse = "space.mouse"
+    case windowMouse = "window.mouse"
 
     var isDetached: Bool {
       self == .workflowRunDetached || self == .commandRunDetached
@@ -320,7 +329,8 @@ public enum ServiceIPC {
     var isInventoryQuery: Bool {
       switch self {
       case .windowList, .displayList, .spaceList, .inventoryProject, .displayCurrent, .spaceCurrent, .windowCurrent,
-           .displayAtIndex, .spaceAtIndex, .displayOrdered, .spaceOrdered: true
+           .displayAtIndex, .spaceAtIndex, .displayOrdered, .spaceOrdered,
+           .displayPosition, .spaceMouse, .windowMouse: true
       default: selectorIDField != nil
       }
     }
@@ -335,6 +345,10 @@ public enum ServiceIPC {
 
     var isOrderedQuery: Bool {
       self == .displayOrdered || self == .spaceOrdered
+    }
+
+    var isPositionQuery: Bool {
+      self == .displayPosition || self == .spaceMouse || self == .windowMouse
     }
 
     var selectorIDField: String? {
@@ -390,6 +404,7 @@ public enum ServiceIPC {
       guard let envelope = try? JSONDecoder().decode(Envelope.self, from: bytes),
             let method = Method(rawValue: envelope.method),
             method == .inventoryProject || method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery
+              || method.isPositionQuery
       else { return nil }
       return Self(protocolVersion: envelope.protocolVersion, requestID: envelope.requestID, method: envelope.method)
     }

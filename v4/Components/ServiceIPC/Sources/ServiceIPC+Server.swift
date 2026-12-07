@@ -45,6 +45,9 @@ public extension ServiceIPC {
       spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)? = nil,
       displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)? = nil,
       spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)? = nil,
+      displayPosition: (@Sendable (DisplayPosition) async throws(Failure) -> DisplayList)? = nil,
+      spaceMouse: ListSpaces? = nil,
+      windowMouse: (@Sendable () async throws(Failure) -> WindowList)? = nil,
       status: @escaping @Sendable () -> Status,
     ) throws {
       let lock = try endpoint.lockListener()
@@ -88,7 +91,8 @@ public extension ServiceIPC {
           queryDisplayOwner: queryDisplayOwner, querySpacesForWindow: querySpacesForWindow,
           projectInventory: projectInventory, currentDisplay: currentDisplay, currentSpace: currentSpace,
           currentWindow: currentWindow, displayAtIndex: displayAtIndex, spaceAtIndex: spaceAtIndex,
-          displayOrdered: displayOrdered, spaceOrdered: spaceOrdered, operations: operations,
+          displayOrdered: displayOrdered, spaceOrdered: spaceOrdered,
+          displayPosition: displayPosition, spaceMouse: spaceMouse, windowMouse: windowMouse, operations: operations,
         )
       }
       source.setCancelHandler {
@@ -119,7 +123,10 @@ public extension ServiceIPC {
       displayAtIndex: (@Sendable (UInt32) async throws(Failure) -> DisplayList)?,
       spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)?,
       displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)?,
-      spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)?, operations: Operations,
+      spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)?,
+      displayPosition: (@Sendable (DisplayPosition) async throws(Failure) -> DisplayList)?,
+      spaceMouse: ListSpaces?, windowMouse: (@Sendable () async throws(Failure) -> WindowList)?,
+      operations: Operations,
     ) throws {
       var handedOff = false
       defer { if !handedOff { close(client) } }
@@ -132,21 +139,19 @@ public extension ServiceIPC {
       if let request, request.protocolVersion == protocolVersion, let method = Method(rawValue: request.method) {
         do throws(Failure) {
           var windowFields: [WindowField]?
-          var orderedSelector: OrderedSelector?
-          if method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery || method.selectorIDField != nil {
+          var selector: String?
+          if method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery || method.isPositionQuery
+            || method.selectorIDField != nil {
             // Codable ignores unknown keys and treats null as missing. Require the exact request fields.
             var expectedKeys: Set = ["protocolVersion", "requestID", "method"]
             if let selectorID = method.selectorIDField { expectedKeys.insert(selectorID) }
             if method.isIndexQuery { expectedKeys.insert("index") }
-            if method.isOrderedQuery { expectedKeys.insert("selector") }
+            let hasSelector = method.isOrderedQuery || method == .displayPosition
+            if hasSelector { expectedKeys.insert("selector") }
             if method == .windowDetails { expectedKeys.insert("fields") }
             guard let fields = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
                   Set(fields.keys) == expectedKeys else { throw .invalidRequest }
-            if method.isOrderedQuery {
-              guard let name = fields["selector"] as? String, let selector = OrderedSelector(rawValue: name)
-              else { throw .invalidRequest }
-              orderedSelector = selector
-            }
+            if hasSelector { selector = fields["selector"] as? String }
             if method == .windowDetails {
               guard let names = fields["fields"] as? [String] else { throw .invalidRequest }
               let selection = names.compactMap(WindowField.init(rawValue:))
@@ -164,7 +169,8 @@ public extension ServiceIPC {
             projection: projection, projectInventory: projectInventory, currentDisplay: currentDisplay,
             currentSpace: currentSpace, currentWindow: currentWindow,
             displayAtIndex: displayAtIndex, spaceAtIndex: spaceAtIndex,
-            orderedSelector: orderedSelector, displayOrdered: displayOrdered, spaceOrdered: spaceOrdered,
+            selector: selector, displayOrdered: displayOrdered, spaceOrdered: spaceOrdered,
+            displayPosition: displayPosition, spaceMouse: spaceMouse, windowMouse: windowMouse,
           ) {
             let run = try operations.start(
               request, method: method, replyClient: method.isDetached ? nil : client, execute: execute,
@@ -213,9 +219,11 @@ public extension ServiceIPC {
       currentWindow: (@Sendable () async throws(Failure) -> WindowList)?,
       displayAtIndex: (@Sendable (UInt32) async throws(Failure) -> DisplayList)?,
       spaceAtIndex: (@Sendable (UInt32) async throws(Failure) -> SpaceList)?,
-      orderedSelector: OrderedSelector?,
+      selector: String?,
       displayOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> DisplayList)?,
       spaceOrdered: (@Sendable (OrderedSelector) async throws(Failure) -> SpaceList)?,
+      displayPosition: (@Sendable (DisplayPosition) async throws(Failure) -> DisplayList)?,
+      spaceMouse: ListSpaces?, windowMouse: (@Sendable () async throws(Failure) -> WindowList)?,
     ) throws(Failure) -> Execution? {
       guard method == .windowList || request.windowScope == nil else { throw .invalidRequest }
       guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
@@ -337,7 +345,7 @@ public extension ServiceIPC {
           return .spaceList(spaces)
         }
       case .displayOrdered:
-        guard let orderedSelector else { throw .invalidRequest }
+        guard let selector, let orderedSelector = OrderedSelector(rawValue: selector) else { throw .invalidRequest }
         guard let displayOrdered else { throw .unsupportedMethod }
         return { () async throws(Failure) in
           let displays = try await displayOrdered(orderedSelector)
@@ -345,12 +353,34 @@ public extension ServiceIPC {
           return .displayList(displays)
         }
       case .spaceOrdered:
-        guard let orderedSelector else { throw .invalidRequest }
+        guard let selector, let orderedSelector = OrderedSelector(rawValue: selector) else { throw .invalidRequest }
         guard let spaceOrdered else { throw .unsupportedMethod }
         return { () async throws(Failure) in
           let spaces = try await spaceOrdered(orderedSelector)
           guard spaces.isValidSingleResult else { throw .invalidResponse }
           return .spaceList(spaces)
+        }
+      case .displayPosition:
+        guard let selector, let position = DisplayPosition(rawValue: selector) else { throw .invalidRequest }
+        guard let displayPosition else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let displays = try await displayPosition(position)
+          guard displays.isValidSingleResult else { throw .invalidResponse }
+          return .displayList(displays)
+        }
+      case .spaceMouse:
+        guard let spaceMouse else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let spaces = try await spaceMouse()
+          guard spaces.isValidSingleResult else { throw .invalidResponse }
+          return .spaceList(spaces)
+        }
+      case .windowMouse:
+        guard let windowMouse else { throw .unsupportedMethod }
+        return { () async throws(Failure) in
+          let windows = try await windowMouse()
+          guard windows.isValidPointerResult else { throw .invalidResponse }
+          return .windowList(windows)
         }
       case .displayList, .spaceList, .status, .workflowList, .commandList, .runStatus, .runCancel:
         guard request.workflowID == nil, request.commandID == nil, request.commandArgument == nil
