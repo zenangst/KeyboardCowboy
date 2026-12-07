@@ -80,3 +80,45 @@ func mouseEventCreationFailureDoesNotPostPartialClick(_ failedType: CGEventType)
     }, send: { _, _ in Issue.record("Unexpected post") }, wait: { _ in Issue.record("Unexpected wait") })
   }
 }
+
+@MainActor
+@Test func `saved click sends matching up when cancelled during down`() async throws {
+  let point = CGPoint(x: 50, y: 80)
+  let task = Task {
+    var events: [CGEvent] = []
+    let posted = try Mouse.postClick(at: point, canPost: { true }, stillVerified: { true }, makeEvent: {
+      CGEvent(mouseEventSource: nil, mouseType: $0, mouseCursorPosition: $1, mouseButton: $2)
+    }, send: { event in
+      events.append(event)
+      if event.type == .leftMouseDown { withUnsafeCurrentTask { $0?.cancel() } }
+    })
+    #expect(posted)
+    #expect(Task.isCancelled)
+    #expect(events.map(\.type) == [.leftMouseDown, .leftMouseUp])
+    #expect(events.map(\.location) == [point, point])
+  }
+  try await task.value
+}
+
+@MainActor
+@Test func `saved click does not post if target changes before submission`() throws {
+  var prepared: [CGEventType] = []
+  let posted = try Mouse.postClick(at: .zero, canPost: { true }, stillVerified: {
+    #expect(prepared == [.leftMouseDown, .leftMouseUp])
+    return false
+  }, makeEvent: {
+    prepared.append($0)
+    return CGEvent(mouseEventSource: nil, mouseType: $0, mouseCursorPosition: $1, mouseButton: $2)
+  }, send: { _ in Issue.record("Unexpected post to a changed target") })
+  #expect(!posted)
+}
+
+@MainActor
+@Test func `saved click does not prepare events without permission`() {
+  #expect(throws: Mouse.PostingError.eventPostingUnavailable) {
+    try Mouse.postClick(at: .zero, canPost: { false }, stillVerified: { true }, makeEvent: { _, _, _ in
+      Issue.record("Unexpected event creation")
+      return nil
+    }, send: { _ in Issue.record("Unexpected post") })
+  }
+}

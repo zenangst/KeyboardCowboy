@@ -38,12 +38,8 @@ public enum MenuBar {
 
     return try await accessibility.withApplication(processIdentifier: processIdentifier) { session in
       try execute(
-        tokens, budget: budget, root: session.menuBar,
-        children: { element in try optional { try session.children(of: element) } ?? [] },
-        enabled: { element in try optional { try session.read(.enabled, of: element) } ?? false },
-        title: { element in try optional { try session.read(.title, of: element) } },
-        checkpoint: session.checkpoint,
-        pick: { try session.perform(.pick, on: $0) },
+        tokens, in: session, budget: budget,
+        select: { try session.perform(.pick, on: $0) },
         mapReadError: { error in
           guard let failure = error as? AccessibilitySystem.Failure, failure.kind == .cannotComplete else {
             return error
@@ -53,6 +49,20 @@ public enum MenuBar {
         },
       )
     }
+  }
+
+  static func execute(
+    _ tokens: [Token], in session: AccessibilitySystem.Session, budget: AccessibilitySystem.TraversalBudget,
+    select: (AccessibilitySystem.Element) throws -> Void,
+    mapReadError: (any Error) -> any Error = { $0 },
+  ) throws -> Bool {
+    try execute(
+      tokens, budget: budget, root: session.menuBar,
+      children: { element in try optional { try session.children(of: element) } ?? [] },
+      enabled: { element in try optional { try session.read(.enabled, of: element) } ?? false },
+      title: { element in try optional { try session.read(.title, of: element) } },
+      checkpoint: session.checkpoint, pick: select, mapReadError: mapReadError,
+    )
   }
 
   static func execute<Node: Hashable>(
@@ -137,11 +147,12 @@ public enum MenuBar {
     return true
   }
 
-  private static func optional<Value>(_ read: () throws -> Value) throws -> Value? {
+  static func optional<Value>(_ read: () throws -> Value) throws -> Value? {
     do {
       return try read()
     } catch let failure as AccessibilitySystem.Failure
-      where failure.kind == .noValue || failure.kind == .attributeUnsupported {
+      where failure.kind == .noValue || failure.kind == .attributeUnsupported
+    {
       return nil
     }
   }

@@ -1,7 +1,28 @@
 import AccessibilitySystem
 import Commands
+import CoreGraphics
 
 public extension Mouse {
+  /// The saved-workflow host supplies a resolver and a verified, PID-directed
+  /// submitter. Absolute coordinates and other click kinds are out of scope.
+  @MainActor
+  static func executeSavedClick(
+    _ command: Command.Mouse,
+    resolve: (Anchor) async throws -> CGPoint?,
+    submitVerifiedClick: (CGPoint) async throws -> Bool,
+  ) async throws -> Bool {
+    guard command.meta.isEnabled, case let .click(.focused(anchor)) = command.kind else { return false }
+
+    if case .custom = anchor { return false }
+
+    return try await execute(.click, resolve: {
+      guard let point = try await resolve(executionAnchor(anchor)),
+            point.x.isFinite, point.y.isFinite else { return nil }
+
+      return point
+    }, post: { _, point in try await submitVerifiedClick(point) })
+  }
+
   /// The host supplies workflow context and applies command metadata policy.
   @MainActor
   @discardableResult

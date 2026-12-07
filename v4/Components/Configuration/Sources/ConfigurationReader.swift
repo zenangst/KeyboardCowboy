@@ -156,6 +156,15 @@ public enum ConfigurationReader {
       switch kind {
       case "textCommand": return .text(try decode(payload))
       case "runShortcut": return .shortcut(try decode(payload))
+      case "scriptCommand":
+        let command: Command.Script = try decode(payload)
+        return command.isSupportedInlineAppleScript ? .script(command) : .unsupported
+      case "mouseCommand":
+        let command: Command.Mouse = try decode(payload)
+        return command.isSupportedSavedClick ? .mouse(command) : .unsupported
+      case "menuBarCommand":
+        let command: Command.MenuBar = try decode(payload)
+        return command.isSupportedSavedMenuPath ? .menuBar(command) : .unsupported
       case "openCommand": return .open(try decode(payload))
       case "applicationCommand" where fields["action"] as? String != "peek":
         return .application(try decode(payload))
@@ -181,6 +190,10 @@ public enum ConfigurationReader {
         guard let meta = fields["meta"] else { return .invalid("Missing notification command metadata.") }
 
         return .dismissNotification(try decode(meta))
+      case "systemCommand" where action == "activateLastApplication":
+        guard let meta = fields["meta"] else { return .invalid("Missing Activate Last Application metadata.") }
+
+        return try .activateLastApplication(decode(meta))
       case "bundledCommand":
         guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1 else { return .unsupported }
 

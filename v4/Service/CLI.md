@@ -456,6 +456,32 @@ with leading and trailing newlines removed. If stdout is unavailable, the
 value is just the command name. Saved workflow runs do not export variables
 or Shortcut stdout to `kc`.
 
+### Saved AppleScript
+
+An approved workflow can run a regular inline AppleScript through
+`kc workflow run`. Its source is literal. Set the step's `meta.variableName`
+to pass the result to a later Text step; saved workflow runs do not return
+that value to `kc`. Script errors stop the workflow. Cancelling a run can
+prevent later steps, but does not interrupt an AppleScript already executing.
+File-backed scripts, shell, JXA, and automatic triggers are not supported by
+this route. There is no direct script command in `kc`.
+
+### Saved Mouse, Menu Bar, and Activate Last Application
+
+These steps run in approved manual workflows, not as direct `kc` commands
+or automatic triggers:
+
+- **Mouse:** Submit one left click at a relative anchor in the original
+  app's still-focused window. Requires Accessibility and permission to
+  post input. It doesn't click through an overlay or retarget another app.
+- **Menu Bar:** Press one enabled leaf in a saved menu path for the
+  original frontmost app. Requires Accessibility. A missing path is a
+  no-op; a failed press is not retried.
+- **Activate Last Application:** Activate the exact previous distinct app
+  instance observed by the Service, if it is still running. With no live
+  predecessor, the step does nothing. It does not relaunch an app or
+  retarget later keyboard or Text steps.
+
 ### Saved App Focus
 
 An imported v3 App Focus step can focus an app by exact bundle ID, the

@@ -33,7 +33,7 @@ final class PreviousWindowFocus {
   }
 
   struct ApplicationHistory {
-    struct Entry {
+    struct Entry: Equatable {
       let bundleID: String
       let pid: pid_t
       let launchDate: Date?
@@ -64,7 +64,9 @@ final class PreviousWindowFocus {
 
     started = true
     let workspace = NSWorkspace.shared
-    observers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map { name in
+    observers = [
+      NSWorkspace.didActivateApplicationNotification,
+      NSWorkspace.activeSpaceDidChangeNotification].map { name in
       workspace.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.refresh() }
       }
@@ -112,6 +114,54 @@ final class PreviousWindowFocus {
     return running
   }
 
+  func activateLastApplication(from source: NSRunningApplication?) async throws -> Bool {
+    guard let source, source.processIdentifier != getpid(),
+          source.bundleIdentifier != Bundle.main.bundleIdentifier else { return false }
+
+    return try await Self.activateLastApplication(
+      from: source,
+      frontmost: { NSWorkspace.shared.frontmostApplication },
+      identity: { app in
+        guard !app.isTerminated,
+              let bundleID = app.bundleIdentifier,
+              let launchDate = app.launchDate else { return nil }
+
+        return .init(bundleID: bundleID, pid: app.processIdentifier, launchDate: launchDate)
+      },
+      previous: previousRunningApplication(relativeTo:),
+      activate: { target, source in target.activate(from: source, options: []) },
+    )
+  }
+
+  static func activateLastApplication<App>(
+    from source: App,
+    frontmost: () -> App?,
+    identity: (App) -> ApplicationHistory.Entry?,
+    previous: (App) -> App?,
+    activate: (App, App) -> Bool,
+    wait: () async throws -> Void = { try await Task.sleep(for: .milliseconds(30)) },
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    guard let sourceID = identity(source), frontmost().flatMap(identity) == sourceID,
+          let target = previous(source), let current = frontmost(), identity(current) == sourceID,
+          identity(source) == sourceID, let targetID = identity(target), targetID != sourceID
+    else { return false }
+
+    try Task.checkCancellation()
+    guard activate(target, current) else { return false }
+
+    for attempt in 0 ... 6 {
+      try Task.checkCancellation()
+      guard identity(target) == targetID, let currentID = frontmost().flatMap(identity) else { return false }
+
+      if currentID == targetID { return true }
+      guard currentID == sourceID, attempt < 6 else { return false }
+
+      try await wait()
+    }
+    return false
+  }
+
   func lastWindow(in app: NSRunningApplication) -> Window? {
     guard let target = recentWindows(in: app).first, target.exists(onScreenOnly: false) else { return nil }
 
@@ -147,9 +197,12 @@ final class PreviousWindowFocus {
       observedPID = nil
     }
     if observedPID == nil, let app, app.processIdentifier != getpid(), AXIsProcessTrusted() {
-      if (try? observation.start(processIdentifier: app.processIdentifier, events: [.focusChanged], receive: { [weak self] _ in
-        self?.refresh()
-      })) != nil {
+      if (try? observation.start(
+        processIdentifier: app.processIdentifier,
+        events: [.focusChanged],
+        receive: { [weak self] _ in
+          self?.refresh()
+        })) != nil {
         observedPID = app.processIdentifier
       }
     }

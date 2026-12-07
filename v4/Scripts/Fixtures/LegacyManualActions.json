@@ -1,0 +1,56 @@
+[
+  {
+    "id": "fixture",
+    "name": "Legacy Manual Actions",
+    "groups": [
+      {
+        "id": "manual",
+        "name": "Manual",
+        "workflows": [
+          {
+            "id": "saved-mouse",
+            "name": "Click Focused Center",
+            "commands": [
+              {
+                "mouseCommand": {
+                  "kind": { "click": { "_0": { "focused": { "_0": { "center": {} } } } } },
+                  "meta": { "id": "mouse", "name": "Click Focused Center", "enabled": true, "variableName": "clicked" }
+                }
+              }
+            ]
+          },
+          {
+            "id": "saved-menu",
+            "name": "Select Menu Item",
+            "commands": [
+              {
+                "menuBarCommand": {
+                  "application": {
+                    "bundleIdentifier": "com.example.fixture",
+                    "bundleName": "Fixture",
+                    "displayName": "Fixture",
+                    "path": "/Applications/Fixture.app"
+                  },
+                  "tokens": [{ "menuItem": { "name": "File" } }, { "menuItems": { "name": "New Window", "fallbackName": "New" } }],
+                  "meta": { "id": "menu", "name": "Select Menu Item", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "saved-last-app",
+            "name": "Activate Last Application",
+            "commands": [
+              {
+                "systemCommand": {
+                  "kind": "activateLastApplication",
+                  "meta": { "id": "last-app", "name": "Activate Last Application", "enabled": true, "delay": 10 }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

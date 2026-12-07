@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import ScriptingFeature
 
 enum ServiceWorkflowValues {
   enum Failure: Error { case invalidText, invalidOpenDestination }
@@ -11,6 +12,16 @@ enum ServiceWorkflowValues {
   static func shortcutOutput(name: String, stdout: String?) -> String {
     // v3 assigns the display name plus the newline-trimmed stdout, not raw stdout.
     stdout.map { name + " " + $0.trimmingCharacters(in: .newlines) } ?? name
+  }
+
+  static func runAppleScript(
+    _ command: Command.Script,
+    using dispatcher: ScriptCommandDispatcher,
+  ) async throws -> String {
+    guard let output = try await dispatcher.execute(command) else { return command.name }
+
+    // v3 keeps the raw result for a named variable and formats display-only output.
+    return command.meta.variableName != nil ? output : shortcutOutput(name: command.name, stdout: output)
   }
 
   static func resolve(

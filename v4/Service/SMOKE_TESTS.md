@@ -227,6 +227,33 @@ remains unchanged. If `finished` appeared before cancellation, repeat with
 a longer wait. This tests that cancellation stops later workflow steps,
 not that it terminates or rolls back a running Shortcut.
 
+### Saved AppleScript output into Text
+
+In an isolated signed Service, use a reviewed, approved disposable copy of
+`v4/Scripts/Fixtures/SavedAppleScriptOutputWorkflow.json`. Keep a blank
+disposable TextEdit document frontmost and invoke
+`kc workflow run applescript-output-to-text --json` from a background shell.
+Expect exactly `[$literal]` in the document and no script output in the CLI
+response. Repeat with the script body replaced by `error "fixture failure"`;
+expect `workflowFailed` and no insertion.
+
+### Saved Mouse, Menu Bar, and Activate Last Application
+
+Use a reviewed, approved disposable import of
+`v4/Scripts/Fixtures/LegacyManualActions.json` in an isolated signed Service.
+For `saved-mouse`, focus a disposable window with an observable, harmless
+click target at its center. Verify one click. Cover the center with a
+non-activating overlay and verify no click goes through to the window.
+
+In a copy of `saved-menu`, replace the fixture application with a disposable
+test app and use a harmless menu action, such as opening a new TextEdit
+document. Verify one action with the app frontmost, then use a missing menu
+path and verify no action. Use a background shell for both runs.
+
+For `saved-last-app`, activate two disposable apps in order after startup.
+Verify the previous one becomes frontmost when the workflow runs. Repeat
+after quitting that predecessor and verify it is not reopened.
+
 ### Saved workflow calls
 
 For a manual run, use `v4/Scripts/Fixtures/SavedNestedWorkflow.json` as a

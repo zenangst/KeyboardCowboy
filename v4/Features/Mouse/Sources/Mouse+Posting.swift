@@ -1,4 +1,5 @@
-import CoreGraphics
+import ApplicationServices
+import Carbon
 
 public extension Mouse {
   enum ClickKind: Sendable {
@@ -7,6 +8,41 @@ public extension Mouse {
 
   enum PostingError: Error {
     case eventPostingUnavailable, eventCreationFailed
+  }
+
+  /// Submits a single left click to the verified process. The host supplies
+  /// a final synchronous identity check after its AX window and hit testing.
+  /// Core Graphics does not report delivery.
+  @MainActor
+  static func postClick(
+    at point: CGPoint, to pid: pid_t, stillVerified: () -> Bool,
+  ) throws -> Bool {
+    guard pid > 0, pid != getpid(), point.x.isFinite, point.y.isFinite else { return false }
+
+    return try postClick(at: point, canPost: {
+      AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
+    }, stillVerified: stillVerified, makeEvent: { type, point, button in
+      CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+    }, send: { $0.postToPid(pid) })
+  }
+
+  @MainActor
+  internal static func postClick(
+    at point: CGPoint, canPost: () -> Bool, stillVerified: () -> Bool,
+    makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?,
+    send: (CGEvent) -> Void,
+  ) throws -> Bool {
+    try Task.checkCancellation()
+    guard canPost() else { throw PostingError.eventPostingUnavailable }
+
+    let (down, up) = try makeClickPair(.click, at: point, makeEvent: makeEvent)
+    guard stillVerified() else { return false }
+
+    // After mouse-down, send its matching up even if cancellation arrives.
+    try Task.checkCancellation()
+    send(down)
+    send(up)
+    return true
   }
 
   /// Posts one click pair at an AX global screen point. Returns false when
@@ -39,19 +75,9 @@ public extension Mouse {
     guard let original = pointer() else { return false }
     guard canPost() else { throw PostingError.eventPostingUnavailable }
 
-    let right = kind == .rightClick
-    let button: CGMouseButton = right ? .right : .left
-    guard let down = makeEvent(right ? .rightMouseDown : .leftMouseDown, point, button),
-          let up = makeEvent(right ? .rightMouseUp : .leftMouseUp, point, button),
-          let restore = makeEvent(.mouseMoved, original, .left) else {
-      throw PostingError.eventCreationFailed
-    }
+    let (down, up) = try makeClickPair(kind, at: point, makeEvent: makeEvent)
+    guard let restore = makeEvent(.mouseMoved, original, .left) else { throw PostingError.eventCreationFailed }
 
-    let count: Int64 = kind == .doubleClick ? 2 : 1
-    for event in [down, up] {
-      event.flags = []
-      event.setIntegerValueField(.mouseEventClickState, value: count)
-    }
     restore.flags = []
 
     try Task.checkCancellation()
@@ -60,5 +86,25 @@ public extension Mouse {
     send(up, .cghidEventTap)
     try await wait(.milliseconds(50))
     return true
+  }
+
+  private static func makeClickPair(
+    _ kind: ClickKind, at point: CGPoint,
+    makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?,
+  ) throws -> (CGEvent, CGEvent) {
+    let right = kind == .rightClick
+    let button: CGMouseButton = right ? .right : .left
+    guard let down = makeEvent(right ? .rightMouseDown : .leftMouseDown, point, button),
+          let up = makeEvent(right ? .rightMouseUp : .leftMouseUp, point, button)
+    else {
+      throw PostingError.eventCreationFailed
+    }
+
+    let count: Int64 = kind == .doubleClick ? 2 : 1
+    for event in [down, up] {
+      event.flags = []
+      event.setIntegerValueField(.mouseEventClickState, value: count)
+    }
+    return (down, up)
   }
 }

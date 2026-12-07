@@ -7,7 +7,9 @@ import Configuration
 import HostInput
 import HostOpen
 import MachPortSystem
+import MenuBarFeature
 import OSLog
+import ScriptingFeature
 import ServiceIPC
 import ShortcutsFeature
 import Spaces
@@ -25,6 +27,10 @@ final class ServiceRunner {
     case inputSource(Command.InputSource)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
+    case appleScript(Command.Script)
+    case mouseClick(Command.Mouse)
+    case menuBar(Command.MenuBar)
+    case activateLastApplication
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
     case dismissNotification
@@ -34,10 +40,18 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .application, .inputSource, .shortcut: false
+      case .openDestination, .application, .inputSource, .shortcut, .appleScript, .activateLastApplication: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
+      }
+    }
+
+    var requiresManualOrigin: Bool {
+      switch self {
+      case .appleScript, .mouseClick, .menuBar, .activateLastApplication: true
+      case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
+      default: false
       }
     }
 
@@ -52,7 +66,7 @@ final class ServiceRunner {
 
     var postsInput: Bool {
       switch self {
-      case .keyboardSequence, .text, .moveWindowToDesktop: true
+      case .keyboardSequence, .text, .moveWindowToDesktop, .mouseClick: true
       case .runWorkflow(_, let steps): steps.contains { $0.payload.postsInput }
       default: false
       }
@@ -86,6 +100,7 @@ final class ServiceRunner {
 
     var changed = false
     var keyboardTarget: Target?
+    var originalFrontmostApplication: NSRunningApplication?
     var contextVariables: [String: String] = [:]
     var commandOutput: String?
   }
@@ -99,14 +114,16 @@ final class ServiceRunner {
 
   func start() { previousWindowFocus.start() }
 
-  func pressPeek(_ command: Command.Application, from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed? {
+  func pressPeek(_ command: Command.Application,
+                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed? {
     let workspace = NSWorkspace.shared
     let id = command.application.bundleIdentifier
     do {
       try await runGate.acquire(.rejectIfBusy)
       defer { runGate.release() }
       guard !Task.isCancelled, !runGate.isStopped, CGPreflightListenEventAccess(), AXIsProcessTrusted(),
-            !IsSecureEventInputEnabled(), KeyboardActivation.Peek.sameApplication(source, workspace.frontmostApplication)
+            !IsSecureEventInputEnabled(),
+            KeyboardActivation.Peek.sameApplication(source, workspace.frontmostApplication)
       else { return nil }
 
       let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
@@ -162,7 +179,10 @@ final class ServiceRunner {
     }
   }
 
-  init(openEditor: @escaping @MainActor () async throws -> Void) {
+  init(
+    makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
+    openEditor: @escaping @MainActor () async throws -> Void,
+  ) {
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
@@ -185,106 +205,126 @@ final class ServiceRunner {
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
-    scheduler = WorkflowRuntime.Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }) { step, request, context, runChild in
-      let frontmost = NSWorkspace.shared.frontmostApplication
-      switch request.origin {
-      case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
-        return .init(context: context, output: "")
-      default: break
-      }
-      var state = context.snapshot
-      if let target = state.keyboardTarget, !target.matches(frontmost) {
-        throw RunFailure.keyboardTargetChanged
-      }
-      let changed: Bool
-      var output = ""
-      switch step.payload {
-      case .runWorkflow(let id, let steps):
-        let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
-        let result = try await runChild(child, .shared(context))
-        return .init(context: result.context, output: "")
-      case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
-      case .appFocus(let command):
-        let previous: String? = if case .previous = command.target {
-          previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)
-        } else {
-          nil
-        }
-        changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
-        output = command.name
-      case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
-      case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
-      case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
-      case .bulk(let kind): changed = try await windows.runBulk(kind)
-      case .dismissNotification: changed = try await SystemCommand.dismissNotification()
-      case .space(let navigation): changed = try await spaces.move(navigation)
-      case .moveWindowToDesktop(let number):
-        if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
-           try await spaces.moveWindow(target.id, toDesktop: number) {
-          guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
+    scheduler = WorkflowRuntime.Scheduler(
+      executor: .init(
+        failurePolicy: { _, _, _ in .abort },
+        dispatchingNested: { step, request, context, runChild in
+          let frontmost = NSWorkspace.shared.frontmostApplication
+          switch request.origin {
+          case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
+            return .init(context: context, output: "")
+          default: break
+          }
+          var state = context.snapshot
+          if let target = state.keyboardTarget, !target.matches(frontmost) {
+            throw RunFailure.keyboardTargetChanged
+          }
+          let changed: Bool
+          var output = ""
+          switch step.payload {
+          case .runWorkflow(let id, let steps):
+            let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
+            let result = try await runChild(child, .shared(context))
+            return .init(context: result.context, output: "")
+          case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
+          case .appFocus(let command):
+            let previous: String? = if case .previous = command.target {
+              previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)
+            } else {
+              nil
+            }
+            changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
+            output = command.name
+          case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
+          case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
+          case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
+          case .bulk(let kind): changed = try await windows.runBulk(kind)
+          case .dismissNotification: changed = try await SystemCommand.dismissNotification()
+          case .space(let navigation): changed = try await spaces.move(navigation)
+          case .moveWindowToDesktop(let number):
+            if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
+               try await spaces.moveWindow(target.id, toDesktop: number) {
+              guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
 
-          changed = true
-        } else {
-          changed = false
-        }
-      case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
-      case let .inputSource(command):
-        changed = try await layouts.selectInputSource(command)
-      case .keyboardSequence(let sequence):
-        changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
-      case .open(let command):
-        let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
-        let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
-        if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
-          changed = true
-        } else {
-          changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
-        }
-        output = resolved.output
-      case .openDestination(let url, let bundleID):
-        changed = try await openDestination(url, bundleID)
-      case .application(let action, let bundleID, let modifiers):
-        if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
-           modifiers.isDisjoint(with: [.background, .hidden]),
-           let focused = try await ApplicationSpaceOpen.focusExistingWindow(
-             bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-           ) {
-          changed = focused
-        } else {
-          changed = try await HostOpen.runApplication(
-            action,
-            bundleID: bundleID,
-            modifiers: modifiers,
-            openEditor: openEditor,
-          )
-        }
-      case .text(let insertion):
-        let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
-        let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
-        changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
-      case .shortcut(let command, let captureOutput):
-        let id: UUID
-        if let uuid = UUID(uuidString: command.shortcutIdentifier) {
-          id = uuid
-        } else {
-          // Legacy files can store names. Resolve exactly one match instead
-          // of passing potentially ambiguous names or flags to the CLI.
-          let matches = try await shortcutCatalog.refresh().filter { $0.name == command.shortcutIdentifier }
-          guard matches.count == 1 else { throw RunFailure.shortcutNameNotUnique }
+              changed = true
+            } else {
+              changed = false
+            }
+          case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
+          case let .inputSource(command):
+            changed = try await layouts.selectInputSource(command)
+          case .keyboardSequence(let sequence):
+            changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
+          case .open(let command):
+            let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
+            let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
+            if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
+              changed = true
+            } else {
+              changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
+            }
+            output = resolved.output
+          case .openDestination(let url, let bundleID):
+            changed = try await openDestination(url, bundleID)
+          case .application(let action, let bundleID, let modifiers):
+            if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
+               modifiers.isDisjoint(with: [.background, .hidden]),
+               let focused = try await ApplicationSpaceOpen.focusExistingWindow(
+                 bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+               ) {
+              changed = focused
+            } else {
+              changed = try await HostOpen.runApplication(
+                action,
+                bundleID: bundleID,
+                modifiers: modifiers,
+                openEditor: openEditor,
+              )
+            }
+          case .text(let insertion):
+            let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
+            let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
+            changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
+          case .shortcut(let command, let captureOutput):
+            let id: UUID
+            if let uuid = UUID(uuidString: command.shortcutIdentifier) {
+              id = uuid
+            } else {
+              // Legacy files can store names. Resolve exactly one match instead
+              // of passing potentially ambiguous names or flags to the CLI.
+              let matches = try await shortcutCatalog.refresh().filter { $0.name == command.shortcutIdentifier }
+              guard matches.count == 1 else { throw RunFailure.shortcutNameNotUnique }
 
-          id = matches[0].id
-        }
-        if captureOutput {
-          state.commandOutput = try await shortcuts.runCapturingStdout(id.uuidString, cancellation: .checkBeforeLaunch)
-        } else {
-          let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
-          output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
-        }
-        changed = true
-      }
-      state.changed = state.changed || changed
-      return .init(snapshot: state, output: output)
-    })
+              id = matches[0].id
+            }
+            if captureOutput {
+              state.commandOutput = try await shortcuts.runCapturingStdout(id.uuidString, cancellation: .checkBeforeLaunch)
+            } else {
+              let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
+              output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
+            }
+            changed = true
+          case let .appleScript(command):
+            // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
+            output = try await ServiceWorkflowValues.runAppleScript(command, using: makeScriptDispatcher())
+            changed = true
+          case let .mouseClick(command):
+            changed = try await HostInput.postSavedMouseClick(command, to: state.originalFrontmostApplication)
+            output = command.name
+          case let .menuBar(command):
+            if let originalFrontmostApplication = state.originalFrontmostApplication {
+              changed = try await MenuBar.executeManual(command, in: originalFrontmostApplication)
+            } else {
+              changed = false
+            }
+            output = command.name
+          case .activateLastApplication:
+            changed = try await previousWindowFocus.activateLastApplication(from: frontmost)
+            output = step.metadata.name
+          }
+          state.changed = state.changed || changed
+          return .init(snapshot: state, output: output)
+        }))
   }
 
   func run(
@@ -308,7 +348,12 @@ final class ServiceRunner {
     let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
     guard case .steps(let supported) = file.executionSupport(for: workflow) else { throw .unsupportedWorkflow }
 
-    return try await execute(Self.makeSteps(supported), id: id, lane: lane, origin: origin).outcome
+    let steps = Self.makeSteps(supported)
+    guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
+      throw .unsupportedWorkflow
+    }
+
+    return try await execute(steps, id: id, lane: lane, origin: origin).outcome
   }
 
   private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
@@ -333,6 +378,14 @@ final class ServiceRunner {
         return .init(metadata: insertion.meta, payload: .text(insertion))
       case .shortcut(let command):
         return .init(metadata: command.meta, payload: .shortcut(command))
+      case let .appleScript(command):
+        return .init(metadata: command.meta, payload: .appleScript(command))
+      case let .mouseClick(command):
+        return .init(metadata: command.meta, payload: .mouseClick(command))
+      case let .menuBar(command):
+        return .init(metadata: command.meta, payload: .menuBar(command))
+      case let .activateLastApplication(metadata):
+        return .init(metadata: metadata, payload: .activateLastApplication)
       case .runWorkflow(let command, let child):
         return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: makeSteps(child)))
       }
@@ -343,6 +396,7 @@ final class ServiceRunner {
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     guard !Task.isCancelled else { throw .runCancelled }
+
     if let applicationBundleID {
       guard id.supportsApplicationBundleID, Command.Open.isBundleIdentifier(applicationBundleID)
       else { throw .invalidRequest }
@@ -488,16 +542,17 @@ final class ServiceRunner {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
     }
 
-    var state = RunState()
-    if case .keyboardTrigger(let pid) = origin {
-      guard let app = NSWorkspace.shared.frontmostApplication,
+    let originalFrontmostApplication = NSWorkspace.shared.frontmostApplication
+    var state = RunState(originalFrontmostApplication: originalFrontmostApplication)
+    if case let .keyboardTrigger(pid) = origin {
+      guard let app = originalFrontmostApplication,
             app.processIdentifier == pid, let launchDate = app.launchDate else { return .init(.noOp) }
 
       state.keyboardTarget = .init(pid: pid, launchDate: launchDate)
     }
     if postsInput {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
-      guard let app = NSWorkspace.shared.frontmostApplication,
+      guard let app = originalFrontmostApplication,
             let launchDate = app.launchDate, app.processIdentifier != getpid(),
             !direct || submittedTarget?.matches(app) == true else { return .init(.noOp) }
 
@@ -519,16 +574,15 @@ final class ServiceRunner {
       if origin == .manual { try Task.checkCancellation() }
 
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
-      let result: WorkflowRuntime.Result<RunState>
-      switch origin {
+      let result: WorkflowRuntime.Result<RunState> = switch origin {
       case .manual, .keyboardTrigger:
-        result = try await withTaskCancellationHandler {
+        try await withTaskCancellationHandler {
           try await run.value
         } onCancel: {
           run.cancel()
         }
       case .applicationTrigger:
-        result = try await run.value
+        try await run.value
       }
       let snapshot = result.context.snapshot
       return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)

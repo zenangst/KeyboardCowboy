@@ -1,0 +1,36 @@
+[
+  {
+    "id": "fixture",
+    "name": "Legacy AppleScript Output Fixture",
+    "groups": [
+      {
+        "id": "scripts",
+        "name": "Scripts",
+        "workflows": [
+          {
+            "id": "applescript-output-to-text",
+            "name": "Insert AppleScript Output",
+            "commands": [
+              {
+                "scriptCommand": {
+                  "kind": "scpt",
+                  "source": { "inline": { "_0": "return \"$literal\"" } },
+                  "meta": { "id": "script", "name": "AppleScript result", "enabled": true, "variableName": "result", "delay": 125, "notification": "bezel" }
+                }
+              },
+              {
+                "textCommand": {
+                  "kind": { "insertText": { "_0": {
+                    "input": "[$result]",
+                    "mode": "Instant",
+                    "meta": { "id": "text", "name": "Insert Result", "enabled": true }
+                  } } }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

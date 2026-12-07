@@ -150,6 +150,10 @@ public struct ConfigurationDocument: Sendable {
       case previousWorkspace(Command.Metadata)
       case text(Command.Text)
       case shortcut(Command.Shortcut)
+      case script(Command.Script)
+      case mouse(Command.Mouse)
+      case menuBar(Command.MenuBar)
+      case activateLastApplication(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)
       case unsupported
       case invalid(String)

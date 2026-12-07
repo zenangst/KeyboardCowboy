@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": true,
+  "configurations": [
+    {
+      "id": "fixture",
+      "name": "Saved AppleScript Output Fixture",
+      "groups": [
+        {
+          "id": "scripts",
+          "name": "Scripts",
+          "symbol": "applescript",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "applescript-output-to-text",
+              "name": "Insert AppleScript Output",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "script",
+                  "name": "AppleScript result",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": { "_0": {
+                      "kind": { "appleScript": { "variant": { "regular": {} } } },
+                      "source": { "inline": { "_0": "return \"$literal\"" } },
+                      "meta": { "id": "script", "name": "AppleScript result", "enabled": true, "variableName": "result" }
+                    } }
+                  }
+                },
+                {
+                  "id": "text",
+                  "name": "Insert Result",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "[$result]",
+                      "mode": "Instant",
+                      "actions": [],
+                      "meta": { "id": "text", "name": "Insert Result", "enabled": true }
+                    } } } } }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -365,6 +365,10 @@ public extension ConfigurationDocument.Workflow {
     case appFocus(Command.AppFocus)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
+    case appleScript(Command.Script)
+    case mouseClick(Command.Mouse)
+    case menuBar(Command.MenuBar)
+    case activateLastApplication(Command.Metadata)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
   }
 
@@ -451,6 +455,23 @@ public extension ConfigurationDocument.Workflow {
         guard command.isValid else { return .unsupported }
 
         append(.shortcut(command), metadata: command.meta)
+      case let .script(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isSupportedInlineAppleScript else { return .unsupported }
+
+        append(.appleScript(command), metadata: command.meta)
+      case let .mouse(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isSupportedSavedClick else { return .unsupported }
+
+        append(.mouseClick(command), metadata: command.meta)
+      case let .menuBar(command):
+        guard command.meta.isEnabled else { continue }
+        guard command.isSupportedSavedMenuPath else { return .unsupported }
+
+        append(.menuBar(command), metadata: command.meta)
+      case let .activateLastApplication(metadata):
+        if metadata.isEnabled { append(.activateLastApplication(metadata), metadata: metadata) }
       case let .runWorkflow(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid, let child = resolveChild(command.workflowID, &variables) else { return .unsupported }
@@ -461,5 +482,39 @@ public extension ConfigurationDocument.Workflow {
       }
     }
     return .steps(steps)
+  }
+}
+
+extension Command.Script {
+  var isSupportedInlineAppleScript: Bool {
+    guard case .appleScript(.regular) = kind, case let .inline(source) = source else { return false }
+
+    return !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !source.utf8.contains(0)
+  }
+}
+
+extension Command.Mouse {
+  var isSupportedSavedClick: Bool {
+    guard case let .click(.focused(anchor)) = kind else { return false }
+
+    if case .custom = anchor { return false }
+
+    return true
+  }
+}
+
+extension Command.MenuBar {
+  var isSupportedSavedMenuPath: Bool {
+    guard !tokens.isEmpty, application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true else {
+      return false
+    }
+
+    return tokens.allSatisfy { token in
+      switch token {
+      case let .menuItem(name): name.contains { !$0.isWhitespace }
+      case let .menuItems(name, fallback):
+        name.contains { !$0.isWhitespace } && fallback.contains { !$0.isWhitespace }
+      }
+    }
   }
 }

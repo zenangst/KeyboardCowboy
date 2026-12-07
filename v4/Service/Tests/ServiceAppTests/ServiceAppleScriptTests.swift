@@ -1,0 +1,175 @@
+import Configuration
+import Foundation
+import ScriptingFeature
+@testable import ServiceApp
+import ServiceIPC
+import Testing
+import WorkflowRuntime
+
+private let workflowID = "applescript-output-to-text"
+
+private func appleScriptFixture(_ name: String) -> URL {
+  URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .appending(path: "../../../Scripts/Fixtures/\(name)AppleScriptOutputWorkflow.json")
+    .standardizedFileURL
+}
+
+private func makeDispatcher(
+  _ inline: @escaping @Sendable (String, String) async throws -> String?,
+) -> ScriptCommandDispatcher {
+  ScriptCommandDispatcher(routes: .init(
+    appleScriptInline: inline,
+    appleScriptFile: { _, _ in Issue.record("Unexpected AppleScript file route"); return nil },
+    jxaInline: { _ in Issue.record("Unexpected JXA route"); return nil },
+    shellInline: { _ in Issue.record("Unexpected inline shell route"); return nil },
+    shellFile: { _ in Issue.record("Unexpected shell file route"); return nil },
+    clearAppleScriptCache: { Issue.record("Unexpected cache clear") },
+  ))
+}
+
+@MainActor
+@Test(arguments: ["Saved", "Legacy"])
+func `saved apple script output reaches later text step`(format: String) async throws {
+  let document: ConfigurationDocument
+  if format == "Legacy" {
+    let source = try ConfigurationReader.load(from: appleScriptFixture(format))
+    #expect(source.file == nil)
+    document = try await ConfigurationWriter.prepareLegacyImport(from: appleScriptFixture(format)).document
+  } else {
+    document = try ConfigurationReader.load(from: appleScriptFixture(format))
+  }
+
+  let runner = ServiceRunner(makeScriptDispatcher: {
+    Issue.record("Unapproved workflow attempted to run a script")
+    return makeDispatcher { _, _ in nil }
+  }, openEditor: { Issue.record("Unexpected editor launch") })
+  await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
+    try await runner.run(workflowID, in: document, reloadFailed: false)
+  }
+
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+  let file = try #require(approved.file)
+  let workflow = try #require(file.configurations.first?.groups.first?.workflows.first)
+  guard case let .steps(steps) = file.executionSupport(for: workflow), steps.count == 2,
+        case let .appleScript(script) = steps[0], case let .text(text) = steps[1]
+  else {
+    Issue.record("Expected a saved inline AppleScript followed by Text")
+    return
+  }
+
+  if format == "Legacy" {
+    #expect(script.meta.delay == 125)
+    #expect(script.meta.notification == .bezel)
+    #expect(workflow.commands.first?.legacyPayload?.source.contains(#""kind": "scpt""#) == true)
+  }
+
+  let dispatcher = makeDispatcher { source, id in
+    #expect(source == #"return "$literal""#)
+    #expect(id == "script")
+    return "\n🧪 $literal\n"
+  }
+  let request = WorkflowRuntime.Request(
+    workflowID: workflow.id, origin: .manual,
+    steps: [.init(metadata: script.meta, payload: steps[0]), .init(metadata: text.meta, payload: steps[1])],
+  )
+  let executor = WorkflowRuntime.Executor<ConfigurationDocument.Workflow.ExecutionStep, String>(sleep: { delay in
+    #expect(delay == .milliseconds(125))
+  }) { step, _, context in
+    switch step.payload {
+    case let .appleScript(script):
+      let output = try await ServiceWorkflowValues.runAppleScript(script, using: dispatcher)
+      return .init(snapshot: context.snapshot, output: output)
+    case let .text(text):
+      let text = try ServiceWorkflowValues.resolve(text, variables: context.variables)
+      return .init(snapshot: text.input, output: "")
+    default:
+      Issue.record("Unexpected execution step")
+      return .init(snapshot: context.snapshot, output: "")
+    }
+  }
+  let result = try await executor.run(request, from: .init(snapshot: "", variables: ["literal": "unexpected"]))
+  #expect(result.context.snapshot == "[\n🧪 $literal\n]")
+}
+
+@MainActor
+@Test(arguments: [nil, ServiceIPC.Failure.workflowFailed, .runCancelled])
+func `saved apple script in manual service runner`(expectedFailure: ServiceIPC.Failure?) async throws {
+  let document = try ConfigurationReader.load(from: appleScriptFixture("Saved"))
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+  let scriptOnly = try await ConfigurationWriter.prepareEdit(in: approved) { file in
+    file.configurations[0].groups[0].workflows[0].commands.removeLast()
+    file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.control])
+    file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
+  }.document
+  let file = try #require(scriptOnly.file)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == [workflowID])
+  #expect(file.keyboardActivations().isEmpty)
+  #expect(file.applicationActivation() == nil)
+
+  var dispatches = 0
+  let runner = ServiceRunner(makeScriptDispatcher: {
+    dispatches += 1
+    return makeDispatcher { _, _ in
+      if expectedFailure == .runCancelled {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return "discarded"
+      }
+      if let expectedFailure { throw expectedFailure }
+      return nil
+    }
+  }, openEditor: { Issue.record("Unexpected editor launch") })
+  let automaticOrigins: [WorkflowRuntime.Origin] = [
+    .keyboardTrigger(processIdentifier: 1),
+    .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
+  ]
+  for origin in automaticOrigins {
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run(workflowID, in: scriptOnly, reloadFailed: false, origin: origin)
+    }
+  }
+  #expect(dispatches == 0)
+  if let expectedFailure {
+    await #expect(throws: expectedFailure) {
+      try await runner.run(workflowID, in: scriptOnly, reloadFailed: false)
+    }
+  } else {
+    #expect(try await runner.run(workflowID, in: scriptOnly, reloadFailed: false) == .succeeded)
+  }
+  #expect(dispatches == 1)
+}
+
+@Test func `previously imported opaque apple script requires reimport`() async throws {
+  let document = try ConfigurationReader.load(from: appleScriptFixture("Saved"))
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+  let opaque = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
+  {
+    "id": "script", "name": "AppleScript result", "kind": "scriptCommand", "content": {"unsupported": {}},
+    "legacyPayload": "{\"scriptCommand\":{\"kind\":\"scpt\",\"source\":{\"inline\":{\"_0\":\"return 1\"}},\"meta\":{\"id\":\"script\",\"name\":\"AppleScript result\",\"enabled\":true}}}"
+  }
+  """#.utf8))
+  let oldImport = try await ConfigurationWriter.prepareEdit(in: approved) { file in
+    file.configurations[0].groups[0].workflows[0].commands[0] = opaque
+  }.document
+  let file = try #require(oldImport.file)
+  #expect(!file.requiresActivationReview)
+  #expect(file.activationReview().runnableWorkflows.isEmpty)
+}
+
+@Test(arguments: [
+  (#"{"shellScript":{}}"#, "inline", "return 1"),
+  (#"{"appleScript":{"variant":{"jxa":{}}}}"#, "inline", "return 1"),
+  (#"{"appleScript":{"variant":{"jxa":{}}}}"#, "path", "/tmp/fixture.scpt"),
+  (#"{"appleScript":{"variant":{"regular":{}}}}"#, "path", "/tmp/fixture.scpt"),
+  (#"{"appleScript":{"variant":{"regular":{}}}}"#, "inline", " "),
+])
+func `saved apple script rejects routes outside the slice`(kind: String, source: String, value: String) throws {
+  let fixture = try String(contentsOf: appleScriptFixture("Saved"), encoding: .utf8)
+    .replacingOccurrences(of: #"{ "appleScript": { "variant": { "regular": {} } } }"#, with: kind)
+    .replacingOccurrences(of: #"{ "inline": { "_0": "return \"$literal\"" } }"#, with: """
+    {"\(source)":{"_0":"\(value)"}}
+    """)
+  let document = try ConfigurationReader.parse(Data(fixture.utf8))
+  let file = try #require(document.file)
+  #expect(file.activationReview().runnableWorkflows.isEmpty)
+}
