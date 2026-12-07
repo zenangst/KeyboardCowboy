@@ -10,6 +10,12 @@ fail() {
   exit 1
 }
 
+case "$#:${1:-}" in
+  0:) launch=0 ;;
+  1:--launch) launch=1 ;;
+  *) fail "Usage: ${0:t} [--launch]" ;;
+esac
+
 identity="${SIGNING_IDENTITY:-$(git -C "$script_dir" config --local --get keyboardcowboy.debugSigningIdentity || true)}"
 if [[ -z "$identity" ]]; then
   listing="$(security find-identity -v -p codesigning)" ||
@@ -81,4 +87,7 @@ SWIFT
 fi
 mv "$candidate" "$destination"
 installed=1
+if (( launch )); then
+  open "$destination" || fail "Installed $destination, but could not launch it."
+fi
 print -r -- "$destination"

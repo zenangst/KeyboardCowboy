@@ -25,8 +25,7 @@ and Editor to quit gracefully before replacing the bundle. If either stays
 open, it stops without replacing the app:
 
 ```sh
-app="$(v4/Scripts/local-install.sh)"
-open "$app"
+app="$(v4/Scripts/local-install.sh --launch)"
 "$app/Contents/MacOS/kc" status
 "$app/Contents/MacOS/kc" command list
 ```
@@ -39,7 +38,8 @@ if none are available, create or import one with its private key first.
 The installer keeps the install path and signing requirement stable so macOS can
 retain permissions across rebuilds. Grant permissions once to the installed
 v4 app, even if you already granted them to a smoke-test build. The installer
-uses `/Applications/Keyboard Cowboy v4.app`; it does not replace v3 or start v4.
+uses `/Applications/Keyboard Cowboy v4.app` and does not replace v3.
+Pass `--launch` to start v4 after installation; omit it to install only.
 
 ### Put `kc` on `PATH`
 
