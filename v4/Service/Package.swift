@@ -116,7 +116,7 @@ let package = Package(
         .product(name: "TextFeature", package: "Text"),
       ],
     ),
-    .testTarget(name: "HostOpenTests", dependencies: ["HostOpen", "Commands"]),
+    .testTarget(name: "HostOpenTests", dependencies: ["HostOpen", "AppleScriptRuntime", "Commands"]),
     .testTarget(name: "ServiceAppTests", dependencies: [
       "ServiceApp", "Commands", "Configuration", "MachPortSystem", "WorkflowRuntime",
       .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),

@@ -56,7 +56,7 @@ extension SidebarSplit {
         switch $0.content {
         case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
              .inputSource, .keyboardSequence, .open, .application, .appFocus, .text, .shortcut, .script,
-             .mouse, .menuBar, .uiElement, .activateLastApplication, .runWorkflow: false
+             .mouse, .menuBar, .uiElement, .activateLastApplication, .repeatLastWorkflow, .runWorkflow: false
         case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid: true
         }
       }

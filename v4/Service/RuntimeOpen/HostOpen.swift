@@ -7,6 +7,10 @@ import OpenFeature
 /// Service-side Open composition. The caller resolves the command path and
 /// supplies host interception.
 package struct HostOpen: Sendable {
+  package enum SafariTabReuseError: Error {
+    case inconclusiveResult
+  }
+
   private let executor: Open.Executor
 
   package init(
@@ -74,19 +78,29 @@ package struct HostOpen: Sendable {
     },
     execute: (String) throws -> String? = { try executeScript($0, checkCancellation: true) },
   ) throws -> Bool {
+    try Task.checkCancellation()
     guard command.reuseBrowserTab == true, command.application?.bundleIdentifier.lowercased() == "com.apple.safari",
           Command.Open.webURL(url.absoluteString) != nil, isSafariRunning() else { return false }
 
+    let result: String?
     do {
-      try Task.checkCancellation()
-      let result = try execute(Open.BrowserTabSearch.exactSafariSource(for: url))
-      try Task.checkCancellation()
-      return result == "matched"
-    } catch is CancellationError {
-      throw CancellationError()
-    } catch {
+      result = try execute(Open.BrowserTabSearch.exactSafariSource(for: url))
+    } catch AppleScriptRuntime.NSAppleScript.Error.unableToCreateAppleScript,
+          AppleScriptRuntime.NSAppleScript.Error.unableToCompile,
+          AppleScriptRuntime.NSAppleScript.Error.unableToCompileWithError
+    {
       try Task.checkCancellation()
       return false
+    } catch {
+      // Execution errors don't identify which Apple Event failed.
+      try Task.checkCancellation()
+      throw error
+    }
+    try Task.checkCancellation()
+    switch result {
+    case "matched": return true
+    case "not found": return false
+    default: throw SafariTabReuseError.inconclusiveResult
     }
   }
 

@@ -205,6 +205,13 @@ public enum ConfigurationReader {
         guard let meta = fields["meta"] else { return .invalid("Missing Activate Last Application metadata.") }
 
         return try .activateLastApplication(decode(meta))
+      case "builtInCommand":
+        guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1,
+              let repeatLast = kinds["repeatLastWorkflow"] as? [String: Any], repeatLast.isEmpty
+        else { return .unsupported }
+        guard let meta = fields["meta"] else { return .invalid("Missing Repeat Last Workflow metadata.") }
+
+        return try .repeatLastWorkflow(decode(meta))
       case "bundledCommand":
         guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1 else { return .unsupported }
 

@@ -18,17 +18,19 @@ private func importManualActions() async throws -> ConfigurationDocument {
 func `saved manual actions reject unapproved and nonmanual runs`(id: String) async throws {
   let pending = try await importManualActions()
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
+  runner.loadConfiguration(pending)
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
-    try await runner.run(id, in: pending, reloadFailed: false)
+    try await runner.run(id)
   }
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+  runner.loadConfiguration(approved)
   let origins: [WorkflowRuntime.Origin] = [
     .keyboardTrigger(processIdentifier: 1),
     .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
   ]
   for origin in origins {
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-      try await runner.run(id, in: approved, reloadFailed: false, origin: origin)
+      try await runner.run(id, origin: origin)
     }
   }
 }
@@ -38,6 +40,7 @@ func `saved manual actions reject unapproved and nonmanual runs`(id: String) asy
   let pending = try await importManualActions()
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
+  runner.loadConfiguration(approved)
   // Leave the history monitor stopped so there cannot be a predecessor to activate.
-  #expect(try await runner.run("saved-last-app", in: approved, reloadFailed: false) == .noOp)
+  #expect(try await runner.run("saved-last-app") == .noOp)
 }

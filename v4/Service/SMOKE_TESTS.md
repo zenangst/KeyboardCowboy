@@ -532,8 +532,9 @@ signed Service Automation access to Safari if prompted. Verify the exact
 tab is selected and that no tab is added.
 
 Close the exact tab and repeat: the URL should open normally. Repeat with
-Automation denied and verify it still opens normally. `kc command run open.url`
-does not take the tab-reuse path.
+Automation denied and verify the saved workflow reports `workflowFailed`
+without opening a new tab. `kc command run open.url` does not take the
+tab-reuse path.
 
 ### Safari web app window preference
 

@@ -286,7 +286,29 @@ The Service validates every
 enabled step before starting, skips disabled steps, and runs supported steps
 in saved order. An enabled unsupported or invalid step rejects the whole
 workflow. An execution failure stops the run without undoing earlier effects.
+Unlike v3, which could continue after a failed step, v4 skips later steps
+after an execution error. A step that completes without an effect is not
+an error and does not stop the workflow.
 See `Scripts/Fixtures/SavedOrderedWorkflow.json` for a mixed workflow.
+
+### Repeat Last Workflow
+
+A fresh v3 import recognizes the standalone **Repeat Last Workflow** action.
+Approve the import and run the saved workflow with `kc workflow run <workflow-id>`.
+Previously imported opaque rows stay inert. An explicit ordinary single chord
+can also run the action; its target must satisfy the existing keyboard
+execution rules. In the repeatable slice, that means a single foreground
+Open App step.
+
+The Service remembers one eligible saved workflow per process when it schedules
+the run, even if that run later fails, is cancelled, or has no effect. Direct
+commands, application triggers, nested workflows, and replays do not replace
+the slot. Unrunnable workflows and workflows containing disallowed rows (even
+disabled ones) do not replace it either.
+
+Repeat Last returns `noOp` if the slot is empty. It runs the current saved target
+with fresh focus, context, and variables. Any changed configuration clears the
+slot; a failed reload blocks replay until the configuration recovers.
 
 ### Fixed keyboard sequences
 
@@ -356,10 +378,13 @@ is needed for this preference.
 For regular Safari, set `"reuseBrowserTab": true` on a saved `openCommand`
 that explicitly selects `com.apple.Safari`. With Safari running, the Service
 uses macOS Automation to select an existing tab with the exact resolved
-HTTP(S) URL, including its path, query, and fragment. If there is no match,
-Safari is not running, or Automation is denied or fails, the Service opens
-the URL normally. This opt-in does not affect direct `kc` commands, files,
-Safari web apps, or other browsers. Custom URL schemes remain unsupported.
+HTTP(S) URL, including its path, query, and fragment. The Service opens the
+URL normally after a confirmed miss, when Safari is not running, or if the
+script cannot be created or compiled. If execution fails (including an
+Automation denial) or the result is inconclusive, the workflow fails
+without opening the URL again. This opt-in does not affect direct `kc`
+commands, files, Safari web apps, or other browsers. Custom URL schemes
+remain unsupported.
 
 ### Saved workflow context variables
 

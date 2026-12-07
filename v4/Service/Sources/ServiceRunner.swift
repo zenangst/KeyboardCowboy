@@ -106,12 +106,32 @@ final class ServiceRunner {
     var commandOutput: String?
   }
 
-  private enum RunFailure: Error { case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused }
+  private enum RunFailure: Error {
+    case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused, staleConfiguration, serviceStopped
+  }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
   private let scheduler: WorkflowRuntime.Scheduler<Action, RunState>
+  private let captureContext: @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String]
   private let runGate = ServiceRunGate()
   private let previousWindowFocus = PreviousWindowFocus()
+  private(set) var configuration: ConfigurationDocument?
+  private var configurationRevision = 0
+  private var lastWorkflowID: String?
+  var configurationReloadFailed = false {
+    didSet {
+      if configurationReloadFailed, !oldValue { configurationRevision &+= 1 }
+    }
+  }
+
+  func loadConfiguration(_ document: ConfigurationDocument) {
+    if configuration?.source != document.source {
+      configurationRevision &+= 1
+      lastWorkflowID = nil
+    }
+    configuration = document
+    configurationReloadFailed = false
+  }
 
   func start() { previousWindowFocus.start() }
 
@@ -182,8 +202,12 @@ final class ServiceRunner {
 
   init(
     makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
+    captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String] = {
+      try await ServiceWorkflowContext.capture($0, in: $1)
+    },
     openEditor: @escaping @MainActor () async throws -> Void,
   ) {
+    self.captureContext = captureContext
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
@@ -333,31 +357,61 @@ final class ServiceRunner {
 
   func run(
     _ id: String,
-    in configuration: ConfigurationDocument?,
-    reloadFailed: Bool,
     origin: WorkflowRuntime.Origin = .manual,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let configuration else { throw .noConfigurationSnapshot }
-    guard !reloadFailed else { throw .staleConfiguration }
+    guard !configurationReloadFailed else { throw .staleConfiguration }
     guard let file = configuration.file, !file.requiresActivationReview else { throw .activationReviewRequired }
 
-    let matches = file.configurations.flatMap(\.groups).flatMap { group in
-      group.workflows.filter { $0.id == id }.map { (group.isEnabled, $0) }
-    }
-    guard let (groupEnabled, workflow) = matches.first else { throw .workflowNotFound }
-    guard matches.count == 1 else { throw .ambiguousWorkflowID }
-    guard groupEnabled && workflow.isEnabled else { throw .workflowDisabled }
+    let groups = file.configurations.flatMap(\.groups)
+    func savedWorkflow(_ id: String) throws(ServiceIPC.Failure) -> ConfigurationDocument.Workflow {
+      let matches = groups.flatMap { group in
+        group.workflows.filter { $0.id == id }.map { (group.isEnabled, $0) }
+      }
+      guard let (groupEnabled, workflow) = matches.first else { throw .workflowNotFound }
+      guard matches.count == 1 else { throw .ambiguousWorkflowID }
+      guard groupEnabled, workflow.isEnabled else { throw .workflowDisabled }
 
-    let lane: WorkflowRuntime.Lane = workflow.execution == "concurrent" ? .concurrent : .serial
-    guard case .steps(let supported) = file.executionSupport(for: workflow) else { throw .unsupportedWorkflow }
+      return workflow
+    }
+
+    var workflow = try savedWorkflow(id)
+    var support = file.executionSupport(for: workflow)
+    let isReplay: Bool
+    if case .repeatLastWorkflow = support {
+      switch origin {
+      case .manual: break
+      case .keyboardTrigger where workflow.keyboardActivation != nil: break
+      default: throw .unsupportedWorkflow
+      }
+      guard let lastWorkflowID else { return .noOp }
+
+      workflow = try savedWorkflow(lastWorkflowID)
+      support = file.executionSupport(for: workflow)
+      guard workflow.hasOnlyRepeatableCommands, origin == .manual || support.supportsKeyboardActivation else {
+        throw .unsupportedWorkflow
+      }
+
+      isReplay = true
+    } else {
+      isReplay = false
+    }
+    guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     let steps = Self.makeSteps(supported)
     guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
 
-    return try await execute(steps, id: id, lane: lane, origin: origin).outcome
+    let shouldRecord: Bool = switch origin {
+    case .manual, .keyboardTrigger: !isReplay && workflow.hasOnlyRepeatableCommands
+    case .applicationTrigger: false
+    }
+    return try await execute(
+      steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
+      savedRun: (revision: configurationRevision, isReplay: isReplay, shouldRecord: shouldRecord),
+    ).outcome
   }
 
   private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
@@ -519,6 +573,7 @@ final class ServiceRunner {
     lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
+    savedRun: (revision: Int, isReplay: Bool, shouldRecord: Bool)? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
@@ -539,6 +594,8 @@ final class ServiceRunner {
     defer { runGate.release() }
     guard !runGate.isStopped else { throw .unavailable }
     guard !Task.isCancelled else { throw origin == .manual ? .runCancelled : .unavailable }
+
+    if let savedRun, savedRun.isReplay, savedRun.revision != configurationRevision { throw .staleConfiguration }
     guard !steps.isEmpty else { return .init(.noOp) }
 
     if steps.contains(where: { $0.payload.needsAccessibility }) {
@@ -575,10 +632,22 @@ final class ServiceRunner {
         guard state.keyboardTarget?.matches(app) ?? true,
               app != nil || !references.contains(where: \.usesAccessibility) else { return .init(.noOp) }
 
-        state.contextVariables = try await ServiceWorkflowContext.capture(references, in: app)
+        state.contextVariables = try await captureContext(references, app)
       }
       if origin == .manual { try Task.checkCancellation() }
+      if case .keyboardTrigger = origin, Task.isCancelled { return .init(.noOp) }
 
+      // Context capture can suspend across a reload; commit history only at scheduling.
+      if let savedRun, savedRun.isReplay || savedRun.shouldRecord {
+        guard !runGate.isStopped else { throw RunFailure.serviceStopped }
+
+        if savedRun.isReplay, savedRun.revision != configurationRevision {
+          throw RunFailure.staleConfiguration
+        }
+        guard state.keyboardTarget?.matches(NSWorkspace.shared.frontmostApplication) ?? true else { return .init(.noOp) }
+
+        if savedRun.shouldRecord, savedRun.revision == configurationRevision { lastWorkflowID = id }
+      }
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
       let result: WorkflowRuntime.Result<RunState> = switch origin {
       case .manual, .keyboardTrigger:
@@ -594,6 +663,10 @@ final class ServiceRunner {
       return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)
     } catch is CancellationError where origin == .manual {
       throw .runCancelled
+    } catch RunFailure.staleConfiguration {
+      throw .staleConfiguration
+    } catch RunFailure.serviceStopped {
+      throw .unavailable
     } catch {
       if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")

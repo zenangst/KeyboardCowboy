@@ -33,8 +33,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     workflows: nil as [ServiceIPC.WorkflowList.Row]?,
   ))
   private(set) var configurationOverrideURL: URL?
-  private(set) var configuration: ConfigurationDocument?
-  private(set) var configurationError: String?
+  private var configuration: ConfigurationDocument? { runner.configuration }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
@@ -170,7 +169,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
-    return try await runner.run(id, in: configuration, reloadFailed: configurationError != nil)
+    return try await runner.run(id)
   }
 
   private func runCommand(
@@ -183,7 +182,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     case .setKeyboardMode:
       guard let argument else { throw .invalidRequest }
       guard let file = configuration?.file else { throw .noConfigurationSnapshot }
-      guard configurationError == nil else { throw .staleConfiguration }
+      guard !runner.configurationReloadFailed else { throw .staleConfiguration }
       guard !file.requiresActivationReview else { throw .activationReviewRequired }
       guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
 
@@ -216,7 +215,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
       do throws(ServiceIPC.Failure) {
         let outcome = try await runner.run(
-          match.workflowID, in: configuration, reloadFailed: configurationError != nil,
+          match.workflowID,
           origin: .applicationTrigger(bundleIdentifier: match.bundleIdentifier, context: match.context.rawValue),
         )
         log.info("Application activation finished: \(outcome.rawValue, privacy: .public)")
@@ -237,21 +236,21 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
         do throws(ServiceIPC.Failure) {
           let outcome = try await runner.run(
-            id, in: configuration, reloadFailed: configurationError != nil,
+            id,
             origin: .keyboardTrigger(processIdentifier: pid),
           )
           log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
         } catch {
           log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
         }
-      })
+      },
+    )
   }
 
   private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
     switch update {
     case let .snapshot(document):
-      configuration = document
-      configurationError = nil
+      runner.loadConfiguration(document)
       keyboardModeID = nil
       refreshActivation()
       publishStatus(.loaded, workflows: Self.workflowRows(in: document))
@@ -267,7 +266,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       """)
     case let .failure(.missingFile(url)) where configuration == nil:
       if usingDefault {
-        configurationError = nil
+        runner.configurationReloadFailed = false
         publishStatus(.missing)
       } else {
         reportConfigurationError(ConfigurationReader.ReadError.missingFile(url).localizedDescription, state: .missing)
@@ -275,7 +274,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     case let .failure(error):
       reportConfigurationError(error.localizedDescription)
     case .recovered:
-      configurationError = nil
+      runner.configurationReloadFailed = false
       refreshActivation()
       publishStatus(.loaded)
       log.notice("Configuration recovered with the same snapshot")
@@ -285,7 +284,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func reportConfigurationError(
     _ message: String, state: ServiceIPC.Status.Configuration = .reloadError,
   ) {
-    configurationError = message
+    runner.configurationReloadFailed = true
     keyboardModeID = nil
     activation.stop()
     keyboard.stop()

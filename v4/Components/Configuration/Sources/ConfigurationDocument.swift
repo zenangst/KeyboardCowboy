@@ -155,6 +155,7 @@ public struct ConfigurationDocument: Sendable {
       case menuBar(Command.MenuBar)
       case uiElement(Command.UIElement)
       case activateLastApplication(Command.Metadata)
+      case repeatLastWorkflow(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)
       case unsupported
       case invalid(String)

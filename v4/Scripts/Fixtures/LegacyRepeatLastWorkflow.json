@@ -1,0 +1,50 @@
+[
+  {
+    "id": "fixture",
+    "name": "Repeat Last",
+    "groups": [
+      {
+        "id": "manual",
+        "name": "Manual",
+        "workflows": [
+          {
+            "id": "repeat",
+            "name": "Repeat Last Workflow",
+            "commands": [
+              {
+                "builtInCommand": {
+                  "kind": { "repeatLastWorkflow": {} },
+                  "meta": { "id": "repeat", "name": "Repeat Last Workflow", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "open",
+            "name": "Open Pasteboard Path",
+            "commands": [
+              {
+                "openCommand": {
+                  "path": "$PASTEBOARD",
+                  "meta": { "id": "open", "name": "Open Pasteboard Path", "enabled": true }
+                }
+              }
+            ]
+          },
+          {
+            "id": "last-app",
+            "name": "Activate Last Application",
+            "commands": [
+              {
+                "systemCommand": {
+                  "kind": "activateLastApplication",
+                  "meta": { "id": "last-app", "name": "Activate Last Application", "enabled": true }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

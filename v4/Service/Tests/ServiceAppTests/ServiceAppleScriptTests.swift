@@ -44,8 +44,9 @@ func `saved apple script output reaches later text step`(format: String) async t
     Issue.record("Unapproved workflow attempted to run a script")
     return makeDispatcher { _, _ in nil }
   }, openEditor: { Issue.record("Unexpected editor launch") })
+  runner.loadConfiguration(document)
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
-    try await runner.run(workflowID, in: document, reloadFailed: false)
+    try await runner.run(workflowID)
   }
 
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
@@ -119,22 +120,23 @@ func `saved apple script in manual service runner`(expectedFailure: ServiceIPC.F
       return nil
     }
   }, openEditor: { Issue.record("Unexpected editor launch") })
+  runner.loadConfiguration(scriptOnly)
   let automaticOrigins: [WorkflowRuntime.Origin] = [
     .keyboardTrigger(processIdentifier: 1),
     .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
   ]
   for origin in automaticOrigins {
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-      try await runner.run(workflowID, in: scriptOnly, reloadFailed: false, origin: origin)
+      try await runner.run(workflowID, origin: origin)
     }
   }
   #expect(dispatches == 0)
   if let expectedFailure {
     await #expect(throws: expectedFailure) {
-      try await runner.run(workflowID, in: scriptOnly, reloadFailed: false)
+      try await runner.run(workflowID)
     }
   } else {
-    #expect(try await runner.run(workflowID, in: scriptOnly, reloadFailed: false) == .succeeded)
+    #expect(try await runner.run(workflowID) == .succeeded)
   }
   #expect(dispatches == 1)
 }

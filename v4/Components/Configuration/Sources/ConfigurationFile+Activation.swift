@@ -240,7 +240,9 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
-      guard peek != nil || workflow.executionSupport.supportsKeyboardActivation else { return nil }
+      let support = workflow.executionSupport
+      let repeatsLast = if case .repeatLastWorkflow = support { workflow.keyboardActivation != nil } else { false }
+      guard peek != nil || repeatsLast || support.supportsKeyboardActivation else { return nil }
 
       return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
@@ -326,16 +328,21 @@ public extension ConfigurationDocument.Workflow {
 
   enum ExecutionSupport: Sendable {
     case unsupported
+    case repeatLastWorkflow
     case steps([ExecutionStep])
 
     fileprivate var isRunnable: Bool {
-      guard case .steps(let steps) = self else { return false }
-
-      return !steps.isEmpty
+      switch self {
+      case .unsupported: false
+      case .repeatLastWorkflow: true
+      case let .steps(steps): !steps.isEmpty
+      }
     }
 
-    fileprivate var supportsKeyboardActivation: Bool {
-      guard case .steps(let steps) = self, !steps.isEmpty else { return false }
+    /// The execution plan is safe for the normal keyboard dispatcher.
+    public var supportsKeyboardActivation: Bool {
+      guard case let .steps(steps) = self, !steps.isEmpty else { return false }
+
       if steps.count == 1, case let .application(command) = steps[0] {
         return command.action == .open && command.modifiers.isDisjoint(with: [.background, .hidden])
       }
@@ -380,6 +387,31 @@ public extension ConfigurationDocument.Workflow {
   var executionSupport: ExecutionSupport {
     var variables: Set<String> = []
     return executionSupport(variables: &variables) { _, _ in nil }
+  }
+
+  /// Examine saved rows before enabled filtering. `kind` retains the original
+  /// v3 envelope even when an imported command has a different v4 representation.
+  var hasOnlyRepeatableCommands: Bool {
+    commands.allSatisfy { row in
+      guard row.kind != "builtInCommand", row.kind != "bundledCommand" else { return false }
+
+      switch row.content {
+      case .inputSource, .keyboardSequence, .open, .text, .shortcut, .activateLastApplication, .windowTiling:
+        return true
+      case let .application(command): return command.supportsManualExecution
+      case let .script(command): return command.isSupportedInlineAppleScript
+      case let .mouse(command): return command.isSupportedSavedClick
+      case let .menuBar(command): return command.isSupportedSavedMenuPath
+      case let .uiElement(command): return command.isValid
+      case let .windowManagement(command):
+        if case .moveToNextDisplay = command.kind { return true }
+        return false
+      case .windowFocus, .appFocus, .windowTidy, .windowSystem, .dismissNotification,
+           .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
+           .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
+        return false
+      }
+    }
   }
 
   fileprivate func executionSupport(
@@ -482,6 +514,10 @@ public extension ConfigurationDocument.Workflow {
         append(.uiElement(command), metadata: command.meta)
       case let .activateLastApplication(metadata):
         if metadata.isEnabled { append(.activateLastApplication(metadata), metadata: metadata) }
+      case let .repeatLastWorkflow(metadata):
+        guard metadata.isEnabled else { continue }
+
+        return commands.count == 1 ? .repeatLastWorkflow : .unsupported
       case let .runWorkflow(command):
         guard command.meta.isEnabled else { continue }
         guard command.isValid, let child = resolveChild(command.workflowID, &variables) else { return .unsupported }

@@ -9,7 +9,7 @@ import Testing
   let runner = ServiceRunner { Issue.record("A cancelled run opened the editor") }
   let saved = Task {
     withUnsafeCurrentTask { $0?.cancel() }
-    return try await runner.run("missing", in: nil, reloadFailed: false)
+    return try await runner.run("missing")
   }
   let direct = Task {
     withUnsafeCurrentTask { $0?.cancel() }
@@ -29,8 +29,9 @@ func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
     effects += 1
     if effects == 1 { try await Task.sleep(for: .seconds(2)) }
   }
+  if let document { runner.loadConfiguration(document) }
   let run = Task {
-    if let document { return try await runner.run("parent", in: document, reloadFailed: false) }
+    if nested { return try await runner.run("parent") }
     return try await runner.run(.openFile, argument: bundlePath, includeOutput: false).outcome
   }
   defer { run.cancel() }

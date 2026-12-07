@@ -41,6 +41,7 @@ public extension Open {
                     activate
                     return "matched"
                   end if
+                  return "tab changed"
                 end if
               end considering
             end repeat
