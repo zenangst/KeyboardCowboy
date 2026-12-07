@@ -284,11 +284,7 @@ final class ServiceRunner {
 
       let action: Action
       switch id {
-      case .openAppInSpace:
-        guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
-
-        action = .application(.open, bundleID: argument, modifiers: [.switchSpace])
-      case .openApp, .closeApp, .hideApp, .unhideApp:
+      case .openApp, .openAppInSpace, .closeApp, .hideApp, .unhideApp:
         guard Command.Open.isBundleIdentifier(argument) else { throw .invalidRequest }
 
         let operation: Command.Application.Action = switch id {
@@ -297,7 +293,7 @@ final class ServiceRunner {
         case .unhideApp: .unhide
         default: .open
         }
-        action = .application(operation, bundleID: argument)
+        action = .application(operation, bundleID: argument, modifiers: id == .openAppInSpace ? [.switchSpace] : [])
       case .openURL:
         guard let url = Command.Open.webURL(argument) else { throw .invalidRequest }
 
@@ -316,14 +312,10 @@ final class ServiceRunner {
         guard let uuid = UUID(uuidString: argument) else { throw .invalidRequest }
 
         action = .shortcut(.init(shortcutIdentifier: uuid.uuidString), captureOutput: includeOutput)
-      case .desktopSpace:
+      case .desktopSpace, .moveWindowToDesktop:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
 
-        action = .space(.desktop(desktop))
-      case .moveWindowToDesktop:
-        guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
-
-        action = .moveWindowToDesktop(desktop)
+        action = id == .desktopSpace ? .space(.desktop(desktop)) : .moveWindowToDesktop(desktop)
       default: throw .invalidRequest
       }
       return try await execute(

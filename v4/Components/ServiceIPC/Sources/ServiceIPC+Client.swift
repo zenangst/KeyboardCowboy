@@ -42,6 +42,7 @@ public extension ServiceIPC {
   /// Requests exactly the specified fields for one window. Unavailable optional fields are returned as null.
   static func windowDetails(_ id: UInt32, fields: [WindowField], at endpoint: Endpoint) throws -> Response {
     guard WindowField.isValidSelection(fields) else { throw Failure.invalidRequest }
+
     return try request(.windowDetails, at: endpoint, windowID: id, windowFields: fields)
   }
 
@@ -64,6 +65,7 @@ public extension ServiceIPC {
   /// Looks up a display by its one-based index in the Service's display order.
   static func displayAtIndex(_ index: UInt32, at endpoint: Endpoint) throws -> Response {
     guard index > 0 else { throw Failure.invalidRequest }
+
     return try request(.displayAtIndex, at: endpoint, index: index)
   }
 
@@ -95,6 +97,7 @@ public extension ServiceIPC {
   /// Looks up a Space by its one-based index in the Service's Space order.
   static func spaceAtIndex(_ index: UInt32, at endpoint: Endpoint) throws -> Response {
     guard index > 0 else { throw Failure.invalidRequest }
+
     return try request(.spaceAtIndex, at: endpoint, index: index)
   }
 
@@ -118,6 +121,7 @@ public extension ServiceIPC {
   /// Requests exactly the specified inventory columns. Unavailable optional fields are returned as null.
   static func projectInventory(_ query: InventoryListQuery, fields: [String], at endpoint: Endpoint) throws -> Response {
     guard query.isValid(fields: fields) else { throw Failure.invalidRequest }
+
     return try request(.inventoryProject, at: endpoint, projection: (query, fields))
   }
 
@@ -131,6 +135,7 @@ public extension ServiceIPC {
     at endpoint: Endpoint,
   ) throws -> Response {
     guard !detach || !includeOutput else { throw Failure.invalidRequest }
+
     let tracked = requireTracking ?? (requestID != nil)
     let method: Method = if detach {
       .commandRunDetached
@@ -157,19 +162,21 @@ public extension ServiceIPC {
     try request(.runCancel, at: endpoint, runID: runID)
   }
 
-  private struct WindowDetailsRequest: Encodable {
-    let protocolVersion: Int
-    let requestID: UUID
-    let method: String
-    let windowID: UInt32
-    let fields: [WindowField]
-  }
+  private struct OutgoingRequest: Encodable {
+    let request: Request
+    let fields: [String]?
+    let query: InventoryListQuery?
+    let selector: OrderedSelector?
 
-  private struct OrderedRequest: Encodable {
-    let protocolVersion: Int
-    let requestID: UUID
-    let method: String
-    let selector: OrderedSelector
+    private enum CodingKeys: String, CodingKey { case fields, query, selector }
+
+    func encode(to encoder: Encoder) throws {
+      try request.encode(to: encoder)
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encodeIfPresent(fields, forKey: .fields)
+      try container.encodeIfPresent(query, forKey: .query)
+      try container.encodeIfPresent(selector, forKey: .selector)
+    }
   }
 
   private typealias ProjectionSelection = (query: InventoryListQuery, fields: [String])
@@ -183,6 +190,7 @@ public extension ServiceIPC {
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
+
     let request = Request(
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
@@ -191,24 +199,10 @@ public extension ServiceIPC {
     )
     let frame: Data
     do {
-      if let windowID, let windowFields {
-        frame = try Socket.encodeFrame(WindowDetailsRequest(
-          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
-          windowID: windowID, fields: windowFields,
-        ))
-      } else if let projection {
-        frame = try Socket.encodeFrame(InventoryProjectionRequest(
-          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
-          query: projection.query, fields: projection.fields,
-        ))
-      } else if let orderedSelector {
-        frame = try Socket.encodeFrame(OrderedRequest(
-          protocolVersion: request.protocolVersion, requestID: request.requestID, method: request.method,
-          selector: orderedSelector,
-        ))
-      } else {
-        frame = try Socket.encodeFrame(request)
-      }
+      frame = try Socket.encodeFrame(OutgoingRequest(
+        request: request, fields: windowFields?.map(\.rawValue) ?? projection?.fields,
+        query: projection?.query, selector: orderedSelector,
+      ))
     } catch Failure.responseTooLarge {
       throw Failure.invalidRequest
     }
@@ -251,26 +245,36 @@ public extension ServiceIPC {
     if let details = response.windowDetails {
       guard let windowID = request.windowID, let windowFields,
             details.matches(windowID, requestedFields: windowFields) else { throw Failure.invalidResponse }
+
       payloads.append(.windowDetails)
     }
     let requiresSingleResult = method.isIndexQuery || method.isOrderedQuery
+
     if let displays = response.displayList {
       guard !requiresSingleResult || displays.isValidSingleResult else { throw Failure.invalidResponse }
+
       payloads.append(.displayList)
     }
+
     if let spaces = response.spaceList {
       guard !requiresSingleResult || spaces.isValidSingleResult else { throw Failure.invalidResponse }
+
       payloads.append(.spaceList)
     }
+
     if let inventory = response.inventoryProjection {
       guard let projection, inventory.matches(projection.query, fields: projection.fields)
       else { throw Failure.invalidResponse }
+
       payloads.append(.inventoryProject)
     }
+
     if let run = response.run {
       guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
+
       payloads.append(.runStatus)
     }
+
     let responseMethod = switch method {
     case .workflowRunTracked: Method.workflowRun
     case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
@@ -283,7 +287,9 @@ public extension ServiceIPC {
     case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent: Method.windowList
     default: method
     }
+
     guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
+
     let expectsOutput = method.includesCommandOutput && response.commandRun == .succeeded
     guard expectsOutput == (response.commandOutput != nil) else { throw Failure.invalidResponse }
 

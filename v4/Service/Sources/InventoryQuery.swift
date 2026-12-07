@@ -174,12 +174,8 @@ enum InventoryQuery {
       let selection = try spaces(.id(id), in: topology)
       return try displayOwner(of: selection, in: topology)
     case .window(let id):
-      let membership = try await windowMembership(id, using: sources)
-      guard !membership.spaceIDs.isEmpty else { throw .queryMembershipUnavailable }
-
-      let topology = inventory()
-      try await verify(membership, forWindow: id, using: sources)
-      let selection = try spaces(matching: membership.spaceIDs, in: topology)
+      guard let (selection, topology) = try await spacesAndTopology(forWindow: id, using: sources, inventory: inventory)
+      else { throw .queryMembershipUnavailable }
       return try displayOwner(of: selection, in: topology)
     }
   }
@@ -189,12 +185,23 @@ enum InventoryQuery {
     forWindow id: UInt32, using sources: WindowDetailsQuery.Sources = .live,
     inventory: @MainActor () -> Spaces.Inventory = Spaces.inventory,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
+    try await spacesAndTopology(forWindow: id, using: sources, inventory: inventory)?.selection ?? .init(groups: [])
+  }
+
+  @MainActor
+  private static func spacesAndTopology(
+    forWindow id: UInt32, using sources: WindowDetailsQuery.Sources,
+    inventory: @MainActor () -> Spaces.Inventory,
+  ) async throws(ServiceIPC.Failure) -> (selection: ServiceIPC.SpaceList, topology: Spaces.Inventory)? {
     let membership = try await windowMembership(id, using: sources)
-    guard !membership.spaceIDs.isEmpty else { return .init(groups: []) }
+    guard !membership.spaceIDs.isEmpty else { return nil }
 
     let topology = inventory()
-    try await verify(membership, forWindow: id, using: sources)
-    return try spaces(matching: membership.spaceIDs, in: topology)
+    // Verify that the owner and memberships still agree after the topology read.
+    guard (try? await windowMembership(id, using: sources)) == membership else {
+      throw .queryMembershipUnavailable
+    }
+    return (try spaces(matching: membership.spaceIDs, in: topology), topology)
   }
 
   private struct WindowMembership: Equatable {
@@ -213,16 +220,6 @@ enum InventoryQuery {
     }
 
     return .init(ownerPID: pid, spaceIDs: Set(ids))
-  }
-
-  @MainActor
-  private static func verify(
-    _ membership: WindowMembership, forWindow id: UInt32, using sources: WindowDetailsQuery.Sources,
-  ) async throws(ServiceIPC.Failure) {
-    // Verify that the owner and memberships still agree after the topology read.
-    guard (try? await windowMembership(id, using: sources)) == membership else {
-      throw .queryMembershipUnavailable
-    }
   }
 
   private static func spaces(

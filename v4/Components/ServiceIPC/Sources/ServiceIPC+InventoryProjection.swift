@@ -89,7 +89,7 @@ public extension ServiceIPC {
     }
   }
 
-  internal struct InventoryProjectionRequest: Codable, Sendable {
+  internal struct InventoryProjectionRequest: Decodable, Sendable {
     let protocolVersion: Int
     let requestID: UUID
     let method: String

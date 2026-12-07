@@ -38,18 +38,14 @@ private let orderedQueries = ["display", "space"].flatMap { command in
 }
 
 @Test(arguments: [
-  ["--help"], ["workflow", "--help"], ["command", "-h"], ["command", "run", "--help"],
-  ["run", "--help"], ["run", "status", "-h"], ["run", "cancel", "--help"],
-  ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
-  ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
-  ["display", "get", "--help"], ["space", "get", "-h"], ["window", "get", "--help"], ["window", "list", "-h"],
-  ["display", "get", "current", "--help"], ["display", "get", "current", "-h"],
-  ["space", "get", "current", "--help"], ["space", "get", "current", "-h"],
-  ["window", "get", "current", "--help"], ["window", "get", "current", "-h"],
-] + orderedQueries.flatMap { arguments, _ in [arguments + ["--help"], arguments + ["-h"]] })
-func helpIsAvailableOffline(arguments: [String]) throws {
+  [], ["status"], ["window"], ["display"], ["space"], ["workflow"], ["command"], ["run"],
+  ["window", "list"], ["display", "list"], ["space", "list"], ["workflow", "list"], ["command", "list"],
+  ["window", "get"], ["display", "get"], ["space", "get"], ["window", "focused"],
+  ["workflow", "run"], ["command", "run"], ["run", "status"], ["run", "cancel"],
+] + currentQueries.map(\.0) + orderedQueries.map(\.0), ["--help", "-h"])
+func helpIsAvailableOffline(topic: [String], flag: String) throws {
   let fixture = try EndpointFixture()
-  let result = try fixture.withListener { _ in try fixture.run(arguments) }
+  let result = try fixture.withListener { _ in try fixture.run(topic + [flag]) }
   #expect(result.code == 0)
   #expect(result.stdout.hasPrefix("Usage: kc status"))
   #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
@@ -964,6 +960,7 @@ func olderServiceAcceptsDefaultRunsButRejectsExplicitRunIDs(arguments: [String],
 
 @Test(arguments: [
   ["--", "--json"], ["--", "--detach"], ["--", "--run-id"], ["--output"], ["--", "--output"], ["--", "--"],
+  ["--help"], ["-h"],
 ])
 func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
   let fixture = try EndpointFixture()

@@ -90,30 +90,12 @@ enum KC {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if requestsHelp(arguments) {
+      print(usage)
+      return
+    }
+
     switch arguments {
-    case ["--help"], ["-h"], ["status", "--help"], ["status", "-h"],
-         ["window", "--help"], ["window", "-h"], ["window", "list", "--help"], ["window", "list", "-h"],
-         ["window", "get", "--help"], ["window", "get", "-h"],
-         ["window", "get", "current", "--help"], ["window", "get", "current", "-h"],
-         ["window", "focused", "--help"], ["window", "focused", "-h"],
-         ["display", "--help"], ["display", "-h"], ["display", "list", "--help"], ["display", "list", "-h"],
-         ["display", "get", "--help"], ["display", "get", "-h"],
-         ["display", "get", "current", "--help"], ["display", "get", "current", "-h"],
-         ["space", "--help"], ["space", "-h"], ["space", "list", "--help"], ["space", "list", "-h"],
-         ["space", "get", "--help"], ["space", "get", "-h"],
-         ["space", "get", "current", "--help"], ["space", "get", "current", "-h"],
-         ["workflow", "--help"], ["workflow", "-h"], ["command", "--help"], ["command", "-h"],
-         ["workflow", "list", "--help"], ["workflow", "list", "-h"],
-         ["workflow", "run", "--help"], ["workflow", "run", "-h"],
-         ["command", "list", "--help"], ["command", "list", "-h"],
-         ["command", "run", "--help"], ["command", "run", "-h"],
-         ["run", "--help"], ["run", "-h"], ["run", "status", "--help"], ["run", "status", "-h"],
-         ["run", "cancel", "--help"], ["run", "cancel", "-h"]:
-      print(usage)
-    case _ where arguments.count == 4 && (arguments[0] == "display" || arguments[0] == "space")
-      && arguments[1] == "get" && ServiceIPC.OrderedSelector(rawValue: arguments[2]) != nil
-      && (arguments[3] == "--help" || arguments[3] == "-h"):
-      print(usage)
     case ["status"], ["status", "--json"]:
       run(json: arguments.contains("--json"), request: ServiceIPC.status(at:), printText: printStatus)
     case _ where ["display", "space", "window"].contains(arguments.first ?? "")
@@ -179,6 +161,22 @@ enum KC {
       manageRun(arguments.dropFirst(2), cancel: true)
     default:
       invalidUsage()
+    }
+  }
+
+  private static func requestsHelp(_ arguments: [String]) -> Bool {
+    guard arguments.last == "--help" || arguments.last == "-h" else { return false }
+
+    switch Array(arguments.dropLast()) {
+    case [], ["status"], ["window"], ["display"], ["space"], ["workflow"], ["command"], ["run"],
+         ["window", "list"], ["display", "list"], ["space", "list"], ["workflow", "list"], ["command", "list"],
+         ["window", "get"], ["display", "get"], ["space", "get"],
+         ["window", "get", "current"], ["display", "get", "current"], ["space", "get", "current"],
+         ["window", "focused"], ["workflow", "run"], ["command", "run"], ["run", "status"], ["run", "cancel"]:
+      return true
+    default:
+      return arguments.count == 4 && (arguments[0] == "display" || arguments[0] == "space")
+        && arguments[1] == "get" && ServiceIPC.OrderedSelector(rawValue: arguments[2]) != nil
     }
   }
 
