@@ -1,0 +1,79 @@
+import AppKit
+import Commands
+import MachPortSystem
+@testable import ServiceApp
+import Testing
+
+@MainActor
+private func peekEvent(
+  _ type: CGEventType, code: UInt16 = 12, at milliseconds: UInt64,
+  sourcePID: Int64 = 0, keyboardType: Int64 = 40, repeats: Bool = false, synthetic: Bool = false,
+  _ handle: (MachPortSystem.InterceptedEvent) -> Void,
+) throws {
+  let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type == .keyDown))
+  event.type = type
+  event.timestamp = milliseconds * 1_000_000
+  event.setIntegerValueField(.eventSourceUnixProcessID, value: sourcePID)
+  event.setIntegerValueField(.keyboardEventKeyboardType, value: keyboardType)
+  event.setIntegerValueField(.keyboardEventAutorepeat, value: repeats ? 1 : 0)
+  if synthetic { event.setIntegerValueField(.eventSourceUserData, value: KeyboardActivation.syntheticSignature) }
+  let router = MachPortSystem.EventRouter(syntheticSignature: KeyboardActivation.syntheticSignature)
+  _ = router.route(event, type: type) { event in
+    handle(event)
+    return .passThrough
+  }
+}
+
+@MainActor
+private func makePeek(
+  press: @escaping KeyboardActivation.Peek.Press,
+) throws -> KeyboardActivation.Peek {
+  var peek: KeyboardActivation.Peek?
+  try peekEvent(.keyDown, at: 10) { event in
+    guard let key = KeyboardActivation.PeekKey(event) else { return }
+
+    let command = Command.Application(action: .peek, application: .init(
+      bundleIdentifier: "com.example.peek", bundleName: "Peek", path: "/Applications/Peek.app",
+    ))
+    peek = .init(key: key, at: event.event.timestamp, command: command, source: .current, perform: press)
+  }
+  return try #require(peek)
+}
+
+@Test(arguments: [9, 509, 510, 511])
+@MainActor
+func peekReleaseUsesTheOriginalEventTimeAndWaitsForSuccessfulPress(releaseTime: UInt64) async throws {
+  var effects: [String] = []
+  let peek = try makePeek { _, source in
+    effects.append("press")
+    return .init(target: source, previous: nil)
+  }
+  let release: KeyboardActivation.Peek.Release = { _, _ in effects.append("release") }
+
+  try peekEvent(.keyUp, at: releaseTime, synthetic: true) { _ in Issue.record("Synthetic key-up reached Peek") }
+  try peekEvent(.keyUp, code: 13, at: releaseTime) { #expect(peek.receive($0, release: release) == .unrelated) }
+  try peekEvent(.keyUp, at: releaseTime, sourcePID: 99) { #expect(peek.receive($0, release: release) == .unrelated) }
+  try peekEvent(.keyUp, at: releaseTime, keyboardType: 41) { #expect(peek.receive($0, release: release) == .unrelated) }
+  try peekEvent(.keyDown, at: releaseTime, repeats: true) { #expect(peek.receive($0, release: release) == .suppress) }
+  try peekEvent(.keyUp, at: releaseTime) { #expect(peek.receive($0, release: release) == .released) }
+  try peekEvent(.keyUp, at: releaseTime + 100) { #expect(peek.receive($0, release: release) == .unrelated) }
+  #expect(effects.isEmpty)
+  await peek.finish()
+  #expect(effects == (releaseTime == 511 ? ["press", "release"] : ["press"]))
+}
+
+@Test(arguments: ["pressFailure", "reload", "ambiguousDown", "unknownFocus"])
+@MainActor
+func peekDrainsTheOwnedKeyUpWithoutActingAfterFailureOrCancellation(interruption: String) async throws {
+  let peek = try makePeek { _, source in
+    interruption == "pressFailure" ? nil : .init(target: source, previous: nil)
+  }
+  let release: KeyboardActivation.Peek.Release = { _, _ in Issue.record("Cancelled Peek performed release") }
+  if interruption == "reload" { peek.cancel() }
+  if interruption == "unknownFocus" { peek.applicationActivated(nil) }
+  if interruption == "ambiguousDown" {
+    try peekEvent(.keyDown, at: 50) { #expect(peek.receive($0, release: release) == .suppress) }
+  }
+  try peekEvent(.keyUp, at: 700) { #expect(peek.receive($0, release: release) == .released) }
+  await peek.finish()
+}

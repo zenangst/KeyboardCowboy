@@ -606,6 +606,21 @@ fixture and set `applicationActivationBundleID` on `window-stack` to the
 exact bundle identifier of a test app. Give that app at least two
 overlapping windows. Switch away and back to observe the focus change.
 
+### Keyboard Peek
+
+Copy `v4/Scripts/Fixtures/SavedAppActivationWorkflow.json` to a test
+configuration. Change its application step's `"action"` to `"peek"` and remove
+`"modifiers": ["switchSpace"]` from the step. Keep the consuming keyboard
+activation and launch the Service with the test configuration. Use a physical
+keyboard for these checks:
+
+1. Tap Fn+Shift+Q. Calculator opens and stays open. Hold the chord for over
+   500 ms and release Q. Calculator hides with Stage Manager off. With Stage
+   Manager on, start from another running app and verify focus returns to it.
+2. Hold the chord, switch to another app before releasing Q, and verify the
+   release doesn't change focus or hide Calculator. Repeat while reloading
+   configuration. Check that Q types normally after releasing the chord.
+
 ### Two-chord keyboard activation
 
 In a copy of `SavedWindowFocusWorkflow.json`, add this to `window-stack`:

@@ -26,7 +26,9 @@ public extension ConfigurationFile {
 
   struct KeyboardActivation: Sendable {
     public let workflowID: String
+    public let workflowName: String
     public let chord: ConfigurationDocument.Workflow.KeyboardActivation
+    public let peek: Command.Application?
     /// Apps that claim a global chord, including those with conflicting claims.
     public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
 
@@ -155,7 +157,7 @@ public extension ConfigurationFile {
       guard !chords.contains(where: { route in
         let otherScope = route.chord.bundleIdentifier
         let modifiers = Set(route.chord.modifiers)
-        let sequenceModifiers = modifiers.contains(.function) ? prefix : prefix.subtracting([.function])
+        let sequenceModifiers = route.peek != nil || modifiers.contains(.function) ? prefix : prefix.subtracting([.function])
         return route.chord.keyCode == first.keyCode && modifiers == sequenceModifiers
           && (scope == nil || otherScope == nil || scope == otherScope)
       }) else { continue }
@@ -222,7 +224,7 @@ public extension ConfigurationFile {
   }
 
   private func keyboardCandidates() -> [KeyboardActivation] {
-    explicitKeyboardWorkflows.compactMap { workflow in
+    explicitActivationWorkflows.compactMap { workflow in
       guard workflow.keyboardSequenceActivation == nil,
             workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
             let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
@@ -233,7 +235,10 @@ public extension ConfigurationFile {
             chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
-      return .init(workflowID: workflow.id, chord: chord)
+      let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
+      guard peek != nil || workflow.executionSupport.supportsKeyboardActivation else { return nil }
+
+      return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
   }
 
@@ -303,6 +308,18 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.Workflow {
+  fileprivate var keyboardPeek: Command.Application? {
+    var variables: Set<String> = []
+    guard case .steps(let steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),
+          steps.count == 1, case .application(let command) = steps[0],
+          command.action == .peek, Command.Open.isBundleIdentifier(command.application.bundleIdentifier),
+          command.application.bundleIdentifier.caseInsensitiveCompare(ConfigurationFile.serviceBundleIdentifier) != .orderedSame,
+          command.modifiers.isSubset(of: [.onlyIfNotRunning, .waitForAppToLaunch])
+    else { return nil }
+
+    return command
+  }
+
   enum ExecutionSupport: Sendable {
     case unsupported
     case steps([ExecutionStep])
@@ -356,7 +373,8 @@ public extension ConfigurationDocument.Workflow {
   }
 
   fileprivate func executionSupport(
-    variables: inout Set<String>, resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
+    variables: inout Set<String>, allowsPeek: Bool = false,
+    resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
@@ -409,7 +427,7 @@ public extension ConfigurationDocument.Workflow {
         append(.open(command), metadata: command.meta)
       case let .application(command):
         guard command.meta.isEnabled else { continue }
-        guard command.supportsManualExecution else { return .unsupported }
+        guard command.supportsManualExecution || (allowsPeek && command.action == .peek) else { return .unsupported }
 
         append(.application(command), metadata: command.meta)
       case let .appFocus(command):

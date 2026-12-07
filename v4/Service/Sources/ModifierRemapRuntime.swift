@@ -147,6 +147,7 @@ final class ModifierRemapRuntime {
     recovery?.cancel()
     recovery = nil
     if input.session.rule != rule {
+      keyboard.cancelPeek()
       timer?.cancel()
       timer = nil
       try send(input.session.updateRule(rule))

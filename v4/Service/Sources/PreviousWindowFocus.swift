@@ -33,14 +33,18 @@ final class PreviousWindowFocus {
   }
 
   struct ApplicationHistory {
-    private var current: String?
-    private(set) var previous: String?
+    struct Entry {
+      let bundleID: String
+      let pid: pid_t
+      let launchDate: Date?
+    }
 
-    mutating func record(_ bundleID: String) {
-      guard current != bundleID else { return }
+    private var current: Entry?
+    private(set) var previous: Entry?
 
-      previous = current
-      current = bundleID
+    mutating func record(_ entry: Entry) {
+      if current?.bundleID != entry.bundleID { previous = current }
+      current = entry
     }
   }
 
@@ -95,7 +99,17 @@ final class PreviousWindowFocus {
 
   func previousAppBundleIdentifier(relativeTo app: NSRunningApplication?) -> String? {
     recordApplication(app)
-    return applicationHistory.previous
+    return applicationHistory.previous?.bundleID
+  }
+
+  func previousRunningApplication(relativeTo app: NSRunningApplication) -> NSRunningApplication? {
+    recordApplication(app)
+    guard let previous = applicationHistory.previous, let launchDate = previous.launchDate,
+          let running = NSRunningApplication(processIdentifier: previous.pid),
+          running.launchDate == launchDate, running.bundleIdentifier == previous.bundleID, !running.isTerminated
+    else { return nil }
+
+    return running
   }
 
   func lastWindow(in app: NSRunningApplication) -> Window? {
@@ -120,7 +134,7 @@ final class PreviousWindowFocus {
     guard let app, !app.isTerminated, app.processIdentifier != getpid(),
           let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else { return }
 
-    applicationHistory.record(id)
+    applicationHistory.record(.init(bundleID: id, pid: app.processIdentifier, launchDate: app.launchDate))
   }
 
   private func refresh() {

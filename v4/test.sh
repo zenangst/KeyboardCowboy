@@ -45,6 +45,7 @@ fi
 
 # Count test functions, not suites or parameterized cases. Parallel XCTest
 # may only report launches, in which case its skipped cases are not visible.
+status=0
 "${runner[@]}" "$root_dir" "$@" 2>&1 | LC_ALL=C awk -v color="$color" '
   function finish_xctest() {
     if (launches > xctest_passed + xctest_failed + skipped)
@@ -82,4 +83,13 @@ fi
     printf "%sTests failed: %d%s\n", failed_prefix, failed, reset
     if (unreported) printf "Parallel XCTest launches without individual results: %d\n", unreported
   }
-'
+' || status=$?
+
+if [[ -t 1 && -n "${REX_BLOCK:-}" && -z "${CI:-}" ]]; then
+  result=passed
+  if (( status != 0 )); then
+    result=failed
+  fi
+  printf '\033]777;notify;Keyboard Cowboy;v4 tests %s.\007' "$result" || :
+fi
+exit "$status"

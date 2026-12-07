@@ -4,15 +4,19 @@ import Testing
 
 @Test func previousAppTracksDistinctActivationsWithoutWindowHistory() {
   var history = PreviousWindowFocus.ApplicationHistory()
+  let editor = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.editor", pid: 11, launchDate: Date())
+  let browser = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.browser", pid: 22, launchDate: Date())
   #expect(history.previous == nil)
-  history.record("com.example.editor")
-  history.record("com.example.editor")
+  history.record(editor)
+  history.record(editor)
   #expect(history.previous == nil)
-  history.record("com.example.browser")
-  history.record("com.example.browser")
-  #expect(history.previous == "com.example.editor")
-  history.record("com.example.editor")
-  #expect(history.previous == "com.example.browser")
+  history.record(browser)
+  history.record(browser)
+  #expect(history.previous?.bundleID == editor.bundleID)
+  #expect(history.previous?.pid == editor.pid)
+  #expect(history.previous?.launchDate == editor.launchDate)
+  history.record(editor)
+  #expect(history.previous?.bundleID == browser.bundleID)
 }
 
 @Test func previousWindowHistoryTogglesBetweenDistinctWindowsInTheSameApp() {

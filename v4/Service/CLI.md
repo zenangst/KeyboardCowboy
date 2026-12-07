@@ -331,7 +331,8 @@ Hide, unhide, and close are no-ops when the app isn't running; they reject
 multiple running instances of the same bundle ID rather than choosing one.
 Close is an ordinary quit request, not a force quit. An app may show a save
 prompt or decline to exit. The Service cannot be closed, hidden, or unhidden
-through these commands; use its Quit menu. Peek is unsupported.
+through these commands; use its Quit menu. Peek requires a physical
+[keyboard activation](README.md#keyboard).
 
 A saved `openCommand` supports the same destinations, optionally with an
 installed app selected by bundle ID. A destination can use `$name` from an

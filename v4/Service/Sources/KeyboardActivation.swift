@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import Carbon
+import Commands
 import Configuration
 import KeyboardTriggers
 import MachPortSystem
@@ -15,8 +17,14 @@ final class KeyboardActivation {
   private var tap: MachPortSystem.EventTap?
   private var tapIntercepts = false
   private var applicationObserver: NSObjectProtocol?
+  private var peekBoundaries: [NSObjectProtocol] = []
   private(set) var isRemapping = false
-  private var binding: (matcher: MatchingSession, intercepts: Bool, run: @MainActor (String, pid_t) async -> Void)?
+  private var binding: (
+    matcher: MatchingSession, intercepts: Bool,
+    peeks: [String: Command.Application], pressPeek: Peek.Press, releasePeek: Peek.Release,
+    run: @MainActor (String, pid_t) async -> Void,
+  )?
+  private var peek: Peek?
   private var pending: Task<Void, Never>?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
@@ -27,6 +35,7 @@ final class KeyboardActivation {
 
   func replace(
     from document: ConfigurationDocument?, activeModeID: String?,
+    pressPeek: @escaping Peek.Press, releasePeek: @escaping Peek.Release,
     run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
     clearBinding(replayLeader: true)
@@ -60,7 +69,7 @@ final class KeyboardActivation {
       )
     }
     // Preserve the legacy ignored Fn flag, but prefer an exact Fn chord in the same scope.
-    let fnAliases = singleRoutes.filter { !$0.1.contains(.maskSecondaryFn) }.map { route, flags in
+    let fnAliases = singleRoutes.filter { $0.0.peek == nil && !$0.1.contains(.maskSecondaryFn) }.map { route, flags in
       rule(for: route, flags: flags.union(.maskSecondaryFn))
     }
     let rules = fnAliases + singleRoutes.map { rule(for: $0.0, flags: $0.1) }
@@ -77,12 +86,24 @@ final class KeyboardActivation {
       )
     }
     let allRules = rules + sequenceRules
-    binding = (MatchingSession(rules: allRules), allRules.contains { !$0.passthrough }, run)
-    if !sequences.isEmpty {
+    let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in route.peek.map { (route.workflowID, $0) } })
+    binding = (MatchingSession(rules: allRules), allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run)
+    if !sequences.isEmpty || !peeks.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.abandonSequence(replay: false) }
+      ) { [weak self] notification in
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        MainActor.assumeIsolated {
+          self?.abandonSequence(replay: false)
+          self?.peek?.applicationActivated(app)
+        }
+      }
+    }
+    if !peeks.isEmpty {
+      peekBoundaries = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification].map { name in
+        NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+          MainActor.assumeIsolated { self?.resetPeek() }
+        }
       }
     }
   }
@@ -123,6 +144,7 @@ final class KeyboardActivation {
         MainActor.assumeIsolated {
           self?.abandonSequence(replay: false)
           self?.leader = .init()
+          self?.resetPeek()
           onDisruption(reason)
         }
       },
@@ -149,11 +171,12 @@ final class KeyboardActivation {
   private func refreshTap() {
     guard !isRemapping else { return }
 
-    guard binding != nil || leader.isDraining else {
+    let draining = leader.isDraining || peek?.receivedUp == false
+    guard binding != nil || draining else {
       stopTap()
       return
     }
-    let intercepts = binding?.intercepts == true || leader.isDraining
+    let intercepts = binding?.intercepts == true || draining
     guard tap == nil || tapIntercepts != intercepts else { return }
 
     stopTap()
@@ -185,6 +208,7 @@ final class KeyboardActivation {
       log.info("Keyboard activation trigger installed.")
     } catch {
       leader = .init()
+      resetPeek()
       log.error("Keyboard observation could not start.")
     }
   }
@@ -214,7 +238,26 @@ final class KeyboardActivation {
     requiresRemapping: Bool = false,
   ) -> Bool {
     var matchesForward = true
+    let rawSignature = Self.signature(for: event)
     let forwards = Self.route(event, remap: { event in
+      if let peek {
+        switch peek.receive(event, release: binding?.releasePeek) {
+        case .released:
+          // A remap enabled mid-press may have sampled this key as held.
+          // Let it observe the release without forwarding the owned edge.
+          _ = remap(event)
+          Task { [weak self, weak peek] in
+            await peek?.finish()
+            guard let self, let peek, self.peek === peek else { return }
+
+            self.peek = nil
+            refreshTap()
+          }
+          return false
+        case .suppress: return false
+        case .unrelated: break
+        }
+      }
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat) {
         if !leader.isDraining, binding?.intercepts != true, !isRemapping {
@@ -226,12 +269,12 @@ final class KeyboardActivation {
       return remap(event)
     }) { event in
       // A fail-open remap may have stopped its tap during the callback.
-      if !requiresRemapping || isRemapping { matchesForward = match(event) }
+      if !requiresRemapping || isRemapping { matchesForward = match(event, rawSignature: rawSignature) }
     }
     return forwards && matchesForward
   }
 
-  private func match(_ event: MachPortSystem.InterceptedEvent) -> Bool {
+  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?) -> Bool {
     guard pending == nil, let signature = Self.signature(for: event),
           let app = NSWorkspace.shared.frontmostApplication else { return true }
 
@@ -249,6 +292,16 @@ final class KeyboardActivation {
     leaderTimeout?.cancel()
     leaderTimeout = nil
     leaderTarget = nil
+    if case let .exact(id) = decision.match, let binding, let command = binding.peeks[id] {
+      replay(leader.takePrefix(), to: previousTarget)
+      guard peek == nil, signature == rawSignature, let key = PeekKey(event), !IsSecureEventInputEnabled() else {
+        return true
+      }
+
+      peek = Peek(key: key, at: event.event.timestamp, command: command,
+                  source: app, perform: binding.pressPeek)
+      return false
+    }
     let unused = leader.receive(
       signature, decision: decision,
       extendsPrefix: (binding?.matcher.pendingChordCount ?? 0) > 1,
@@ -319,7 +372,10 @@ final class KeyboardActivation {
 
   private func clearBinding(replayLeader: Bool) {
     abandonSequence(replay: replayLeader)
+    cancelPeek()
     binding = nil
+    for observer in peekBoundaries { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    peekBoundaries = []
     if let applicationObserver {
       NSWorkspace.shared.notificationCenter.removeObserver(applicationObserver)
       self.applicationObserver = nil
@@ -330,6 +386,7 @@ final class KeyboardActivation {
 
   private func stopTap() {
     abandonSequence(replay: true)
+    cancelPeek()
     tap?.stop()
     tap = nil
   }
@@ -337,7 +394,19 @@ final class KeyboardActivation {
   private func stopAfterDisruption() {
     clearBinding(replayLeader: false)
     leader = .init()
+    resetPeek()
     stopTap()
+  }
+
+  private func resetPeek() {
+    peek?.cancel()
+    peek = nil
+  }
+
+  // Cancel effects without forwarding a key-up whose key-down was consumed.
+  func cancelPeek() {
+    peek?.cancel()
+    if peek?.receivedUp == true { peek = nil }
   }
 
   private func abandonSequence(replay shouldReplay: Bool) {

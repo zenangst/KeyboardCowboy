@@ -70,6 +70,15 @@ package extension HostOpen {
       try await openEditor()
       return true
     }
+    _ = try await launchApplication(bundleID: bundleID, modifiers: modifiers)
+    return true
+  }
+
+  @MainActor
+  static func launchApplication(
+    bundleID: String, modifiers: Set<Command.Application.Modifier>,
+  ) async throws -> NSRunningApplication {
+    try Task.checkCancellation()
     let workspace = NSWorkspace.shared
     guard let application = workspace.urlForApplication(withBundleIdentifier: bundleID)
     else { throw LiteralError.applicationNotFound }
@@ -86,7 +95,7 @@ package extension HostOpen {
         try await Task.sleep(for: .milliseconds(100))
       }
     }
-    return true
+    return opened
   }
 
   private static func isHost(_ bundleID: String?) -> Bool {

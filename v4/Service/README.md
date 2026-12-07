@@ -218,10 +218,19 @@ are unaffected. Wildcards and legacy app scopes are not supported.
 A keyboard trigger can run multiple stack or current-Space Window Focus cycle
 steps in saved order, or a single foreground Open App step. A saved Open App
 step can include the `switchSpace` modifier for the same fast path as
-`kc open.app --switch-space`. Mixed workflows and other enabled command kinds
-remain ineligible for keyboard activation. Disabled steps are skipped.
+`kc open.app --switch-space`. Disabled steps are skipped.
 If a step fails or the original app is no longer frontmost before a later
 step, remaining steps do not run. Earlier effects are not undone.
+
+One enabled **Peek** application step with an exact bundle identifier can run
+from an explicit `keyboardActivation` with `"consumesInput": true` in native
+configuration. Tap to open or keep the app. Hold the key for more than 500 ms
+and release it to hide the app, or to restore the prior running app if Stage
+Manager is enabled. Release only acts if the same Peek target is still
+frontmost and the press wasn't interrupted. `onlyIfNotRunning` opens a
+stopped app and leaves it open on release; `waitForAppToLaunch` is also
+supported. Peek does not run from sequences, mode bindings, application
+triggers, or manual workflow runs.
 
 ### Keyboard chord chains
 

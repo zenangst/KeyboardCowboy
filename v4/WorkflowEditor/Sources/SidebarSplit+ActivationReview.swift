@@ -33,7 +33,7 @@ extension SidebarSplit {
           VStack(alignment: .leading, spacing: 12) {
             Text("Available to run manually").font(.subheadline.bold())
             if draft.review.runnableWorkflows.isEmpty {
-              Text("No workflows can perform a supported action in this version.")
+              Text("No workflows are available to run manually.")
             }
             ForEach(draft.review.runnableWorkflows.indices, id: \.self) { index in
               let row = draft.review.runnableWorkflows[index]
@@ -44,21 +44,7 @@ extension SidebarSplit {
                     .font(.caption)
                 }
                 if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == row.id }) {
-                  let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
-                  Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).")
-                    .font(.caption)
-                  if route.chord.consumesInput == true {
-                    Text("Consumes the matched keystroke.").font(.caption)
-                  }
-                  if let mode = route.chord.modeID {
-                    Text("Only in keyboard mode \(mode).").font(.caption)
-                  }
-                  if let bundle = route.chord.bundleIdentifier {
-                    Text("Only when \(bundle) is frontmost.").font(.caption)
-                  } else if !route.excludedBundleIdentifiers.isEmpty {
-                    let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
-                    Text("Global except in: \(bundles).").font(.caption)
-                  }
+                  keyboardChord(route)
                 }
                 if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
                   let chords = route.sequence.chords.map { chord in
@@ -74,6 +60,19 @@ extension SidebarSplit {
                     Text("Global except in: \(route.excludedBundleIdentifiers.sorted().joined(separator: ", ")).")
                       .font(.caption)
                   }
+                }
+              }
+            }
+            let peekRoutes = draft.review.keyboardActivations.filter { $0.peek != nil }
+            if !peekRoutes.isEmpty {
+              Text("Keyboard Peek").font(.subheadline.bold())
+              ForEach(peekRoutes, id: \.workflowID) { route in
+                VStack(alignment: .leading) {
+                  Text(route.workflowName)
+                  if let target = route.peek?.application.bundleIdentifier {
+                    Text("Peek at \(target).").font(.caption)
+                  }
+                  keyboardChord(route)
                 }
               }
             }
@@ -102,6 +101,24 @@ extension SidebarSplit {
       .padding(20)
       .frame(width: 490)
       .interactiveDismissDisabled(saving)
+    }
+
+    @ViewBuilder
+    private func keyboardChord(_ route: ConfigurationFile.KeyboardActivation) -> some View {
+      let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
+      Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).").font(.caption)
+      if route.chord.consumesInput == true {
+        Text("Consumes the matched keystroke.").font(.caption)
+      }
+      if let mode = route.chord.modeID {
+        Text("Only in keyboard mode \(mode).").font(.caption)
+      }
+      if let bundle = route.chord.bundleIdentifier {
+        Text("Only when \(bundle) is frontmost.").font(.caption)
+      } else if !route.excludedBundleIdentifiers.isEmpty {
+        let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
+        Text("Global except in: \(bundles).").font(.caption)
+      }
     }
 
     private func workflowName(_ workflow: ConfigurationFile.ActivationReview.Workflow) -> some View {

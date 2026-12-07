@@ -208,7 +208,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func refreshKeyboardActivation() {
-    keyboard.replace(from: configuration, activeModeID: keyboardModeID) { [weak self] id, pid in
+    keyboard.replace(
+      from: configuration, activeModeID: keyboardModeID,
+      pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },
+      releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
+    ) { [weak self] id, pid in
       guard let self else { return }
 
       do throws(ServiceIPC.Failure) {
