@@ -326,8 +326,28 @@ func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws 
   for await _ in scheduled {}
   operations.stop()
   #expect(task.isCancelled)
+  // A concurrent process launch can briefly retain a copy of the writer.
+  let deadline = ContinuousClock.now + .seconds(2)
+  var pipeState = pollfd(fd: reader, events: Int16(POLLIN), revents: 0)
   var byte: UInt8 = 0
-  #expect(read(reader, &byte, 1) == 0)
+  while true {
+    let remaining = ContinuousClock.now.duration(to: deadline)
+    guard remaining > .zero else {
+      Issue.record("Timed out waiting for EOF on the pending reply")
+      break
+    }
+    let ready = poll(&pipeState, 1, Int32(remaining / .milliseconds(1)) + 1)
+    if ready < 0, errno == EINTR { continue }
+    guard ready > 0 else {
+      Issue.record(ready == 0 ? "Timed out waiting for EOF on the pending reply" : "poll failed: errno \(errno)")
+      break
+    }
+    let count = read(reader, &byte, 1)
+    let readError = count < 0 ? errno : 0
+    if readError == EINTR { continue }
+    #expect(count == 0, "Expected EOF on the pending reply (read errno: \(readError))")
+    break
+  }
   releaseWorker.finish()
   await task.value
 }

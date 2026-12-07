@@ -611,14 +611,6 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
     editor.cancel()
     service.cancel()
   }
-  func waitFor(_ ready: () -> Bool) async throws {
-    let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(3)
-    while !ready() && clock.now < deadline {
-      try await Task.sleep(for: .milliseconds(20))
-    }
-    try #require(ready())
-  }
 
   try await waitFor { local.count == 1 && remote.count == 1 }
   try ConfigurationWriter.save(rename, at: location)
@@ -636,7 +628,7 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
   await service.value
 }
 
-@Test func importsOldGroupOnlyFilesWithoutCreatingOrOverwritingDestinationDuringPreview() async throws {
+@Test @MainActor func groupOnlyLegacyImportPublishesPendingReviewAndRefusesRepeatImport() async throws {
   let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -644,18 +636,46 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
   let legacy = home.appendingPathComponent("groups.json")
   let original = Data(#"[{"id":"group","name":"Group","workflows":[{"id":"workflow","name":"Example"}]}]"#.utf8)
   try original.write(to: legacy)
+
+  var updates: [ConfigurationReader.Update] = []
+  let watch = Task {
+    await ConfigurationReader.observe(from: location.url) { updates.append($0) }
+  }
+  defer { watch.cancel() }
+  try await waitFor { !updates.isEmpty }
+  guard case let .failure(.missingFile(url)) = updates[0] else {
+    Issue.record("Expected the observer to start with a missing destination")
+    return
+  }
+  #expect(url == location.url)
+
+  do {
+    let discarded = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+    #expect(discarded.document.configurations.first?.groups.first?.id == "group")
+  }
+  try #require(!FileManager.default.fileExists(atPath: location.url.path))
+  #expect(try Data(contentsOf: legacy) == original)
+
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
-  #expect(!FileManager.default.fileExists(atPath: location.url.path))
-  #expect(preview.document.configurations.first?.groups.first?.id == "group")
   try ConfigurationWriter.saveImport(preview, at: location)
-  #expect(try ConfigurationReader.load(from: location.url).source == preview.document.source)
-  let existing = Data("[]".utf8)
-  try existing.write(to: location.url, options: .atomic)
+  try await waitFor { updates.count >= 2 }
+  guard case let .snapshot(document) = updates[1] else {
+    Issue.record("Expected the observer to publish the imported snapshot")
+    return
+  }
+  let existing = try Data(contentsOf: location.url)
+  #expect(document.source == existing)
+  #expect(existing == preview.document.source)
+  #expect(document.file?.requiresActivationReview == true)
+
   #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
     try ConfigurationWriter.saveImport(preview, at: location)
   }
   #expect(try Data(contentsOf: location.url) == existing)
   #expect(try Data(contentsOf: legacy) == original)
+
+  watch.cancel()
+  await watch.value
 }
 
 @Test func refusesToEditLegacyOrDropUnknownVersionedFields() async throws {
@@ -720,6 +740,15 @@ private func imported(_ json: String) async throws -> ConfigurationDocument {
   try Data(json.utf8).write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
   return try await ConfigurationWriter.prepareLegacyImport(from: url).document
+}
+
+@MainActor private func waitFor(_ ready: () -> Bool) async throws {
+  let clock = ContinuousClock()
+  let deadline = clock.now + .seconds(3)
+  while !ready() && clock.now < deadline {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  try #require(ready())
 }
 
 private func renamed(_ snapshot: ConfigurationDocument, to name: String) async throws -> ConfigurationWriter.Edit {

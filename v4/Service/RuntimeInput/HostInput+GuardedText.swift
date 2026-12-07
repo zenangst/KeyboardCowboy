@@ -59,14 +59,15 @@ public extension HostInput {
     }
     func paste() async throws {
       try await verifyTarget()
-      try await TextClipboard.withTemporaryText(insertion.input) { ownsBoard in
+      try await TextClipboard.shared.withTemporaryText(insertion.input) { lease in
         try await verifyTarget()
-        guard ownsBoard() else { throw TextClipboard.Failure.ownershipLost }
+        guard lease.ownsBoard else { throw TextClipboard.Failure.ownershipLost }
 
         try postPair(CGKeyCode(kVK_ANSI_V), flags: .maskCommand)
+        let deadline = lease.markPastePosted()
         // Once Paste is queued, don't expose the previous clipboard early if
         // the workflow is cancelled before the receiver consumes the event.
-        await Task { try? await Task.sleep(for: .milliseconds(200)) }.value
+        await Task { try? await ContinuousClock().sleep(until: deadline, tolerance: .zero) }.value
         try Task.checkCancellation()
       }
     }

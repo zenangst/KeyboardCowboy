@@ -410,8 +410,10 @@ rejects secure input, and needs Accessibility and event posting access.
 Paste restores the materialized items and types that were present before the
 paste, including an empty clipboard, only while the Service still owns its
 change count. A newer copy takes precedence. If the original clipboard
-cannot be captured, paste does not replace it. Exiting the Service during
-a paste can interrupt restoration.
+cannot be captured, paste does not replace it. On graceful shutdown, the
+Service restores the clipboard if it still owns it, waiting out any
+remaining portion of the 200 ms grace period after Paste was queued.
+A forced exit can interrupt restoration.
 
 Saved `textCommand` steps use `Instant`, `Paste`, or `Typing` and can opt
 in to `insertEnter`. `$name` in saved Text can use a variable set by an

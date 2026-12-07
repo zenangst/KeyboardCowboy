@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationTriggers
 import Configuration
+import HostInput
 import os
 import OSLog
 import ServiceIPC
@@ -21,6 +22,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var keyboardModeID: String?
   private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
   private var isQuitting = false
+  private var isWaitingToTerminate = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
@@ -129,11 +131,22 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard !isQuitting else { return isWaitingToTerminate ? .terminateLater : .terminateNow }
+
     stopWork()
-    let waiting = modifierRemaps.prepareToQuit { [weak sender] in
+    var pending = 0
+    let finished: @MainActor () -> Void = { [weak self, weak sender] in
+      pending -= 1
+      guard pending == 0 else { return }
+
+      self?.isWaitingToTerminate = false
       sender?.reply(toApplicationShouldTerminate: true)
     }
-    return waiting ? .terminateLater : .terminateNow
+    // Both barriers call back asynchronously, and only when they return true.
+    if modifierRemaps.prepareToQuit(reply: finished) { pending += 1 }
+    if HostInput.prepareTextClipboardToQuit(reply: finished) { pending += 1 }
+    isWaitingToTerminate = pending > 0
+    return isWaitingToTerminate ? .terminateLater : .terminateNow
   }
 
   func applicationWillTerminate(_ notification: Notification) {

@@ -196,6 +196,31 @@ The result includes the saved command name, as in v3. With a nonexistent UUID,
 expect `workflowFailed` and no inserted text. To check direct Text stays
 literal, run `kc command run text.insert '$result'` in the same way.
 
+### Cancel after a Shortcut starts
+
+Use the saved Shortcut-to-Text fixture above on an isolated signed Service.
+Use a disposable, non-interactive Shortcut that writes a `started` marker
+in a temporary directory, waits long enough to issue a cancellation, writes a
+`finished` marker, and returns `Hello`. Run once without cancelling to check
+both markers and the expected insertion in a disposable TextEdit document.
+
+Clear the markers and document, then submit a fresh run:
+
+```sh
+id="$(uuidgen)"
+kc workflow run shortcut-output-to-text --detach --run-id "$id" --json
+# After started appears, while finished is still absent:
+kc run cancel "$id" --json
+kc run status "$id" --json
+```
+
+Keep TextEdit frontmost and issue these commands from a background shell.
+Verify `cancellationRequested` while the Shortcut is still waiting. Then
+verify that `finished` appears, the run reaches `cancelled`, and TextEdit
+remains unchanged. If `finished` appeared before cancellation, repeat with
+a longer wait. This tests that cancellation stops later workflow steps,
+not that it terminates or rolls back a running Shortcut.
+
 ### Saved workflow calls
 
 For a manual run, use `v4/Scripts/Fixtures/SavedNestedWorkflow.json` as a
@@ -618,8 +643,36 @@ keyboard for these checks:
    500 ms and release Q. Calculator hides with Stage Manager off. With Stage
    Manager on, start from another running app and verify focus returns to it.
 2. Hold the chord, switch to another app before releasing Q, and verify the
-   release doesn't change focus or hide Calculator. Repeat while reloading
-   configuration. Check that Q types normally after releasing the chord.
+   release doesn't change focus or hide Calculator.
+
+#### Reload while held
+
+Use a signed Release Service with Accessibility and Input Monitoring granted.
+Turn Stage Manager off so an uninterrupted hold hides the target. Set up the
+[Keyboard Fixture](#app-scoped-leader-key) and make it the Peek target: use
+`com.zenangst.kc-keyboard-fixture`, `Keyboard Fixture`, and the fixture bundle's
+absolute path in the application step. Start from a different app and verify
+that holding Fn+Shift+Q for over 500 ms and releasing Q normally hides the
+fixture.
+
+1. Prepare a second copy of the test configuration with `keyboardActivation.keyCode`
+   changed from `12` (Q) to `13` (W). In a background shell, schedule an atomic
+   replacement of the file passed to `--configuration` (for example,
+   `sleep 5 && mv -f "$replacement" "$configuration"`, with both files in the same
+   directory). From a different app, physically press Fn+Shift+Q and keep Q
+   held after the fixture comes forward. Don't switch apps during the reload.
+2. Wait for a **new** `Configuration snapshot loaded` message in the
+   [Service log](DEBUGGING.md#unified-logs) while Q is still held, with at least
+   500 ms elapsed since key-down. Then release Q. The fixture must stay visible
+   and frontmost. Its `keys.log` must show no `down 12` (including repeats) or
+   `up 12` from the held chord.
+3. Let go of Fn and Shift, then tap plain Q. The fixture must log exactly
+   one `down 12` and one `up 12`. Hold Fn+Shift+W and release W after 500 ms
+   to verify that the replacement binding hides the fixture.
+4. Restore the Q configuration and repeat with a replacement that disables
+   the only workflow instead of rebinding it. Expect the same visibility and
+   Q event results: the Service must keep intercepting the owned key pair
+   until release even with no replacement keyboard binding.
 
 ### Two-chord keyboard activation
 

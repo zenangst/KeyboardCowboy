@@ -15,8 +15,8 @@ import Testing
   board.clearContents()
   try #require(board.writeObjects([first, second]))
 
-  try await HostInput.TextClipboard.withTemporaryText("temporary", on: board) { ownsBoard in
-    #expect(ownsBoard())
+  try await HostInput.TextClipboard().withTemporaryText("temporary", on: board) { lease in
+    #expect(lease.ownsBoard)
     #expect(board.string(forType: .string) == "temporary")
   }
   let restored = try #require(board.pasteboardItems)
@@ -33,11 +33,11 @@ import Testing
   board.clearContents()
   try #require(board.setString("original", forType: .string))
 
-  try await HostInput.TextClipboard.withTemporaryText("temporary", on: board) { ownsBoard in
-    #expect(ownsBoard())
+  try await HostInput.TextClipboard().withTemporaryText("temporary", on: board) { lease in
+    #expect(lease.ownsBoard)
     board.clearContents()
     #expect(board.setString("new copy", forType: .string))
-    #expect(!ownsBoard())
+    #expect(!lease.ownsBoard)
   }
   #expect(board.string(forType: .string) == "new copy")
 }
@@ -49,9 +49,81 @@ import Testing
   board.clearContents()
 
   await #expect(throws: CancellationError.self) {
-    try await HostInput.TextClipboard.withTemporaryText("temporary", on: board) { _ in
+    try await HostInput.TextClipboard().withTemporaryText("temporary", on: board) { _ in
       throw CancellationError()
     }
   }
   #expect(board.pasteboardItems?.isEmpty ?? true)
+}
+
+@MainActor
+@Test func shutdownRestoresUnpostedTextBeforeThePasteBodyReturns() async throws {
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.clearContents()
+  try #require(board.setString("original", forType: .string))
+  let clipboard = HostInput.TextClipboard()
+
+  try await clipboard.withTemporaryText("temporary", on: board) { lease in
+    #expect(lease.ownsBoard)
+    #expect(clipboard.restoreForShutdown() == nil)
+    #expect(!lease.ownsBoard)
+    #expect(board.string(forType: .string) == "original")
+    board.clearContents()
+    #expect(board.setString("new copy", forType: .string))
+  }
+  #expect(board.string(forType: .string) == "new copy")
+  await #expect(throws: CancellationError.self) {
+    try await clipboard.withTemporaryText("too late", on: board) { _ in
+      Issue.record("Shutdown should prevent new paste leases.")
+    }
+  }
+  #expect(board.string(forType: .string) == "new copy")
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func shutdownWaitsForPostedPasteAndRechecksOwnership(copyDuringGrace: Bool) async throws {
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.clearContents()
+  try #require(board.setString("original", forType: .string))
+  let clipboard = HostInput.TextClipboard()
+
+  try await clipboard.withTemporaryText("temporary", on: board) { lease in
+    let postedAt = ContinuousClock.now
+    let deadline = lease.markPastePosted(at: postedAt)
+    #expect(deadline == postedAt + .milliseconds(200))
+    #expect(clipboard.restoreForShutdown(at: postedAt + .milliseconds(50)) == deadline)
+    #expect(clipboard.restoreForShutdown(at: deadline - .milliseconds(1)) == deadline)
+    #expect(board.string(forType: .string) == "temporary")
+    if copyDuringGrace {
+      board.clearContents()
+      #expect(board.setString("new copy", forType: .string))
+    }
+    #expect(clipboard.restoreForShutdown(at: deadline) == nil)
+    #expect(!lease.ownsBoard)
+    #expect(board.string(forType: .string) == (copyDuringGrace ? "new copy" : "original"))
+    let change = board.changeCount
+    #expect(clipboard.restoreForShutdown(at: deadline) == nil)
+    #expect(board.changeCount == change)
+  }
+}
+
+@MainActor
+@Test func shutdownDoesNotWaitForPostedPasteAfterOwnershipIsLost() async throws {
+  let board = NSPasteboard.withUniqueName()
+  defer { board.releaseGlobally() }
+  board.clearContents()
+  try #require(board.setString("original", forType: .string))
+  let clipboard = HostInput.TextClipboard()
+
+  try await clipboard.withTemporaryText("temporary", on: board) { lease in
+    let postedAt = ContinuousClock.now
+    _ = lease.markPastePosted(at: postedAt)
+    board.clearContents()
+    #expect(board.setString("new copy", forType: .string))
+    #expect(clipboard.restoreForShutdown(at: postedAt) == nil)
+    #expect(board.string(forType: .string) == "new copy")
+  }
 }
