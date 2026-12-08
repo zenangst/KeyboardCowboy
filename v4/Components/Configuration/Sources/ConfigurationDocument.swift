@@ -19,7 +19,7 @@ public struct ConfigurationDocument: Sendable {
 
   public struct Group: Codable, Identifiable, Sendable {
     public let id: String
-    public let name: String
+    public internal(set) var name: String
     public let symbol: String
     public let color: String
     public let isEnabled: Bool

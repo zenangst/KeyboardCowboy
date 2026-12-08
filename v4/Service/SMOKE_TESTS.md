@@ -856,15 +856,19 @@ four overlapping windows in one disposable app.
 
 ### Editor: create and run a workflow without `kc`
 
-For isolated UI development, quit any running **Window Focus Dev**, then run
-`./dev_ui.sh` from `v4/`. The script uses Xcode to produce the build log that
-InjectionNext needs. With InjectionNext installed in `/Applications`, its
-bundled watcher runs in the Debug app whether or not the menu-bar app is
-running. Choose **Window Focus** or **Text** in the Feature
-picker, then edit `WindowFocusFields.swift` or `TextCommandFields.swift` under
+For isolated UI development, run `./dev_ui.sh` from `v4/`. The full Debug
+Editor reads and writes a disposable workflow file under
+`WorkflowEditor/.build/window-focus-dev/editor-home`, not your live configuration.
+It cannot import or run workflows through the Service. Quit **Workflow Editor
+Dev** and run `./dev_ui.sh --reset` to restore the original fixture.
+
+Use `./dev_ui.sh --playground` for the in-memory **Window Focus Dev** playground.
+Choose **Window Focus** or **Text** in the Feature picker, then edit
+`WindowFocusFields.swift` or `TextCommandFields.swift` under
 `WorkflowEditor/Sources/FeatureViews/` to check live reload without restarting.
-Switch between features and confirm that each keeps its own in-memory draft.
-If yabai is running, the launcher adds a runtime rule to keep this app untiled.
+Switch between features and confirm that each keeps its own draft. With
+InjectionNext installed in `/Applications`, both apps use its bundled watcher
+whether or not the menu-bar app is running.
 
 Use the signed bundle in a disposable macOS account or VM. Start the Service
 without `--configuration` (overrides are read-only), grant it Accessibility

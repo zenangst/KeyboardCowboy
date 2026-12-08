@@ -38,6 +38,7 @@ let package = Package(
     .executable(name: "v4", targets: ["WorkflowEditor"]),
   ],
   dependencies: [
+    .package(path: "../Components/ApplicationCatalog"),
     .package(path: "../Components/Bonzai"),
     .package(path: "../Components/Commands"),
     .package(path: "../Components/Configuration"),
@@ -46,6 +47,7 @@ let package = Package(
     .package(path: "../Components/KeyCodeSystem"),
     .package(path: "../Components/ServiceIPC"),
     .package(path: "../Features/ModifierRemapping"),
+    .package(path: "../Features/Shortcuts"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
   targets: [
@@ -74,6 +76,7 @@ let package = Package(
       name: "WorkflowEditor",
       dependencies: [
         "InjectionMacros",
+        "ApplicationCatalog",
         "Bonzai",
         "Commands",
         "Configuration",
@@ -82,6 +85,7 @@ let package = Package(
         "KeyCodeSystem",
         "ServiceIPC",
         .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
+        .product(name: "ShortcutsFeature", package: "Shortcuts"),
       ],
       path: "Sources",
       resources: [.copy("Resources/WorkflowSample.json")],

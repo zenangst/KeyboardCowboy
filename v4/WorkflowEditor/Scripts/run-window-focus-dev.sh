@@ -5,8 +5,26 @@ set -euo pipefail
 ROOT_DIR="${0:A:h:h}"
 SCRATCH_DIR="$ROOT_DIR/.build/window-focus-dev"
 DERIVED_DATA="$SCRATCH_DIR/DerivedData"
-APP_PATH="$SCRATCH_DIR/Window Focus Dev.app"
-RELOAD_LOG="$SCRATCH_DIR/hot-reload.log"
+APP_NAME='Workflow Editor Dev'
+BUNDLE_ID='com.zenangst.v4.workflow-editor-dev'
+
+case "$#:${1:-}" in
+  0:|1:--reset) ;;
+  1:--playground)
+    APP_NAME='Window Focus Dev'
+    BUNDLE_ID='com.zenangst.v4.window-focus-dev'
+    ;;
+  *)
+    print -u2 'Usage: dev_ui.sh [--reset | --playground]'
+    exit 2
+    ;;
+esac
+APP_PATH="$SCRATCH_DIR/$APP_NAME.app"
+RELOAD_LOG="$SCRATCH_DIR/${BUNDLE_ID##*.}-hot-reload.log"
+if [[ -n "$(/usr/bin/lsappinfo find "bundleID=$BUNDLE_ID")" ]]; then
+  print -u2 "Quit $APP_NAME before relaunching it."
+  exit 1
+fi
 
 cd "$ROOT_DIR"
 xcodebuild -scheme WorkflowEditor -configuration Debug -destination 'platform=macOS' \
@@ -28,17 +46,32 @@ if [[ -z "$BUILD_LOG" ]]; then
   exit 1
 fi
 
-mkdir -p "$APP_PATH/Contents/MacOS"
+if [[ "$APP_NAME" == 'Workflow Editor Dev' ]]; then
+  FIXTURE="$SCRATCH_DIR/editor-home/.config/keyboardcowboy/v4/workflows.json"
+  if [[ ! -e "$FIXTURE" || "${1:-}" == --reset ]]; then
+    mkdir -p "${FIXTURE:h}"
+    seed="$(mktemp "${FIXTURE:h}/.seed.XXXXXXXX")"
+    trap 'rm -f "$seed"' EXIT
+    cp "$ROOT_DIR/../Scripts/Fixtures/SavedWindowFocusWorkflow.json" "$seed"
+    [[ ! -d "$FIXTURE" ]]
+    mv -f "$seed" "$FIXTURE"
+  fi
+  print -r -- "Disposable workflows: $FIXTURE"
+fi
+
+mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
 install -m 755 "$DERIVED_DATA/Build/Products/Debug/v4" "$APP_PATH/Contents/MacOS/v4"
-cat > "$APP_PATH/Contents/Info.plist" <<'PLIST'
+ditto "$DERIVED_DATA/Build/Products/Debug/WorkflowEditor_WorkflowEditor.bundle" \
+  "$APP_PATH/Contents/Resources/WorkflowEditor_WorkflowEditor.bundle"
+cat > "$APP_PATH/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>com.zenangst.v4.window-focus-dev</string>
+  <string>$BUNDLE_ID</string>
   <key>CFBundleName</key>
-  <string>Window Focus Dev</string>
+  <string>$APP_NAME</string>
   <key>CFBundleExecutable</key>
   <string>v4</string>
   <key>CFBundlePackageType</key>
@@ -49,8 +82,8 @@ PLIST
 
 codesign --force --sign - "$APP_PATH"
 if command -v yabai >/dev/null &&
-  ! yabai -m rule --add label=kc-window-focus-dev app='^Window Focus Dev$' manage=off; then
-  print -u2 "Could not register the yabai rule; launching Window Focus Dev anyway."
+  ! yabai -m rule --add "label=${BUNDLE_ID##*.}" "app=^$APP_NAME$" manage=off; then
+  print -u2 "Could not register the yabai rule; launching $APP_NAME anyway."
 fi
 # Loopback port 0 refuses the connection so InjectionNext uses its bundled watcher.
 : > "$RELOAD_LOG"

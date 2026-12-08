@@ -5,10 +5,16 @@ extension SidebarSplit {
   @Injectable
   struct Groups: View {
     @Environment(EditorConfiguration.self) private var configuration
+    let renameGroup: () -> Void
 
     var content: some View {
       VStack {
-        Label("Groups")
+        HStack {
+          Label("Groups")
+          Spacer()
+          Button("Rename Group…", action: renameGroup)
+            .disabled(!configuration.canRenameGroup)
+        }
 
         ContentList(configuration.selectedConfiguration?.groups) { group in
           groupRow(group)

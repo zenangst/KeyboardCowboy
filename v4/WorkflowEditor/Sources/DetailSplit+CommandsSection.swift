@@ -1,3 +1,4 @@
+import ApplicationCatalog
 import Bonzai
 import Carbon
 import Commands
@@ -9,7 +10,9 @@ extension DetailSplit {
   struct CommandsSection: View {
     private struct Draft {
       enum Kind {
-        case windowFocus, text, inputSource, open(Command.Open), workflowCall([ConfigurationFile.WorkflowCallTarget])
+        case windowFocus, text, inputSource, open, openApp, workflowCall([ConfigurationFile.WorkflowCallTarget])
+        case sentKeystrokes, windowTiling, windowManagement, menuBar
+        case runShortcut(savedIdentifier: String)
       }
 
       let revision: EditorConfiguration.RenameDraft
@@ -19,10 +22,16 @@ extension DetailSplit {
       var title: String {
         switch kind {
         case .windowFocus: commandID == nil ? "New Window Command" : "Edit Window Command"
+        case .windowTiling: commandID == nil ? "New Window Tiling Command" : "Edit Window Tiling Command"
+        case .windowManagement: commandID == nil ? "New Window Management Command" : "Edit Window Management Command"
         case .text: commandID == nil ? "New Text Command" : "Edit Text Command"
         case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
         case .open: "Edit Open Command"
+        case .openApp: "Edit Open App"
         case .workflowCall: "Edit Run Workflow"
+        case .sentKeystrokes: "Edit Sent Keystrokes"
+        case .menuBar: commandID == nil ? "New Menu Bar Command" : "Edit Menu Bar Command"
+        case .runShortcut: commandID == nil ? "New Run Shortcut" : "Edit Run Shortcut"
         }
       }
     }
@@ -38,13 +47,18 @@ extension DetailSplit {
     @State private var draft: Draft?
     @State private var removal: Removal?
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
+    @State private var tiling: Command.WindowTiling.Kind = .left
+    @State private var windowManagementKind: Command.WindowManagement.Kind = .center
     @State private var input = ""
-    @State private var applicationID = ""
+    @State private var application: ApplicationCatalog.Application?
     @State private var workflowID = ""
     @State private var inputSourceID = ""
     @State private var inputSources: [InputSource] = []
     @State private var isSaving = false
     @State private var error: String?
+    @State private var sentKeystrokes: [SentKeystrokeFields.Stroke] = []
+    @State private var menuPath: [MenuBarPathFields.Item] = []
+    @State private var shortcutVariableName = ""
 
     let commands: [ConfigurationDocument.CommandRow]
 
@@ -63,8 +77,12 @@ extension DetailSplit {
                 Button("Next Window") { edit(.moveFocusToNextWindowGlobal) }
                 Button("Previous Window") { edit(.moveFocusToPreviousWindowGlobal) }
               }
+              Button("Window Tiling") { editTiling(.left) }
+              Button("Window Management") { editWindowManagement(.center) }
               Button("Insert Text") { editText() }
               Button("Change Input Source") { editInputSource() }
+              Button("Menu Bar") { editMenuBar() }
+              Button("Run Shortcut") { editRunShortcut() }
             } label: {
               Label("New Command", systemImage: "plus")
             }
@@ -111,29 +129,40 @@ extension DetailSplit {
     private func commandRow(
       _ command: ConfigurationDocument.CommandRow, hasUniqueID: Bool, moveRevision: EditorConfiguration.RenameDraft?,
     ) -> some View {
-      VStack {
-        HStack {
-          Text(command.name).font(.subheadline.weight(.medium))
-          Spacer()
-          if command.isEnabled == false {
-            Text("Disabled").font(.caption).foregroundStyle(.secondary)
+      VStack(alignment: .leading) {
+        HStack(alignment: .top) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(command.name).font(.subheadline.weight(.medium))
+            if command.isEnabled == false {
+              Text("Disabled").font(.caption).foregroundStyle(.secondary)
+            }
           }
-          if configuration.canRenameWorkflow, hasUniqueID {
-            if let moveRevision {
-              moveButton(.up, command: command, revision: moveRevision, atBoundary: command.id == commands.first?.id)
-              moveButton(.down, command: command, revision: moveRevision, atBoundary: command.id == commands.last?.id)
-            }
-            editButton(command)
-            Button {
-              guard let revision = configuration.renameDraft() else { return }
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
 
-              removal = Removal(revision: revision, commandID: command.id, name: command.name)
-            } label: {
-              Image(systemName: "trash")
+          if configuration.canRenameWorkflow, hasUniqueID {
+            HStack {
+              editButton(command)
+              Menu {
+                if let moveRevision {
+                  moveButton(.up, command: command, revision: moveRevision, atBoundary: command.id == commands.first?.id)
+                  moveButton(.down, command: command, revision: moveRevision, atBoundary: command.id == commands.last?.id)
+                  Divider()
+                }
+                Button("Remove…", role: .destructive) {
+                  guard let revision = configuration.renameDraft() else { return }
+
+                  removal = Removal(revision: revision, commandID: command.id, name: command.name)
+                }
+              } label: {
+                Label("Command Actions", systemImage: "ellipsis")
+                  .labelStyle(.iconOnly)
+              }
+              .accessibilityLabel("Actions for \(command.name)")
+              .help("Command Actions")
+              .disabled(draft != nil || isSaving)
             }
-            .accessibilityLabel("Remove Command: \(command.name)")
-            .help("Remove Command")
-            .disabled(draft != nil || isSaving)
+            .fixedSize()
           }
         }
         commandDetails(command)
@@ -148,15 +177,10 @@ extension DetailSplit {
       _ direction: ConfigurationFile.CommandMoveDirection, command: ConfigurationDocument.CommandRow,
       revision: EditorConfiguration.RenameDraft, atBoundary: Bool,
     ) -> some View {
-      let title = direction == .up ? "Move Up" : "Move Down"
-      return Button {
+      Button(direction == .up ? "Move Up" : "Move Down") {
         move(command.id, direction: direction, revision: revision)
-      } label: {
-        Image(systemName: direction == .up ? "arrow.up" : "arrow.down")
       }
-      .accessibilityLabel("\(title): \(command.name)")
-      .help(title)
-      .disabled(atBoundary || draft != nil || isSaving)
+      .disabled(atBoundary)
     }
 
     @ViewBuilder
@@ -164,6 +188,14 @@ extension DetailSplit {
       switch row.content {
       case let .windowFocus(focus) where focus.kind.cycleAction == .nextInSpace || focus.kind.cycleAction == .previousInSpace:
         editButton(for: row) { edit(focus.kind, commandID: row.id) }
+      case .windowTiling:
+        if let command = row.editableWindowTiling {
+          editButton(for: row) { editTiling(command.kind, commandID: row.id) }
+        }
+      case .windowManagement:
+        if let command = row.editableWindowManagement {
+          editButton(for: row) { editWindowManagement(command.kind, commandID: row.id) }
+        }
       case let .text(command) where row.kind == nil || row.kind == "textCommand":
         if case let .insertText(insertion) = command.kind {
           editButton(for: row) { editText(insertion.input, commandID: row.id) }
@@ -172,10 +204,34 @@ extension DetailSplit {
         editButton(for: row) { editInputSource(command.inputSourceID, commandID: row.id) }
       case .open:
         if let command = row.editableOpenCommand {
-          editButton(for: row) { editOpen(command, commandID: row.id) }
+          editButton(for: row) { editAppTarget(.open, application: command.application, commandID: row.id, path: command.path) }
+        }
+      case .application:
+        if let command = row.editableOpenAppCommand {
+          editButton(for: row) { editAppTarget(.openApp, application: command.application, commandID: row.id) }
         }
       case let .runWorkflow(command) where row.kind == nil || row.kind == "runWorkflow":
         editButton(for: row) { editWorkflowCall(command, commandID: row.id) }
+      case .keyboardSequence:
+        if let command = row.editableKeyboardSequence {
+          editButton(for: row) {
+            guard let revision = configuration.renameDraft() else { return }
+
+            sentKeystrokes = command.keys.map { .init(keyCode: $0.keyCode, modifiers: $0.modifiers) }
+            error = nil
+            draft = Draft(revision: revision, commandID: row.id, kind: .sentKeystrokes)
+          }
+        }
+      case .menuBar:
+        if let path = row.editableMenuBarPath {
+          editButton(for: row) {
+            editMenuBar(commandID: row.id, names: path.names, application: path.command.application)
+          }
+        }
+      case .shortcut:
+        if let command = row.editableRunShortcut {
+          editButton(for: row) { editRunShortcut(command, commandID: row.id) }
+        }
       default:
         EmptyView()
       }
@@ -192,7 +248,11 @@ extension DetailSplit {
       switch command.content {
       case let .windowFocus(value): commandDetails(value)
       case let .windowTiling(value): commandDetails(value)
-      case let .windowManagement(value): commandDetails(value)
+      case let .windowManagement(value):
+        commandDetails(value)
+        if command.editableWindowManagement == nil {
+          Text("Read-only in Editor")
+        }
       case let .windowTidy(value): commandDetails(value)
       case let .windowSystem(value): commandDetails(value)
       case .dismissNotification: dismissNotificationDetails()
@@ -224,11 +284,15 @@ extension DetailSplit {
         Text(title).font(.subheadline.weight(.medium))
         switch draft.kind {
         case .windowFocus: WindowFocusFields(kind: $kind)
+        case .windowTiling: WindowTilingFields(kind: $tiling)
+        case .windowManagement: WindowManagementFields(kind: $windowManagementKind)
         case .text: TextCommandFields(text: $input)
         case .inputSource: inputSourceFields(selection: $inputSourceID, inputSources: inputSources)
         case .open:
           TextField("URL or File Path", text: $input)
-          TextField("App Bundle Identifier (Optional)", text: $applicationID, prompt: Text("Default Application"))
+          AppTargetPicker(application: $application, mode: .openWith)
+        case .openApp:
+          AppTargetPicker(application: $application, mode: .required)
         case let .workflowCall(targets):
           Picker("Target Workflow", selection: $workflowID) {
             if !targets.contains(where: { $0.id == workflowID }) {
@@ -240,6 +304,13 @@ extension DetailSplit {
           }
           .pickerStyle(.menu)
           Text("Manual Only").font(.caption).foregroundStyle(.secondary)
+        case .sentKeystrokes:
+          SentKeystrokeFields(strokes: $sentKeystrokes)
+        case .menuBar:
+          AppTargetPicker(application: $application, mode: .frontmost)
+          MenuBarPathFields(items: $menuPath)
+        case let .runShortcut(savedIdentifier):
+          RunShortcutFields(identifier: $input, variableName: $shortcutVariableName, savedIdentifier: savedIdentifier)
         }
         if let error {
           Text(error).font(.caption).foregroundStyle(.red)
@@ -261,10 +332,14 @@ extension DetailSplit {
 
     private func canSave(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .windowFocus: true
+      case .windowFocus, .windowTiling, .windowManagement: true
       case .text, .open: !input.isEmpty
+      case .openApp: application != nil
       case .inputSource: inputSources.contains { $0.id == inputSourceID }
       case let .workflowCall(targets): targets.contains { $0.id == workflowID }
+      case .sentKeystrokes: SentKeystrokeFields.validKeys(in: sentKeystrokes) != nil
+      case .menuBar: !menuPath.isEmpty && menuPath.allSatisfy { Command.MenuBar.isValidMenuItemName($0.name) }
+      case .runShortcut: !input.isEmpty
       }
     }
 
@@ -284,6 +359,22 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .text)
     }
 
+    private func editTiling(_ kind: Command.WindowTiling.Kind, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      tiling = kind
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .windowTiling)
+    }
+
+    private func editWindowManagement(_ kind: Command.WindowManagement.Kind, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      windowManagementKind = kind
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .windowManagement)
+    }
+
     private func refreshInputSources() {
       inputSources = InputSource.Controller().availableInputSources()
     }
@@ -296,13 +387,15 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .inputSource)
     }
 
-    private func editOpen(_ command: Command.Open, commandID: String) {
+    private func editAppTarget(
+      _ kind: Draft.Kind, application: ApplicationCatalog.Application?, commandID: String, path: String = "",
+    ) {
       guard let revision = configuration.renameDraft() else { return }
 
-      input = command.path
-      applicationID = command.application?.bundleIdentifier ?? ""
+      input = path
+      self.application = application
       error = nil
-      draft = Draft(revision: revision, commandID: commandID, kind: .open(command))
+      draft = Draft(revision: revision, commandID: commandID, kind: kind)
     }
 
     private func editWorkflowCall(_ command: Command.WorkflowCall, commandID: String) {
@@ -315,34 +408,83 @@ extension DetailSplit {
       ))
     }
 
+    private func editMenuBar(
+      commandID: String? = nil, names: [String] = [""], application: ApplicationCatalog.Application? = nil,
+    ) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      menuPath = names.map { MenuBarPathFields.Item(name: $0) }
+      self.application = application
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .menuBar)
+    }
+
+    private func editRunShortcut(_ command: Command.Shortcut? = nil, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      let savedIdentifier = command?.shortcutIdentifier ?? ""
+      input = savedIdentifier
+      shortcutVariableName = command?.variableName ?? ""
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .runShortcut(savedIdentifier: savedIdentifier))
+    }
+
     private func save(_ draft: Draft) {
       isSaving = true
       error = nil
       let kind = kind
+      let tiling = tiling
+      let windowManagementKind = windowManagementKind
       let input = input
       let inputSourceID = inputSourceID
-      let applicationID = applicationID
+      let application = application
       let workflowID = workflowID
+      let menuNames = menuPath.map(\.name)
+      let shortcutVariableName = shortcutVariableName
       Task {
         defer { isSaving = false }
         do {
           switch draft.kind {
           case .windowFocus:
             try await configuration.saveWindowFocus(draft.revision, commandID: draft.commandID, kind: kind)
+          case .windowTiling:
+            try await configuration.saveWindowTiling(draft.revision, commandID: draft.commandID, kind: tiling)
+          case .windowManagement:
+            try await configuration.saveWindowManagement(draft.revision, commandID: draft.commandID, kind: windowManagementKind)
           case .text:
             try await configuration.saveCommandText(draft.revision, commandID: draft.commandID, input: input)
           case .inputSource:
             try await configuration.saveInputSource(draft.revision, commandID: draft.commandID, inputSourceID: inputSourceID)
-          case let .open(previous):
+          case .open:
             guard let commandID = draft.commandID else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
 
             try await configuration.saveOpenCommand(
-              draft.revision, commandID: commandID, previous: previous, path: input, applicationID: applicationID,
+              draft.revision, commandID: commandID, path: input, application: application,
             )
+          case .openApp:
+            guard let commandID = draft.commandID, let application else {
+              throw ConfigurationWriter.SaveError.unsupportedOpenAppCommand
+            }
+
+            try await configuration.saveOpenAppTarget(draft.revision, commandID: commandID, application: application)
           case .workflowCall:
             guard let commandID = draft.commandID else { return }
 
             try await configuration.saveWorkflowCall(draft.revision, commandID: commandID, workflowID: workflowID)
+          case .sentKeystrokes:
+            guard let commandID = draft.commandID,
+                  let keys = SentKeystrokeFields.validKeys(in: sentKeystrokes)
+            else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+
+            try await configuration.saveSentKeystrokes(draft.revision, commandID: commandID, keys: keys)
+          case .menuBar:
+            try await configuration.saveMenuBar(
+              draft.revision, commandID: draft.commandID, names: menuNames, application: application,
+            )
+          case .runShortcut:
+            try await configuration.saveRunShortcut(
+              draft.revision, commandID: draft.commandID, shortcutIdentifier: input, variableName: shortcutVariableName,
+            )
           }
           self.draft = nil
         } catch {

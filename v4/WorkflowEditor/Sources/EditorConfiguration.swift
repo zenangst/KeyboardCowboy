@@ -1,4 +1,4 @@
-import AppKit
+import ApplicationCatalog
 import Commands
 import Configuration
 import Foundation
@@ -75,7 +75,8 @@ final class EditorConfiguration {
   }
 
   var canRunWorkflow: Bool {
-    location?.isDefault == true && hasUserSnapshot && !isShowingSample && reloadError == nil &&
+    !WorkflowEditorMain.isDevelopmentEditor &&
+      location?.isDefault == true && hasUserSnapshot && !isShowingSample && reloadError == nil &&
       document?.file != nil && selectedWorkflow != nil
   }
 
@@ -118,6 +119,13 @@ final class EditorConfiguration {
     location?.isDefault == true && reloadError == nil && (isShowingSample || hasEditableSnapshot)
   }
 
+  var groupEditingSnapshot: ConfigurationDocument? {
+    guard location?.isDefault == true, hasUserSnapshot, hasEditableSnapshot, !isShowingSample,
+          reloadError == nil else { return nil }
+
+    return document
+  }
+
   var canEditKeyboardShortcut: Bool {
     guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
 
@@ -157,7 +165,7 @@ final class EditorConfiguration {
   }
 
   var canImportLegacy: Bool {
-    location?.isDefault == true
+    !WorkflowEditorMain.isDevelopmentEditor && location?.isDefault == true
   }
 
   private var activationSnapshot: ConfigurationDocument? {
@@ -263,6 +271,12 @@ final class EditorConfiguration {
     }
   }
 
+  func saveWindowTiling(_ draft: RenameDraft, commandID: String?, kind: Command.WindowTiling.Kind) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setWindowTiling(at: draft.address, commandID: commandID, kind: kind)
+    }
+  }
+
   func saveCommandText(_ draft: RenameDraft, commandID: String?, input: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setCommandText(at: draft.address, commandID: commandID, input: input)
@@ -276,33 +290,48 @@ final class EditorConfiguration {
   }
 
   func saveOpenCommand(
-    _ draft: RenameDraft, commandID: String, previous: Command.Open, path: String, applicationID: String,
+    _ draft: RenameDraft, commandID: String, path: String, application: ApplicationCatalog.Application?,
   ) async throws {
-    var application = previous.application
-    if applicationID != (application?.bundleIdentifier ?? "") {
-      if applicationID.isEmpty {
-        application = nil
-      } else {
-        guard Command.Open.isBundleIdentifier(applicationID),
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: applicationID),
-              let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier,
-              identifier.caseInsensitiveCompare(applicationID) == .orderedSame
-        else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
-
-        let displayName = FileManager.default.displayName(atPath: url.path)
-        let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? displayName
-        application = .init(bundleIdentifier: identifier, bundleName: name, displayName: displayName, path: url.path)
-      }
-    }
-
-    try await saveWorkflow(draft) { [application] file in
+    try await saveWorkflow(draft) { file in
       try file.setOpenCommand(at: draft.address, commandID: commandID, path: path, application: application)
+    }
+  }
+
+  func saveOpenAppTarget(
+    _ draft: RenameDraft, commandID: String, application: ApplicationCatalog.Application,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setOpenAppTarget(at: draft.address, commandID: commandID, application: application)
+    }
+  }
+
+  func saveMenuBar(
+    _ draft: RenameDraft, commandID: String?, names: [String], application: ApplicationCatalog.Application?,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setMenuBar(at: draft.address, commandID: commandID, names: names, application: application)
     }
   }
 
   func saveWorkflowCall(_ draft: RenameDraft, commandID: String, workflowID: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setWorkflowCall(at: draft.address, commandID: commandID, workflowID: workflowID)
+    }
+  }
+
+  func saveSentKeystrokes(_ draft: RenameDraft, commandID: String, keys: [Command.KeyboardSequence.Key]) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setSentKeystrokes(at: draft.address, commandID: commandID, keys: keys)
+    }
+  }
+
+  func saveRunShortcut(
+    _ draft: RenameDraft, commandID: String?, shortcutIdentifier: String, variableName: String,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setRunShortcut(
+        at: draft.address, commandID: commandID, shortcutIdentifier: shortcutIdentifier, variableName: variableName,
+      )
     }
   }
 
@@ -394,12 +423,19 @@ final class EditorConfiguration {
   private func saveWorkflow(
     _ draft: RenameDraft, update: @Sendable (inout ConfigurationFile) throws -> Void,
   ) async throws {
-    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
-    guard matches(draft) else { throw ConfigurationWriter.SaveError.conflict }
+    try await saveRevision(draft.snapshot, while: { matches(draft) }, update: update)
+  }
 
-    let edit = try await ConfigurationWriter.prepareEdit(in: draft.snapshot, update: update)
+  func saveRevision(
+    _ snapshot: ConfigurationDocument, while isCurrent: () -> Bool,
+    update: @Sendable (inout ConfigurationFile) throws -> Void,
+  ) async throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard isCurrent() else { throw ConfigurationWriter.SaveError.conflict }
+
+    let edit = try await ConfigurationWriter.prepareEdit(in: snapshot, update: update)
     try Task.checkCancellation()
-    guard matches(draft) else { throw ConfigurationWriter.SaveError.conflict }
+    guard isCurrent() else { throw ConfigurationWriter.SaveError.conflict }
 
     // Commit and advance the baseline without yielding to the watch task.
     try ConfigurationWriter.save(edit, at: location)
@@ -456,7 +492,12 @@ final class EditorConfiguration {
   func watchConfiguration(at customLocation: ConfigurationLocation? = nil) async {
     let location: ConfigurationLocation
     do {
-      location = try customLocation ?? ConfigurationLocation.resolve(in: arguments)
+      if WorkflowEditorMain.isDevelopmentEditor {
+        let home = Bundle.main.bundleURL.deletingLastPathComponent().appending(path: "editor-home")
+        location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+      } else {
+        location = try customLocation ?? ConfigurationLocation.resolve(in: arguments)
+      }
       try location.prepareForObservation()
     } catch {
       reportError(error.localizedDescription)

@@ -248,6 +248,51 @@ public struct ConfigurationFile: Codable, Sendable {
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
 
+  public mutating func setSentKeystrokes(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String, keys: [Command.KeyboardSequence.Key],
+  ) throws {
+    let workflow = try workflow(at: address)
+    guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
+          let previous = workflow.commands[index].editableKeyboardSequence
+    else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
+
+    let command = Command.KeyboardSequence(keys: keys, meta: previous.meta)
+    guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+    guard keys != previous.keys else { return }
+
+    let row = workflow.commands[index]
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+        content: .keyboardSequence(command),
+      )
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  public mutating func setOpenAppTarget(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String, application: ApplicationCatalog.Application,
+  ) throws {
+    let workflow = try workflow(at: address)
+    guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
+          var command = workflow.commands[index].editableOpenAppCommand
+    else { throw ConfigurationWriter.SaveError.unsupportedOpenAppCommand }
+    guard command.application != application else { return }
+    guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else {
+      throw ConfigurationWriter.SaveError.invalidOpenApplication
+    }
+
+    command.application = application
+    let row = workflow.commands[index]
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+        content: .application(command), legacyPayload: row.legacyPayload,
+      )
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
   public mutating func setInputSource(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, inputSourceID: String,
   ) throws {
@@ -372,9 +417,7 @@ public struct ConfigurationFile: Codable, Sendable {
     }
 
     if createGroup, configurations[configuration].groups.isEmpty {
-      configurations[configuration].groups.append(.init(
-        id: address.groupID, name: "Workflows", symbol: "folder", color: "#5783D0", isEnabled: true, workflows: [],
-      ))
+      try appendGroup(id: address.groupID, name: "Workflows", to: address.configurationID)
     }
     guard let group = Self.uniqueIndex(address.groupID, in: configurations[configuration].groups) else {
       throw ConfigurationWriter.SaveError.groupNotFound
@@ -383,13 +426,31 @@ public struct ConfigurationFile: Codable, Sendable {
     configurations[configuration].groups[group].workflows.append(workflow)
   }
 
-  private static func uniqueIndex<T: Identifiable>(_ id: String, in values: [T]) -> Int? where T.ID == String {
+  static func uniqueIndex<T: Identifiable>(_ id: String, in values: [T]) -> Int? where T.ID == String {
     let matches = values.indices.filter { values[$0].id == id }
     return matches.count == 1 ? matches.first : nil
   }
 }
 
 public extension ConfigurationDocument.CommandRow {
+  var editableRunShortcut: Command.Shortcut? {
+    guard !id.isEmpty, kind == nil || kind == "runShortcut",
+          case let .shortcut(command) = content, command.isValid,
+          canRoundTripLegacyPayload("runShortcut", as: Command.Shortcut.self)
+    else { return nil }
+
+    return command
+  }
+
+  var editableKeyboardSequence: Command.KeyboardSequence? {
+    // Playback is a native v4 command; there is no editable legacy equivalent.
+    guard !id.isEmpty, legacyPayload == nil, kind == nil || kind == "keyboardSequence",
+          case let .keyboardSequence(command) = content, command.isValid
+    else { return nil }
+
+    return command
+  }
+
   var editableOpenCommand: Command.Open? {
     guard !id.isEmpty, kind == nil || kind == "openCommand",
           case let .open(command) = content, command.literalURL != nil
@@ -398,22 +459,50 @@ public extension ConfigurationDocument.CommandRow {
     if let application = command.application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
       return nil
     }
-    if let legacyPayload {
-      // A decoded import may have omitted fields that the editor cannot represent.
-      let source = Data(legacyPayload.source.utf8)
-      guard let envelope = try? JSONDecoder().decode([String: Command.Open].self, from: source),
-            envelope.count == 1, envelope["openCommand"] != nil,
-            let encoded = try? JSONEncoder().encode(envelope),
-            (try? ConfigurationWriter.canRoundTrip(source, as: encoded)) == true
-      else { return nil }
-    }
+    guard canRoundTripLegacyPayload("openCommand", as: Command.Open.self) else { return nil }
 
     return command
+  }
+
+  var editableOpenAppCommand: Command.Application? {
+    guard !id.isEmpty, kind == nil || kind == "applicationCommand",
+          case let .application(command) = content, command.action == .open, command.supportsManualExecution,
+          canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self)
+    else { return nil }
+
+    return command
+  }
+
+  var editableMenuBarPath: (command: Command.MenuBar, names: [String])? {
+    guard !id.isEmpty, kind == nil || kind == "menuBarCommand",
+          case let .menuBar(command) = content, command.isSupportedSavedMenuPath,
+          let names = command.namedPath,
+          canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: {
+            $0.namedPath != nil && $0.isSupportedSavedMenuPath
+          })
+    else { return nil }
+
+    return (command, names)
+  }
+
+  internal func canRoundTripLegacyPayload<Payload: Codable>(
+    _ key: String, as _: Payload.Type, accepting: (Payload) -> Bool = { _ in true },
+  ) -> Bool {
+    guard let legacyPayload else { return true }
+
+    // A decoded import may have omitted fields that the editor cannot represent.
+    let source = Data(legacyPayload.source.utf8)
+    guard let envelope = try? JSONDecoder().decode([String: Payload].self, from: source),
+          envelope.count == 1, let payload = envelope[key], accepting(payload),
+          let encoded = try? JSONEncoder().encode(envelope)
+    else { return false }
+
+    return (try? ConfigurationWriter.canRoundTrip(source, as: encoded)) == true
   }
 }
 
 extension ConfigurationDocument.Workflow {
-  fileprivate var hasExplicitActivation: Bool {
+  var hasExplicitActivation: Bool {
     keyboardActivation != nil || keyboardModeActivation != nil
       || keyboardSequenceActivation != nil || applicationActivationBundleID != nil
   }

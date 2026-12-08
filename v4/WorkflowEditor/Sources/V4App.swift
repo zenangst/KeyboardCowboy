@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 enum WorkflowEditorMain {
+  static let isDevelopmentEditor = Bundle.main.bundleIdentifier == "com.zenangst.v4.workflow-editor-dev"
+
   @MainActor
   static func main() {
     if Bundle.main.bundleIdentifier == "com.zenangst.v4.window-focus-dev"
@@ -14,6 +16,12 @@ enum WorkflowEditorMain {
       #endif
       return
     }
+    #if !DEBUG
+      guard !isDevelopmentEditor else {
+        print("Workflow Editor Dev requires a Debug build.")
+        return
+      }
+    #endif
     V4App.main()
   }
 }
@@ -21,10 +29,11 @@ enum WorkflowEditorMain {
 struct V4App: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var dependencies = RootDependencies()
-  private let editRemaps = CommandLine.arguments.dropFirst().contains("--edit-modifier-remaps")
+  private let editRemaps = !WorkflowEditorMain.isDevelopmentEditor &&
+    CommandLine.arguments.dropFirst().contains("--edit-modifier-remaps")
 
   var body: some Scene {
-    WindowGroup(editRemaps ? "Modifier Remapping Editor" : "Workflow Editor") {
+    WindowGroup(windowTitle) {
       content
     }
     .commands {
@@ -35,6 +44,11 @@ struct V4App: App {
         }
       }
     }
+  }
+
+  private var windowTitle: String {
+    if WorkflowEditorMain.isDevelopmentEditor { return "Workflow Editor Dev" }
+    return editRemaps ? "Modifier Remapping Editor" : "Workflow Editor"
   }
 
   @ViewBuilder

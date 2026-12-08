@@ -13,6 +13,20 @@ public extension Command {
       self.meta = meta
     }
 
+    public var namedPath: [String]? {
+      var names: [String] = []
+      for token in tokens {
+        guard case let .menuItem(name) = token else { return nil }
+
+        names.append(name)
+      }
+      return names
+    }
+
+    public static func isValidMenuItemName(_ name: String) -> Bool {
+      name.contains { !$0.isWhitespace }
+    }
+
     public func copy() -> Self {
       Self(application: application, tokens: tokens, meta: meta.copy())
     }

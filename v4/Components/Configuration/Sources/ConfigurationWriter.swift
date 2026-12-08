@@ -21,26 +21,36 @@ public enum ConfigurationWriter {
 
   public enum SaveError: LocalizedError, Equatable {
     case invalidName
+    case invalidGroupName
     case workflowNotFound
     case unsupportedWorkflowDuplication
     case workflowReferenced([String])
     case commandNotFound
     case groupNotFound
+    case unsupportedWindowTiling
+    case unsupportedWindowManagement
     case unsupportedWindowFocus
     case unsupportedTextCommand
     case invalidCommandText
     case unsupportedOpenCommand
+    case unsupportedOpenAppCommand
     case invalidOpenDestination
     case invalidOpenApplication
+    case unsupportedMenuBarCommand
+    case invalidMenuBarPath
     case unsupportedInputSourceCommand
     case invalidInputSource
     case unsupportedWorkflowCall
     case invalidWorkflowCallTarget
     case workflowCallCycle
+    case unsupportedRunShortcut
+    case invalidShortcutIdentifier
     case unsupportedKeyboardShortcut
     case invalidKeyboardShortcut
     case unsupportedKeyboardSequence
     case invalidKeyboardSequence
+    case unsupportedSentKeystrokes
+    case invalidSentKeystrokes
     case keyboardShortcutConflict
     case unsupportedSource
     case importRequired
@@ -52,28 +62,38 @@ public enum ConfigurationWriter {
     public var errorDescription: String? {
       switch self {
       case .invalidName: "Enter a workflow name."
+      case .invalidGroupName: "Enter a group name."
       case .workflowNotFound: "The workflow could not be identified uniquely."
       case .unsupportedWorkflowDuplication: "The workflow contains data that cannot be safely duplicated."
       case let .workflowReferenced(callers):
         "Remove the Run Workflow references in these workflows before deleting:\n\(callers.joined(separator: "\n"))"
       case .commandNotFound: "The command could not be identified uniquely."
       case .groupNotFound: "The workflow group could not be identified uniquely."
+      case .unsupportedWindowTiling: "This Window Tiling command cannot be safely edited."
+      case .unsupportedWindowManagement: "This Window Management command cannot be safely edited."
       case .unsupportedWindowFocus: "Only supported Window Focus commands can be edited."
       case .unsupportedTextCommand: "The Text command could not be identified uniquely."
       case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
       case .unsupportedOpenCommand: "This Open command cannot be safely edited."
+      case .unsupportedOpenAppCommand: "This Open App command cannot be safely edited."
       case .invalidOpenDestination: "Enter an HTTP(S) URL or a local file or folder path."
-      case .invalidOpenApplication: "Enter the bundle identifier of an installed application, or leave it blank."
+      case .invalidOpenApplication: "Choose an application with a valid bundle identifier."
+      case .unsupportedMenuBarCommand: "This Menu Bar command cannot be safely edited."
+      case .invalidMenuBarPath: "Enter at least one nonblank menu item and choose a valid application target."
       case .unsupportedInputSourceCommand: "Only supported Input Source commands can be edited."
       case .invalidInputSource: "Choose a valid input source."
       case .unsupportedWorkflowCall: "The Run Workflow command could not be identified uniquely."
       case .invalidWorkflowCallTarget: "Choose a saved workflow with a unique ID."
       case .workflowCallCycle: "This target would create or reach a cycle of workflow calls."
+      case .unsupportedRunShortcut: "This Run Shortcut command cannot be safely edited."
+      case .invalidShortcutIdentifier: "Choose a shortcut with a valid UUID."
       case .unsupportedKeyboardShortcut: "This workflow does not support an editable keyboard shortcut."
       case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
       case .unsupportedKeyboardSequence: "This workflow does not support an editable chord chain."
       case .invalidKeyboardSequence:
         "Choose 2–32 valid chords. The first needs Control, Option, Command, or Fn. Use an exact bundle ID for app scope; suppression requires one."
+      case .unsupportedSentKeystrokes: "This Keyboard Sequence command cannot be safely edited."
+      case .invalidSentKeystrokes: "Choose 1–32 valid keystrokes to send."
       case .keyboardShortcutConflict: "This shortcut conflicts with another keyboard route."
       case .unsupportedSource: "The configuration contains data that cannot be safely rewritten."
       case .importRequired: "Import the legacy configuration before editing it."

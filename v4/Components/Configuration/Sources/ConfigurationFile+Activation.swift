@@ -767,9 +767,9 @@ extension Command.MenuBar {
 
     return tokens.allSatisfy { token in
       switch token {
-      case let .menuItem(name): name.contains { !$0.isWhitespace }
+      case let .menuItem(name): Self.isValidMenuItemName(name)
       case let .menuItems(name, fallback):
-        name.contains { !$0.isWhitespace } && fallback.contains { !$0.isWhitespace }
+        Self.isValidMenuItemName(name) && Self.isValidMenuItemName(fallback)
       }
     }
   }

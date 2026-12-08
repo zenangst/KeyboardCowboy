@@ -27,7 +27,7 @@ extension DetailSplit.CommandsSection {
   }
 
   func commandDetails(_ command: Command.WindowTiling) -> some View {
-    Text(tilingAction(command.kind))
+    Text(command.kind.tilingLabel)
   }
 
   func commandDetails(_ command: Command.WindowManagement) -> some View {
@@ -59,7 +59,7 @@ extension DetailSplit.CommandsSection {
         Text("No app-specific rules")
       } else {
         let rules = command.rules.map { rule in
-          String(localized: "\(rule.bundleIdentifier): \(String(localized: tilingAction(rule.tiling)))")
+          String(localized: "\(rule.bundleIdentifier): \(String(localized: rule.tiling.tilingLabel))")
         }
         Text(verbatim: rules.joined(separator: "\n"))
       }
@@ -72,33 +72,6 @@ extension DetailSplit.CommandsSection {
     case .minimizeAllOpenWindows: "Minimize All Open Windows"
     }
     return Text(action)
-  }
-
-  private func tilingAction(_ kind: Command.WindowTiling.Kind) -> LocalizedStringResource {
-    switch kind {
-    case .left: "Tile Left"
-    case .right: "Tile Right"
-    case .top: "Tile Top"
-    case .bottom: "Tile Bottom"
-    case .topLeft: "Tile Top Left"
-    case .topRight: "Tile Top Right"
-    case .bottomLeft: "Tile Bottom Left"
-    case .bottomRight: "Tile Bottom Right"
-    case .center: "Center Window"
-    case .fill: "Fill Display"
-    case .zoom: "Zoom Window"
-    case .previousSize: "Return to Previous Size"
-    case .arrangeLeftRight: "Arrange Left & Right"
-    case .arrangeRightLeft: "Arrange Right & Left"
-    case .arrangeTopBottom: "Arrange Top & Bottom"
-    case .arrangeBottomTop: "Arrange Bottom & Top"
-    case .arrangeLeftQuarters: "Arrange Left & Quarters"
-    case .arrangeRightQuarters: "Arrange Right & Quarters"
-    case .arrangeTopQuarters: "Arrange Top & Quarters"
-    case .arrangeBottomQuarters: "Arrange Bottom & Quarters"
-    case .arrangeDynamicQuarters: "Arrange in Dynamic Quarters"
-    case .arrangeQuarters: "Arrange in Quarters"
-    }
   }
 
   private func directionName(_ direction: Command.WindowManagement.Direction) -> String {
@@ -122,5 +95,34 @@ extension DetailSplit.CommandsSection {
         : String(localized: "Unconstrained (\(padding) pt Padding Inactive)")
     }
     return constrained ? String(localized: "Constrained to Display") : String(localized: "Unconstrained")
+  }
+}
+
+extension Command.WindowTiling.Kind {
+  var tilingLabel: LocalizedStringResource {
+    switch self {
+    case .left: "Tile Left"
+    case .right: "Tile Right"
+    case .top: "Tile Top"
+    case .bottom: "Tile Bottom"
+    case .topLeft: "Tile Top Left"
+    case .topRight: "Tile Top Right"
+    case .bottomLeft: "Tile Bottom Left"
+    case .bottomRight: "Tile Bottom Right"
+    case .center: "Center Window"
+    case .fill: "Fill Display"
+    case .zoom: "Zoom Window"
+    case .previousSize: "Return to Previous Size"
+    case .arrangeLeftRight: "Arrange Left & Right"
+    case .arrangeRightLeft: "Arrange Right & Left"
+    case .arrangeTopBottom: "Arrange Top & Bottom"
+    case .arrangeBottomTop: "Arrange Bottom & Top"
+    case .arrangeLeftQuarters: "Arrange Left & Quarters"
+    case .arrangeRightQuarters: "Arrange Right & Quarters"
+    case .arrangeTopQuarters: "Arrange Top & Quarters"
+    case .arrangeBottomQuarters: "Arrange Bottom & Quarters"
+    case .arrangeDynamicQuarters: "Arrange in Dynamic Quarters"
+    case .arrangeQuarters: "Arrange in Quarters"
+    }
   }
 }

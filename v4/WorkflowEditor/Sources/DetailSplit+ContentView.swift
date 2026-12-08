@@ -13,8 +13,8 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
     @State private var rename: EditorConfiguration.RenameDraft?
     @State private var removal: Removal?
-    @State private var isRemoving = false
-    @State private var removalError: String?
+    @State private var isSaving = false
+    @State private var actionError: String?
 
     var content: some View {
       ScrollView {
@@ -25,8 +25,8 @@ extension DetailSplit {
           } else {
             Text("Select a workflow").foregroundStyle(.secondary)
           }
-          if let removalError {
-            Text(removalError).font(.caption).foregroundStyle(.red)
+          if let actionError {
+            Text(actionError).font(.caption).foregroundStyle(.red)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,35 +59,30 @@ extension DetailSplit {
     private func workflowDetail(_ workflow: ConfigurationDocument.Workflow) -> some View {
       VStack(alignment: .leading, spacing: 16) {
         HStack(alignment: .top, spacing: 12) {
-          VStack(alignment: .leading) {
-            Text(workflow.name).font(.title2)
-            if configuration.canRenameWorkflow {
-              Button("Rename…") { rename = configuration.renameDraft() }
-            }
-          }
+          Text(workflow.name).font(.title2)
           Spacer()
           Button("Run Workflow", action: configuration.runSelectedWorkflow)
             .disabled(!configuration.canRunWorkflow || configuration.isRunningWorkflow)
             .help("Run the selected workflow from the current saved default configuration")
           EnableButton()
           if configuration.canRenameWorkflow {
-            Button {
-              confirmRemoval(of: workflow)
+            Menu {
+              Button("Rename…") { rename = configuration.renameDraft() }
+              Button("Duplicate Workflow", action: duplicate)
+              Divider()
+              Button("Delete Workflow…", role: .destructive) { confirmRemoval(of: workflow) }
             } label: {
-              Image(systemName: "trash")
+              Label("Workflow Actions", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
             }
-            .accessibilityLabel("Delete Workflow: \(workflow.name)")
-            .help("Delete Workflow")
-            .disabled(isRemoving)
+            .help("Workflow Actions")
+            .disabled(isSaving)
           }
         }
         if let status = configuration.workflowRunStatus {
           Text(status)
             .font(.caption)
             .foregroundStyle(.secondary)
-        }
-        if configuration.canRenameWorkflow {
-          DuplicateWorkflowButton()
         }
         ShortcutRow(workflow: workflow)
         Divider()
@@ -100,7 +95,7 @@ extension DetailSplit {
             let selectedConfiguration = configuration.selectedConfiguration, let group = configuration.selectedGroup,
             revision.address.workflowID == workflow.id else { return }
 
-      removalError = nil
+      actionError = nil
       let location = "\(selectedConfiguration.name) › \(group.name)"
       removal = Removal(
         revision: revision, workflowLabel: "“\(workflow.name)” (\(workflow.id)) in \(location)",
@@ -109,45 +104,28 @@ extension DetailSplit {
     }
 
     private func remove(_ removal: Removal) {
-      isRemoving = true
+      isSaving = true
       Task {
-        defer { isRemoving = false }
+        defer { isSaving = false }
         do {
           try await configuration.removeWorkflow(removal.revision)
         } catch {
-          removalError = error.localizedDescription
+          actionError = error.localizedDescription
         }
       }
-    }
-  }
-
-  private struct DuplicateWorkflowButton: View {
-    @Environment(EditorConfiguration.self) private var configuration
-    @State private var isSaving = false
-    @State private var error: String?
-
-    var body: some View {
-      VStack(alignment: .leading) {
-        Button("Duplicate Workflow", action: duplicate)
-          .disabled(isSaving)
-        if let error {
-          Text(error).font(.caption).foregroundStyle(.red)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func duplicate() {
       guard !isSaving, let draft = configuration.renameDraft() else { return }
 
       isSaving = true
-      error = nil
+      actionError = nil
       Task {
         defer { isSaving = false }
         do {
           try await configuration.duplicateWorkflow(draft)
         } catch {
-          self.error = error.localizedDescription
+          actionError = error.localizedDescription
         }
       }
     }
