@@ -45,7 +45,7 @@ enum SafariWebAppOpen {
             let id = try await matchingWindow(url, in: target, accessibility: accessibility, preferences: preferences),
             NSWorkspace.shared.frontmostApplication == app else { return false }
 
-      let match = WindowFocusTarget(id: id, pid: target.pid, launchDate: target.launchDate)
+      let match = target.replacingWindow(with: id)
       let focused = try await match.focus(using: accessibility)
       if focused { log.info("Focused a window showing the requested URL after Safari's handoff") }
       return focused
@@ -89,7 +89,7 @@ enum SafariWebAppOpen {
       var matching: [CGWindowID] = []
       for window in try session.windows() {
         guard let id = try session.windowIDCandidate(for: window),
-              WindowFocusTarget(id: id, pid: target.pid, launchDate: target.launchDate).exists(onScreenOnly: true),
+              target.replacingWindow(with: id).exists(onScreenOnly: true),
               try matches(window, url: url, in: session) else { continue }
 
         matching.append(id)

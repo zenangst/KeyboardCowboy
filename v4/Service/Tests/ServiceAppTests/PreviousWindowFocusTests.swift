@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import ServiceApp
 import Testing
@@ -32,6 +33,15 @@ import Testing
   #expect(history.previous == a)
   history.record(a)
   #expect(history.previous == b)
+}
+
+@Test(.enabled(if: !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").isEmpty))
+func `undated window identity requires the captured running application`() throws {
+  let app = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+  let target = WindowFocusTarget(id: 10, pid: app.processIdentifier, launchDate: nil, undatedApplication: app)
+  #expect(target.matches(app))
+  #expect(target.replacingWindow(with: 11).matches(app))
+  #expect(!WindowFocusTarget(id: 10, pid: app.processIdentifier, launchDate: nil).matches(app))
 }
 
 @Test func applicationWindowHistoryIsRecentBoundedAndResetsOnRelaunch() throws {

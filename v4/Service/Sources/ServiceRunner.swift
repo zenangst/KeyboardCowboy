@@ -91,11 +91,10 @@ final class ServiceRunner {
 
   private struct RunState: Sendable {
     struct Target: Sendable {
-      let pid: pid_t
-      let launchDate: Date
+      let application: NSRunningApplication
 
       func matches(_ app: NSRunningApplication?) -> Bool {
-        app?.processIdentifier == pid && app?.launchDate == launchDate
+        application == app && !application.isTerminated
       }
     }
 
@@ -211,7 +210,7 @@ final class ServiceRunner {
     let windows = ServiceWindowCommands()
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
-    let spaces = Spaces.Navigator()
+    let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
     let accessibility = AccessibilitySystem.Client()
     let previousWindowFocus = previousWindowFocus
     let openDestination: @MainActor (URL, String?) async throws -> Bool = { url, bundleID in
@@ -576,9 +575,8 @@ final class ServiceRunner {
     savedRun: (revision: Int, isReplay: Bool, shouldRecord: Bool)? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
-    let submittedTarget = if direct && postsInput, let app = NSWorkspace.shared.frontmostApplication,
-                             let launchDate = app.launchDate {
-      RunState.Target(pid: app.processIdentifier, launchDate: launchDate)
+    let submittedTarget = if direct, postsInput, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated {
+      RunState.Target(application: app)
     } else {
       nil as RunState.Target?
     }
@@ -609,17 +607,17 @@ final class ServiceRunner {
     var state = RunState(originalFrontmostApplication: originalFrontmostApplication)
     if case let .keyboardTrigger(pid) = origin {
       guard let app = originalFrontmostApplication,
-            app.processIdentifier == pid, let launchDate = app.launchDate else { return .init(.noOp) }
+            app.processIdentifier == pid, !app.isTerminated else { return .init(.noOp) }
 
-      state.keyboardTarget = .init(pid: pid, launchDate: launchDate)
+      state.keyboardTarget = .init(application: app)
     }
     if postsInput {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
       guard let app = originalFrontmostApplication,
-            let launchDate = app.launchDate, app.processIdentifier != getpid(),
+            !app.isTerminated, app.processIdentifier != getpid(),
             !direct || submittedTarget?.matches(app) == true else { return .init(.noOp) }
 
-      state.keyboardTarget = .init(pid: app.processIdentifier, launchDate: launchDate)
+      state.keyboardTarget = .init(application: app)
     }
 
     let request = WorkflowRuntime.Request(
@@ -670,6 +668,8 @@ final class ServiceRunner {
     } catch {
       if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")
+      } else if let failure = error as? Spaces.Navigator.Failure {
+        log.error("Space command failed: \(String(describing: failure), privacy: .public)")
       } else {
         log.error("Execution failed (\(String(reflecting: type(of: error)), privacy: .public)): \(String(describing: error), privacy: .private)")
       }

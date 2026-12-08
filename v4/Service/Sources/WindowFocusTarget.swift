@@ -4,13 +4,37 @@ import AppKit
 struct WindowFocusTarget: Equatable, Sendable {
   let id: CGWindowID
   let pid: pid_t
-  let launchDate: Date
+  let launchDate: Date?
+  private let undatedApplication: NSRunningApplication?
+
+  init(id: CGWindowID, pid: pid_t, launchDate: Date?, undatedApplication: NSRunningApplication? = nil) {
+    self.id = id
+    self.pid = pid
+    self.launchDate = launchDate
+    self.undatedApplication = undatedApplication
+  }
+
+  private init(id: CGWindowID, app: NSRunningApplication) {
+    let date = app.launchDate
+    self.init(id: id, pid: app.processIdentifier, launchDate: date, undatedApplication: date == nil ? app : nil)
+  }
+
+  func matches(_ app: NSRunningApplication) -> Bool {
+    guard app.processIdentifier == pid, !app.isTerminated else { return false }
+
+    if let launchDate { return app.launchDate == launchDate }
+    return undatedApplication == app && undatedApplication?.isTerminated == false
+  }
+
+  func replacingWindow(with id: CGWindowID) -> Self {
+    Self(id: id, pid: pid, launchDate: launchDate, undatedApplication: undatedApplication)
+  }
 
   @MainActor
   static func preferred(
     in app: NSRunningApplication, using accessibility: AccessibilitySystem.Client,
   ) async throws -> Self? {
-    guard app.processIdentifier != getpid(), let launchDate = app.launchDate else { return nil }
+    guard app.processIdentifier != getpid(), !app.isTerminated else { return nil }
 
     let pid = app.processIdentifier
     return try await accessibility.withApplication(processIdentifier: pid) { session in
@@ -19,8 +43,8 @@ struct WindowFocusTarget: Equatable, Sendable {
               try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
               let id = try session.windowIDCandidate(for: window) else { continue }
 
-        let target = Self(id: id, pid: pid, launchDate: launchDate)
-        if target.exists(onScreenOnly: false) { return target }
+        let target = Self(id: id, app: app)
+        if target.matches(app), target.exists(onScreenOnly: false) { return target }
       }
       return nil
     }
@@ -30,7 +54,7 @@ struct WindowFocusTarget: Equatable, Sendable {
   static func focused(
     in app: NSRunningApplication?, using accessibility: AccessibilitySystem.Client,
   ) async throws -> Self? {
-    guard let app, app.processIdentifier != getpid(), let launchDate = app.launchDate,
+    guard let app, app.processIdentifier != getpid(), !app.isTerminated,
           NSWorkspace.shared.frontmostApplication == app else { return nil }
 
     let pid = app.processIdentifier
@@ -42,8 +66,8 @@ struct WindowFocusTarget: Equatable, Sendable {
     }
     guard let id, NSWorkspace.shared.frontmostApplication == app else { return nil }
 
-    let target = Self(id: id, pid: pid, launchDate: launchDate)
-    return target.exists(onScreenOnly: true) ? target : nil
+    let target = Self(id: id, app: app)
+    return target.matches(app) && target.exists(onScreenOnly: true) ? target : nil
   }
 
   func exists(onScreenOnly: Bool) -> Bool {
@@ -59,14 +83,16 @@ struct WindowFocusTarget: Equatable, Sendable {
   @MainActor
   func focus(using accessibility: AccessibilitySystem.Client) async throws -> Bool {
     guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
-          app.launchDate == launchDate, !app.isHidden, !app.isTerminated,
+          matches(app), !app.isHidden,
           let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
+
+    if frontmost == app, try await Self.focused(in: app, using: accessibility) == self { return true }
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
       let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
       guard matches.count == 1, let window = matches.first,
             try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
-            app.launchDate == launchDate, !app.isHidden, !app.isTerminated,
+            self.matches(app), !app.isHidden,
             exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost
       else { return false }
 

@@ -558,6 +558,12 @@ Accessibility and event-posting access. Desktop numbers start at 1 on
 that display. Full-screen Spaces count as swipe steps but not as numbered
 desktops.
 
+While dragging a window, Space switches use the shortcuts in macOS Keyboard
+Shortcuts → Mission Control. On a single Space group, an enabled **Switch to
+Desktop N** shortcut can jump directly; otherwise, the enabled **Move left a
+space** and **Move right a space** shortcuts move one Space at a time. Keep
+the pointer on the active display and hold the button until the switch finishes.
+
 `space.back` returns to the origin of the last confirmed v4 Space switch on
 that display. After `space.desktop 3` from Desktop 1, successive `space.back`
 runs go to Desktop 1, then Desktop 3. History resets on Service restart and

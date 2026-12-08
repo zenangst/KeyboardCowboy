@@ -169,10 +169,7 @@ final class PreviousWindowFocus {
   }
 
   func recentWindows(in app: NSRunningApplication) -> [Window] {
-    guard let windows = recentByPID[app.processIdentifier]?.windows,
-          windows.first?.launchDate == app.launchDate else { return [] }
-
-    return windows
+    recentByPID[app.processIdentifier]?.windows.filter { $0.matches(app) } ?? []
   }
 
   private func record(_ window: Window) {
@@ -232,7 +229,7 @@ final class PreviousWindowFocus {
     capture?.cancel()
     record(source)
     guard let target = history.previous, let app = NSRunningApplication(processIdentifier: target.pid),
-          app.launchDate == target.launchDate, !app.isHidden, !app.isTerminated else { return false }
+          target.matches(app), !app.isHidden else { return false }
 
     switching = true
     defer {
