@@ -1,9 +1,15 @@
+import ApplicationCatalog
 import Commands
 import Foundation
 
 /// The v4-owned, editable on-disk model.
 public struct ConfigurationFile: Codable, Sendable {
   public static let currentVersion = 1
+
+  public enum CommandMoveDirection: Sendable {
+    case up
+    case down
+  }
 
   public let schemaVersion: Int
   public var configurations: [ConfigurationDocument.Configuration]
@@ -48,12 +54,58 @@ public struct ConfigurationFile: Codable, Sendable {
     return (configuration, group, workflow)
   }
 
+  public mutating func duplicateWorkflow(at address: ConfigurationWriter.WorkflowAddress, withID id: String) throws {
+    let (configuration, group, index) = try workflowIndices(at: address)
+    let source = configurations[configuration].groups[group].workflows[index]
+    let counts = workflowIDCounts
+    guard !source.id.isEmpty, counts[source.id] == 1 else { throw ConfigurationWriter.SaveError.workflowNotFound }
+    guard !id.isEmpty, counts[id] == nil, source.metadata == nil, source.legacyFields == nil else {
+      throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
+    }
+
+    let commands = try source.commands.map { try $0.duplicate(from: source.id) }
+    let copy = ConfigurationDocument.Workflow(
+      id: id, name: "\(source.name) Copy", isEnabled: source.isEnabled, commands: commands, execution: source.execution,
+    )
+    configurations[configuration].groups[group].workflows.append(copy)
+  }
+
   public mutating func setWorkflowEnabled(_ isEnabled: Bool, at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
     guard workflow.isEnabled != isEnabled else { return }
 
     try editWorkflow(at: address) { $0.isEnabled = isEnabled }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  public func workflowCallers(of workflowID: String) -> [String] {
+    var callers: [String] = []
+    for configuration in configurations {
+      for group in configuration.groups {
+        for workflow in group.workflows where workflow.commands.contains(where: { row in
+          guard case let .runWorkflow(call) = row.content else { return false }
+
+          return call.workflowID == workflowID
+        }) {
+          callers.append("\(configuration.name) › \(group.name) › \(workflow.name) (\(workflow.id))")
+        }
+      }
+    }
+    return callers
+  }
+
+  public mutating func removeWorkflow(at address: ConfigurationWriter.WorkflowAddress) throws {
+    let (configuration, group, workflow) = try workflowIndices(at: address)
+    let callers = workflowCallers(of: address.workflowID)
+    guard callers.isEmpty else { throw ConfigurationWriter.SaveError.workflowReferenced(callers) }
+
+    let removed = configurations[configuration].groups[group].workflows.remove(at: workflow)
+    // Removing a route or a duplicate ID can expose another workflow.
+    if removed.hasExplicitActivation || configurations.flatMap(\.groups).flatMap(\.workflows).contains(where: {
+      $0.id == removed.id
+    }) {
+      requiresActivationReview = true
+    }
   }
 
   public mutating func removeCommand(_ commandID: String, at address: ConfigurationWriter.WorkflowAddress) throws {
@@ -64,6 +116,35 @@ public struct ConfigurationFile: Codable, Sendable {
 
     try editWorkflow(at: address) { $0.commands.remove(at: index) }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  public func canReorderCommands(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
+    ((try? reorderableWorkflow(at: address).commands.count) ?? 0) > 1
+  }
+
+  public mutating func moveCommand(
+    _ commandID: String, direction: CommandMoveDirection, at address: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    let workflow = try reorderableWorkflow(at: address)
+    guard let index = workflow.commands.firstIndex(where: { $0.id == commandID }) else {
+      throw ConfigurationWriter.SaveError.commandNotFound
+    }
+
+    let destination = index + (direction == .up ? -1 : 1)
+    guard workflow.commands.indices.contains(destination) else { return }
+
+    try editWorkflow(at: address) { $0.commands.swapAt(index, destination) }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  private func reorderableWorkflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument.Workflow {
+    let workflow = try workflow(at: address)
+    let ids = Set(workflow.commands.map(\.id))
+    guard ids.count == workflow.commands.count, !ids.contains("") else {
+      throw ConfigurationWriter.SaveError.commandNotFound
+    }
+
+    return workflow
   }
 
   public mutating func setWindowFocus(
@@ -138,6 +219,147 @@ public struct ConfigurationFile: Codable, Sendable {
     if needsReview { requiresActivationReview = true }
   }
 
+  public mutating func setOpenCommand(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String, path: String,
+    application: ApplicationCatalog.Application?,
+  ) throws {
+    let workflow = try workflow(at: address)
+    guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
+          let previous = workflow.commands[index].editableOpenCommand
+    else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
+    guard previous.path != path || previous.application != application else { return }
+
+    let command = Command.Open(
+      application: application, path: path, reuseBrowserTab: previous.reuseBrowserTab, meta: previous.meta,
+    )
+    guard command.literalURL != nil else { throw ConfigurationWriter.SaveError.invalidOpenDestination }
+
+    if let application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
+      throw ConfigurationWriter.SaveError.invalidOpenApplication
+    }
+
+    let row = workflow.commands[index]
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+        content: .open(command), legacyPayload: row.legacyPayload,
+      )
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  public mutating func setInputSource(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, inputSourceID: String,
+  ) throws {
+    let name = "Change Input Source"
+    var needsReview = false
+    try editWorkflow(at: address) { workflow in
+      if let commandID {
+        guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+          throw ConfigurationWriter.SaveError.commandNotFound
+        }
+
+        let row = workflow.commands[index]
+        guard case let .inputSource(previous) = row.content else {
+          throw ConfigurationWriter.SaveError.unsupportedInputSourceCommand
+        }
+
+        let command = Command.InputSource(inputSourceID: inputSourceID, meta: previous.meta)
+        guard command.isValid else { throw ConfigurationWriter.SaveError.invalidInputSource }
+        guard previous.inputSourceID != inputSourceID else { return }
+
+        workflow.commands[index] = .init(
+          id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+          content: .inputSource(command), legacyPayload: row.legacyPayload,
+        )
+      } else {
+        let command = Command.InputSource(inputSourceID: inputSourceID, meta: .init(name: name))
+        guard command.isValid else { throw ConfigurationWriter.SaveError.invalidInputSource }
+
+        workflow.commands.append(.init(
+          id: command.meta.id, name: name, isEnabled: true, kind: "inputSourceCommand", content: .inputSource(command),
+        ))
+      }
+      needsReview = workflow.hasExplicitActivation
+    }
+    if needsReview { requiresActivationReview = true }
+  }
+
+  public struct WorkflowCallTarget: Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let groupName: String
+    public let configurationName: String
+  }
+
+  public func workflowCallTargets(excluding sourceID: String) -> [WorkflowCallTarget] {
+    let counts = workflowIDCounts
+    return configurations.flatMap { configuration in
+      configuration.groups.flatMap { group in
+        group.workflows.compactMap { workflow in
+          guard workflow.id != sourceID, counts[workflow.id] == 1,
+                Command.WorkflowCall(workflowID: workflow.id).isValid else { return nil }
+
+          return WorkflowCallTarget(
+            id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
+          )
+        }
+      }
+    }
+  }
+
+  public mutating func setWorkflowCall(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String, workflowID: String,
+  ) throws {
+    let workflow = try workflow(at: address)
+    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+      throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
+    }
+
+    let row = workflow.commands[index]
+    guard row.kind == nil || row.kind == "runWorkflow", case let .runWorkflow(previous) = row.content else {
+      throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
+    }
+
+    let command = Command.WorkflowCall(workflowID: workflowID, meta: previous.meta)
+    guard command.isValid else { throw ConfigurationWriter.SaveError.invalidWorkflowCallTarget }
+    guard workflowID != address.workflowID else { throw ConfigurationWriter.SaveError.workflowCallCycle }
+
+    let workflows = Dictionary(grouping: configurations.flatMap(\.groups).flatMap(\.workflows), by: \.id)
+    guard workflows[workflowID]?.count == 1 else { throw ConfigurationWriter.SaveError.invalidWorkflowCallTarget }
+
+    // Follow saved references even when disabled so a later enable cannot expose a cycle.
+    var path: Set<String> = [address.workflowID]
+    var visited: Set<String> = []
+    var pending = [(id: workflowID, leaving: false)]
+    while let (id, leaving) = pending.popLast() {
+      if leaving {
+        path.remove(id)
+        continue
+      }
+      guard !path.contains(id) else { throw ConfigurationWriter.SaveError.workflowCallCycle }
+      guard visited.insert(id).inserted, let matches = workflows[id], matches.count == 1 else { continue }
+
+      path.insert(id)
+      pending.append((id, true))
+      for row in matches[0].commands {
+        if case let .runWorkflow(call) = row.content, call.isValid {
+          pending.append((call.workflowID, false))
+        }
+      }
+    }
+
+    guard previous.workflowID != workflowID else { return }
+
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+        content: .runWorkflow(command), legacyPayload: row.legacyPayload,
+      )
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
   mutating func appendWorkflow(
     _ workflow: ConfigurationDocument.Workflow, at address: ConfigurationWriter.WorkflowAddress,
     createConfiguration: Bool, createGroup: Bool,
@@ -167,6 +389,29 @@ public struct ConfigurationFile: Codable, Sendable {
   }
 }
 
+public extension ConfigurationDocument.CommandRow {
+  var editableOpenCommand: Command.Open? {
+    guard !id.isEmpty, kind == nil || kind == "openCommand",
+          case let .open(command) = content, command.literalURL != nil
+    else { return nil }
+
+    if let application = command.application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
+      return nil
+    }
+    if let legacyPayload {
+      // A decoded import may have omitted fields that the editor cannot represent.
+      let source = Data(legacyPayload.source.utf8)
+      guard let envelope = try? JSONDecoder().decode([String: Command.Open].self, from: source),
+            envelope.count == 1, envelope["openCommand"] != nil,
+            let encoded = try? JSONEncoder().encode(envelope),
+            (try? ConfigurationWriter.canRoundTrip(source, as: encoded)) == true
+      else { return nil }
+    }
+
+    return command
+  }
+}
+
 extension ConfigurationDocument.Workflow {
   fileprivate var hasExplicitActivation: Bool {
     keyboardActivation != nil || keyboardModeActivation != nil
@@ -182,6 +427,53 @@ extension ConfigurationDocument.Workflow {
 }
 
 private extension ConfigurationDocument.CommandRow {
+  func duplicate(from workflowID: String) throws -> Self {
+    // Legacy payloads may contain identities outside the typed command.
+    guard legacyPayload == nil else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
+
+    let rowID = UUID().uuidString
+    func rekey(_ metadata: Command.Metadata) -> Command.Metadata {
+      var copy = metadata.copy()
+      if metadata.id == id { copy.id = rowID }
+      return copy
+    }
+
+    func rekey<C: Command.MetaDataProviding>(_ command: C) -> C {
+      var copy = command
+      copy.meta = rekey(command.meta)
+      return copy
+    }
+
+    let copy: Content = switch content {
+    case let .windowFocus(command): .windowFocus(rekey(command))
+    case let .windowTiling(command): .windowTiling(rekey(command))
+    case let .windowManagement(command): .windowManagement(rekey(command))
+    case let .windowTidy(command): .windowTidy(rekey(command))
+    case let .windowSystem(command): .windowSystem(rekey(command))
+    case let .dismissNotification(metadata): .dismissNotification(rekey(metadata))
+    case let .inputSource(command): .inputSource(rekey(command))
+    case let .keyboardSequence(command): .keyboardSequence(rekey(command))
+    case let .open(command): .open(rekey(command))
+    case let .application(command): .application(rekey(command))
+    case let .appFocus(command): .appFocus(rekey(command))
+    case let .text(command):
+      switch command.kind {
+      case let .insertText(insertion): .text(.init(kind: .insertText(rekey(insertion))))
+      }
+    case let .shortcut(command): .shortcut(rekey(command))
+    case let .script(command): .script(rekey(command))
+    case let .mouse(command): .mouse(rekey(command))
+    case let .menuBar(command): .menuBar(rekey(command))
+    case let .uiElement(command): .uiElement(rekey(command))
+    case let .activateLastApplication(metadata): .activateLastApplication(rekey(metadata))
+    case let .repeatLastWorkflow(metadata): .repeatLastWorkflow(rekey(metadata))
+    case let .runWorkflow(command) where command.workflowID != workflowID: .runWorkflow(rekey(command))
+    case .runWorkflow, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
+      throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
+    }
+    return .init(id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy)
+  }
+
   static func windowFocus(_ kind: Command.WindowFocus.Kind, name: String) -> Self {
     let command = Command.WindowFocus(kind: kind, meta: .init(name: name))
     return .init(

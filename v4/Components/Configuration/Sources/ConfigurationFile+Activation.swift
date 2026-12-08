@@ -197,6 +197,105 @@ public extension ConfigurationFile {
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
   var keyboardModeIDs: Set<String> { Set(keyboardCandidates().compactMap(\.chord.modeID)) }
 
+  struct KeyboardMode: Identifiable, Sendable {
+    public struct Binding: Identifiable, Sendable {
+      public struct ID: Hashable, Sendable {
+        let groupID: String
+        let workflowID: String
+        let occurrence: Int
+      }
+
+      public let id: ID
+      public let workflowName: String
+      public let groupName: String
+      public let chord: ConfigurationDocument.Workflow.KeyboardActivation
+      /// Nil when the saved binding cannot be installed. An empty set means no app exclusions.
+      public let excludedBundleIdentifiers: Set<String>?
+    }
+
+    public let id: String
+    public let bindings: [Binding]
+  }
+
+  /// Report saved mode bindings, including disabled or conflicting entries, without querying the Service.
+  func configuredKeyboardModes(in configurationID: String) -> [KeyboardMode] {
+    guard let configuration = configurations.first(where: { $0.id == configurationID }) else { return [] }
+
+    var bindings: [String: [KeyboardMode.Binding]] = [:]
+    var occurrences: [String: [String: Int]] = [:]
+    let candidates = keyboardCandidates().filter { $0.chord.modeID != nil }
+    let available = resolveKeyboardActivations(candidates, activeModeID: nil, preview: true)
+    let routes = Dictionary(uniqueKeysWithValues: available.map { ($0.workflowID, $0) })
+    for group in configuration.groups {
+      for workflow in group.workflows {
+        guard let chord = workflow.keyboardModeActivation, let modeID = chord.modeID, !modeID.isEmpty else { continue }
+
+        let occurrence = occurrences[group.id, default: [:]][workflow.id, default: 0]
+        occurrences[group.id, default: [:]][workflow.id] = occurrence + 1
+        bindings[modeID, default: []].append(.init(
+          id: .init(groupID: group.id, workflowID: workflow.id, occurrence: occurrence),
+          workflowName: workflow.name, groupName: group.name, chord: chord,
+          excludedBundleIdentifiers: routes[workflow.id]?.excludedBundleIdentifiers,
+        ))
+      }
+    }
+    return bindings.keys.sorted().map { KeyboardMode(id: $0, bindings: bindings[$0, default: []]) }
+  }
+
+  func checkKeyboardSequenceEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
+    let workflow = try workflow(at: address)
+    guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
+          workflowIDCounts[workflow.id] == 1,
+          explicitKeyboardWorkflows.contains(where: { $0.id == workflow.id })
+    else {
+      throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence
+    }
+  }
+
+  func canClearKeyboardSequence(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
+    guard let workflow = try? workflow(at: address) else { return false }
+
+    return workflow.keyboardSequenceActivation != nil && workflow.keyboardActivation == nil && workflow.keyboardModeActivation == nil
+  }
+
+  mutating func clearKeyboardSequence(at address: ConfigurationWriter.WorkflowAddress) throws {
+    guard canClearKeyboardSequence(at: address) else { throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence }
+
+    try editWorkflow(at: address) { $0.keyboardSequenceActivation = nil }
+    requiresActivationReview = true
+  }
+
+  mutating func setKeyboardSequence(
+    at address: ConfigurationWriter.WorkflowAddress, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
+  ) throws {
+    try checkKeyboardSequenceEligibility(at: address)
+    guard Self.isValidKeyboardSequence(sequence) else { throw ConfigurationWriter.SaveError.invalidKeyboardSequence }
+
+    var edited = self
+    try edited.editWorkflow(at: address) { $0.keyboardSequenceActivation = sequence }
+    let workflowID = address.workflowID
+    let before = keyboardSequenceActivations()
+    let after = edited.keyboardSequenceActivations()
+    guard let route = after.first(where: { $0.workflowID == workflowID }),
+          Self.sameKeyboardSequenceCoverage(before.filter { $0.workflowID != workflowID }, after.filter { $0.workflowID != workflowID })
+    else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+
+    if let original = before.first(where: { $0.workflowID == workflowID }),
+       original.signature == route.signature, original.sequence.bundleIdentifier == sequence.bundleIdentifier,
+       (original.sequence.leaderKey == true) == (sequence.leaderKey == true) { return }
+
+    edited.requiresActivationReview = true
+    self = edited
+  }
+
+  private static func isValidKeyboardSequence(_ sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation) -> Bool {
+    ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths.contains(sequence.chords.count)
+      && sequence.chords.first?.modifiers.contains(where: { $0 != .shift }) == true
+      && sequence.chords.allSatisfy { $0.keyCode < 128 && Set($0.modifiers).count == $0.modifiers.count }
+      && (sequence.leaderKey != true || sequence.bundleIdentifier != nil)
+      && (sequence.bundleIdentifier.map(isExactBundleID) ?? true)
+  }
+
   /// Resolve sequences without replacing existing shorter activation claims.
   func keyboardSequenceActivations() -> [KeyboardSequenceActivation] {
     let counts = workflowIDCounts
@@ -204,12 +303,8 @@ public extension ConfigurationFile {
     var candidates: [KeyboardSequenceActivation] = []
     for workflow in explicitKeyboardWorkflows {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
-            let sequence = workflow.keyboardSequenceActivation,
-            ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths.contains(sequence.chords.count),
-            let first = sequence.chords.first, first.modifiers.contains(where: { $0 != .shift }),
-            sequence.chords.allSatisfy({ $0.keyCode < 128 && Set($0.modifiers).count == $0.modifiers.count }),
-            sequence.leaderKey != true || sequence.bundleIdentifier != nil,
-            sequence.bundleIdentifier.map(Self.isExactBundleID) ?? true else { continue }
+            let sequence = workflow.keyboardSequenceActivation, Self.isValidKeyboardSequence(sequence),
+            let first = sequence.chords.first else { continue }
 
       let prefix = Set(first.modifiers.compactMap {
         ConfigurationDocument.Workflow.KeyboardActivation.Modifier(rawValue: $0.rawValue)
@@ -363,7 +458,11 @@ public extension ConfigurationFile {
         }
       }
     }
-    return keyboardSequenceActivations().elementsEqual(edited.keyboardSequenceActivations(), by: {
+    return Self.sameKeyboardSequenceCoverage(keyboardSequenceActivations(), edited.keyboardSequenceActivations())
+  }
+
+  private static func sameKeyboardSequenceCoverage(_ before: [KeyboardSequenceActivation], _ after: [KeyboardSequenceActivation]) -> Bool {
+    before.elementsEqual(after, by: {
       $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
     })
   }
@@ -398,7 +497,7 @@ public extension ConfigurationFile {
     return rule
   }
 
-  private var workflowIDCounts: [String: Int] {
+  internal var workflowIDCounts: [String: Int] {
     configurations.flatMap(\.groups).flatMap(\.workflows).reduce(into: [:]) { $0[$1.id, default: 0] += 1 }
   }
 

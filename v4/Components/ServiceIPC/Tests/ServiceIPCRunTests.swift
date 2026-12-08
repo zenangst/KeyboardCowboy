@@ -43,6 +43,9 @@ import Testing
   defer { server.cancel() }
 
   let id = UUID()
+  #expect(throws: ServiceIPC.Failure.unsupportedMethod) {
+    try ServiceIPC.runEditorWorkflow("workflow", configurationDigest: Data(repeating: 0, count: 32), at: endpoint)
+  }
   #expect(try ServiceIPC.runWorkflow("workflow", requestID: id, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand("window.fill", requestID: id, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand(
@@ -70,9 +73,38 @@ import Testing
   .commandOutput == "stdout")
   #expect(effects.withLock { $0 } == 4)
   #expect(methods.withLock { $0 } == [
+    "workflow.run-from-editor",
     "workflow.run-tracked", "command.run-tracked", "command.run-in-app-tracked", "command.run-with-output-tracked",
     "workflow.run", "command.run", "command.run-in-app", "command.run-with-output",
   ])
+}
+
+@Test func `editor run sends the digest and returns the outcome or failure`() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let digest = Data(repeating: 1, count: 32)
+  let server = try ServiceIPC.Server(at: endpoint, runEditorWorkflow: { id, received async throws(ServiceIPC.Failure) in
+    guard received == digest else { throw .configurationMismatch }
+
+    switch id {
+    case "open": return .succeeded
+    case "empty": return .noOp
+    default: throw .activationReviewRequired
+    }
+  }, status: { .init(serviceVersion: "test", configuration: .loaded, hasSnapshot: true) })
+  defer { server.stop() }
+
+  #expect(try ServiceIPC.runEditorWorkflow("open", configurationDigest: digest, at: endpoint) == .succeeded)
+  #expect(try ServiceIPC.runEditorWorkflow("empty", configurationDigest: digest, at: endpoint) == .noOp)
+  #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
+    try ServiceIPC.runEditorWorkflow("pending", configurationDigest: digest, at: endpoint)
+  }
+  #expect(throws: ServiceIPC.Failure.configurationMismatch) {
+    try ServiceIPC.runEditorWorkflow("open", configurationDigest: Data(repeating: 0, count: 32), at: endpoint)
+  }
+  #expect(throws: ServiceIPC.Failure.invalidRequest) {
+    try ServiceIPC.runEditorWorkflow("open", configurationDigest: Data(), at: endpoint)
+  }
 }
 
 @Test @MainActor func sdkCanRecoverAKnownRunIDAfterLosingItsReply() throws {

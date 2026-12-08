@@ -3,12 +3,14 @@ import Carbon
 /// A system input source retaining the actual Carbon handle returned by lookup.
 public struct InputSource {
   public let id: String
+  public let localizedName: String
   private let source: TISInputSource?
   #if DEBUG
   public let testingToken: String?
 
   init(testingID: String, token: String) {
     id = testingID
+    localizedName = testingID
     source = nil
     testingToken = token
   }
@@ -18,11 +20,13 @@ public struct InputSource {
     guard let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID),
           let id = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue() as? String,
           let namePointer = TISGetInputSourceProperty(source, kTISPropertyLocalizedName),
-          Unmanaged<AnyObject>.fromOpaque(namePointer).takeUnretainedValue() as? String != nil else {
+          let localizedName = Unmanaged<AnyObject>.fromOpaque(namePointer).takeUnretainedValue() as? String
+    else {
       throw InputSource.Error.invalidInputSource
     }
 
     self.id = id
+    self.localizedName = localizedName
     self.source = source
     #if DEBUG
     testingToken = nil
@@ -65,13 +69,29 @@ public extension InputSource {
       #if DEBUG
       if isTesting { return try Testing.mock.find(id, includeAllInstalled) }
       #endif
-      let list = TISCreateInputSourceList([:] as CFDictionary, includeAllInstalled)?.takeRetainedValue()
-      let sources = list as? [TISInputSource] ?? []
+      let sources = sources(includeAllInstalled: includeAllInstalled)
       guard let result = sources.lazy.compactMap({ try? InputSource(source: $0) }).first(where: { $0.id == id }) else {
         throw InputSource.Error.failedToFindInputSource(id: id)
       }
 
       return result
+    }
+
+    public func availableInputSources() -> [InputSource] {
+      let filter: [CFString: Any] = [
+        kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource as CFString,
+        kTISPropertyInputSourceIsSelectCapable: true,
+      ]
+      var ids = Set<String>()
+      return sources(matching: filter as CFDictionary, includeAllInstalled: false)
+        .compactMap { try? InputSource(source: $0) }
+        .filter { !$0.id.isEmpty && !$0.id.utf8.contains(0) && ids.insert($0.id).inserted }
+        .sorted { $0.localizedName.localizedStandardCompare($1.localizedName) == .orderedAscending }
+    }
+
+    private func sources(matching filter: CFDictionary? = nil, includeAllInstalled: Bool) -> [TISInputSource] {
+      let list = TISCreateInputSourceList(filter, includeAllInstalled)?.takeRetainedValue()
+      return list as? [TISInputSource] ?? []
     }
 
     public func select(_ source: InputSource) throws {

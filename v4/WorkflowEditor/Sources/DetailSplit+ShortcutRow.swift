@@ -10,6 +10,7 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
     @State private var layout: KeyCodeSystem.Layout?
     @State private var draft: EditorConfiguration.RenameDraft?
+    @State private var editingSequence = false
     @State private var keyCode: UInt16?
     @State private var modifiers: Set<Modifier> = []
     @State private var confirmingRemoval = false
@@ -20,6 +21,7 @@ extension DetailSplit {
 
     var body: some View {
       let canClear = configuration.canClearKeyboardShortcut
+      let canClearSequence = configuration.canClearKeyboardSequence
       VStack {
         HStack {
           Label("Keyboard Shortcut", systemImage: "keyboard")
@@ -27,7 +29,7 @@ extension DetailSplit {
           if let activation = workflow.keyboardActivation ?? workflow.keyboardModeActivation {
             EditorShortcutBadge(activation: activation, layout: layout)
           } else if workflow.keyboardSequenceActivation != nil {
-            Text("Sequence · Read-only").foregroundStyle(.secondary)
+            Text("Chord Chain").foregroundStyle(.secondary)
           } else if workflow.keyboardShortcuts != nil {
             Text("Legacy · Inactive").foregroundStyle(.secondary)
           } else {
@@ -35,8 +37,15 @@ extension DetailSplit {
           }
           if draft == nil, canClear || configuration.canEditKeyboardShortcut {
             let title = canClear || workflow.keyboardActivation != nil ? "Edit Shortcut…" : "Add Shortcut…"
-            Button(title) { edit() }
+            Button(title) { edit(sequence: false) }
           }
+          if draft == nil, canClearSequence || configuration.canEditKeyboardSequence {
+            let title = canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
+            Button(title) { edit(sequence: true) }
+          }
+        }
+        if let sequence = workflow.keyboardSequenceActivation {
+          sequenceSummary(sequence)
         }
         if workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil {
           Text("Saved in configuration. Live activation is not verified here.")
@@ -47,13 +56,49 @@ extension DetailSplit {
           Text(status).font(.caption).foregroundStyle(.orange)
         }
         if let draft {
-          editor(draft, canClear: canClear)
+          if editingSequence {
+            SequenceEditor(
+              current: workflow.keyboardSequenceActivation, keys: keys, layout: layout,
+              draft: draft, canClear: canClearSequence, error: error, cancel: { self.draft = nil },
+              commit: { sequence in
+                save {
+                  if let sequence {
+                    try await configuration.saveKeyboardSequence(draft, sequence: sequence)
+                  } else {
+                    try await configuration.clearKeyboardSequence(draft)
+                  }
+                }
+              },
+            )
+            .disabled(isSaving)
+          } else {
+            editor(draft, canClear: canClear)
+          }
         }
       }
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
       }
+    }
+
+    private func sequenceSummary(_ sequence: SequenceEditor.Sequence) -> some View {
+      let chords = sequence.chords.map { chord in
+        let modifiers = EditorShortcutBadge.modifiers.filter { modifier in
+          chord.modifiers.contains { $0.rawValue == modifier.rawValue }
+        }
+        return (modifiers.map(\.rawValue.capitalized) + [keyName(chord.keyCode)]).joined(separator: " + ")
+      }
+      return VStack(alignment: .leading) {
+        Text(chords.joined(separator: ", then "))
+        Text(sequence.bundleIdentifier.map { "Only when \($0) is frontmost." } ?? "Global")
+        if sequence.leaderKey == true {
+          Text("Suppresses matched keystrokes and replays an unused prefix.")
+        }
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var keys: [UInt16] {
@@ -78,20 +123,7 @@ extension DetailSplit {
 
       return VStack {
         if canEdit {
-          let keys = keys
-          Picker("Key", selection: $keyCode) {
-            Text("Choose a key").tag(nil as UInt16?)
-            if let keyCode, !keys.contains(keyCode) {
-              Text(keyName(keyCode)).tag(Optional(keyCode))
-            }
-            ForEach(keys, id: \.self) { key in
-              Text(keyName(key)).tag(Optional(key))
-            }
-          }
-          ViewThatFits(in: .horizontal) {
-            HStack { modifierToggles }
-            VStack(alignment: .leading) { modifierToggles }
-          }
+          ChordPicker(title: "Key", keys: keys, layout: layout, keyCode: $keyCode, modifiers: $modifiers)
         }
         if let message = error ?? issue {
           Text(message).font(.caption).foregroundStyle(.red)
@@ -127,32 +159,17 @@ extension DetailSplit {
       }
     }
 
-    private var modifierToggles: some View {
-      ForEach(EditorShortcutBadge.modifiers, id: \.self) { modifier in
-        Toggle(modifier.rawValue.capitalized, isOn: Binding(
-          get: { modifiers.contains(modifier) },
-          set: { enabled in
-            if enabled {
-              modifiers.insert(modifier)
-            } else {
-              modifiers.remove(modifier)
-            }
-          },
-        ))
-        .toggleStyle(.checkbox)
-      }
-    }
-
     private func keyName(_ keyCode: UInt16) -> String {
       EditorShortcutBadge.keyName(keyCode, layout: layout)
     }
 
-    private func edit() {
+    private func edit(sequence: Bool) {
       guard let draft = configuration.renameDraft() else { return }
 
       keyCode = workflow.keyboardActivation?.keyCode
       modifiers = Set(workflow.keyboardActivation?.modifiers ?? [])
       error = nil
+      editingSequence = sequence
       self.draft = draft
     }
 
@@ -167,6 +184,46 @@ extension DetailSplit {
         } catch {
           self.error = error.localizedDescription
         }
+      }
+    }
+  }
+
+  struct ChordPicker: View {
+    let title: String
+    let keys: [UInt16]
+    let layout: KeyCodeSystem.Layout?
+    @Binding var keyCode: UInt16?
+    @Binding var modifiers: Set<EditorShortcutBadge.Modifier>
+
+    var body: some View {
+      Picker(title, selection: $keyCode) {
+        Text("Choose a key").tag(nil as UInt16?)
+        if let keyCode, !keys.contains(keyCode) {
+          Text(EditorShortcutBadge.keyName(keyCode, layout: layout)).tag(Optional(keyCode))
+        }
+        ForEach(keys, id: \.self) { key in
+          Text(EditorShortcutBadge.keyName(key, layout: layout)).tag(Optional(key))
+        }
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack { modifierToggles }
+        VStack(alignment: .leading) { modifierToggles }
+      }
+    }
+
+    private var modifierToggles: some View {
+      ForEach(EditorShortcutBadge.modifiers, id: \.self) { modifier in
+        Toggle(modifier.rawValue.capitalized, isOn: Binding(
+          get: { modifiers.contains(modifier) },
+          set: { enabled in
+            if enabled {
+              modifiers.insert(modifier)
+            } else {
+              modifiers.remove(modifier)
+            }
+          },
+        ))
+        .toggleStyle(.checkbox)
       }
     }
   }

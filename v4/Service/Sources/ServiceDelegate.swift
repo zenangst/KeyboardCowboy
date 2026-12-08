@@ -32,7 +32,13 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     ),
     workflows: nil as [ServiceIPC.WorkflowList.Row]?,
   ))
-  private(set) var configurationOverrideURL: URL?
+  private var configurationLocation: ConfigurationLocation?
+  var configurationOverrideURL: URL? {
+    guard let configurationLocation, !configurationLocation.isDefault else { return nil }
+
+    return configurationLocation.url
+  }
+
   private var configuration: ConfigurationDocument? { runner.configuration }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -54,6 +60,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { throw .unavailable }
 
         return try await self.runWorkflow(id)
+      }, runEditorWorkflow: { [weak self] id, digest async throws(ServiceIPC.Failure) in
+        guard let self else { throw .unavailable }
+
+        return try await self.runEditorWorkflow(id, digest: digest)
       }, runCommand: { [weak self] id, argument, applicationBundleID, includeOutput async throws(ServiceIPC.Failure) in
         guard let self else { throw .unavailable }
 
@@ -120,7 +130,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     do {
       let location = try ConfigurationLocation.resolve(in: arguments)
       try location.prepareForObservation()
-      if !location.isDefault { configurationOverrideURL = location.url }
+      configurationLocation = location
       watch = Task { [weak self] in
         await ConfigurationReader.observe(from: location.url) { update in
           self?.apply(update, usingDefault: location.isDefault)
@@ -170,6 +180,13 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     guard !isQuitting else { throw .unavailable }
 
     return try await runner.run(id)
+  }
+
+  private func runEditorWorkflow(_ id: String, digest: Data) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    guard !isQuitting else { throw .unavailable }
+    guard let configurationLocation else { throw .noConfigurationSnapshot }
+
+    return try await runner.run(id, editorSnapshot: (configurationLocation, digest))
   }
 
   private func runCommand(

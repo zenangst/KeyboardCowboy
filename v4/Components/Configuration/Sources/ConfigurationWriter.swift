@@ -19,16 +19,28 @@ public enum ConfigurationWriter {
     public let document: ConfigurationDocument
   }
 
-  public enum SaveError: LocalizedError {
+  public enum SaveError: LocalizedError, Equatable {
     case invalidName
     case workflowNotFound
+    case unsupportedWorkflowDuplication
+    case workflowReferenced([String])
     case commandNotFound
     case groupNotFound
     case unsupportedWindowFocus
     case unsupportedTextCommand
     case invalidCommandText
+    case unsupportedOpenCommand
+    case invalidOpenDestination
+    case invalidOpenApplication
+    case unsupportedInputSourceCommand
+    case invalidInputSource
+    case unsupportedWorkflowCall
+    case invalidWorkflowCallTarget
+    case workflowCallCycle
     case unsupportedKeyboardShortcut
     case invalidKeyboardShortcut
+    case unsupportedKeyboardSequence
+    case invalidKeyboardSequence
     case keyboardShortcutConflict
     case unsupportedSource
     case importRequired
@@ -41,13 +53,27 @@ public enum ConfigurationWriter {
       switch self {
       case .invalidName: "Enter a workflow name."
       case .workflowNotFound: "The workflow could not be identified uniquely."
+      case .unsupportedWorkflowDuplication: "The workflow contains data that cannot be safely duplicated."
+      case let .workflowReferenced(callers):
+        "Remove the Run Workflow references in these workflows before deleting:\n\(callers.joined(separator: "\n"))"
       case .commandNotFound: "The command could not be identified uniquely."
       case .groupNotFound: "The workflow group could not be identified uniquely."
       case .unsupportedWindowFocus: "Only supported Window Focus commands can be edited."
       case .unsupportedTextCommand: "The Text command could not be identified uniquely."
       case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
+      case .unsupportedOpenCommand: "This Open command cannot be safely edited."
+      case .invalidOpenDestination: "Enter an HTTP(S) URL or a local file or folder path."
+      case .invalidOpenApplication: "Enter the bundle identifier of an installed application, or leave it blank."
+      case .unsupportedInputSourceCommand: "Only supported Input Source commands can be edited."
+      case .invalidInputSource: "Choose a valid input source."
+      case .unsupportedWorkflowCall: "The Run Workflow command could not be identified uniquely."
+      case .invalidWorkflowCallTarget: "Choose a saved workflow with a unique ID."
+      case .workflowCallCycle: "This target would create or reach a cycle of workflow calls."
       case .unsupportedKeyboardShortcut: "This workflow does not support an editable keyboard shortcut."
       case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
+      case .unsupportedKeyboardSequence: "This workflow does not support an editable chord chain."
+      case .invalidKeyboardSequence:
+        "Choose 2–32 valid chords. The first needs Control, Option, Command, or Fn. Use an exact bundle ID for app scope; suppression requires one."
       case .keyboardShortcutConflict: "This shortcut conflicts with another keyboard route."
       case .unsupportedSource: "The configuration contains data that cannot be safely rewritten."
       case .importRequired: "Import the legacy configuration before editing it."
@@ -85,14 +111,16 @@ public enum ConfigurationWriter {
 
   private static func editableBytes(in snapshot: ConfigurationDocument, file: ConfigurationFile) throws -> Data {
     let baseline = try file.encoded()
-    // Codable ignores unknown keys, and normalizing JSON can collapse duplicate keys.
-    guard LegacyJSONSource.hasUniqueObjectKeys(in: snapshot.source),
-          try normalizedJSON(snapshot.source) == normalizedJSON(baseline)
-    else {
+    guard try canRoundTrip(snapshot.source, as: baseline) else {
       throw SaveError.unsupportedSource
     }
 
     return baseline
+  }
+
+  /// Codable ignores unknown keys, and normalizing JSON can collapse duplicate keys.
+  static func canRoundTrip(_ source: Data, as encoded: Data) throws -> Bool {
+    try LegacyJSONSource.hasUniqueObjectKeys(in: source) && normalizedJSON(source) == normalizedJSON(encoded)
   }
 
   private static func normalizedJSON(_ data: Data) throws -> Data {

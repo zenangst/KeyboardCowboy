@@ -1,14 +1,19 @@
+import AppKit
 import Commands
 import Configuration
 import Foundation
 import Observation
+import ServiceIPC
 
 @MainActor
 @Observable
 final class EditorConfiguration {
-  struct RenameDraft {
+  struct RenameDraft: Identifiable {
     let address: ConfigurationWriter.WorkflowAddress
     let snapshot: ConfigurationDocument
+    let name: String
+
+    var id: ConfigurationWriter.WorkflowAddress { address }
   }
 
   struct ActivationDraft: Identifiable {
@@ -29,6 +34,8 @@ final class EditorConfiguration {
   private(set) var selectedGroupID: String?
   private(set) var selectedWorkflowID: String?
   private(set) var reloadError: String?
+  private(set) var isRunningWorkflow = false
+  private var runStatus: (address: ConfigurationWriter.WorkflowAddress, source: Data, message: String)?
   private var location: ConfigurationLocation?
   private var hasUserSnapshot = false
   private var hasEditableSnapshot = false
@@ -67,6 +74,46 @@ final class EditorConfiguration {
     location?.isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
   }
 
+  var canRunWorkflow: Bool {
+    location?.isDefault == true && hasUserSnapshot && !isShowingSample && reloadError == nil &&
+      document?.file != nil && selectedWorkflow != nil
+  }
+
+  var workflowRunStatus: String? {
+    guard let runStatus, workflowAddress == runStatus.address, document?.source == runStatus.source else { return nil }
+
+    return runStatus.message
+  }
+
+  func runSelectedWorkflow() {
+    guard canRunWorkflow, !isRunningWorkflow, let address = workflowAddress, let location,
+          let source = document?.source else { return }
+
+    isRunningWorkflow = true
+    runStatus = (address, source, "Running workflow…")
+    Task {
+      defer { isRunningWorkflow = false }
+      let message: String
+      do {
+        let outcome = try await Task.detached {
+          try ServiceIPC.runEditorWorkflow(
+            address.workflowID, configurationDigest: location.snapshotDigest(for: source), at: .local(),
+          )
+        }
+        .value
+        message = switch outcome {
+        case .succeeded: "Workflow completed."
+        case .noOp: "Workflow made no changes."
+        }
+      } catch ServiceIPC.Failure.activationReviewRequired {
+        message = "Pending approval. Use Review Activation before running this workflow."
+      } catch {
+        message = error.localizedDescription
+      }
+      runStatus = (address, source, message)
+    }
+  }
+
   var canAddWorkflow: Bool {
     location?.isDefault == true && reloadError == nil && (isShowingSample || hasEditableSnapshot)
   }
@@ -83,14 +130,27 @@ final class EditorConfiguration {
     return draft.snapshot.file?.canClearKeyboardShortcut(at: draft.address) == true
   }
 
+  var canEditKeyboardSequence: Bool {
+    guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
+
+    return (try? file.checkKeyboardSequenceEligibility(at: draft.address)) != nil
+  }
+
+  var canClearKeyboardSequence: Bool {
+    guard let draft = renameDraft() else { return false }
+
+    return draft.snapshot.file?.canClearKeyboardSequence(at: draft.address) == true
+  }
+
   func keyboardShortcutStatus(for workflow: ConfigurationDocument.Workflow) -> String? {
     if workflow.keyboardModeActivation != nil || workflow.keyboardActivation?.modeID != nil {
       return "Keyboard mode shortcuts are read-only."
     }
-    if workflow.keyboardSequenceActivation != nil { return "Keyboard sequences are read-only." }
-    guard workflow.keyboardActivation != nil else { return nil }
+    guard workflow.keyboardActivation != nil || workflow.keyboardSequenceActivation != nil else { return nil }
     guard effectiveKeyboardShortcutIDs.contains(workflow.id) else {
-      return "This shortcut is unavailable in the saved configuration."
+      return workflow.keyboardSequenceActivation == nil
+        ? "This shortcut is unavailable in the saved configuration."
+        : "This chord chain is unavailable in the saved configuration."
     }
 
     return document?.file?.requiresActivationReview == true ? "Pending activation review." : nil
@@ -133,9 +193,24 @@ final class EditorConfiguration {
   }
 
   func renameDraft() -> RenameDraft? {
-    guard canRenameWorkflow, let address = workflowAddress, case let .loaded(snapshot) = state else { return nil }
+    guard canRenameWorkflow, let address = workflowAddress, let workflow = selectedWorkflow,
+          case let .loaded(snapshot) = state else { return nil }
 
-    return RenameDraft(address: address, snapshot: snapshot)
+    return RenameDraft(address: address, snapshot: snapshot, name: workflow.name)
+  }
+
+  func reloadRenameDraft(_ draft: RenameDraft) async throws -> RenameDraft {
+    guard let location, let current = renameDraft(), current.address == draft.address else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+
+    // A save can detect a newer revision before the observer publishes it.
+    async let bytes = ConfigurationReader.read(from: location.url)
+    guard try await bytes == current.snapshot.source, matches(current) else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+
+    return current
   }
 
   func saveRename(_ draft: RenameDraft, name: String) async throws {
@@ -144,15 +219,35 @@ final class EditorConfiguration {
     }
   }
 
+  func duplicateWorkflow(_ draft: RenameDraft) async throws {
+    let id = UUID().uuidString
+    try await saveWorkflow(draft) { file in
+      try file.duplicateWorkflow(at: draft.address, withID: id)
+    }
+    selectWorkflow(id)
+  }
+
   func saveWorkflowEnabled(_ draft: RenameDraft, isEnabled: Bool) async throws {
     try await saveWorkflow(draft) { file in
       try file.setWorkflowEnabled(isEnabled, at: draft.address)
     }
   }
 
+  func removeWorkflow(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.removeWorkflow(at: draft.address)
+    }
+  }
+
   func removeCommand(_ draft: RenameDraft, commandID: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.removeCommand(commandID, at: draft.address)
+    }
+  }
+
+  func moveCommand(_ draft: RenameDraft, commandID: String, direction: ConfigurationFile.CommandMoveDirection) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.moveCommand(commandID, direction: direction, at: draft.address)
     }
   }
 
@@ -174,11 +269,75 @@ final class EditorConfiguration {
     }
   }
 
+  func saveInputSource(_ draft: RenameDraft, commandID: String?, inputSourceID: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setInputSource(at: draft.address, commandID: commandID, inputSourceID: inputSourceID)
+    }
+  }
+
+  func saveOpenCommand(
+    _ draft: RenameDraft, commandID: String, previous: Command.Open, path: String, applicationID: String,
+  ) async throws {
+    var application = previous.application
+    if applicationID != (application?.bundleIdentifier ?? "") {
+      if applicationID.isEmpty {
+        application = nil
+      } else {
+        guard Command.Open.isBundleIdentifier(applicationID),
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: applicationID),
+              let bundle = Bundle(url: url), let identifier = bundle.bundleIdentifier,
+              identifier.caseInsensitiveCompare(applicationID) == .orderedSame
+        else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
+
+        let displayName = FileManager.default.displayName(atPath: url.path)
+        let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? displayName
+        application = .init(bundleIdentifier: identifier, bundleName: name, displayName: displayName, path: url.path)
+      }
+    }
+
+    try await saveWorkflow(draft) { [application] file in
+      try file.setOpenCommand(at: draft.address, commandID: commandID, path: path, application: application)
+    }
+  }
+
+  func saveWorkflowCall(_ draft: RenameDraft, commandID: String, workflowID: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setWorkflowCall(at: draft.address, commandID: commandID, workflowID: workflowID)
+    }
+  }
+
   func saveKeyboardShortcut(
     _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
   ) async throws {
     try await saveWorkflow(draft) { file in
       try file.setKeyboardShortcut(at: draft.address, keyCode: keyCode, modifiers: modifiers)
+    }
+  }
+
+  func saveKeyboardSequence(
+    _ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setKeyboardSequence(at: draft.address, sequence: sequence)
+    }
+  }
+
+  func clearKeyboardSequence(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.clearKeyboardSequence(at: draft.address)
+    }
+  }
+
+  func keyboardSequenceIssue(_ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation) -> String? {
+    guard matches(draft), var file = draft.snapshot.file else {
+      return ConfigurationWriter.SaveError.conflict.localizedDescription
+    }
+
+    do {
+      try file.setKeyboardSequence(at: draft.address, sequence: sequence)
+      return nil
+    } catch {
+      return error.localizedDescription
     }
   }
 
@@ -221,14 +380,14 @@ final class EditorConfiguration {
     selectWorkflow(addition.address.workflowID)
   }
 
-  private var document: ConfigurationDocument? {
+  var document: ConfigurationDocument? {
     switch state {
     case let .loaded(document), let .empty(document): document
     default: nil
     }
   }
 
-  private func matches(_ draft: RenameDraft) -> Bool {
+  func matches(_ draft: RenameDraft) -> Bool {
     canRenameWorkflow && workflowAddress == draft.address && document?.source == draft.snapshot.source
   }
 
@@ -294,10 +453,10 @@ final class EditorConfiguration {
     }
   }
 
-  func watchConfiguration() async {
+  func watchConfiguration(at customLocation: ConfigurationLocation? = nil) async {
     let location: ConfigurationLocation
     do {
-      location = try ConfigurationLocation.resolve(in: arguments)
+      location = try customLocation ?? ConfigurationLocation.resolve(in: arguments)
       try location.prepareForObservation()
     } catch {
       reportError(error.localizedDescription)
@@ -325,6 +484,7 @@ final class EditorConfiguration {
     if self.document?.source == document.source { return }
     hasEditableSnapshot = location?.isDefault == true && ConfigurationWriter.isEditable(document)
     effectiveKeyboardShortcutIDs = Set(document.file?.keyboardActivations().map(\.workflowID) ?? [])
+      .union(document.file?.keyboardSequenceActivations().map(\.workflowID) ?? [])
     state = document.configurations.isEmpty ? .empty(document) : .loaded(document)
 
     if selectedConfiguration == nil {

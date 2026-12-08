@@ -192,6 +192,7 @@ public enum ServiceIPC {
     case invalidRequest, invalidResponse, transportError
     case noConfigurationSnapshot, responseTooLarge
     case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
+    case configurationMismatch, editorWorkflowRequiresExternalContext
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
@@ -221,6 +222,8 @@ public enum ServiceIPC {
       case .noConfigurationSnapshot: "The Service has not loaded a workflow configuration."
       case .responseTooLarge: "The response exceeds the Service limit. A submitted command may already have run."
       case .staleConfiguration: "Fix the configuration reload error before running workflows."
+      case .configurationMismatch: "The Service is not using the same saved configuration as the Editor. Wait for it to reload or open it with the default configuration."
+      case .editorWorkflowRequiresExternalContext: "This workflow cannot run from the Editor. Run it from its trigger or with kc instead."
       case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
       case .workflowNotFound: "No saved workflow has that ID."
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
@@ -258,6 +261,8 @@ public enum ServiceIPC {
     case status
     case workflowList = "workflow.list"
     case workflowRun = "workflow.run"
+    /// Older Services must reject Editor runs rather than ignoring the snapshot check.
+    case editorWorkflowRun = "workflow.run-from-editor"
     // A Service that cannot guarantee tracking must reject these requests before running anything.
     case workflowRunTracked = "workflow.run-tracked"
     case workflowRunDetached = "workflow.run-detached"
@@ -362,7 +367,7 @@ public enum ServiceIPC {
 
     var unknownOutcome: Failure? {
       switch self {
-      case .workflowRun, .workflowRunTracked, .workflowRunDetached: .workflowOutcomeUnknown
+      case .workflowRun, .workflowRunTracked, .workflowRunDetached, .editorWorkflowRun: .workflowOutcomeUnknown
       case .commandRun, .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
            .commandRunWithOutputTracked, .commandRunDetached: .commandOutcomeUnknown
       default: nil
@@ -392,6 +397,7 @@ public enum ServiceIPC {
     var spaceID: UInt64? = nil
     var windowID: UInt32? = nil
     var index: UInt32? = nil
+    var configurationDigest: Data? = nil
 
     private struct Envelope: Decodable {
       let protocolVersion: Int

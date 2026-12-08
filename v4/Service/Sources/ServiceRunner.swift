@@ -38,6 +38,16 @@ final class ServiceRunner {
     case lastFocusedWindow(acrossSpaces: Bool)
     indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
+    var canRunFromEditor: Bool {
+      // shortcut: The Editor has no focus handoff; allow only explicitly targeted actions until it does.
+      switch self {
+      case .open: contextReferences.isEmpty
+      case let .application(_, _, modifiers): !modifiers.contains(.switchSpace)
+      case let .runWorkflow(_, steps): steps.allSatisfy(\.payload.canRunFromEditor)
+      default: false
+      }
+    }
+
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
@@ -357,11 +367,19 @@ final class ServiceRunner {
   func run(
     _ id: String,
     origin: WorkflowRuntime.Origin = .manual,
+    editorSnapshot: (ConfigurationLocation, Data)? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !configurationReloadFailed else { throw .staleConfiguration }
+
+    if let (location, digest) = editorSnapshot {
+      guard location.isDefault, location.snapshotDigest(for: configuration.source) == digest,
+            (try? ConfigurationReader.read(from: location.url)) == configuration.source else { throw .configurationMismatch }
+    }
     guard let file = configuration.file, !file.requiresActivationReview else { throw .activationReviewRequired }
+
+    let fromEditor = editorSnapshot != nil
 
     let groups = file.configurations.flatMap(\.groups)
     func savedWorkflow(_ id: String) throws(ServiceIPC.Failure) -> ConfigurationDocument.Workflow {
@@ -379,6 +397,8 @@ final class ServiceRunner {
     var support = file.executionSupport(for: workflow)
     let isReplay: Bool
     if case .repeatLastWorkflow = support {
+      guard !fromEditor else { throw .editorWorkflowRequiresExternalContext }
+
       switch origin {
       case .manual: break
       case .keyboardTrigger where workflow.keyboardActivation != nil: break
@@ -399,6 +419,9 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     let steps = Self.makeSteps(supported)
+    guard !fromEditor || steps.allSatisfy(\.payload.canRunFromEditor) else {
+      throw .editorWorkflowRequiresExternalContext
+    }
     guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
@@ -409,7 +432,7 @@ final class ServiceRunner {
     }
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
-      savedRun: (revision: configurationRevision, isReplay: isReplay, shouldRecord: shouldRecord),
+      savedRun: (revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor, shouldRecord: shouldRecord),
     ).outcome
   }
 
@@ -572,7 +595,7 @@ final class ServiceRunner {
     lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
-    savedRun: (revision: Int, isReplay: Bool, shouldRecord: Bool)? = nil,
+    savedRun: (revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct, postsInput, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated {
@@ -593,7 +616,7 @@ final class ServiceRunner {
     guard !runGate.isStopped else { throw .unavailable }
     guard !Task.isCancelled else { throw origin == .manual ? .runCancelled : .unavailable }
 
-    if let savedRun, savedRun.isReplay, savedRun.revision != configurationRevision { throw .staleConfiguration }
+    if let savedRun, savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision { throw .staleConfiguration }
     guard !steps.isEmpty else { return .init(.noOp) }
 
     if steps.contains(where: { $0.payload.needsAccessibility }) {
@@ -636,10 +659,10 @@ final class ServiceRunner {
       if case .keyboardTrigger = origin, Task.isCancelled { return .init(.noOp) }
 
       // Context capture can suspend across a reload; commit history only at scheduling.
-      if let savedRun, savedRun.isReplay || savedRun.shouldRecord {
+      if let savedRun, savedRun.requiresCurrentRevision || savedRun.shouldRecord {
         guard !runGate.isStopped else { throw RunFailure.serviceStopped }
 
-        if savedRun.isReplay, savedRun.revision != configurationRevision {
+        if savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision {
           throw RunFailure.staleConfiguration
         }
         guard state.keyboardTarget?.matches(NSWorkspace.shared.frontmostApplication) ?? true else { return .init(.noOp) }

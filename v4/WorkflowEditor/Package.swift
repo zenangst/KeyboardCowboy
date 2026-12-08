@@ -42,7 +42,9 @@ let package = Package(
     .package(path: "../Components/Commands"),
     .package(path: "../Components/Configuration"),
     .package(path: "../Components/FileSystem"),
+    .package(path: "../Components/InputSourceSystem"),
     .package(path: "../Components/KeyCodeSystem"),
+    .package(path: "../Components/ServiceIPC"),
     .package(path: "../Features/ModifierRemapping"),
     .package(url: "https://github.com/swiftlang/swift-syntax.git", .upToNextMinor(from: "603.0.2")),
   ],
@@ -63,6 +65,11 @@ let package = Package(
       ],
       path: "MacroTests",
     ),
+    .testTarget(
+      name: "EditorConfigurationTests",
+      dependencies: ["WorkflowEditor", "Configuration"],
+      path: "EditorConfigurationTests",
+    ),
     .executableTarget(
       name: "WorkflowEditor",
       dependencies: [
@@ -71,7 +78,9 @@ let package = Package(
         "Commands",
         "Configuration",
         "FileSystem",
+        "InputSourceSystem",
         "KeyCodeSystem",
+        "ServiceIPC",
         .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
       ],
       path: "Sources",

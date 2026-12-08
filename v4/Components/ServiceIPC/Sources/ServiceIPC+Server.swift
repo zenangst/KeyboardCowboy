@@ -7,6 +7,7 @@ public extension ServiceIPC {
   /// One bounded request per connection. Execution does not block the listener.
   final class Server {
     public typealias RunWorkflow = @Sendable (String) async throws(Failure) -> RunOutcome
+    public typealias RunEditorWorkflow = @Sendable (String, Data) async throws(Failure) -> RunOutcome
     public typealias RunCommand = @Sendable (CommandID, String?, String?, Bool) async throws(Failure) -> CommandResult
     public typealias ListWindows = @Sendable (WindowScope) async throws(Failure) -> WindowList
     public typealias ListDisplays = @Sendable () async throws(Failure) -> DisplayList
@@ -27,6 +28,7 @@ public extension ServiceIPC {
       at endpoint: Endpoint,
       workflowList: @escaping @Sendable () -> WorkflowList? = { nil },
       runWorkflow: RunWorkflow? = nil,
+      runEditorWorkflow: RunEditorWorkflow? = nil,
       runCommand: RunCommand? = nil,
       listWindows: ListWindows? = nil,
       listDisplays: ListDisplays? = nil,
@@ -85,7 +87,8 @@ public extension ServiceIPC {
         guard client >= 0 else { return }
 
         try? Self.handle(
-          client, status: status, workflowList: workflowList, runWorkflow: runWorkflow, runCommand: runCommand,
+          client, status: status, workflowList: workflowList, runWorkflow: runWorkflow,
+          runEditorWorkflow: runEditorWorkflow, runCommand: runCommand,
           listWindows: listWindows, listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay,
           querySpaces: querySpaces, queryWindows: queryWindows, queryWindowDetails: queryWindowDetails,
           queryDisplayOwner: queryDisplayOwner, querySpacesForWindow: querySpacesForWindow,
@@ -114,7 +117,8 @@ public extension ServiceIPC {
 
     private static func handle(
       _ client: Int32, status: () -> Status, workflowList: () -> WorkflowList?, runWorkflow: RunWorkflow?,
-      runCommand: RunCommand?, listWindows: ListWindows?, listDisplays: ListDisplays?, listSpaces: ListSpaces?,
+      runEditorWorkflow: RunEditorWorkflow?, runCommand: RunCommand?,
+      listWindows: ListWindows?, listDisplays: ListDisplays?, listSpaces: ListSpaces?,
       queryDisplay: QueryDisplay?, querySpaces: QuerySpaces?, queryWindows: QueryWindows?,
       queryWindowDetails: QueryWindowDetails?, queryDisplayOwner: QueryDisplayOwner?,
       querySpacesForWindow: QuerySpacesForWindow?, projectInventory: ProjectInventory?,
@@ -165,7 +169,8 @@ public extension ServiceIPC {
           }
           let projection = method == .inventoryProject ? try InventoryProjectionRequest.validated(from: bytes) : nil
           if let execute = try execution(
-            for: request, method: method, runWorkflow: runWorkflow, runCommand: runCommand, listWindows: listWindows,
+            for: request, method: method, runWorkflow: runWorkflow, runEditorWorkflow: runEditorWorkflow,
+            runCommand: runCommand, listWindows: listWindows,
             listDisplays: listDisplays, listSpaces: listSpaces, queryDisplay: queryDisplay, querySpaces: querySpaces,
             queryWindows: queryWindows, queryWindowDetails: queryWindowDetails, queryDisplayOwner: queryDisplayOwner,
             querySpacesForWindow: querySpacesForWindow, windowFields: windowFields,
@@ -213,7 +218,8 @@ public extension ServiceIPC {
     }
 
     private static func execution(
-      for request: Request, method: Method, runWorkflow: RunWorkflow?, runCommand: RunCommand?, listWindows: ListWindows?,
+      for request: Request, method: Method, runWorkflow: RunWorkflow?, runEditorWorkflow: RunEditorWorkflow?,
+      runCommand: RunCommand?, listWindows: ListWindows?,
       listDisplays: ListDisplays?, listSpaces: ListSpaces?, queryDisplay: QueryDisplay?,
       querySpaces: QuerySpaces?, queryWindows: QueryWindows?, queryWindowDetails: QueryWindowDetails?,
       queryDisplayOwner: QueryDisplayOwner?, querySpacesForWindow: QuerySpacesForWindow?, windowFields: [WindowField]?,
@@ -235,8 +241,15 @@ public extension ServiceIPC {
       guard method.selectorIDField != nil || (request.displayID == nil && request.spaceID == nil && request.windowID == nil)
       else { throw .invalidRequest }
       guard method.isIndexQuery || request.index == nil else { throw .invalidRequest }
+      guard method == .editorWorkflowRun || request.configurationDigest == nil else { throw .invalidRequest }
 
       switch method {
+      case .editorWorkflowRun:
+        guard let runEditorWorkflow else { throw .unsupportedMethod }
+        guard let id = request.workflowID, !id.isEmpty, let digest = request.configurationDigest, digest.count == 32,
+              request.commandID == nil, request.commandArgument == nil else { throw .invalidRequest }
+
+        return { () async throws(Failure) in try await .workflow(runEditorWorkflow(id, digest)) }
       case .workflowRun, .workflowRunTracked, .workflowRunDetached:
         guard let runWorkflow else { throw .unsupportedMethod }
         guard let id = request.workflowID, !id.isEmpty, request.commandID == nil, request.commandArgument == nil
@@ -294,12 +307,12 @@ public extension ServiceIPC {
         }
         guard let querySpaces else { throw .unsupportedMethod }
 
-        return { () async throws(Failure) in .spaceList(try await querySpaces(selector)) }
+        return { () async throws(Failure) in try await .spaceList(querySpaces(selector)) }
       case .spaceListForWindow:
         guard let id = request.windowID, id != 0 else { throw .invalidRequest }
         guard let querySpacesForWindow else { throw .unsupportedMethod }
 
-        return { () async throws(Failure) in .spaceList(try await querySpacesForWindow(id)) }
+        return { () async throws(Failure) in try await .spaceList(querySpacesForWindow(id)) }
       case .windowGet, .windowListOnDisplay, .windowListOnSpace:
         let selector: WindowSelector
         switch (request.windowID, request.displayID, request.spaceID) {
@@ -310,7 +323,7 @@ public extension ServiceIPC {
         }
         guard let queryWindows else { throw .unsupportedMethod }
 
-        return { () async throws(Failure) in .windowList(try await queryWindows(selector)) }
+        return { () async throws(Failure) in try await .windowList(queryWindows(selector)) }
       case .windowDetails:
         guard let id = request.windowID, id != 0, let fields = windowFields else { throw .invalidRequest }
         guard let queryWindowDetails else { throw .unsupportedMethod }

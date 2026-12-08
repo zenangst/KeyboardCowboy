@@ -336,6 +336,44 @@ private let source = #"""
   #expect(file.keyboardModeIDs.isEmpty)
 }
 
+@Test func `configured keyboard modes keep unavailable bindings visible`() throws {
+  let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
+  var file = try #require(document.file)
+  let configuration = try #require(file.configurations.first)
+  let bundle = "com.example.fixture"
+  var workflows = configuration.groups[0].workflows
+  workflows[0].keyboardActivation = .init(keyCode: 99, modifiers: [.control])
+  workflows[1].keyboardModeActivation = .init(keyCode: 98, modifiers: [.control], modeID: "layout")
+  workflows[2].keyboardModeActivation = .init(
+    keyCode: 98, modifiers: [.control], bundleIdentifier: bundle, modeID: "layout",
+  )
+  workflows[3].keyboardModeActivation = .init(keyCode: 98, modifiers: [.control], modeID: "disabled")
+  workflows[3].isEnabled = false
+  file.configurations[0].groups[0].workflows = workflows
+
+  let modes = file.configuredKeyboardModes(in: configuration.id)
+  try #require(modes.map(\.id) == ["disabled", "layout"])
+  let disabled = try #require(modes[0].bindings.first)
+  #expect(disabled.excludedBundleIdentifiers == nil)
+  let layout = modes[1].bindings
+  try #require(layout.map(\.workflowName) == [workflows[1].name, workflows[2].name])
+  #expect(layout[0].excludedBundleIdentifiers == [bundle])
+  #expect(layout[1].chord.bundleIdentifier == bundle)
+  #expect(file.configuredKeyboardModes(in: "other").isEmpty)
+
+  let legacy = Data(#""[{\"id\":\"legacy\"}]""#.utf8)
+  file.configurations[0].userModes = try JSONDecoder().decode(LegacyJSON.self, from: legacy)
+  let preserved = file.configuredKeyboardModes(in: configuration.id)
+  #expect(preserved.map(\.id) == ["disabled", "layout"])
+  #expect(preserved.flatMap(\.bindings).allSatisfy { $0.excludedBundleIdentifiers == nil })
+
+  file.configurations[0].userModes = nil
+  file.configurations[0].groups[0].workflows[2].keyboardModeActivation = workflows[1].keyboardModeActivation
+  let conflict = try #require(file.configuredKeyboardModes(in: configuration.id).last)
+  #expect(conflict.bindings.count == 2)
+  #expect(conflict.bindings.allSatisfy { $0.excludedBundleIdentifiers == nil })
+}
+
 @Test func explicitKeyboardChordAllowsOrderedFocusCyclesButNotMixedEffects() throws {
   let document = try ConfigurationReader.load(from: windowFocusFixtureURL)
   var file = try #require(document.file)

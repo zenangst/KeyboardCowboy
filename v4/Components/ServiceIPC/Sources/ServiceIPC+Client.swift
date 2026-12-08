@@ -23,6 +23,21 @@ public extension ServiceIPC {
     return try request(method, at: endpoint, requestID: requestID, workflowID: id)
   }
 
+  /// Runs a workflow only from the given default configuration snapshot, without a focus handoff.
+  static func runEditorWorkflow(
+    _ id: String, configurationDigest: Data, at endpoint: Endpoint,
+  ) throws -> RunOutcome {
+    guard !id.isEmpty, configurationDigest.count == 32 else { throw Failure.invalidRequest }
+
+    let response = try request(
+      .editorWorkflowRun, at: endpoint, workflowID: id, configurationDigest: configurationDigest,
+    )
+    if let error = response.error { throw error }
+    guard let outcome = response.workflowRun else { throw Failure.invalidResponse }
+
+    return outcome
+  }
+
   static func commandList(at endpoint: Endpoint) throws -> Response {
     try request(.commandList, at: endpoint)
   }
@@ -199,6 +214,7 @@ public extension ServiceIPC {
     windowScope: WindowScope? = nil, runID: UUID? = nil,
     displayID: UInt32? = nil, spaceID: UInt64? = nil, windowID: UInt32? = nil, windowFields: [WindowField]? = nil,
     projection: ProjectionSelection? = nil, index: UInt32? = nil, selector: String? = nil,
+    configurationDigest: Data? = nil,
   ) throws -> Response {
     guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
     guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
@@ -207,7 +223,7 @@ public extension ServiceIPC {
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
       applicationBundleID: applicationBundleID, windowScope: windowScope, runID: runID,
-      displayID: displayID, spaceID: spaceID, windowID: windowID, index: index,
+      displayID: displayID, spaceID: spaceID, windowID: windowID, index: index, configurationDigest: configurationDigest,
     )
     let frame: Data
     do {
@@ -292,7 +308,7 @@ public extension ServiceIPC {
     }
 
     let responseMethod = switch method {
-    case .workflowRunTracked: Method.workflowRun
+    case .workflowRunTracked, .editorWorkflowRun: Method.workflowRun
     case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
          .commandRunWithOutputTracked: Method.commandRun
     case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus

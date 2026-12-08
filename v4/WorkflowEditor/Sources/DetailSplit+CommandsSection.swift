@@ -1,12 +1,16 @@
 import Bonzai
+import Carbon
 import Commands
 import Configuration
+import InputSourceSystem
 import SwiftUI
 
 extension DetailSplit {
   struct CommandsSection: View {
     private struct Draft {
-      enum Kind { case windowFocus, text }
+      enum Kind {
+        case windowFocus, text, inputSource, open(Command.Open), workflowCall([ConfigurationFile.WorkflowCallTarget])
+      }
 
       let revision: EditorConfiguration.RenameDraft
       let commandID: String?
@@ -16,6 +20,9 @@ extension DetailSplit {
         switch kind {
         case .windowFocus: commandID == nil ? "New Window Command" : "Edit Window Command"
         case .text: commandID == nil ? "New Text Command" : "Edit Text Command"
+        case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
+        case .open: "Edit Open Command"
+        case .workflowCall: "Edit Run Workflow"
         }
       }
     }
@@ -32,6 +39,10 @@ extension DetailSplit {
     @State private var removal: Removal?
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
     @State private var input = ""
+    @State private var applicationID = ""
+    @State private var workflowID = ""
+    @State private var inputSourceID = ""
+    @State private var inputSources: [InputSource] = []
     @State private var isSaving = false
     @State private var error: String?
 
@@ -39,6 +50,9 @@ extension DetailSplit {
 
     var body: some View {
       let commandsByID = Dictionary(grouping: commands, by: \.id)
+      let moveRevision = configuration.renameDraft().flatMap { revision in
+        revision.snapshot.file?.canReorderCommands(at: revision.address) == true ? revision : nil
+      }
       VStack {
         HStack {
           Text("Commands").font(.headline)
@@ -50,6 +64,7 @@ extension DetailSplit {
                 Button("Previous Window") { edit(.moveFocusToPreviousWindowGlobal) }
               }
               Button("Insert Text") { editText() }
+              Button("Change Input Source") { editInputSource() }
             } label: {
               Label("New Command", systemImage: "plus")
             }
@@ -66,12 +81,20 @@ extension DetailSplit {
           if let draft, draft.commandID == command.id {
             editor(draft, title: command.name)
           } else {
-            commandRow(command, canRemove: !command.id.isEmpty && commandsByID[command.id]?.count == 1)
+            commandRow(
+              command,
+              hasUniqueID: !command.id.isEmpty && commandsByID[command.id]?.count == 1,
+              moveRevision: moveRevision,
+            )
           }
         }
         if let draft, !commands.contains(where: { $0.id == draft.commandID }) {
           editor(draft, title: draft.title)
         }
+      }
+      .task { refreshInputSources() }
+      .onReceive(DistributedNotificationCenter.default().publisher(for: .init(kTISNotifyEnabledKeyboardInputSourcesChanged as String))) { _ in
+        refreshInputSources()
       }
       .alert("Remove Command?", isPresented: Binding(
         get: { removal != nil },
@@ -85,7 +108,9 @@ extension DetailSplit {
       }
     }
 
-    private func commandRow(_ command: ConfigurationDocument.CommandRow, canRemove: Bool) -> some View {
+    private func commandRow(
+      _ command: ConfigurationDocument.CommandRow, hasUniqueID: Bool, moveRevision: EditorConfiguration.RenameDraft?,
+    ) -> some View {
       VStack {
         HStack {
           Text(command.name).font(.subheadline.weight(.medium))
@@ -93,20 +118,22 @@ extension DetailSplit {
           if command.isEnabled == false {
             Text("Disabled").font(.caption).foregroundStyle(.secondary)
           }
-          if configuration.canRenameWorkflow {
-            editButton(command)
-            if canRemove {
-              Button {
-                guard let revision = configuration.renameDraft() else { return }
-
-                removal = Removal(revision: revision, commandID: command.id, name: command.name)
-              } label: {
-                Image(systemName: "trash")
-              }
-              .accessibilityLabel("Remove Command: \(command.name)")
-              .help("Remove Command")
-              .disabled(draft != nil || isSaving)
+          if configuration.canRenameWorkflow, hasUniqueID {
+            if let moveRevision {
+              moveButton(.up, command: command, revision: moveRevision, atBoundary: command.id == commands.first?.id)
+              moveButton(.down, command: command, revision: moveRevision, atBoundary: command.id == commands.last?.id)
             }
+            editButton(command)
+            Button {
+              guard let revision = configuration.renameDraft() else { return }
+
+              removal = Removal(revision: revision, commandID: command.id, name: command.name)
+            } label: {
+              Image(systemName: "trash")
+            }
+            .accessibilityLabel("Remove Command: \(command.name)")
+            .help("Remove Command")
+            .disabled(draft != nil || isSaving)
           }
         }
         commandDetails(command)
@@ -115,6 +142,21 @@ extension DetailSplit {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .surface(brand.card)
+    }
+
+    private func moveButton(
+      _ direction: ConfigurationFile.CommandMoveDirection, command: ConfigurationDocument.CommandRow,
+      revision: EditorConfiguration.RenameDraft, atBoundary: Bool,
+    ) -> some View {
+      let title = direction == .up ? "Move Up" : "Move Down"
+      return Button {
+        move(command.id, direction: direction, revision: revision)
+      } label: {
+        Image(systemName: direction == .up ? "arrow.up" : "arrow.down")
+      }
+      .accessibilityLabel("\(title): \(command.name)")
+      .help(title)
+      .disabled(atBoundary || draft != nil || isSaving)
     }
 
     @ViewBuilder
@@ -126,6 +168,14 @@ extension DetailSplit {
         if case let .insertText(insertion) = command.kind {
           editButton(for: row) { editText(insertion.input, commandID: row.id) }
         }
+      case let .inputSource(command):
+        editButton(for: row) { editInputSource(command.inputSourceID, commandID: row.id) }
+      case .open:
+        if let command = row.editableOpenCommand {
+          editButton(for: row) { editOpen(command, commandID: row.id) }
+        }
+      case let .runWorkflow(command) where row.kind == nil || row.kind == "runWorkflow":
+        editButton(for: row) { editWorkflowCall(command, commandID: row.id) }
       default:
         EmptyView()
       }
@@ -146,7 +196,7 @@ extension DetailSplit {
       case let .windowTidy(value): commandDetails(value)
       case let .windowSystem(value): commandDetails(value)
       case .dismissNotification: dismissNotificationDetails()
-      case let .inputSource(value): commandDetails(value)
+      case let .inputSource(value): commandDetails(value, inputSources: inputSources)
       case let .open(value): commandDetails(value)
       case let .application(value): commandDetails(value)
       case let .appFocus(value): commandDetails(value)
@@ -175,6 +225,21 @@ extension DetailSplit {
         switch draft.kind {
         case .windowFocus: WindowFocusFields(kind: $kind)
         case .text: TextCommandFields(text: $input)
+        case .inputSource: inputSourceFields(selection: $inputSourceID, inputSources: inputSources)
+        case .open:
+          TextField("URL or File Path", text: $input)
+          TextField("App Bundle Identifier (Optional)", text: $applicationID, prompt: Text("Default Application"))
+        case let .workflowCall(targets):
+          Picker("Target Workflow", selection: $workflowID) {
+            if !targets.contains(where: { $0.id == workflowID }) {
+              Text("Unavailable target: \(workflowID)").tag(workflowID)
+            }
+            ForEach(targets) { target in
+              Text("\(target.configurationName) / \(target.groupName) / \(target.name) (\(target.id))").tag(target.id)
+            }
+          }
+          .pickerStyle(.menu)
+          Text("Manual Only").font(.caption).foregroundStyle(.secondary)
         }
         if let error {
           Text(error).font(.caption).foregroundStyle(.red)
@@ -186,12 +251,21 @@ extension DetailSplit {
             error = nil
           }
           Button("Save") { save(draft) }
-            .disabled(draft.kind == .text && input.isEmpty)
+            .disabled(!canSave(draft.kind))
         }
       }
       .disabled(isSaving)
       .frame(maxWidth: .infinity, alignment: .leading)
       .surface(brand.card)
+    }
+
+    private func canSave(_ kind: Draft.Kind) -> Bool {
+      switch kind {
+      case .windowFocus: true
+      case .text, .open: !input.isEmpty
+      case .inputSource: inputSources.contains { $0.id == inputSourceID }
+      case let .workflowCall(targets): targets.contains { $0.id == workflowID }
+      }
     }
 
     private func edit(_ kind: Command.WindowFocus.Kind, commandID: String? = nil) {
@@ -210,11 +284,45 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .text)
     }
 
+    private func refreshInputSources() {
+      inputSources = InputSource.Controller().availableInputSources()
+    }
+
+    private func editInputSource(_ id: String = "", commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      inputSourceID = id
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .inputSource)
+    }
+
+    private func editOpen(_ command: Command.Open, commandID: String) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      input = command.path
+      applicationID = command.application?.bundleIdentifier ?? ""
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .open(command))
+    }
+
+    private func editWorkflowCall(_ command: Command.WorkflowCall, commandID: String) {
+      guard let revision = configuration.renameDraft(), let file = revision.snapshot.file else { return }
+
+      workflowID = command.workflowID
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .workflowCall(
+        file.workflowCallTargets(excluding: revision.address.workflowID),
+      ))
+    }
+
     private func save(_ draft: Draft) {
       isSaving = true
       error = nil
       let kind = kind
       let input = input
+      let inputSourceID = inputSourceID
+      let applicationID = applicationID
+      let workflowID = workflowID
       Task {
         defer { isSaving = false }
         do {
@@ -223,6 +331,18 @@ extension DetailSplit {
             try await configuration.saveWindowFocus(draft.revision, commandID: draft.commandID, kind: kind)
           case .text:
             try await configuration.saveCommandText(draft.revision, commandID: draft.commandID, input: input)
+          case .inputSource:
+            try await configuration.saveInputSource(draft.revision, commandID: draft.commandID, inputSourceID: inputSourceID)
+          case let .open(previous):
+            guard let commandID = draft.commandID else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
+
+            try await configuration.saveOpenCommand(
+              draft.revision, commandID: commandID, previous: previous, path: input, applicationID: applicationID,
+            )
+          case .workflowCall:
+            guard let commandID = draft.commandID else { return }
+
+            try await configuration.saveWorkflowCall(draft.revision, commandID: commandID, workflowID: workflowID)
           }
           self.draft = nil
         } catch {
@@ -238,6 +358,21 @@ extension DetailSplit {
         defer { isSaving = false }
         do {
           try await configuration.removeCommand(removal.revision, commandID: removal.commandID)
+        } catch {
+          self.error = error.localizedDescription
+        }
+      }
+    }
+
+    private func move(
+      _ commandID: String, direction: ConfigurationFile.CommandMoveDirection, revision: EditorConfiguration.RenameDraft,
+    ) {
+      isSaving = true
+      error = nil
+      Task {
+        defer { isSaving = false }
+        do {
+          try await configuration.moveCommand(revision, commandID: commandID, direction: direction)
         } catch {
           self.error = error.localizedDescription
         }

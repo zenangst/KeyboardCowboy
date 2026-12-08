@@ -7,9 +7,12 @@ extension SidebarSplit {
       VStack(spacing: \.extraLarge) {
         Configurations()
         ScrollView {
-          Groups()
+          VStack(spacing: \.extraLarge) {
+            Groups()
+            UserModes()
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
-        UserModes()
       }
       .surface()
       .padding()
