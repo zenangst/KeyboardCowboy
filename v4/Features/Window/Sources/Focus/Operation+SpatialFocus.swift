@@ -101,13 +101,15 @@ extension Operation {
         resetCycles()
         let candidates = eligible.map { (id: $0.id, owner: $0.owner, frame: $0.frame) }
         selected = try await accessibility.withApplication(
-          processIdentifier: source.processIdentifier) { [revision] session in
-            try operation(
-              anchorID: focused,
-              candidates: candidates,
-              session: session,
-              isCurrent: { revision.withLock { $0 } == stamp && NSWorkspace.shared.frontmostApplication == source })
-          }
+          processIdentifier: source.processIdentifier,
+        ) { [revision] session in
+          try operation(
+            anchorID: focused,
+            candidates: candidates,
+            session: session,
+            isCurrent: { revision.withLock { $0 } == stamp && NSWorkspace.shared.frontmostApplication == source },
+          )
+        }
       case let .spaceRing(direction):
         center.reset()
         guard eligible.contains(anchor) else { return false }
@@ -121,7 +123,8 @@ extension Operation {
 
       var excluded: Set<CGWindowID> = []
       while let id = selected, let candidate = eligible.first(where: { $0.id == id }),
-            let target = NSRunningApplication(processIdentifier: candidate.owner) {
+            let target = NSRunningApplication(processIdentifier: candidate.owner)
+      {
         guard try await focusedID(of: source.processIdentifier) == focused,
               revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
 
@@ -147,6 +150,18 @@ extension Operation {
               try session.checkpoint()
               try session.perform(.raise, on: $0)
             },
+            activateFocused: { window in
+              guard source != target, try session.focusedWindow() == window,
+                    NSWorkspace.shared.frontmostApplication == source, revision.withLock({ $0 }) == stamp
+              else { return false }
+
+              do {
+                try session.write(.frontmost, value: true, to: session.application)
+                return true
+              } catch let failure as AccessibilitySystem.Failure where failure.kind == .attributeUnsupported {
+                return false
+              }
+            },
           )
         }
         try Task.checkCancellation()
@@ -164,11 +179,11 @@ extension Operation {
           }
           continue
         }
-        guard result == .raised,
+        guard result == .raised || result == .activated,
               Self.isCurrent(candidate, in: target, inventory: Self.inventory(usesSpatialFilter: usesSpatialFilter))
         else { return false }
 
-        if NSWorkspace.shared.frontmostApplication != target {
+        if result == .raised, NSWorkspace.shared.frontmostApplication != target {
           guard NSWorkspace.shared.frontmostApplication == source, target.activate(from: source) else { return false }
         }
         let observed = try await focusedID(of: candidate.owner)

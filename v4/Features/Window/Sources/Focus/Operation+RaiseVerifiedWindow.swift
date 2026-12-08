@@ -1,8 +1,10 @@
+import AccessibilitySystem
+import ApplicationServices
 import CoreGraphics
 
 extension Operation {
   enum RaiseVerifiedWindow {
-    enum Result: Sendable { case raised, ineligible, stale }
+    enum Result: Sendable { case raised, activated, ineligible, stale, unsupported }
 
     /// The caller keeps these elements inside one accessibility transaction.
     static func run<Window>(
@@ -12,6 +14,7 @@ extension Operation {
       isCurrent: () throws -> Bool,
       isEligible: (Window) throws -> Bool = { _ in true },
       raise: (Window) throws -> Void,
+      activateFocused: (Window) throws -> Bool = { _ in false },
     ) throws -> Result {
       guard id != 0 else { return .stale }
 
@@ -29,8 +32,19 @@ extension Operation {
       try Task.checkCancellation()
       guard eligible else { return .ineligible }
 
-      try raise(target)
-      return .raised
+      do {
+        try raise(target)
+        return .raised
+      } catch let failure as AccessibilitySystem.Failure
+        where failure.operation == kAXRaiseAction
+        && (failure.kind == .actionUnsupported || failure.kind == .attributeUnsupported)
+      {
+        // Some windows advertise AXRaise but reject it when invoked.
+        guard try identity(target) == id, try isCurrent() else { return .stale }
+
+        try Task.checkCancellation()
+        return try activateFocused(target) ? .activated : .unsupported
+      }
     }
   }
 }

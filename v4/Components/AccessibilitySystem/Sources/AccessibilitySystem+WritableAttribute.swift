@@ -7,6 +7,7 @@ public extension AccessibilitySystem {
 }
 
 public extension AccessibilitySystem.WritableAttribute where Value == Bool {
+  static var frontmost: Self { Self(name: kAXFrontmostAttribute) }
   static var main: Self { Self(name: kAXMainAttribute) }
 }
 

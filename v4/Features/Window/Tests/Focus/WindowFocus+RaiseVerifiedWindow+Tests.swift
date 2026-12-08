@@ -1,3 +1,4 @@
+@testable import AccessibilitySystem
 import CoreGraphics
 import Testing
 @testable import WindowFeature
@@ -48,6 +49,47 @@ import Testing
     )
     #expect(result == (current ? .ineligible : .stale))
   }
+}
+
+@Test(arguments: [AccessibilitySystem.Failure.Kind.attributeUnsupported, .actionUnsupported])
+func `verified raise reports an unsupported action`(_ kind: AccessibilitySystem.Failure.Kind) throws {
+  let result = try Operation.RaiseVerifiedWindow.run(
+    id: 42, windows: { [42] }, identity: { _ in 42 }, isCurrent: { true },
+    raise: { _ in throw AccessibilitySystem.Failure(kind, operation: "AXRaise") },
+  )
+  #expect(result == .unsupported)
+}
+
+@Test func `verified raise propagates other raise failures`() {
+  #expect(throws: AccessibilitySystem.Failure.self) {
+    try Operation.RaiseVerifiedWindow.run(
+      id: 42, windows: { [42] }, identity: { _ in 42 }, isCurrent: { true },
+      raise: { _ in throw AccessibilitySystem.Failure(.cannotComplete, operation: "AXRaise") },
+      activateFocused: { _ in
+        Issue.record("Unexpected failures must not trigger activation")
+        return false
+      },
+    )
+  }
+}
+
+@Test(arguments: [true, false])
+func `fallback activation revalidates the selected window`(_ stillCurrent: Bool) throws {
+  var raised = false
+  var activated: [Int] = []
+  let result = try Operation.RaiseVerifiedWindow.run(
+    id: 42, windows: { [12, 42] }, identity: { CGWindowID($0) }, isCurrent: { !raised || stillCurrent },
+    raise: { _ in
+      raised = true
+      throw AccessibilitySystem.Failure(.attributeUnsupported, operation: "AXRaise")
+    },
+    activateFocused: {
+      activated.append($0)
+      return true
+    },
+  )
+  #expect(result == (stillCurrent ? .activated : .stale))
+  #expect(activated == (stillCurrent ? [42] : []))
 }
 
 @Test func verifiedRaiseChecksCancellationAfterRevalidation() async {
