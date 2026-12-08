@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "requiresActivationReview": true,
+  "configurations": [
+    {
+      "id": "editor-dev",
+      "name": "Editor Dev",
+      "groups": [
+        {
+          "id": "windows",
+          "name": "Windows",
+          "symbol": "macwindow",
+          "color": "#5783D0",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "next-window",
+              "name": "Next Window on Current Space",
+              "isEnabled": true,
+              "keyboardActivation": { "keyCode": 45, "modifiers": ["control", "option", "shift"] },
+              "commands": [
+                {
+                  "id": "focus-next",
+                  "name": "Move Focus to the Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": { "_0": {
+                      "kind": "moveFocusToNextWindowGlobal",
+                      "meta": { "id": "focus-next", "name": "Move Focus to the Next Window", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "fill-window",
+              "name": "Fill Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "fill",
+                  "name": "Fill Window",
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": { "_0": {
+                      "kind": "fill",
+                      "meta": { "id": "fill", "name": "Fill Window", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "writing",
+          "name": "Text & Keys",
+          "symbol": "keyboard",
+          "color": "#8E68B8",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "meeting-notes",
+              "name": "Insert a Multiline Meeting Notes Template with Sections for Decisions and Follow-Up",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "insert-notes",
+                  "name": "Insert the Meeting Notes Template with Space for Decisions, Owners, and Due Dates",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "Meeting notes\n\nDecisions:\n\nFollow-up (owner and due date):\n",
+                      "mode": "Instant",
+                      "actions": [],
+                      "meta": {
+                        "id": "insert-notes",
+                        "name": "Insert the Meeting Notes Template with Space for Decisions, Owners, and Due Dates",
+                        "enabled": true
+                      }
+                    } } } } }
+                  }
+                },
+                {
+                  "id": "move-caret",
+                  "name": "Move the Caret Up Two Lines",
+                  "kind": "keyboardSequence",
+                  "content": {
+                    "keyboardSequence": { "_0": {
+                      "keys": [
+                        { "keyCode": 126, "modifiers": [] },
+                        { "keyCode": 126, "modifiers": [] }
+                      ],
+                      "meta": { "id": "move-caret", "name": "Move the Caret Up Two Lines", "enabled": true }
+                    } }
+                  }
+                },
+                {
+                  "id": "insert-draft",
+                  "name": "Insert Draft Label",
+                  "isEnabled": false,
+                  "kind": "textCommand",
+                  "content": {
+                    "text": { "_0": { "kind": { "insertText": { "_0": {
+                      "input": "DRAFT",
+                      "mode": "Instant",
+                      "actions": [],
+                      "meta": { "id": "insert-draft", "name": "Insert Draft Label", "enabled": false }
+                    } } } } }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "targets",
+          "name": "Targets & Compatibility",
+          "symbol": "arrow.up.forward.app",
+          "color": "#408C79",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "open-examples",
+              "name": "Open TextEdit and an Example Page",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "open-textedit",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": { "_0": {
+                      "application": {
+                        "bundleIdentifier": "com.apple.TextEdit",
+                        "bundleName": "TextEdit",
+                        "displayName": "TextEdit",
+                        "path": "/System/Applications/TextEdit.app"
+                      },
+                      "action": "open",
+                      "meta": { "id": "open-textedit", "name": "Open TextEdit", "enabled": true }
+                    } }
+                  }
+                },
+                {
+                  "id": "open-page",
+                  "name": "Open Example Page",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": { "_0": {
+                      "path": "https://example.com/",
+                      "meta": { "id": "open-page", "name": "Open Example Page", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "missing-targets",
+              "name": "Unavailable Targets",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "call-missing",
+                  "name": "Run a Missing Workflow",
+                  "kind": "runWorkflow",
+                  "content": {
+                    "runWorkflow": { "_0": {
+                      "workflowID": "missing-editor-dev-workflow",
+                      "meta": { "id": "call-missing", "name": "Run a Missing Workflow", "enabled": true }
+                    } }
+                  }
+                },
+                {
+                  "id": "shortcut-missing",
+                  "name": "Run a Missing Shortcut",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": { "_0": {
+                      "shortcutIdentifier": "00000000-0000-0000-0000-000000000000",
+                      "meta": { "id": "shortcut-missing", "name": "Run a Missing Shortcut", "enabled": true }
+                    } }
+                  }
+                },
+                {
+                  "id": "input-source-missing",
+                  "name": "Switch to a Missing Input Source",
+                  "kind": "inputSourceCommand",
+                  "content": {
+                    "inputSource": { "_0": {
+                      "inputSourceID": "com.example.editor-dev.missing-input-source",
+                      "meta": { "id": "input-source-missing", "name": "Switch to a Missing Input Source", "enabled": true }
+                    } }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "unsupported-command",
+              "name": "Unsupported Command",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "future-row",
+                  "name": "Saved Command from a Future Version",
+                  "isEnabled": true,
+                  "kind": "futureCommand",
+                  "content": { "unsupported": {} },
+                  "legacyPayload": "{\"example\":\"Preserved when editing the document\"}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

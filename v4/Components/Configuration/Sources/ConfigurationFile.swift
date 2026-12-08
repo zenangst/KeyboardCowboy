@@ -118,6 +118,26 @@ public struct ConfigurationFile: Codable, Sendable {
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
 
+  public mutating func setCommandEnabled(
+    _ isEnabled: Bool, commandID: String, at address: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    let workflow = try workflow(at: address)
+    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+      throw ConfigurationWriter.SaveError.commandNotFound
+    }
+
+    let row = workflow.commands[index]
+    guard row.isEffectivelyEnabled != isEnabled else { return }
+
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: isEnabled, kind: row.kind,
+        content: isEnabled ? row.content.enablingMetadata() : row.content, legacyPayload: row.legacyPayload,
+      )
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
   public func canReorderCommands(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
     ((try? reorderableWorkflow(at: address).commands.count) ?? 0) > 1
   }
@@ -150,27 +170,28 @@ public struct ConfigurationFile: Codable, Sendable {
   public mutating func setWindowFocus(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, kind: Command.WindowFocus.Kind,
   ) throws {
-    guard let name = kind.editorName else { throw ConfigurationWriter.SaveError.unsupportedWindowFocus }
+    guard kind.isSupportedManually else { throw ConfigurationWriter.SaveError.unsupportedWindowFocus }
 
     var needsReview = false
     try editWorkflow(at: address) { workflow in
       if let commandID {
-        guard let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
-          throw ConfigurationWriter.SaveError.unsupportedWindowFocus
-        }
-
-        let row = workflow.commands[index]
-        guard row.kind == nil || row.kind == "windowFocusCommand",
-              case var .windowFocus(command) = row.content, command.kind.editorName != nil
+        guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
+              var command = workflow.commands[index].editableWindowFocus
         else { throw ConfigurationWriter.SaveError.unsupportedWindowFocus }
         guard command.kind != kind else { return }
 
+        let row = workflow.commands[index]
         command.kind = kind
         workflow.commands[index] = .init(
           id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
           content: .windowFocus(command), legacyPayload: row.legacyPayload,
         )
       } else {
+        let name = switch kind {
+        case .moveFocusToNextWindowGlobal: "Next Window"
+        case .moveFocusToPreviousWindowGlobal: "Previous Window"
+        default: String(localized: kind.focusLabel)
+        }
         workflow.commands.append(.windowFocus(kind, name: name))
       }
       needsReview = workflow.hasExplicitActivation
@@ -220,17 +241,21 @@ public struct ConfigurationFile: Codable, Sendable {
   }
 
   public mutating func setOpenCommand(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String, path: String,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, path: String,
     application: ApplicationCatalog.Application?,
   ) throws {
     let workflow = try workflow(at: address)
-    guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
-          let previous = workflow.commands[index].editableOpenCommand
-    else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
-    guard previous.path != path || previous.application != application else { return }
+    let index = commandID.flatMap { Self.uniqueIndex($0, in: workflow.commands) }
+    let row = index.map { workflow.commands[$0] }
+    let previous = row?.editableOpenCommand
+    if commandID != nil {
+      guard let previous else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
+      guard previous.path != path || previous.application != application else { return }
+    }
 
     let command = Command.Open(
-      application: application, path: path, reuseBrowserTab: previous.reuseBrowserTab, meta: previous.meta,
+      application: application, path: path, reuseBrowserTab: previous?.reuseBrowserTab,
+      meta: previous?.meta ?? .init(name: "Open"),
     )
     guard command.literalURL != nil else { throw ConfigurationWriter.SaveError.invalidOpenDestination }
 
@@ -238,20 +263,38 @@ public struct ConfigurationFile: Codable, Sendable {
       throw ConfigurationWriter.SaveError.invalidOpenApplication
     }
 
-    let row = workflow.commands[index]
-    try editWorkflow(at: address) {
-      $0.commands[index] = .init(
-        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-        content: .open(command), legacyPayload: row.legacyPayload,
-      )
+    try editWorkflow(at: address) { workflow in
+      if let index, let row {
+        workflow.commands[index] = .init(
+          id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+          content: .open(command), legacyPayload: row.legacyPayload,
+        )
+      } else {
+        workflow.commands.append(.init(
+          id: command.meta.id, name: command.meta.name, isEnabled: true, kind: "openCommand", content: .open(command),
+        ))
+      }
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
 
   public mutating func setSentKeystrokes(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String, keys: [Command.KeyboardSequence.Key],
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, keys: [Command.KeyboardSequence.Key],
   ) throws {
     let workflow = try workflow(at: address)
+    guard let commandID else {
+      let name = "Send Keystrokes"
+      let command = Command.KeyboardSequence(keys: keys, meta: .init(name: name))
+      guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+
+      try editWorkflow(at: address) {
+        $0.commands.append(.init(
+          id: command.meta.id, name: name, isEnabled: true, kind: "keyboardSequence", content: .keyboardSequence(command),
+        ))
+      }
+      if workflow.hasExplicitActivation { requiresActivationReview = true }
+      return
+    }
     guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
           let previous = workflow.commands[index].editableKeyboardSequence
     else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
@@ -354,19 +397,27 @@ public struct ConfigurationFile: Codable, Sendable {
   }
 
   public mutating func setWorkflowCall(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String, workflowID: String,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, workflowID: String,
   ) throws {
     let workflow = try workflow(at: address)
-    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
-      throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
+    let existing: (index: Int, call: Command.WorkflowCall)?
+    if let commandID {
+      guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+        throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
+      }
+
+      let row = workflow.commands[index]
+      guard row.kind == nil || row.kind == "runWorkflow", case let .runWorkflow(previous) = row.content else {
+        throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
+      }
+
+      existing = (index, previous)
+    } else {
+      existing = nil
     }
 
-    let row = workflow.commands[index]
-    guard row.kind == nil || row.kind == "runWorkflow", case let .runWorkflow(previous) = row.content else {
-      throw ConfigurationWriter.SaveError.unsupportedWorkflowCall
-    }
-
-    let command = Command.WorkflowCall(workflowID: workflowID, meta: previous.meta)
+    let name = "Run Workflow"
+    let command = Command.WorkflowCall(workflowID: workflowID, meta: existing?.call.meta ?? .init(name: name))
     guard command.isValid else { throw ConfigurationWriter.SaveError.invalidWorkflowCallTarget }
     guard workflowID != address.workflowID else { throw ConfigurationWriter.SaveError.workflowCallCycle }
 
@@ -394,13 +445,20 @@ public struct ConfigurationFile: Codable, Sendable {
       }
     }
 
-    guard previous.workflowID != workflowID else { return }
+    guard existing?.call.workflowID != workflowID else { return }
 
-    try editWorkflow(at: address) {
-      $0.commands[index] = .init(
-        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-        content: .runWorkflow(command), legacyPayload: row.legacyPayload,
-      )
+    try editWorkflow(at: address) { workflow in
+      if let existing {
+        let row = workflow.commands[existing.index]
+        workflow.commands[existing.index] = .init(
+          id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+          content: .runWorkflow(command), legacyPayload: row.legacyPayload,
+        )
+      } else {
+        workflow.commands.append(.init(
+          id: command.meta.id, name: name, isEnabled: true, kind: "runWorkflow", content: .runWorkflow(command),
+        ))
+      }
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
@@ -571,12 +629,13 @@ private extension ConfigurationDocument.CommandRow {
   }
 }
 
-private extension Command.WindowFocus.Kind {
-  var editorName: String? {
-    switch self {
-    case .moveFocusToNextWindowGlobal: "Next Window"
-    case .moveFocusToPreviousWindowGlobal: "Previous Window"
-    default: nil
-    }
+public extension ConfigurationDocument.CommandRow {
+  var editableWindowFocus: Command.WindowFocus? {
+    guard !id.isEmpty, kind == nil || kind == "windowFocusCommand",
+          case let .windowFocus(command) = content, command.kind.isSupportedManually,
+          canRoundTripLegacyPayload("windowFocusCommand", as: Command.WindowFocus.self)
+    else { return nil }
+
+    return command
   }
 }

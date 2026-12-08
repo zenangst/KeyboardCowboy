@@ -74,10 +74,37 @@ final class EditorConfiguration {
     location?.isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
   }
 
-  var canRunWorkflow: Bool {
-    !WorkflowEditorMain.isDevelopmentEditor &&
-      location?.isDefault == true && hasUserSnapshot && !isShowingSample && reloadError == nil &&
-      document?.file != nil && selectedWorkflow != nil
+  var workflowRunBlocker: String? {
+    guard let workflow = selectedWorkflow else { return nil }
+    guard !WorkflowEditorMain.isDevelopmentEditor else { return "Running workflows is unavailable in the development Editor." }
+    guard reloadError == nil else { return ServiceIPC.Failure.staleConfiguration.localizedDescription }
+    guard location?.isDefault == true, hasUserSnapshot, !isShowingSample, let file = document?.file else {
+      return "Run requires a saved v4 workflow in the default configuration."
+    }
+    guard !workflow.id.isEmpty else { return "This workflow is missing a saved ID." }
+
+    let blocker: ConfigurationFile.RunBlocker?
+    do {
+      let saved = try file.workflowForRun(workflow.id)
+      blocker = file.executionSupport(for: saved).editorRunBlocker
+    } catch {
+      blocker = error
+    }
+
+    switch blocker {
+    case nil: return nil
+    case .pendingReview:
+      return canReviewActivation ? "Pending approval. Use Review Activation before running this workflow." : "Pending activation review."
+    case .notFound: return ServiceIPC.Failure.workflowNotFound.localizedDescription
+    case .ambiguousID: return ServiceIPC.Failure.ambiguousWorkflowID.localizedDescription
+    case .disabled: return ServiceIPC.Failure.workflowDisabled.localizedDescription
+    case .unsupported: return ServiceIPC.Failure.unsupportedWorkflow.localizedDescription
+    case .requiresExternalContext:
+      if effectiveKeyboardShortcutIDs.contains(workflow.id) {
+        return "This workflow needs context the Editor can’t provide. Use its shortcut or kc workflow run with the intended app frontmost."
+      }
+      return ServiceIPC.Failure.editorWorkflowRequiresExternalContext.localizedDescription
+    }
   }
 
   var workflowRunStatus: String? {
@@ -87,7 +114,7 @@ final class EditorConfiguration {
   }
 
   func runSelectedWorkflow() {
-    guard canRunWorkflow, !isRunningWorkflow, let address = workflowAddress, let location,
+    guard !isRunningWorkflow, selectedWorkflow != nil, workflowRunBlocker == nil, let address = workflowAddress, let location,
           let source = document?.source else { return }
 
     isRunningWorkflow = true
@@ -253,6 +280,12 @@ final class EditorConfiguration {
     }
   }
 
+  func saveCommandEnabled(_ draft: RenameDraft, commandID: String, isEnabled: Bool) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setCommandEnabled(isEnabled, commandID: commandID, at: draft.address)
+    }
+  }
+
   func moveCommand(_ draft: RenameDraft, commandID: String, direction: ConfigurationFile.CommandMoveDirection) async throws {
     try await saveWorkflow(draft) { file in
       try file.moveCommand(commandID, direction: direction, at: draft.address)
@@ -277,6 +310,12 @@ final class EditorConfiguration {
     }
   }
 
+  func saveWindowTidy(_ draft: RenameDraft, commandID: String?, rules: [Command.WindowTidy.Rule]) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setWindowTidy(at: draft.address, commandID: commandID, rules: rules)
+    }
+  }
+
   func saveCommandText(_ draft: RenameDraft, commandID: String?, input: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setCommandText(at: draft.address, commandID: commandID, input: input)
@@ -290,7 +329,7 @@ final class EditorConfiguration {
   }
 
   func saveOpenCommand(
-    _ draft: RenameDraft, commandID: String, path: String, application: ApplicationCatalog.Application?,
+    _ draft: RenameDraft, commandID: String?, path: String, application: ApplicationCatalog.Application?,
   ) async throws {
     try await saveWorkflow(draft) { file in
       try file.setOpenCommand(at: draft.address, commandID: commandID, path: path, application: application)
@@ -305,6 +344,20 @@ final class EditorConfiguration {
     }
   }
 
+  func addOpenApp(
+    _ draft: RenameDraft, application: ApplicationCatalog.Application, modifiers: Set<Command.Application.Modifier>,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendOpenApp(at: draft.address, application: application, modifiers: modifiers)
+    }
+  }
+
+  func addDismissNotification(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendDismissNotification(at: draft.address)
+    }
+  }
+
   func saveMenuBar(
     _ draft: RenameDraft, commandID: String?, names: [String], application: ApplicationCatalog.Application?,
   ) async throws {
@@ -313,13 +366,39 @@ final class EditorConfiguration {
     }
   }
 
-  func saveWorkflowCall(_ draft: RenameDraft, commandID: String, workflowID: String) async throws {
+  func addActivateLastApplication(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendActivateLastApplication(at: draft.address)
+    }
+  }
+
+  func saveMouseClick(_ draft: RenameDraft, commandID: String?, anchor: Command.Mouse.Anchor) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setMouseClick(at: draft.address, commandID: commandID, kind: .click(.focused(anchor)))
+    }
+  }
+
+  func saveUIElementButton(
+    _ draft: RenameDraft, commandID: String?, property: Command.UIElement.Property, value: String,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setUIElementButton(at: draft.address, commandID: commandID, property: property, value: value)
+    }
+  }
+
+  func saveWorkflowCall(_ draft: RenameDraft, commandID: String?, workflowID: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setWorkflowCall(at: draft.address, commandID: commandID, workflowID: workflowID)
     }
   }
 
-  func saveSentKeystrokes(_ draft: RenameDraft, commandID: String, keys: [Command.KeyboardSequence.Key]) async throws {
+  func addRepeatLastWorkflow(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendRepeatLastWorkflow(at: draft.address)
+    }
+  }
+
+  func saveSentKeystrokes(_ draft: RenameDraft, commandID: String?, keys: [Command.KeyboardSequence.Key]) async throws {
     try await saveWorkflow(draft) { file in
       try file.setSentKeystrokes(at: draft.address, commandID: commandID, keys: keys)
     }

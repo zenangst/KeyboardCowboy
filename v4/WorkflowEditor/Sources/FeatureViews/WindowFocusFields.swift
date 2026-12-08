@@ -12,10 +12,8 @@ struct WindowFocusFields: View {
   var content: some View {
     GroupBox("Window Focus") {
       Picker("Action", selection: $kind) {
-        Text("Next Window in Space").tag(Command.WindowFocus.Kind.moveFocusToNextWindowGlobal)
-        Text("Previous Window in Space").tag(Command.WindowFocus.Kind.moveFocusToPreviousWindowGlobal)
-        if kind.cycleAction != .nextInSpace, kind.cycleAction != .previousInSpace {
-          Text("Existing Action").tag(kind).disabled(true)
+        ForEach(Command.WindowFocus.Kind.allCases.filter(\.isSupportedManually), id: \.self) { action in
+          Text(action.focusLabel).tag(action)
         }
       }
       .pickerStyle(.menu)

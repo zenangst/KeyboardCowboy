@@ -223,7 +223,7 @@ public enum ServiceIPC {
       case .responseTooLarge: "The response exceeds the Service limit. A submitted command may already have run."
       case .staleConfiguration: "Fix the configuration reload error before running workflows."
       case .configurationMismatch: "The Service is not using the same saved configuration as the Editor. Wait for it to reload or open it with the default configuration."
-      case .editorWorkflowRequiresExternalContext: "This workflow cannot run from the Editor. Run it from its trigger or with kc instead."
+      case .editorWorkflowRequiresExternalContext: "This workflow needs context the Editor can’t provide. Use kc workflow run with the intended app frontmost."
       case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
       case .workflowNotFound: "No saved workflow has that ID."
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."

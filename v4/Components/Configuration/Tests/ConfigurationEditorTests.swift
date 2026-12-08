@@ -14,10 +14,11 @@ private let app = "com.example.Editor"
 @Test func `window focus edit changes only the addressed kind and can append`() async throws {
   var workflow = Workflow.nextWindow
   let meta = Command.Metadata(delay: 0.5, id: "inner", name: "Custom", isEnabled: false, variableName: "window")
+  let command = Command.WindowFocus(kind: .moveFocusToNextWindowGlobal, meta: meta)
+  let legacy = try JSONEncoder().encode(["windowFocusCommand": command])
   let row = ConfigurationDocument.CommandRow(
     id: "row", name: "Original Label", isEnabled: nil, kind: "windowFocusCommand",
-    content: .windowFocus(.init(kind: .moveFocusToNextWindowGlobal, meta: meta)),
-    legacyPayload: LegacyJSON(#"{"future":[12345678901234567890123456789]}"#),
+    content: .windowFocus(command), legacyPayload: LegacyJSON(String(decoding: legacy, as: UTF8.self)),
   )
   workflow.commands.insert(row, at: 0)
   let original = try snapshot(commands: workflow.commands)
@@ -412,6 +413,55 @@ func `retargeting rejects cycles even through disabled calls`(candidate: String)
     try file.setWorkflowCall(at: target, commandID: call.id, workflowID: candidate)
   }
   #expect(try file.encoded() == document.source)
+}
+
+@Test(arguments: [true, false])
+func `creating Run Workflow appends an exact saved target and stays manual only`(hasShortcut: Bool) async throws {
+  let unselected = Workflow(id: "first", name: "Same Name", isEnabled: false, commands: Workflow.nextWindow.commands)
+  let selected = Workflow(id: "second", name: "Same Name", isEnabled: true, commands: Workflow.nextWindow.commands)
+  let chord = hasShortcut ? Chord(keyCode: 12, modifiers: [.control]) : nil
+  let originalCommands = Workflow.nextWindow.commands
+  let original = try snapshot(chord: chord, commands: originalCommands, others: [unselected, selected])
+  #expect(original.file?.keyboardActivations().map(\.workflowID) == (hasShortcut ? [target.workflowID] : []))
+  let edit = try await Writer.prepareEdit(in: original) {
+    try $0.setWorkflowCall(at: target, commandID: nil, workflowID: selected.id)
+  }
+  let file = try #require(edit.document.file)
+  let workflow = try file.workflow(at: target)
+  let row = try #require(workflow.commands.last)
+  guard case let .runWorkflow(call) = row.content else {
+    Issue.record("Expected an appended Run Workflow command")
+    return
+  }
+
+  #expect(workflow.commands.dropLast().map(\.id) == originalCommands.map(\.id))
+  #expect(row.kind == "runWorkflow" && row.name == "Run Workflow" && row.isEnabled == true)
+  #expect(row.id == call.meta.id && call.meta.isEnabled)
+  #expect(!workflow.commands.dropLast().contains { $0.id == row.id })
+  #expect(call.workflowID == selected.id)
+  #expect(workflow.keyboardActivation?.keyCode == chord?.keyCode)
+  #expect(file.requiresActivationReview == hasShortcut)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == [target.workflowID, selected.id])
+  #expect(file.keyboardActivations().isEmpty)
+}
+
+@Test func `creating Run Workflow rejects invalid targets without changing the snapshot`() throws {
+  let duplicate = Workflow(id: "duplicate", name: "Duplicate", isEnabled: true, commands: [])
+  let direct = Workflow(id: "direct", name: "Direct", isEnabled: true, commands: [workflowCall(to: target.workflowID)])
+  let indirect = Workflow(id: "indirect", name: "Indirect", isEnabled: true, commands: [workflowCall(to: direct.id)])
+  let original = try snapshot(others: [duplicate, duplicate, direct, indirect])
+  var file = try #require(original.file)
+  for id in ["", "missing", duplicate.id] {
+    #expect(throws: Writer.SaveError.invalidWorkflowCallTarget) {
+      try file.setWorkflowCall(at: target, commandID: nil, workflowID: id)
+    }
+  }
+  for id in [target.workflowID, indirect.id] {
+    #expect(throws: Writer.SaveError.workflowCallCycle) {
+      try file.setWorkflowCall(at: target, commandID: nil, workflowID: id)
+    }
+  }
+  #expect(try file.encoded() == original.source)
 }
 
 @Test func `workflow enable changes preserve bindings and require review only for explicit activation`() async throws {

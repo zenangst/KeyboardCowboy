@@ -9,19 +9,23 @@ extension DetailSplit.CommandsSection {
     case let .rightClick(.focused(anchor)): (Text("Right Click"), anchor)
     }
 
-    let position = switch anchor {
-    case .topLeading: Text("Top Left")
-    case .top: Text("Top Center")
-    case .topTrailing: Text("Top Right")
-    case .leading: Text("Center Left")
-    case .center: Text("Center")
-    case .trailing: Text("Center Right")
-    case .bottomLeading: Text("Bottom Left")
-    case .bottom: Text("Bottom Center")
-    case .bottomTrailing: Text("Bottom Right")
-    case let .custom(x, y): Text("Screen Coordinates (X: \(x), Y: \(y))")
-    }
+    return Text("\(action) • Focused Target • \(Text(anchor.mousePositionLabel))")
+  }
+}
 
-    return Text("\(action) • Focused Target • \(position)")
+extension Command.Mouse.Anchor {
+  var mousePositionLabel: LocalizedStringResource {
+    switch self {
+    case .topLeading: "Top Left"
+    case .top: "Top Center"
+    case .topTrailing: "Top Right"
+    case .leading: "Center Left"
+    case .center: "Center"
+    case .trailing: "Center Right"
+    case .bottomLeading: "Bottom Left"
+    case .bottom: "Bottom Center"
+    case .bottomTrailing: "Bottom Right"
+    case let .custom(x, y): "Screen Coordinates (X: \(x), Y: \(y))"
+    }
   }
 }

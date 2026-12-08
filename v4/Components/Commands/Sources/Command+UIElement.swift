@@ -16,6 +16,10 @@ public extension Command {
     }
 
     public var isValid: Bool {
+      Self.isValidMatchValue(value)
+    }
+
+    public static func isValidMatchValue(_ value: String) -> Bool {
       value.contains { !$0.isWhitespace } && !value.utf8.contains(0)
     }
   }

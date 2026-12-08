@@ -57,13 +57,14 @@ extension DetailSplit {
     }
 
     private func workflowDetail(_ workflow: ConfigurationDocument.Workflow) -> some View {
-      VStack(alignment: .leading, spacing: 16) {
+      let runBlocker = configuration.workflowRunBlocker
+      return VStack(alignment: .leading, spacing: 16) {
         HStack(alignment: .top, spacing: 12) {
           Text(workflow.name).font(.title2)
           Spacer()
           Button("Run Workflow", action: configuration.runSelectedWorkflow)
-            .disabled(!configuration.canRunWorkflow || configuration.isRunningWorkflow)
-            .help("Run the selected workflow from the current saved default configuration")
+            .disabled(runBlocker != nil || configuration.isRunningWorkflow)
+            .help(runBlocker ?? "Run the selected workflow from the current saved default configuration")
           EnableButton()
           if configuration.canRenameWorkflow {
             Menu {
@@ -79,7 +80,7 @@ extension DetailSplit {
             .disabled(isSaving)
           }
         }
-        if let status = configuration.workflowRunStatus {
+        if let status = runBlocker ?? configuration.workflowRunStatus {
           Text(status)
             .font(.caption)
             .foregroundStyle(.secondary)

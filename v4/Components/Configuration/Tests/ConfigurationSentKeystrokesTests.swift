@@ -15,6 +15,36 @@ private let metadata = Command.Metadata(
 )
 
 @Test(arguments: [false, true])
+func `creating sent keystrokes appends runnable playback without changing activation`(hasActivation: Bool) async throws {
+  let original = try snapshot(commands: [playbackRow()], hasActivation: hasActivation)
+  let edit = try await Writer.prepareEdit(in: original) {
+    try $0.setSentKeystrokes(at: address, commandID: nil, keys: proposedKeys)
+  }
+  var file = try #require(edit.document.file)
+  let workflow = try file.workflow(at: address)
+  let added = try #require(workflow.commands.last)
+  let command = try #require(added.editableKeyboardSequence)
+  #expect(workflow.commands.count == 2)
+  #expect(UUID(uuidString: added.id) != nil)
+  #expect(added.id == command.meta.id)
+  #expect(added.name == "Send Keystrokes")
+  #expect(added.name == command.meta.name)
+  #expect(added.isEnabled == true)
+  #expect(added.kind == "keyboardSequence")
+
+  guard case let .steps(steps) = workflow.executionSupport, case let .keyboardSequence(playback) = steps.last else {
+    Issue.record("Expected the appended command to be runnable playback")
+    return
+  }
+
+  #expect(playback.keys == proposedKeys)
+  #expect(file.requiresActivationReview == hasActivation)
+  try file.editWorkflow(at: address) { $0.commands.removeLast() }
+  file.requiresActivationReview = false
+  #expect(try file.encoded() == original.source)
+}
+
+@Test(arguments: [false, true])
 func `editing sent keystrokes only replaces the keys and uses the saved revision`(hasActivation: Bool) async throws {
   let row = playbackRow()
   let neighbor = Row(id: "other", name: "Other", isEnabled: false, kind: "opaque", content: .unsupported,
@@ -64,9 +94,11 @@ func `editing sent keystrokes only replaces the keys and uses the saved revision
 ] as [[Key]])
 private func `sent keystrokes reject input outside playback limits`(keys: [Key]) async throws {
   let original = try snapshot(commands: [playbackRow()])
-  await #expect(throws: Writer.SaveError.invalidSentKeystrokes) {
-    try await Writer.prepareEdit(in: original) {
-      try $0.setSentKeystrokes(at: address, commandID: "playback", keys: keys)
+  for commandID in [nil, "playback"] {
+    await #expect(throws: Writer.SaveError.invalidSentKeystrokes) {
+      try await Writer.prepareEdit(in: original) {
+        try $0.setSentKeystrokes(at: address, commandID: commandID, keys: keys)
+      }
     }
   }
 }

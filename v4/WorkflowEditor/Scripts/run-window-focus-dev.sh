@@ -52,7 +52,7 @@ if [[ "$APP_NAME" == 'Workflow Editor Dev' ]]; then
     mkdir -p "${FIXTURE:h}"
     seed="$(mktemp "${FIXTURE:h}/.seed.XXXXXXXX")"
     trap 'rm -f "$seed"' EXIT
-    cp "$ROOT_DIR/../Scripts/Fixtures/SavedWindowFocusWorkflow.json" "$seed"
+    cp "$ROOT_DIR/../Scripts/Fixtures/EditorDevWorkflows.json" "$seed"
     [[ ! -d "$FIXTURE" ]]
     mv -f "$seed" "$FIXTURE"
   fi

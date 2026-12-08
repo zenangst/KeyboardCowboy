@@ -17,7 +17,7 @@ struct SentKeystrokeFields: View {
   var body: some View {
     let keys = availableKeys
     VStack(alignment: .leading) {
-      Text("These keys are sent when the command runs.")
+      Text("These keys are sent when the command runs. Set the workflow’s activation shortcut separately.")
         .font(.caption)
         .foregroundStyle(.secondary)
       ForEach($strokes) { $stroke in

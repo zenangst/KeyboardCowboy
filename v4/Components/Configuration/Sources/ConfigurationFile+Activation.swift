@@ -64,6 +64,23 @@ public extension ConfigurationFile {
     }
   }
 
+  enum RunBlocker: Error {
+    case pendingReview, notFound, ambiguousID, disabled, unsupported, requiresExternalContext
+  }
+
+  func workflowForRun(_ id: String) throws(RunBlocker) -> ConfigurationDocument.Workflow {
+    guard !requiresActivationReview else { throw .pendingReview }
+
+    let matches = configurations.flatMap(\.groups).flatMap { group in
+      group.workflows.filter { $0.id == id }.map { (group.isEnabled, $0) }
+    }
+    guard let (groupEnabled, workflow) = matches.first else { throw .notFound }
+    guard matches.count == 1 else { throw .ambiguousID }
+    guard groupEnabled, workflow.isEnabled else { throw .disabled }
+
+    return workflow
+  }
+
   /// Validate nested manual runs against this one immutable file. A child can
   /// refer to variables already produced by its parent or an earlier child.
   func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow.ExecutionSupport {
@@ -541,6 +558,14 @@ public extension ConfigurationDocument.Workflow {
     case repeatLastWorkflow
     case steps([ExecutionStep])
 
+    public var editorRunBlocker: ConfigurationFile.RunBlocker? {
+      switch self {
+      case .unsupported: .unsupported
+      case .repeatLastWorkflow: .requiresExternalContext
+      case let .steps(steps): steps.allSatisfy(\.canRunFromEditor) ? nil : .requiresExternalContext
+      }
+    }
+
     fileprivate var isRunnable: Bool {
       switch self {
       case .unsupported: false
@@ -592,6 +617,16 @@ public extension ConfigurationDocument.Workflow {
     case uiElement(Command.UIElement)
     case activateLastApplication(Command.Metadata)
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
+
+    fileprivate var canRunFromEditor: Bool {
+      // shortcut: The Editor has no focus handoff; allow only explicitly targeted actions until it does.
+      switch self {
+      case let .open(command): Command.ContextVariable.referenced(in: command.path).isEmpty
+      case let .application(command): !command.modifiers.contains(.switchSpace)
+      case let .runWorkflow(_, steps): steps.allSatisfy(\.canRunFromEditor)
+      default: false
+      }
+    }
   }
 
   var executionSupport: ExecutionSupport {
@@ -634,45 +669,35 @@ public extension ConfigurationDocument.Workflow {
       if let name = metadata.variableName, !name.isEmpty { variables.insert(name) }
     }
 
-    for row in commands where row.isEnabled != false {
+    for row in commands where row.isEffectivelyEnabled {
       switch row.content {
       case let .windowFocus(command):
-        guard command.meta.isEnabled else { continue }
         guard command.kind.isSupportedManually else { return .unsupported }
 
         append(.windowFocus(command.kind, metadata: command.meta), metadata: command.meta)
       case let .windowTiling(command):
-        guard command.meta.isEnabled else { continue }
-
         append(.windowTiling(command), metadata: command.meta)
       case let .windowManagement(command):
-        guard command.meta.isEnabled else { continue }
         guard command.kind.isValid else { return .unsupported }
 
         append(.windowManagement(command), metadata: command.meta)
       case let .windowTidy(command):
-        guard command.meta.isEnabled else { continue }
         guard command.rules.allSatisfy(\.isValid) else { return .unsupported }
 
         append(.windowTidy(command), metadata: command.meta)
       case let .windowSystem(command):
-        guard command.meta.isEnabled else { continue }
-
         append(.windowSystem(command), metadata: command.meta)
       case let .dismissNotification(metadata):
-        if metadata.isEnabled { append(.dismissNotification(metadata), metadata: metadata) }
+        append(.dismissNotification(metadata), metadata: metadata)
       case let .inputSource(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
         append(.inputSource(command), metadata: command.meta)
       case let .keyboardSequence(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
         append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
-        guard command.meta.isEnabled else { continue }
         let hasVariable = !command.path.utf8.contains(0) && (
           !Command.ContextVariable.referenced(in: command.path).isEmpty
             || variables.contains { command.path.contains("$" + $0) }
@@ -683,53 +708,43 @@ public extension ConfigurationDocument.Workflow {
 
         append(.open(command), metadata: command.meta)
       case let .application(command):
-        guard command.meta.isEnabled else { continue }
         guard command.supportsManualExecution || (allowsPeek && command.action == .peek) else { return .unsupported }
 
         append(.application(command), metadata: command.meta)
       case let .appFocus(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
         append(.appFocus(command), metadata: command.meta)
       case let .text(command):
-        guard case .insertText(let insertion) = command.kind, insertion.meta.isEnabled else { continue }
+        guard case let .insertText(insertion) = command.kind else { continue }
         guard insertion.isValid else { return .unsupported }
 
         if !insertion.input.isEmpty { append(.text(insertion), metadata: insertion.meta) }
       case let .shortcut(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isValid else { return .unsupported }
 
         append(.shortcut(command), metadata: command.meta)
       case let .script(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isSupportedInlineAppleScript else { return .unsupported }
 
         append(.appleScript(command), metadata: command.meta)
       case let .mouse(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isSupportedSavedClick else { return .unsupported }
 
         append(.mouseClick(command), metadata: command.meta)
       case let .menuBar(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isSupportedSavedMenuPath else { return .unsupported }
 
         append(.menuBar(command), metadata: command.meta)
       case let .uiElement(command):
-        guard command.meta.isEnabled else { continue }
         guard commands.count == 1, command.isValid else { return .unsupported }
 
         append(.uiElement(command), metadata: command.meta)
       case let .activateLastApplication(metadata):
-        if metadata.isEnabled { append(.activateLastApplication(metadata), metadata: metadata) }
-      case let .repeatLastWorkflow(metadata):
-        guard metadata.isEnabled else { continue }
-
+        append(.activateLastApplication(metadata), metadata: metadata)
+      case .repeatLastWorkflow:
         return commands.count == 1 ? .repeatLastWorkflow : .unsupported
       case let .runWorkflow(command):
-        guard command.meta.isEnabled else { continue }
         guard command.isValid, let child = resolveChild(command.workflowID, &variables) else { return .unsupported }
 
         append(.runWorkflow(command, steps: child), metadata: command.meta)

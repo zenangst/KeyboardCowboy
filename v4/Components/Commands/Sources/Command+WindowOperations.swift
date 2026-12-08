@@ -36,16 +36,20 @@ public extension Command {
 
   struct WindowTidy: MetaDataProviding {
     public struct Rule: Hashable, Codable, Sendable {
+      public static let supportedTilings: [WindowTiling.Kind] = [
+        .left, .right, .top, .bottom, .topLeft, .topRight, .bottomLeft, .bottomRight, .center, .fill,
+      ]
+
       public let bundleIdentifier: String
       public let tiling: WindowTiling.Kind
 
       public var isValid: Bool {
-        guard !bundleIdentifier.isEmpty else { return false }
+        !bundleIdentifier.isEmpty && Self.supportedTilings.contains(tiling)
+      }
 
-        return switch tiling {
-        case .left, .right, .top, .bottom, .topLeft, .topRight, .bottomLeft, .bottomRight, .center, .fill: true
-        default: false
-        }
+      public init(bundleIdentifier: String, tiling: WindowTiling.Kind) {
+        self.bundleIdentifier = bundleIdentifier
+        self.tiling = tiling
       }
     }
 

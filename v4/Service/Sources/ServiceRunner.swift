@@ -38,16 +38,6 @@ final class ServiceRunner {
     case lastFocusedWindow(acrossSpaces: Bool)
     indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
-    var canRunFromEditor: Bool {
-      // shortcut: The Editor has no focus handoff; allow only explicitly targeted actions until it does.
-      switch self {
-      case .open: contextReferences.isEmpty
-      case let .application(_, _, modifiers): !modifiers.contains(.switchSpace)
-      case let .runWorkflow(_, steps): steps.allSatisfy(\.payload.canRunFromEditor)
-      default: false
-      }
-    }
-
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
@@ -377,28 +367,24 @@ final class ServiceRunner {
       guard location.isDefault, location.snapshotDigest(for: configuration.source) == digest,
             (try? ConfigurationReader.read(from: location.url)) == configuration.source else { throw .configurationMismatch }
     }
-    guard let file = configuration.file, !file.requiresActivationReview else { throw .activationReviewRequired }
+    guard let file = configuration.file else { throw .activationReviewRequired }
 
     let fromEditor = editorSnapshot != nil
 
-    let groups = file.configurations.flatMap(\.groups)
     func savedWorkflow(_ id: String) throws(ServiceIPC.Failure) -> ConfigurationDocument.Workflow {
-      let matches = groups.flatMap { group in
-        group.workflows.filter { $0.id == id }.map { (group.isEnabled, $0) }
+      do {
+        return try file.workflowForRun(id)
+      } catch {
+        throw Self.failure(for: error)
       }
-      guard let (groupEnabled, workflow) = matches.first else { throw .workflowNotFound }
-      guard matches.count == 1 else { throw .ambiguousWorkflowID }
-      guard groupEnabled, workflow.isEnabled else { throw .workflowDisabled }
-
-      return workflow
     }
 
     var workflow = try savedWorkflow(id)
     var support = file.executionSupport(for: workflow)
+    if fromEditor, let blocker = support.editorRunBlocker { throw Self.failure(for: blocker) }
+
     let isReplay: Bool
     if case .repeatLastWorkflow = support {
-      guard !fromEditor else { throw .editorWorkflowRequiresExternalContext }
-
       switch origin {
       case .manual: break
       case .keyboardTrigger where workflow.keyboardActivation != nil: break
@@ -419,9 +405,6 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     let steps = Self.makeSteps(supported)
-    guard !fromEditor || steps.allSatisfy(\.payload.canRunFromEditor) else {
-      throw .editorWorkflowRequiresExternalContext
-    }
     guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
@@ -434,6 +417,17 @@ final class ServiceRunner {
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: (revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor, shouldRecord: shouldRecord),
     ).outcome
+  }
+
+  private static func failure(for blocker: ConfigurationFile.RunBlocker) -> ServiceIPC.Failure {
+    switch blocker {
+    case .pendingReview: .activationReviewRequired
+    case .notFound: .workflowNotFound
+    case .ambiguousID: .ambiguousWorkflowID
+    case .disabled: .workflowDisabled
+    case .unsupported: .unsupportedWorkflow
+    case .requiresExternalContext: .editorWorkflowRequiresExternalContext
+    }
   }
 
   private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
