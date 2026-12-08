@@ -49,7 +49,10 @@ func `appending Open preserves the literal destination and follows activation re
   #expect(step.path == path && step.application == application)
 }
 
-@Test(arguments: ["", "relative/path", "file://remote.example/path", "custom:value", "/tmp/a\0b"])
+@Test(arguments: [
+  "", "relative/path", "file://remote.example/path", "custom:value", "/tmp/a\0b", "$unknown", "$pasteboard",
+  "${PASTEBOARD}", "$PASTEBOARD\0",
+])
 func `appending Open rejects invalid destinations`(path: String) async throws {
   let original = try snapshot()
   await #expect(throws: ConfigurationWriter.SaveError.invalidOpenDestination) {
@@ -57,6 +60,21 @@ func `appending Open rejects invalid destinations`(path: String) async throws {
       try $0.setOpenCommand(at: address, commandID: nil, path: path, application: nil)
     }
   }
+}
+
+@Test(arguments: Command.ContextVariable.allCases)
+func `Open authors exact saved context variables`(variable: Command.ContextVariable) async throws {
+  let original = try snapshot()
+  let path = "$" + variable.rawValue
+  let edit = try await ConfigurationWriter.prepareEdit(in: original) {
+    try $0.setOpenCommand(at: address, commandID: nil, path: path, application: nil)
+  }
+  let file = try #require(edit.document.file)
+  let workflow = try file.workflow(at: address)
+  let row = try #require(workflow.commands.last)
+  #expect(row.editableOpenCommand?.path == path)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == [address.workflowID])
+  #expect(file.executionSupport(for: workflow).editorRunBlocker == .requiresExternalContext)
 }
 
 @Test func `appending Open rejects invalid application targets`() async throws {

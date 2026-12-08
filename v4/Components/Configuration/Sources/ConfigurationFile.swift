@@ -201,6 +201,7 @@ public struct ConfigurationFile: Codable, Sendable {
 
   public mutating func setCommandText(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, input: String,
+    mode: Command.Text.Insertion.Mode? = nil, actions: Set<Command.Text.Insertion.Action>? = nil,
   ) throws {
     var needsReview = false
     try editWorkflow(at: address) { workflow in
@@ -214,11 +215,11 @@ public struct ConfigurationFile: Codable, Sendable {
               case let .text(command) = row.content,
               case let .insertText(previous) = command.kind
         else { throw ConfigurationWriter.SaveError.unsupportedTextCommand }
-        guard previous.input != input else { return }
 
         let insertion = Command.Text.Insertion(
-          input: input, mode: previous.mode, actions: previous.actions, meta: previous.meta,
+          input: input, mode: mode ?? previous.mode, actions: actions ?? previous.actions, meta: previous.meta,
         )
+        guard insertion != previous else { return }
         guard !input.isEmpty, insertion.isValid else { throw ConfigurationWriter.SaveError.invalidCommandText }
 
         workflow.commands[index] = .init(
@@ -227,7 +228,7 @@ public struct ConfigurationFile: Codable, Sendable {
         )
       } else {
         let name = "Insert Text"
-        let insertion = Command.Text.Insertion(input: input, meta: .init(name: name))
+        let insertion = Command.Text.Insertion(input: input, mode: mode ?? .instant, actions: actions ?? [], meta: .init(name: name))
         guard !input.isEmpty, insertion.isValid else { throw ConfigurationWriter.SaveError.invalidCommandText }
 
         workflow.commands.append(.init(
@@ -240,24 +241,49 @@ public struct ConfigurationFile: Codable, Sendable {
     if needsReview { requiresActivationReview = true }
   }
 
+  public func editableOpenCommand(at address: ConfigurationWriter.WorkflowAddress, commandID: String) -> Command.Open? {
+    guard let workflow = try? workflow(at: address), let index = Self.uniqueIndex(commandID, in: workflow.commands),
+          let command = workflow.commands[index].roundTrippableOpenCommand,
+          command.supportsSavedDestination(variables: openVariables(in: workflow, before: index))
+    else { return nil }
+
+    return command
+  }
+
+  private func openVariables(in workflow: ConfigurationDocument.Workflow, before index: Int?) -> Set<String> {
+    var prefix = workflow
+    if let index { prefix.commands = Array(workflow.commands.prefix(index)) }
+    var variables: Set<String> = []
+    guard case .steps = executionSupport(for: prefix, variables: &variables) else { return [] }
+
+    return variables
+  }
+
   public mutating func setOpenCommand(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, path: String,
-    application: ApplicationCatalog.Application?,
+    application: ApplicationCatalog.Application?, reuseBrowserTab: Bool? = nil,
   ) throws {
     let workflow = try workflow(at: address)
     let index = commandID.flatMap { Self.uniqueIndex($0, in: workflow.commands) }
     let row = index.map { workflow.commands[$0] }
-    let previous = row?.editableOpenCommand
+    let previous = row?.roundTrippableOpenCommand
+    let reuse = Command.Open.canEditSafariTabReuse(path: path, application: application)
+      ? reuseBrowserTab ?? previous?.reuseBrowserTab : previous?.reuseBrowserTab
     if commandID != nil {
-      guard let previous else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
-      guard previous.path != path || previous.application != application else { return }
+      guard let previous, previous.supportsSavedDestination(variables: openVariables(in: workflow, before: index)) else {
+        throw ConfigurationWriter.SaveError.unsupportedOpenCommand
+      }
+      guard !previous.path.utf8.elementsEqual(path.utf8) || previous.application != application
+        || previous.reuseBrowserTab != reuse else { return }
     }
 
     let command = Command.Open(
-      application: application, path: path, reuseBrowserTab: previous?.reuseBrowserTab,
+      application: application, path: path, reuseBrowserTab: reuse,
       meta: previous?.meta ?? .init(name: "Open"),
     )
-    guard command.literalURL != nil else { throw ConfigurationWriter.SaveError.invalidOpenDestination }
+    guard command.supportsSavedDestination(variables: openVariables(in: workflow, before: index)) else {
+      throw ConfigurationWriter.SaveError.invalidOpenDestination
+    }
 
     if let application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
       throw ConfigurationWriter.SaveError.invalidOpenApplication
@@ -487,8 +513,14 @@ public extension ConfigurationDocument.CommandRow {
   }
 
   var editableOpenCommand: Command.Open? {
+    guard let command = roundTrippableOpenCommand, command.supportsSavedDestination(variables: []) else { return nil }
+
+    return command
+  }
+
+  fileprivate var roundTrippableOpenCommand: Command.Open? {
     guard !id.isEmpty, kind == nil || kind == "openCommand",
-          case let .open(command) = content, command.literalURL != nil
+          case let .open(command) = content
     else { return nil }
 
     if let application = command.application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
@@ -500,24 +532,18 @@ public extension ConfigurationDocument.CommandRow {
   }
 
   var editableOpenAppCommand: Command.Application? {
-    guard !id.isEmpty, kind == nil || kind == "applicationCommand",
-          case let .application(command) = content, command.action == .open, command.supportsManualExecution,
-          canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self)
-    else { return nil }
+    guard let command = editableApplicationCommand, command.action == .open else { return nil }
 
     return command
   }
 
-  var editableMenuBarPath: (command: Command.MenuBar, names: [String])? {
-    guard !id.isEmpty, kind == nil || kind == "menuBarCommand",
-          case let .menuBar(command) = content, command.isSupportedSavedMenuPath,
-          let names = command.namedPath,
-          canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: {
-            $0.namedPath != nil && $0.isSupportedSavedMenuPath
-          })
+  var editableApplicationCommand: Command.Application? {
+    guard !id.isEmpty, kind == nil || kind == "applicationCommand",
+          case let .application(command) = content, command.supportsManualExecution,
+          canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self)
     else { return nil }
 
-    return (command, names)
+    return command
   }
 
   internal func canRoundTripLegacyPayload<Payload: Codable>(

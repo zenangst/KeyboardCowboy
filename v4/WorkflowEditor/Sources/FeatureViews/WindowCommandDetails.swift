@@ -16,7 +16,7 @@ extension DetailSplit.CommandsSection {
     case .center:
       "Center Window"
     case let .fullscreen(padding):
-      "Fill Display with \(padding) pt Padding"
+      "Fill Usable Display with \(padding) pt Padding"
     case let .move(distance, direction, padding, constrained):
       "Move Window: \(directionName(direction)), \(distance) pt · \(screenConstraint(constrained, padding: padding))"
     case let .increaseSize(distance, direction, padding, constrained):
@@ -49,25 +49,14 @@ extension DetailSplit.CommandsSection {
   }
 
   func commandDetails(_ command: Command.WindowSystem) -> some View {
-    let action: LocalizedStringResource = switch command.kind {
-    case .fillAllOpenWindows: "Fill All Open Windows"
-    case .minimizeAllOpenWindows: "Minimize All Open Windows"
+    VStack(alignment: .leading) {
+      Text(command.kind.actionLabel)
+      Text(command.kind.scopeDescription)
     }
-    return Text(action)
   }
 
   private func directionName(_ direction: Command.WindowManagement.Direction) -> String {
-    let name: LocalizedStringResource = switch direction {
-    case .topLeading: "Top Left"
-    case .top: "Top"
-    case .topTrailing: "Top Right"
-    case .leading: "Left"
-    case .trailing: "Right"
-    case .bottomLeading: "Bottom Left"
-    case .bottom: "Bottom"
-    case .bottomTrailing: "Bottom Right"
-    }
-    return String(localized: name)
+    String(localized: direction.windowManagementLabel)
   }
 
   private func screenConstraint(_ constrained: Bool, padding: Int? = nil) -> String {
@@ -77,6 +66,21 @@ extension DetailSplit.CommandsSection {
         : String(localized: "Unconstrained (\(padding) pt Padding Inactive)")
     }
     return constrained ? String(localized: "Constrained to Display") : String(localized: "Unconstrained")
+  }
+}
+
+extension Command.WindowManagement.Direction {
+  var windowManagementLabel: LocalizedStringResource {
+    switch self {
+    case .topLeading: "Top Left"
+    case .top: "Top"
+    case .topTrailing: "Top Right"
+    case .leading: "Left"
+    case .trailing: "Right"
+    case .bottomLeading: "Bottom Left"
+    case .bottom: "Bottom"
+    case .bottomTrailing: "Bottom Right"
+    }
   }
 }
 

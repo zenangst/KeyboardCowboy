@@ -4,7 +4,7 @@ public extension ConfigurationFile {
   mutating func setWindowManagement(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, kind: Command.WindowManagement.Kind,
   ) throws {
-    guard let name = kind.editorName else { throw ConfigurationWriter.SaveError.unsupportedWindowManagement }
+    guard kind.isValid else { throw ConfigurationWriter.SaveError.unsupportedWindowManagement }
 
     var needsReview = false
     try editWorkflow(at: address) { workflow in
@@ -20,6 +20,7 @@ public extension ConfigurationFile {
           content: .windowManagement(.init(kind: kind, meta: previous.meta)), legacyPayload: row.legacyPayload,
         )
       } else {
+        let name = kind.editorName
         let command = Command.WindowManagement(kind: kind, meta: .init(name: name))
         workflow.commands.append(.init(
           id: command.meta.id, name: name, isEnabled: true, kind: "windowManagementCommand",
@@ -35,7 +36,7 @@ public extension ConfigurationFile {
 public extension ConfigurationDocument.CommandRow {
   var editableWindowManagement: Command.WindowManagement? {
     guard !id.isEmpty, kind == nil || kind == "windowManagementCommand",
-          case let .windowManagement(command) = content, command.kind.editorName != nil,
+          case let .windowManagement(command) = content, command.kind.isValid,
           canRoundTripLegacyPayload("windowManagementCommand", as: Command.WindowManagement.self)
     else { return nil }
 
@@ -44,11 +45,15 @@ public extension ConfigurationDocument.CommandRow {
 }
 
 private extension Command.WindowManagement.Kind {
-  var editorName: String? {
+  var editorName: String {
     switch self {
     case .center: "Center Window"
+    case .fullscreen: "Fill Usable Display with Padding"
+    case .move: "Move Window"
+    case .increaseSize: "Grow Window"
+    case .decreaseSize: "Shrink Window"
+    case .anchor: "Anchor Window"
     case .moveToNextDisplay: "Move to Next Display"
-    default: nil
     }
   }
 }

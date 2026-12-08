@@ -1,9 +1,14 @@
+import ApplicationCatalog
+import Commands
 import Configuration
 import Foundation
 import Testing
 @testable import WorkflowEditor
 
-@Test @MainActor func `Open App option saves use the editor revision and activation review`() async throws {
+@Test(arguments: [Command.Application.Action.open, .close, .hide, .unhide])
+@MainActor func `App action creation and edits use the editor revision and activation review`(
+  action: Command.Application.Action,
+) async throws {
   let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -12,9 +17,6 @@ import Testing
   try ConfigurationWriter.save(seed.edit, at: location)
   let original = try await ConfigurationWriter.prepareEdit(in: seed.edit.document) {
     try $0.editWorkflow(at: seed.address) { $0.commands = [] }
-    try $0.appendOpenApp(at: seed.address, application: .init(
-      bundleIdentifier: "com.example.App", bundleName: "Example", path: "/Example.app",
-    ), modifiers: [.background])
     try $0.editWorkflow(at: seed.address) { $0.keyboardActivation = .init(keyCode: 12, modifiers: [.control]) }
     $0.requiresActivationReview = false
   }
@@ -28,28 +30,48 @@ import Testing
     try await Task.sleep(for: .milliseconds(20))
   }
   editor.selectWorkflow(seed.address.workflowID)
-  let draft = try #require(editor.renameDraft())
+  let creation = try #require(editor.renameDraft())
+  let app = ApplicationCatalog.Application(bundleIdentifier: "com.example.App", bundleName: "Example", path: "/Example.app")
+  let initialOptions: Set<Command.Application.Modifier> = action == .open ? [.background] : []
+  try await editor.saveApplicationCommand(creation, commandID: nil, action: action, application: app, modifiers: initialOptions)
   let row = try #require(editor.selectedWorkflow?.commands.first)
-  let app = try #require(row.editableOpenAppCommand?.application)
-  #expect(draft.snapshot.file?.keyboardActivations().isEmpty == true)
+  let saved = try #require(row.editableApplicationCommand)
+  #expect(row.name == "\(action.displayValue) App")
+  #expect(row.isEnabled == true && row.id == saved.meta.id && UUID(uuidString: row.id) != nil)
+  #expect(saved.action == action && saved.application == app && saved.modifiers == initialOptions)
+  #expect(editor.document?.file?.requiresActivationReview == true)
+  let initialReview = try #require(editor.activationDraft())
+  #expect(initialReview.review.runnableWorkflows.map(\.id) == [seed.address.workflowID])
+  #expect(initialReview.review.keyboardActivations.isEmpty)
+  try await editor.approveActivation(initialReview)
 
-  try await editor.saveOpenApp(draft, commandID: row.id, application: app, modifiers: [.onlyIfNotRunning])
+  let draft = try #require(editor.renameDraft())
+  let target = ApplicationCatalog.Application(bundleIdentifier: "com.example.New", bundleName: "New", path: "/New.app")
+  let options: Set<Command.Application.Modifier> = action == .open ? [.switchSpace, .waitForAppToLaunch] : []
+
+  try await editor.saveApplicationCommand(draft, commandID: row.id, action: action, application: target, modifiers: options)
   let pending = try ConfigurationReader.load(from: location.url)
   let pendingFile = try #require(pending.file)
   #expect(pendingFile.requiresActivationReview)
   #expect(throws: ConfigurationFile.RunBlocker.pendingReview) {
     try pendingFile.workflowForRun(seed.address.workflowID)
   }
-  #expect(editor.selectedWorkflow?.commands.first?.editableOpenAppCommand?.modifiers == [.onlyIfNotRunning])
+  let updated = try #require(editor.selectedWorkflow?.commands.first?.editableApplicationCommand)
+  #expect(updated.action == action && updated.application == target && updated.modifiers == options)
   await #expect(throws: ConfigurationWriter.SaveError.conflict) {
-    try await editor.saveOpenApp(draft, commandID: row.id, application: app, modifiers: [])
+    try await editor.saveApplicationCommand(draft, commandID: row.id, action: action, application: app, modifiers: [])
+  }
+  await #expect(throws: EditorConfiguration.CommandDraftError.changedCommand) {
+    try await editor.reloadCommandDraft(draft, commandID: row.id)
   }
   #expect(try ConfigurationReader.read(from: location.url) == pending.source)
   let review = try #require(editor.activationDraft())
-  #expect(review.review.keyboardActivations.map(\.workflowID) == [seed.address.workflowID])
+  let expectedKeyboardWorkflows = action == .open ? [seed.address.workflowID] : []
+  #expect(review.review.runnableWorkflows.map(\.id) == [seed.address.workflowID])
+  #expect(review.review.keyboardActivations.map(\.workflowID) == expectedKeyboardWorkflows)
   try await editor.approveActivation(review)
   let approved = try ConfigurationReader.load(from: location.url)
-  #expect(approved.file?.keyboardActivations().map(\.workflowID) == [seed.address.workflowID])
+  #expect(approved.file?.keyboardActivations().map(\.workflowID) == expectedKeyboardWorkflows)
 
   observer.cancel()
   await observer.value

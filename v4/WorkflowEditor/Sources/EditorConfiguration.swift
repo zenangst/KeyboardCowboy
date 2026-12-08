@@ -316,9 +316,12 @@ final class EditorConfiguration {
     }
   }
 
-  func saveCommandText(_ draft: RenameDraft, commandID: String?, input: String) async throws {
+  func saveCommandText(
+    _ draft: RenameDraft, commandID: String?, input: String,
+    mode: Command.Text.Insertion.Mode? = nil, actions: Set<Command.Text.Insertion.Action>? = nil,
+  ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setCommandText(at: draft.address, commandID: commandID, input: input)
+      try file.setCommandText(at: draft.address, commandID: commandID, input: input, mode: mode, actions: actions)
     }
   }
 
@@ -330,26 +333,32 @@ final class EditorConfiguration {
 
   func saveOpenCommand(
     _ draft: RenameDraft, commandID: String?, path: String, application: ApplicationCatalog.Application?,
+    reuseBrowserTab: Bool? = nil,
   ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setOpenCommand(at: draft.address, commandID: commandID, path: path, application: application)
+      try file.setOpenCommand(
+        at: draft.address, commandID: commandID, path: path, application: application, reuseBrowserTab: reuseBrowserTab,
+      )
     }
   }
 
-  func saveOpenApp(
+  func saveApplicationCommand(
+    _ draft: RenameDraft, commandID: String?, action: Command.Application.Action, application: ApplicationCatalog.Application,
+    modifiers: Set<Command.Application.Modifier>,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setApplicationCommand(
+        at: draft.address, commandID: commandID, action: action, application: application, modifiers: modifiers,
+      )
+    }
+  }
+
+  func saveKeyboardPeek(
     _ draft: RenameDraft, commandID: String, application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>,
   ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setOpenApp(at: draft.address, commandID: commandID, application: application, modifiers: modifiers)
-    }
-  }
-
-  func addOpenApp(
-    _ draft: RenameDraft, application: ApplicationCatalog.Application, modifiers: Set<Command.Application.Modifier>,
-  ) async throws {
-    try await saveWorkflow(draft) { file in
-      try file.appendOpenApp(at: draft.address, application: application, modifiers: modifiers)
+      try file.setKeyboardPeek(at: draft.address, commandID: commandID, application: application, modifiers: modifiers)
     }
   }
 
@@ -359,11 +368,17 @@ final class EditorConfiguration {
     }
   }
 
+  func saveInlineAppleScript(_ draft: RenameDraft, commandID: String?, source: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setInlineAppleScript(at: draft.address, commandID: commandID, source: source)
+    }
+  }
+
   func saveMenuBar(
-    _ draft: RenameDraft, commandID: String?, names: [String], application: ApplicationCatalog.Application?,
+    _ draft: RenameDraft, commandID: String?, tokens: [Command.MenuBar.Token], application: ApplicationCatalog.Application?,
   ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setMenuBar(at: draft.address, commandID: commandID, names: names, application: application)
+      try file.setMenuBar(at: draft.address, commandID: commandID, tokens: tokens, application: application)
     }
   }
 

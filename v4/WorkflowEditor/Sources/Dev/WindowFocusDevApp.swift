@@ -10,6 +10,8 @@
     @State private var feature = Feature.windowFocus
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
     @State private var text = "Example text"
+    @State private var textMode: Command.Text.Insertion.Mode = .instant
+    @State private var textInsertsReturn = false
 
     var body: some Scene {
       Window("Window Focus Dev", id: "window-focus-dev") {
@@ -20,7 +22,7 @@
           }
           switch feature {
           case .windowFocus: WindowFocusFields(kind: $kind)
-          case .text: TextCommandFields(text: $text)
+          case .text: TextCommandFields(text: $text, mode: $textMode, insertsReturn: $textInsertsReturn)
           }
         }
         .surface(BonzaiBrand.keyboardCowboy.card)

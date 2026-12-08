@@ -8,7 +8,7 @@ public extension Command {
     }
 
     public struct Insertion: MetaDataProviding {
-      public enum Mode: String, Codable, Sendable { case instant = "Instant", paste = "Paste", typing = "Typing" }
+      public enum Mode: String, Codable, CaseIterable, Sendable { case instant = "Instant", paste = "Paste", typing = "Typing" }
       public enum Action: String, Codable, Sendable { case insertEnter }
 
       public let input: String

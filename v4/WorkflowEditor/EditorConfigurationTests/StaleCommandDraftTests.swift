@@ -12,7 +12,7 @@ import Testing
     }
     try external.document.source.write(to: location.url, options: .atomic)
     await #expect(throws: ConfigurationWriter.SaveError.conflict) {
-      try await configuration.saveCommandText(draft, commandID: commandID, input: proposedText)
+      try await configuration.saveCommandText(draft, commandID: commandID, input: proposedText, mode: .paste, actions: [.insertEnter])
     }
     try await waitForRevision(external.document, in: configuration)
 
@@ -23,7 +23,7 @@ import Testing
     #expect(configuration.matches(reviewed))
     #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
 
-    try await configuration.saveCommandText(reviewed, commandID: commandID, input: proposedText)
+    try await configuration.saveCommandText(reviewed, commandID: commandID, input: proposedText, mode: .paste, actions: [.insertEnter])
     let saved = try ConfigurationReader.load(from: location.url)
     let savedFile = try #require(saved.file)
     let savedWorkflow = try savedFile.workflow(at: draft.address)
@@ -34,6 +34,7 @@ import Testing
     }
 
     #expect(insertion.input == proposedText)
+    #expect(insertion.mode == .paste && insertion.actions == [.insertEnter])
     #expect(savedWorkflow.name == "External name")
     #expect(savedRow.id == commandID)
     #expect(savedRow.name == row.name)
@@ -70,7 +71,7 @@ enum ExternalCommandChange: CaseIterable {
     let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
       switch change {
       case .edited:
-        try file.setCommandText(at: draft.address, commandID: commandID, input: "Concurrent edit")
+        try file.setCommandText(at: draft.address, commandID: commandID, input: "Original text", mode: .typing)
       case .deleted:
         try file.removeCommand(commandID, at: draft.address)
       case .duplicated:

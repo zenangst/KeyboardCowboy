@@ -9,13 +9,14 @@ private let fixture = URL(filePath: #filePath)
   .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures/SavedNestedWorkflow.json")
 
-@Test func nestedWorkflowFixturePlansTheChildInline() throws {
+@Test func `nested workflow fixture plans the child inline`() throws {
   let document = try ConfigurationReader.load(from: fixture)
   let file = try #require(document.file)
   let parent = file.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = file.executionSupport(for: parent), steps.count == 2,
-        case .runWorkflow(let call, let child) = steps[0], child.count == 1,
-        case .shortcut(let shortcut) = child[0], case .text(let text) = steps[1] else {
+  guard case let .steps(steps) = file.executionSupport(for: parent), steps.count == 2,
+        case let .runWorkflow(call, child) = steps[0], child.count == 1,
+        case let .shortcut(shortcut) = child[0], case let .text(text) = steps[1]
+  else {
     Issue.record("Expected Shortcut child followed by parent Text")
     return
   }
@@ -26,7 +27,7 @@ private let fixture = URL(filePath: #filePath)
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["parent", "child"])
 }
 
-@Test func nestedWorkflowCallsRemainManualEvenWhenTheirChildIsTriggerEligible() throws {
+@Test func `nested workflow calls remain manual even when their child is trigger eligible`() throws {
   let document = try ConfigurationReader.load(from: fixture)
   var file = try #require(document.file)
   let focusDocument = try ConfigurationReader.load(
@@ -50,7 +51,7 @@ private let fixture = URL(filePath: #filePath)
 }
 
 @Test(arguments: ["missing", "duplicate", "disabled", "disabledGroup", "cycle", "unsupported", "tooManyCalls"])
-func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throws {
+func `invalid nested workflow graphs are rejected before execution`(reason: String) throws {
   let document = try ConfigurationReader.load(from: fixture)
   var file = try #require(document.file)
   var workflows = file.configurations[0].groups[0].workflows
@@ -74,7 +75,7 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
   case "tooManyCalls": workflows[0].commands = Array(repeating: workflows[0].commands[0], count: 257)
   default:
     let invalid = Data(#"{"id":"bad","name":"Bad","content":{"unsupported":{}}}"#.utf8)
-    workflows[1].commands = [try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: invalid)]
+    workflows[1].commands = try [JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: invalid)]
   }
   file.configurations[0].groups[0].workflows = workflows
   guard case .unsupported = file.executionSupport(for: workflows[0]) else {
@@ -85,7 +86,7 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
   #expect(!file.activationReview().runnableWorkflows.contains { $0.id == "parent" })
 }
 
-@Test func nestedWorkflowCanReadParentVariablesAndProduceOpenDestinations() throws {
+@Test func `nested workflow can read parent variables and produce open destinations`() throws {
   let document = try ConfigurationReader.load(from: fixture)
   var file = try #require(document.file)
   var workflows = file.configurations[0].groups[0].workflows
@@ -101,10 +102,10 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
   func row(_ data: Data) throws -> ConfigurationDocument.CommandRow {
     try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: data)
   }
-  workflows[0].commands = [try row(parentProducer), workflows[0].commands[0], try row(parentOpen)]
-  workflows[1].commands = [try row(childOpen)]
+  workflows[0].commands = try [row(parentProducer), workflows[0].commands[0], row(parentOpen)]
+  workflows[1].commands = try [row(childOpen)]
   file.configurations[0].groups[0].workflows = workflows
-  guard case .steps(let steps) = file.executionSupport(for: workflows[0]) else {
+  guard case let .steps(steps) = file.executionSupport(for: workflows[0]) else {
     Issue.record("Expected Open references to resolve structurally across the call")
     return
   }
@@ -114,4 +115,16 @@ func invalidNestedWorkflowGraphsAreRejectedBeforeExecution(reason: String) throw
     Issue.record("Child must not assume inherited variables when run by itself")
     return
   }
+}
+
+@Test func `Open can use an earlier called workflow output`() throws {
+  let saved = try ConfigurationReader.load(from: fixture)
+  var file = try #require(saved.file)
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "fixture", groupID: "nested", workflowID: "parent")
+  let path = "$result"
+  try file.setOpenCommand(at: address, commandID: nil, path: path, application: nil)
+  let workflow = try file.workflow(at: address)
+  let row = try #require(workflow.commands.last)
+  #expect(file.editableOpenCommand(at: address, commandID: row.id)?.path == path)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["parent", "child"])
 }

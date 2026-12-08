@@ -10,10 +10,12 @@ extension DetailSplit {
   struct CommandsSection: View {
     private struct Draft {
       enum Kind {
-        case windowFocus, text, inputSource, open, workflowCall([ConfigurationFile.WorkflowCallTarget])
-        case openApp(allowsBackground: Bool)
+        case windowFocus, text, inputSource, workflowCall([ConfigurationFile.WorkflowCallTarget])
+        case open(savedReuse: Bool)
+        case application(Command.Application.Action)
         case sentKeystrokes, windowTiling, windowTidy, windowManagement, menuBar
         case mouseClick, uiElementButton
+        case windowSystem, appFocus, inlineAppleScript
         case runShortcut(savedIdentifier: String)
         case repeatLastWorkflow, activateLastApplication
       }
@@ -28,10 +30,13 @@ extension DetailSplit {
         case .windowTiling: commandID == nil ? "New Window Tiling Command" : "Edit Window Tiling Command"
         case .windowTidy: commandID == nil ? "New Tidy Windows Command" : "Edit Tidy Windows Command"
         case .windowManagement: commandID == nil ? "New Window Management Command" : "Edit Window Management Command"
+        case .windowSystem: commandID == nil ? "New Window System Command" : "Edit Window System Command"
         case .text: commandID == nil ? "New Text Command" : "Edit Text Command"
         case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
         case .open: commandID == nil ? "New Open Command" : "Edit Open Command"
-        case .openApp: commandID == nil ? "New Open App" : "Edit Open App"
+        case let .application(action): "\(commandID == nil ? "New" : "Edit") \(action.displayValue) App"
+        case .appFocus: commandID == nil ? "New App Focus" : "Edit App Focus"
+        case .inlineAppleScript: commandID == nil ? "New Inline AppleScript" : "Edit Inline AppleScript"
         case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
         case .sentKeystrokes: commandID == nil ? "New Send Keystrokes Command" : "Edit Sent Keystrokes"
         case .menuBar: commandID == nil ? "New Menu Bar Command" : "Edit Menu Bar Command"
@@ -70,9 +75,14 @@ extension DetailSplit {
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
     @State private var tiling: Command.WindowTiling.Kind = .left
     @State private var tidyRules: [WindowTidyFields.Item] = []
-    @State private var windowManagementKind: Command.WindowManagement.Kind = .center
+    @State private var windowManagement = WindowManagementFields.Draft(.center)
+    @State private var windowSystemKind: Command.WindowSystem.Kind = .fillAllOpenWindows
+    @State private var appFocus = AppFocusFields.Values()
     @State private var input = ""
+    @State private var textMode: Command.Text.Insertion.Mode = .instant
+    @State private var textInsertsReturn = false
     @State private var application: ApplicationCatalog.Application?
+    @State private var reuseSafariTab = false
     @State private var openAppModifiers: Set<Command.Application.Modifier> = []
     @State private var workflowID = ""
     @State private var inputSourceID = ""
@@ -123,6 +133,8 @@ extension DetailSplit {
                 Button("Window Tiling") { editTiling(.left) }
                 Button("Window Management") { editWindowManagement(.center) }
                 Button("Tidy Windows") { editWindowTidy() }
+                Button("Fill All Open Windows") { editWindowSystem(.fillAllOpenWindows) }
+                Button("Minimize All Open Windows") { editWindowSystem(.minimizeAllOpenWindows) }
               }
               Menu("Input") {
                 Button("Insert Text") { editText() }
@@ -131,8 +143,12 @@ extension DetailSplit {
                 Button("Mouse Click") { editMouseClick() }
               }
               Menu("Apps & System") {
-                Button("Open") { editAppTarget(.open, application: nil, commandID: nil) }
-                Button("Open App") { editOpenApp() }
+                Button("Open") { editOpen() }
+                Button("Open App") { editApplication(.open) }
+                Button("Close App") { editApplication(.close) }
+                Button("Hide App") { editApplication(.hide) }
+                Button("Unhide App") { editApplication(.unhide) }
+                Button("App Focus") { editAppFocus() }
                 Button("Activate Last Application") { newActivateLastApplication() }
                 Button("Menu Bar") { editMenuBar() }
                 let buttonTitle: LocalizedStringKey = commands.isEmpty
@@ -146,6 +162,7 @@ extension DetailSplit {
               }
               Menu("Workflow") {
                 Button("Run Shortcut") { editRunShortcut() }
+                Button("Inline AppleScript") { editInlineAppleScript() }
                 Button("Run Workflow") { editWorkflowCall() }
                 Button("Repeat Last Workflow") { newRepeatLastWorkflow() }
               }
@@ -298,20 +315,40 @@ extension DetailSplit {
         guard let command = row.editableWindowManagement else { return nil }
 
         return { editWindowManagement(command.kind, commandID: row.id) }
+      case .windowSystem:
+        guard let command = row.editableWindowSystem else { return nil }
+
+        return { editWindowSystem(command.kind, commandID: row.id) }
       case let .text(command) where row.kind == nil || row.kind == "textCommand":
         guard case let .insertText(insertion) = command.kind else { return nil }
 
-        return { editText(insertion.input, commandID: row.id) }
+        return { editText(insertion, commandID: row.id) }
       case let .inputSource(command):
         return { editInputSource(command.inputSourceID, commandID: row.id) }
       case .open:
-        guard let command = row.editableOpenCommand else { return nil }
+        let command = row.editableOpenCommand ?? configuration.workflowAddress.flatMap { address in
+          configuration.document?.file?.editableOpenCommand(at: address, commandID: row.id)
+        }
+        guard let command else { return nil }
 
-        return { editAppTarget(.open, application: command.application, commandID: row.id, path: command.path) }
+        return { editOpen(command, commandID: row.id) }
+      case let .application(command) where command.action == .peek:
+        guard let draft = configuration.renameDraft(),
+              let peek = draft.snapshot.file?.editableKeyboardPeek(at: draft.address, commandID: row.id) else { return nil }
+
+        return { editApplication(.peek, command: peek, commandID: row.id) }
       case .application:
-        guard let command = row.editableOpenAppCommand else { return nil }
+        guard let command = row.editableApplicationCommand else { return nil }
 
-        return { editOpenApp(command, commandID: row.id) }
+        return { editApplication(command.action, command: command, commandID: row.id) }
+      case .appFocus:
+        guard let command = row.editableAppFocus else { return nil }
+
+        return { editAppFocus(command, commandID: row.id) }
+      case .script:
+        guard let script = row.editableInlineAppleScript else { return nil }
+
+        return { editInlineAppleScript(script.source, commandID: row.id) }
       case let .runWorkflow(command) where row.kind == nil || row.kind == "runWorkflow":
         return { editWorkflowCall(command.workflowID, commandID: row.id) }
       case .keyboardSequence:
@@ -319,9 +356,9 @@ extension DetailSplit {
 
         return { editSentKeystrokes(command, commandID: row.id) }
       case .menuBar:
-        guard let path = row.editableMenuBarPath else { return nil }
+        guard let command = row.editableMenuBarCommand else { return nil }
 
-        return { editMenuBar(commandID: row.id, names: path.names, application: path.command.application) }
+        return { editMenuBar(command, commandID: row.id) }
       case .mouse:
         guard let command = row.editableMouseClick, case let .click(.focused(anchor)) = command.kind else { return nil }
 
@@ -370,15 +407,27 @@ extension DetailSplit {
         if command.editableWindowTidy == nil {
           Text("Read-only in Editor")
         }
-      case let .windowSystem(value): commandDetails(value)
+      case let .windowSystem(value):
+        commandDetails(value)
+        if command.editableWindowSystem == nil {
+          Text("Read-only in Editor")
+        }
       case .dismissNotification: dismissNotificationDetails()
       case let .inputSource(value): commandDetails(value, inputSources: inputSources)
       case let .open(value): commandDetails(value)
       case let .application(value): commandDetails(value)
-      case let .appFocus(value): commandDetails(value)
+      case let .appFocus(value):
+        commandDetails(value)
+        if command.editableAppFocus == nil {
+          Text("Read-only in Editor")
+        }
       case let .text(value): commandDetails(value)
       case let .shortcut(value): commandDetails(value)
-      case let .script(value): commandDetails(value)
+      case let .script(value):
+        commandDetails(value)
+        if command.editableInlineAppleScript == nil {
+          Text("Read-only in Editor")
+        }
       case let .mouse(value):
         commandDetails(value)
         if command.editableMouseClick == nil {
@@ -421,16 +470,38 @@ extension DetailSplit {
         case .windowFocus: WindowFocusFields(kind: $kind, initialFocus: $keyboardFocus)
         case .windowTiling: WindowTilingFields(kind: $tiling, initialFocus: $keyboardFocus)
         case .windowTidy: WindowTidyFields(items: $tidyRules, initialFocus: $keyboardFocus)
-        case .windowManagement: WindowManagementFields(kind: $windowManagementKind, initialFocus: $keyboardFocus)
-        case .text: TextCommandFields(text: $input, initialFocus: $keyboardFocus)
+        case .windowManagement: WindowManagementFields(draft: $windowManagement, initialFocus: $keyboardFocus)
+        case .windowSystem: WindowSystemFields(kind: $windowSystemKind, initialFocus: $keyboardFocus)
+        case .text:
+          TextCommandFields(text: $input, mode: $textMode, insertsReturn: $textInsertsReturn, initialFocus: $keyboardFocus)
         case .inputSource: inputSourceFields(selection: $inputSourceID, inputSources: inputSources, initialFocus: $keyboardFocus)
         case .open:
-          TextField("URL or File Path", text: $input)
+          TextField("Destination", text: $input, prompt: Text("URL, file path, or $PASTEBOARD"))
             .focused($keyboardFocus, equals: .editor)
+          Text("Use a URL or local path, or include a context variable or $name from an earlier command.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help(Command.ContextVariable.allCases.map { "$" + $0.rawValue }.joined(separator: ", "))
           AppTargetPicker(application: $application, mode: .openWith)
-        case let .openApp(allowsBackground):
-          AppTargetPicker(application: $application, mode: .required, initialFocus: $keyboardFocus)
-          OpenAppOptions(modifiers: $openAppModifiers, allowsBackground: allowsBackground)
+          if Command.Open.canEditSafariTabReuse(path: input, application: application) {
+            Toggle("Reuse Safari Tab", isOn: $reuseSafariTab)
+          }
+        case let .application(action):
+          AppTargetPicker(
+            application: $application, mode: action == .peek ? .keyboardPeek : .required, initialFocus: $keyboardFocus,
+          )
+          if action == .open || action == .peek {
+            OpenAppOptions(modifiers: $openAppModifiers, action: action)
+          }
+          if action == .peek {
+            Text("Uses the saved shortcut, which consumes its keystrokes. Changes require activation review.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        case .appFocus:
+          AppFocusFields(values: $appFocus, initialFocus: $keyboardFocus)
+        case .inlineAppleScript:
+          InlineAppleScriptFields(source: $input, initialFocus: $keyboardFocus)
         case let .workflowCall(targets):
           Picker("Target Workflow", selection: $workflowID) {
             if workflowID.isEmpty, draft.commandID == nil {
@@ -514,14 +585,18 @@ extension DetailSplit {
 
     private func canSave(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .windowFocus, .windowTiling, .windowManagement, .repeatLastWorkflow, .activateLastApplication, .mouseClick: true
+      case .windowFocus, .windowTiling, .repeatLastWorkflow, .activateLastApplication, .mouseClick: true
+      case .windowManagement: windowManagement.kind != nil
+      case .windowSystem: true
       case .windowTidy: tidyRules.allSatisfy(\.rule.isValid)
       case .text, .open: !input.isEmpty
-      case .openApp: application != nil
+      case .application: application != nil
+      case .appFocus: appFocus.bundleIdentifier != nil
+      case .inlineAppleScript: ConfigurationFile.isValidInlineAppleScriptSource(input)
       case .inputSource: inputSources.contains { $0.id == inputSourceID }
       case let .workflowCall(targets): targets.contains { $0.id == workflowID }
       case .sentKeystrokes: SentKeystrokeFields.validKeys(in: sentKeystrokes) != nil
-      case .menuBar: !menuPath.isEmpty && menuPath.allSatisfy { Command.MenuBar.isValidMenuItemName($0.name) }
+      case .menuBar: !menuPath.isEmpty && menuPath.allSatisfy(\.isValid)
       case .uiElementButton: Command.UIElement.isValidMatchValue(input)
       case .runShortcut: !input.isEmpty
       }
@@ -535,10 +610,12 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .windowFocus)
     }
 
-    private func editText(_ input: String = "", commandID: String? = nil) {
+    private func editText(_ insertion: Command.Text.Insertion? = nil, commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 
-      self.input = input
+      input = insertion?.input ?? ""
+      textMode = insertion?.mode ?? .instant
+      textInsertsReturn = insertion?.actions.contains(.insertEnter) == true
       error = nil
       draft = Draft(revision: revision, commandID: commandID, kind: .text)
     }
@@ -562,9 +639,17 @@ extension DetailSplit {
     private func editWindowManagement(_ kind: Command.WindowManagement.Kind, commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 
-      windowManagementKind = kind
+      windowManagement = .init(kind)
       error = nil
       draft = Draft(revision: revision, commandID: commandID, kind: .windowManagement)
+    }
+
+    private func editWindowSystem(_ kind: Command.WindowSystem.Kind, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      windowSystemKind = kind
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .windowSystem)
     }
 
     private func refreshInputSources() {
@@ -579,26 +664,41 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .inputSource)
     }
 
-    private func editAppTarget(
-      _ kind: Draft.Kind, application: ApplicationCatalog.Application?, commandID: String?, path: String = "",
+    private func editOpen(_ command: Command.Open? = nil, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      input = command?.path ?? ""
+      application = command?.application
+      reuseSafariTab = command?.reuseBrowserTab == true
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .open(savedReuse: reuseSafariTab))
+    }
+
+    private func editAppFocus(_ command: Command.AppFocus? = nil, commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      appFocus = .init(command)
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .appFocus)
+    }
+
+    private func editInlineAppleScript(_ source: String = "", commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      input = source
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .inlineAppleScript)
+    }
+
+    private func editApplication(
+      _ action: Command.Application.Action, command: Command.Application? = nil, commandID: String? = nil,
     ) {
       guard let revision = configuration.renameDraft() else { return }
 
-      input = path
-      self.application = application
-      error = nil
-      draft = Draft(revision: revision, commandID: commandID, kind: kind)
-    }
-
-    private func editOpenApp(_ command: Command.Application? = nil, commandID: String? = nil) {
-      guard let revision = configuration.renameDraft() else { return }
-
       application = command?.application
-      openAppModifiers = command?.modifiers.intersection(ConfigurationFile.newOpenAppModifiers) ?? []
+      openAppModifiers = command?.modifiers ?? []
       error = nil
-      draft = Draft(revision: revision, commandID: commandID, kind: .openApp(
-        allowsBackground: command?.modifiers.contains(.switchSpace) != true,
-      ))
+      draft = Draft(revision: revision, commandID: commandID, kind: .application(action))
     }
 
     private func newActivateLastApplication() {
@@ -638,13 +738,11 @@ extension DetailSplit {
       }
     }
 
-    private func editMenuBar(
-      commandID: String? = nil, names: [String] = [""], application: ApplicationCatalog.Application? = nil,
-    ) {
+    private func editMenuBar(_ command: Command.MenuBar? = nil, commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 
-      menuPath = names.map { MenuBarPathFields.Item(name: $0) }
-      self.application = application
+      menuPath = (command?.tokens ?? [.menuItem(name: "")]).map(MenuBarPathFields.Item.init)
+      application = command?.application
       error = nil
       draft = Draft(revision: revision, commandID: commandID, kind: .menuBar)
     }
@@ -698,6 +796,14 @@ extension DetailSplit {
           case .repeatLastWorkflow:
             try file.checkRepeatLastWorkflowEligibility(at: revision.address)
             reviewedKind = draft.kind
+          case .application(.peek):
+            guard let commandID = draft.commandID,
+                  file.editableKeyboardPeek(at: revision.address, commandID: commandID) != nil
+            else {
+              throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+            }
+
+            reviewedKind = draft.kind
           case .uiElementButton:
             if draft.commandID == nil, !workflow.commands.isEmpty {
               throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
@@ -725,14 +831,19 @@ extension DetailSplit {
       let kind = kind
       let tiling = tiling
       let tidyRules = tidyRules.map(\.rule)
-      let windowManagementKind = windowManagementKind
+      let windowManagementKind = windowManagement.kind
+      let windowSystemKind = windowSystemKind
+      let appFocus = appFocus
       let input = input
+      let textMode = textMode
+      let textActions: Set<Command.Text.Insertion.Action> = textInsertsReturn ? [.insertEnter] : []
       let inputSourceID = inputSourceID
       let application = application
+      let reuseSafariTab = reuseSafariTab
       let openAppModifiers = openAppModifiers
       let workflowID = workflowID
       let sentKeystrokes = sentKeystrokes
-      let menuNames = menuPath.map(\.name)
+      let menuTokens = menuPath.map(\.token)
       let mouseAnchor = mouseAnchor
       let buttonProperty = buttonProperty
       let shortcutVariableName = shortcutVariableName
@@ -747,25 +858,47 @@ extension DetailSplit {
           case .windowTidy:
             try await configuration.saveWindowTidy(draft.revision, commandID: draft.commandID, rules: tidyRules)
           case .windowManagement:
+            guard let windowManagementKind else { throw ConfigurationWriter.SaveError.unsupportedWindowManagement }
+
             try await configuration.saveWindowManagement(draft.revision, commandID: draft.commandID, kind: windowManagementKind)
+          case .windowSystem:
+            try await configuration.saveWindowSystem(draft.revision, commandID: draft.commandID, kind: windowSystemKind)
           case .text:
-            try await configuration.saveCommandText(draft.revision, commandID: draft.commandID, input: input)
+            try await configuration.saveCommandText(
+              draft.revision, commandID: draft.commandID, input: input, mode: textMode, actions: textActions,
+            )
           case .inputSource:
             try await configuration.saveInputSource(draft.revision, commandID: draft.commandID, inputSourceID: inputSourceID)
-          case .open:
+          case let .open(savedReuse):
             try await configuration.saveOpenCommand(
               draft.revision, commandID: draft.commandID, path: input, application: application,
+              reuseBrowserTab: reuseSafariTab == savedReuse ? nil : reuseSafariTab,
             )
-          case .openApp:
+          case .application(.peek):
+            guard let commandID = draft.commandID, let application else {
+              throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+            }
+
+            try await configuration.saveKeyboardPeek(
+              draft.revision, commandID: commandID, application: application, modifiers: openAppModifiers,
+            )
+          case let .application(action):
             guard let application else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
 
-            if let commandID = draft.commandID {
-              try await configuration.saveOpenApp(
-                draft.revision, commandID: commandID, application: application, modifiers: openAppModifiers,
-              )
-            } else {
-              try await configuration.addOpenApp(draft.revision, application: application, modifiers: openAppModifiers)
+            try await configuration.saveApplicationCommand(
+              draft.revision, commandID: draft.commandID, action: action, application: application, modifiers: openAppModifiers,
+            )
+          case .appFocus:
+            guard let bundleIdentifier = appFocus.bundleIdentifier else {
+              throw ConfigurationWriter.SaveError.invalidAppFocusTarget
             }
+
+            try await configuration.saveAppFocus(
+              draft.revision, commandID: draft.commandID, bundleIdentifier: bundleIdentifier,
+              tiling: appFocus.tiling, createNewWindow: appFocus.createNewWindow, hideOtherApps: appFocus.hideOtherApps,
+            )
+          case .inlineAppleScript:
+            try await configuration.saveInlineAppleScript(draft.revision, commandID: draft.commandID, source: input)
           case .workflowCall:
             try await configuration.saveWorkflowCall(draft.revision, commandID: draft.commandID, workflowID: workflowID)
           case .sentKeystrokes:
@@ -776,7 +909,7 @@ extension DetailSplit {
             try await configuration.saveSentKeystrokes(draft.revision, commandID: draft.commandID, keys: keys)
           case .menuBar:
             try await configuration.saveMenuBar(
-              draft.revision, commandID: draft.commandID, names: menuNames, application: application,
+              draft.revision, commandID: draft.commandID, tokens: menuTokens, application: application,
             )
           case .mouseClick:
             try await configuration.saveMouseClick(draft.revision, commandID: draft.commandID, anchor: mouseAnchor)

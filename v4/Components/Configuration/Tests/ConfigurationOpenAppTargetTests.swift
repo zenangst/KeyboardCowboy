@@ -1,3 +1,4 @@
+import ApplicationCatalog
 import Commands
 @testable import Configuration
 import Foundation
@@ -86,6 +87,65 @@ func `Open App target edits preserve options and only require review for assigne
         at: address, commandID: "app",
         application: .init(bundleIdentifier: "com.example.*", bundleName: "Invalid", path: "/Invalid.app"),
       )
+    }
+  }
+}
+
+@Test(arguments: [Command.Application.Action.close, .hide, .unhide])
+func `App action target edits preserve round-trippable legacy data and metadata`(_ action: Command.Application.Action) async throws {
+  var previous = command
+  previous.action = action
+  previous.modifiers = []
+  let envelope = try JSONEncoder().encode(["applicationCommand": previous])
+  let row = appRow(previous, legacyPayload: LegacyJSON(String(decoding: envelope, as: UTF8.self)))
+  let original = try appSnapshot([row], assigned: true)
+  let target = ApplicationCatalog.Application(bundleIdentifier: "com.example.New", bundleName: "New", path: "/New.app")
+
+  let edit = try await ConfigurationWriter.prepareEdit(in: original) {
+    try $0.setApplicationCommand(at: address, commandID: row.id, action: action, application: target)
+  }
+  let updated = try #require(edit.document.file).workflow(at: address).commands[0]
+  let result = try #require(updated.editableApplicationCommand)
+  #expect(result.action == action && result.application == target && result.modifiers.isEmpty)
+  #expect(result.meta == previous.meta)
+  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+  #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
+  #expect(edit.document.file?.requiresActivationReview == true)
+
+  let lossyPayload = LegacyJSON(String(decoding: envelope, as: UTF8.self).replacingOccurrences(
+    of: #""applicationCommand":{"#, with: #""applicationCommand":{"future":true,"#,
+  ))
+  let lossyRow = appRow(previous, legacyPayload: lossyPayload)
+  let lossy = try appSnapshot([lossyRow])
+  #expect(lossyRow.editableApplicationCommand == nil)
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
+    try await ConfigurationWriter.prepareEdit(in: lossy) {
+      try $0.setApplicationCommand(at: address, commandID: row.id, action: action, application: target)
+    }
+  }
+}
+
+@Test func `App actions reject Peek, non-open launch options, and changing the action of a saved command`() async throws {
+  let original = try appSnapshot([appRow()])
+  let target = command.application
+  for action in [Command.Application.Action.close, .hide, .unhide, .peek] {
+    var unsupported = command
+    unsupported.action = action
+    #expect(appRow(unsupported).editableApplicationCommand == nil)
+    await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
+      try await ConfigurationWriter.prepareEdit(in: original) {
+        try $0.setApplicationCommand(at: address, commandID: nil, action: action, application: target, modifiers: [.hidden])
+      }
+    }
+    await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
+      try await ConfigurationWriter.prepareEdit(in: original) {
+        try $0.setApplicationCommand(at: address, commandID: "app", action: action, application: target)
+      }
+    }
+  }
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
+    try await ConfigurationWriter.prepareEdit(in: original) {
+      try $0.setApplicationCommand(at: address, commandID: nil, action: .peek, application: target)
     }
   }
 }

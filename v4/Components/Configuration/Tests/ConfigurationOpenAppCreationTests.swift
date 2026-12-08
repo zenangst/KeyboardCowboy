@@ -14,6 +14,7 @@ struct ConfigurationOpenAppCreationTests {
 
   @Test(arguments: [
     Set<Command.Application.Modifier>(), [.background], [.onlyIfNotRunning], [.background, .onlyIfNotRunning],
+    [.background, .hidden, .waitForAppToLaunch], [.switchSpace], [.switchSpace, .onlyIfNotRunning, .waitForAppToLaunch],
   ])
   func `Open App appends a runnable saved command without changing existing rows`(
     modifiers: Set<Command.Application.Modifier>,
@@ -42,10 +43,9 @@ struct ConfigurationOpenAppCreationTests {
   }
 
   @Test(arguments: [
-    Set<Command.Application.Modifier>([.hidden]), [.waitForAppToLaunch],
-    [.switchSpace], [.switchSpace, .background],
+    Set<Command.Application.Modifier>([.switchSpace, .background]), [.switchSpace, .hidden],
   ])
-  func `Open App rejects flags outside the creation options`(modifiers: Set<Command.Application.Modifier>) async throws {
+  func `Open App rejects incompatible launch options`(modifiers: Set<Command.Application.Modifier>) async throws {
     let original = try Self.snapshot()
     await #expect(throws: ConfigurationWriter.SaveError.invalidOpenAppModifiers) {
       try await Self.add(to: original, modifiers: modifiers)

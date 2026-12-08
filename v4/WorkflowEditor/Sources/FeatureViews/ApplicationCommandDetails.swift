@@ -17,6 +17,9 @@ extension DetailSplit.CommandsSection {
     return VStack(alignment: .leading) {
       Text("\(Text(action)) \(target)")
         .commandSummary(lines: 1)
+      if command.action == .peek {
+        Text("Keyboard only · Requires a saved shortcut that consumes input")
+      }
       ForEach(Command.Application.Modifier.allCases.filter { command.modifiers.contains($0) }, id: \.self) {
         Text($0.displayValue)
       }
@@ -40,13 +43,15 @@ extension DetailSplit.CommandsSection {
         Text("Hide other apps")
       }
       if let tiling = command.tiling {
-        Text("Tiling: \(Text(tilingTitle(tiling)))")
+        Text("Tiling: \(Text(tiling.title))")
       }
     }
   }
+}
 
-  private func tilingTitle(_ tiling: Command.AppFocus.Tiling) -> LocalizedStringKey {
-    switch tiling {
+extension Command.AppFocus.Tiling {
+  var title: LocalizedStringKey {
+    switch self {
     case .fill: "Fill"
     case .center: "Center"
     case .arrangeLeftRight: "Arrange Left–Right"

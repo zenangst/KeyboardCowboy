@@ -49,6 +49,11 @@ public extension Command {
       return url
     }
 
+    public static func canEditSafariTabReuse(path: String, application: ApplicationCatalog.Application?) -> Bool {
+      application?.bundleIdentifier.lowercased() == "com.apple.safari"
+        && !path.utf8.contains(0) && webURL(path) != nil
+    }
+
     public static func isBundleIdentifier(_ value: String) -> Bool {
       let characters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
       let parts = value.split(separator: ".", omittingEmptySubsequences: false)

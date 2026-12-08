@@ -3,23 +3,22 @@ import Commands
 
 public extension ConfigurationFile {
   mutating func setMenuBar(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, names: [String],
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, tokens: [Command.MenuBar.Token],
     application: ApplicationCatalog.Application?,
   ) throws {
     var needsReview = false
     try editWorkflow(at: address) { workflow in
       let name = "Menu Bar"
-      let tokens = names.map(Command.MenuBar.Token.menuItem)
       if let commandID {
         guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
-              let previous = workflow.commands[index].editableMenuBarPath
+              let previous = workflow.commands[index].editableMenuBarCommand
         else { throw ConfigurationWriter.SaveError.unsupportedMenuBarCommand }
 
-        let sameTarget = previous.command.application == application
-        if sameTarget, previous.names.elementsEqual(names, by: { $0.utf8.elementsEqual($1.utf8) }) { return }
+        let sameTarget = previous.application == application
+        if sameTarget, previous.tokens.elementsEqual(tokens, by: { $0.hasSameTitles(as: $1) }) { return }
 
-        let target = sameTarget ? previous.command.application : application
-        let command = Command.MenuBar(application: target, tokens: tokens, meta: previous.command.meta)
+        let target = sameTarget ? previous.application : application
+        let command = Command.MenuBar(application: target, tokens: tokens, meta: previous.meta)
         guard command.isSupportedSavedMenuPath else { throw ConfigurationWriter.SaveError.invalidMenuBarPath }
 
         let row = workflow.commands[index]
@@ -38,5 +37,30 @@ public extension ConfigurationFile {
       needsReview = workflow.hasExplicitActivation
     }
     if needsReview { requiresActivationReview = true }
+  }
+}
+
+public extension ConfigurationDocument.CommandRow {
+  var editableMenuBarCommand: Command.MenuBar? {
+    guard !id.isEmpty, kind == nil || kind == "menuBarCommand",
+          case let .menuBar(command) = content, command.isSupportedSavedMenuPath,
+          canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: \.isSupportedSavedMenuPath)
+    else { return nil }
+
+    return command
+  }
+}
+
+private extension Command.MenuBar.Token {
+  /// Swift String equality treats canonically equivalent titles as equal.
+  func hasSameTitles(as other: Self) -> Bool {
+    switch (self, other) {
+    case let (.menuItem(name), .menuItem(otherName)):
+      name.utf8.elementsEqual(otherName.utf8)
+    case let (.menuItems(name, fallback), .menuItems(otherName, otherFallback)):
+      name.utf8.elementsEqual(otherName.utf8) && fallback.utf8.elementsEqual(otherFallback.utf8)
+    default:
+      false
+    }
   }
 }

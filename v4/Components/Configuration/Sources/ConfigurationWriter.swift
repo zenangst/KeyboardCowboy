@@ -31,12 +31,19 @@ public enum ConfigurationWriter {
     case unsupportedWindowTidy
     case invalidWindowTidyRules
     case unsupportedWindowManagement
+    case unsupportedWindowSystem
     case unsupportedWindowFocus
     case unsupportedMouseClick
     case unsupportedTextCommand
     case invalidCommandText
     case unsupportedOpenCommand
     case unsupportedOpenAppCommand
+    case unsupportedApplicationCommand
+    case unsupportedKeyboardPeek
+    case invalidKeyboardPeekTarget
+    case invalidKeyboardPeekModifiers
+    case unsupportedAppFocus
+    case invalidAppFocusTarget
     case invalidOpenAppModifiers
     case invalidOpenDestination
     case invalidOpenApplication
@@ -53,6 +60,8 @@ public enum ConfigurationWriter {
     case repeatLastWorkflowRequiresEmptyWorkflow
     case unsupportedRunShortcut
     case invalidShortcutIdentifier
+    case unsupportedInlineAppleScript
+    case invalidInlineAppleScriptSource
     case unsupportedKeyboardShortcut
     case invalidKeyboardShortcut
     case unsupportedKeyboardSequence
@@ -78,13 +87,15 @@ public enum ConfigurationWriter {
       case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
       case .invalidGroupName: "Enter a group name."
       case .invalidInputSource: "Choose a valid input source."
+      case .invalidInlineAppleScriptSource: "Enter nonblank AppleScript source without null characters."
       case .invalidKeyboardSequence: "Choose 2–32 valid chords. The first needs Control, Option, Command, or Fn. Use an exact bundle ID for app scope; suppression requires one."
       case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
       case .invalidMenuBarPath: "Enter at least one nonblank menu item and choose a valid application target."
       case .invalidName: "Enter a workflow name."
-      case .invalidOpenAppModifiers: "Choose only the available Open App launch options."
+      case .invalidOpenAppModifiers: "Switch Space cannot be combined with Open in Background or Hide on Open."
       case .invalidOpenApplication: "Choose an application with a valid bundle identifier."
-      case .invalidOpenDestination: "Enter an HTTP(S) URL or a local file or folder path."
+      case .invalidAppFocusTarget: "Choose a valid App Focus target."
+      case .invalidOpenDestination: "Enter an HTTP(S) URL, local file or folder path, or a destination using a context variable or earlier command output."
       case .invalidSentKeystrokes: "Choose 1–32 valid keystrokes to send."
       case .invalidShortcutIdentifier: "Choose a shortcut with a valid UUID."
       case .invalidUIElementMatch: "Enter a nonblank button title or Accessibility identifier without null characters."
@@ -94,11 +105,17 @@ public enum ConfigurationWriter {
       case .repeatLastWorkflowRequiresEmptyWorkflow: "Repeat Last Workflow must be the only saved command. Remove all existing commands, including disabled or unsupported ones."
       case .uiElementRequiresEmptyWorkflow: "Add a UI Element Button to an empty workflow. It must be the only command."
       case .unsupportedInputSourceCommand: "Only supported Input Source commands can be edited."
+      case .unsupportedInlineAppleScript: "This script cannot be safely edited as inline AppleScript."
       case .unsupportedKeyboardSequence: "This workflow does not support an editable chord chain."
       case .unsupportedKeyboardShortcut: "This workflow does not support an editable keyboard shortcut."
       case .unsupportedMenuBarCommand: "This Menu Bar command cannot be safely edited."
       case .unsupportedMouseClick: "Only a left click at a supported focused-window position can be saved or edited."
       case .unsupportedOpenAppCommand: "This Open App command cannot be safely edited."
+      case .unsupportedApplicationCommand: "This application command cannot be safely saved."
+      case .unsupportedKeyboardPeek: "Peek editing requires a native Peek command on an available, consuming keyboard shortcut."
+      case .invalidKeyboardPeekTarget: "Choose an application with a valid bundle identifier other than the Keyboard Cowboy Service."
+      case .invalidKeyboardPeekModifiers: "Peek only supports opening an app if it isn’t running and waiting for it to launch."
+      case .unsupportedAppFocus: "This App Focus command cannot be safely edited."
       case .unsupportedOpenCommand: "This Open command cannot be safely edited."
       case .unsupportedRunShortcut: "This Run Shortcut command cannot be safely edited."
       case .unsupportedSentKeystrokes: "This Keyboard Sequence command cannot be safely edited."
@@ -107,6 +124,7 @@ public enum ConfigurationWriter {
       case .unsupportedUIElementButton: "Only a standalone v4 UI Element Button can be edited."
       case .unsupportedWindowFocus: "Only supported Window Focus commands can be edited."
       case .unsupportedWindowManagement: "This Window Management command cannot be safely edited."
+      case .unsupportedWindowSystem: "This Window System command cannot be safely edited."
       case .unsupportedWindowTiling: "This Window Tiling command cannot be safely edited."
       case .unsupportedWindowTidy: "This Tidy Windows command cannot be safely edited."
       case .invalidWindowTidyRules: "Choose an application and a supported tiling action for every Tidy Windows rule."

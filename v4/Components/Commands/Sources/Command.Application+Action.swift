@@ -1,7 +1,7 @@
 public extension Command.Application {
   enum Action: String, Codable, Hashable, Identifiable, Sendable {
     public var id: String { rawValue }
-    var displayValue: String {
+    public var displayValue: String {
       switch self {
       case .open: "Open"
       case .close: "Close"

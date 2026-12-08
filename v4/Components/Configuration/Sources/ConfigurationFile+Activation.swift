@@ -84,10 +84,17 @@ public extension ConfigurationFile {
   /// Validate nested manual runs against this one immutable file. A child can
   /// refer to variables already produced by its parent or an earlier child.
   func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow.ExecutionSupport {
+    var variables: Set<String> = []
+    return executionSupport(for: workflow, variables: &variables)
+  }
+
+  internal func executionSupport(
+    for workflow: ConfigurationDocument.Workflow, variables: inout Set<String>,
+  ) -> ConfigurationDocument.Workflow.ExecutionSupport {
     guard workflow.commands.contains(where: {
       if case .runWorkflow = $0.content { return true }
       return false
-    }) else { return workflow.executionSupport }
+    }) else { return workflow.executionSupport(variables: &variables) { _, _ in nil } }
 
     typealias Workflow = ConfigurationDocument.Workflow
     let entries = configurations.flatMap(\.groups).flatMap { group in
@@ -113,7 +120,6 @@ public extension ConfigurationFile {
         return steps
       }
     }
-    var variables: Set<String> = []
     return plan(workflow, ancestors: [], variables: &variables)
   }
 
@@ -129,7 +135,8 @@ public extension ConfigurationFile {
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             executionSupport(for: workflow).isRunnable {
+             executionSupport(for: workflow).isRunnable
+          {
             runnable.append(row)
           }
           if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
@@ -358,7 +365,7 @@ public extension ConfigurationFile {
             counts[candidate.workflowID] == 1 else { return nil }
 
       var route = candidate
-      if scope == nil { route.excludedBundleIdentifiers = Set(scopes.keys.compactMap { $0 }) }
+      if scope == nil { route.excludedBundleIdentifiers = Set(scopes.keys.compactMap(\.self)) }
       return route
     }
 
@@ -378,6 +385,7 @@ public extension ConfigurationFile {
         }) else { continue }
       } else {
         guard !prefixes.contains(where: { $0.sequence.bundleIdentifier == nil }) else { continue }
+
         route.excludedBundleIdentifiers.formUnion(prefixes.compactMap(\.sequence.bundleIdentifier))
       }
       reachable.append(route)
@@ -387,13 +395,15 @@ public extension ConfigurationFile {
   }
 
   private var explicitActivationWorkflows: [ConfigurationDocument.Workflow] {
-    configurations.filter { $0.userModes == nil }.flatMap(\.groups)
-      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }.flatMap(\.workflows)
+    configurations.filter { $0.userModes == nil }
+      .flatMap(\.groups)
+      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }
+      .flatMap(\.workflows)
       .filter { $0.isEnabled && !$0.id.isEmpty }
   }
 
   private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
-    explicitActivationWorkflows.filter { $0.executionSupport.supportsKeyboardActivation }
+    explicitActivationWorkflows.filter(\.executionSupport.supportsKeyboardActivation)
   }
 
   private func keyboardCandidates() -> [KeyboardActivation] {
@@ -430,13 +440,14 @@ public extension ConfigurationFile {
             counts[candidate.workflowID] == 1 else { return nil }
 
       var route = candidate
-      var exclusions = scope == nil ? Set(scopes.keys.compactMap { $0 }) : []
+      var exclusions = scope == nil ? Set(scopes.keys.compactMap(\.self)) : []
       if !preview, modeID == nil, let activeModeID,
-         let claims = scopeCounts[.init(signature: candidate.signature, modeID: activeModeID)] {
+         let claims = scopeCounts[.init(signature: candidate.signature, modeID: activeModeID)]
+      {
         // Claims override ordinary bindings even when a conflict prevents a mode route.
         guard claims[nil] == nil, scope.map({ claims[$0] == nil }) ?? true else { return nil }
 
-        if scope == nil { exclusions.formUnion(claims.keys.compactMap { $0 }) }
+        if scope == nil { exclusions.formUnion(claims.keys.compactMap(\.self)) }
       }
       if scope == nil {
         // A conflicting app-specific claim must not fall back to the global workflow.
@@ -543,11 +554,10 @@ public extension ConfigurationDocument.Workflow {
 
   fileprivate var keyboardPeek: Command.Application? {
     var variables: Set<String> = []
-    guard case .steps(let steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),
-          steps.count == 1, case .application(let command) = steps[0],
-          command.action == .peek, Command.Open.isBundleIdentifier(command.application.bundleIdentifier),
-          command.application.bundleIdentifier.caseInsensitiveCompare(ConfigurationFile.serviceBundleIdentifier) != .orderedSame,
-          command.modifiers.isSubset(of: [.onlyIfNotRunning, .waitForAppToLaunch])
+    guard case let .steps(steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),
+          steps.count == 1, case let .application(command) = steps[0],
+          command.action == .peek, ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
+          command.modifiers.isSubset(of: ConfigurationFile.keyboardPeekModifiers)
     else { return nil }
 
     return command
@@ -583,14 +593,14 @@ public extension ConfigurationDocument.Workflow {
       }
 
       return steps.allSatisfy { step in
-        guard case .windowFocus(let kind, _) = step else { return false }
+        guard case let .windowFocus(kind, _) = step else { return false }
 
         return kind.cycleAction != nil
       }
     }
 
     fileprivate var supportsApplicationActivation: Bool {
-      guard case .steps(let steps) = self, steps.count == 1,
+      guard case let .steps(steps) = self, steps.count == 1,
             case let .windowFocus(kind, _) = steps[0] else { return false }
 
       return kind.cycleAction != nil
@@ -698,11 +708,7 @@ public extension ConfigurationDocument.Workflow {
 
         append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
-        let hasVariable = !command.path.utf8.contains(0) && (
-          !Command.ContextVariable.referenced(in: command.path).isEmpty
-            || variables.contains { command.path.contains("$" + $0) }
-        )
-        guard command.literalURL != nil || hasVariable,
+        guard command.supportsSavedDestination(variables: variables),
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
         else { return .unsupported }
 
@@ -756,11 +762,19 @@ public extension ConfigurationDocument.Workflow {
   }
 }
 
+extension Command.Open {
+  func supportsSavedDestination(variables: @autoclosure () -> Set<String>) -> Bool {
+    literalURL != nil || (!path.utf8.contains(0) && (
+      !Command.ContextVariable.referenced(in: path).isEmpty || variables().contains { path.contains("$" + $0) }
+    ))
+  }
+}
+
 extension Command.Script {
   var isSupportedInlineAppleScript: Bool {
     guard case .appleScript(.regular) = kind, case let .inline(source) = source else { return false }
 
-    return !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !source.utf8.contains(0)
+    return ConfigurationFile.isValidInlineAppleScriptSource(source)
   }
 }
 

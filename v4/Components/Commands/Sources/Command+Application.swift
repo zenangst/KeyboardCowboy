@@ -13,7 +13,8 @@ public extension Command {
                 action: Action = .open,
                 application: ApplicationCatalog.Application,
                 modifiers: [Modifier] = [],
-                notification: Command.Notification? = nil) {
+                notification: Command.Notification? = nil)
+    {
       meta = Metadata(id: id, name: name, isEnabled: true, notification: notification)
       self.application = application
       self.modifiers = Set(modifiers)
@@ -28,7 +29,8 @@ public extension Command {
     }
 
     init(action: Action, application: ApplicationCatalog.Application,
-         meta: Metadata, modifiers: [Modifier]) {
+         meta: Metadata, modifiers: [Modifier])
+    {
       self.application = application
       self.modifiers = Set(modifiers)
       self.meta = meta
@@ -79,11 +81,14 @@ public extension Command {
       guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else { return false }
 
       switch action {
-      case .open:
-        return !modifiers.contains(.switchSpace) || modifiers.isDisjoint(with: [.background, .hidden])
+      case .open: return Self.supportsOpenModifiers(modifiers)
       case .close, .hide, .unhide: return modifiers.isEmpty
       case .peek: return false
       }
+    }
+
+    public static func supportsOpenModifiers(_ modifiers: Set<Modifier>) -> Bool {
+      !modifiers.contains(.switchSpace) || modifiers.isDisjoint(with: [.background, .hidden])
     }
   }
 }

@@ -11,9 +11,6 @@ extension SidebarSplit {
       VStack {
         HStack {
           Label("Groups")
-          Spacer()
-          Button("Rename Group…", action: renameGroup)
-            .disabled(!configuration.canRenameGroup)
         }
 
         ContentList(configuration.selectedConfiguration?.groups) { group in
@@ -30,15 +27,51 @@ extension SidebarSplit {
       Button {
         configuration.selectGroup(group.id)
       } label: {
-        HStack {
-          SwiftUI.Label(group.name, systemImage: group.symbol)
-          Spacer()
-          if group.id == configuration.selectedGroupID {
-            Image(systemName: "checkmark")
-          }
+        let selected = group.id == configuration.selectedGroupID
+        let stack = HStack {
+          Circle()
+            .fill(Color(hex: group.color))
+            .overlay {
+              Image(systemName: group.symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14)
+            }
+            .frame(width: 24)
+
+          Text(group.name)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .minimumScaleFactor(0.75)
+            .allowsTightening(true)
+            .lineLimit(1)
+
+          Menu(content: {
+            Button(action: {
+              renameGroup()
+            }, label: {
+              Text("Rename Group…")
+            })
+          }, label: {
+            Image(systemName: "ellipsis.circle")
+          })
+          .contentShape(Rectangle())
+          .disabled(!selected)
+          .opacity(selected ? 1 : 0)
         }
+        .padding(.horizontal, \.medium)
+        .padding(.vertical, \.small)
+        .frame(minHeight: 36)
         .contentShape(Rectangle())
+
+        if selected {
+          stack
+            .background(.tint)
+            .cornerRadius()
+        } else {
+          stack
+        }
       }
+      .tint(Color(hex: group.color).opacity(0.36))
       .buttonStyle(.plain)
     }
   }

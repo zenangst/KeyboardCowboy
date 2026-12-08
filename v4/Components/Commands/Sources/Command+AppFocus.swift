@@ -1,7 +1,7 @@
 public extension Command {
   /// The supported subset of the legacy bundled App Focus command.
   struct AppFocus: MetaDataProviding {
-    public enum Tiling: String, Codable, Sendable {
+    public enum Tiling: String, CaseIterable, Codable, Sendable {
       case fill, center
       case arrangeLeftRight, arrangeRightLeft, arrangeTopBottom, arrangeBottomTop
       case arrangeLeftQuarters, arrangeRightQuarters, arrangeTopQuarters, arrangeBottomQuarters
@@ -40,7 +40,7 @@ public extension Command {
     public var isValid: Bool {
       switch target {
       case .current, .previous: true
-      case .application(let id): id.utf8.count <= 255 && Open.isBundleIdentifier(id)
+      case let .application(id): id.utf8.count <= 255 && Open.isBundleIdentifier(id)
       }
     }
   }

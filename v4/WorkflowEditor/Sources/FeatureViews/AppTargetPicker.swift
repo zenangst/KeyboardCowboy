@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 struct AppTargetPicker: View {
   enum Mode {
-    case openWith, required, frontmost
+    case openWith, required, frontmost, keyboardPeek
   }
 
   @Binding var application: ApplicationCatalog.Application?
@@ -29,7 +29,7 @@ struct AppTargetPicker: View {
         } else {
           switch mode {
           case .openWith: Text("Default Application")
-          case .required: Text("No application selected")
+          case .required, .keyboardPeek: Text("No application selected")
           case .frontmost: Text("Frontmost Application")
           }
         }
@@ -52,7 +52,7 @@ struct AppTargetPicker: View {
   private var actions: some View {
     Button("Choose Application…", action: chooseApplication)
       .commandEditorFocus(initialFocus)
-    if mode != .required, application != nil {
+    if mode == .openWith || mode == .frontmost, application != nil {
       Button(mode == .frontmost ? "Use Frontmost" : "Use Default") {
         application = nil
         error = nil
@@ -69,7 +69,12 @@ struct AppTargetPicker: View {
     guard panel.runModal() == .OK, let url = panel.url else { return }
 
     do {
-      application = try Self.application(at: url)
+      let chosen = try Self.application(at: url)
+      guard mode != .keyboardPeek || ConfigurationFile.isKeyboardPeekTarget(chosen.bundleIdentifier) else {
+        throw ConfigurationWriter.SaveError.invalidKeyboardPeekTarget
+      }
+
+      application = chosen
       error = nil
     } catch {
       self.error = error.localizedDescription

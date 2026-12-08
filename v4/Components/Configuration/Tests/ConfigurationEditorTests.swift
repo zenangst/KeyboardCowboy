@@ -1,3 +1,4 @@
+import ApplicationCatalog
 import Commands
 @testable import Configuration
 import Foundation
@@ -115,6 +116,72 @@ private let app = "com.example.Editor"
       try $0.setCommandText(at: target, commandID: row.id, input: String(repeating: "a", count: 257))
     }
   }
+}
+
+@Test(arguments: Command.Text.Insertion.Mode.allCases, [false, true])
+func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, insertsReturn: Bool) async throws {
+  let original = try snapshot()
+  let actions: Set<Command.Text.Insertion.Action> = insertsReturn ? [.insertEnter] : []
+  let addition = try await Writer.prepareEdit(in: original) {
+    try $0.setCommandText(at: target, commandID: nil, input: "line 1\nline 2", mode: mode, actions: actions)
+  }
+  let file = try #require(addition.document.file)
+  let row = try #require(file.workflow(at: target).commands.last)
+  guard case let .text(command) = row.content, case let .insertText(insertion) = command.kind else {
+    Issue.record("Expected Insert Text")
+    return
+  }
+
+  #expect(insertion.input == "line 1\nline 2")
+  #expect(insertion.mode == mode && insertion.actions == actions)
+  #expect(!file.requiresActivationReview)
+}
+
+@Test func `changing only the insertion mode validates the saved input against that mode`() async throws {
+  let original = try snapshot()
+  let input = String(repeating: "a", count: 257)
+  let addition = try await Writer.prepareEdit(in: original) {
+    try $0.setCommandText(at: target, commandID: nil, input: input, mode: .paste)
+  }
+  let id = try #require(addition.document.file?.workflow(at: target).commands.last?.id)
+  await #expect(throws: Writer.SaveError.invalidCommandText) {
+    try await Writer.prepareEdit(in: addition.document) {
+      try $0.setCommandText(at: target, commandID: id, input: input, mode: .typing)
+    }
+  }
+}
+
+@Test func `changing Return alone preserves legacy data and requires activation review`() async throws {
+  let insertion = Command.Text.Insertion(
+    input: "unchanged", mode: .paste, actions: [.insertEnter],
+    meta: .init(delay: 0.5, id: "inner", name: "Custom Text", isEnabled: false, notification: .capsule),
+  )
+  let row = ConfigurationDocument.CommandRow(
+    id: "text", name: "Text Row", isEnabled: nil, kind: "textCommand",
+    content: .text(.init(kind: .insertText(insertion))),
+    legacyPayload: LegacyJSON(#"{"textCommand":{"future":123456789012345678901234567890}}"#),
+  )
+  let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [row])
+  let noOp = try await Writer.prepareEdit(in: original) {
+    try $0.setCommandText(at: target, commandID: row.id, input: insertion.input, mode: .paste, actions: [.insertEnter])
+  }
+  #expect(noOp.document.source == original.source)
+
+  let edit = try await Writer.prepareEdit(in: original) {
+    try $0.setCommandText(at: target, commandID: row.id, input: insertion.input, mode: .paste, actions: [])
+  }
+  let file = try #require(edit.document.file)
+  let edited = try #require(file.workflow(at: target).commands.first)
+  guard case let .text(command) = edited.content, case let .insertText(result) = command.kind else {
+    Issue.record("Expected Insert Text")
+    return
+  }
+
+  #expect(result == .init(input: insertion.input, mode: .paste, meta: insertion.meta))
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
+  #expect(file.requiresActivationReview)
+  #expect(file.keyboardActivations().isEmpty)
 }
 
 @Test func `Text can append but rejects invalid input and other command IDs`() async throws {
@@ -249,6 +316,72 @@ private let app = "com.example.Editor"
       }
     }
   }
+}
+
+@Test(arguments: ["before", "later", "disabled", "metadataDisabled", "invalid", "self"])
+func `Open destinations use only earlier valid output producers`(producer: String) async throws {
+  let command = Command.Open(path: "/tmp/original", meta: .init(id: "open", name: "Open", variableName: "result"))
+  let row = ConfigurationDocument.CommandRow(id: "open", name: "Open", isEnabled: true, kind: "openCommand", content: .open(command))
+  let shortcut = Command.Shortcut(
+    shortcutIdentifier: producer == "invalid" ? "" : "00000000-0000-0000-0000-000000000000",
+    meta: .init(id: "shortcut", isEnabled: producer != "metadataDisabled", variableName: "result"),
+  )
+  let source = ConfigurationDocument.CommandRow(
+    id: "shortcut", name: "Shortcut", isEnabled: producer != "disabled", kind: "runShortcut", content: .shortcut(shortcut),
+  )
+  let commands = switch producer {
+  case "later": [row, source]
+  case "self": [row]
+  default: [source, row]
+  }
+  let original = try snapshot(commands: commands)
+  let path = "$result/file"
+  if producer == "before" {
+    let edit = try await Writer.prepareEdit(in: original) {
+      try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: nil)
+    }
+    let file = try #require(edit.document.file)
+    #expect(file.editableOpenCommand(at: target, commandID: row.id)?.path == path)
+    #expect(file.activationReview().runnableWorkflows.map(\.id) == [target.workflowID])
+    let noOp = try await Writer.prepareEdit(in: edit.document) {
+      try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: nil)
+    }
+    #expect(noOp.document.source == edit.document.source)
+  } else {
+    await #expect(throws: Writer.SaveError.invalidOpenDestination) {
+      try await Writer.prepareEdit(in: original) {
+        try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: nil)
+      }
+    }
+  }
+}
+
+@Test func `Safari reuse changes only for an explicit Safari web destination`() async throws {
+  let safari = ApplicationCatalog.Application(bundleIdentifier: "com.apple.Safari", bundleName: "Safari", path: "/Safari.app")
+  let path = "https://example.com/?literal=$dollar"
+  let command = Command.Open(application: safari, path: path, meta: .init(id: "open", name: "Open"))
+  let row = ConfigurationDocument.CommandRow(id: "open", name: "Open", isEnabled: true, kind: "openCommand", content: .open(command))
+  let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [row])
+  let optedIn = try await Writer.prepareEdit(in: original) {
+    try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: safari, reuseBrowserTab: true)
+  }
+  let file = try #require(optedIn.document.file)
+  #expect(file.requiresActivationReview)
+  #expect(file.editableOpenCommand(at: target, commandID: row.id)?.reuseBrowserTab == true)
+
+  let ineligible: [(String, ApplicationCatalog.Application?)] = [("$PASTEBOARD", safari), ("/tmp/a", safari), (path, nil)]
+  for (path, application) in ineligible {
+    let edit = try await Writer.prepareEdit(in: optedIn.document) {
+      try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: application, reuseBrowserTab: false)
+    }
+    let edited = edit.document.file?.editableOpenCommand(at: target, commandID: row.id)
+    #expect(edited?.reuseBrowserTab == true)
+    #expect(edited?.path == path && edited?.application == application)
+  }
+  let optedOut = try await Writer.prepareEdit(in: optedIn.document) {
+    try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: safari, reuseBrowserTab: false)
+  }
+  #expect(optedOut.document.file?.editableOpenCommand(at: target, commandID: row.id)?.reuseBrowserTab == false)
 }
 
 @Test(arguments: [nil, "inputSourceCommand", "inputSource"] as [String?])

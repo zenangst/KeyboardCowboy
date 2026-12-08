@@ -12,17 +12,19 @@ private let target = ApplicationCatalog.Application(
 @Test(arguments: [false, true])
 func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throws {
   let original = try menuSnapshot([], assigned: assigned)
-  let names = [" File ", "Export › More…", "File"]
+  let tokens: [Command.MenuBar.Token] = [
+    .menuItem(name: " File "), .menuItems(name: "Export › More…", fallbackName: " Save a Copy "), .menuItem(name: "File"),
+  ]
   let application = assigned ? target : nil
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
-    try $0.setMenuBar(at: address, commandID: nil, names: names, application: application)
+    try $0.setMenuBar(at: address, commandID: nil, tokens: tokens, application: application)
   }
   var file = try #require(edit.document.file)
   let workflow = try file.workflow(at: address)
   let row = try #require(workflow.commands.first)
-  let path = try #require(row.editableMenuBarPath)
-  #expect(path.names == names)
-  #expect(row.id == path.command.meta.id && row.isEnabled == true && row.name == "Menu Bar")
+  let path = try #require(row.editableMenuBarCommand)
+  #expect(path.tokens == tokens)
+  #expect(row.id == path.meta.id && row.isEnabled == true && row.name == "Menu Bar")
   #expect(file.requiresActivationReview == assigned)
   file.requiresActivationReview = false
   #expect(file.keyboardActivations().isEmpty)
@@ -35,13 +37,13 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
     return
   }
 
-  #expect(command.tokens == names.map(Command.MenuBar.Token.menuItem))
+  #expect(command.tokens == tokens)
   #expect(command.application == application)
 }
 
 @Test func `Menu Bar edits preserve metadata and opaque data across repeated saves`() async throws {
   let command = Command.MenuBar(
-    application: target, tokens: [.menuItem(name: "File"), .menuItem(name: "Caf\u{e9}")],
+    application: target, tokens: [.menuItem(name: "File"), .menuItems(name: "Coffee", fallbackName: "Caf\u{e9}")],
     meta: .init(delay: 12, id: "inner", name: "Custom Command", isEnabled: false, notification: .capsule, variableName: "picked"),
   )
   let legacy = try legacyEnvelope(command)
@@ -53,24 +55,32 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
   let original = try menuSnapshot([opaque, row], assigned: true)
 
   let noOp = try await ConfigurationWriter.prepareEdit(in: original) {
-    try $0.setMenuBar(at: address, commandID: row.id, names: ["File", "Caf\u{e9}"], application: target)
+    try $0.setMenuBar(at: address, commandID: row.id, tokens: command.tokens, application: target)
   }
   #expect(noOp.document.source == original.source)
 
-  let newNames = ["File", "Cafe\u{301}"]
+  let fallbackTitle = "Cafe\u{301}"
+  let tokens: [Command.MenuBar.Token] = [.menuItem(name: "File"), .menuItems(name: "Coffee", fallbackName: fallbackTitle)]
   let refreshedTarget = ApplicationCatalog.Application(
     bundleIdentifier: target.bundleIdentifier, bundleName: target.bundleName, displayName: "Different Name", path: target.path,
   )
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
-    try $0.setMenuBar(at: address, commandID: row.id, names: newNames, application: refreshedTarget)
+    try $0.setMenuBar(at: address, commandID: row.id, tokens: tokens, application: refreshedTarget)
   }
   let file = try #require(edit.document.file)
   let rows = try file.workflow(at: address).commands
   let updated = rows[1]
-  let path = try #require(updated.editableMenuBarPath)
-  #expect(path.names.map { Array($0.utf8) } == newNames.map { Array($0.utf8) })
-  #expect(path.command.meta == command.meta)
-  #expect(path.command.application?.displayName == target.displayName)
+  let path = try #require(updated.editableMenuBarCommand)
+  let last = try #require(path.tokens.last)
+  guard case let .menuItems(primary, fallback) = last else {
+    Issue.record("Expected a primary and fallback title")
+    return
+  }
+
+  #expect(primary == "Coffee")
+  #expect(fallback.utf8.elementsEqual(fallbackTitle.utf8))
+  #expect(path.meta == command.meta)
+  #expect(path.application?.displayName == target.displayName)
   #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
   #expect(updated.legacyPayload?.source == legacy.source)
   #expect(file.requiresActivationReview)
@@ -78,41 +88,50 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
   encoder.outputFormatting = [.sortedKeys]
   #expect(try encoder.encode(rows[0]) == encoder.encode(opaque))
 
+  let plainTokens: [Command.MenuBar.Token] = [.menuItem(name: "File"), .menuItem(name: "Coffee")]
   let cleared = try await ConfigurationWriter.prepareEdit(in: edit.document) {
-    try $0.setMenuBar(at: address, commandID: row.id, names: newNames, application: nil)
+    try $0.setMenuBar(at: address, commandID: row.id, tokens: plainTokens, application: nil)
   }
   let clearedRow = try #require(cleared.document.file).workflow(at: address).commands[1]
-  let clearedPath = try #require(clearedRow.editableMenuBarPath)
-  #expect(clearedPath.command.application == nil)
+  let clearedPath = try #require(clearedRow.editableMenuBarCommand)
+  #expect(clearedPath.tokens == plainTokens)
+  #expect(clearedPath.application == nil)
   #expect(clearedRow.legacyPayload?.source == legacy.source)
 }
 
-@Test func `Menu Bar edits reject fallback paths and lossy legacy payloads`() throws {
+@Test func `Menu Bar edits reject invalid paths and lossy legacy payloads`() throws {
   let plain = Command.MenuBar(tokens: [.menuItem(name: "New Window")])
   let fallback = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "New")])
-  let opaque = try legacyEnvelope(plain).source.replacingOccurrences(
+  let invalid = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "")])
+  let opaque = try legacyEnvelope(fallback).source.replacingOccurrences(
     of: #""name":"New Window""#, with: #""name":"New Window","future":true"#,
   )
   let rows = try [
-    [menuRow(fallback)],
-    [menuRow(plain, legacy: legacyEnvelope(fallback))],
-    [menuRow(plain, legacy: LegacyJSON(opaque))],
+    [menuRow(invalid)],
+    [menuRow(plain, legacy: legacyEnvelope(invalid))],
+    [menuRow(fallback, legacy: LegacyJSON(opaque))],
     [menuRow(plain), menuRow(plain)],
   ]
-  #expect(rows.dropLast().allSatisfy { $0[0].editableMenuBarPath == nil })
+  #expect(rows.dropLast().allSatisfy { $0[0].editableMenuBarCommand == nil })
   for commands in rows {
     var file = try #require(menuSnapshot(commands).file)
     #expect(throws: ConfigurationWriter.SaveError.unsupportedMenuBarCommand) {
-      try file.setMenuBar(at: address, commandID: "menu", names: ["Edit", "Copy"], application: nil)
+      try file.setMenuBar(at: address, commandID: "menu", tokens: [.menuItem(name: "Edit"), .menuItem(name: "Copy")], application: nil)
     }
   }
 }
 
-@Test(arguments: [[], ["\t  "], ["File", ""]])
-func `Menu Bar rejects empty paths and blank segments`(names: [String]) throws {
+@Test(arguments: [
+  [] as [Command.MenuBar.Token],
+  [.menuItem(name: "\t  ")],
+  [.menuItem(name: "File"), .menuItem(name: "")],
+  [.menuItems(name: "", fallbackName: "Open")],
+  [.menuItems(name: "Open", fallbackName: " \n\t")],
+])
+func `Menu Bar rejects empty paths and blank segments`(tokens: [Command.MenuBar.Token]) throws {
   var file = try #require(menuSnapshot([]).file)
   #expect(throws: ConfigurationWriter.SaveError.invalidMenuBarPath) {
-    try file.setMenuBar(at: address, commandID: nil, names: names, application: nil)
+    try file.setMenuBar(at: address, commandID: nil, tokens: tokens, application: nil)
   }
 }
 
@@ -120,7 +139,7 @@ func `Menu Bar rejects empty paths and blank segments`(names: [String]) throws {
   var file = try #require(menuSnapshot([]).file)
   #expect(throws: ConfigurationWriter.SaveError.invalidMenuBarPath) {
     try file.setMenuBar(
-      at: address, commandID: nil, names: ["File", "New"],
+      at: address, commandID: nil, tokens: [.menuItem(name: "File"), .menuItem(name: "New")],
       application: .init(bundleIdentifier: "com.example.*", bundleName: "Invalid", path: "/Invalid.app"),
     )
   }

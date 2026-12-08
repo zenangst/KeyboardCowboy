@@ -15,9 +15,10 @@ struct ConfigurationOpenAppOptionsTests {
   private static let opaque = #"{"future":[123456789012345678901234567890,1]}"#
 
   @Test(arguments: [
-    Set<Command.Application.Modifier>(), [.background], [.onlyIfNotRunning], [.background, .onlyIfNotRunning],
+    Set<Command.Application.Modifier>(), [.background, .hidden, .waitForAppToLaunch], [.onlyIfNotRunning],
+    [.switchSpace, .waitForAppToLaunch],
   ])
-  func `Open App option edits replace just the editable flags`(modifiers: Set<Command.Application.Modifier>) async throws {
+  func `Open App option edits replace the flags without changing metadata`(modifiers: Set<Command.Application.Modifier>) async throws {
     let command = try JSONDecoder().decode([String: Command.Application].self, from: Data(Self.legacy.utf8))
     let previous = try #require(command["applicationCommand"])
     let original = try Self.snapshot(previous, legacy: Self.legacy)
@@ -35,15 +36,15 @@ struct ConfigurationOpenAppOptionsTests {
     #expect(updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
     #expect(result.action == .open && result.meta == previous.meta)
     #expect(result.application == previous.application && result.application.displayName == previous.application.displayName)
-    #expect(result.modifiers == modifiers.union([.hidden, .waitForAppToLaunch]))
+    #expect(result.modifiers == modifiers)
     #expect(!file.requiresActivationReview)
-    #expect((edit.document.source == original.source) == (modifiers == [.background]))
+    #expect((edit.document.source == original.source) == (modifiers == previous.modifiers))
   }
 
-  @Test func `Open App option edits validate the merged flags and retain Switch Space`() async throws {
+  @Test func `Open App option edits validate Switch Space combinations`() async throws {
     let command = Command.Application(application: Self.application, modifiers: [.switchSpace, .waitForAppToLaunch])
     let original = try Self.snapshot(command)
-    for invalid: Set<Command.Application.Modifier> in [[.background], [.switchSpace]] {
+    for invalid: Set<Command.Application.Modifier> in [[.background, .switchSpace], [.hidden, .switchSpace]] {
       await #expect(throws: ConfigurationWriter.SaveError.invalidOpenAppModifiers) {
         try await Self.edit(original, modifiers: invalid)
       }
@@ -51,10 +52,10 @@ struct ConfigurationOpenAppOptionsTests {
     let replacement = ApplicationCatalog.Application(
       bundleIdentifier: "com.example.New", bundleName: "New", path: "/New.app",
     )
-    let edit = try await Self.edit(original, application: replacement, modifiers: [.onlyIfNotRunning])
+    let edit = try await Self.edit(original, application: replacement, modifiers: [.background, .onlyIfNotRunning])
     let result = try #require(try edit.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand)
     #expect(result.application == replacement)
-    #expect(result.modifiers == [.switchSpace, .onlyIfNotRunning, .waitForAppToLaunch])
+    #expect(result.modifiers == [.background, .onlyIfNotRunning])
   }
 
   @Test func `Open App option edits respect read-only legacy payloads`() async throws {
