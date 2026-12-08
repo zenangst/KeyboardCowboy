@@ -9,19 +9,43 @@ APP_NAME='Workflow Editor Dev'
 BUNDLE_ID='com.zenangst.v4.workflow-editor-dev'
 
 case "$#:${1:-}" in
-  0:|1:--reset) ;;
+  0:|1:--reset|1:--restart) ;;
   1:--playground)
     APP_NAME='Window Focus Dev'
     BUNDLE_ID='com.zenangst.v4.window-focus-dev'
     ;;
   *)
-    print -u2 'Usage: dev_ui.sh [--reset | --playground]'
+    print -u2 'Usage: dev_ui.sh [--restart | --reset | --playground]'
     exit 2
     ;;
 esac
 APP_PATH="$SCRATCH_DIR/$APP_NAME.app"
 RELOAD_LOG="$SCRATCH_DIR/${BUNDLE_ID##*.}-hot-reload.log"
-if [[ -n "$(/usr/bin/lsappinfo find "bundleID=$BUNDLE_ID")" ]]; then
+launch_options=()
+if [[ "${1:-}" == --restart ]]; then
+  /usr/bin/xcrun swift - "$BUNDLE_ID" "$APP_PATH" <<'SWIFT'
+import AppKit
+
+let bundleID = CommandLine.arguments[1]
+let path = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
+let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
+  $0.bundleURL?.resolvingSymlinksInPath().path == path.path
+}
+for app in apps where !app.isTerminated {
+  _ = app.terminate()
+}
+
+let deadline = ContinuousClock.now + .seconds(5)
+while apps.contains(where: { !$0.isTerminated }), ContinuousClock.now < deadline {
+  RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+}
+if apps.contains(where: { !$0.isTerminated }) {
+  FileHandle.standardError.write(Data("Workflow Editor Dev didn’t quit. Close it in this checkout and retry --restart.\n".utf8))
+  exit(1)
+}
+SWIFT
+  launch_options=(-n)
+elif [[ -n "$(/usr/bin/lsappinfo find "bundleID=$BUNDLE_ID")" ]]; then
   print -u2 "Quit $APP_NAME before relaunching it."
   exit 1
 fi
@@ -87,7 +111,7 @@ if command -v yabai >/dev/null &&
 fi
 # Loopback port 0 refuses the connection so InjectionNext uses its bundled watcher.
 : > "$RELOAD_LOG"
-open --stdout "$RELOAD_LOG" --env NSUnbufferedIO=YES \
+open "${launch_options[@]}" --stdout "$RELOAD_LOG" --env NSUnbufferedIO=YES \
   --env INJECTION_HOST=127.0.0.1:0 --env "INJECTION_DIRECTORIES=$ROOT_DIR" \
   "$APP_PATH" --args -HotReloadingBuildLogsDir "$BUILD_LOG"
 

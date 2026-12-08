@@ -9,24 +9,30 @@ extension ContentSplit {
     @State private var layout: KeyCodeSystem.Layout?
 
     var content: some View {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 10) {
-          AddWorkflow()
-            .id(GroupSelection(
-              configurationID: configuration.selectedConfigurationID,
-              groupID: configuration.selectedGroupID,
-            ))
-          ContentList(configuration.selectedGroup?.workflows) { workflow in
-            workflowRow(workflow)
-          } noSource: {
-            Text("Select a group").foregroundStyle(.secondary)
-          } empty: {
-            Text("No workflows").foregroundStyle(.secondary)
-          }
+      VStack {
+        AddWorkflow()
+          .id(GroupSelection(
+            configurationID: configuration.selectedConfigurationID,
+            groupID: configuration.selectedGroupID,
+          ))
+        ScrollableList(configuration.selectedGroup?.workflows) { workflow in
+          workflowRow(workflow)
+        } noSource: {
+          Spacer()
+          Text("Select a group")
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+          Spacer()
+        } empty: {
+          Spacer()
+          Text("No workflows")
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+          Spacer()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
       }
+      .surface()
+      .frame(maxWidth: .infinity, alignment: .leading)
       .navigationTitle(configuration.selectedGroup?.name ?? "Workflows")
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
@@ -46,6 +52,12 @@ extension ContentSplit {
         configuration.keyboardShortcutStatus(for: workflow)
       } else {
         nil as String?
+      }
+
+      let groupColor = if let hex = configuration.selectedGroup?.color {
+        Color(hex: hex)
+      } else {
+        Color.accentColor
       }
 
       return Button {
@@ -69,13 +81,12 @@ extension ContentSplit {
                 .help(status)
             }
           }
-          if isSelected {
-            Image(systemName: "checkmark")
-              .accessibilityHidden(true)
-          }
         }
-        .padding(6)
-        .background(isSelected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .frame(height: 36)
+        .padding(.vertical, \.small)
+        .padding(.horizontal, \.medium)
+        .background(isSelected ? groupColor.opacity(0.18) : .clear)
+        .cornerRadius()
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)

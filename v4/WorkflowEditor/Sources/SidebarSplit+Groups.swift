@@ -13,12 +13,14 @@ extension SidebarSplit {
           Label("Groups")
         }
 
-        ContentList(configuration.selectedConfiguration?.groups) { group in
-          groupRow(group)
-        } noSource: {
-          EmptyView()
-        } empty: {
-          Text("No groups").foregroundStyle(.secondary)
+        VStack(spacing: \.none) {
+          ContentList(configuration.selectedConfiguration?.groups) { group in
+            groupRow(group)
+          } noSource: {
+            EmptyView()
+          } empty: {
+            Text("No groups").foregroundStyle(.secondary)
+          }
         }
       }
     }

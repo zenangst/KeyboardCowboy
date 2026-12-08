@@ -66,7 +66,7 @@ struct VStack<Content>: View where Content: View {
   }
 
   var body: some View {
-    let resolvedSpacing = spacingOverride ?? spacingKeyPath.map { spacing[keyPath: $0] } ?? spacing.small
+    let resolvedSpacing = spacingOverride ?? spacingKeyPath.map { spacing[keyPath: $0] } ?? spacing.medium
 
     SwiftUI.VStack(alignment: alignment, spacing: resolvedSpacing) {
       content()

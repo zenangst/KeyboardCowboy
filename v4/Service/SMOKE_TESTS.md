@@ -859,8 +859,10 @@ four overlapping windows in one disposable app.
 For isolated UI development, run `./dev_ui.sh` from `v4/`. The full Debug
 Editor reads and writes a disposable workflow file under
 `WorkflowEditor/.build/window-focus-dev/editor-home`, not your live configuration.
-It cannot import or run workflows through the Service. Quit **Workflow Editor
-Dev** and run `./dev_ui.sh --reset` to restore the original fixture.
+It cannot import or run workflows through the Service. Use `./dev_ui.sh --restart`
+to quit and relaunch this checkout’s **Workflow Editor Dev** without resetting its
+fixture. Save any open drafts first. To restore the original fixture, quit
+**Workflow Editor Dev** and run `./dev_ui.sh --reset`.
 
 Use `./dev_ui.sh --playground` for the in-memory **Window Focus Dev** playground.
 Choose **Window Focus** or **Text** in the Feature picker, then edit
