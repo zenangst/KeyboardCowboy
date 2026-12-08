@@ -27,8 +27,9 @@ private struct KeyboardCommandDetails: View {
       }
       .joined(separator: ", ")
 
-    VStack {
+    VStack(alignment: .leading) {
       Text("Send Keys: \(keys)")
+        .commandSummary()
       if let delay = command.meta.delay, delay > 0, delay < Double(Int64.max) {
         Text("Delay After Command: \(delay.formatted()) ms")
       }

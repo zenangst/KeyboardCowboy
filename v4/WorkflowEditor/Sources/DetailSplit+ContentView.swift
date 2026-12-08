@@ -59,25 +59,13 @@ extension DetailSplit {
     private func workflowDetail(_ workflow: ConfigurationDocument.Workflow) -> some View {
       let runBlocker = configuration.workflowRunBlocker
       return VStack(alignment: .leading, spacing: 16) {
-        HStack(alignment: .top, spacing: 12) {
-          Text(workflow.name).font(.title2)
-          Spacer()
-          Button("Run Workflow", action: configuration.runSelectedWorkflow)
-            .disabled(runBlocker != nil || configuration.isRunningWorkflow)
-            .help(runBlocker ?? "Run the selected workflow from the current saved default configuration")
-          EnableButton()
-          if configuration.canRenameWorkflow {
-            Menu {
-              Button("Rename…") { rename = configuration.renameDraft() }
-              Button("Duplicate Workflow", action: duplicate)
-              Divider()
-              Button("Delete Workflow…", role: .destructive) { confirmRemoval(of: workflow) }
-            } label: {
-              Label("Workflow Actions", systemImage: "ellipsis.circle")
-                .labelStyle(.iconOnly)
-            }
-            .help("Workflow Actions")
-            .disabled(isSaving)
+        VStack(alignment: .leading, spacing: 8) {
+          Text(workflow.name)
+            .font(.title2)
+            .fixedSize(horizontal: false, vertical: true)
+          ViewThatFits(in: .horizontal) {
+            HStack { workflowActions(workflow, runBlocker: runBlocker) }
+            VStack(alignment: .leading) { workflowActions(workflow, runBlocker: runBlocker) }
           }
         }
         if let status = runBlocker ?? configuration.workflowRunStatus {
@@ -88,6 +76,27 @@ extension DetailSplit {
         ShortcutRow(workflow: workflow)
         Divider()
         CommandsSection(commands: workflow.commands)
+      }
+    }
+
+    @ViewBuilder
+    private func workflowActions(_ workflow: ConfigurationDocument.Workflow, runBlocker: String?) -> some View {
+      Button("Run Workflow", action: configuration.runSelectedWorkflow)
+        .disabled(runBlocker != nil || configuration.isRunningWorkflow)
+        .help(runBlocker ?? "Run the selected workflow from the current saved default configuration")
+      EnableButton()
+      if configuration.canRenameWorkflow {
+        Menu {
+          Button("Rename…") { rename = configuration.renameDraft() }
+          Button("Duplicate Workflow", action: duplicate)
+          Divider()
+          Button("Delete Workflow…", role: .destructive) { confirmRemoval(of: workflow) }
+        } label: {
+          Label("Workflow Actions", systemImage: "ellipsis.circle")
+            .labelStyle(.iconOnly)
+        }
+        .help("Workflow Actions")
+        .disabled(isSaving)
       }
     }
 

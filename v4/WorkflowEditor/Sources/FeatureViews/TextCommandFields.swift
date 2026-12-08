@@ -14,9 +14,11 @@ extension DetailSplit.CommandsSection {
 @Injectable
 struct TextCommandFields: View {
   @Binding private var text: String
+  private let initialFocus: CommandEditorFocus?
 
-  init(text: Binding<String>) {
+  init(text: Binding<String>, initialFocus: CommandEditorFocus? = nil) {
     _text = text
+    self.initialFocus = initialFocus
   }
 
   var content: some View {
@@ -24,6 +26,7 @@ struct TextCommandFields: View {
       TextField("Text to Insert", text: $text, axis: .vertical)
         .lineLimit(3 ... 6)
         .textFieldStyle(.roundedBorder)
+        .commandEditorFocus(initialFocus)
     }
   }
 }

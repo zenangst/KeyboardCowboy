@@ -4,6 +4,7 @@ import SwiftUI
 
 struct OpenAppOptions: View {
   @Binding var modifiers: Set<Command.Application.Modifier>
+  let allowsBackground: Bool
 
   var body: some View {
     ForEach(ConfigurationFile.newOpenAppModifiers, id: \.self) { modifier in
@@ -17,6 +18,7 @@ struct OpenAppOptions: View {
           }
         },
       ))
+      .disabled(modifier == .background && !allowsBackground)
     }
     .toggleStyle(.checkbox)
   }

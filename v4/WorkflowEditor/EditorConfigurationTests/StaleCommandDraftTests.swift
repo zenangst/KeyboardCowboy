@@ -1,0 +1,144 @@
+import Configuration
+import Foundation
+import Testing
+@testable import WorkflowEditor
+
+@Test @MainActor func `reload keeps a draft for an unchanged command after it moves`() async throws {
+  try await withCommandDraft { configuration, location, draft, commandID in
+    let proposedText = "My draft"
+    let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) {
+      try $0.editWorkflow(at: draft.address) { $0.name = "External name" }
+      try $0.moveCommand(commandID, direction: .up, at: draft.address)
+    }
+    try external.document.source.write(to: location.url, options: .atomic)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await configuration.saveCommandText(draft, commandID: commandID, input: proposedText)
+    }
+    try await waitForRevision(external.document, in: configuration)
+
+    let (reviewed, workflow) = try await configuration.reloadCommandDraft(draft, commandID: commandID)
+    let row = try #require(workflow.commands.first)
+    #expect(row.id == commandID)
+    #expect(!row.isEffectivelyEnabled)
+    #expect(configuration.matches(reviewed))
+    #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
+
+    try await configuration.saveCommandText(reviewed, commandID: commandID, input: proposedText)
+    let saved = try ConfigurationReader.load(from: location.url)
+    let savedFile = try #require(saved.file)
+    let savedWorkflow = try savedFile.workflow(at: draft.address)
+    let savedRow = try #require(savedWorkflow.commands.first)
+    guard case let .text(command) = savedRow.content, case let .insertText(insertion) = command.kind else {
+      Issue.record("Expected an Insert Text command")
+      return
+    }
+
+    #expect(insertion.input == proposedText)
+    #expect(savedWorkflow.name == "External name")
+    #expect(savedRow.id == commandID)
+    #expect(savedRow.name == row.name)
+    #expect(!savedRow.isEffectivelyEnabled)
+  }
+}
+
+@Test @MainActor func `reload does not append a new command before save`() async throws {
+  try await withCommandDraft { configuration, location, draft, _ in
+    let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) {
+      try $0.editWorkflow(at: draft.address) { $0.name = "External name" }
+    }
+    try external.document.source.write(to: location.url, options: .atomic)
+    try await waitForRevision(external.document, in: configuration)
+
+    let (reviewed, workflow) = try await configuration.reloadCommandDraft(draft, commandID: nil)
+    #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
+
+    try await configuration.saveCommandText(reviewed, commandID: nil, input: "My draft")
+    #expect(configuration.selectedWorkflow?.commands.count == workflow.commands.count + 1)
+    #expect(configuration.selectedWorkflow?.name == "External name")
+  }
+}
+
+enum ExternalCommandChange: CaseIterable {
+  case edited, deleted, duplicated, replaced
+}
+
+@Test(arguments: ExternalCommandChange.allCases)
+@MainActor func `reload refuses a changed or unidentifiable command row`(_ change: ExternalCommandChange) async throws {
+  try await withCommandDraft { configuration, location, draft, commandID in
+    let (reviewed, workflow) = try await configuration.reloadCommandDraft(draft, commandID: commandID)
+    let row = try #require(workflow.commands.first { $0.id == commandID })
+    let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
+      switch change {
+      case .edited:
+        try file.setCommandText(at: draft.address, commandID: commandID, input: "Concurrent edit")
+      case .deleted:
+        try file.removeCommand(commandID, at: draft.address)
+      case .duplicated:
+        try file.editWorkflow(at: draft.address) { $0.commands.append($0.commands[1]) }
+      case .replaced:
+        try file.editWorkflow(at: draft.address) { workflow in
+          let other = try JSONEncoder().encode(workflow.commands[0])
+          let object = try JSONSerialization.jsonObject(with: other)
+          var fields = try #require(object as? [String: Any])
+          fields["id"] = commandID
+          let replacement = try JSONSerialization.data(withJSONObject: fields)
+          workflow.commands[1] = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: replacement)
+        }
+      }
+    }
+    try external.document.source.write(to: location.url, options: .atomic)
+    try await waitForRevision(external.document, in: configuration)
+    #expect(!configuration.matches(reviewed))
+    #expect(!configuration.canStartCommandDraft(for: row))
+
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await configuration.saveCommandText(reviewed, commandID: commandID, input: "My draft")
+    }
+    switch change {
+    case .edited, .replaced:
+      await #expect(throws: EditorConfiguration.CommandDraftError.changedCommand) {
+        try await configuration.reloadCommandDraft(reviewed, commandID: commandID)
+      }
+    case .deleted, .duplicated:
+      await #expect(throws: ConfigurationWriter.SaveError.commandNotFound) {
+        try await configuration.reloadCommandDraft(reviewed, commandID: commandID)
+      }
+    }
+    #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
+  }
+}
+
+@MainActor private func withCommandDraft(
+  _ test: (EditorConfiguration, ConfigurationLocation, EditorConfiguration.RenameDraft, String) async throws -> Void,
+) async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let original = try await ConfigurationWriter.prepareNextWindowWorkflow(in: nil, configurationID: nil, groupID: nil)
+  try ConfigurationWriter.save(original.edit, at: location)
+  let configuration = EditorConfiguration()
+  let observer = Task { await configuration.watchConfiguration(at: location) }
+  defer { observer.cancel() }
+
+  try await waitForRevision(original.edit.document, in: configuration)
+  configuration.selectWorkflow(original.address.workflowID)
+  let initial = try #require(configuration.renameDraft())
+  try await configuration.saveCommandText(initial, commandID: nil, input: "Original text")
+  let commandID = try #require(configuration.selectedWorkflow?.commands.last?.id)
+  let withText = try #require(configuration.renameDraft())
+  try await configuration.saveCommandEnabled(withText, commandID: commandID, isEnabled: false)
+  let draft = try #require(configuration.renameDraft())
+  try await test(configuration, location, draft, commandID)
+
+  observer.cancel()
+  await observer.value
+}
+
+@MainActor private func waitForRevision(_ revision: ConfigurationDocument, in configuration: EditorConfiguration) async throws {
+  let deadline = ContinuousClock.now + .seconds(3)
+  while configuration.document?.source != revision.source, ContinuousClock.now < deadline {
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  try #require(configuration.document?.source == revision.source)
+}

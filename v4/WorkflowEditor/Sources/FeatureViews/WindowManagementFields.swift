@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WindowManagementFields: View {
   @Binding var kind: Command.WindowManagement.Kind
+  let initialFocus: CommandEditorFocus
 
   var body: some View {
     Picker("Action", selection: $kind) {
@@ -11,5 +12,6 @@ struct WindowManagementFields: View {
       Text("Move to Next Display and Keep Relative Position").tag(Command.WindowManagement.Kind.moveToNextDisplay(mode: .relative))
     }
     .pickerStyle(.menu)
+    .focused(initialFocus, equals: .editor)
   }
 }

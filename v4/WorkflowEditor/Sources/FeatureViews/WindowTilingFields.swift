@@ -4,6 +4,7 @@ import SwiftUI
 struct WindowTilingFields: View {
   @Binding var kind: Command.WindowTiling.Kind
   var actions = Command.WindowTiling.Kind.allCases
+  var initialFocus: CommandEditorFocus?
 
   var body: some View {
     Picker("Action", selection: $kind) {
@@ -12,5 +13,6 @@ struct WindowTilingFields: View {
       }
     }
     .pickerStyle(.menu)
+    .commandEditorFocus(initialFocus)
   }
 }

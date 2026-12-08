@@ -3,7 +3,9 @@ import SwiftUI
 
 extension DetailSplit.CommandsSection {
   func commandDetails(_ command: Command.MenuBar) -> some View {
-    let application = command.application.map { Text($0.displayName) } ?? Text("Frontmost Application")
+    let application = command.application.map {
+      Text(verbatim: $0.displayName.isEmpty ? $0.bundleIdentifier : $0.displayName)
+    } ?? Text("Frontmost Application")
     let path = command.tokens
       .map { token -> String in
         switch token {
@@ -14,12 +16,16 @@ extension DetailSplit.CommandsSection {
         }
       }
       .joined(separator: " › ")
-    let menuPath = command.tokens.isEmpty ? Text("No menu items") : Text(path)
-
-    return VStack {
+    return VStack(alignment: .leading) {
+      if command.tokens.isEmpty {
+        Text("No menu items")
+      } else {
+        Text(verbatim: path)
+          .commandSummary(lines: 1, label: Text("Menu Path: \(path)"))
+          .truncationMode(.middle)
+      }
       Text("Application: \(application)")
-      Text("Menu Path: \(menuPath)")
+        .commandSummary(lines: 1)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

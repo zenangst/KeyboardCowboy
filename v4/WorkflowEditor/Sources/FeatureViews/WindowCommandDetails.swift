@@ -34,7 +34,7 @@ extension DetailSplit.CommandsSection {
   }
 
   func commandDetails(_ command: Command.WindowTidy) -> some View {
-    VStack {
+    VStack(alignment: .leading) {
       Text("Tidy Windows")
       if command.rules.isEmpty {
         Text("No app-specific rules")
@@ -43,6 +43,7 @@ extension DetailSplit.CommandsSection {
           String(localized: "\(rule.bundleIdentifier): \(String(localized: rule.tiling.tilingLabel))")
         }
         Text(verbatim: rules.joined(separator: "\n"))
+          .commandSummary()
       }
     }
   }

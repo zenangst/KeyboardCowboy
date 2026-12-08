@@ -4,6 +4,7 @@ import SwiftUI
 struct UIElementButtonFields: View {
   @Binding var property: Command.UIElement.Property
   @Binding var value: String
+  let initialFocus: CommandEditorFocus
 
   var body: some View {
     Picker("Match Button By", selection: $property) {
@@ -11,6 +12,7 @@ struct UIElementButtonFields: View {
       Text("Accessibility Identifier").tag(Command.UIElement.Property.identifier)
     }
     .pickerStyle(.menu)
+    .focused(initialFocus, equals: .editor)
     let matchLabel: LocalizedStringKey = property == .title ? "Exact Button Title" : "Exact Accessibility Identifier"
     TextField(matchLabel, text: $value, axis: .vertical)
       .lineLimit(1 ... 4)

@@ -12,6 +12,7 @@ struct SentKeystrokeFields: View {
   }
 
   @Binding var strokes: [Stroke]
+  let initialFocus: CommandEditorFocus
   @State private var layout: KeyCodeSystem.Layout?
 
   var body: some View {
@@ -26,6 +27,7 @@ struct SentKeystrokeFields: View {
         }
       }
       Button("Add Keystroke") { strokes.append(Stroke()) }
+        .commandEditorFocus(initialFocus, when: strokes.isEmpty)
         .disabled(strokes.count == Sequence.supportedLengths.upperBound)
     }
     .onAppear { layout = try? KeyCodeSystem.Layout.current() }
@@ -51,16 +53,17 @@ struct SentKeystrokeFields: View {
   private func fields(for stroke: Binding<Stroke>, at index: Int, keys: [UInt16]) -> some View {
     let position = index + 1
     return VStack(alignment: .leading) {
-      HStack {
-        Picker("Keystroke \(position)", selection: stroke.keyCode) {
-          Text("Choose a key").tag(nil as UInt16?)
-          if let selected = stroke.wrappedValue.keyCode, !keys.contains(selected) {
-            Text(keyName(selected)).tag(Optional(selected))
-          }
-          ForEach(keys, id: \.self) { code in
-            Text(keyName(code)).tag(Optional(code))
-          }
+      Picker("Keystroke \(position)", selection: stroke.keyCode) {
+        Text("Choose a key").tag(nil as UInt16?)
+        if let selected = stroke.wrappedValue.keyCode, !keys.contains(selected) {
+          Text(keyName(selected)).tag(Optional(selected))
         }
+        ForEach(keys, id: \.self) { code in
+          Text(keyName(code)).tag(Optional(code))
+        }
+      }
+      .commandEditorFocus(initialFocus, when: index == strokes.startIndex)
+      HStack {
         Button { strokes.swapAt(index, index - 1) } label: { Image(systemName: "arrow.up") }
           .accessibilityLabel("Move Keystroke \(position) Up")
           .disabled(index == strokes.startIndex)

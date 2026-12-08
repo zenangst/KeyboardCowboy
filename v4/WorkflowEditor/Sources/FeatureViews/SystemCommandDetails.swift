@@ -13,7 +13,9 @@ extension DetailSplit.CommandsSection {
     }
   }
 
-  func inputSourceFields(selection: Binding<String>, inputSources: [InputSource]) -> some View {
+  func inputSourceFields(
+    selection: Binding<String>, inputSources: [InputSource], initialFocus: CommandEditorFocus,
+  ) -> some View {
     let id = selection.wrappedValue
     let selected = inputSources.first { $0.id == id }
     return LabeledContent("Input Source") {
@@ -32,6 +34,7 @@ extension DetailSplit.CommandsSection {
           Text(id.isEmpty ? "Choose Input Source" : "Unavailable: \(id)")
         }
       }
+      .focused(initialFocus, equals: .editor)
       .disabled(inputSources.isEmpty)
     }
   }

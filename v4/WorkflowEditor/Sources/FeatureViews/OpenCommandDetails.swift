@@ -3,20 +3,20 @@ import SwiftUI
 
 extension DetailSplit.CommandsSection {
   func commandDetails(_ command: Command.Open) -> some View {
-    VStack {
-      LabeledContent("Destination") {
-        if command.path.isEmpty {
-          Text("No destination set")
-        } else {
-          Text(command.path)
-        }
+    VStack(alignment: .leading) {
+      if command.path.isEmpty {
+        Text("No destination set")
+      } else {
+        Text(verbatim: command.path)
+          .commandSummary(lines: 1, label: Text("Destination: \(command.path)"))
+          .truncationMode(.middle)
       }
-      LabeledContent("Open With") {
-        if let application = command.application {
-          Text(application.displayName.isEmpty ? application.bundleIdentifier : application.displayName)
-        } else {
-          Text("Default Application")
-        }
+      if let application = command.application {
+        let name = application.displayName.isEmpty ? application.bundleIdentifier : application.displayName
+        Text("Open With: \(name)")
+          .commandSummary(lines: 1)
+      } else {
+        Text("Open With: Default Application")
       }
       if command.reuseBrowserTab == true, command.application?.bundleIdentifier.lowercased() == "com.apple.safari" {
         Text("For web URLs, try to reuse a Safari tab with the same URL.")

@@ -12,11 +12,15 @@ struct AppTargetPicker: View {
 
   @Binding var application: ApplicationCatalog.Application?
   let mode: Mode
+  var initialFocus: CommandEditorFocus?
   @State private var error: String?
 
   var body: some View {
-    LabeledContent(mode == .openWith ? "Open With" : "Application") {
-      VStack(alignment: .trailing) {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(mode == .openWith ? "Open With" : "Application")
+        .fontWeight(.medium)
+        .accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: 2) {
         if let application {
           if !application.displayName.isEmpty {
             Text(application.displayName)
@@ -29,18 +33,29 @@ struct AppTargetPicker: View {
           case .frontmost: Text("Frontmost Application")
           }
         }
-        HStack {
-          Button("Choose Application…", action: chooseApplication)
-          if mode != .required, application != nil {
-            Button(mode == .frontmost ? "Use Frontmost" : "Use Default") {
-              application = nil
-              error = nil
-            }
-          }
-        }
-        if let error {
-          Text(error).font(.caption).foregroundStyle(.red)
-        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      ViewThatFits(in: .horizontal) {
+        HStack { actions }
+        VStack(alignment: .leading) { actions }
+      }
+      if let error {
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var actions: some View {
+    Button("Choose Application…", action: chooseApplication)
+      .commandEditorFocus(initialFocus)
+    if mode != .required, application != nil {
+      Button(mode == .frontmost ? "Use Frontmost" : "Use Default") {
+        application = nil
+        error = nil
       }
     }
   }

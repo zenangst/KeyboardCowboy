@@ -40,7 +40,7 @@ public struct ConfigurationFile: Codable, Sendable {
     }
   }
 
-  func workflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument.Workflow {
+  public func workflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument.Workflow {
     let (configuration, group, workflow) = try workflowIndices(at: address)
     return configurations[configuration].groups[group].workflows[workflow]
   }
@@ -308,29 +308,6 @@ public struct ConfigurationFile: Codable, Sendable {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
         content: .keyboardSequence(command),
-      )
-    }
-    if workflow.hasExplicitActivation { requiresActivationReview = true }
-  }
-
-  public mutating func setOpenAppTarget(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String, application: ApplicationCatalog.Application,
-  ) throws {
-    let workflow = try workflow(at: address)
-    guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
-          var command = workflow.commands[index].editableOpenAppCommand
-    else { throw ConfigurationWriter.SaveError.unsupportedOpenAppCommand }
-    guard command.application != application else { return }
-    guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else {
-      throw ConfigurationWriter.SaveError.invalidOpenApplication
-    }
-
-    command.application = application
-    let row = workflow.commands[index]
-    try editWorkflow(at: address) {
-      $0.commands[index] = .init(
-        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-        content: .application(command), legacyPayload: row.legacyPayload,
       )
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }

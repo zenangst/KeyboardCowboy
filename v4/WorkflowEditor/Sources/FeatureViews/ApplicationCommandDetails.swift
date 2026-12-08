@@ -14,8 +14,9 @@ extension DetailSplit.CommandsSection {
       ? command.application.bundleIdentifier
       : command.application.displayName
 
-    return VStack {
+    return VStack(alignment: .leading) {
       Text("\(Text(action)) \(target)")
+        .commandSummary(lines: 1)
       ForEach(Command.Application.Modifier.allCases.filter { command.modifiers.contains($0) }, id: \.self) {
         Text($0.displayValue)
       }

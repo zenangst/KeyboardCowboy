@@ -4,9 +4,11 @@ import SwiftUI
 @Injectable
 struct WindowFocusFields: View {
   @Binding private var kind: Command.WindowFocus.Kind
+  private let initialFocus: CommandEditorFocus?
 
-  init(kind: Binding<Command.WindowFocus.Kind>) {
+  init(kind: Binding<Command.WindowFocus.Kind>, initialFocus: CommandEditorFocus? = nil) {
     _kind = kind
+    self.initialFocus = initialFocus
   }
 
   var content: some View {
@@ -17,6 +19,7 @@ struct WindowFocusFields: View {
         }
       }
       .pickerStyle(.menu)
+      .commandEditorFocus(initialFocus)
     }
   }
 }

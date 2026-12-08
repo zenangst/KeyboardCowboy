@@ -9,6 +9,7 @@ struct MouseClickFields: View {
   ]
 
   @Binding var anchor: Command.Mouse.Anchor
+  let initialFocus: CommandEditorFocus
 
   var body: some View {
     GroupBox("Focused Window") {
@@ -18,6 +19,7 @@ struct MouseClickFields: View {
         }
       }
       .pickerStyle(.menu)
+      .focused(initialFocus, equals: .editor)
       Text("Manual Only").font(.caption).foregroundStyle(.secondary)
     }
   }

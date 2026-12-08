@@ -21,6 +21,7 @@ struct WindowTidyFields: View {
   }
 
   @Binding var items: [Item]
+  let initialFocus: CommandEditorFocus
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -29,7 +30,9 @@ struct WindowTidyFields: View {
       }
       ForEach($items) { $item in
         VStack(alignment: .leading, spacing: 4) {
-          AppTargetPicker(application: $item.application, mode: .required)
+          AppTargetPicker(
+            application: $item.application, mode: .required, initialFocus: item.id == items.first?.id ? initialFocus : nil,
+          )
           WindowTilingFields(kind: $item.tiling, actions: Command.WindowTidy.Rule.supportedTilings)
           Button("Remove Rule", role: .destructive) {
             let id = item.id
@@ -40,6 +43,7 @@ struct WindowTidyFields: View {
         Divider()
       }
       Button("Add App Rule") { items.append(.init()) }
+        .commandEditorFocus(initialFocus, when: items.isEmpty)
     }
   }
 }

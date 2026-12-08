@@ -1,94 +1,33 @@
+import Accessibility
 import Configuration
 import KeyCodeSystem
 import SwiftUI
 
 extension SidebarSplit {
-  struct ActivationReviewButton: View {
-    @Environment(EditorConfiguration.self) private var configuration
-    @State private var draft: EditorConfiguration.ActivationDraft?
-
-    var body: some View {
-      VStack {
-        if configuration.canReviewActivation {
-          Button("Review Activation…") { draft = configuration.activationDraft() }
-        }
-      }
-      .sheet(item: $draft) { draft in
-        ActivationReviewSheet(draft: draft)
-      }
-    }
-  }
-
   struct ActivationReviewSheet: View {
+    private enum ReviewRow: Hashable {
+      case workflow(String), peek(String), legacy(Int), noWorkflows, noLegacyTriggers
+    }
+
     @Environment(EditorConfiguration.self) private var configuration
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var error: String?
     @State private var layout: KeyCodeSystem.Layout?
+    @State private var selectedRow: ReviewRow?
+    @FocusState private var isReviewFocused: Bool
     let draft: EditorConfiguration.ActivationDraft
 
     var body: some View {
       VStack(alignment: .leading, spacing: 12) {
-        Text("Review Configuration Activation").font(.headline)
+        Text("Review Configuration Activation")
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityHeading(.h1)
         Text("Approval applies to the entire configuration file. It does not run anything now.")
-        ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
-            Text("Available to run manually").font(.subheadline.bold())
-            if draft.review.runnableWorkflows.isEmpty {
-              Text("No workflows are available to run manually.")
-            }
-            ForEach(draft.review.runnableWorkflows.indices, id: \.self) { index in
-              let row = draft.review.runnableWorkflows[index]
-              VStack(alignment: .leading) {
-                workflowName(row)
-                if let route = draft.review.applicationActivation, route.workflowID == row.id {
-                  Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
-                    .font(.caption)
-                }
-                if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == row.id }) {
-                  keyboardChord(route)
-                }
-                if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
-                  let chords = route.sequence.chords.map { chord in
-                    chordName(keyCode: chord.keyCode, modifiers: chord.modifiers.map(\.rawValue))
-                  }
-                  Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
-                  if route.sequence.leaderKey == true {
-                    Text("Suppresses matched keystrokes and replays an unused prefix.").font(.caption)
-                  }
-                  if let bundle = route.sequence.bundleIdentifier {
-                    Text("Only when \(bundle) is frontmost.").font(.caption)
-                  } else if !route.excludedBundleIdentifiers.isEmpty {
-                    Text("Global except in: \(route.excludedBundleIdentifiers.sorted().joined(separator: ", ")).")
-                      .font(.caption)
-                  }
-                }
-              }
-            }
-            let peekRoutes = draft.review.keyboardActivations.filter { $0.peek != nil }
-            if !peekRoutes.isEmpty {
-              Text("Keyboard Peek").font(.subheadline.bold())
-              ForEach(peekRoutes, id: \.workflowID) { route in
-                VStack(alignment: .leading) {
-                  Text(route.workflowName)
-                  if let target = route.peek?.application.bundleIdentifier {
-                    Text("Peek at \(target).").font(.caption)
-                  }
-                  keyboardChord(route)
-                }
-              }
-            }
-            Text("Legacy triggers and shortcuts stay inactive").font(.subheadline.bold())
-            if draft.review.legacyTriggerWorkflows.isEmpty {
-              Text("No preserved legacy trigger or shortcut data.")
-            }
-            ForEach(draft.review.legacyTriggerWorkflows.indices, id: \.self) { index in
-              workflowName(draft.review.legacyTriggerWorkflows[index])
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(height: 250)
+        reviewList
+          .focused($isReviewFocused)
+          .frame(height: 250)
         if let error {
           Text(error).font(.caption).foregroundStyle(.red)
         }
@@ -102,10 +41,89 @@ extension SidebarSplit {
       }
       .padding(20)
       .frame(width: 490)
+      .defaultFocus($isReviewFocused, true)
       .interactiveDismissDisabled(saving)
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
+      }
+    }
+
+    private var reviewList: some View {
+      let peekRoutes = draft.review.keyboardActivations.filter { $0.peek != nil }
+      return List(selection: $selectedRow) {
+        Section {
+          if draft.review.runnableWorkflows.isEmpty {
+            Text("No workflows are available to run manually.").tag(ReviewRow.noWorkflows)
+          }
+          ForEach(draft.review.runnableWorkflows, id: \.id) { workflow in
+            runnableWorkflow(workflow)
+              .accessibilityElement(children: .combine)
+              .tag(ReviewRow.workflow(workflow.id))
+          }
+        } header: {
+          Text("Available to run manually").accessibilityHeading(.h2)
+        }
+        if !peekRoutes.isEmpty {
+          Section {
+            ForEach(peekRoutes, id: \.workflowID) { route in
+              VStack(alignment: .leading) {
+                Text(route.workflowName)
+                if let target = route.peek?.application.bundleIdentifier {
+                  Text("Peek at \(target).").font(.caption)
+                }
+                keyboardChord(route)
+              }
+              .accessibilityElement(children: .combine)
+              .tag(ReviewRow.peek(route.workflowID))
+            }
+          } header: {
+            Text("Keyboard Peek").accessibilityHeading(.h2)
+          }
+        }
+        Section {
+          if draft.review.legacyTriggerWorkflows.isEmpty {
+            Text("No preserved legacy trigger or shortcut data.").tag(ReviewRow.noLegacyTriggers)
+          }
+          // Legacy workflow IDs can repeat; positions are stable in this immutable review draft.
+          ForEach(draft.review.legacyTriggerWorkflows.indices, id: \.self) { index in
+            workflowName(draft.review.legacyTriggerWorkflows[index])
+              .accessibilityElement(children: .combine)
+              .tag(ReviewRow.legacy(index))
+          }
+        } header: {
+          Text("Legacy triggers and shortcuts stay inactive").accessibilityHeading(.h2)
+        }
+      }
+      .listStyle(.plain)
+      .accessibilityLabel("Activation review details")
+    }
+
+    private func runnableWorkflow(_ workflow: ConfigurationFile.ActivationReview.Workflow) -> some View {
+      VStack(alignment: .leading) {
+        workflowName(workflow)
+        if let route = draft.review.applicationActivation, route.workflowID == workflow.id {
+          Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
+            .font(.caption)
+        }
+        if let route = draft.review.keyboardActivations.first(where: { $0.workflowID == workflow.id }) {
+          keyboardChord(route)
+        }
+        if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == workflow.id }) {
+          let chords = route.sequence.chords.map { chord in
+            chordName(keyCode: chord.keyCode, modifiers: chord.modifiers.map(\.rawValue))
+          }
+          Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
+          if route.sequence.leaderKey == true {
+            Text("Suppresses matched keystrokes and replays an unused prefix.").font(.caption)
+          }
+          if let bundle = route.sequence.bundleIdentifier {
+            Text("Only when \(bundle) is frontmost.").font(.caption)
+          } else if !route.excludedBundleIdentifiers.isEmpty {
+            Text("Global except in: \(route.excludedBundleIdentifiers.sorted().joined(separator: ", ")).")
+              .font(.caption)
+          }
+        }
       }
     }
 
@@ -150,7 +168,9 @@ extension SidebarSplit {
           try await configuration.approveActivation(draft)
           dismiss()
         } catch {
-          self.error = error.localizedDescription
+          let message = error.localizedDescription
+          self.error = message
+          AccessibilityNotification.Announcement(message).post()
         }
       }
     }

@@ -336,11 +336,12 @@ final class EditorConfiguration {
     }
   }
 
-  func saveOpenAppTarget(
+  func saveOpenApp(
     _ draft: RenameDraft, commandID: String, application: ApplicationCatalog.Application,
+    modifiers: Set<Command.Application.Modifier>,
   ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setOpenAppTarget(at: draft.address, commandID: commandID, application: application)
+      try file.setOpenApp(at: draft.address, commandID: commandID, application: application, modifiers: modifiers)
     }
   }
 

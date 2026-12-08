@@ -5,6 +5,7 @@ struct RunShortcutFields: View {
   @Binding var identifier: String
   @Binding var variableName: String
   let savedIdentifier: String
+  let initialFocus: CommandEditorFocus
 
   @State private var entries: [Shortcuts.Entry]?
   @State private var listingFailed = false
@@ -36,6 +37,7 @@ struct RunShortcutFields: View {
       Text("No installed shortcuts found.").font(.caption).foregroundStyle(.secondary)
     }
     TextField("Output Variable (Optional)", text: $variableName)
+      .focused(initialFocus, equals: .editor)
       .help("Enter a name without the $ prefix. Use $name in later commands that support variables.")
     Text("Manual only · Run this workflow from the CLI.")
       .font(.caption)
