@@ -137,6 +137,63 @@ public extension ConfigurationFile {
     resolveKeyboardActivations(keyboardCandidates(), activeModeID: activeModeID)
   }
 
+  func checkKeyboardShortcutEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
+    let workflow = try workflow(at: address)
+    guard workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
+          workflow.keyboardActivation?.modeID == nil,
+          workflow.keyboardActivation?.bundleIdentifier.map(Self.isExactBundleID) ?? true,
+          !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1,
+          explicitActivationWorkflows.contains(where: { $0.id == workflow.id }),
+          workflow.supportsExplicitChord() || (workflow.keyboardActivation?.consumesInput == true && workflow.keyboardPeek != nil)
+    else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
+  }
+
+  func canClearKeyboardShortcut(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
+    guard let workflow = try? workflow(at: address), let chord = workflow.keyboardActivation else { return false }
+
+    return chord.modeID == nil && workflow.keyboardModeActivation == nil && workflow.keyboardSequenceActivation == nil
+  }
+
+  mutating func clearKeyboardShortcut(at address: ConfigurationWriter.WorkflowAddress) throws {
+    guard canClearKeyboardShortcut(at: address) else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
+
+    try editWorkflow(at: address) { $0.keyboardActivation = nil }
+    // Removing a claim may expose a previously shadowed or conflicting route.
+    requiresActivationReview = true
+  }
+
+  mutating func setKeyboardShortcut(
+    at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
+    modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) throws {
+    try checkKeyboardShortcutEligibility(at: address)
+    guard keyCode < 128, modifiers.contains(where: { $0 != .shift }), Set(modifiers).count == modifiers.count else {
+      throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
+    }
+
+    let original = try workflow(at: address).keyboardActivation
+    let chord = ConfigurationDocument.Workflow.KeyboardActivation(
+      keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
+      consumesInput: original?.consumesInput,
+    )
+    if original?.keyCode == keyCode, original.map({ Set($0.modifiers) }) == Set(modifiers) {
+      guard keyboardActivations().contains(where: { $0.workflowID == address.workflowID }) else {
+        throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+      }
+
+      return
+    }
+
+    var edited = self
+    try edited.editWorkflow(at: address) { $0.keyboardActivation = chord }
+    guard edited.keyboardActivations().contains(where: { $0.workflowID == address.workflowID }),
+          preservesOtherKeyboardRoutes(in: edited, editing: address.workflowID, from: original, to: chord)
+    else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+
+    edited.requiresActivationReview = true
+    self = edited
+  }
+
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
   var keyboardModeIDs: Set<String> { Set(keyboardCandidates().compactMap(\.chord.modeID)) }
 
@@ -240,9 +297,7 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
-      let support = workflow.executionSupport
-      let repeatsLast = if case .repeatLastWorkflow = support { workflow.keyboardActivation != nil } else { false }
-      guard peek != nil || repeatsLast || support.supportsKeyboardActivation else { return nil }
+      guard peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) else { return nil }
 
       return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
@@ -277,6 +332,55 @@ public extension ConfigurationFile {
       }
       return route
     }
+  }
+
+  private func preservesOtherKeyboardRoutes(
+    in edited: Self, editing workflowID: String, from original: ConfigurationDocument.Workflow.KeyboardActivation?,
+    to chord: ConfigurationDocument.Workflow.KeyboardActivation,
+  ) -> Bool {
+    let beforeCandidates = keyboardCandidates()
+    let afterCandidates = edited.keyboardCandidates()
+    let modes: [String?] = [nil] + Set(beforeCandidates.compactMap(\.chord.modeID)).map(Optional.some)
+    let fnSignatures = Set([original, chord].compactMap { activation -> KeyboardActivation.Signature? in
+      activation.map { .init(keyCode: $0.keyCode, modifiers: Set($0.modifiers).union([.function])) }
+    })
+    for mode in modes {
+      let before = resolveKeyboardActivations(beforeCandidates, activeModeID: mode)
+      let after = edited.resolveKeyboardActivations(afterCandidates, activeModeID: mode)
+      let otherBefore = before.filter { $0.workflowID != workflowID }
+      let otherAfter = after.filter { $0.workflowID != workflowID }
+      guard otherBefore.elementsEqual(otherAfter, by: {
+        $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
+      }) else { return false }
+
+      // The Service also installs Fn aliases for non-Peek chords, with exact app scope taking priority.
+      let scopes: [String?] = [nil] + Set((before + after).compactMap(\.chord.bundleIdentifier)).map(Optional.some)
+      for signature in fnSignatures {
+        for scope in scopes {
+          let old = Self.fnRoute(signature, in: scope, routes: before)
+          let new = Self.fnRoute(signature, in: scope, routes: after)
+          if (old == workflowID ? nil : old) != (new == workflowID ? nil : new) { return false }
+        }
+      }
+    }
+    return keyboardSequenceActivations().elementsEqual(edited.keyboardSequenceActivations(), by: {
+      $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
+    })
+  }
+
+  private static func fnRoute(
+    _ signature: KeyboardActivation.Signature, in scope: String?, routes: [KeyboardActivation],
+  ) -> String? {
+    let matching = routes.filter { route in
+      (route.chord.bundleIdentifier == nil || route.chord.bundleIdentifier == scope)
+        && (scope.map { !route.excludedBundleIdentifiers.contains($0) } ?? true)
+        && route.chord.keyCode == signature.keyCode
+        && (route.signature == signature
+          || (route.peek == nil && route.signature.modifiers.union([.function]) == signature.modifiers))
+    }
+    let scoped = matching.filter { $0.chord.bundleIdentifier == scope }
+    let eligible = scoped.isEmpty ? matching : scoped
+    return (eligible.last { $0.signature == signature } ?? eligible.last)?.workflowID
   }
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.
@@ -314,6 +418,13 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.Workflow {
+  fileprivate func supportsExplicitChord(allowsRepeatLast: Bool = true) -> Bool {
+    let support = executionSupport
+    if case .repeatLastWorkflow = support { return allowsRepeatLast }
+
+    return support.supportsKeyboardActivation
+  }
+
   fileprivate var keyboardPeek: Command.Application? {
     var variables: Set<String> = []
     guard case .steps(let steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),

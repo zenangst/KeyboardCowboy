@@ -1,7 +1,8 @@
+import Bonzai
 import SwiftUI
 
 extension EnvironmentValues {
-  @Entry var brand: any AppBrand = V4Brand()
+  @Entry var brand = BonzaiBrand.keyboardCowboy
   @Entry var cornerRadius: KeyPath<CornerRadiusSpec, Double>? = \.medium
   @Entry var cornerRadiusValue: Double?
   @Entry var inferredPadding: CGFloat = 0

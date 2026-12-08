@@ -844,6 +844,49 @@ four overlapping windows in one disposable app.
   neither workflow should run there, but the global binding should still
   run in the other app. Clear the conflict and verify the scoped run returns.
 
+### Editor: create and run a workflow without `kc`
+
+For isolated Window Focus UI development, quit any running **Window Focus
+Dev** and the **InjectionNext** menu-bar app, then run
+`WorkflowEditor/Scripts/run-window-focus-dev.sh` from `v4/`. The script uses
+Xcode to produce the build log that InjectionNext needs. With InjectionNext
+installed in `/Applications`, its bundled watcher runs in the Debug app
+without the menu-bar app. Choose **Window Focus** or **Text** in the Feature
+picker, then edit `WindowFocusFields.swift` or `TextCommandFields.swift` under
+`WorkflowEditor/Sources/FeatureViews/` to check live reload without restarting.
+Switch between features and confirm that each keeps its own in-memory draft.
+If yabai is running, the launcher adds a runtime rule to keep this app untiled.
+
+Use the signed bundle in a disposable macOS account or VM. Start the Service
+without `--configuration` (overrides are read-only), grant it Accessibility
+and Input Monitoring, and relaunch. Open **Edit Workflows…**. Check that opening
+the Editor alone does not create a workflow file.
+
+1. Use **Add Workflow** to create **Next Window**. Select the workflow and
+   verify the command appears below its shortcut section. Change the action
+   to Previous Window and back, saving each change. Use **New Command → Window**
+   in a separate disposable workflow to check that an added command appears
+   without replacing the existing one.
+   Add **Insert Text** to a separate disposable workflow, save a multiline
+   draft, and reopen it to check that the exact text was saved. Edit the
+   draft again and cancel to confirm the saved text stays unchanged.
+2. Assign one unused chord. Try assigning that same chord to another eligible
+   workflow in the same scope; confirm the conflict is shown before saving.
+   Cancel the conflicting draft and verify the original binding remains.
+3. Open **Review Activation…**, approve the configuration, and put two
+   disposable windows from the same app on the current Space. Invoke the
+   chord and verify focus changes to the other window. Before approval,
+   the chord must not run. Approval itself must not change focus.
+4. Repeat using only keyboard navigation and then with VoiceOver. Verify the
+   key and modifier controls, Save and Cancel, pending approval and conflict
+   messages, and the selected workflow after saving. Report which step is
+   unreachable or unclear rather than treating a successful save as a pass.
+5. Disable the workflow and verify it keeps its shortcut but no longer runs.
+   Re-enable it and check that it still needs activation review before running.
+   Remove the ordinary shortcut and confirm it stays gone after reopening.
+   Cancel a command removal once, then confirm it and check that only the
+   selected command disappeared.
+
 ### Keyboard modes
 
 Use the same chord for an ordinary workflow and a `keyboardModeActivation`

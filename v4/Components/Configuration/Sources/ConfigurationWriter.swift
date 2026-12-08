@@ -15,13 +15,21 @@ public enum ConfigurationWriter {
   }
 
   public struct Edit: Sendable {
-    fileprivate let source: Data
+    fileprivate let source: Data?
     public let document: ConfigurationDocument
   }
 
   public enum SaveError: LocalizedError {
     case invalidName
     case workflowNotFound
+    case commandNotFound
+    case groupNotFound
+    case unsupportedWindowFocus
+    case unsupportedTextCommand
+    case invalidCommandText
+    case unsupportedKeyboardShortcut
+    case invalidKeyboardShortcut
+    case keyboardShortcutConflict
     case unsupportedSource
     case importRequired
     case importDestinationExists
@@ -33,6 +41,14 @@ public enum ConfigurationWriter {
       switch self {
       case .invalidName: "Enter a workflow name."
       case .workflowNotFound: "The workflow could not be identified uniquely."
+      case .commandNotFound: "The command could not be identified uniquely."
+      case .groupNotFound: "The workflow group could not be identified uniquely."
+      case .unsupportedWindowFocus: "Only supported Window Focus commands can be edited."
+      case .unsupportedTextCommand: "The Text command could not be identified uniquely."
+      case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
+      case .unsupportedKeyboardShortcut: "This workflow does not support an editable keyboard shortcut."
+      case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
+      case .keyboardShortcutConflict: "This shortcut conflicts with another keyboard route."
       case .unsupportedSource: "The configuration contains data that cannot be safely rewritten."
       case .importRequired: "Import the legacy configuration before editing it."
       case .importDestinationExists: "A v4 configuration already exists. Import will not overwrite it."
@@ -52,6 +68,22 @@ public enum ConfigurationWriter {
   ) async throws -> Edit {
     guard var file = snapshot.file else { throw SaveError.importRequired }
 
+    let baseline = try editableBytes(in: snapshot, file: file)
+    try update(&file)
+    let bytes = try file.encoded()
+    if bytes == baseline {
+      return Edit(source: snapshot.source, document: snapshot)
+    }
+    return try Edit(source: snapshot.source, document: ConfigurationReader.parse(bytes))
+  }
+
+  public static func isEditable(_ snapshot: ConfigurationDocument) -> Bool {
+    guard let file = snapshot.file else { return false }
+
+    return (try? editableBytes(in: snapshot, file: file)) != nil
+  }
+
+  private static func editableBytes(in snapshot: ConfigurationDocument, file: ConfigurationFile) throws -> Data {
     let baseline = try file.encoded()
     // Codable ignores unknown keys, and normalizing JSON can collapse duplicate keys.
     guard LegacyJSONSource.hasUniqueObjectKeys(in: snapshot.source),
@@ -60,20 +92,14 @@ public enum ConfigurationWriter {
       throw SaveError.unsupportedSource
     }
 
-    try update(&file)
-    let bytes = try file.encoded()
-    if bytes == baseline {
-      return Edit(source: snapshot.source, document: snapshot)
-    }
-    return Edit(source: snapshot.source, document: try ConfigurationReader.parse(bytes))
+    return baseline
   }
 
   private static func normalizedJSON(_ data: Data) throws -> Data {
     try JSONSerialization.data(withJSONObject: ConfigurationReader.jsonObject(data), options: [.sortedKeys])
   }
 
-  /// Compare the original bytes inside the coordinated write, then replace
-  /// the existing v4 file atomically. No file is created on conflict.
+  /// Compare the original bytes (or expected absence) inside the coordinated write.
   public static func save(_ edit: Edit, at location: ConfigurationLocation) throws {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
 
@@ -86,5 +112,40 @@ public enum ConfigurationWriter {
       case .coordinationFailed: throw SaveError.coordinationFailed
       }
     }
+  }
+}
+
+public extension ConfigurationWriter {
+  struct WorkflowAddition: Sendable {
+    public let edit: Edit
+    public let address: WorkflowAddress
+  }
+
+  /// `nil` means no owned configuration file was observed at the destination.
+  @concurrent static func prepareNextWindowWorkflow(
+    in snapshot: ConfigurationDocument?, configurationID: String?, groupID: String?,
+  ) async throws -> WorkflowAddition {
+    let workflow = ConfigurationDocument.Workflow.nextWindow
+    if let snapshot {
+      let targetConfigurationID = configurationID ?? UUID().uuidString
+      let targetGroupID = groupID ?? UUID().uuidString
+      let address = WorkflowAddress(
+        configurationID: targetConfigurationID, groupID: targetGroupID, workflowID: workflow.id,
+      )
+      let edit = try await prepareEdit(in: snapshot) { file in
+        try file.appendWorkflow(
+          workflow, at: address, createConfiguration: configurationID == nil, createGroup: groupID == nil,
+        )
+      }
+      return WorkflowAddition(edit: edit, address: address)
+    }
+
+    let address = WorkflowAddress(
+      configurationID: UUID().uuidString, groupID: UUID().uuidString, workflowID: workflow.id,
+    )
+    var file = ConfigurationFile(configurations: [])
+    try file.appendWorkflow(workflow, at: address, createConfiguration: true, createGroup: true)
+    let document = try ConfigurationReader.parse(file.encoded())
+    return WorkflowAddition(edit: Edit(source: nil, document: document), address: address)
   }
 }

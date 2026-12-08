@@ -1,4 +1,5 @@
 import Configuration
+import KeyCodeSystem
 import SwiftUI
 
 extension SidebarSplit {
@@ -23,6 +24,7 @@ extension SidebarSplit {
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var error: String?
+    @State private var layout: KeyCodeSystem.Layout?
     let draft: EditorConfiguration.ActivationDraft
 
     var body: some View {
@@ -48,7 +50,7 @@ extension SidebarSplit {
                 }
                 if let route = draft.review.keyboardSequenceActivations.first(where: { $0.workflowID == row.id }) {
                   let chords = route.sequence.chords.map { chord in
-                    (chord.modifiers.map(\.rawValue) + ["key code \(chord.keyCode)"]).joined(separator: " + ")
+                    chordName(keyCode: chord.keyCode, modifiers: chord.modifiers.map(\.rawValue))
                   }
                   Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
                   if route.sequence.leaderKey == true {
@@ -101,12 +103,16 @@ extension SidebarSplit {
       .padding(20)
       .frame(width: 490)
       .interactiveDismissDisabled(saving)
+      .onAppear { layout = try? KeyCodeSystem.Layout.current() }
+      .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+        layout = try? KeyCodeSystem.Layout.current()
+      }
     }
 
     @ViewBuilder
     private func keyboardChord(_ route: ConfigurationFile.KeyboardActivation) -> some View {
-      let modifiers = route.chord.modifiers.map(\.rawValue).joined(separator: " + ")
-      Text("Keyboard trigger: \(modifiers) + key code \(route.chord.keyCode).").font(.caption)
+      let chord = chordName(keyCode: route.chord.keyCode, modifiers: route.chord.modifiers.map(\.rawValue))
+      Text("Keyboard trigger: \(chord).").font(.caption)
       if route.chord.consumesInput == true {
         Text("Consumes the matched keystroke.").font(.caption)
       }
@@ -119,6 +125,11 @@ extension SidebarSplit {
         let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
         Text("Global except in: \(bundles).").font(.caption)
       }
+    }
+
+    private func chordName(keyCode: UInt16, modifiers: [String]) -> String {
+      (modifiers.map(\.capitalized) + [EditorShortcutBadge.keyName(keyCode, layout: layout)])
+        .joined(separator: " + ")
     }
 
     private func workflowName(_ workflow: ConfigurationFile.ActivationReview.Workflow) -> some View {

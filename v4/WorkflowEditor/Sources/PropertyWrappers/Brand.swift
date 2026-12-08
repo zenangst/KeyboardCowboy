@@ -1,3 +1,4 @@
+import Bonzai
 import SwiftUI
 
 @propertyWrapper
@@ -6,5 +7,5 @@ struct Brand: DynamicProperty {
 
   init() {}
 
-  var wrappedValue: any AppBrand { brand }
+  var wrappedValue: BonzaiBrand { brand }
 }

@@ -1,3 +1,4 @@
+import Bonzai
 import SwiftUI
 
 private struct PaddingViewModifier: ViewModifier {
@@ -45,22 +46,18 @@ private struct InheritedPaddingViewModifier: ViewModifier {
 
 extension View {
   func padding() -> some View {
-    self
-      .modifier(InheritedPaddingViewModifier(edges: .all))
+    modifier(InheritedPaddingViewModifier(edges: .all))
   }
 
   func padding(_ edges: Edge.Set = .all) -> some View {
-    self
-      .modifier(InheritedPaddingViewModifier(edges: edges))
+    modifier(InheritedPaddingViewModifier(edges: edges))
   }
 
   func padding(_ keyPath: KeyPath<SpacingSpec, Double>) -> some View {
-    self
-      .modifier(PaddingViewModifier(edges: .all, keyPath: keyPath))
+    modifier(PaddingViewModifier(edges: .all, keyPath: keyPath))
   }
 
   func padding(_ edges: Edge.Set = .all, _ keyPath: KeyPath<SpacingSpec, Double>) -> some View {
-    self
-      .modifier(PaddingViewModifier(edges: edges, keyPath: keyPath))
+    modifier(PaddingViewModifier(edges: edges, keyPath: keyPath))
   }
 }

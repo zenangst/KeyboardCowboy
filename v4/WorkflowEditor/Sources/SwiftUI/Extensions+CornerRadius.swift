@@ -1,3 +1,4 @@
+import Bonzai
 import SwiftUI
 
 func inferredCornerRadiusKeyPath(
@@ -50,12 +51,10 @@ private struct InheritedCornerRadiusModifier: ViewModifier {
 
 extension View {
   func cornerRadius() -> some View {
-    self
-      .modifier(InheritedCornerRadiusModifier())
+    modifier(InheritedCornerRadiusModifier())
   }
 
   func cornerRadius(_ keyPath: KeyPath<CornerRadiusSpec, Double>) -> some View {
-    self
-      .modifier(CornerRadiusModifier(keyPath: keyPath))
+    modifier(CornerRadiusModifier(keyPath: keyPath))
   }
 }

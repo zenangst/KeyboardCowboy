@@ -32,7 +32,7 @@ public struct ConfigurationDocument: Sendable {
   public struct Workflow: Codable, Identifiable, Sendable {
     public let id: String
     public var name: String
-    public let isEnabled: Bool
+    public var isEnabled: Bool
     public var commands: [CommandRow]
     public var execution: String?
     public var trigger: LegacyJSON?
@@ -108,7 +108,7 @@ public struct ConfigurationDocument: Sendable {
         if fields.contains(.chords) {
           chords = try fields.decode([Chord].self, forKey: .chords)
         } else {
-          chords = [try fields.decode(Chord.self, forKey: .first), try fields.decode(Chord.self, forKey: .second)]
+          chords = try [fields.decode(Chord.self, forKey: .first), fields.decode(Chord.self, forKey: .second)]
         }
         bundleIdentifier = try fields.decodeIfPresent(String.self, forKey: .bundleIdentifier)
         leaderKey = try fields.decodeIfPresent(Bool.self, forKey: .leaderKey)

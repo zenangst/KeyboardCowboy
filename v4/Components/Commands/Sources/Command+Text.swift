@@ -3,6 +3,10 @@ public extension Command {
     public enum Kind: Codable, Hashable, Sendable { case insertText(Insertion) }
     public let kind: Kind
 
+    public init(kind: Kind) {
+      self.kind = kind
+    }
+
     public struct Insertion: MetaDataProviding {
       public enum Mode: String, Codable, Sendable { case instant = "Instant", paste = "Paste", typing = "Typing" }
       public enum Action: String, Codable, Sendable { case insertEnter }

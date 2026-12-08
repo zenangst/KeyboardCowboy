@@ -1,6 +1,23 @@
 import SwiftUI
 
 @main
+enum WorkflowEditorMain {
+  @MainActor
+  static func main() {
+    if Bundle.main.bundleIdentifier == "com.zenangst.v4.window-focus-dev"
+      || CommandLine.arguments.dropFirst().contains("--window-focus-dev")
+    {
+      #if DEBUG
+        WindowFocusDevApp.main()
+      #else
+        print("Window Focus Dev requires a Debug build.")
+      #endif
+      return
+    }
+    V4App.main()
+  }
+}
+
 struct V4App: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var dependencies = RootDependencies()

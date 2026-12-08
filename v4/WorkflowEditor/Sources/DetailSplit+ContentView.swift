@@ -8,16 +8,10 @@ extension DetailSplit {
 
     var content: some View {
       ScrollView {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 16) {
           if let workflow = configuration.selectedWorkflow {
-            WorkflowName(title: workflow.name)
+            workflowDetail(workflow)
               .id(configuration.workflowAddress)
-            Text(workflow.isEnabled ? "Enabled" : "Disabled").foregroundStyle(.secondary)
-            Divider()
-            if workflow.commands.isEmpty {
-              Text("No commands").foregroundStyle(.secondary)
-            }
-            ForEach(workflow.commands, content: commandRow)
           } else {
             Text("Select a workflow").foregroundStyle(.secondary)
           }
@@ -27,34 +21,16 @@ extension DetailSplit {
       }
     }
 
-    private func commandRow(_ command: ConfigurationDocument.CommandRow) -> some View {
-      VStack(alignment: .leading) {
-        Text(command.name)
-        switch command.content {
-        case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .inputSource, .open, .application, .appFocus, .text, .shortcut, .script,
-             .mouse, .menuBar, .activateLastApplication, .repeatLastWorkflow, .runWorkflow:
-          EmptyView()
-        case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
-          Text("Workspace commands are no longer supported. Use macOS Spaces to switch desktops.")
-            .foregroundStyle(.secondary)
-        case let .uiElement(element):
-          switch element.property {
-          case .title:
-            Text("Press Button with Title “\(element.value)” (Manual Only)").foregroundStyle(.secondary)
-          case .identifier:
-            Text("Press Button with AX Identifier “\(element.value)” (Manual Only)").foregroundStyle(.secondary)
-          }
-        case let .keyboardSequence(sequence):
-          if !sequence.isValid {
-            Text("Invalid keyboard sequence.").foregroundStyle(.secondary)
-          }
-        case .unsupported:
-          Text("Unsupported command: \(command.kind ?? "Unknown")")
-            .foregroundStyle(.secondary)
-        case let .invalid(message):
-          Text(message).foregroundStyle(.secondary)
+    private func workflowDetail(_ workflow: ConfigurationDocument.Workflow) -> some View {
+      VStack(alignment: .leading, spacing: 16) {
+        HStack(alignment: .top, spacing: 12) {
+          WorkflowName(title: workflow.name)
+          Spacer()
+          EnableButton()
         }
+        ShortcutRow(workflow: workflow)
+        Divider()
+        CommandsSection(commands: workflow.commands)
       }
     }
   }

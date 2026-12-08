@@ -38,6 +38,8 @@ let package = Package(
     .executable(name: "v4", targets: ["WorkflowEditor"]),
   ],
   dependencies: [
+    .package(path: "../Components/Bonzai"),
+    .package(path: "../Components/Commands"),
     .package(path: "../Components/Configuration"),
     .package(path: "../Components/FileSystem"),
     .package(path: "../Components/KeyCodeSystem"),
@@ -65,6 +67,8 @@ let package = Package(
       name: "WorkflowEditor",
       dependencies: [
         "InjectionMacros",
+        "Bonzai",
+        "Commands",
         "Configuration",
         "FileSystem",
         "KeyCodeSystem",

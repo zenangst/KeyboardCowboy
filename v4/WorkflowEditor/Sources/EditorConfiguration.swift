@@ -1,3 +1,4 @@
+import Commands
 import Configuration
 import Foundation
 import Observation
@@ -30,9 +31,11 @@ final class EditorConfiguration {
   private(set) var reloadError: String?
   private var location: ConfigurationLocation?
   private var hasUserSnapshot = false
+  private var hasEditableSnapshot = false
+  private var effectiveKeyboardShortcutIDs: Set<String> = []
   @ObservationIgnored private let baseline = ConfigurationReader.Baseline()
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
-  @ObservationIgnored private var isShowingSample = false
+  private var isShowingSample = false
 
   var configurations: [ConfigurationDocument.Configuration] {
     guard case let .loaded(document) = state else { return [] }
@@ -61,9 +64,36 @@ final class EditorConfiguration {
   }
 
   var canRenameWorkflow: Bool {
-    guard location?.isDefault == true, hasUserSnapshot, case let .loaded(snapshot) = state else { return false }
+    location?.isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
+  }
 
-    return snapshot.file != nil && selectedWorkflow != nil
+  var canAddWorkflow: Bool {
+    location?.isDefault == true && reloadError == nil && (isShowingSample || hasEditableSnapshot)
+  }
+
+  var canEditKeyboardShortcut: Bool {
+    guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
+
+    return (try? file.checkKeyboardShortcutEligibility(at: draft.address)) != nil
+  }
+
+  var canClearKeyboardShortcut: Bool {
+    guard let draft = renameDraft() else { return false }
+
+    return draft.snapshot.file?.canClearKeyboardShortcut(at: draft.address) == true
+  }
+
+  func keyboardShortcutStatus(for workflow: ConfigurationDocument.Workflow) -> String? {
+    if workflow.keyboardModeActivation != nil || workflow.keyboardActivation?.modeID != nil {
+      return "Keyboard mode shortcuts are read-only."
+    }
+    if workflow.keyboardSequenceActivation != nil { return "Keyboard sequences are read-only." }
+    guard workflow.keyboardActivation != nil else { return nil }
+    guard effectiveKeyboardShortcutIDs.contains(workflow.id) else {
+      return "This shortcut is unavailable in the saved configuration."
+    }
+
+    return document?.file?.requiresActivationReview == true ? "Pending activation review." : nil
   }
 
   var canImportLegacy: Bool {
@@ -71,14 +101,10 @@ final class EditorConfiguration {
   }
 
   private var activationSnapshot: ConfigurationDocument? {
-    guard location?.isDefault == true, hasUserSnapshot, reloadError == nil else { return nil }
+    guard location?.isDefault == true, hasUserSnapshot, hasEditableSnapshot, reloadError == nil,
+          let document, document.file?.requiresActivationReview == true else { return nil }
 
-    switch state {
-    case .loaded(let document), .empty(let document):
-      return document.file?.requiresActivationReview == true ? document : nil
-    default:
-      return nil
-    }
+    return document
   }
 
   var canReviewActivation: Bool { activationSnapshot != nil }
@@ -104,8 +130,6 @@ final class EditorConfiguration {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
 
     try ConfigurationWriter.saveImport(preview, at: location)
-    hasUserSnapshot = true
-    isShowingSample = false
     acceptSave(preview.document)
   }
 
@@ -116,14 +140,108 @@ final class EditorConfiguration {
   }
 
   func saveRename(_ draft: RenameDraft, name: String) async throws {
-    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
-
-    let edit = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
+    try await saveWorkflow(draft) { file in
       try file.editWorkflow(at: draft.address) { $0.name = name }
     }
+  }
+
+  func saveWorkflowEnabled(_ draft: RenameDraft, isEnabled: Bool) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setWorkflowEnabled(isEnabled, at: draft.address)
+    }
+  }
+
+  func removeCommand(_ draft: RenameDraft, commandID: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.removeCommand(commandID, at: draft.address)
+    }
+  }
+
+  func clearKeyboardShortcut(_ draft: RenameDraft) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.clearKeyboardShortcut(at: draft.address)
+    }
+  }
+
+  func saveWindowFocus(_ draft: RenameDraft, commandID: String?, kind: Command.WindowFocus.Kind) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setWindowFocus(at: draft.address, commandID: commandID, kind: kind)
+    }
+  }
+
+  func saveCommandText(_ draft: RenameDraft, commandID: String?, input: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setCommandText(at: draft.address, commandID: commandID, input: input)
+    }
+  }
+
+  func saveKeyboardShortcut(
+    _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setKeyboardShortcut(at: draft.address, keyCode: keyCode, modifiers: modifiers)
+    }
+  }
+
+  func keyboardShortcutIssue(
+    _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) -> String? {
+    guard matches(draft), var file = draft.snapshot.file else {
+      return ConfigurationWriter.SaveError.conflict.localizedDescription
+    }
+
+    do {
+      try file.setKeyboardShortcut(at: draft.address, keyCode: keyCode, modifiers: modifiers)
+      return nil
+    } catch {
+      return error.localizedDescription
+    }
+  }
+
+  func addNextWindowWorkflow() async throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard canAddWorkflow, let current = document else { throw ConfigurationWriter.SaveError.unsupportedSource }
+
+    let showingSample = isShowingSample
+    let configurationID = selectedConfigurationID
+    let groupID = selectedGroupID
+    let addition = try await ConfigurationWriter.prepareNextWindowWorkflow(
+      in: showingSample ? nil : current, configurationID: configurationID, groupID: groupID,
+    )
     try Task.checkCancellation()
-    guard workflowAddress == draft.address, case let .loaded(current) = state,
-          current.source == draft.snapshot.source else { throw ConfigurationWriter.SaveError.conflict }
+    guard canAddWorkflow, isShowingSample == showingSample, document?.source == current.source,
+          selectedConfigurationID == configurationID, selectedGroupID == groupID
+    else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+
+    try ConfigurationWriter.save(addition.edit, at: location)
+    acceptSave(addition.edit.document)
+    selectConfiguration(addition.address.configurationID)
+    selectGroup(addition.address.groupID)
+    selectWorkflow(addition.address.workflowID)
+  }
+
+  private var document: ConfigurationDocument? {
+    switch state {
+    case let .loaded(document), let .empty(document): document
+    default: nil
+    }
+  }
+
+  private func matches(_ draft: RenameDraft) -> Bool {
+    canRenameWorkflow && workflowAddress == draft.address && document?.source == draft.snapshot.source
+  }
+
+  private func saveWorkflow(
+    _ draft: RenameDraft, update: @Sendable (inout ConfigurationFile) throws -> Void,
+  ) async throws {
+    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard matches(draft) else { throw ConfigurationWriter.SaveError.conflict }
+
+    let edit = try await ConfigurationWriter.prepareEdit(in: draft.snapshot, update: update)
+    try Task.checkCancellation()
+    guard matches(draft) else { throw ConfigurationWriter.SaveError.conflict }
 
     // Commit and advance the baseline without yielding to the watch task.
     try ConfigurationWriter.save(edit, at: location)
@@ -132,6 +250,8 @@ final class EditorConfiguration {
 
   private func acceptSave(_ document: ConfigurationDocument) {
     baseline.acceptLocalSave(document)
+    hasUserSnapshot = true
+    isShowingSample = false
     if reloadError != nil { reloadError = nil }
     apply(document)
   }
@@ -168,7 +288,7 @@ final class EditorConfiguration {
     }
 
     do {
-      apply(try ConfigurationReader.load(from: url))
+      try apply(ConfigurationReader.load(from: url))
       isShowingSample = true
     } catch {
       reportError(error.localizedDescription)
@@ -203,7 +323,9 @@ final class EditorConfiguration {
   }
 
   private func apply(_ document: ConfigurationDocument) {
-    if case let .loaded(current) = state, current.source == document.source { return }
+    if self.document?.source == document.source { return }
+    hasEditableSnapshot = location?.isDefault == true && ConfigurationWriter.isEditable(document)
+    effectiveKeyboardShortcutIDs = Set(document.file?.keyboardActivations().map(\.workflowID) ?? [])
     state = document.configurations.isEmpty ? .empty(document) : .loaded(document)
 
     if selectedConfiguration == nil {
@@ -221,7 +343,7 @@ final class EditorConfiguration {
   private func reportError(_ message: String) {
     switch state {
     case .loading, .failed:
-      if case .failed(let previous) = state, previous == message { return }
+      if case let .failed(previous) = state, previous == message { return }
       state = .failed(message)
     case .loaded, .empty:
       if reloadError != message { reloadError = message }

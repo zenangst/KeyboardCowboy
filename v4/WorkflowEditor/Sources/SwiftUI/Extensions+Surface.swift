@@ -1,3 +1,4 @@
+import Bonzai
 import SwiftUI
 
 private struct SurfaceViewModifier<Background: View>: ViewModifier {
@@ -26,22 +27,18 @@ private struct SurfaceViewModifier<Background: View>: ViewModifier {
 
 extension View {
   func surface() -> some View {
-    self
-      .modifier(SurfaceViewModifier(background: Color.clear))
+    modifier(SurfaceViewModifier(background: Color.clear))
   }
 
   func surface(_ color: Color) -> some View {
-    self
-      .modifier(SurfaceViewModifier(background: color))
+    modifier(SurfaceViewModifier(background: color))
   }
 
   func surface(_ background: some View) -> some View {
-    self
-      .modifier(SurfaceViewModifier(background: background))
+    modifier(SurfaceViewModifier(background: background))
   }
 
   func surface(_ style: some ShapeStyle) -> some View {
-    self
-      .modifier(SurfaceViewModifier(background: Rectangle().fill(style)))
+    modifier(SurfaceViewModifier(background: Rectangle().fill(style)))
   }
 }

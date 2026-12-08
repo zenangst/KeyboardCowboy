@@ -1,8 +1,9 @@
+import Bonzai
 import SwiftUI
 
 @MainActor
 final class RootDependencies: ObservableObject {
-  @Published var brand: any AppBrand = V4Brand()
+  @Published var brand = BonzaiBrand.keyboardCowboy
 
   init() {
     NotificationCenter.default.addObserver(
@@ -14,7 +15,7 @@ final class RootDependencies: ObservableObject {
   }
 
   @objc func injected() {
-    self.brand = V4Brand()
+    brand = .keyboardCowboy
 
     print(brand)
   }
