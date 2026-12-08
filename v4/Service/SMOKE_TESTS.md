@@ -320,6 +320,16 @@ import and none of their workflows run after approval. The v3 files should
 remain unchanged. Test desktop switching separately with the
 [Space commands](CLI.md#spaces-macos-27).
 
+### Import and approve all
+
+In a disposable macOS account with no v4 workflow file, import a v3 fixture
+with supported and unsupported workflows. Choose **Import for Review** to
+verify the file stays pending approval. In a fresh disposable account, choose
+**Import and Approve All** and verify that supported, enabled workflows can
+run manually without another approval. Nothing should run on import; legacy
+triggers stay inactive, unsupported workflows still cannot run, and v3 stays
+unchanged. Repeat the import and verify it cannot overwrite the v4 file.
+
 ### Selected text and focused document variables
 
 Grant the signed Service Accessibility and use a disposable TextEdit file
@@ -846,12 +856,11 @@ four overlapping windows in one disposable app.
 
 ### Editor: create and run a workflow without `kc`
 
-For isolated Window Focus UI development, quit any running **Window Focus
-Dev** and the **InjectionNext** menu-bar app, then run
-`WorkflowEditor/Scripts/run-window-focus-dev.sh` from `v4/`. The script uses
-Xcode to produce the build log that InjectionNext needs. With InjectionNext
-installed in `/Applications`, its bundled watcher runs in the Debug app
-without the menu-bar app. Choose **Window Focus** or **Text** in the Feature
+For isolated UI development, quit any running **Window Focus Dev**, then run
+`./dev_ui.sh` from `v4/`. The script uses Xcode to produce the build log that
+InjectionNext needs. With InjectionNext installed in `/Applications`, its
+bundled watcher runs in the Debug app whether or not the menu-bar app is
+running. Choose **Window Focus** or **Text** in the Feature
 picker, then edit `WindowFocusFields.swift` or `TextCommandFields.swift` under
 `WorkflowEditor/Sources/FeatureViews/` to check live reload without restarting.
 Switch between features and confirm that each keeps its own in-memory draft.

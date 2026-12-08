@@ -126,11 +126,10 @@ final class EditorConfiguration {
     acceptSave(edit.document)
   }
 
-  func importLegacy(_ preview: ConfigurationWriter.LegacyImport) throws {
+  func importLegacy(_ preview: ConfigurationWriter.LegacyImport, approveAll: Bool) throws {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
 
-    try ConfigurationWriter.saveImport(preview, at: location)
-    acceptSave(preview.document)
+    try acceptSave(ConfigurationWriter.saveImport(preview, at: location, approveAll: approveAll))
   }
 
   func renameDraft() -> RenameDraft? {

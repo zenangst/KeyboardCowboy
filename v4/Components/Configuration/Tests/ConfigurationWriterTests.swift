@@ -444,6 +444,36 @@ private let source = #"""
   }
 }
 
+@Test func `bulk import approval preserves legacy triggers and does not make unsupported workflows runnable`() async throws {
+  let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: home) }
+  let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+  try location.prepareForObservation()
+  let legacy = home.appendingPathComponent("legacy.json")
+  let original = Data(source.replacingOccurrences(
+    of: #"{"id":"first","name":"Before"}"#,
+    with: #"{"id":"first","name":"Fill","commands":[{"windowTilingCommand":{"kind":"fill","meta":{"id":"fill","name":"Fill","enabled":true}}}]}"#,
+  )
+  .utf8)
+  try original.write(to: legacy)
+  let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+  #expect(preview.document.file?.requiresActivationReview == true)
+
+  let approved = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+  let file = try #require(approved.file)
+  #expect(!file.requiresActivationReview)
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["first"])
+  #expect(file.activationReview().legacyTriggerWorkflows.map(\.id) == ["second"])
+  #expect(file.applicationActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
+  #expect(try Data(contentsOf: location.url) == approved.source)
+  #expect(try Data(contentsOf: legacy) == original)
+  #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
+    try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+  }
+  #expect(try Data(contentsOf: location.url) == approved.source)
+}
+
 @Test func savedDismissNotificationIsManualOnly() throws {
   let legacy = """
   [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[

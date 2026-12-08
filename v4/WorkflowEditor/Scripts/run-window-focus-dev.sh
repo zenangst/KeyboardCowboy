@@ -6,6 +6,7 @@ ROOT_DIR="${0:A:h:h}"
 SCRATCH_DIR="$ROOT_DIR/.build/window-focus-dev"
 DERIVED_DATA="$SCRATCH_DIR/DerivedData"
 APP_PATH="$SCRATCH_DIR/Window Focus Dev.app"
+RELOAD_LOG="$SCRATCH_DIR/hot-reload.log"
 
 cd "$ROOT_DIR"
 xcodebuild -scheme WorkflowEditor -configuration Debug -destination 'platform=macOS' \
@@ -51,4 +52,20 @@ if command -v yabai >/dev/null &&
   ! yabai -m rule --add label=kc-window-focus-dev app='^Window Focus Dev$' manage=off; then
   print -u2 "Could not register the yabai rule; launching Window Focus Dev anyway."
 fi
-open --env "INJECTION_DIRECTORIES=$ROOT_DIR" "$APP_PATH" --args -HotReloadingBuildLogsDir "$BUILD_LOG"
+# Loopback port 0 refuses the connection so InjectionNext uses its bundled watcher.
+: > "$RELOAD_LOG"
+open --stdout "$RELOAD_LOG" --env NSUnbufferedIO=YES \
+  --env INJECTION_HOST=127.0.0.1:0 --env "INJECTION_DIRECTORIES=$ROOT_DIR" \
+  "$APP_PATH" --args -HotReloadingBuildLogsDir "$BUILD_LOG"
+
+for attempt in {1..50}; do
+  if grep -Fq 'Watching for source changes under' "$RELOAD_LOG"; then
+    # InjectionNext can drop the first change while restarting its FSEvents stream.
+    print -r -- "$$" > "$SCRATCH_DIR/watcher-prime"
+    sleep 0.5
+    print -r -- "Hot reload ready. Log: $RELOAD_LOG"
+    exit 0
+  fi
+  sleep 0.2
+done
+print -u2 "Hot reload watcher did not report readiness. Log: $RELOAD_LOG"

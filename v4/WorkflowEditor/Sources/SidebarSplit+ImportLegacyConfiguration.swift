@@ -4,72 +4,172 @@ import UniformTypeIdentifiers
 
 extension SidebarSplit {
   struct ImportLegacyConfiguration: View {
-    @Environment(EditorConfiguration.self) private var configuration
     @State private var pickingFile = false
-    @State private var confirmingImport = false
-    @State private var preview: ConfigurationWriter.LegacyImport?
+    @State private var preparing = false
+    @State private var preview: Preview?
     @State private var error: String?
 
     var body: some View {
       VStack(alignment: .leading) {
         Button("Import v3 Configuration…") { pickingFile = true }
+          .disabled(preparing)
         if let error {
           Text(error).font(.caption).foregroundStyle(.secondary)
         }
       }
       .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.json]) { result in
+        preparing = true
         Task { await review(result) }
       }
       .fileDialogDefaultDirectory(URL.homeDirectory.appending(path: ".config/keyboardcowboy"))
-      .alert("Import v3 configuration?", isPresented: $confirmingImport, presenting: preview) { preview in
-        Button("Cancel", role: .cancel) {}
-        Button("Import") {
-          do {
-            try configuration.importLegacy(preview)
-          } catch {
-            self.error = error.localizedDescription
-          }
-        }
-      } message: { preview in
-        Text(summary(preview))
+      .sheet(item: $preview) { preview in
+        PreviewSheet(preview: preview)
       }
     }
 
     private func review(_ result: Result<URL, any Error>) async {
+      defer { preparing = false }
       error = nil
       do {
         let url = try result.get()
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        preview = try await ConfigurationWriter.prepareLegacyImport(from: url)
-        confirmingImport = true
+        preview = try await Preview(ConfigurationWriter.prepareLegacyImport(from: url))
       } catch {
         self.error = error.localizedDescription
       }
     }
 
-    private func summary(_ preview: ConfigurationWriter.LegacyImport) -> String {
-      let configurations = preview.document.configurations
-      let groups = configurations.flatMap(\.groups)
-      let workflows = groups.flatMap(\.workflows)
-      let review = workflows.flatMap(\.commands).filter {
-        switch $0.content {
-        case .windowFocus, .windowTiling, .windowManagement, .windowTidy, .windowSystem, .dismissNotification,
-             .inputSource, .keyboardSequence, .open, .application, .appFocus, .text, .shortcut, .script,
-             .mouse, .menuBar, .uiElement, .activateLastApplication, .repeatLastWorkflow, .runWorkflow: false
-        case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid: true
+    private struct Preview: Identifiable {
+      struct Issue: Identifiable {
+        let id = UUID()
+        let name: String
+        let location: String
+        let reason: String
+      }
+
+      let id = UUID()
+      let draft: ConfigurationWriter.LegacyImport
+      let configurationCount: Int
+      let groupCount: Int
+      let workflowCount: Int
+      let runnableWorkflows: [ConfigurationFile.ActivationReview.Workflow]
+      let issues: [Issue]
+
+      init(_ draft: ConfigurationWriter.LegacyImport) throws {
+        guard let file = draft.document.file else { throw ConfigurationWriter.SaveError.importRequired }
+
+        self.draft = draft
+        configurationCount = file.configurations.count
+        runnableWorkflows = file.activationReview().runnableWorkflows
+
+        var groupCount = 0
+        var workflowCount = 0
+        var issues: [Issue] = []
+        for configuration in file.configurations {
+          groupCount += configuration.groups.count
+          for group in configuration.groups {
+            workflowCount += group.workflows.count
+            for workflow in group.workflows {
+              for (index, command) in workflow.commands.enumerated() {
+                let reason: String
+                switch command.content {
+                case let .invalid(message):
+                  reason = message
+                case .unsupported:
+                  reason = "Unsupported command: \(command.kind ?? "Unknown")"
+                case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
+                  reason = "Legacy Workspace commands cannot run in v4."
+                default:
+                  continue
+                }
+                let location = "\(configuration.name) › \(group.name) › \(workflow.name) › Command \(index + 1)"
+                issues.append(Issue(name: command.name, location: location, reason: reason))
+              }
+            }
+          }
+        }
+        self.groupCount = groupCount
+        self.workflowCount = workflowCount
+        self.issues = issues
+      }
+    }
+
+    private struct PreviewSheet: View {
+      @Environment(EditorConfiguration.self) private var configuration
+      @Environment(\.dismiss) private var dismiss
+      @State private var error: String?
+      let preview: Preview
+
+      var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+          Text("Import v3 Configuration").font(.headline)
+          Text(preview.draft.sourceName)
+          Text(
+            "\(preview.configurationCount) configurations, \(preview.groupCount) groups, \(preview.workflowCount) workflows",
+          )
+          .foregroundStyle(.secondary)
+          Text("\(preview.runnableWorkflows.count) of \(preview.workflowCount) workflows can run manually after approval.")
+            .font(.subheadline.bold())
+          Divider()
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+              Text("Unsupported or invalid commands (\(preview.issues.count))")
+                .font(.subheadline.bold())
+                .accessibilityAddTraits(.isHeader)
+              ForEach(preview.issues) { issue in
+                VStack(alignment: .leading) {
+                  Text(issue.name)
+                  Text(issue.location).font(.caption).foregroundStyle(.secondary)
+                  Text(issue.reason).font(.caption)
+                }
+                .accessibilityElement(children: .combine)
+              }
+              if !preview.runnableWorkflows.isEmpty {
+                Text("Workflows available after approval")
+                  .font(.subheadline.bold())
+                  .accessibilityAddTraits(.isHeader)
+                ForEach(preview.runnableWorkflows, id: \.id) { workflow in
+                  VStack(alignment: .leading) {
+                    Text(workflow.name)
+                    Text("\(workflow.configurationName) › \(workflow.groupName)")
+                      .font(.caption)
+                      .foregroundStyle(.secondary)
+                  }
+                  .accessibilityElement(children: .combine)
+                }
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(height: 270)
+          Divider()
+          Text("Import for Review requires a separate approval before workflows can run. Nothing runs on import, and legacy triggers and shortcuts stay inactive. The v3 file stays unchanged.")
+            .foregroundStyle(.secondary)
+          if let error {
+            Text(error).font(.caption).foregroundStyle(.red)
+          }
+          HStack {
+            Spacer()
+            Button("Cancel", role: .cancel) { dismiss() }
+              .keyboardShortcut(.cancelAction)
+            Button("Import for Review") { save(approveAll: false) }
+              .keyboardShortcut(.defaultAction)
+            Button("Import and Approve All") { save(approveAll: true) }
+          }
+        }
+        .padding(20)
+        .frame(width: 550)
+      }
+
+      private func save(approveAll: Bool) {
+        do {
+          try configuration.importLegacy(preview.draft, approveAll: approveAll)
+          dismiss()
+        } catch {
+          self.error = error.localizedDescription
         }
       }
-      var lines = [
-        "\(preview.sourceName): \(configurations.count) configurations, \(groups.count) groups, \(workflows.count) workflows.",
-      ]
-      if !review.isEmpty {
-        lines.append("\(review.count) unsupported or invalid commands need review:")
-        lines.append(review.prefix(5).map(\.name).joined(separator: ", "))
-        if review.count > 5 { lines.append("And \(review.count - 5) more.") }
-      }
-      lines.append("The v3 file stays unchanged. Review is required before workflows can run. Legacy triggers stay inactive.")
-      return lines.joined(separator: "\n")
     }
   }
 }

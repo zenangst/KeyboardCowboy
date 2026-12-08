@@ -19,16 +19,29 @@ public extension ConfigurationWriter {
   }
 
   /// Publish the completed file only if the destination still does not exist.
-  static func saveImport(_ preview: LegacyImport, at location: ConfigurationLocation) throws {
+  @discardableResult
+  static func saveImport(
+    _ preview: LegacyImport, at location: ConfigurationLocation, approveAll: Bool = false,
+  ) throws -> ConfigurationDocument {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
 
+    var document = preview.document
+    if approveAll {
+      guard var file = document.file else { throw SaveError.importRequired }
+
+      file.requiresActivationReview = false
+      document = try ConfigurationReader.parse(file.encoded())
+    }
+
     let staging = location.url.deletingLastPathComponent().appending(path: ".import-\(UUID().uuidString)")
-    try preview.document.source.write(to: staging, options: .withoutOverwriting)
+    try document.source.write(to: staging, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: staging) }
     guard link(staging.path, location.url.path) == 0 else {
       if errno == EEXIST { throw SaveError.importDestinationExists }
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: location.url.path])
     }
+
+    return document
   }
 }
 
