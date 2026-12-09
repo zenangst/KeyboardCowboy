@@ -861,8 +861,9 @@ Editor reads and writes a disposable workflow file under
 `WorkflowEditor/.build/window-focus-dev/editor-home`, not your live configuration.
 It cannot import or run workflows through the Service. Use `./dev_ui.sh --restart`
 to quit and relaunch this checkout’s **Workflow Editor Dev** without resetting its
-fixture. Save any open drafts first. To restore the original fixture, quit
-**Workflow Editor Dev** and run `./dev_ui.sh --reset`.
+fixture. Save any open drafts first. To quit the app, restore the original
+fixture, and relaunch in one go, run `./dev_ui.sh --reset --restart`. If the
+app is already closed, `./dev_ui.sh --reset` is enough.
 
 Use `./dev_ui.sh --playground` for the in-memory **Window Focus Dev** playground.
 Choose **Window Focus** or **Text** in the Feature picker, then edit

@@ -8,21 +8,29 @@ DERIVED_DATA="$SCRATCH_DIR/DerivedData"
 APP_NAME='Workflow Editor Dev'
 BUNDLE_ID='com.zenangst.v4.workflow-editor-dev'
 
-case "$#:${1:-}" in
-  0:|1:--reset|1:--restart) ;;
-  1:--playground)
+reset=false
+restart=false
+case "$#:${1:-}:${2:-}" in
+  0::) ;;
+  1:--reset:) reset=true ;;
+  1:--restart:) restart=true ;;
+  2:--reset:--restart|2:--restart:--reset)
+    reset=true
+    restart=true
+    ;;
+  1:--playground:)
     APP_NAME='Window Focus Dev'
     BUNDLE_ID='com.zenangst.v4.window-focus-dev'
     ;;
   *)
-    print -u2 'Usage: dev_ui.sh [--restart | --reset | --playground]'
+    print -u2 'Usage: dev_ui.sh [--reset] [--restart] or dev_ui.sh --playground'
     exit 2
     ;;
 esac
 APP_PATH="$SCRATCH_DIR/$APP_NAME.app"
 RELOAD_LOG="$SCRATCH_DIR/${BUNDLE_ID##*.}-hot-reload.log"
 launch_options=()
-if [[ "${1:-}" == --restart ]]; then
+if $restart; then
   /usr/bin/xcrun swift - "$BUNDLE_ID" "$APP_PATH" <<'SWIFT'
 import AppKit
 
@@ -72,7 +80,7 @@ fi
 
 if [[ "$APP_NAME" == 'Workflow Editor Dev' ]]; then
   FIXTURE="$SCRATCH_DIR/editor-home/.config/keyboardcowboy/v4/workflows.json"
-  if [[ ! -e "$FIXTURE" || "${1:-}" == --reset ]]; then
+  if [[ ! -e "$FIXTURE" ]] || $reset; then
     mkdir -p "${FIXTURE:h}"
     seed="$(mktemp "${FIXTURE:h}/.seed.XXXXXXXX")"
     trap 'rm -f "$seed"' EXIT
