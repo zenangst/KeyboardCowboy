@@ -148,8 +148,8 @@ public enum ConfigurationReader {
                  kind: kind, content: content)
   }
 
-  // Only a fresh v3 import calls this; opaque rows in an existing v4 file stay opaque.
-  static func importedUserMode(_ payload: LegacyJSON) -> ConfigurationDocument.CommandRow.Content? {
+  /// Only a fresh v3 import calls this; opaque rows in an existing v4 file stay opaque.
+  static func importedUserMode(_ payload: LegacyJSON, modeIDs: Set<String>) -> ConfigurationDocument.CommandRow.Content? {
     let bytes = Data(payload.source.utf8)
     guard let envelope = try? jsonObject(bytes) as? [String: Any], envelope.count == 1,
           let fields = envelope["builtInCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
@@ -164,7 +164,7 @@ public enum ConfigurationReader {
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let modeBytes = try? JSONSerialization.data(withJSONObject: mode),
           let definition = try? JSONDecoder().decode(LegacyUserModeDefinition.self, from: modeBytes),
-          LegacyUserModeDefinition.isValidID(definition.id),
+          modeIDs.contains(definition.id),
           let metadataBytes = try? JSONSerialization.data(withJSONObject: meta),
           let metadata = try? JSONDecoder().decode(Command.Metadata.self, from: metadataBytes),
           !metadata.id.isEmpty, metadata.supportsSavedStatusOutput

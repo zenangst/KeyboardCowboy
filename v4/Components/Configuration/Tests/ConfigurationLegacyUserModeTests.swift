@@ -78,4 +78,11 @@ func `invalid User Mode definitions, targets and metadata stay unrunnable`(origi
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
   let file = try #require(pending.file)
   #expect(!file.activationReview().runnableWorkflows.contains { $0.id == "enable" })
+  let row = try #require(pending.configurations.first?.groups.first?.workflows.first?.commands.first)
+  guard case .unsupported = row.content else {
+    Issue.record("Expected the invalid User Mode row to stay opaque")
+    return
+  }
+
+  #expect(row.legacyPayload != nil)
 }

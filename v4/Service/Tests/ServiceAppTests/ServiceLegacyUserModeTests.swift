@@ -9,6 +9,13 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   .appending(path: "../../../Scripts/Fixtures/LegacyUserModes.json")
   .standardizedFileURL
 
+@Test func `User Mode workflow values use v3 status formatting`() {
+  #expect(ServiceWorkflowValues.legacyUserModeOutput(.enable, name: "Mode", isEnabled: true) == "Mode ✅")
+  #expect(ServiceWorkflowValues.legacyUserModeOutput(.disable, name: "Mode", isEnabled: false) == "Mode ⏸️")
+  #expect(ServiceWorkflowValues.legacyUserModeOutput(.toggle, name: "Mode", isEnabled: true) == "Mode: ✅")
+  #expect(ServiceWorkflowValues.legacyUserModeOutput(.toggle, name: "Mode", isEnabled: false) == "Mode: ⏸️")
+}
+
 @MainActor
 @Test func `approved manual User Mode commands preserve only surviving session modes`() async throws {
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: legacyUserModesFixture).document

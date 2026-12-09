@@ -14,6 +14,11 @@ enum ServiceWorkflowValues {
     stdout.map { name + " " + $0.trimmingCharacters(in: .newlines) } ?? name
   }
 
+  static func legacyUserModeOutput(_ action: LegacyUserModeState.Action, name: String, isEnabled: Bool) -> String {
+    let separator = action == .toggle ? ": " : " "
+    return name + separator + (isEnabled ? "✅" : "⏸️")
+  }
+
   static func runAppleScript(
     _ command: Command.Script,
     using dispatcher: ScriptCommandDispatcher,

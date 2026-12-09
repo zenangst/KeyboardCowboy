@@ -53,20 +53,26 @@ extension ConfigurationWriter {
       guard let root = source.root() else { throw SaveError.unsupportedSource }
 
       if groupOnly {
-        try fillGroups(&configurations[0].groups, in: root)
+        try fillGroups(&configurations[0].groups, in: root, modeIDs: [])
         return
       }
       typealias Keys = ConfigurationDocument.Configuration.LegacyKeys
       let ranges = try elements(in: root, count: configurations.count)
+      let fields = try ranges.map { try object(in: $0) }
       for index in configurations.indices {
-        let fields = try object(in: ranges[index])
-        configurations[index].userModes = try fragment(fields[Keys.userModes.stringValue])
-        configurations[index].legacyFields = try extras(fields, excluding: Keys.allCases)
-        try fillGroups(&configurations[index].groups, in: fields[Keys.groups.stringValue])
+        configurations[index].userModes = try fragment(fields[index][Keys.userModes.stringValue])
+        configurations[index].legacyFields = try extras(fields[index], excluding: Keys.allCases)
+      }
+      let modes = ConfigurationFile(configurations: configurations).legacyUserModeIDs
+      for index in configurations.indices {
+        let modeIDs = modes[configurations[index].id] ?? []
+        try fillGroups(&configurations[index].groups, in: fields[index][Keys.groups.stringValue], modeIDs: modeIDs)
       }
     }
 
-    private mutating func fillGroups(_ groups: inout [ConfigurationDocument.Group], in range: Range<Int>?) throws {
+    private mutating func fillGroups(
+      _ groups: inout [ConfigurationDocument.Group], in range: Range<Int>?, modeIDs: Set<String>,
+    ) throws {
       typealias Keys = ConfigurationDocument.Group.LegacyKeys
       let ranges = try elements(in: range, count: groups.count)
       for index in groups.indices {
@@ -74,12 +80,12 @@ extension ConfigurationWriter {
         groups[index].rule = try fragment(fields[Keys.rule.stringValue])
         groups[index].userModes = try fragment(fields[Keys.userModes.stringValue])
         groups[index].legacyFields = try extras(fields, excluding: Keys.allCases)
-        try fillWorkflows(&groups[index].workflows, in: fields[Keys.workflows.stringValue])
+        try fillWorkflows(&groups[index].workflows, in: fields[Keys.workflows.stringValue], modeIDs: modeIDs)
       }
     }
 
     private mutating func fillWorkflows(
-      _ workflows: inout [ConfigurationDocument.Workflow], in range: Range<Int>?,
+      _ workflows: inout [ConfigurationDocument.Workflow], in range: Range<Int>?, modeIDs: Set<String>,
     ) throws {
       typealias Keys = ConfigurationDocument.Workflow.LegacyKeys
       let ranges = try elements(in: range, count: workflows.count)
@@ -102,7 +108,9 @@ extension ConfigurationWriter {
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(shell),
               legacyPayload: payload, inlineShellRevision: UUID(),
             )
-          } else if row.kind == "builtInCommand", let payload, let mode = ConfigurationReader.importedUserMode(payload) {
+          } else if row.kind == "builtInCommand", !modeIDs.isEmpty, let payload,
+                    let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs)
+          {
             row = .init(
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode, legacyPayload: payload,
             )

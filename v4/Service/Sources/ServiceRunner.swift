@@ -311,8 +311,7 @@ final class ServiceRunner {
 
             let result = try apply(action, key)
             changed = result.changed
-            let separator = action == .toggle ? ": " : " "
-            output = step.metadata.name + separator + (result.isEnabled ? "✅" : "⏸️")
+            output = ServiceWorkflowValues.legacyUserModeOutput(action, name: step.metadata.name, isEnabled: result.isEnabled)
           case .dismissNotification: changed = try await SystemCommand.dismissNotification()
           case let .space(navigation): changed = try await spaces.move(navigation)
           case let .moveWindowToDesktop(number):
@@ -409,9 +408,7 @@ final class ServiceRunner {
           }
           state.changed = state.changed || changed
           return .init(snapshot: state, output: output)
-        },
-      ),
-    )
+        }))
   }
 
   static func executeMenuBar(
@@ -500,7 +497,8 @@ final class ServiceRunner {
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: (
-        revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
+        revision: configurationRevision,
+        requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,

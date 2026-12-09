@@ -113,7 +113,8 @@ public extension ConfigurationFile {
 
       var modeOwner: (id: String, modeIDs: Set<String>)?
       if current.commands.contains(where: { if case .legacyUserMode = $0.content { true } else { false } }),
-         let matches = byID[current.id], matches.count == 1, let configurationID = matches.first?.configurationID {
+         let matches = byID[current.id], matches.count == 1, let configurationID = matches.first?.configurationID
+      {
         if modeIDsByConfiguration == nil { modeIDsByConfiguration = legacyUserModeIDs }
         if let modeIDs = modeIDsByConfiguration?[configurationID] {
           modeOwner = (configurationID, modeIDs)
