@@ -1,5 +1,6 @@
 import Carbon
 import CoreGraphics
+import Foundation
 import IOKit.hidsystem
 import KeyboardTriggers
 import MachPortSystem
@@ -60,6 +61,69 @@ private func fixture() throws -> ModifierRemapInput {
   let staleUp = try input.receive(code: source, type: .keyUp, repeat: false, flags: [], at: .milliseconds(80))
   #expect(staleUp == .init(forwardsInput: false))
   #expect(!input.session.awaitsSuppressedRelease)
+}
+
+@Test(arguments: [false, true])
+func `disabling drains held escape even after a failed cleanup`(cleanupFails: Bool) throws {
+  enum PostFailure: Error { case denied }
+
+  var input = try fixture()
+  var delivery = Remap.OutputDelivery()
+  let router = MachPortSystem.EventRouter(syntheticSignature: 1)
+  _ = try input.receive(code: source, type: .keyDown, repeat: false, flags: [], at: .zero)
+  try delivery.send(input.session.advance(to: .milliseconds(200))) { event in
+    try input.submit(event) { _, _ in }
+  }
+  _ = input.session.updateRule(nil)
+  if cleanupFails {
+    #expect(throws: PostFailure.self) { try delivery.recover { _ in throw PostFailure.denied } }
+  } else {
+    try delivery.recover { event in try input.submit(event) { _, _ in } }
+  }
+
+  func route(down: Bool) throws -> CGEvent? {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: source, keyDown: down))
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+    return router.route(event, type: event.type) { raw in
+      do {
+        let forwards = try input.route(raw, at: .milliseconds(300), draining: true, delivery: &delivery) { _, _ in
+          Issue.record("Draining Escape must not post replacement input")
+        }
+        return forwards ? .passThrough : .suppress
+      } catch {
+        Issue.record("Could not route a drained Escape edge: \(error)")
+        return .passThrough
+      }
+    }
+  }
+
+  #expect(try route(down: true) == nil)
+  #expect(input.session.awaitsSuppressedRelease)
+  #expect(try route(down: false) == nil)
+  #expect(!input.session.awaitsSuppressedRelease)
+}
+
+@MainActor
+@Test func `service remap opt in is off by default and can be canceled`() {
+  let runtime = ModifierRemapRuntime(keyboard: KeyboardActivation(), isV3Running: { false })
+  // Cancel before the watch can load anything; no configuration file or tap is needed.
+  let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+  #expect(!runtime.isOptedIn)
+  runtime.enable(from: url)
+  #expect(runtime.isOptedIn)
+  runtime.disable()
+  #expect(!runtime.isOptedIn)
+  #expect(!runtime.isDraining)
+  #expect(runtime.status == "Modifier remaps are off")
+}
+
+@MainActor
+@Test
+func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
+  let runtime = ModifierRemapRuntime(keyboard: KeyboardActivation(), isV3Running: { true })
+  runtime.enable()
+  #expect(!runtime.isOptedIn)
+  #expect(runtime.status.contains("Quit Keyboard Cowboy v3"))
 }
 
 @Test func serviceRemapTransfersControlToAnOverlappingPhysicalPress() throws {

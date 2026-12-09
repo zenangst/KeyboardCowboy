@@ -13,18 +13,19 @@ struct ModifierRemappingEditor: View {
   private typealias Geometry = KeyCodeSystem.KeyboardGeometry
   private enum Destination { case tap, hold }
 
-  private static let defaultDraft = Document.Mapping(
-    isEnabled: false, modifier: .leftControl, tapKeyCode: Source.escape.keyCode, holdMilliseconds: 200,
+  private static let escapePreset = Document.Mapping(
+    isEnabled: false, source: .escape, tapKeyCode: Source.escape.keyCode,
+    holdModifier: .leftControl, holdMilliseconds: 125,
   )
 
   private let url = Store.defaultURL()
   @State private var saved: Store.Snapshot?
-  @State private var draft = Self.defaultDraft
+  @State private var draft = Self.escapePreset
   @State private var hasMappingDraft = false
   @State private var loadError: String?
   @State private var saveError: String?
   @State private var changedOnDisk = false
-  @State private var selectedKey = Modifier.leftControl.keyCode
+  @State private var selectedKey = Source.escape.keyCode
   @State private var destination: Destination?
   @State private var detectedGeometry: Geometry?
   @AppStorage("modifierRemappingGeometry") private var geometryOverride: Geometry?
@@ -32,6 +33,23 @@ struct ModifierRemappingEditor: View {
 
   var body: some View {
     Form {
+      QuoteKeypadEditor(geometry: geometryOverride ?? detectedGeometry ?? .ansi, layout: layout)
+      Section("Supported remap") {
+        Text("Tap Escape to send Escape; hold it for Left Control. Caps Lock works only if macOS already sends Escape for it.")
+        if !hasMappingDraft || !hasSupportedKeys {
+          Button(hasMappingDraft ? "Replace Draft with Escape Preset" : "Use Escape Preset") {
+            draft = Self.escapePreset
+            hasMappingDraft = true
+            selectedKey = Source.escape.keyCode
+            destination = nil
+          }
+          .disabled(saved == nil || loadError != nil || changedOnDisk || destination != nil)
+          Text("The preset starts disabled. Click Save to keep it or replace the saved mapping.")
+            .foregroundStyle(.secondary)
+        }
+        Text("To use the remap, turn on the mapping, save it, then opt in from the Service menu.")
+          .foregroundStyle(.secondary)
+      }
       Section("Keyboard") {
         Picker("Keyboard shape", selection: $geometryOverride) {
           Text("Automatic (\(detectedGeometry?.rawValue ?? "ANSI fallback"))").tag(nil as Geometry?)
@@ -53,7 +71,7 @@ struct ModifierRemappingEditor: View {
         ModifierKeyboardDiagram(
           geometry: geometryOverride ?? detectedGeometry ?? .ansi,
           layout: layout, selected: selectedKey,
-          remapSource: showRemap ? draft.source?.keyCode : nil,
+          remapSource: hasMappingDraft && hasSupportedKeys ? draft.source?.keyCode : nil,
           remapLabel: remapLegend, choosing: destination != nil,
           canChoose: canChoose, onKey: selectKey,
         )
@@ -91,24 +109,30 @@ struct ModifierRemappingEditor: View {
   private var details: some View {
     Section("Selected key") {
       Text(name(for: selectedKey)).font(.headline)
-      if selectedKey == draft.source?.keyCode && showRemap {
+      if selectedKey == draft.source?.keyCode, hasMappingDraft {
         Text("Tap → \(name(for: draft.tapKeyCode)). Hold → \(holdName).")
-        Toggle("Enabled in saved configuration", isOn: $draft.isEnabled)
+        if !hasSupportedKeys {
+          Text("The Service won’t apply this mapping.").foregroundStyle(.secondary)
+        }
+        Toggle("Enable this mapping", isOn: $draft.isEnabled)
+          .disabled(!hasSupportedKeys && !draft.isEnabled)
         TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
+        if hasSupportedKeys {
+          Text("Release before the threshold to tap. Pressing another key starts the hold immediately. v3 used separate tap and hold timings.")
+            .foregroundStyle(.secondary)
+        }
         if case .modifier = draft.source, draft.holdModifier != nil {
           Button("Keep source modifier on hold") { draft.holdModifier = nil }
         }
       } else {
         Text("Not remapped.")
-        if source(for: selectedKey) != nil && showRemap {
+        if source(for: selectedKey) != nil, hasMappingDraft {
           Text("Setting a mapping here replaces the current draft rule.").foregroundStyle(.secondary)
         }
       }
       if selectedKey == UInt16(kVK_CapsLock) {
         Text("If macOS maps Caps Lock to Escape, select Escape here.")
         Button("Select Escape") { selectedKey = Source.escape.keyCode }
-      } else if selectedKey == Source.escape.keyCode {
-        Text("This also matches Caps Lock when macOS delivers it as Escape.").foregroundStyle(.secondary)
       }
       if source(for: selectedKey) != nil {
         HStack {
@@ -118,13 +142,15 @@ struct ModifierRemappingEditor: View {
       } else if selectedKey != UInt16(kVK_CapsLock) {
         Text("This key is not a supported remap source.").foregroundStyle(.secondary)
       }
-      Text("Global remapping requires launching the Service with --enable-modifier-remaps. Only Escape tap / Left Control hold is supported.")
-        .foregroundStyle(.secondary)
     }
   }
 
   private var hasEdits: Bool { (hasMappingDraft ? draft : nil) != saved?.document.mapping }
-  private var showRemap: Bool { hasMappingDraft }
+  private var hasSupportedKeys: Bool {
+    draft.source == Self.escapePreset.source && draft.tapKeyCode == Self.escapePreset.tapKeyCode
+      && draft.resolvedHoldModifier == Self.escapePreset.resolvedHoldModifier
+  }
+
   private var holdName: String {
     draft.resolvedHoldModifier.map { name(for: $0.keyCode) } ?? "Choose a modifier"
   }
@@ -167,11 +193,11 @@ struct ModifierRemappingEditor: View {
       let snapshot = try Store.load(from: url)
       loadError = nil
       if snapshot != saved || discardDraft {
-        if saved != nil && hasEdits && !discardDraft {
+        if saved != nil, hasEdits, !discardDraft {
           changedOnDisk = true
         } else {
           saved = snapshot
-          draft = snapshot.document.mapping ?? Self.defaultDraft
+          draft = snapshot.document.mapping ?? Self.escapePreset
           hasMappingDraft = snapshot.document.mapping != nil
           selectedKey = draft.source?.keyCode ?? Source.escape.keyCode
           destination = nil
@@ -221,9 +247,12 @@ struct ModifierRemappingEditor: View {
     guard let source = source(for: selectedKey), canChoose(code) else { return }
 
     if draft.source != source {
-      draft = Self.defaultDraft
-      draft.source = source
-      if source == .escape { draft.holdModifier = .leftControl }
+      switch source {
+      case .escape:
+        draft = Self.escapePreset
+      case let .modifier(modifier):
+        draft = Document.Mapping(isEnabled: false, modifier: modifier, tapKeyCode: Source.escape.keyCode, holdMilliseconds: 200)
+      }
     }
     switch destination {
     case .tap: draft.tapKeyCode = code

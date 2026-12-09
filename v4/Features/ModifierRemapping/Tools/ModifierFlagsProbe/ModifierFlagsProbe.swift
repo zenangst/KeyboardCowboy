@@ -11,35 +11,49 @@ struct ModifierFlagsProbe {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments == ["--quote-keypad-self-test"] {
+      exit(QuoteKeypadProbe.selfTest() ? 0 : 1)
+    }
     let escapeSource = arguments.first == "--escape-tap-hold"
-    if (arguments.first == "--tap-hold" || escapeSource), arguments.count <= 2 {
+    let quoteKeypad = arguments.first == "--quote-keypad" && arguments.count == 4
+    if quoteKeypad || ((arguments.first == "--tap-hold" || escapeSource) && arguments.count <= 2) {
       let result: String
       let code: Int32
       do {
-        try ModifierTapHoldProbe.run(escapeSource: escapeSource)
-        let hold = escapeSource ? "Control" : "Shift"
-        result = "PASS: one Escape pair; logical \(hold) released before the physical release; early \(hold)+A delivered once."
+        if quoteKeypad {
+          result = try QuoteKeypadProbe.run(sourceCode: arguments[1], digit: arguments[2])
+        } else {
+          try ModifierTapHoldProbe.run(escapeSource: escapeSource)
+          let hold = escapeSource ? "Control" : "Shift"
+          result = "PASS: one Escape pair; logical \(hold) released before the physical release; early \(hold)+A delivered once."
+        }
         code = 0
       } catch {
         result = "FAIL: \(error)"
         code = 1
       }
-      if arguments.count == 2 {
-        do { try (result + "\n").write(to: URL(fileURLWithPath: arguments[1]),
-                                       atomically: true,
-                                       encoding: .utf8) } catch {
-          say("Could not write the probe result: \(error).")
+      if let resultPath = (quoteKeypad || arguments.count == 2) ? arguments.last : nil {
+        do {
+          try (result + "\n").write(to: URL(fileURLWithPath: resultPath), atomically: true, encoding: .utf8)
+        } catch {
+          let message = "Could not write the probe result: \(error)."
+          if quoteKeypad {
+            FileHandle.standardError.write(Data("\(message)\n".utf8))
+          } else {
+            say(message)
+          }
           exit(2)
         }
       }
-      say(result)
+      if !quoteKeypad { say(result) }
       exit(code)
     }
     guard arguments.isEmpty || arguments == ["--control"] else {
       print("""
-      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold]
+      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold | --quote-keypad-self-test]
       Default and --control observe flags without modifying events.
-      Launch tap-hold with Tools/run-tap-hold-probe.sh to register its disposable app.
+      Launch tap-hold and --quote-keypad with Tools/run-tap-hold-probe.sh.
+      --quote-keypad-self-test checks the witness without opening a window.
       """)
       exit(arguments == ["--help"] ? 0 : 2)
     }

@@ -142,6 +142,8 @@ final class ServiceRunner {
   private let previousWindowFocus = PreviousWindowFocus()
   private(set) var configuration: ConfigurationDocument?
   private var configurationRevision = 0
+  // A fresh token prevents a pending run from surviving pause and resume.
+  private var workflowSession: UUID? = UUID()
   private var lastWorkflowID: String?
   private(set) var legacyUserModes = LegacyUserModeState()
   var configurationReloadFailed = false {
@@ -167,17 +169,27 @@ final class ServiceRunner {
     configurationReloadFailed = false
   }
 
+  func setWorkflowsEnabled(_ enabled: Bool) {
+    guard enabled != (workflowSession != nil) else { return }
+
+    workflowSession = enabled ? UUID() : nil
+    if !enabled { lastWorkflowID = nil }
+  }
+
   func start() { previousWindowFocus.start() }
 
   func pressPeek(_ command: Command.Application,
                  from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed?
   {
+    guard let workflowSession else { return nil }
+
     let workspace = NSWorkspace.shared
     let id = command.application.bundleIdentifier
     do {
       try await runGate.acquire(.rejectIfBusy)
       defer { runGate.release() }
-      guard !Task.isCancelled, !runGate.isStopped, CGPreflightListenEventAccess(), AXIsProcessTrusted(),
+      guard self.workflowSession == workflowSession, !Task.isCancelled, !runGate.isStopped,
+            CGPreflightListenEventAccess(), AXIsProcessTrusted(),
             !IsSecureEventInputEnabled(),
             KeyboardActivation.Peek.sameApplication(source, workspace.frontmostApplication)
       else { return nil }
@@ -432,6 +444,7 @@ final class ServiceRunner {
     cliLocation: ConfigurationLocation? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
+    guard let workflowSession else { throw .workflowsPaused }
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !configurationReloadFailed else { throw .staleConfiguration }
 
@@ -497,6 +510,7 @@ final class ServiceRunner {
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: (
+        session: workflowSession,
         revision: configurationRevision,
         requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
@@ -702,7 +716,7 @@ final class ServiceRunner {
     lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
-    savedRun: (revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
+    savedRun: (session: UUID, revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
     inlineShellApprovals: [ApprovedInlineShell] = [],
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: \.payload.postsInput)
@@ -721,6 +735,7 @@ final class ServiceRunner {
     guard try await runGate.acquire(policy) else { return .init(.noOp) }
 
     defer { runGate.release() }
+    if let savedRun, savedRun.session != workflowSession { throw .workflowsPaused }
     guard !runGate.isStopped else { throw .unavailable }
     guard !Task.isCancelled else { throw origin == .manual ? .runCancelled : .unavailable }
 
@@ -775,6 +790,7 @@ final class ServiceRunner {
 
         state.contextVariables = try await captureContext(references, app)
       }
+      if let savedRun, savedRun.session != workflowSession { throw ServiceIPC.Failure.workflowsPaused }
       if origin == .manual { try Task.checkCancellation() }
       if case .keyboardTrigger = origin, Task.isCancelled { return .init(.noOp) }
       if !references.isEmpty {
@@ -807,6 +823,8 @@ final class ServiceRunner {
       return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)
     } catch is CancellationError where origin == .manual {
       throw .runCancelled
+    } catch ServiceIPC.Failure.workflowsPaused {
+      throw .workflowsPaused
     } catch RunFailure.staleConfiguration {
       throw .staleConfiguration
     } catch RunFailure.serviceStopped {

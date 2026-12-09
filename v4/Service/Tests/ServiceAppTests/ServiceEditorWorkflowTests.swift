@@ -50,6 +50,12 @@ struct ServiceEditorWorkflowTests {
       try await runner.run("open", editorSnapshot: (location, digest))
     }
     runner.loadConfiguration(empty)
-    #expect(try await runner.run("open", editorSnapshot: (location, location.snapshotDigest(for: empty.source))) == .noOp)
+    let saved = (location, location.snapshotDigest(for: empty.source))
+    runner.setWorkflowsEnabled(false)
+    await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
+      try await runner.run("open", editorSnapshot: saved)
+    }
+    runner.setWorkflowsEnabled(true)
+    #expect(try await runner.run("open", editorSnapshot: saved) == .noOp)
   }
 }

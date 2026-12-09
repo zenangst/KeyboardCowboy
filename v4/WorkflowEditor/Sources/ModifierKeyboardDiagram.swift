@@ -54,7 +54,7 @@ struct ModifierKeyboardDiagram: View {
     .disabled(!active)
     .opacity(active ? 1 : 0.42)
     .accessibilityLabel(Self.accessibleName(for: key.id, layout: layout))
-    .accessibilityValue(remapped ? "Remapped to \(remapLabel)" : "")
+    .accessibilityValue(remapped ? "Mapping: \(remapLabel)" : "")
     .frame(width: key.width * unit - 4, height: key.height * unit - 4)
     .offset(x: key.x * unit + 2, y: key.y * unit + 2)
   }

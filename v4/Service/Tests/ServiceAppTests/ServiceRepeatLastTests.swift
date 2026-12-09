@@ -89,6 +89,90 @@ struct ServiceRepeatLastTests {
     #expect(try await runner.run("repeat") == .noOp)
   }
 
+  @Test func `pausing saved workflows preserves commands and discovery and clears repeat history`() async throws {
+    let path = Bundle.main.bundleURL.path
+    var opens = 0
+    let runner = ServiceRunner(captureContext: { _, _ in ["PASTEBOARD": path] }, openEditor: { opens += 1 })
+    let document = try await snapshot()
+    runner.loadConfiguration(document)
+    #expect(try await runner.run("open") == .succeeded)
+
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "kc-\(UUID().uuidString.prefix(12))")
+    let endpoint = ServiceIPC.Endpoint(directory: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let workflows = ServiceIPC.WorkflowList(workflows: [
+      .init(configurationID: "fixture", groupID: "manual", id: "open", name: "Open Pasteboard Path", isEnabled: true),
+    ], isStale: false)
+    let server = try ServiceIPC.Server(
+      at: endpoint, workflowList: { workflows },
+      runWorkflow: { id async throws(ServiceIPC.Failure) in try await runner.run(id) },
+      runCommand: { id, argument, app, output async throws(ServiceIPC.Failure) in
+        try await runner.run(id, argument: argument, applicationBundleID: app, includeOutput: output)
+      }, status: { .init(serviceVersion: "test", configuration: .loaded, hasSnapshot: true) },
+    )
+    defer { server.stop() }
+
+    runner.setWorkflowsEnabled(false)
+    await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
+      try await runner.run("repeat")
+    }
+    await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
+      try await runner.run("open", origin: .keyboardTrigger(processIdentifier: -1))
+    }
+    await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
+      try await runner.run("open", origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"))
+    }
+    try await Task.detached { () throws in
+      #expect(try ServiceIPC.runWorkflow("open", at: endpoint).error == .workflowsPaused)
+      #expect(try ServiceIPC.workflowList(at: endpoint).workflowList == workflows)
+      #expect(try ServiceIPC.status(at: endpoint).status?.configuration == .loaded)
+      #expect(try ServiceIPC.commandList(at: endpoint).commandList?.contains("open.file") == true)
+      #expect(try ServiceIPC.runCommand("open.file", argument: path, at: endpoint).commandRun == .succeeded)
+    }
+    .value
+    #expect(runner.configuration?.source == document.source)
+    #expect(opens == 2)
+
+    runner.setWorkflowsEnabled(true)
+    #expect(try await runner.run("repeat") == .noOp)
+    #expect(try await runner.run("open") == .succeeded)
+    #expect(try await runner.run("repeat") == .succeeded)
+    #expect(opens == 4)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func `pausing during context capture rejects the pending run`(replaying: Bool, resumeBeforeCaptureEnds: Bool) async throws {
+    let (captureStarted, started) = AsyncStream<Void>.makeStream()
+    let (captureRelease, release) = AsyncStream<Void>.makeStream()
+    var captures = 0
+    var opens = 0
+    let runner = ServiceRunner(captureContext: { _, _ in
+      captures += 1
+      if !replaying || captures > 1 {
+        started.yield()
+        for await _ in captureRelease { break }
+      }
+      return ["PASTEBOARD": Bundle.main.bundleURL.path]
+    }, openEditor: { opens += 1 })
+    try await runner.loadConfiguration(snapshot())
+    if replaying { #expect(try await runner.run("open") == .succeeded) }
+
+    let run = Task {
+      defer { started.finish() }
+      return try await runner.run(replaying ? "repeat" : "open")
+    }
+    defer { release.finish() }
+    for await _ in captureStarted { break }
+    runner.setWorkflowsEnabled(false)
+    if resumeBeforeCaptureEnds { runner.setWorkflowsEnabled(true) }
+    release.yield()
+
+    await #expect(throws: ServiceIPC.Failure.workflowsPaused) { try await run.value }
+    runner.setWorkflowsEnabled(true)
+    #expect(try await runner.run("repeat") == .noOp)
+    #expect(opens == (replaying ? 1 : 0))
+  }
+
   @Test(arguments: [false, true])
   func `configuration revision is checked again after preflight`(replaying: Bool) async throws {
     let (captureStarted, started) = AsyncStream<Void>.makeStream()

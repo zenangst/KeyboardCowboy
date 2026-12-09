@@ -7,11 +7,32 @@ struct ServiceApp: App {
 
   var body: some Scene {
     MenuBarExtra("Keyboard Cowboy v4", systemImage: "keyboard") {
+      let remaps = delegate.modifierRemaps
+      let preferences = delegate.preferences
       Button("Edit Workflows…") {
         openEditor(arguments: delegate.configurationOverrideURL.map { ["--configuration", $0.path] } ?? [])
       }
+      Text(preferences.workflowsEnabled ? "Workflows are enabled" : "Workflows are paused")
+      Button(preferences.workflowsEnabled ? "Disable Workflows" : "Enable Workflows") {
+        delegate.toggleWorkflows()
+      }
+      Divider()
       Button("Edit Modifier Remaps…") {
         openEditor(arguments: ["--edit-modifier-remaps"])
+      }
+      Text(remaps.isDraining && !remaps.isOptedIn
+        ? "Release Escape to finish disabling modifier remaps"
+        : remaps.status)
+      Button(preferences.remappingRequested ? "Disable Remapping" : "Enable Remapping") {
+        delegate.toggleModifierRemaps()
+      }
+      .disabled(!preferences.remappingRequested && (remaps.isDraining || remaps.isLayerDraining))
+      if preferences.remappingRequested || remaps.isLayerDraining {
+        Text(remaps.isLayerDraining ? "Release held layer keys to finish disabling" : remaps.layerStatus)
+        Button(remaps.isLayerOptedIn ? "Disable Momentary Layer" : "Enable Momentary Layer for This Launch") {
+          delegate.toggleMomentaryLayer()
+        }
+        .disabled(!preferences.remappingRequested || (remaps.isLayerDraining && !remaps.isLayerOptedIn))
       }
       Divider()
       Button("Quit Keyboard Cowboy v4") { NSApp.terminate(nil) }

@@ -2,12 +2,16 @@
 set -eu
 
 mode=--tap-hold
-case "${1:-}" in
-  --escape) mode=--escape-tap-hold ;;
-  --build-only|'') ;;
-  *) echo "Usage: sh $0 [--build-only | --escape]" >&2; exit 2 ;;
+usage() {
+  echo "Usage: sh $0 [--build-only | --escape | --quote-keypad <letter-keycode> <keypad-digit>]" >&2
+  exit 2
+}
+case "$#:${1:-}" in
+  1:--escape) mode=--escape-tap-hold ;;
+  1:--build-only|0:|1:) ;;
+  3:--quote-keypad) mode=--quote-keypad ;;
+  *) usage ;;
 esac
-[ "$#" -le 1 ] || { echo "Usage: sh $0 [--build-only | --escape]" >&2; exit 2; }
 
 package=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 swift build --package-path "$package" -c release --product ModifierFlagsProbe >&2
@@ -40,7 +44,11 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/kc-modifier-tap.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 open_status=0
 # A quick app exit can make open's wait fail even though the app wrote its result.
-/usr/bin/open -n -W "$app" --args "$mode" "$scratch/result" || open_status=$?
+if [ "$mode" = --quote-keypad ]; then
+  /usr/bin/open -n -W "$app" --args "$mode" "$2" "$3" "$scratch/result" || open_status=$?
+else
+  /usr/bin/open -n -W "$app" --args "$mode" "$scratch/result" || open_status=$?
+fi
 if [ ! -f "$scratch/result" ]; then
   echo "Modifier probe exited without a result (open status: $open_status)." >&2
   exit 1

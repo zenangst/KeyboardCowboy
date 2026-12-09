@@ -20,7 +20,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let activation = ApplicationActivation()
   private let keyboard = KeyboardActivation()
   private var keyboardModeID: String?
-  private lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
+  let preferences = ServicePreferences()
+  private(set) lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
   private var isQuitting = false
   private var isWaitingToTerminate = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
@@ -46,8 +47,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG || WINDOW_FOCUS_VALIDATION
     if runSmokeIfRequested(arguments) { return }
     #endif
+    runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
-    if arguments.contains("--enable-modifier-remaps") { modifierRemaps.startObserving() }
+    if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
+    if preferences.remappingRequested { modifierRemaps.enable() }
     do {
       let state = ipcState
       ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
@@ -141,6 +144,43 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  func toggleWorkflows() {
+    guard !isQuitting else { return }
+
+    let enabled = !preferences.workflowsEnabled
+    preferences.setWorkflowsEnabled(enabled)
+    runner.setWorkflowsEnabled(enabled)
+    if enabled {
+      if !runner.configurationReloadFailed { refreshActivation() }
+    } else {
+      activation.stop()
+      keyboard.stop()
+    }
+  }
+
+  func toggleModifierRemaps() {
+    guard !isQuitting else { return }
+
+    let enabled = !preferences.remappingRequested
+    preferences.setRemappingEnabled(enabled)
+    if enabled {
+      modifierRemaps.enable()
+    } else {
+      modifierRemaps.disableLayer()
+      modifierRemaps.disable()
+    }
+  }
+
+  func toggleMomentaryLayer() {
+    guard !isQuitting, preferences.remappingRequested else { return }
+
+    if modifierRemaps.isLayerOptedIn {
+      modifierRemaps.disableLayer()
+    } else {
+      modifierRemaps.enableLayer()
+    }
+  }
+
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !isQuitting else { return isWaitingToTerminate ? .terminateLater : .terminateNow }
 
@@ -227,6 +267,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func refreshActivation() {
+    guard preferences.workflowsEnabled else { return }
+
     activation.replace(from: configuration) { [weak self] match in
       guard let self else { return }
 
@@ -244,6 +286,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func refreshKeyboardActivation() {
+    guard preferences.workflowsEnabled else { return }
+
     keyboard.replace(
       from: configuration, activeModeID: keyboardModeID,
       pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },

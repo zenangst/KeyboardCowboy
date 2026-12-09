@@ -60,10 +60,21 @@ struct ModifierRemapInput {
   }
 
   mutating func route(
-    _ event: MachPortSystem.InterceptedEvent, at time: Duration, delivery: inout Remap.OutputDelivery,
+    _ event: MachPortSystem.InterceptedEvent, at time: Duration, draining: Bool = false,
+    delivery: inout Remap.OutputDelivery,
     post: (Remap.Event, CGEventFlags) throws -> Void,
   ) throws -> Bool {
     guard let code = UInt16(exactly: event.keyCode) else { return true }
+
+    if draining, code == Self.source {
+      // Some held Escape downs lack the autorepeat flag.
+      if event.type == .keyDown { return false }
+      if event.type == .keyUp {
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+        return false
+      }
+    }
+    if draining, delivery.needsRecovery { return true }
 
     let decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
                                flags: event.event.flags, at: time)

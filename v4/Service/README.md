@@ -89,8 +89,7 @@ exec "/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc" command run window
 
 Start v4 first and grant **the installed v4 app** Accessibility for window
 commands. Direct commands don't require importing or approving workflows.
-When v3 owns your shortcuts, leave v4 triggers inactive and don't launch v4
-with `--enable-modifier-remaps`.
+When v3 owns your shortcuts, leave v4 triggers and modifier remaps inactive.
 
 To bind **Last Focused Window** in v3, use this in a v3 **Shell Script** command:
 
@@ -143,21 +142,25 @@ When macOS maps Caps Lock to ordinary Escape events, the Escape source
 matches both keys. Disable a saved mapping without losing its settings, or
 reload from disk to discard edits.
 
+The Service applies one hardware-verified mapping: **Escape → Escape on tap,
+Left Control on hold**. Enable and save that mapping in the editor, quit
+Keyboard Cowboy v3, then choose **Enable Modifier Remaps for This Launch** in
+the v4 menu bar. The Service needs Input Monitoring and Accessibility, and
+Secure Event Input must be off. The menu shows whether the remap is active
+or why it couldn't start. v3 also installs a keyboard tap; v4 blocks remap
+activation while v3 is running and turns the remap off if v3 launches later.
+
+Choose **Disable Modifier Remaps** to turn it off without editing the saved
+mapping or stopping workflows. If you're holding Escape, release it to finish
+disabling. If Left Control stays active, press and release the physical Left
+Control key. To retry after fixing a permission or input issue, disable and
+re-enable from the menu. Quitting also clears the opt-in. Remaps start off at
+each launch unless explicitly requested with `--enable-modifier-remaps`.
+
 Remaps use the separate versioned file
 `~/.config/keyboardcowboy/v4/modifier-remaps.json`, independent of the workflow
-file and its override. Normal launches never apply saved remaps. To opt in for
-one launch, quit Keyboard Cowboy v3 and any running v4 Service, then run:
-
-```sh
-open "/path/to/Keyboard Cowboy.app" --args --enable-modifier-remaps
-```
-
-This experimental keyboard-only tap applies just the hardware-verified rule:
-**Escape → Escape on tap, Left Control on hold**. It requires Input Monitoring
-and Accessibility for the **v4 Service**, not the editor or probe. Enable the
-mapping in the editor and save it. Saving a disabled or unsupported rule,
-removing the file, or making it invalid suspends remapping without stopping
-workflows. Quit the Service or relaunch without the flag to opt out.
+file and its override. Saving a disabled or unsupported rule, removing the
+file, or making it invalid suspends remapping without stopping workflows.
 
 When remapping is active, the Service uses one keyboard tap: it remaps each
 physical event first, then matches forwarded key-downs using their resulting

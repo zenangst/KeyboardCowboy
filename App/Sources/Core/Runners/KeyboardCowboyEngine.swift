@@ -15,7 +15,7 @@ final class KeyboardCowboyEngine {
   private let tapHeld: TapHeldCoordinator
   private let keyCodeStore: KeyCodesStore
   private let machPortCoordinator: MachPortCoordinator
-  private let modifierTriggerController: ModifierTriggerController
+  private let modifierTriggerController: ModifierTriggerController?
   private let notificationCenterPublisher: NotificationCenterPublisher
   private let snippetController: SnippetController
   private let shortcutStore: ShortcutStore
@@ -51,7 +51,8 @@ final class KeyboardCowboyEngine {
     self.contentStore = contentStore
     self.keyCodeStore = keyCodeStore
     self.machPortCoordinator = machPortCoordinator
-    self.modifierTriggerController = modifierTriggerController
+    // shortcut: Temporary cutover flag; remove it when the v3 remapper runtime is deleted.
+    self.modifierTriggerController = launchArguments.isEnabled(.disableLegacyModifierRemapping) ? nil : modifierTriggerController
     notificationCenterPublisher = NotificationCenterPublisher(notificationCenter)
     self.shortcutStore = shortcutStore
     self.snippetController = snippetController
@@ -89,13 +90,13 @@ final class KeyboardCowboyEngine {
         signature: "com.zenangst.Keyboard-Cowboy",
         autoStartMode: .commonModes,
         onFlagsChanged: { [machPortCoordinator, tapHeld, modifierTriggerController] in
-          let allowsEscapeFallback: Bool = !modifierTriggerController.handleIfApplicable($0)
+          let allowsEscapeFallback = modifierTriggerController?.handleIfApplicable($0) != true
           _ = tapHeld.handlePartialMatchIfApplicable(nil, machPortEvent: $0)
           machPortCoordinator.receiveFlagsChanged($0, allowsEscapeFallback: allowsEscapeFallback)
           keyCache.handle($0.event)
         },
         onEventChange: { [machPortCoordinator, tapHeld, modifierTriggerController] in
-          let allowsEscapeFallback: Bool = !modifierTriggerController.handleIfApplicable($0)
+          let allowsEscapeFallback = modifierTriggerController?.handleIfApplicable($0) != true
           _ = tapHeld.handlePartialMatchIfApplicable(nil, machPortEvent: $0)
 
           if $0.event.type == .flagsChanged {
@@ -119,7 +120,7 @@ final class KeyboardCowboyEngine {
       machPortCoordinator.machPort = newMachPortController
       commandRunner.setMachPort(newMachPortController, coordinator: machPortCoordinator)
       machPortController = newMachPortController
-      modifierTriggerController.machPort = newMachPortController
+      modifierTriggerController?.machPort = newMachPortController
       keyCodeStore.subscribe(to: notificationCenterPublisher.$keyboardSelectionDidChange)
       uiElementCaptureStore.subscribe(to: machPortCoordinator)
       snippetController.subscribe(to: machPortCoordinator.$coordinatorEvent)
@@ -141,7 +142,7 @@ final class KeyboardCowboyEngine {
     applicationTriggerController.subscribe(to: UserSpace.shared.$frontmostApplication)
     applicationTriggerController.subscribe(to: UserSpace.shared.$runningApplications)
     applicationTriggerController.subscribe(to: contentStore.groupStore.$groups)
-    modifierTriggerController.subscribe(to: contentStore.groupStore.$groups)
+    modifierTriggerController?.subscribe(to: contentStore.groupStore.$groups)
     applicationActivityMonitor.subscribe(to: UserSpace.shared.$frontmostApplication)
 
 //    WindowSpace.shared.subscribe(to: UserSpace.shared.$frontmostApplication)

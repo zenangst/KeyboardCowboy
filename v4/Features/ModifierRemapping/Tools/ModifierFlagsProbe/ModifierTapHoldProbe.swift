@@ -254,7 +254,7 @@ enum ModifierTapHoldProbe {
     print("Observed one Escape pair, logical \(holdLabel) cleanup before physical release, and one modified A pair from an early chord.")
   }
 
-  private static func wait(for duration: Duration, until ready: () -> Bool) -> Bool {
+  static func wait(for duration: Duration, until ready: () -> Bool) -> Bool {
     let deadline = ContinuousClock.now + duration
     while !ready(), ContinuousClock.now < deadline {
       if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.01), inMode: .default, dequeue: true) {
