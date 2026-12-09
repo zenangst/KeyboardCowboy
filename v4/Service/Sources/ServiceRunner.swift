@@ -35,6 +35,7 @@ final class ServiceRunner {
     case menuBar(Command.MenuBar)
     case uiElement(Command.UIElement)
     case activateLastApplication
+    case legacyUserMode(LegacyUserModeState.Action, LegacyUserModeState.Key)
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
     case dismissNotification
@@ -45,18 +46,27 @@ final class ServiceRunner {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
       case .openDestination, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
-           .activateLastApplication, .savedSystem: false
-      case .appFocus(let command): command.tiling != nil
-      case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
+           .activateLastApplication, .savedSystem, .legacyUserMode: false
+      case let .appFocus(command): command.tiling != nil
+      case let .runWorkflow(_, steps): steps.contains { $0.payload.needsAccessibility }
       default: true
       }
     }
 
     var requiresManualOrigin: Bool {
       switch self {
-      case .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication, .savedSystem: true
+      case .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication,
+           .savedSystem, .legacyUserMode: true
       case let .keyboardSequence(sequence): sequence.legacy != nil
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
+      default: false
+      }
+    }
+
+    var changesLegacyUserModes: Bool {
+      switch self {
+      case .legacyUserMode: true
+      case let .runWorkflow(_, steps): steps.contains { $0.payload.changesLegacyUserModes }
       default: false
       }
     }
@@ -71,9 +81,9 @@ final class ServiceRunner {
 
     var contextReferences: Set<Command.ContextVariable> {
       switch self {
-      case .open(let command): Command.ContextVariable.referenced(in: command.path)
-      case .text(let insertion): Command.ContextVariable.referenced(in: insertion.input)
-      case .runWorkflow(_, let steps): Set(steps.flatMap(\.payload.contextReferences))
+      case let .open(command): Command.ContextVariable.referenced(in: command.path)
+      case let .text(insertion): Command.ContextVariable.referenced(in: insertion.input)
+      case let .runWorkflow(_, steps): Set(steps.flatMap(\.payload.contextReferences))
       default: []
       }
     }
@@ -81,7 +91,7 @@ final class ServiceRunner {
     var postsInput: Bool {
       switch self {
       case .keyboardSequence, .text, .moveWindowToDesktop, .mouseClick: true
-      case .runWorkflow(_, let steps): steps.contains { $0.payload.postsInput }
+      case let .runWorkflow(_, steps): steps.contains { $0.payload.postsInput }
       default: false
       }
     }
@@ -89,7 +99,7 @@ final class ServiceRunner {
     var switchesSpace: Bool {
       switch self {
       case .space, .lastFocusedWindow(acrossSpaces: true): true
-      case .runWorkflow(_, let steps): steps.contains { $0.payload.switchesSpace }
+      case let .runWorkflow(_, steps): steps.contains { $0.payload.switchesSpace }
       default: false
       }
     }
@@ -116,6 +126,9 @@ final class ServiceRunner {
     var originalFrontmostApplication: NSRunningApplication?
     var contextVariables: [String: String] = [:]
     var commandOutput: String?
+    var applyLegacyUserMode: (@MainActor @Sendable (
+      LegacyUserModeState.Action, LegacyUserModeState.Key,
+    ) throws -> (changed: Bool, isEnabled: Bool))?
   }
 
   private enum RunFailure: Error {
@@ -130,9 +143,18 @@ final class ServiceRunner {
   private(set) var configuration: ConfigurationDocument?
   private var configurationRevision = 0
   private var lastWorkflowID: String?
+  private(set) var legacyUserModes = LegacyUserModeState()
   var configurationReloadFailed = false {
     didSet {
       if configurationReloadFailed, !oldValue { configurationRevision &+= 1 }
+      guard !configurationReloadFailed, let file = configuration?.file, !file.requiresActivationReview else {
+        legacyUserModes.update(approvedModes: nil)
+        return
+      }
+
+      legacyUserModes.update(approvedModes: Set(file.legacyUserModeIDs.flatMap { configurationID, modeIDs in
+        modeIDs.map { .init(configurationID: configurationID, modeID: $0) }
+      }))
     }
   }
 
@@ -148,7 +170,8 @@ final class ServiceRunner {
   func start() { previousWindowFocus.start() }
 
   func pressPeek(_ command: Command.Application,
-                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed? {
+                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed?
+  {
     let workspace = NSWorkspace.shared
     let id = command.application.bundleIdentifier
     do {
@@ -261,12 +284,12 @@ final class ServiceRunner {
           let changed: Bool
           var output = ""
           switch step.payload {
-          case .runWorkflow(let id, let steps):
+          case let .runWorkflow(id, steps):
             let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
             let result = try await runChild(child, .shared(context))
             return .init(context: result.context, output: "")
-          case .focus(let kind): changed = try await windows.runFocus(kind, in: frontmost)
-          case .appFocus(let command):
+          case let .focus(kind): changed = try await windows.runFocus(kind, in: frontmost)
+          case let .appFocus(command):
             let previous: String? = if case .previous = command.target {
               previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)
             } else {
@@ -274,30 +297,40 @@ final class ServiceRunner {
             }
             changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
             output = command.name
-          case .tiling(let kind): changed = try await windows.runTiling(kind, in: frontmost)
-          case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
-          case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
-          case .bulk(let kind): changed = try await windows.runBulk(kind)
+          case let .tiling(kind): changed = try await windows.runTiling(kind, in: frontmost)
+          case let .management(kind): changed = try await windows.runManagement(kind, in: frontmost)
+          case let .tidy(command): changed = try await windows.runTidy(command, in: frontmost)
+          case let .bulk(kind): changed = try await windows.runBulk(kind)
           case let .savedSystem(action):
             changed = try await runSavedSystemAction(action) == .invoked
             output = step.metadata.name
+          case let .legacyUserMode(action, key):
+            guard request.origin == .manual, let apply = state.applyLegacyUserMode else {
+              throw ServiceIPC.Failure.unsupportedWorkflow
+            }
+
+            let result = try apply(action, key)
+            changed = result.changed
+            let separator = action == .toggle ? ": " : " "
+            output = step.metadata.name + separator + (result.isEnabled ? "✅" : "⏸️")
           case .dismissNotification: changed = try await SystemCommand.dismissNotification()
-          case .space(let navigation): changed = try await spaces.move(navigation)
-          case .moveWindowToDesktop(let number):
+          case let .space(navigation): changed = try await spaces.move(navigation)
+          case let .moveWindowToDesktop(number):
             if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
-               try await spaces.moveWindow(target.id, toDesktop: number) {
+               try await spaces.moveWindow(target.id, toDesktop: number)
+            {
               guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
 
               changed = true
             } else {
               changed = false
             }
-          case .lastFocusedWindow(let acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
+          case let .lastFocusedWindow(acrossSpaces): changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces)
           case let .inputSource(command):
             changed = try await layouts.selectInputSource(command)
-          case .keyboardSequence(let sequence):
+          case let .keyboardSequence(sequence):
             changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
-          case .open(let command):
+          case let .open(command):
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
             let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
             if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
@@ -306,14 +339,15 @@ final class ServiceRunner {
               changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
             }
             output = resolved.output
-          case .openDestination(let url, let bundleID):
+          case let .openDestination(url, bundleID):
             changed = try await openDestination(url, bundleID)
-          case .application(let action, let bundleID, let modifiers):
+          case let .application(action, bundleID, modifiers):
             if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
                modifiers.isDisjoint(with: [.background, .hidden]),
                let focused = try await ApplicationSpaceOpen.focusExistingWindow(
                  bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               ) {
+               )
+            {
               changed = focused
             } else {
               changed = try await HostOpen.runApplication(
@@ -323,11 +357,11 @@ final class ServiceRunner {
                 openEditor: openEditor,
               )
             }
-          case .text(let insertion):
+          case let .text(insertion):
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
             let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
             changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
-          case .shortcut(let command, let captureOutput):
+          case let .shortcut(command, captureOutput):
             let id: UUID
             if let uuid = UUID(uuidString: command.shortcutIdentifier) {
               id = uuid
@@ -375,7 +409,9 @@ final class ServiceRunner {
           }
           state.changed = state.changed || changed
           return .init(snapshot: state, output: output)
-        }))
+        },
+      ),
+    )
   }
 
   static func executeMenuBar(
@@ -456,6 +492,7 @@ final class ServiceRunner {
     }
 
     let approvals = steps.flatMap(\.payload.inlineShellApprovals)
+    let changesLegacyUserModes = steps.contains { $0.payload.changesLegacyUserModes }
     let shouldRecord: Bool = switch origin {
     case .manual, .keyboardTrigger: !isReplay && approvals.isEmpty && workflow.hasOnlyRepeatableCommands
     case .applicationTrigger: false
@@ -463,7 +500,7 @@ final class ServiceRunner {
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: (
-        revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty,
+        revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,
@@ -487,12 +524,12 @@ final class ServiceRunner {
   ) throws(ServiceIPC.Failure) -> [WorkflowRuntime.Step<Action>] {
     try supported.map { step throws(ServiceIPC.Failure) in
       switch step {
-      case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
-      case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
-      case .windowTiling(let command): return .init(metadata: command.meta, payload: .tiling(command.kind))
-      case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
-      case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
-      case .windowSystem(let command): return .init(metadata: command.meta, payload: .bulk(command.kind))
+      case let .windowFocus(action, metadata): return .init(metadata: metadata, payload: .focus(action))
+      case let .appFocus(command): return .init(metadata: command.meta, payload: .appFocus(command))
+      case let .windowTiling(command): return .init(metadata: command.meta, payload: .tiling(command.kind))
+      case let .windowManagement(command): return .init(metadata: command.meta, payload: .management(command.kind))
+      case let .windowTidy(command): return .init(metadata: command.meta, payload: .tidy(command))
+      case let .windowSystem(command): return .init(metadata: command.meta, payload: .bulk(command.kind))
       case let .dock(action, metadata):
         let effect: SystemCommand.Action = switch action {
         case .applicationWindows: .applicationWindows
@@ -502,18 +539,18 @@ final class ServiceRunner {
         return .init(metadata: metadata, payload: .savedSystem(effect))
       case let .showNotificationCenter(metadata):
         return .init(metadata: metadata, payload: .savedSystem(.showNotificationCenter))
-      case .dismissNotification(let metadata): return .init(metadata: metadata, payload: .dismissNotification)
+      case let .dismissNotification(metadata): return .init(metadata: metadata, payload: .dismissNotification)
       case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
-      case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
-      case .open(let command):
+      case let .keyboardSequence(sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
+      case let .open(command):
         return .init(metadata: command.meta, payload: .open(command))
-      case .application(let command):
+      case let .application(command):
         return .init(metadata: command.meta, payload: .application(
           command.action, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
         ))
-      case .text(let insertion):
+      case let .text(insertion):
         return .init(metadata: insertion.meta, payload: .text(insertion))
-      case .shortcut(let command):
+      case let .shortcut(command):
         return .init(metadata: command.meta, payload: .shortcut(command))
       case let .appleScript(command):
         return .init(metadata: command.meta, payload: .appleScript(command))
@@ -532,6 +569,13 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .uiElement(command))
       case let .activateLastApplication(metadata):
         return .init(metadata: metadata, payload: .activateLastApplication)
+      case let .legacyUserMode(action, configurationID, modeID, metadata):
+        let operation: LegacyUserModeState.Action = switch action {
+        case .enable: .enable
+        case .disable: .disable
+        case .toggle: .toggle
+        }
+        return .init(metadata: metadata, payload: .legacyUserMode(operation, .init(configurationID: configurationID, modeID: modeID)))
       case let .runWorkflow(command, child):
         let steps = try makeSteps(child, workflowID: command.workflowID, reviewInlineShell: reviewInlineShell)
         return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: steps))
@@ -663,7 +707,7 @@ final class ServiceRunner {
     savedRun: (revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
     inlineShellApprovals: [ApprovedInlineShell] = [],
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
-    let postsInput = steps.contains(where: { $0.payload.postsInput })
+    let postsInput = steps.contains(where: \.payload.postsInput)
     let submittedTarget = if direct, postsInput, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated {
       RunState.Target(application: app)
     } else {
@@ -687,15 +731,25 @@ final class ServiceRunner {
 
     for approval in inlineShellApprovals { _ = try approval.approvedSource() }
 
-    if steps.contains(where: { $0.payload.needsAccessibility }) {
+    if steps.contains(where: \.payload.needsAccessibility) {
       guard AXIsProcessTrusted() else { throw .accessibilityRequired }
     }
-    if steps.contains(where: { $0.payload.switchesSpace }) {
+    if steps.contains(where: \.payload.switchesSpace) {
       guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
     }
 
     let originalFrontmostApplication = NSWorkspace.shared.frontmostApplication
     var state = RunState(originalFrontmostApplication: originalFrontmostApplication)
+    if let savedRun {
+      state.applyLegacyUserMode = { [weak self, revision = savedRun.revision] action, key in
+        try Task.checkCancellation()
+        guard let self, !runGate.isStopped else { throw RunFailure.serviceStopped }
+        guard configurationRevision == revision, !configurationReloadFailed else { throw RunFailure.staleConfiguration }
+
+        let changed = try legacyUserModes.apply(action, to: key)
+        return (changed, legacyUserModes.enabledModes.contains(key))
+      }
+    }
     if case let .keyboardTrigger(pid) = origin {
       guard let app = originalFrontmostApplication,
             app.processIdentifier == pid, !app.isTerminated else { return .init(.noOp) }
@@ -779,6 +833,7 @@ final class ServiceRunner {
     previousWindowFocus.stop()
     runGate.stop()
     scheduler.cancelAll()
+    legacyUserModes.update(approvedModes: nil)
   }
 }
 

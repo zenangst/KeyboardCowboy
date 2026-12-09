@@ -1,0 +1,46 @@
+[
+  {
+    "id": "first", "name": "First Configuration",
+    "userModes": [
+      {"id":"shared","name":"Shared Mode","isEnabled":true},
+      {"id":"other","name":"Other Mode","isEnabled":false}
+    ],
+    "groups": [{
+      "id": "commands", "name": "Commands",
+      "workflows": [
+        {
+          "id": "enable", "name": "Enable", "trigger": {},
+          "commands": [
+            {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":{"id":"shared","name":"Old Mode Name","isEnabled":false}}},"meta":{"id":"enable-mode","name":"Enable Shared","enabled":true,"delay":0,"variableName":"modeStatus"}}},
+            {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":{"id":"other","name":"Other Mode","isEnabled":true}}},"meta":{"id":"disabled-row","name":"Disabled Row","enabled":false}}}
+          ]
+        },
+        {
+          "id": "disable", "name": "Disable",
+          "commands": [
+            {"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":{"id":"shared","name":"Shared Mode","isEnabled":true}}},"meta":{"id":"disable-mode","name":"Disable Shared","enabled":true}}}
+          ]
+        },
+        {
+          "id": "toggle", "name": "Toggle",
+          "commands": [
+            {"builtInCommand":{"kind":{"userMode":{"action":"toggle","mode":{"id":"other","name":"Other Mode","isEnabled":true}}},"meta":{"id":"toggle-mode","name":"Toggle Other","enabled":true}}}
+          ]
+        }
+      ]
+    }]
+  },
+  {
+    "id": "second", "name": "Second Configuration",
+    "userModes": [{"id":"shared","name":"Second Shared Mode","isEnabled":true}],
+    "groups": [{
+      "id": "commands", "name": "Commands",
+      "workflows": [{
+        "id": "enable-second", "name": "Enable Second",
+        "commands": [
+          {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":{"id":"shared","name":"Second Shared Mode","isEnabled":false}}},"meta":{"id":"enable-second-mode","name":"Enable Second Shared","enabled":true}}}
+        ]
+      }]
+    }]
+  }
+]

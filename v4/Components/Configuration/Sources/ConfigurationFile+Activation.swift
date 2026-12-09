@@ -93,21 +93,36 @@ public extension ConfigurationFile {
     for workflow: ConfigurationDocument.Workflow, variables: inout Set<String>,
   ) -> ConfigurationDocument.Workflow.ExecutionSupport {
     guard workflow.commands.contains(where: {
-      if case .runWorkflow = $0.content { return true }
-      return false
+      switch $0.content {
+      case .runWorkflow, .legacyUserMode: true
+      default: false
+      }
     }) else { return workflow.executionSupport(variables: &variables) { _, _ in nil } }
 
     typealias Workflow = ConfigurationDocument.Workflow
-    let entries = configurations.flatMap(\.groups).flatMap { group in
-      group.workflows.map { (workflow: $0, groupEnabled: group.isEnabled) }
+    let entries = configurations.flatMap { configuration in
+      configuration.groups.flatMap { group in
+        group.workflows.map { (workflow: $0, groupEnabled: group.isEnabled, configurationID: configuration.id) }
+      }
     }
     let byID = Dictionary(grouping: entries) { $0.workflow.id }
+    var modeIDsByConfiguration: [String: Set<String>]?
     var remainingCalls = 256
     func plan(_ current: Workflow, ancestors: Set<String>, variables: inout Set<String>) -> Workflow.ExecutionSupport {
       guard ancestors.count < 16, !ancestors.contains(current.id) else { return .unsupported }
 
+      var modeOwner: (id: String, modeIDs: Set<String>)?
+      if current.commands.contains(where: { if case .legacyUserMode = $0.content { true } else { false } }),
+         let matches = byID[current.id], matches.count == 1, let configurationID = matches.first?.configurationID {
+        if modeIDsByConfiguration == nil { modeIDsByConfiguration = legacyUserModeIDs }
+        if let modeIDs = modeIDsByConfiguration?[configurationID] {
+          modeOwner = (configurationID, modeIDs)
+        }
+      }
       let path = ancestors.union([current.id])
-      return current.executionSupport(variables: &variables, allowsLiteralInlineShell: ancestors.isEmpty) { id, variables in
+      return current.executionSupport(
+        variables: &variables, allowsLiteralInlineShell: ancestors.isEmpty, legacyUserModeOwner: modeOwner,
+      ) { id, variables in
         guard remainingCalls > 0, let matches = byID[id], matches.count == 1, let target = matches.first,
               target.groupEnabled, target.workflow.isEnabled else { return nil }
 
@@ -648,6 +663,9 @@ public extension ConfigurationDocument.Workflow {
     case menuBar(Command.MenuBar)
     case uiElement(Command.UIElement)
     case activateLastApplication(Command.Metadata)
+    case legacyUserMode(
+      ConfigurationDocument.CommandRow.LegacyUserModeAction, configurationID: String, modeID: String, metadata: Command.Metadata,
+    )
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
 
     fileprivate var canRunFromEditor: Bool {
@@ -655,6 +673,7 @@ public extension ConfigurationDocument.Workflow {
       switch self {
       case let .open(command): Command.ContextVariable.referenced(in: command.path).isEmpty
       case let .application(command): !command.modifiers.contains(.switchSpace)
+      case .legacyUserMode: true
       case let .runWorkflow(_, steps): steps.allSatisfy(\.canRunFromEditor)
       default: false
       }
@@ -685,7 +704,7 @@ public extension ConfigurationDocument.Workflow {
         return false
       case .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
            .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
-           .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
+           .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
       }
     }
@@ -693,6 +712,7 @@ public extension ConfigurationDocument.Workflow {
 
   fileprivate func executionSupport(
     variables: inout Set<String>, allowsPeek: Bool = false, allowsLiteralInlineShell: Bool = true,
+    legacyUserModeOwner: (id: String, modeIDs: Set<String>)? = nil,
     resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
     var steps: [ExecutionStep] = []
@@ -720,11 +740,11 @@ public extension ConfigurationDocument.Workflow {
       case let .windowSystem(command):
         append(.windowSystem(command), metadata: command.meta)
       case let .dock(action, metadata):
-        guard metadata.supportsSavedSystemAction else { return .unsupported }
+        guard metadata.supportsSavedStatusOutput else { return .unsupported }
 
         append(.dock(action, metadata: metadata), metadata: metadata)
       case let .showNotificationCenter(metadata):
-        guard metadata.supportsSavedSystemAction else { return .unsupported }
+        guard metadata.supportsSavedStatusOutput else { return .unsupported }
 
         append(.showNotificationCenter(metadata), metadata: metadata)
       case let .dismissNotification(metadata):
@@ -786,6 +806,12 @@ public extension ConfigurationDocument.Workflow {
         append(.uiElement(command), metadata: command.meta)
       case let .activateLastApplication(metadata):
         append(.activateLastApplication(metadata), metadata: metadata)
+      case let .legacyUserMode(action, modeID, metadata):
+        guard let owner = legacyUserModeOwner, owner.modeIDs.contains(modeID), metadata.supportsSavedStatusOutput else {
+          return .unsupported
+        }
+
+        append(.legacyUserMode(action, configurationID: owner.id, modeID: modeID, metadata: metadata), metadata: metadata)
       case .repeatLastWorkflow:
         return commands.count == 1 ? .repeatLastWorkflow : .unsupported
       case let .runWorkflow(command):
@@ -800,8 +826,8 @@ public extension ConfigurationDocument.Workflow {
   }
 }
 
-private extension Command.Metadata {
-  var supportsSavedSystemAction: Bool {
+extension Command.Metadata {
+  var supportsSavedStatusOutput: Bool {
     // shortcut: Command notifications are retained but require a notification presenter to run.
     notification == nil && (delay.map { $0 >= 0 && $0 < Double(Int64.max) } ?? true)
   }

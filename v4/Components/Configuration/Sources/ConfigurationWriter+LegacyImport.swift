@@ -102,6 +102,10 @@ extension ConfigurationWriter {
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(shell),
               legacyPayload: payload, inlineShellRevision: UUID(),
             )
+          } else if row.kind == "builtInCommand", let payload, let mode = ConfigurationReader.importedUserMode(payload) {
+            row = .init(
+              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode, legacyPayload: payload,
+            )
           }
           workflows[index].commands[command] = row
         }

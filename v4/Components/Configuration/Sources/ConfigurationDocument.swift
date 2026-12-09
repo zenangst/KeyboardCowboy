@@ -139,6 +139,10 @@ public struct ConfigurationDocument: Sendable {
       case showDesktop
     }
 
+    public enum LegacyUserModeAction: String, Codable, Sendable {
+      case enable, disable, toggle
+    }
+
     public enum Content: Codable, Sendable {
       case windowFocus(Command.WindowFocus)
       case windowTiling(Command.WindowTiling)
@@ -165,6 +169,7 @@ public struct ConfigurationDocument: Sendable {
       case menuBar(Command.MenuBar)
       case uiElement(Command.UIElement)
       case activateLastApplication(Command.Metadata)
+      case legacyUserMode(LegacyUserModeAction, modeID: String, metadata: Command.Metadata)
       case repeatLastWorkflow(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)
       case unsupported

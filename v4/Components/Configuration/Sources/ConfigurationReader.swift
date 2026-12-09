@@ -148,6 +148,31 @@ public enum ConfigurationReader {
                  kind: kind, content: content)
   }
 
+  // Only a fresh v3 import calls this; opaque rows in an existing v4 file stay opaque.
+  static func importedUserMode(_ payload: LegacyJSON) -> ConfigurationDocument.CommandRow.Content? {
+    let bytes = Data(payload.source.utf8)
+    guard let envelope = try? jsonObject(bytes) as? [String: Any], envelope.count == 1,
+          let fields = envelope["builtInCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
+          let kind = fields["kind"] as? [String: Any], kind.count == 1,
+          let userMode = kind["userMode"] as? [String: Any], Set(userMode.keys) == ["action", "mode"],
+          let actionName = userMode["action"] as? String,
+          let action = ConfigurationDocument.CommandRow.LegacyUserModeAction(rawValue: actionName),
+          let mode = userMode["mode"] as? [String: Any], Set(mode.keys) == ["id", "name", "isEnabled"],
+          let meta = fields["meta"] as? [String: Any],
+          Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
+          meta["notification"] == nil || meta["notification"] is NSNull,
+          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let modeBytes = try? JSONSerialization.data(withJSONObject: mode),
+          let definition = try? JSONDecoder().decode(LegacyUserModeDefinition.self, from: modeBytes),
+          LegacyUserModeDefinition.isValidID(definition.id),
+          let metadataBytes = try? JSONSerialization.data(withJSONObject: meta),
+          let metadata = try? JSONDecoder().decode(Command.Metadata.self, from: metadataBytes),
+          !metadata.id.isEmpty, metadata.supportsSavedStatusOutput
+    else { return nil }
+
+    return .legacyUserMode(action, modeID: definition.id, metadata: metadata)
+  }
+
   private static func parseCommandContent(kind: String, payload: Any) -> ConfigurationDocument.CommandRow.Content {
     func decode<T: Decodable>(_ input: Any, as type: T.Type = T.self) throws -> T {
       let data = try JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed])

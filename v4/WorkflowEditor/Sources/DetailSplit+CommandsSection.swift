@@ -418,7 +418,7 @@ extension DetailSplit {
         if command.editableWindowSystem == nil {
           Text("Read-only in Editor")
         }
-      case .dock, .showNotificationCenter:
+      case .dock, .showNotificationCenter, .legacyUserMode:
         Text("Read-only in Editor")
       case .dismissNotification: dismissNotificationDetails()
       case let .inputSource(value): commandDetails(value, inputSources: inputSources)

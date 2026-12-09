@@ -620,7 +620,7 @@ private extension ConfigurationDocument.CommandRow {
     case let .activateLastApplication(metadata): .activateLastApplication(rekey(metadata))
     case let .repeatLastWorkflow(metadata): .repeatLastWorkflow(rekey(metadata))
     case let .runWorkflow(command) where command.workflowID != workflowID: .runWorkflow(rekey(command))
-    case .dock, .showNotificationCenter, .runWorkflow,
+    case .dock, .showNotificationCenter, .legacyUserMode, .runWorkflow,
          .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     }
