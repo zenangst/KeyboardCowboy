@@ -78,11 +78,16 @@ public extension AccessibilitySystem {
       return try elements(kAXWindowsAttribute, of: element(transport.application(processIdentifier)))
     }
 
-    /// Hit-tests in AX global coordinates and returns the hit window or its
-    /// AXWindow relationship. The result remains scoped to this transaction.
-    public func window(at point: CGPoint) throws -> Element? {
+    /// Hit-tests in AX global coordinates. The result shares identity with
+    /// elements read from this session and expires with the transaction.
+    public func element(at point: CGPoint) throws -> Element {
       try checkpoint()
-      return try window(containing: element(transport.element(at: point)))
+      return try element(transport.element(at: point))
+    }
+
+    /// Returns the hit element's window, or the element itself if it is a window.
+    public func window(at point: CGPoint) throws -> Element? {
+      try window(containing: element(at: point))
     }
 
     public func window(containing element: Element) throws -> Element? {

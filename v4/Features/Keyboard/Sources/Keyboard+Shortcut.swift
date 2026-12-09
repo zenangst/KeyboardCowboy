@@ -12,7 +12,7 @@ public extension Keyboard {
       self.modifiers = modifiers
     }
 
-    func eventFlags(for code: CGKeyCode) -> CGEventFlags {
+    public func eventFlags(for code: CGKeyCode) -> CGEventFlags {
       var flags = modifiers.reduce(into: CGEventFlags.maskNonCoalesced) { $0.formUnion($1.flags) }
       // Preserve v3's case-sensitive F-prefix rule, including its device bit.
       if key.hasPrefix("F") {

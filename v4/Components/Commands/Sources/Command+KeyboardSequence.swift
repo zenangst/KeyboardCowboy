@@ -1,7 +1,7 @@
 import Carbon
 
 public extension Command {
-  /// Explicit v4 playback; legacy keyboard shortcuts are not converted.
+  /// Fixed v4 playback, or guarded playback of a layout-dependent v3 import.
   struct KeyboardSequence: MetaDataProviding {
     public enum Modifier: String, CaseIterable, Codable, Sendable { case command, control, option, shift }
 
@@ -25,17 +25,32 @@ public extension Command {
     }
 
     public let keys: [Key]
+    public let legacy: Legacy?
     public var meta: Metadata
 
     public init(keys: [Key], meta: Metadata = .init()) {
       self.keys = keys
+      legacy = nil
       self.meta = meta
     }
 
-    public var isValid: Bool { Self.supportedLengths.contains(keys.count) && keys.allSatisfy(\.isValid) }
+    public init(legacy: Legacy, meta: Metadata) {
+      // Readers predating legacy playback see an invalid empty fixed sequence.
+      keys = []
+      self.legacy = legacy
+      self.meta = meta
+    }
+
+    public var isValid: Bool {
+      if let legacy { return keys.isEmpty && legacy.isValid }
+
+      return Self.supportedLengths.contains(keys.count) && keys.allSatisfy(\.isValid)
+    }
 
     public func copy() -> Self {
-      Self(keys: keys, meta: meta.copy())
+      var copy = self
+      copy.meta = meta.copy()
+      return copy
     }
   }
 }

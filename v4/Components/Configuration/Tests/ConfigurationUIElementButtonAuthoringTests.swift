@@ -8,7 +8,7 @@ struct ConfigurationUIElementButtonAuthoringTests {
     configurationID: "config", groupID: "group", workflowID: "workflow",
   )
 
-  @Test(arguments: [Command.UIElement.Property.title, .identifier])
+  @Test(arguments: [Command.UIElement.Property.title, .identifier, .description])
   func `A saved button uses one exact match and requires manual activation review`(
     property: Command.UIElement.Property,
   ) async throws {
@@ -22,7 +22,7 @@ struct ConfigurationUIElementButtonAuthoringTests {
     #expect(workflow.commands.count == 1)
     #expect(row.id == command.meta.id && UUID(uuidString: row.id) != nil)
     #expect(row.name == "UI Element Button" && row.isEnabled == true && row.legacyPayload == nil)
-    #expect(command.property == property && command.value == value)
+    #expect(command.role == .button && command.property == property && command.value == value)
     #expect(file.requiresActivationReview)
     #expect(file.activationReview().runnableWorkflows.map(\.id) == [workflow.id])
     #expect(file.activationReview().keyboardActivations.isEmpty)
@@ -38,11 +38,28 @@ struct ConfigurationUIElementButtonAuthoringTests {
     #expect(planned.property == property && planned.value == value)
   }
 
+  @Test func `An older native button without a role decodes and remains editable`() throws {
+    let row = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data("""
+    {"id":"step","name":"Step","kind":"uiElementCommand","content":{"uiElement":{"_0":{
+      "property":"title","value":"Apply","meta":{"id":"step","name":"Step","enabled":true}
+    }}}}
+    """.utf8))
+
+    #expect(row.editableUIElementButton?.role == .button)
+  }
+
   @Test(arguments: ["", " \t\n", "Apply\u{0000}"])
   func `Creation rejects invalid match values`(value: String) async throws {
     let original = try Self.snapshot()
     await #expect(throws: ConfigurationWriter.SaveError.invalidUIElementMatch) {
       try await Self.saveButton(in: original, value: value)
+    }
+  }
+
+  @Test func `Button authoring rejects AX Value matches`() async throws {
+    let original = try Self.snapshot()
+    await #expect(throws: ConfigurationWriter.SaveError.invalidUIElementMatch) {
+      try await Self.saveButton(in: original, property: .value, value: "Apply")
     }
   }
 
@@ -92,7 +109,7 @@ struct ConfigurationUIElementButtonAuthoringTests {
     let match = try #require(updated.editableUIElementButton)
     #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled)
     #expect(match.meta == command.meta)
-    #expect(match.property == .identifier && match.value == "button.confirm")
+    #expect(match.role == .button && match.property == .identifier && match.value == "button.confirm")
     #expect(saved.requiresActivationReview)
 
     let composed = try Self.snapshot(commands: [updated] + ConfigurationDocument.Workflow.nextWindow.commands)

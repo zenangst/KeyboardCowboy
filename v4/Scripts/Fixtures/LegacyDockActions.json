@@ -1,0 +1,25 @@
+[
+  {
+    "id": "config",
+    "name": "Synthetic Configuration",
+    "groups": [
+      {
+        "id": "group",
+        "name": "Synthetic Group",
+        "workflows": [
+          {
+            "id": "saved-dock",
+            "name": "Saved Dock Actions",
+            "trigger": {"keyboardShortcuts":{"passthrough":false,"shortcuts":[{"id":"trigger","key":"F13","lhs":true,"modifiers":["@"]}]}},
+            "commands": [
+              {"systemCommand":{"kind":"applicationWindows","meta":{"id":"app-windows","name":"App Windows","enabled":true,"delay":1,"variableName":"dockName"}}},
+              {"systemCommand":{"kind":"missionControl","meta":{"id":"mission-control","name":"Mission Control","enabled":true}}},
+              {"systemCommand":{"kind":"showDesktop","meta":{"id":"show-desktop","name":"Show Desktop","enabled":true}}},
+              {"systemCommand":{"kind":"missionControl","meta":{"id":"disabled","name":"Disabled Dock Step","enabled":false}}}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

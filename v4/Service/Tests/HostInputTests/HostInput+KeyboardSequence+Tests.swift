@@ -1,5 +1,10 @@
+import Carbon
 import Commands
+import CoreGraphics
 @testable import HostInput
+import IOKit.hidsystem
+import KeyCodeSystem
+import MachPortSystem
 import Testing
 
 private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(keyCode: 11), .init(keyCode: 8)]
@@ -33,4 +38,109 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
     Issue.record("No key pairs should be posted")
   }
   #expect(!submitted)
+}
+
+@MainActor
+@Test func `legacy keyboard sequence uses the supplied layout and keeps legacy flags and iteration order`() async throws {
+  typealias Layout = KeyCodeSystem.Layout
+  let us = try Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  let french = try Layout(inputSourceID: "com.apple.keylayout.French").legacyShortcutLookup()
+  #expect(us.keyCode(for: "a") == kVK_ANSI_A)
+  #expect(us.keyCode(for: "A") == nil)
+  #expect(french.keyCode(for: "a") == kVK_ANSI_Q)
+  #expect(us.keyCode(for: "#1") == nil)
+  #expect(us.keyCode(for: "#1", expectedFixedCode: UInt16(kVK_ANSI_Keypad1)) == kVK_ANSI_Keypad1)
+
+  let sequence = Command.KeyboardSequence.Legacy(
+    keys: [.init(label: "a", modifiers: [.command, .option, .control, .shift]), .init(label: "↩")], iterations: 2,
+  )
+  var codes: [UInt16] = []
+  var eventFlags: [CGEventFlags] = []
+  let submitted = try await HostInput.postLegacySequence(
+    sequence, lookup: { french.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
+    layoutIsCurrent: { true }, stillFocused: { true },
+  ) {
+    codes.append($0)
+    eventFlags.append($1)
+  }
+  let flags: CGEventFlags = [
+    .maskNonCoalesced, .maskCommand, .maskAlternate, .maskControl, .maskShift,
+    .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICELCTLKEYMASK | NX_DEVICELSHIFTKEYMASK)),
+  ]
+  #expect(submitted)
+  #expect(codes.map(Int.init) == [kVK_ANSI_Q, kVK_Return, kVK_ANSI_Q, kVK_Return])
+  #expect(eventFlags == [flags, .maskNonCoalesced, flags, .maskNonCoalesced])
+}
+
+@MainActor
+@Test func `legacy keyboard sequence produces matched tagged events with exact special flags`() async throws {
+  let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  let sequence = Command.KeyboardSequence.Legacy(keys: [
+    .init(label: "a", modifiers: [.rightCommand, .rightOption, .rightControl, .rightShift, .function, .capsLock]),
+    .init(label: "↑", modifiers: [.command, .rightCommand]),
+    .init(label: "F1"),
+    .init(label: "f1"),
+  ], iterations: 1)
+  let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 42)
+  var events: [CGEvent] = []
+  let submitted = try await HostInput.postLegacySequence(
+    sequence, lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
+    layoutIsCurrent: { true }, stillFocused: { true },
+  ) { code, flags in
+    try events.append(poster.createEvent(keyCode: code, action: .down, flags: flags))
+    try events.append(poster.createEvent(keyCode: code, action: .up, flags: flags))
+  }
+
+  let codes = [kVK_ANSI_A, kVK_UpArrow, kVK_F1, kVK_F1].flatMap { [Int64($0), Int64($0)] }
+  let flags: [CGEventFlags] = [
+    [.maskNonCoalesced, .maskSecondaryFn, .maskAlphaShift, .maskCommand, .maskAlternate, .maskControl, .maskShift,
+     .init(rawValue: UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICERALTKEYMASK | NX_DEVICERCTLKEYMASK | NX_DEVICERSHIFTKEYMASK))],
+    [.maskNonCoalesced, .maskNumericPad, .maskCommand, .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK))],
+    [.maskNonCoalesced, .maskSecondaryFn, .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK))],
+    .maskNonCoalesced,
+  ]
+  #expect(submitted)
+  #expect(events.map(\.type) == Array(repeating: [CGEventType.keyDown, .keyUp], count: 4).flatMap(\.self))
+  #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == codes)
+  #expect(events.map(\.flags) == flags.flatMap { [$0, $0] })
+  #expect(events.allSatisfy {
+    $0.getIntegerValueField(.eventSourceUserData) == 42 && $0.getIntegerValueField(.keyboardEventAutorepeat) == 0
+  })
+}
+
+@MainActor
+@Test func `legacy keyboard sequence preflights every key before posting`() async {
+  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a"), .init(label: "b")], iterations: 1)
+  await #expect(throws: HostInput.SequenceFailure.unresolvedKey("b")) {
+    try await HostInput.postLegacySequence(
+      sequence, lookup: { $0.label == "a" ? kVK_ANSI_A : nil }, layoutIsCurrent: { true }, stillFocused: { true },
+    ) { _, _ in Issue.record("An unresolved sequence must not post even its first pair") }
+  }
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func `legacy keyboard sequence stops when focus or layout changes`(changeLayout: Bool) async {
+  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a")], iterations: 2)
+  var codes: [UInt16] = []
+  let error: HostInput.SequenceFailure = changeLayout ? .layoutChanged : .focusChanged
+  await #expect(throws: error) {
+    try await HostInput.postLegacySequence(
+      sequence, lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { !changeLayout || codes.isEmpty },
+      stillFocused: { changeLayout || codes.isEmpty },
+    ) { code, _ in codes.append(code) }
+  }
+  #expect(codes == [UInt16(kVK_ANSI_A)])
+}
+
+@MainActor
+@Test func `legacy keyboard sequence checks cancellation again after verifying focus`() async {
+  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a")], iterations: 1)
+  let playback = Task {
+    try await HostInput.postLegacySequence(sequence, lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { true }, stillFocused: {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return true
+    }) { _, _ in Issue.record("A cancelled sequence must not post") }
+  }
+  await #expect(throws: CancellationError.self) { try await playback.value }
 }

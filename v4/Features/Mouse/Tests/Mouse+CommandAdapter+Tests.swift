@@ -26,16 +26,16 @@ func legacyMousePayloadPreservesExecutionTarget(
 
 @MainActor
 @Test(arguments: [
-  Command.Mouse(kind: .doubleClick(.focused(.center))),
-  .init(kind: .rightClick(.focused(.center))),
-  .init(kind: .click(.focused(.custom(x: 20, y: 30)))),
+  Command.Mouse(kind: .click(.focused(.custom(x: 20, y: 30)))),
+  .init(kind: .rightClick(.focused(.custom(x: 20, y: 30)))),
+  .init(kind: .doubleClick(.focused(.custom(x: 20, y: 30)))),
   .init(meta: .init(isEnabled: false)),
 ])
 func `unsupported saved mouse click skips resolution`(_ command: Command.Mouse) async throws {
   let result = try await Mouse.executeSavedClick(command, resolve: { _ in
     Issue.record("Unexpected target resolution")
     return .zero
-  }, submitVerifiedClick: { _ in
+  }, submitVerifiedClick: { _, _ in
     Issue.record("Unexpected click")
     return true
   })
@@ -43,14 +43,22 @@ func `unsupported saved mouse click skips resolution`(_ command: Command.Mouse) 
 }
 
 @MainActor
-@Test func `saved mouse click forwards relative anchor and resolved point`() async throws {
+@Test(arguments: [
+  (Command.Mouse.Kind.click(.focused(.top)), Mouse.ClickKind.click),
+  (.rightClick(.focused(.top)), .rightClick),
+  (.doubleClick(.focused(.top)), .doubleClick),
+])
+func `saved mouse click forwards relative anchor kind and resolved point`(
+  commandKind: Command.Mouse.Kind, expectedKind: Mouse.ClickKind,
+) async throws {
   let point = CGPoint(x: -30, y: 20)
   var submissions: [CGPoint] = []
-  let result = try await Mouse.executeSavedClick(.init(kind: .click(.focused(.top))), resolve: { anchor in
+  let result = try await Mouse.executeSavedClick(.init(kind: commandKind), resolve: { anchor in
     #expect(anchor == .top)
     return point
-  }, submitVerifiedClick: {
-    submissions.append($0)
+  }, submitVerifiedClick: { kind, location in
+    #expect(kind == expectedKind)
+    submissions.append(location)
     return true
   })
   #expect(result)

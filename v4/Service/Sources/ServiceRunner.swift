@@ -4,6 +4,7 @@ import ApplicationServices
 import Carbon
 import Commands
 import Configuration
+import FileSystem
 import HostInput
 import HostOpen
 import MachPortSystem
@@ -21,6 +22,7 @@ final class ServiceRunner {
   private enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
+    case savedSystem(SystemCommand.Action)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
@@ -28,6 +30,7 @@ final class ServiceRunner {
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut, captureOutput: Bool = false)
     case appleScript(Command.Script)
+    case literalInlineShell(ApprovedInlineShell)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)
     case uiElement(Command.UIElement)
@@ -41,7 +44,8 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .application, .inputSource, .shortcut, .appleScript, .activateLastApplication: false
+      case .openDestination, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
+           .activateLastApplication, .savedSystem: false
       case .appFocus(let command): command.tiling != nil
       case .runWorkflow(_, let steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -50,9 +54,18 @@ final class ServiceRunner {
 
     var requiresManualOrigin: Bool {
       switch self {
-      case .appleScript, .mouseClick, .menuBar, .uiElement, .activateLastApplication: true
+      case .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication, .savedSystem: true
+      case let .keyboardSequence(sequence): sequence.legacy != nil
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
       default: false
+      }
+    }
+
+    var inlineShellApprovals: [ApprovedInlineShell] {
+      switch self {
+      case let .literalInlineShell(approval): [approval]
+      case let .runWorkflow(_, steps): steps.flatMap(\.payload.inlineShellApprovals)
+      default: []
       }
     }
 
@@ -204,10 +217,12 @@ final class ServiceRunner {
     captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String] = {
       try await ServiceWorkflowContext.capture($0, in: $1)
     },
+    runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     openEditor: @escaping @MainActor () async throws -> Void,
   ) {
     self.captureContext = captureContext
     let windows = ServiceWindowCommands()
+    let runSavedSystemAction = runSavedSystemAction ?? windows.runSystem
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
     let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
@@ -263,6 +278,9 @@ final class ServiceRunner {
           case .management(let kind): changed = try await windows.runManagement(kind, in: frontmost)
           case .tidy(let command): changed = try await windows.runTidy(command, in: frontmost)
           case .bulk(let kind): changed = try await windows.runBulk(kind)
+          case let .savedSystem(action):
+            changed = try await runSavedSystemAction(action) == .invoked
+            output = step.metadata.name
           case .dismissNotification: changed = try await SystemCommand.dismissNotification()
           case .space(let navigation): changed = try await spaces.move(navigation)
           case .moveWindowToDesktop(let number):
@@ -332,15 +350,21 @@ final class ServiceRunner {
             // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
             output = try await ServiceWorkflowValues.runAppleScript(command, using: makeScriptDispatcher())
             changed = true
+          case let .literalInlineShell(approval):
+            guard request.origin == .manual else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+            output = try await makeScriptDispatcher().executeApprovedInlineShell(approval) ?? ""
+            changed = true
           case let .mouseClick(command):
             changed = try await HostInput.postSavedMouseClick(command, to: state.originalFrontmostApplication)
             output = command.name
           case let .menuBar(command):
-            if let originalFrontmostApplication = state.originalFrontmostApplication {
-              changed = try await MenuBar.executeManual(command, in: originalFrontmostApplication)
-            } else {
-              changed = false
-            }
+            changed = try await Self.executeMenuBar(
+              command, origin: request.origin, hasPinnedInputTarget: state.keyboardTarget != nil,
+              originalFrontmostApplication: state.originalFrontmostApplication,
+              runNamed: { try await MenuBar.executeManualInNamedApplication(command, using: accessibility) },
+              runInOriginal: { try await MenuBar.executeManual(command, in: $0) },
+            )
             output = command.name
           case let .uiElement(command):
             changed = try await HostInput.pressSavedUIElement(command, in: state.originalFrontmostApplication)
@@ -354,10 +378,25 @@ final class ServiceRunner {
         }))
   }
 
+  static func executeMenuBar(
+    _ command: Command.MenuBar, origin: WorkflowRuntime.Origin, hasPinnedInputTarget: Bool,
+    originalFrontmostApplication: NSRunningApplication?,
+    runNamed: @MainActor () async throws -> Bool,
+    runInOriginal: @MainActor (NSRunningApplication) async throws -> Bool,
+  ) async throws -> Bool {
+    guard origin == .manual else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    if command.application != nil, !hasPinnedInputTarget { return try await runNamed() }
+    guard let originalFrontmostApplication else { return false }
+
+    return try await runInOriginal(originalFrontmostApplication)
+  }
+
   func run(
     _ id: String,
     origin: WorkflowRuntime.Origin = .manual,
     editorSnapshot: (ConfigurationLocation, Data)? = nil,
+    cliLocation: ConfigurationLocation? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let configuration else { throw .noConfigurationSnapshot }
@@ -404,18 +443,30 @@ final class ServiceRunner {
     }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
-    let steps = Self.makeSteps(supported)
+    let steps = try Self.makeSteps(supported, workflowID: workflow.id) { workflowID, commandID throws(ServiceIPC.Failure) in
+      guard origin == .manual, !fromEditor, !isReplay, let cliLocation,
+            cliLocation.isDefault, cliLocation.url.isFileURL else { throw .unsupportedWorkflow }
+
+      return try ApprovedInlineShell(
+        document: configuration, location: cliLocation, workflowID: workflowID, commandID: commandID,
+      )
+    }
     guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
 
+    let approvals = steps.flatMap(\.payload.inlineShellApprovals)
     let shouldRecord: Bool = switch origin {
-    case .manual, .keyboardTrigger: !isReplay && workflow.hasOnlyRepeatableCommands
+    case .manual, .keyboardTrigger: !isReplay && approvals.isEmpty && workflow.hasOnlyRepeatableCommands
     case .applicationTrigger: false
     }
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
-      savedRun: (revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor, shouldRecord: shouldRecord),
+      savedRun: (
+        revision: configurationRevision, requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty,
+        shouldRecord: shouldRecord,
+      ),
+      inlineShellApprovals: approvals,
     ).outcome
   }
 
@@ -430,8 +481,11 @@ final class ServiceRunner {
     }
   }
 
-  private static func makeSteps(_ supported: [ConfigurationDocument.Workflow.ExecutionStep]) -> [WorkflowRuntime.Step<Action>] {
-    supported.map { step in
+  private static func makeSteps(
+    _ supported: [ConfigurationDocument.Workflow.ExecutionStep], workflowID: String,
+    reviewInlineShell: (String, String) throws(ServiceIPC.Failure) -> ApprovedInlineShell,
+  ) throws(ServiceIPC.Failure) -> [WorkflowRuntime.Step<Action>] {
+    try supported.map { step throws(ServiceIPC.Failure) in
       switch step {
       case .windowFocus(let action, let metadata): return .init(metadata: metadata, payload: .focus(action))
       case .appFocus(let command): return .init(metadata: command.meta, payload: .appFocus(command))
@@ -439,6 +493,15 @@ final class ServiceRunner {
       case .windowManagement(let command): return .init(metadata: command.meta, payload: .management(command.kind))
       case .windowTidy(let command): return .init(metadata: command.meta, payload: .tidy(command))
       case .windowSystem(let command): return .init(metadata: command.meta, payload: .bulk(command.kind))
+      case let .dock(action, metadata):
+        let effect: SystemCommand.Action = switch action {
+        case .applicationWindows: .applicationWindows
+        case .missionControl: .missionControl
+        case .showDesktop: .showDesktop
+        }
+        return .init(metadata: metadata, payload: .savedSystem(effect))
+      case let .showNotificationCenter(metadata):
+        return .init(metadata: metadata, payload: .savedSystem(.showNotificationCenter))
       case .dismissNotification(let metadata): return .init(metadata: metadata, payload: .dismissNotification)
       case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
       case .keyboardSequence(let sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
@@ -454,6 +517,13 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .shortcut(command))
       case let .appleScript(command):
         return .init(metadata: command.meta, payload: .appleScript(command))
+      case let .literalInlineShell(command, ownerID, commandID):
+        guard ownerID == workflowID, case let .inline(source) = command.source else { throw .unsupportedWorkflow }
+
+        let approval = try reviewInlineShell(ownerID, commandID)
+        guard source.utf8.elementsEqual(approval.review.source.utf8) else { throw .unsupportedWorkflow }
+
+        return .init(metadata: command.meta, payload: .literalInlineShell(approval))
       case let .mouseClick(command):
         return .init(metadata: command.meta, payload: .mouseClick(command))
       case let .menuBar(command):
@@ -462,8 +532,9 @@ final class ServiceRunner {
         return .init(metadata: command.meta, payload: .uiElement(command))
       case let .activateLastApplication(metadata):
         return .init(metadata: metadata, payload: .activateLastApplication)
-      case .runWorkflow(let command, let child):
-        return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: makeSteps(child)))
+      case let .runWorkflow(command, child):
+        let steps = try makeSteps(child, workflowID: command.workflowID, reviewInlineShell: reviewInlineShell)
+        return .init(metadata: command.meta, payload: .runWorkflow(command.workflowID, steps: steps))
       }
     }
   }
@@ -590,6 +661,7 @@ final class ServiceRunner {
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
     savedRun: (revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
+    inlineShellApprovals: [ApprovedInlineShell] = [],
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: { $0.payload.postsInput })
     let submittedTarget = if direct, postsInput, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated {
@@ -612,6 +684,8 @@ final class ServiceRunner {
 
     if let savedRun, savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision { throw .staleConfiguration }
     guard !steps.isEmpty else { return .init(.noOp) }
+
+    for approval in inlineShellApprovals { _ = try approval.approvedSource() }
 
     if steps.contains(where: { $0.payload.needsAccessibility }) {
       guard AXIsProcessTrusted() else { throw .accessibilityRequired }
@@ -651,6 +725,9 @@ final class ServiceRunner {
       }
       if origin == .manual { try Task.checkCancellation() }
       if case .keyboardTrigger = origin, Task.isCancelled { return .init(.noOp) }
+      if !references.isEmpty {
+        for approval in inlineShellApprovals { _ = try approval.approvedSource() }
+      }
 
       // Context capture can suspend across a reload; commit history only at scheduling.
       if let savedRun, savedRun.requiresCurrentRevision || savedRun.shouldRecord {
@@ -682,6 +759,10 @@ final class ServiceRunner {
       throw .staleConfiguration
     } catch RunFailure.serviceStopped {
       throw .unavailable
+    } catch let InlineShellLaunchFailure.authorization(failure) {
+      throw failure
+    } catch InlineShellLaunchFailure.dispatch {
+      throw .workflowFailed
     } catch {
       if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")
@@ -698,5 +779,68 @@ final class ServiceRunner {
     previousWindowFocus.stop()
     runGate.stop()
     scheduler.cancelAll()
+  }
+}
+
+private struct ApprovedInlineShell: Sendable {
+  let review: InlineShellApproval.Review
+  let location: ConfigurationLocation
+  let revision: Data
+  let commandID: String
+
+  init(
+    document: ConfigurationDocument, location: ConfigurationLocation, workflowID: String, commandID: String,
+  ) throws(ServiceIPC.Failure) {
+    let addresses = document.configurations.flatMap { configuration in
+      configuration.groups.flatMap { group in
+        group.workflows.filter { $0.id == workflowID }.map {
+          ConfigurationWriter.WorkflowAddress(configurationID: configuration.id, groupID: group.id, workflowID: $0.id)
+        }
+      }
+    }
+    guard addresses.count == 1, let address = addresses.first else { throw .unsupportedWorkflow }
+    guard (try? FileSystem.RevisionedFile.read(at: location.url)) == document.source else { throw .staleConfiguration }
+    guard let review = InlineShellApproval.review(in: document, at: location, workflow: address, commandID: commandID)
+    else { throw .inlineShellApprovalRequired }
+
+    self.review = review
+    self.location = location
+    revision = document.source
+    self.commandID = commandID
+  }
+
+  func approvedSource() throws(ServiceIPC.Failure) -> String {
+    guard (try? FileSystem.RevisionedFile.read(at: location.url)) == revision else { throw .staleConfiguration }
+
+    if let source = InlineShellApproval.approvedSource(for: review, at: location) { return source }
+    // The approval read also checks the saved bytes, which may have changed since our first read.
+    guard (try? FileSystem.RevisionedFile.read(at: location.url)) == revision else { throw .staleConfiguration }
+
+    throw .inlineShellApprovalRequired
+  }
+}
+
+private enum InlineShellLaunchFailure: Error {
+  case authorization(ServiceIPC.Failure), dispatch
+}
+
+private extension ScriptCommandDispatcher {
+  func executeApprovedInlineShell(_ approval: ApprovedInlineShell) async throws -> String? {
+    try Task.checkCancellation()
+    // Validate on the dispatcher actor immediately before entering its synchronous inline shell route.
+    let source: String
+    do {
+      source = try approval.approvedSource()
+    } catch {
+      throw InlineShellLaunchFailure.authorization(error)
+    }
+    do {
+      return try await execute(.init(id: approval.commandID, kind: .shellScript, source: .inline(source)))
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      // Process errors may include output containing the approved source.
+      throw InlineShellLaunchFailure.dispatch
+    }
   }
 }

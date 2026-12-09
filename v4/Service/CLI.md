@@ -511,13 +511,15 @@ or automatic triggers:
 
 An approved manual workflow can press one enabled button in the original
 app's still-focused window. It requires Accessibility and accepts one exact
-button title or AX identifier. Zero matches after a complete search is a
-no-op. Duplicate matches, an incomplete search, or a changed target fail
-without pressing anything. An AX press attempt is never retried.
+button title, AX identifier, or AX description. Zero matches after a complete
+search is a no-op. Duplicate matches, an incomplete search, or a changed
+target fail without pressing anything. An AX press attempt is never retried.
 
-Fresh v3 imports recognize this subset of `uiElementCommand`. Pointer
-fallback, element capture, nested workflow calls to a UI Element workflow,
-automatic triggers, and direct `kc` commands are not supported.
+Fresh v3 imports also recognize exact matches for radio buttons, pop-up
+buttons, and menu buttons that support AXPress. Imported predicates are
+read-only. Pointer fallback, element capture, nested workflow calls to a
+UI Element workflow, automatic triggers, and direct `kc` commands are not
+supported.
 
 ### Saved App Focus
 

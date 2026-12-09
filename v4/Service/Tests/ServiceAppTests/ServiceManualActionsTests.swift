@@ -1,3 +1,5 @@
+import AppKit
+import Commands
 import Configuration
 import Foundation
 @testable import ServiceApp
@@ -5,18 +7,73 @@ import ServiceIPC
 import Testing
 import WorkflowRuntime
 
-private func importManualActions() async throws -> ConfigurationDocument {
+private func importManualActions(staticText: Bool = false) async throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
     .deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/LegacyManualActions.json")
     .standardizedFileURL
-  return try await ConfigurationWriter.prepareLegacyImport(from: fixture).document
+  guard staticText else { return try await ConfigurationWriter.prepareLegacyImport(from: fixture).document }
+
+  let source = try String(contentsOf: fixture, encoding: .utf8)
+    .replacingOccurrences(of: #""kind": "button""#, with: #""kind": "staticText""#)
+    .replacingOccurrences(of: #"["title"]"#, with: #"["value"]"#)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  return try await ConfigurationWriter.prepareLegacyImport(from: url).document
+}
+
+private enum MenuBarRoute: Equatable { case named, original }
+
+@MainActor
+@Test(arguments: [
+  (true, false, true, MenuBarRoute.named),
+  (true, false, false, .named),
+  (true, true, true, .original),
+  (true, true, false, nil),
+  (false, false, true, .original),
+  (false, false, false, nil),
+])
+private func `manual menu bar dispatch preserves the original app for current app and pinned input workflows`(
+  named: Bool, pinned: Bool, hasOriginal: Bool, expectedRoute: MenuBarRoute?,
+) async throws {
+  let command = Command.MenuBar(
+    application: named ? .init(
+      bundleIdentifier: "com.example.fixture", bundleName: "Fixture", path: "/Applications/Fixture.app",
+    ) : nil,
+    tokens: [.menuItem(name: "File")],
+  )
+  let original: NSRunningApplication? = hasOriginal ? .current : nil
+  var routes: [MenuBarRoute] = []
+  let changed = try await ServiceRunner.executeMenuBar(
+    command, origin: .manual, hasPinnedInputTarget: pinned, originalFrontmostApplication: original,
+    runNamed: { routes.append(.named); return true },
+    runInOriginal: { application in
+      #expect(application == original)
+      routes.append(.original)
+      return false
+    },
+  )
+  #expect(routes == (expectedRoute.map { [$0] } ?? []))
+  #expect(changed == (expectedRoute == .named))
 }
 
 @MainActor
-@Test(arguments: ["saved-mouse", "saved-menu", "saved-last-app", "saved-ui-element"])
-func `saved manual actions reject unapproved and nonmanual runs`(id: String) async throws {
-  let pending = try await importManualActions()
+@Test(arguments: [
+  ("saved-mouse", false), ("saved-menu", false), ("saved-last-app", false), ("saved-ui-element", false),
+  ("saved-ui-element", true),
+])
+func `saved manual actions reject unapproved and nonmanual runs`(id: String, staticText: Bool) async throws {
+  let pending = try await importManualActions(staticText: staticText)
+  if staticText {
+    let row = try #require(pending.configurations.flatMap(\.groups).flatMap(\.workflows).first { $0.id == id }?.commands.first)
+    guard case let .uiElement(command) = row.content else {
+      Issue.record("Expected a static-text UI Element fixture")
+      return
+    }
+
+    #expect(command.role == .staticText && command.property == .value)
+  }
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
   runner.loadConfiguration(pending)
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {

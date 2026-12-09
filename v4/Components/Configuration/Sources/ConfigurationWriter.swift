@@ -98,7 +98,7 @@ public enum ConfigurationWriter {
       case .invalidOpenDestination: "Enter an HTTP(S) URL, local file or folder path, or a destination using a context variable or earlier command output."
       case .invalidSentKeystrokes: "Choose 1–32 valid keystrokes to send."
       case .invalidShortcutIdentifier: "Choose a shortcut with a valid UUID."
-      case .invalidUIElementMatch: "Enter a nonblank button title or Accessibility identifier without null characters."
+      case .invalidUIElementMatch: "Enter a nonblank button title, Accessibility identifier, or Accessibility description without null characters."
       case .invalidWorkflowCallTarget: "Choose a saved workflow with a unique ID."
       case .keyboardShortcutConflict: "This shortcut conflicts with another keyboard route."
       case .readOnlyLocation: "Only the default v4 workflow file can be edited."

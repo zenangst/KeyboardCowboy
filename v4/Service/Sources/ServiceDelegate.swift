@@ -179,7 +179,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
-    return try await runner.run(id)
+    return try await runner.run(id, cliLocation: configurationLocation)
   }
 
   private func runEditorWorkflow(_ id: String, digest: Data) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {

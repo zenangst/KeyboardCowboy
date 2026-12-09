@@ -15,7 +15,7 @@ public extension ConfigurationWriter {
     var importer = LegacyImporter(source: LegacyJSONSource(data))
     try importer.fill(&configurations, groupOnly: groupOnly)
     let file = ConfigurationFile(configurations: configurations)
-    return LegacyImport(document: try ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)
+    return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)
   }
 
   /// Publish the completed file only if the destination still does not exist.
@@ -94,7 +94,16 @@ extension ConfigurationWriter {
         workflows[index].legacyFields = try extras(fields, excluding: Keys.allCases)
         let commands = try elements(in: fields[Keys.commands.stringValue], count: workflows[index].commands.count)
         for command in commands.indices {
-          workflows[index].commands[command].legacyPayload = try fragment(commands[command])
+          let payload = try fragment(commands[command])
+          var row = workflows[index].commands[command]
+          row.legacyPayload = payload
+          if let payload, let shell = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload) {
+            row = .init(
+              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(shell),
+              legacyPayload: payload, inlineShellRevision: UUID(),
+            )
+          }
+          workflows[index].commands[command] = row
         }
       }
     }

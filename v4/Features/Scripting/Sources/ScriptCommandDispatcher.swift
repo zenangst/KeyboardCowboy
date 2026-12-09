@@ -44,6 +44,9 @@ public actor ScriptCommandDispatcher {
     do {
       switch (request.kind, request.source) {
       case let (.appleScript, .path(path)):
+        // FilePath truncates at NUL, and an empty path becomes the working directory.
+        guard !path.isEmpty, !path.utf8.contains(0) else { throw CocoaError(.fileReadInvalidFileName) }
+
         // The legacy host routes JXA files through AppleScript too, without interpolation.
         output = try await routes.appleScriptFile((path as NSString).expandingTildeInPath, request.id)
       case let (.appleScript(.regular), .inline(source)):

@@ -53,9 +53,12 @@ private enum ShellBoundaryError: Error {
     "PATH": "/custom/bin", "SHELL": "/bin/bash", "TERM": "original", "CUSTOM": "value",
   ]) {
     let builder = ShellScript.Builder(.testing)
+    let file = try FileSystem.FileManager.Testing.$mock.withValue(.init(contentsAtPath: Data())) {
+      try builder.buildFile(at: "/example/script")
+    }
     let processes = try builder.build("echo hello") + [
       builder.buildExecutable(at: URL(fileURLWithPath: "/bin/echo"), arguments: []),
-      builder.buildFile(at: "/example/script"),
+      file,
     ]
     for process in processes {
       #expect(process.environment?["PATH"] == "/usr/local/bin:/opt/homebrew/bin:/custom/bin")

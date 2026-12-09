@@ -10,33 +10,31 @@ public extension Mouse {
     case eventPostingUnavailable, eventCreationFailed
   }
 
-  /// Submits a single left click to the verified process. The host supplies
-  /// a final synchronous identity check after its AX window and hit testing.
+  /// Submits one click pair to the verified process without moving or restoring
+  /// the pointer explicitly. The host supplies a final synchronous check.
   /// Core Graphics does not report delivery.
-  @MainActor
   static func postClick(
-    at point: CGPoint, to pid: pid_t, stillVerified: () -> Bool,
+    _ kind: ClickKind = .click, at point: CGPoint, to pid: pid_t, stillVerified: () throws -> Bool,
   ) throws -> Bool {
     guard pid > 0, pid != getpid(), point.x.isFinite, point.y.isFinite else { return false }
 
-    return try postClick(at: point, canPost: {
+    return try postClick(kind, at: point, canPost: {
       AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
     }, stillVerified: stillVerified, makeEvent: { type, point, button in
       CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     }, send: { $0.postToPid(pid) })
   }
 
-  @MainActor
   internal static func postClick(
-    at point: CGPoint, canPost: () -> Bool, stillVerified: () -> Bool,
+    _ kind: ClickKind, at point: CGPoint, canPost: () -> Bool, stillVerified: () throws -> Bool,
     makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?,
     send: (CGEvent) -> Void,
   ) throws -> Bool {
     try Task.checkCancellation()
     guard canPost() else { throw PostingError.eventPostingUnavailable }
 
-    let (down, up) = try makeClickPair(.click, at: point, makeEvent: makeEvent)
-    guard stillVerified() else { return false }
+    let (down, up) = try makeClickPair(kind, at: point, makeEvent: makeEvent)
+    guard try stillVerified() else { return false }
 
     // After mouse-down, send its matching up even if cancellation arrives.
     try Task.checkCancellation()

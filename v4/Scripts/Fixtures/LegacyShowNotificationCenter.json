@@ -1,0 +1,21 @@
+[
+  {
+    "id": "config",
+    "name": "Synthetic Configuration",
+    "groups": [
+      {
+        "id": "group",
+        "name": "Synthetic Group",
+        "workflows": [
+          {
+            "id": "show-center",
+            "name": "Show Notification Center",
+            "commands": [
+              {"systemCommand":{"kind":"showNotificationCenter","meta":{"id":"show-center-step","name":"Toggle Notifications","enabled":true,"delay":1,"variableName":"centerName"}}}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

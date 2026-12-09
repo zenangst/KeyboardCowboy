@@ -13,6 +13,7 @@ public extension ConfigurationFile {
     }
 
     public let runnableWorkflows: [Workflow]
+    public let workflowsRequiringInlineShellApproval: [Workflow]
     public let legacyTriggerWorkflows: [Workflow]
     public let applicationActivation: ApplicationActivation?
     public let keyboardActivations: [KeyboardActivation]
@@ -106,7 +107,7 @@ public extension ConfigurationFile {
       guard ancestors.count < 16, !ancestors.contains(current.id) else { return .unsupported }
 
       let path = ancestors.union([current.id])
-      return current.executionSupport(variables: &variables) { id, variables in
+      return current.executionSupport(variables: &variables, allowsLiteralInlineShell: ancestors.isEmpty) { id, variables in
         guard remainingCalls > 0, let matches = byID[id], matches.count == 1, let target = matches.first,
               target.groupEnabled, target.workflow.isEnabled else { return nil }
 
@@ -126,6 +127,7 @@ public extension ConfigurationFile {
   /// Describe effects the current Service supports after approval, without changing any settings.
   func activationReview() -> ActivationReview {
     var runnable: [ActivationReview.Workflow] = []
+    var requiresShellApproval: [ActivationReview.Workflow] = []
     var legacy: [ActivationReview.Workflow] = []
     let counts = workflowIDCounts
     for configuration in configurations {
@@ -134,10 +136,13 @@ public extension ConfigurationFile {
           let row = ActivationReview.Workflow(
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
           )
-          if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             executionSupport(for: workflow).isRunnable
-          {
-            runnable.append(row)
+          if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1 {
+            let support = executionSupport(for: workflow)
+            if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {
+              requiresShellApproval.append(row)
+            } else if support.isRunnable {
+              runnable.append(row)
+            }
           }
           if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
             legacy.append(row)
@@ -147,7 +152,8 @@ public extension ConfigurationFile {
     }
     let activation = applicationActivation()
     return ActivationReview(
-      runnableWorkflows: runnable, legacyTriggerWorkflows: legacy,
+      runnableWorkflows: runnable, workflowsRequiringInlineShellApproval: requiresShellApproval,
+      legacyTriggerWorkflows: legacy,
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
       },
@@ -168,7 +174,8 @@ public extension ConfigurationFile {
           workflow.keyboardActivation?.bundleIdentifier.map(Self.isExactBundleID) ?? true,
           !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1,
           explicitActivationWorkflows.contains(where: { $0.id == workflow.id }),
-          workflow.supportsExplicitChord() || (workflow.keyboardActivation?.consumesInput == true && workflow.keyboardPeek != nil)
+          workflow.supportsExplicitChord() || workflow.needsConsumingPeekShortcut
+          || (workflow.keyboardActivation?.consumesInput == true && workflow.keyboardPeek != nil)
     else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
   }
 
@@ -195,10 +202,11 @@ public extension ConfigurationFile {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
     }
 
-    let original = try workflow(at: address).keyboardActivation
+    let workflow = try workflow(at: address)
+    let original = workflow.keyboardActivation
     let chord = ConfigurationDocument.Workflow.KeyboardActivation(
       keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
-      consumesInput: original?.consumesInput,
+      consumesInput: workflow.needsConsumingPeekShortcut ? true : original?.consumesInput,
     )
     if original?.keyCode == keyCode, original.map({ Set($0.modifiers) }) == Set(modifiers) {
       guard keyboardActivations().contains(where: { $0.workflowID == address.workflowID }) else {
@@ -552,7 +560,7 @@ public extension ConfigurationDocument.Workflow {
     return support.supportsKeyboardActivation
   }
 
-  fileprivate var keyboardPeek: Command.Application? {
+  internal var keyboardPeek: Command.Application? {
     var variables: Set<String> = []
     guard case let .steps(steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),
           steps.count == 1, case let .application(command) = steps[0],
@@ -573,6 +581,17 @@ public extension ConfigurationDocument.Workflow {
       case .unsupported: .unsupported
       case .repeatLastWorkflow: .requiresExternalContext
       case let .steps(steps): steps.allSatisfy(\.canRunFromEditor) ? nil : .requiresExternalContext
+      }
+    }
+
+    /// The planner has no consent store. These steps must be authorized before dispatch.
+    public var literalInlineShellCommandIDsRequiringApproval: [String] {
+      guard case let .steps(steps) = self else { return [] }
+
+      return steps.compactMap { step in
+        guard case let .literalInlineShell(_, _, commandID) = step else { return nil }
+
+        return commandID
       }
     }
 
@@ -613,6 +632,8 @@ public extension ConfigurationDocument.Workflow {
     case windowManagement(Command.WindowManagement)
     case windowTidy(Command.WindowTidy)
     case windowSystem(Command.WindowSystem)
+    case dock(ConfigurationDocument.CommandRow.DockAction, metadata: Command.Metadata)
+    case showNotificationCenter(Command.Metadata)
     case dismissNotification(Command.Metadata)
     case inputSource(Command.InputSource)
     case keyboardSequence(Command.KeyboardSequence)
@@ -622,6 +643,7 @@ public extension ConfigurationDocument.Workflow {
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case appleScript(Command.Script)
+    case literalInlineShell(Command.Script, workflowID: String, commandID: String)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)
     case uiElement(Command.UIElement)
@@ -655,13 +677,13 @@ public extension ConfigurationDocument.Workflow {
         return true
       case let .application(command): return command.supportsManualExecution
       case let .script(command): return command.isSupportedInlineAppleScript
-      case let .mouse(command): return command.isSupportedSavedClick
+      case let .mouse(command): return command.isSupportedSavedLeftClick
       case let .menuBar(command): return command.isSupportedSavedMenuPath
       case let .uiElement(command): return command.isValid
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .windowFocus, .appFocus, .windowTidy, .windowSystem, .dismissNotification,
+      case .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
            .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
            .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
@@ -670,13 +692,13 @@ public extension ConfigurationDocument.Workflow {
   }
 
   fileprivate func executionSupport(
-    variables: inout Set<String>, allowsPeek: Bool = false,
+    variables: inout Set<String>, allowsPeek: Bool = false, allowsLiteralInlineShell: Bool = true,
     resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
       steps.append(step)
-      if let name = metadata.variableName, !name.isEmpty { variables.insert(name) }
+      if let name = metadata.variableName { variables.insert(name) }
     }
 
     for row in commands where row.isEffectivelyEnabled {
@@ -697,6 +719,14 @@ public extension ConfigurationDocument.Workflow {
         append(.windowTidy(command), metadata: command.meta)
       case let .windowSystem(command):
         append(.windowSystem(command), metadata: command.meta)
+      case let .dock(action, metadata):
+        guard metadata.supportsSavedSystemAction else { return .unsupported }
+
+        append(.dock(action, metadata: metadata), metadata: metadata)
+      case let .showNotificationCenter(metadata):
+        guard metadata.supportsSavedSystemAction else { return .unsupported }
+
+        append(.showNotificationCenter(metadata), metadata: metadata)
       case let .dismissNotification(metadata):
         append(.dismissNotification(metadata), metadata: metadata)
       case let .inputSource(command):
@@ -731,9 +761,17 @@ public extension ConfigurationDocument.Workflow {
 
         append(.shortcut(command), metadata: command.meta)
       case let .script(command):
-        guard command.isSupportedInlineAppleScript else { return .unsupported }
+        if command.isSupportedInlineAppleScript {
+          append(.appleScript(command), metadata: command.meta)
+        } else {
+          guard allowsLiteralInlineShell, !id.isEmpty, row.inlineShellRevision != nil,
+                ConfigurationFile.uniqueIndex(row.id, in: commands) != nil,
+                let shell = row.editableLiteralInlineShell,
+                !variables.contains(where: { shell.source.contains("$" + $0) })
+          else { return .unsupported }
 
-        append(.appleScript(command), metadata: command.meta)
+          append(.literalInlineShell(command, workflowID: id, commandID: row.id), metadata: command.meta)
+        }
       case let .mouse(command):
         guard command.isSupportedSavedClick else { return .unsupported }
 
@@ -762,10 +800,17 @@ public extension ConfigurationDocument.Workflow {
   }
 }
 
+private extension Command.Metadata {
+  var supportsSavedSystemAction: Bool {
+    // shortcut: Command notifications are retained but require a notification presenter to run.
+    notification == nil && (delay.map { $0 >= 0 && $0 < Double(Int64.max) } ?? true)
+  }
+}
+
 extension Command.Open {
   func supportsSavedDestination(variables: @autoclosure () -> Set<String>) -> Bool {
     literalURL != nil || (!path.utf8.contains(0) && (
-      !Command.ContextVariable.referenced(in: path).isEmpty || variables().contains { path.contains("$" + $0) }
+      !Command.ContextVariable.referenced(in: path).isEmpty || variables().contains { !$0.isEmpty && path.contains("$" + $0) }
     ))
   }
 }
@@ -779,8 +824,17 @@ extension Command.Script {
 }
 
 extension Command.Mouse {
+  var isSupportedSavedLeftClick: Bool {
+    guard case .click = kind else { return false }
+
+    return isSupportedSavedClick
+  }
+
   var isSupportedSavedClick: Bool {
-    guard case let .click(.focused(anchor)) = kind else { return false }
+    let anchor: Anchor = switch kind {
+    case let .click(.focused(anchor)), let .rightClick(.focused(anchor)), let .doubleClick(.focused(anchor)):
+      anchor
+    }
 
     if case .custom = anchor { return false }
 

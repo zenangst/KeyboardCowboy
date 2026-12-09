@@ -2,12 +2,14 @@ import AccessibilitySystem
 import AppKit
 import Carbon
 import Commands
+import KeyboardFeature
+import KeyCodeSystem
 import MachPortSystem
 
+@MainActor
 public extension HostInput {
   /// Submit bounded key pairs to the original frontmost application only,
   /// validating its focused window before every pair.
-  @MainActor
   static func postKeyboardSequence(
     _ sequence: Command.KeyboardSequence, to application: NSRunningApplication?,
     using poster: MachPortSystem.KeyboardEventPoster,
@@ -32,43 +34,94 @@ public extension HostInput {
 
     guard targetIsFrontmost(), let window = try await focusedWindowID() else { return false }
 
-    return try await postSequence(
-      sequence.keys, stillFocused: {
-        guard targetIsFrontmost(), try await focusedWindowID() == window else { return false }
+    func stillFocused() async throws -> Bool {
+      guard targetIsFrontmost(), try await focusedWindowID() == window else { return false }
 
-        return targetIsFrontmost()
-      },
-      postPair: { key in
-        guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
+      return targetIsFrontmost()
+    }
+    func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
+      guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
 
-        let flags = key.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
-          switch modifier {
-          case .command: flags.insert(.maskCommand)
-          case .control: flags.insert(.maskControl)
-          case .option: flags.insert(.maskAlternate)
-          case .shift: flags.insert(.maskShift)
-          }
+      let down = try poster.createEvent(keyCode: code, action: .down, flags: flags)
+      let up = try poster.createEvent(keyCode: code, action: .up, flags: flags)
+      guard targetIsFrontmost() else { throw SequenceFailure.focusChanged }
+
+      down.postToPid(pid)
+      up.postToPid(pid)
+    }
+    if let legacy = sequence.legacy {
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      return try await postLegacySequence(
+        legacy, lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) }, layoutIsCurrent: { layout.isCurrent },
+        stillFocused: stillFocused, postPair: postPair,
+      )
+    }
+    return try await postSequence(sequence.keys, stillFocused: stillFocused) { key in
+      let flags = key.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+        switch modifier {
+        case .command: flags.insert(.maskCommand)
+        case .control: flags.insert(.maskControl)
+        case .option: flags.insert(.maskAlternate)
+        case .shift: flags.insert(.maskShift)
         }
-        let down = try poster.createEvent(keyCode: key.keyCode, action: .down, flags: flags)
-        let up = try poster.createEvent(keyCode: key.keyCode, action: .up, flags: flags)
-        guard targetIsFrontmost() else { throw SequenceFailure.focusChanged }
-
-        down.postToPid(pid)
-        up.postToPid(pid)
-      },
-    )
+      }
+      try postPair(key.keyCode, flags)
+    }
   }
 }
 
 extension HostInput {
-  enum SequenceFailure: Error, Equatable { case invalidSequence, postingUnavailable, focusChanged }
+  enum SequenceFailure: Error, Equatable {
+    case invalidSequence, postingUnavailable, focusChanged, layoutChanged, unresolvedKey(String)
+  }
 
   @MainActor
-  static func postSequence(
-    _ keys: [Command.KeyboardSequence.Key],
+  static func postLegacySequence(
+    _ legacy: Command.KeyboardSequence.Legacy, lookup: (Command.KeyboardSequence.Legacy.Key) -> Int?, layoutIsCurrent: () -> Bool,
+    stillFocused: () async throws -> Bool, postPair: (UInt16, CGEventFlags) throws -> Void,
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    guard legacy.isValid else { throw SequenceFailure.invalidSequence }
+
+    let pairs = try legacy.keys.map { key -> (UInt16, CGEventFlags) in
+      guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
+        throw SequenceFailure.unresolvedKey(key.label)
+      }
+
+      let modifiers: [Keyboard.Modifier] = key.modifiers.map {
+        switch $0 {
+        case .command: .leftCommand
+        case .control: .leftControl
+        case .option: .leftOption
+        case .shift: .leftShift
+        case .rightCommand: .rightCommand
+        case .rightControl: .rightControl
+        case .rightOption: .rightOption
+        case .rightShift: .rightShift
+        case .function: .function
+        case .capsLock: .capsLock
+        }
+      }
+      return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
+    }
+    let submitted = try await postSequence(
+      Array(repeating: pairs, count: legacy.iterations).flatMap(\.self), sleep: {}, stillFocused: stillFocused,
+    ) { code, flags in
+      guard layoutIsCurrent() else { throw SequenceFailure.layoutChanged }
+
+      try postPair(code, flags)
+    }
+    // v3 only waited after the whole command, never between key pairs.
+    if submitted { try await Task.sleep(for: .milliseconds(1)) }
+    return submitted
+  }
+
+  @MainActor
+  static func postSequence<Key>(
+    _ keys: [Key],
     sleep: () async throws -> Void = { try await Task.sleep(for: .milliseconds(150)) },
     stillFocused: () async throws -> Bool,
-    postPair: (Command.KeyboardSequence.Key) throws -> Void,
+    postPair: (Key) throws -> Void,
   ) async throws -> Bool {
     for (index, key) in keys.enumerated() {
       if index > 0 { try await sleep() }

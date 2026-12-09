@@ -435,6 +435,25 @@ private func withGeometryFixture(_ test: (Fixture, AX.Session, AX.Element) throw
   #expect(frame.contains(point))
 }
 
+@Test func `session hit shares identity with traversed element`() async throws {
+  let point = CGPoint(x: -120.5, y: 44.25)
+  let client = AX.Client(makeTransport: {
+    let fixture = Fixture()
+    fixture.hitPoint = point
+    fixture.hitHasWindow = true
+    return fixture
+  })
+  try await client.withApplication(processIdentifier: 42) { session in
+    let children = try session.children(of: session.application)
+    let hit = try session.element(at: point)
+    #expect(hit == children[0])
+    #expect(hit != children[1])
+    #expect(try session.window(containing: hit) == children[1])
+    #expect(try session.read(.role, of: hit) == .webArea)
+    #expect(throws: AX.Failure.self) { try session.element(at: .zero) }
+  }
+}
+
 @Test(arguments: [false, true])
 func directionalWindowHitResolvesAWindowOrItsRelationship(direct: Bool) async throws {
   let point = CGPoint(x: -120.5, y: 44.25)

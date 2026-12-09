@@ -138,7 +138,11 @@ public enum ConfigurationReader {
     let textPayload = kind == "textCommand" ? textKind?["_0"] as? [String: Any] : nil
     let metadata = (fields?["meta"] ?? textPayload?["meta"]) as? [String: Any] ?? [:]
     let id = metadata["id"] as? String ?? path
-    let name = metadata["name"] as? String
+    let name = if case let .inputSource(command) = content {
+      command.meta.name
+    } else {
+      metadata["name"] as? String
+    }
     let enabled = boolean(metadata["enabled"])
     return .init(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? kind, isEnabled: enabled,
                  kind: kind, content: content)
@@ -155,6 +159,76 @@ public enum ConfigurationReader {
     do {
       switch kind {
       case "textCommand": return .text(try decode(payload))
+      case "keyboardCommand":
+        guard Set(fields.keys) == ["kind", "meta"],
+              let kinds = fields["kind"] as? [String: Any], kinds.count == 1,
+              let meta = fields["meta"] as? [String: Any],
+              Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"])
+        else { return .unsupported }
+
+        func compatibleMetadata() throws -> Command.Metadata? {
+          let metadata: Command.Metadata = try decode(meta)
+          // Neither saved keyboard step reports the legacy name as output or shows legacy notifications.
+          guard metadata.variableName == nil, meta["notification"] == nil || meta["notification"] is NSNull,
+                metadata.delay.map({ $0 >= 0 && $0 < Double(Int64.max) }) ?? true
+          else { return nil }
+
+          return metadata
+        }
+
+        if let inputSource = kinds["inputSource"] {
+          guard let wrapper = inputSource as? [String: Any], wrapper.count == 1,
+                let command = wrapper["command"] as? [String: Any],
+                Set(command.keys).isSubset(of: ["id", "name", "inputSourceId"])
+          else { return .unsupported }
+
+          struct LegacyInputSource: Decodable {
+            let id: String
+            let name: String?
+            let inputSourceId: String
+          }
+          let legacy: LegacyInputSource = try decode(command)
+          guard var metadata = try compatibleMetadata() else { return .unsupported }
+
+          if metadata.name.isEmpty {
+            let name = legacy.name ?? legacy.inputSourceId
+            metadata.name = name.isEmpty ? "Change Input Source" : name
+          }
+          let source = Command.InputSource(inputSourceID: legacy.inputSourceId, meta: metadata)
+          return source.isValid ? .inputSource(source) : .unsupported
+        }
+
+        guard let key = kinds["key"] as? [String: Any], key.count == 1,
+              let command = key["command"] as? [String: Any], command.count == 2,
+              let iterations = command["iterations"],
+              let shortcuts = command["keyboardShortcuts"] as? [[String: Any]],
+              Command.KeyboardSequence.supportedLengths.contains(shortcuts.count),
+              shortcuts.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) })
+        else { return .unsupported }
+
+        struct LegacyShortcut: Decodable {
+          let id: String?
+          let key: String
+          let modifiers: [String]?
+        }
+        typealias Legacy = Command.KeyboardSequence.Legacy
+        let count = max(1, try decode(iterations, as: Int.self))
+        let decoded: [LegacyShortcut] = try decode(shortcuts)
+        guard let metadata = try compatibleMetadata() else { return .unsupported }
+
+        var keys: [Legacy.Key] = []
+        for shortcut in decoded {
+          let names = shortcut.modifiers ?? []
+          let modifiers = names.compactMap(Legacy.Key.Modifier.init(rawValue:))
+          guard modifiers.count == names.count else { return .unsupported }
+
+          keys.append(.init(label: shortcut.key, modifiers: modifiers))
+        }
+        if count == 1, keys.count == 1, let key = keys.first, key.modifiers.isEmpty, let code = key.fixedKeyCode {
+          return .keyboardSequence(.init(keys: [.init(keyCode: code)], meta: metadata))
+        }
+        let sequence = Command.KeyboardSequence(legacy: .init(keys: keys, iterations: count), meta: metadata)
+        return sequence.isValid ? .keyboardSequence(sequence) : .unsupported
       case "runShortcut": return .shortcut(try decode(payload))
       case "scriptCommand":
         let command: Command.Script = try decode(payload)
@@ -167,17 +241,40 @@ public enum ConfigurationReader {
         return command.isSupportedSavedMenuPath ? .menuBar(command) : .unsupported
       case "uiElementCommand":
         guard let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
-              let predicate = predicates.first, predicate["id"] is String, predicate["kind"] as? String == "button",
+              let predicate = predicates.first, predicate["id"] is String,
+              let kind = predicate["kind"] as? String, let role = Command.UIElement.Role(rawValue: kind),
               let compare = predicate["compare"] as? [String: Any], compare.count == 1,
               let equals = compare["equals"] as? [String: Any], equals.isEmpty,
               let properties = predicate["properties"] as? [String], properties.count == 1,
               let property = Command.UIElement.Property(rawValue: properties[0]),
               let value = predicate["value"] as? String, let meta = fields["meta"] else { return .unsupported }
 
-        let command = try Command.UIElement(property: property, value: value, meta: decode(meta))
+        let command = try Command.UIElement(role: role, property: property, value: value, meta: decode(meta))
         return command.isValid ? .uiElement(command) : .unsupported
       case "openCommand": return .open(try decode(payload))
-      case "applicationCommand" where fields["action"] as? String != "peek":
+      case "applicationCommand" where fields["action"] as? String == "peek":
+        guard Set(fields.keys).isSubset(of: ["action", "application", "modifiers", "meta"]),
+              let application = fields["application"] as? [String: Any],
+              let bundleID = application["bundleIdentifier"] as? String, ConfigurationFile.isKeyboardPeekTarget(bundleID),
+              application["displayName"] == nil || application["displayName"] is String || application["displayName"] is NSNull,
+              let meta = fields["meta"] as? [String: Any],
+              Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"])
+        else { return .unsupported }
+
+        if let rawModifiers = fields["modifiers"], !(rawModifiers is NSNull) {
+          let supported = ConfigurationFile.keyboardPeekModifiers.map(\.rawValue)
+          // The shared decoder discards the retired addToStage flag.
+          guard let names = rawModifiers as? [String], names.allSatisfy(supported.contains) else { return .unsupported }
+        }
+        guard var command = try? decode(payload, as: Command.Application.self) else { return .unsupported }
+
+        if let notification = meta["notification"], !(notification is NSNull) {
+          guard let value = try? decode(notification, as: Command.Notification.self) else { return .unsupported }
+
+          command.meta.notification = value
+        }
+        return .application(command)
+      case "applicationCommand":
         return .application(try decode(payload))
       case "windowFocusCommand": return .windowFocus(try decode(payload))
       case "windowTilingCommand" where action.flatMap(Command.WindowTiling.Kind.init(rawValue:)) != nil:
@@ -205,6 +302,21 @@ public enum ConfigurationReader {
         guard let meta = fields["meta"] else { return .invalid("Missing Activate Last Application metadata.") }
 
         return try .activateLastApplication(decode(meta))
+      case "systemCommand":
+        let dockAction = action.flatMap(ConfigurationDocument.CommandRow.DockAction.init(rawValue:))
+        guard dockAction != nil || action == "showNotificationCenter",
+              Set(fields.keys) == ["kind", "meta"], let meta = fields["meta"] as? [String: Any],
+              Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"])
+        else { return .unsupported }
+
+        var metadata: Command.Metadata = try decode(meta)
+        // The shared metadata decoder tolerates unknown notification values.
+        if let notification = meta["notification"], !(notification is NSNull) {
+          metadata.notification = try decode(notification)
+        }
+        if let dockAction { return .dock(dockAction, metadata: metadata) }
+
+        return .showNotificationCenter(metadata)
       case "builtInCommand":
         guard let kinds = fields["kind"] as? [String: Any], kinds.count == 1,
               let repeatLast = kinds["repeatLastWorkflow"] as? [String: Any], repeatLast.isEmpty

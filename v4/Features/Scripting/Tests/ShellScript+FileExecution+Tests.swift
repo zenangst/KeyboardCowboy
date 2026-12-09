@@ -5,6 +5,21 @@ import Foundation
 import Testing
 
 #if DEBUG
+@Test func shellFileReadFailureDoesNotLaunch() async {
+  let path = "~/missing script.sh"
+  await confirmation("Shell is never launched", expectedCount: 0) { launched in
+    FileSystem.FileManager.Testing.$mock.withValue(.init(contentsAtPath: nil)) {
+      ProcessSystem.Process.Testing.$mock.withValue(.init(run: { launched() }, waitUntilExit: {})) {
+        let error = #expect(throws: CocoaError.self) {
+          try ShellScript.Executor(.testing).executeFile(at: path)
+        }
+        #expect(error?.code == .fileReadUnknown)
+        #expect(error?.filePath == (path as NSString).expandingTildeInPath)
+      }
+    }
+  }
+}
+
 @Test(arguments: [true, false]) func shellFileUsesOriginalPathAndInterpreter(shebang: Bool) async throws {
   let path = "/tmp/Example Folder/script with spaces.sh"
   let contents = shebang ? "#!/bin/bash -e -u\necho hello" : "echo hello"
@@ -15,7 +30,7 @@ import Testing
         createDirectoryAtUrl: { Issue.record("File execution must not create a temporary directory"); return URL(filePath: "/tmp") },
         removeItem: { Issue.record("File execution must not remove the original file") },
       )) {
-        let process = ShellScript.Builder(.testing).buildFile(at: path)
+        let process = try ShellScript.Builder(.testing).buildFile(at: path)
         #expect(process.executableURL == URL(filePath: shebang ? "/bin/bash" : "/bin/zsh"))
         #expect(process.arguments == (shebang ? ["-e", "-u", "script with spaces.sh"] : ["-i", "-l", "script with spaces.sh"]))
         #expect(process.currentDirectoryURL == URL(filePath: "/tmp/Example Folder"))
@@ -29,15 +44,14 @@ import Testing
   }
 }
 
-#endif
-@Test func shellFileBeginningWithDashIsNotAnInterpreterOption() {
-  #if DEBUG
-  let process = ShellScript.Builder(.testing).buildFile(at: "/tmp/-script.sh")
-  #else
-  let process = ShellScript.Builder(.production).buildFile(at: "/tmp/-script.sh")
-  #endif
-  #expect(process.arguments?.last == "./-script.sh")
+@Test(arguments: [Data(), Data([0xFF])])
+func shellFileWithoutDecodableShebangUsesFallbackShell(contents: Data) throws {
+  try FileSystem.FileManager.Testing.$mock.withValue(.init(contentsAtPath: contents)) {
+    let process = try ShellScript.Builder(.testing).buildFile(at: "/tmp/-script.sh")
+    #expect(process.arguments == ["-i", "-l", "./-script.sh"])
+  }
 }
+#endif
 
 @Test func shellFileExecutesOriginalInItsOwnDirectory() throws {
   let directory = Foundation.FileManager.default

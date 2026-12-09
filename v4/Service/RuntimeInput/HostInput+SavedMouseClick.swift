@@ -57,8 +57,8 @@ public extension HostInput {
           return try session.focusedWindow() == focused
         }
       },
-      post: { point, id, stillFrontmost in
-        try Mouse.postClick(at: point, to: pid) {
+      post: { kind, point, id, stillFrontmost in
+        try Mouse.postClick(kind, at: point, to: pid) {
           let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
           guard let rows = windowList as? [[String: Any]] else { return false }
 
@@ -84,7 +84,7 @@ extension HostInput {
     focusedWindow: () async throws -> CGWindowID?,
     resolve: (Mouse.Anchor) async throws -> CGPoint?,
     matchesFocusedHit: (CGPoint, CGWindowID) async throws -> Bool,
-    post: (CGPoint, CGWindowID, () -> Bool) throws -> Bool,
+    post: (Mouse.ClickKind, CGPoint, CGWindowID, () -> Bool) throws -> Bool,
   ) async throws -> Bool {
     var originalWindow: CGWindowID?
     return try await Mouse.executeSavedClick(command, resolve: { anchor in
@@ -93,12 +93,12 @@ extension HostInput {
 
       originalWindow = id
       return try await resolve(anchor)
-    }, submitVerifiedClick: { point in
+    }, submitVerifiedClick: { kind, point in
       guard let id = originalWindow, isFrontmost(), try await matchesFocusedHit(point, id),
             isFrontmost() else { return false }
 
       try Task.checkCancellation()
-      return try post(point, id, isFrontmost)
+      return try post(kind, point, id, isFrontmost)
     })
   }
 }

@@ -5,10 +5,25 @@ import SwiftUI
 extension DetailSplit.CommandsSection {
   @ViewBuilder
   func commandDetails(_ command: Command.KeyboardSequence) -> some View {
-    if command.isValid {
-      KeyboardCommandDetails(command: command)
-    } else {
+    if !command.isValid {
       Text("Invalid keyboard sequence.")
+    } else if let legacy = command.legacy {
+      let keys = legacy.keys
+        .map { key in
+          (key.modifiers.map(\.rawValue) + [key.label]).joined(separator: " + ")
+        }
+        .joined(separator: ", ")
+      Text("Send Keys Using Current Layout: \(keys)")
+        .commandSummary()
+      if legacy.iterations > 1 {
+        Text("Iterations: \(legacy.iterations)")
+      }
+      if let delay = command.meta.delay, delay > 0 {
+        Text("Delay After Command: \(delay.formatted()) ms")
+      }
+      Text("Read-only in Editor")
+    } else {
+      KeyboardCommandDetails(command: command)
     }
   }
 }

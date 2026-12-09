@@ -130,6 +130,14 @@ public struct ConfigurationDocument: Sendable {
     public let kind: String?
     public let content: Content
     public var legacyPayload: LegacyJSON?
+    /// Identity of this native inline shell source revision; this is not consent.
+    public internal(set) var inlineShellRevision: UUID?
+
+    public enum DockAction: String, Codable, Sendable {
+      case applicationWindows
+      case missionControl
+      case showDesktop
+    }
 
     public enum Content: Codable, Sendable {
       case windowFocus(Command.WindowFocus)
@@ -137,6 +145,8 @@ public struct ConfigurationDocument: Sendable {
       case windowManagement(Command.WindowManagement)
       case windowTidy(Command.WindowTidy)
       case windowSystem(Command.WindowSystem)
+      case dock(DockAction, metadata: Command.Metadata)
+      case showNotificationCenter(Command.Metadata)
       case dismissNotification(Command.Metadata)
       case inputSource(Command.InputSource)
       case keyboardSequence(Command.KeyboardSequence)

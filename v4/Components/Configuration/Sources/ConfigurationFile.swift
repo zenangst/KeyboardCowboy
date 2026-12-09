@@ -133,6 +133,7 @@ public struct ConfigurationFile: Codable, Sendable {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: isEnabled, kind: row.kind,
         content: isEnabled ? row.content.enablingMetadata() : row.content, legacyPayload: row.legacyPayload,
+        inlineShellRevision: row.inlineShellRevision,
       )
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
@@ -506,7 +507,7 @@ public extension ConfigurationDocument.CommandRow {
   var editableKeyboardSequence: Command.KeyboardSequence? {
     // Playback is a native v4 command; there is no editable legacy equivalent.
     guard !id.isEmpty, legacyPayload == nil, kind == nil || kind == "keyboardSequence",
-          case let .keyboardSequence(command) = content, command.isValid
+          case let .keyboardSequence(command) = content, command.legacy == nil, command.isValid
     else { return nil }
 
     return command
@@ -579,7 +580,8 @@ extension ConfigurationDocument.Workflow {
 private extension ConfigurationDocument.CommandRow {
   func duplicate(from workflowID: String) throws -> Self {
     // Legacy payloads may contain identities outside the typed command.
-    guard legacyPayload == nil else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
+    let isLiteralShell = editableLiteralInlineShell != nil
+    guard legacyPayload == nil || isLiteralShell else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
 
     let rowID = UUID().uuidString
     func rekey(_ metadata: Command.Metadata) -> Command.Metadata {
@@ -618,10 +620,14 @@ private extension ConfigurationDocument.CommandRow {
     case let .activateLastApplication(metadata): .activateLastApplication(rekey(metadata))
     case let .repeatLastWorkflow(metadata): .repeatLastWorkflow(rekey(metadata))
     case let .runWorkflow(command) where command.workflowID != workflowID: .runWorkflow(rekey(command))
-    case .runWorkflow, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
+    case .dock, .showNotificationCenter, .runWorkflow,
+         .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     }
-    return .init(id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy)
+    return .init(
+      id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy,
+      legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell ? UUID() : nil,
+    )
   }
 
   static func windowFocus(_ kind: Command.WindowFocus.Kind, name: String) -> Self {

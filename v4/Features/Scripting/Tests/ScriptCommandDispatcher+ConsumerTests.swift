@@ -1,3 +1,4 @@
+import Foundation
 import ScriptingFeature
 import Testing
 
@@ -43,6 +44,19 @@ private func routes() -> ScriptCommandDispatcher.Routes {
   #expect(result == nil)
   await #expect(throws: RouteError.failure) {
     try await dispatcher.execute(.init(id: "x", kind: .shellScript, source: .path("x")))
+  }
+}
+
+@Test(arguments: ["", "/synthetic/example.scpt\u{0}.suffix"])
+func `dispatcher rejects invalid apple script file path`(_ path: String) async {
+  var injected = routes()
+  injected.appleScriptFile = { _, _ in
+    Issue.record("Invalid path reached the AppleScript file route")
+    return nil
+  }
+  let dispatcher = ScriptCommandDispatcher(routes: injected)
+  await #expect(throws: CocoaError(.fileReadInvalidFileName)) {
+    try await dispatcher.execute(.init(id: "file", kind: .appleScript(.regular), source: .path(path)))
   }
 }
 

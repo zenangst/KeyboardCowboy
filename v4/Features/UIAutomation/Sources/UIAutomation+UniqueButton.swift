@@ -10,7 +10,18 @@ public extension UIAutomation {
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
-    guard property == .title || property == .identifier,
+    try await pressUniqueButton(role: .button, property: property, value: value, in: application,
+                                using: accessibility, budget: budget)
+  }
+
+  /// Matches one exact AX role and property, then verifies that the unique target supports AXPress.
+  static func pressUniqueButton(
+    role: AccessibilitySystem.Role, property: Property, value: String, in application: NSRunningApplication?,
+    using accessibility: AccessibilitySystem.Client = .init(),
+    budget: AccessibilitySystem.TraversalBudget = .init(),
+  ) async throws -> Bool {
+    guard [kAXButtonRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole].contains(role.rawValue),
+          property == .title || property == .identifier || property == .description,
           value.contains(where: { !$0.isWhitespace }), !value.utf8.contains(0)
     else {
       throw ButtonFailure.invalidPredicate
@@ -24,7 +35,7 @@ public extension UIAutomation {
     let pid = application.processIdentifier
     return try await accessibility.withApplication(processIdentifier: pid) { session in
       func matches(_ element: AccessibilitySystem.Element) throws -> Bool {
-        guard try session.read(.role, of: element) == .button else { return false }
+        guard try session.read(.role, of: element) == role else { return false }
 
         return try optional { try session.read(property.attribute, of: element) } == value
       }

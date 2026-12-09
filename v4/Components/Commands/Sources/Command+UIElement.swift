@@ -1,22 +1,34 @@
 public extension Command {
-  /// An exact button match by a single AX attribute.
+  /// An exact match by one AX role and attribute.
   struct UIElement: MetaDataProviding {
-    public enum Property: String, Codable, Sendable {
-      case title, identifier
+    public enum Role: String, Codable, Sendable {
+      case button, radioButton, popUpButton, menuButton, staticText
     }
 
+    public enum Property: String, Codable, Sendable {
+      case title, identifier, description, value
+    }
+
+    private let savedRole: Role?
+    public var role: Role { savedRole ?? .button }
     public let property: Property
     public let value: String
     public var meta: Metadata
 
-    public init(property: Property, value: String, meta: Metadata) {
+    enum CodingKeys: String, CodingKey {
+      case savedRole = "role"
+      case property, value, meta
+    }
+
+    public init(role: Role = .button, property: Property, value: String, meta: Metadata) {
+      savedRole = role == .button ? nil : role
       self.property = property
       self.value = value
       self.meta = meta
     }
 
     public var isValid: Bool {
-      Self.isValidMatchValue(value)
+      (role == .staticText ? property == .value : property != .value) && Self.isValidMatchValue(value)
     }
 
     public static func isValidMatchValue(_ value: String) -> Bool {

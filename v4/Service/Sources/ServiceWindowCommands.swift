@@ -257,7 +257,11 @@ final class ServiceWindowCommands {
     case .fillAllOpenWindows: .fillAllOpenWindows
     case .minimizeAllOpenWindows: .minimizeAllOpenWindows
     }
-    return try await system.run(action) == .invoked
+    return try await runSystem(action) == .invoked
+  }
+
+  func runSystem(_ action: SystemCommand.Action) async throws -> SystemCommand.Completion {
+    try await system.run(action)
   }
 
   private func focusedWindow(in app: NSRunningApplication) async throws -> WindowTidy.Window? {

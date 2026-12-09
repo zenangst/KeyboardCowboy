@@ -9,6 +9,7 @@ extension DetailSplit.CommandsSection {
     case .shellScript: "Shell Script"
     }
     let source = switch command.source {
+    case .inline where command.kind == .shellScript: Text("Inline source")
     case let .inline(script): Text("Inline: \(Text(script).monospaced())")
     case let .path(path): Text("File: \(Text(path).monospaced())")
     }

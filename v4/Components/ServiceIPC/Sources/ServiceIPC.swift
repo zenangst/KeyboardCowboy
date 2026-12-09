@@ -194,7 +194,7 @@ public enum ServiceIPC {
     case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
     case configurationMismatch, editorWorkflowRequiresExternalContext
     case workflowDisabled, unsupportedWorkflow, workflowBusy, accessibilityRequired
-    case workflowFailed, workflowOutcomeUnknown
+    case workflowFailed, workflowOutcomeUnknown, inlineShellApprovalRequired
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed, displayQueryFailed, spaceQueryUnavailable
@@ -229,6 +229,7 @@ public enum ServiceIPC {
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
       case .workflowDisabled: "The workflow or its group is disabled."
       case .unsupportedWorkflow: "The workflow contains an enabled command that is unsupported or invalid."
+      case .inlineShellApprovalRequired: "Review and approve each enabled inline shell command before running this workflow."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
       case .accessibilityRequired: "Grant the v4 Service Accessibility permission to control windows or post keys."
       case .workflowFailed: "The Service could not complete the workflow."

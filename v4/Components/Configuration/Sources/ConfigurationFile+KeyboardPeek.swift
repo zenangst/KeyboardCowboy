@@ -52,3 +52,15 @@ public extension ConfigurationFile {
     requiresActivationReview = true
   }
 }
+
+public extension ConfigurationDocument.Workflow {
+  var needsConsumingPeekShortcut: Bool {
+    let enabled = commands.filter(\.isEffectivelyEnabled)
+    guard keyboardActivation == nil, enabled.count == 1, let row = enabled.first,
+          row.kind == "applicationCommand", row.legacyPayload != nil,
+          let peek = keyboardPeek else { return false }
+
+    // Native Peek does not run through the workflow delay, notification, or output pipeline.
+    return (peek.meta.delay ?? 0) == 0 && peek.meta.notification == nil && (peek.meta.variableName ?? "").isEmpty
+  }
+}

@@ -1,0 +1,394 @@
+import Commands
+@testable import Configuration
+import Foundation
+import Testing
+
+struct InlineShellApprovalTests {
+  @Test func `approval is separate and revocation preserves other rows`() async throws {
+    let fixture = try Fixture()
+    let document = try await fixture.enroll(["first", "second"])
+    let first = try #require(fixture.review(document))
+    let second = try #require(fixture.review(document, "second"))
+    #expect(InlineShellApproval.approvedSource(for: first, at: fixture.location) == nil)
+
+    let location = fixture.location
+    async let approveFirst: Void = InlineShellApproval.approve(first, at: location)
+    async let approveSecond: Void = InlineShellApproval.approve(second, at: location)
+    _ = try await (approveFirst, approveSecond)
+    #expect(try Data(contentsOf: fixture.location.url) == document.source)
+    #expect(InlineShellApproval.approvedSource(for: first, at: fixture.location) == first.source)
+    #expect(InlineShellApproval.approvedSource(for: second, at: fixture.location) == second.source)
+
+    try InlineShellApproval.revoke(first, at: fixture.location)
+    #expect(InlineShellApproval.approvedSource(for: first, at: fixture.location) == nil)
+    #expect(InlineShellApproval.approvedSource(for: second, at: fixture.location) == second.source)
+    try InlineShellApproval.revoke(second, at: fixture.location)
+    try InlineShellApproval.approve(first, at: fixture.location)
+    #expect(InlineShellApproval.approvedSource(for: first, at: fixture.location) == first.source)
+  }
+
+  @Test func `changes invalidate stale reviews and edit revert needs new consent`() async throws {
+    let fixture = try Fixture()
+    let original = try await fixture.enroll(["first", "second"])
+    let first = try #require(fixture.review(original))
+    let second = try #require(fixture.review(original, "second"))
+    try InlineShellApproval.approve(first, at: fixture.location)
+    try InlineShellApproval.approve(second, at: fixture.location)
+
+    let edited = try await fixture.edit(original, to: "printf 'e\u{301}'")
+    let changed = try #require(fixture.review(edited))
+    #expect(first.source == changed.source)
+    #expect(Data(first.source.utf8) != Data(changed.source.utf8))
+    #expect(InlineShellApproval.approvedSource(for: changed, at: fixture.location) == nil)
+    #expect(InlineShellApproval.approvedSource(for: second, at: fixture.location) == nil)
+    #expect(throws: (any Error).self) { try InlineShellApproval.approve(first, at: fixture.location) }
+    #expect(throws: (any Error).self) { try InlineShellApproval.revoke(second, at: fixture.location) }
+    let unchanged = try #require(fixture.review(edited, "second"))
+    #expect(InlineShellApproval.approvedSource(for: unchanged, at: fixture.location) == second.source)
+
+    let reverted = try await fixture.edit(edited, to: first.source)
+    let needsReview = try #require(fixture.review(reverted))
+    #expect(InlineShellApproval.approvedSource(for: needsReview, at: fixture.location) == nil)
+    try InlineShellApproval.approve(needsReview, at: fixture.location)
+    #expect(InlineShellApproval.approvedSource(for: needsReview, at: fixture.location) == first.source)
+  }
+
+  @Test func `an opaque legacy payload cannot inherit consent or be edited as shell`() async throws {
+    let fixture = try Fixture()
+    let document = try await fixture.enroll(["first"])
+    let native = try #require(fixture.review(document))
+    let originalFile = try #require(document.file)
+    let nonce = try #require(originalFile.workflow(at: Fixture.address).commands.first?.inlineShellRevision)
+    try InlineShellApproval.approve(native, at: fixture.location)
+    try FileManager.default.removeItem(at: fixture.location.url)
+
+    let legacy = fixture.home.appending(path: "legacy.json")
+    try Data(#"""
+    [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
+      {"id":"workflow","name":"Workflow","commands":[{"scriptCommand":{
+        "kind":"sh","source":{"inline":{"_0":"printf 'é'"}},"meta":{"id":"first","name":"Shell","enabled":true},
+        "inlineShellRevision":"\#(nonce.uuidString)"
+      }}]}
+    ]}]}]
+    """#.utf8).write(to: legacy)
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+    let saved = try ConfigurationWriter.saveImport(imported, at: fixture.location, approveAll: true)
+    let file = try #require(saved.file)
+    let row = try #require(file.workflow(at: Fixture.address).commands.first)
+    #expect(row.id == "first")
+    #expect(row.legacyPayload != nil)
+    #expect(row.inlineShellRevision == nil)
+    #expect(fixture.review(saved) == nil)
+    #expect(InlineShellApproval.approvedSource(for: native, at: fixture.location) == nil)
+    await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+      try await fixture.edit(saved, to: native.source)
+    }
+
+    var replacement = originalFile
+    try replacement.editWorkflow(at: Fixture.address) {
+      $0.commands[0].legacyPayload = row.legacyPayload
+    }
+    #expect(try fixture.review(ConfigurationReader.parse(replacement.encoded())) == nil)
+  }
+
+  @Test func `import preserves literal source and payload with independent consent on edit rekey and reimport`() async throws {
+    let fixture = try Fixture()
+    let (browse, preview) = try await fixture.previewLegacy()
+    #expect(browse.configurations[0].groups[0].workflows[0].commands[0].inlineShellRevision == nil)
+    let imported = try ConfigurationWriter.saveImport(preview, at: fixture.location, approveAll: true)
+    let row = try #require(imported.file?.workflow(at: Fixture.address).commands.first)
+    let shell = try #require(row.editableLiteralInlineShell)
+    let nonce = try #require(row.inlineShellRevision)
+    #expect(Data(shell.source.utf8) == Data(Fixture.source.utf8))
+    #expect(row.legacyPayload?.source == Fixture.legacyPayload)
+    #expect(shell.command.meta.delay == 125)
+    #expect(shell.command.meta.variableName == "result")
+    let review = try #require(fixture.review(imported))
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == nil)
+    try InlineShellApproval.approve(review, at: fixture.location)
+
+    let same = try await fixture.edit(imported, to: shell.source)
+    #expect(same.source == imported.source)
+    let changed = try await fixture.edit(same, to: "printf 'edited'")
+    let changedRow = try #require(changed.file?.workflow(at: Fixture.address).commands.first)
+    #expect(changedRow.legacyPayload?.source == Fixture.legacyPayload)
+    #expect(changedRow.inlineShellRevision != nonce)
+    let edited = try #require(fixture.review(changed))
+    #expect(InlineShellApproval.approvedSource(for: edited, at: fixture.location) == nil)
+    try InlineShellApproval.approve(edited, at: fixture.location)
+
+    let duplicate = try await ConfigurationWriter.prepareEdit(in: changed) {
+      try $0.duplicateWorkflow(at: Fixture.address, withID: "copy")
+    }
+    try ConfigurationWriter.save(duplicate, at: fixture.location)
+    let copyAddress = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "copy")
+    let copiedRow = try #require(duplicate.document.file?.workflow(at: copyAddress).commands.first)
+    #expect(copiedRow.id != changedRow.id)
+    #expect(copiedRow.inlineShellRevision != changedRow.inlineShellRevision)
+    #expect(copiedRow.legacyPayload?.source == Fixture.legacyPayload)
+    let copy = try #require(InlineShellApproval.review(
+      in: duplicate.document, at: fixture.location, workflow: copyAddress, commandID: copiedRow.id,
+    ))
+    #expect(InlineShellApproval.approvedSource(for: copy, at: fixture.location) == nil)
+
+    try FileManager.default.removeItem(at: fixture.location.url)
+    let (_, reimport) = try await fixture.previewLegacy(
+      Fixture.legacyPayload.replacingOccurrences(of: Fixture.source, with: edited.source),
+    )
+    let savedAgain = try ConfigurationWriter.saveImport(reimport, at: fixture.location, approveAll: true)
+    let fresh = try #require(savedAgain.file?.workflow(at: Fixture.address).commands.first)
+    #expect(fresh.inlineShellRevision != changedRow.inlineShellRevision)
+    let freshReview = try #require(fixture.review(savedAgain))
+    #expect(freshReview.source == edited.source)
+    #expect(InlineShellApproval.approvedSource(for: freshReview, at: fixture.location) == nil)
+  }
+
+  @Test(arguments: [
+    #"{"path":{"_0":"/inert-fixture.sh"}}"#,
+    #"{"inline":{"_0":" "}}"#,
+    #"{"inline":{"_0":"before\u0000after"}}"#,
+    #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,
+    #"{"inline":{"_0":"printf '$LAST_KEY_CODE'"}}"#,
+    ##"{"inline":{"_0":"#!/usr/bin/osascript -l JavaScript\nno-op"}}"##,
+    #"{"inline":{"_0":"ok","_0":"duplicate"}}"#,
+    #"{"inline":{"_0":"ok","extra":"unknown"}}"#,
+  ])
+  func `unsupported legacy sources stay opaque`(source: String) async throws {
+    let fixture = try Fixture()
+    let payload = Fixture.legacyPayload.replacingOccurrences(of: Fixture.legacySource, with: source)
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    let row = try #require(preview.document.file?.workflow(at: Fixture.address).commands.first)
+    #expect(row.inlineShellRevision == nil)
+    #expect(row.legacyPayload?.source == payload)
+    #expect(row.editableLiteralInlineShell == nil)
+    #expect(fixture.review(preview.document) == nil)
+  }
+
+  @Test(arguments: [#""notification":"bezel""#, #""notification":"future""#, #""unknown":true"#, #""enabled":true"#])
+  func `incompatible legacy metadata stays opaque`(field: String) async throws {
+    let fixture = try Fixture()
+    let payload = Fixture.legacyPayload.replacingOccurrences(of: #""delay":125"#, with: field)
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    let row = try #require(preview.document.file?.workflow(at: Fixture.address).commands.first)
+    #expect(row.inlineShellRevision == nil)
+    #expect(row.legacyPayload?.source == payload)
+  }
+
+  @Test func `a supported shell shebang and ordinary environment reference stay literal`() async throws {
+    let fixture = try Fixture()
+    let payload = Fixture.legacyPayload.replacingOccurrences(
+      of: Fixture.legacySource, with: ##"{"inline":{"_0":"#!/bin/sh\nprintf '%s' \"$HOME\""}}"##,
+    )
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    let review = try #require(fixture.review(preview.document))
+    #expect(review.source == "#!/bin/sh\nprintf '%s' \"$HOME\"")
+
+    let (_, jxa) = try await fixture.previewLegacy(
+      payload.replacingOccurrences(of: #""sh""#, with: #"{"appleScript":{"variant":"jxa"}}"#),
+    )
+    #expect(fixture.review(jxa.document) == nil)
+  }
+
+  @Test func `plans top level shell with row identity and excludes other origins`() async throws {
+    let fixture = try Fixture()
+    let (_, preview) = try await fixture.previewLegacy(
+      Fixture.legacyPayload.replacingOccurrences(of: #""sh""#, with: #"{"shellScript":{}}"#),
+    )
+    var file = try #require(preview.document.file)
+    try file.editWorkflow(at: Fixture.address) {
+      $0.keyboardActivation = .init(keyCode: 42, modifiers: [.control])
+      $0.keyboardSequenceActivation = .init(chords: [
+        .init(keyCode: 42, modifiers: [.control]), .init(keyCode: 43, modifiers: []),
+      ])
+      $0.applicationActivationBundleID = "com.example.fixture"
+    }
+    let workflow = try file.workflow(at: Fixture.address)
+    let support = file.executionSupport(for: workflow)
+    guard case let .steps(steps) = support,
+          case let .literalInlineShell(script, workflowID, commandID) = steps.first
+    else {
+      Issue.record("Expected a manual literal shell plan")
+      return
+    }
+
+    #expect(workflowID == workflow.id)
+    #expect(commandID == "first")
+    #expect(script.source == .inline(Fixture.source))
+    #expect(support.literalInlineShellCommandIDsRequiringApproval == ["first"])
+    #expect(support.editorRunBlocker != nil)
+    #expect(!workflow.hasOnlyRepeatableCommands)
+    #expect(file.keyboardActivations().isEmpty)
+    #expect(file.keyboardSequenceActivations().isEmpty)
+    #expect(file.applicationActivation() == nil)
+    #expect(file.activationReview().runnableWorkflows.isEmpty)
+    #expect(file.activationReview().workflowsRequiringInlineShellApproval.map(\.id) == ["workflow"])
+
+    let parent = ConfigurationDocument.Workflow(
+      id: "parent", name: "Parent", isEnabled: true,
+      commands: [.init(
+        id: "call", name: "Call", isEnabled: true, kind: nil, content: .runWorkflow(.init(workflowID: workflow.id)),
+      )],
+    )
+    file.configurations[0].groups[0].workflows.append(parent)
+    guard case .unsupported = file.executionSupport(for: parent) else {
+      Issue.record("Nested shell must stay blocked")
+      return
+    }
+
+    let oldRow = try #require(workflow.commands.first)
+    try file.editWorkflow(at: Fixture.address) {
+      $0.commands[0] = .init(
+        id: oldRow.id, name: oldRow.name, isEnabled: true, kind: oldRow.kind, content: .unsupported,
+        legacyPayload: oldRow.legacyPayload,
+      )
+    }
+    let olderDocument = try ConfigurationReader.parse(file.encoded())
+    #expect(fixture.review(olderDocument) == nil)
+    #expect(try file.workflow(at: Fixture.address).executionSupport.literalInlineShellCommandIDsRequiringApproval.isEmpty)
+  }
+
+  @Test func `prior workflow output cannot become shell source interpolation`() async throws {
+    let fixture = try Fixture()
+    let dependent = #"{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf '$result'"}},"meta":{"id":"second","name":"Dependent","enabled":true}}}"#
+    let (_, preview) = try await fixture.previewLegacy(Fixture.legacyPayload + "," + dependent)
+    let file = try #require(preview.document.file)
+    let workflow = try file.workflow(at: Fixture.address)
+    guard case .unsupported = file.executionSupport(for: workflow) else {
+      Issue.record("A legacy shell depending on host output must not be planned")
+      return
+    }
+  }
+
+  @Test func `approval binds location and fails closed for invalid store`() async throws {
+    let fixture = try Fixture()
+    let document = try await fixture.enroll(["first"])
+    let review = try #require(fixture.review(document))
+    try InlineShellApproval.approve(review, at: fixture.location)
+    let override = try ConfigurationLocation.resolve(in: ["--configuration", fixture.location.url.path])
+    #expect(InlineShellApproval.review(in: document, at: override, workflow: Fixture.address, commandID: "first") == nil)
+    #expect(InlineShellApproval.approvedSource(for: review, at: override) == nil)
+
+    let copy = try Fixture()
+    try document.source.write(to: copy.location.url)
+    try FileManager.default.copyItem(at: fixture.sidecar, to: copy.sidecar)
+    let copied = try #require(copy.review(document))
+    #expect(InlineShellApproval.approvedSource(for: copied, at: copy.location) == nil)
+    #expect(throws: InlineShellApproval.Failure.wrongLocation) {
+      try InlineShellApproval.approve(review, at: copy.location)
+    }
+
+    let invalid = Data("{}".utf8)
+    try invalid.write(to: fixture.sidecar)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == nil)
+    #expect(throws: InlineShellApproval.Failure.invalidStore) {
+      try InlineShellApproval.approve(review, at: fixture.location)
+    }
+    #expect(try Data(contentsOf: fixture.sidecar) == invalid)
+  }
+
+  @Test func `exact source and policy are required even with the same row identity`() async throws {
+    let fixture = try Fixture()
+    let document = try await fixture.enroll(["first"])
+    let original = try #require(fixture.review(document))
+    try InlineShellApproval.approve(original, at: fixture.location)
+
+    let changedBytes = Data(String(decoding: document.source, as: UTF8.self)
+      .replacingOccurrences(of: "printf 'é'", with: "printf 'e\u{301}'")
+      .utf8)
+    #expect(changedBytes != document.source)
+    try changedBytes.write(to: fixture.location.url)
+    let changed = try #require(fixture.review(ConfigurationReader.parse(changedBytes)))
+    #expect(InlineShellApproval.approvedSource(for: changed, at: fixture.location) == nil)
+
+    try document.source.write(to: fixture.location.url)
+    let grant = try String(contentsOf: fixture.sidecar, encoding: .utf8)
+    try Data(grant.replacingOccurrences(of: "literal-inline-shell", with: "other-policy").utf8)
+      .write(to: fixture.sidecar)
+    #expect(InlineShellApproval.approvedSource(for: original, at: fixture.location) == nil)
+  }
+
+  @Test(arguments: ["configuration", "group", "workflow", "row"])
+  func `ambiguous addresses cannot be reviewed`(level: String) async throws {
+    let fixture = try Fixture()
+    let document = try await fixture.enroll(["first"])
+    var file = try #require(document.file)
+    switch level {
+    case "configuration": file.configurations.append(file.configurations[0])
+    case "group": file.configurations[0].groups.append(file.configurations[0].groups[0])
+    case "workflow": file.configurations[0].groups[0].workflows.append(file.configurations[0].groups[0].workflows[0])
+    default:
+      try file.editWorkflow(at: Fixture.address) {
+        $0.commands.append($0.commands[0])
+      }
+    }
+    #expect(try fixture.review(ConfigurationReader.parse(file.encoded())) == nil)
+  }
+
+  private final class Fixture {
+    static let address = ConfigurationWriter.WorkflowAddress(
+      configurationID: "config", groupID: "group", workflowID: "workflow",
+    )
+    static let source = "printf 'é'"
+    static let legacySource = #"{"inline":{"_0":"printf 'é'"}}"#
+    static let legacyPayload = #"{"scriptCommand":{"kind":"sh", "source":\#(legacySource), "meta":{"id":"first","name":"Shell","enabled":true,"variableName":"result","delay":125}}}"#
+
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let location: ConfigurationLocation
+    var sidecar: URL { location.url.deletingLastPathComponent().appending(path: "inline-shell-approvals.json") }
+
+    init() throws {
+      location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+      try location.prepareForObservation()
+    }
+
+    deinit { try? FileManager.default.removeItem(at: home) }
+
+    func previewLegacy(_ commands: String = Fixture.legacyPayload) async throws
+      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport)
+    {
+      let legacy = home.appending(path: "legacy.json")
+      try Data(#"""
+      [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
+        {"id":"workflow","name":"Workflow","commands":[\#(commands)]}
+      ]}]}]
+      """#.utf8).write(to: legacy)
+      return try await (ConfigurationReader.load(from: legacy), ConfigurationWriter.prepareLegacyImport(from: legacy))
+    }
+
+    func enroll(_ ids: [String]) async throws -> ConfigurationDocument {
+      let rows = ids.map { id in
+        ConfigurationDocument.CommandRow(
+          id: id, name: "Shell", isEnabled: true, kind: "scriptCommand",
+          content: .script(.init(kind: .shellScript, source: .inline(Self.source))),
+        )
+      }
+      let workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
+      let group = ConfigurationDocument.Group(
+        id: "group", name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
+      )
+      let file = ConfigurationFile(configurations: [.init(id: "config", name: "Configuration", groups: [group])])
+      try file.encoded().write(to: location.url)
+      let document = try ConfigurationReader.load(from: location.url)
+      #expect(review(document) == nil)
+      let edit = try await ConfigurationWriter.prepareEdit(in: document) { file in
+        for id in ids {
+          try file.setLiteralInlineShellSource(Self.source, commandID: id, at: Self.address)
+        }
+      }
+      try ConfigurationWriter.save(edit, at: location)
+      return edit.document
+    }
+
+    func edit(_ document: ConfigurationDocument, to source: String) async throws -> ConfigurationDocument {
+      let edit = try await ConfigurationWriter.prepareEdit(in: document) {
+        try $0.setLiteralInlineShellSource(source, commandID: "first", at: Self.address)
+      }
+      try ConfigurationWriter.save(edit, at: location)
+      return edit.document
+    }
+
+    func review(_ document: ConfigurationDocument, _ id: String = "first") -> InlineShellApproval.Review? {
+      InlineShellApproval.review(in: document, at: location, workflow: Self.address, commandID: id)
+    }
+  }
+}

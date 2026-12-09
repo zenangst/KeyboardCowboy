@@ -1,6 +1,7 @@
 import ApplicationCatalog
 import Commands
 import Configuration
+import FileSystem
 import Foundation
 import Observation
 import ServiceIPC
@@ -20,6 +21,17 @@ final class EditorConfiguration {
     let id = UUID()
     let snapshot: ConfigurationDocument
     let review: ConfigurationFile.ActivationReview
+  }
+
+  struct ShellReviewDraft: Identifiable {
+    let id = UUID()
+    let revision: RenameDraft
+    let name: String
+    let review: InlineShellApproval.Review
+  }
+
+  enum ShellReviewError: Error {
+    case unconfirmedChange
   }
 
   enum State {
@@ -232,6 +244,33 @@ final class EditorConfiguration {
           case let .loaded(snapshot) = state else { return nil }
 
     return RenameDraft(address: address, snapshot: snapshot, name: workflow.name)
+  }
+
+  func shellReviewDraft(_ revision: RenameDraft, commandID: String) -> ShellReviewDraft? {
+    guard matches(revision), let location,
+          let review = InlineShellApproval.review(
+            in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID,
+          ),
+          let row = selectedWorkflow?.commands.first(where: { $0.id == commandID })
+    else { return nil }
+
+    return ShellReviewDraft(revision: revision, name: row.name, review: review)
+  }
+
+  func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft) throws {
+    guard matches(draft.revision), let location else { throw ConfigurationWriter.SaveError.conflict }
+
+    do {
+      if approve {
+        try InlineShellApproval.approve(draft.review, at: location)
+      } else {
+        try InlineShellApproval.revoke(draft.review, at: location)
+      }
+    } catch FileSystem.RevisionedFile.Failure.conflict {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+    let isApproved = InlineShellApproval.approvedSource(for: draft.review, at: location) != nil
+    guard isApproved == approve else { throw ShellReviewError.unconfirmedChange }
   }
 
   func reloadRenameDraft(_ draft: RenameDraft) async throws -> RenameDraft {

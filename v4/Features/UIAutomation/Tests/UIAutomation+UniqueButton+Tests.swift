@@ -7,6 +7,35 @@ private enum ButtonScenario: CaseIterable {
 
 private enum FakeFailure: Error { case incomplete, press }
 
+@MainActor
+@Test func `unique button accepts an exact AX description and keeps rejecting unsupported predicates`() async {
+  await #expect(throws: UIAutomation.ButtonFailure.targetChanged) {
+    try await UIAutomation.pressUniqueButton(property: .description, value: "Stop Capture", in: nil)
+  }
+  await #expect(throws: UIAutomation.ButtonFailure.invalidPredicate) {
+    try await UIAutomation.pressUniqueButton(property: .description, value: " \t", in: nil)
+  }
+  await #expect(throws: UIAutomation.ButtonFailure.invalidPredicate) {
+    try await UIAutomation.pressUniqueButton(property: .value, value: "Stop Capture", in: nil)
+  }
+}
+
+@MainActor
+@Test(arguments: ["AXButton", "AXRadioButton", "AXPopUpButton", "AXMenuButton"])
+func `unique button press accepts each named button role`(role: String) async {
+  await #expect(throws: UIAutomation.ButtonFailure.targetChanged) {
+    try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: .title, value: "Open", in: nil)
+  }
+}
+
+@MainActor
+@Test(arguments: ["*", "AXCell", "AXStaticText", "AXMenuItem"])
+func `unique button press rejects wildcard and unsupported roles`(role: String) async {
+  await #expect(throws: UIAutomation.ButtonFailure.invalidPredicate) {
+    try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: .title, value: "Open", in: nil)
+  }
+}
+
 @Test(arguments: ButtonScenario.allCases)
 private func `unique button press`(scenario: ButtonScenario) throws {
   var presses: [Int] = []

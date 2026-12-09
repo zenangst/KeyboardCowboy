@@ -4,7 +4,9 @@ public extension ConfigurationFile {
   mutating func setUIElementButton(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, property: Command.UIElement.Property, value: String,
   ) throws {
-    guard Command.UIElement.isValidMatchValue(value) else { throw ConfigurationWriter.SaveError.invalidUIElementMatch }
+    guard property != .value, Command.UIElement.isValidMatchValue(value) else {
+      throw ConfigurationWriter.SaveError.invalidUIElementMatch
+    }
 
     let workflow = try workflow(at: address)
     if let commandID {
@@ -35,7 +37,7 @@ public extension ConfigurationFile {
 public extension ConfigurationDocument.CommandRow {
   var editableUIElementButton: Command.UIElement? {
     guard !id.isEmpty, kind == nil || kind == "uiElementCommand", legacyPayload == nil,
-          case let .uiElement(command) = content, command.isValid
+          case let .uiElement(command) = content, command.role == .button, command.isValid
     else { return nil }
 
     return command

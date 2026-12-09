@@ -253,6 +253,12 @@ extension DetailSplit {
               if let action = editAction(command) {
                 editButton(for: command, action: action)
               }
+              if command.inlineShellRevision != nil, case let .script(script) = command.content,
+                 script.kind == .shellScript, case .inline = script.source
+              {
+                ShellReviewButton(revision: revision, command: command)
+                  .disabled(draft != nil || isSaving)
+              }
               Menu {
                 Button(command.isEffectivelyEnabled ? "Disable" : "Enable") {
                   setEnabled(!command.isEffectivelyEnabled, commandID: command.id, revision: revision)
@@ -412,6 +418,8 @@ extension DetailSplit {
         if command.editableWindowSystem == nil {
           Text("Read-only in Editor")
         }
+      case .dock, .showNotificationCenter:
+        Text("Read-only in Editor")
       case .dismissNotification: dismissNotificationDetails()
       case let .inputSource(value): commandDetails(value, inputSources: inputSources)
       case let .open(value): commandDetails(value)

@@ -72,6 +72,65 @@ public extension KeyCodeSystem {
       }
     }
 
+    /// The v3 Send Keystrokes resolver uses the active layout directly and no shortcut modifiers during lookup.
+    public struct LegacyShortcutLookup: Sendable {
+      private let data: Data
+      private let keyboardType: UInt32
+      private let displayCodes: [String: Int]
+
+      fileprivate init(data: Data, keyboardType: UInt32) throws {
+        self.data = data
+        self.keyboardType = keyboardType
+        var seenRawValues: Set<String> = []
+        var displayCodes: [String: Int] = [:]
+        // v3 visits codes in numeric order and normally skips a duplicate raw translation.
+        for code in 0 ..< 128 {
+          guard let raw = Layout.translatedString(code, state: 0, data: data, keyboardType: keyboardType,
+                                                  options: OptionBits(kUCKeyTranslateNoDeadKeysBit), capacity: 4)
+          else { throw LookupError.layoutUnavailable }
+
+          let display = (KeyCodeSystem.specialKeys[code] ?? raw).trimmingCharacters(in: .controlCharacters)
+          guard !display.isEmpty,
+                display.hasPrefix("F") || display.hasPrefix("#") || !seenRawValues.contains(raw)
+          else { continue }
+
+          seenRawValues.insert(raw)
+          displayCodes[display] = code
+        }
+        self.displayCodes = displayCodes
+      }
+
+      @MainActor public static func current() throws -> Self {
+        guard let data = activeLayoutData() else { throw LookupError.layoutUnavailable }
+
+        return try Self(data: data, keyboardType: UInt32(LMGetKbdType()))
+      }
+
+      @MainActor public var isCurrent: Bool {
+        keyboardType == UInt32(LMGetKbdType()) && Self.activeLayoutData() == data
+      }
+
+      @MainActor private static func activeLayoutData() -> Data? {
+        TISCopyCurrentKeyboardInputSource().map { $0.takeRetainedValue() }.flatMap(Layout.layoutData)
+      }
+
+      public func keyCode(for label: String, expectedFixedCode: UInt16? = nil) -> Int? {
+        guard let code = displayCodes[label.uppercased()] ?? displayCodes[label] else { return nil }
+
+        if let expectedFixedCode { return code == Int(expectedFixedCode) ? code : nil }
+
+        guard KeyCodeSystem.specialKeys[code] == nil,
+              (0 ... kVK_ANSI_Grave).contains(code) || code == kVK_JIS_Yen || code == kVK_JIS_Underscore
+        else { return nil }
+
+        return code
+      }
+    }
+
+    public func legacyShortcutLookup() throws -> LegacyShortcutLookup {
+      try .init(data: data, keyboardType: keyboardType)
+    }
+
     private struct Index: Sendable {
       let values: [String?]
       let raw: [String: Int]
@@ -98,17 +157,25 @@ public extension KeyCodeSystem {
     }
 
     private static func translate(_ code: Int, state: UInt32, data: Data, keyboardType: UInt32) -> String? {
+      let value = translatedString(code, state: state, data: data, keyboardType: keyboardType,
+                                   options: OptionBits(kUCKeyTranslateNoDeadKeysMask), capacity: 255)
+      return value?.isEmpty == false ? value : nil
+    }
+
+    private static func translatedString(
+      _ code: Int, state: UInt32, data: Data, keyboardType: UInt32, options: OptionBits, capacity: Int,
+    ) -> String? {
       var deadKeyState: UInt32 = 0
       var length = 0
-      return withUnsafeTemporaryAllocation(of: UniChar.self, capacity: 255) { characters in
+      return withUnsafeTemporaryAllocation(of: UniChar.self, capacity: capacity) { characters in
         let status = data.withUnsafeBytes { bytes in
           UCKeyTranslate(
             bytes.baseAddress!.assumingMemoryBound(to: UCKeyboardLayout.self),
             UInt16(code), UInt16(kUCKeyActionDisplay), state, keyboardType,
-            OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeyState, characters.count, &length, characters.baseAddress!,
+            options, &deadKeyState, characters.count, &length, characters.baseAddress!,
           )
         }
-        guard status == noErr, length > 0 else { return nil }
+        guard status == noErr else { return nil }
 
         return String(decoding: characters.prefix(length), as: UTF16.self)
       }

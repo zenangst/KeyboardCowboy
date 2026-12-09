@@ -36,7 +36,13 @@ extension DetailSplit {
             Text("None").foregroundStyle(.secondary)
           }
           if draft == nil, canClear || configuration.canEditKeyboardShortcut {
-            let title = canClear || workflow.keyboardActivation != nil ? "Edit Shortcut…" : "Add Shortcut…"
+            let title: LocalizedStringKey = if canClear || workflow.keyboardActivation != nil {
+              "Edit Shortcut…"
+            } else if workflow.needsConsumingPeekShortcut {
+              "Add Peek Shortcut…"
+            } else {
+              "Add Shortcut…"
+            }
             Button(title) { edit(sequence: false) }
           }
           if draft == nil, canClearSequence || configuration.canEditKeyboardSequence {
@@ -124,6 +130,11 @@ extension DetailSplit {
       return VStack {
         if canEdit {
           ChordPicker(title: "Key", keys: keys, layout: layout, keyCode: $keyCode, modifiers: $modifiers)
+          if workflow.needsConsumingPeekShortcut {
+            Text("This new shortcut consumes its keystrokes and uses Peek’s built-in tap and hold behavior. The legacy trigger stays inactive. Activation requires review.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
         }
         if let message = error ?? issue {
           Text(message).font(.caption).foregroundStyle(.red)

@@ -8,12 +8,13 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
   let point = CGPoint(x: -30, y: 40)
   var submissions = 0
   let posted = try await HostInput.postSavedMouseClick(
-    .init(), isFrontmost: { true }, focusedWindow: { 42 }, resolve: { _ in point },
+    .init(kind: .rightClick(.focused(.center))), isFrontmost: { true }, focusedWindow: { 42 }, resolve: { _ in point },
     matchesFocusedHit: { location, id in
       #expect(location == point)
       #expect(id == 42)
       return matchesWindow
-    }, post: { location, id, stillFrontmost in
+    }, post: { kind, location, id, stillFrontmost in
+      #expect(kind == .rightClick)
       #expect(location == point)
       #expect(id == 42)
       #expect(stillFrontmost())
@@ -33,7 +34,7 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
     matchesFocusedHit: { _, _ in
       frontmost = false
       return true
-    }, post: { _, _, _ in
+    }, post: { _, _, _, _ in
       Issue.record("Unexpected post")
       return true
     },
@@ -45,8 +46,9 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
 @Test func `saved mouse click passes the final frontmost check to the poster`() async throws {
   var frontmost = true
   let posted = try await HostInput.postSavedMouseClick(
-    .init(), isFrontmost: { frontmost }, focusedWindow: { 42 }, resolve: { _ in .zero },
-    matchesFocusedHit: { _, _ in true }, post: { _, _, stillFrontmost in
+    .init(kind: .doubleClick(.focused(.center))), isFrontmost: { frontmost }, focusedWindow: { 42 }, resolve: { _ in .zero },
+    matchesFocusedHit: { _, _ in true }, post: { kind, _, _, stillFrontmost in
+      #expect(kind == .doubleClick)
       frontmost = false
       return stillFrontmost()
     },

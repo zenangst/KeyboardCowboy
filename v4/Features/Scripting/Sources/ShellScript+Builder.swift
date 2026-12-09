@@ -29,11 +29,13 @@ public extension ShellScript {
     }
 
     /// Builds a process for an existing script without copying or rewriting it.
-    func buildFile(at path: String) -> ProcessSystem.Process {
+    func buildFile(at path: String) throws -> ProcessSystem.Process {
       let expandedPath = (path as NSString).expandingTildeInPath
-      let contents = FileManager(env)
-        .contents(atPath: expandedPath)
-        .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+      guard let data = FileManager(env).contents(atPath: expandedPath) else {
+        throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: expandedPath])
+      }
+
+      let contents = String(data: data, encoding: .utf8) ?? ""
       let process = Process(env, launchStyle: .headless(contents))
       setEnvironment(on: process)
       configureShell(process, source: contents)
