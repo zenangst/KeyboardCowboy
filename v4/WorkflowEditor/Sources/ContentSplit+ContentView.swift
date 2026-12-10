@@ -15,7 +15,7 @@ extension ContentSplit {
             configurationID: configuration.selectedConfigurationID,
             groupID: configuration.selectedGroupID,
           ))
-        ScrollableList(configuration.selectedGroup?.workflows) { workflow in
+        ScrollableList(configuration.selectedGroup?.workflows, spacing: \.small) { workflow in
           workflowRow(workflow)
         } noSource: {
           Spacer()
@@ -74,17 +74,13 @@ extension ContentSplit {
               Text("Disabled").font(.caption2).foregroundStyle(.secondary)
             }
             if let status {
-              Text(status)
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
-                .help(status)
+              Status(text: status)
             }
           }
         }
-        .frame(height: 36)
-        .padding(.vertical, \.small)
-        .padding(.horizontal, \.medium)
+        .frame(minHeight: 36)
+        .padding(\.small)
+        .padding(.horizontal, \.small)
         .background(isSelected ? groupColor.opacity(0.18) : .clear)
         .cornerRadius()
         .contentShape(Rectangle())

@@ -26,7 +26,12 @@ extension SidebarSplit {
           }
         }
       }
-      .alert("Couldn’t import saved key bindings", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+      .alert(
+        "Couldn’t import saved key bindings",
+        isPresented: Binding(
+          get: { importError != nil },
+          set: { if !$0 { importError = nil } }),
+      ) {
         Button("OK") { importError = nil }
       } message: { Text(importError ?? "") }
     }
@@ -37,17 +42,19 @@ extension SidebarSplit {
       } label: {
         let selected = group.id == configuration.selectedGroupID
         let stack = HStack {
-          Circle()
+          RoundedRectangle(cornerRadius: 4)
             .fill(Color(hex: group.color))
             .overlay {
               Image(systemName: group.symbol)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 14)
+                .frame(width: 16)
+                .bold()
             }
-            .frame(width: 24)
+            .frame(width: 24, height: 24)
 
           Text(group.name)
+            .fontWeight(selected ? .semibold : .regular)
             .frame(maxWidth: .infinity, alignment: .leading)
             .minimumScaleFactor(0.75)
             .allowsTightening(true)
@@ -101,9 +108,8 @@ extension SidebarSplit {
           .disabled(!selected)
           .opacity(selected ? 1 : 0)
         }
-        .padding(.horizontal, \.medium)
-        .padding(.vertical, \.small)
-        .frame(minHeight: 36)
+        .padding(.horizontal, \.large)
+        .frame(minHeight: 42)
         .contentShape(Rectangle())
 
         if selected {
@@ -114,7 +120,7 @@ extension SidebarSplit {
           stack
         }
       }
-      .tint(Color(hex: group.color).opacity(0.36))
+      .tint(Color(hex: group.color).opacity(0.18))
       .buttonStyle(.plain)
     }
   }

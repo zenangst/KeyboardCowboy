@@ -5,7 +5,7 @@ private struct PaddingViewModifier: ViewModifier {
   @Spacing private var spacing
   @Environment(\.inferredPadding) private var inferredPadding
   @State private var inferredContext = InferredLayoutContext.empty
-  let edges: Edge.Set
+  let edges: Edge.Set?
   let keyPath: KeyPath<SpacingSpec, Double>
 
   func body(content: Content) -> some View {
@@ -13,12 +13,18 @@ private struct PaddingViewModifier: ViewModifier {
     let totalInset = inferredPadding + length
     let context = InferredLayoutContext(spacing: keyPath, inset: totalInset)
 
-    content
-      .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
-      .padding(edges, length)
-      .environment(\.spacing, keyPath)
-      .environment(\.inferredPadding, totalInset)
-      .preference(key: InferredLayoutContextPreferenceKey.self, value: context)
+    if let edges, edges != [.all] && !edges.isEmpty {
+      content
+        .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
+        .padding(edges, length)
+        .environment(\.spacing, keyPath)
+        .environment(\.inferredPadding, totalInset)
+        .preference(key: InferredLayoutContextPreferenceKey.self, value: context)
+    } else {
+      content
+        .padding(edges ?? .all, length)
+        .environment(\.spacing, keyPath)
+    }
   }
 }
 
@@ -27,7 +33,7 @@ private struct InheritedPaddingViewModifier: ViewModifier {
   @Environment(\.spacing) private var inheritedSpacing
   @Environment(\.inferredPadding) private var inferredPadding
   @State private var inferredContext = InferredLayoutContext.empty
-  let edges: Edge.Set
+  let edges: Edge.Set?
 
   func body(content: Content) -> some View {
     let keyPath = inferredContext.spacing ?? inheritedSpacing ?? \.medium
@@ -35,12 +41,17 @@ private struct InheritedPaddingViewModifier: ViewModifier {
     let totalInset = inferredPadding + length
     let context = InferredLayoutContext(spacing: keyPath, inset: totalInset)
 
-    content
-      .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
-      .padding(edges, length)
-      .environment(\.spacing, keyPath)
-      .environment(\.inferredPadding, totalInset)
-      .preference(key: InferredLayoutContextPreferenceKey.self, value: context)
+    if let edges, edges != [.all] && !edges.isEmpty {
+      content
+        .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
+        .padding(edges, length)
+        .environment(\.spacing, keyPath)
+        .preference(key: InferredLayoutContextPreferenceKey.self, value: context)
+    } else {
+      content
+        .padding(edges ?? .all, length)
+        .environment(\.spacing, keyPath)
+    }
   }
 }
 

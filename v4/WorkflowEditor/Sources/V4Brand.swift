@@ -6,8 +6,8 @@ typealias SpacingSpec = BonzaiBrand.Scale
 
 extension BonzaiBrand {
   static let keyboardCowboy: Self = {
-    let cornerRadius = Scale(extraLarge: 24, large: 16, medium: 8, small: 4)
-    let spacing = Scale(extraLarge: 24, large: 16, medium: 8, small: 4)
+    let cornerRadius = Scale(extraLarge: 16, large: 8, medium: 4, small: 2)
+    let spacing = Scale(extraLarge: 16, large: 8, medium: 4, small: 4)
     return .init(
       spacing: spacing, cornerRadius: cornerRadius,
       card: .init(
