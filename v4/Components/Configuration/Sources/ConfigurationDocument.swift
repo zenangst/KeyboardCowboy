@@ -8,6 +8,8 @@ public struct ConfigurationDocument: Sendable {
   public let configurations: [Configuration]
   /// Legacy arrays are browse-only until explicitly imported.
   public let file: ConfigurationFile?
+  /// Canonical v4 bytes after a recognized upgrade; `source` stays the on-disk save revision.
+  var upgradedSource: Data?
 
   public struct Configuration: Codable, Identifiable, Sendable {
     public let id: String

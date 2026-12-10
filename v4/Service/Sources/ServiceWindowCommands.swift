@@ -25,7 +25,7 @@ final class ServiceWindowCommands {
       (previousBundleID, previousBundleID.flatMap {
         NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated }?.bundleURL
       })
-    case .application(let id): (id, nil)
+    case let .application(id): (id, nil)
     }
     guard let bundleID = resolved.id, Bundle.main.bundleIdentifier?.caseInsensitiveCompare(bundleID) != .orderedSame,
           let url = resolved.url ?? workspace.urlForApplication(withBundleIdentifier: bundleID) else { return false }
@@ -144,6 +144,46 @@ final class ServiceWindowCommands {
     }
   }
 
+  enum SavedFocus: Equatable {
+    case cycle(WindowFocus.SpaceRing.Direction, WindowFocus.SavedScope)
+    case center
+    case quarter(WindowFocus.Quarter)
+
+    init?(_ kind: Command.WindowFocus.Kind) {
+      switch kind {
+      case .moveFocusToNextWindow: self = .cycle(.next, .stage)
+      case .moveFocusToPreviousWindow: self = .cycle(.previous, .stage)
+      case .moveFocusToNextWindowFront: self = .cycle(.next, .app)
+      case .moveFocusToPreviousWindowFront: self = .cycle(.previous, .app)
+      case .moveFocusToNextWindowGlobal: self = .cycle(.next, .space)
+      case .moveFocusToPreviousWindowGlobal: self = .cycle(.previous, .space)
+      case .moveFocusToNextWindowCenter: self = .center
+      case .moveFocusToNextWindowUpperLeftQuarter: self = .quarter(.topLeft)
+      case .moveFocusToNextWindowUpperRightQuarter: self = .quarter(.topRight)
+      case .moveFocusToNextWindowLowerLeftQuarter: self = .quarter(.bottomLeft)
+      case .moveFocusToNextWindowLowerRightQuarter: self = .quarter(.bottomRight)
+      default: return nil
+      }
+    }
+  }
+
+  func runOriginalWindowFocus(_ selection: SavedFocus, from app: NSRunningApplication) async throws -> Bool {
+    guard Self.isFrontmost(app) else { return false }
+
+    if case let .cycle(direction, scope) = selection {
+      return try await focus.cycleSavedWindows(direction, scope: scope, from: app)
+    }
+    guard let screen = NSScreen.main, let index = NSScreen.screens.firstIndex(of: screen),
+          let display = Self.displays().dropFirst(index).first else { return false }
+
+    let spacing = max(0, Self.preferredNativeTilingMargin())
+    return switch selection {
+    case .center: try await focus.center(in: display.bounds, visibleFrame: display.visibleBounds, spacing: spacing)
+    case let .quarter(quarter): try await focus.quarter(quarter, in: display.bounds, spacing: spacing)
+    case .cycle: false
+    }
+  }
+
   private func cycleApp(_ app: NSRunningApplication, previous: Bool) async throws -> Bool {
     guard let before = try await focusedWindow(in: app), let launchDate = app.launchDate else {
       appHistory = nil
@@ -200,38 +240,38 @@ final class ServiceWindowCommands {
     let displays = Self.displays()
     let frame: WindowManagement.FrameResult?
     switch kind {
-    case .fullscreen(let padding):
+    case let .fullscreen(padding):
       // Legacy Window Management fullscreen means filling the usable display, not entering a full-screen Space.
       frame = try await WindowManagement.fillFocusedWindow(in: pid, displays: displays, padding: CGFloat(padding),
                                                            using: accessibility)
     case .center:
-      guard case .centered(let centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
+      guard case let .centered(centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
         in: pid, displays: displays, using: accessibility,
       ) else { return false }
 
       frame = centered
-    case .move(let distance, let direction, let padding, let constrained):
+    case let .move(distance, direction, padding, constrained):
       frame = try await WindowManagement.moveFocusedWindow(
         in: pid, direction: Self.direction(direction), distance: CGFloat(distance),
         constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
         using: accessibility,
       )
-    case .increaseSize(let distance, let direction, let padding, let constrained):
+    case let .increaseSize(distance, direction, padding, constrained):
       frame = try await WindowManagement.resizeFocusedWindow(
         in: pid, change: .grow, direction: Self.direction(direction), distance: CGFloat(distance),
         constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
         using: accessibility,
       )
-    case .decreaseSize(let distance, let direction, let constrained):
+    case let .decreaseSize(distance, direction, constrained):
       frame = try await WindowManagement.resizeFocusedWindow(
         in: pid, change: .shrink, direction: Self.direction(direction), distance: CGFloat(distance),
         constraint: constrained ? .visibleArea(displays: displays) : .unconstrained, using: accessibility,
       )
-    case .anchor(let direction, let padding):
+    case let .anchor(direction, padding):
       frame = try await WindowManagement.anchorFocusedWindow(
         in: pid, direction: Self.direction(direction), displays: displays, padding: CGFloat(padding), using: accessibility,
       )
-    case .moveToNextDisplay(let mode):
+    case let .moveToNextDisplay(mode):
       frame = try await WindowManagement.moveFocusedWindowToNextDisplay(
         in: pid, displays: displays, mode: mode == .center ? .center : .relative, using: accessibility,
       )
@@ -328,7 +368,7 @@ final class ServiceWindowCommands {
   static func nativeTilingMargin(for frame: CGRect, in visible: CGRect, preferred: CGFloat) -> CGFloat? {
     // Native windows can retain old geometry or use the system's eight-point
     // inset independently of the stored spacing value. Require an exact tile.
-    return [preferred, 0, 8].first {
+    [preferred, 0, 8].first {
       WindowTiling.classify(frame, in: visible, margin: $0) != nil
     }
   }

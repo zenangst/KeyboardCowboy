@@ -33,6 +33,36 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
 }
 
 @MainActor
+@Test(arguments: [false, true])
+func `interrupted pinned keyboard sequence finishes only the original pair`(secureDuringWindowRead: Bool) async {
+  let original: CGWindowID = 3
+  var focused = original
+  var secure = false
+  var edges: [CGEventType] = []
+  let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 42)
+  let error: HostInput.SequenceFailure = secureDuringWindowRead ? .postingUnavailable : .focusChanged
+  await #expect(throws: error) {
+    _ = try await HostInput.postSequence(keys, sleep: {
+      if !secureDuringWindowRead { focused += 1 } // Same application, different window.
+    }, stillFocused: {
+      try await HostInput.verifyKeyboardTarget(window: original, canDeliver: {
+        guard !secure else { throw HostInput.SequenceFailure.postingUnavailable }
+
+        return true
+      }, focusedWindowID: {
+        if !edges.isEmpty, secureDuringWindowRead { secure = true }
+        return focused
+      })
+    }, postPair: { key in
+      for action: MachPortSystem.KeyboardEventPoster.KeyAction in [.down, .up] {
+        try edges.append(poster.createEvent(keyCode: key.keyCode, action: action, flags: []).type)
+      }
+    })
+  }
+  #expect(edges == [.keyDown, .keyUp])
+}
+
+@MainActor
 @Test func fixedKeyboardSequenceDoesNotPostWithoutAnInitialTarget() async throws {
   let submitted = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { false }) { _ in
     Issue.record("No key pairs should be posted")

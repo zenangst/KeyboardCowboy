@@ -108,10 +108,17 @@ struct PreferredDesktopDispatchTests {
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
     var file = try #require(draft.document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute?.keyTap?.code == UInt16(kVK_Space))
-    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = nil
+    let workflow = file.configurations[0].groups[0].workflows[0]
+    #expect(workflow.importedKeyboardRoute == nil)
     try file.importOriginalKeyboardTriggers(in: "group", layout: layout)
+    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    // Simulate a v4 file that already contains a review for this exact source and output.
+    let sourceCode = try #require(layout.keyCode(for: "d"))
+    let trigger = ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn d", code: UInt16(sourceCode),
+                                                              flags: CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
+    let output = try #require(workflow.originalKeyTap(layout: layout))
+    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(keys: [trigger], bundleIdentifier: nil, keyTap: output)
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     let active = try #require(approved.file)

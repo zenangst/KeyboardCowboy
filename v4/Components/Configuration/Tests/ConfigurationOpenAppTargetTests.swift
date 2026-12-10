@@ -55,13 +55,13 @@ func `Open App target edits preserve options and only require review for assigne
 @Test func `Open App target edits reject lossy data and unsupported or ambiguous commands`() async throws {
   let data = try JSONEncoder().encode(command)
   let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-  var retiredModifier = fields
-  retiredModifier["modifiers"] = command.modifiers.map(\.rawValue) + ["addToStage"]
+  var unknownModifier = fields
+  unknownModifier["modifiers"] = command.modifiers.map(\.rawValue) + ["addToStage", "unknown"]
   var extraAppField = fields
   var appFields = try #require(fields["application"] as? [String: Any])
   appFields["future"] = true
   extraAppField["application"] = appFields
-  for payload in [retiredModifier, extraAppField] {
+  for payload in [unknownModifier, extraAppField] {
     let data = try JSONSerialization.data(withJSONObject: ["applicationCommand": payload])
     let row = appRow(legacyPayload: LegacyJSON(String(decoding: data, as: UTF8.self)))
     #expect(row.editableOpenAppCommand == nil)

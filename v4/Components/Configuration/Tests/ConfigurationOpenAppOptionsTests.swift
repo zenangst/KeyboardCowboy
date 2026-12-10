@@ -58,13 +58,35 @@ struct ConfigurationOpenAppOptionsTests {
     #expect(result.modifiers == [.background, .onlyIfNotRunning])
   }
 
-  @Test func `Open App option edits respect read-only legacy payloads`() async throws {
+  @Test func `upgrading imported Open App options preserves remaining options and is idempotent`() async throws {
     let legacy = Self.legacy.replacingOccurrences(of: #""hidden""#, with: #""hidden","addToStage""#)
     let command = try JSONDecoder().decode([String: Command.Application].self, from: Data(legacy.utf8))
     let original = try Self.snapshot(#require(command["applicationCommand"]), legacy: legacy)
-    await #expect(throws: ConfigurationWriter.SaveError.unsupportedOpenAppCommand) {
-      try await Self.edit(original, modifiers: [.onlyIfNotRunning])
-    }
+    let noOp = try await ConfigurationWriter.prepareEdit(in: original) { _ in }
+    #expect(noOp.document.source != original.source)
+    let saved = try #require(noOp.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand)
+    #expect(saved == command["applicationCommand"])
+    #expect(!String(decoding: noOp.document.source, as: UTF8.self).contains("addToStage"))
+    let second = try await ConfigurationWriter.prepareEdit(in: noOp.document) { _ in }
+    #expect(second.document.source == noOp.document.source)
+    let edited = try await Self.edit(noOp.document, modifiers: [.onlyIfNotRunning])
+    #expect(try edited.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand?.modifiers == [.onlyIfNotRunning])
+  }
+
+  @Test func `a native application with old options saves canonically and reviews assigned triggers`() async throws {
+    let command = Command.Application(application: Self.application, modifiers: [.background, .hidden])
+    let snapshot = try Self.snapshot(command)
+    var file = try #require(snapshot.file)
+    try file.editWorkflow(at: Self.address) { $0.keyboardActivation = .init(keyCode: 6, modifiers: [.control]) }
+    let json = try String(decoding: file.encoded(), as: UTF8.self)
+      .replacingOccurrences(of: #""background""#, with: #""hidden","addToStage","background""#)
+    let old = try ConfigurationReader.parse(Data(json.utf8))
+    let updated = try await ConfigurationWriter.prepareEdit(in: old) { _ in }.document
+    #expect(updated.file?.requiresActivationReview == true)
+    #expect(try updated.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand == command)
+    #expect(!String(decoding: updated.source, as: UTF8.self).contains("addToStage"))
+    let again = try await ConfigurationWriter.prepareEdit(in: updated) { _ in }.document
+    #expect(again.source == updated.source)
   }
 
   private static func edit(

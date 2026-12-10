@@ -2,6 +2,7 @@ import AppKit
 @testable import Configuration
 import KeyCodeSystem
 @testable import ServiceApp
+import ServiceIPC
 import Testing
 
 @MainActor
@@ -32,7 +33,18 @@ struct ContextualApplicationRouteTests {
 
     var conflict = try #require(approved.file)
     conflict.configurations[0].groups[1].rule = nil
-    #expect(conflict.approvedImportedKeyboardRoutes(layout: layout)["open"] == nil)
+    let frontmost = try #require(NSWorkspace.shared.frontmostApplication)
+    let runner = ServiceRunner(frontmostApplication: { frontmost }, recordAction: { _ in Issue.record("Blocked route dispatched") }, openEditor: {})
+    defer { runner.stop() }
+    var disabled = try #require(approved.file)
+    disabled.configurations[0].groups[0].workflows[0].isEnabled = false
+    for (blocked, expected) in [(conflict, ServiceIPC.Failure.unsupportedWorkflow), (disabled, .workflowDisabled)] {
+      #expect(blocked.approvedImportedKeyboardRoutes(layout: layout)["open"] == nil)
+      try runner.loadConfiguration(ConfigurationReader.parse(blocked.encoded()))
+      await #expect(throws: expected) {
+        try await runner.run("open", origin: .keyboardTrigger(processIdentifier: frontmost.processIdentifier))
+      }
+    }
   }
 
   private func verifyDispatch(_ document: ConfigurationDocument) async throws {

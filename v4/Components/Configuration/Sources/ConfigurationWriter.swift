@@ -150,6 +150,9 @@ public enum ConfigurationWriter {
     try update(&file)
     let bytes = try file.encoded()
     if bytes == baseline {
+      if let upgraded = snapshot.upgradedSource {
+        return try Edit(source: snapshot.source, document: ConfigurationReader.parse(upgraded))
+      }
       return Edit(source: snapshot.source, document: snapshot)
     }
     return try Edit(source: snapshot.source, document: ConfigurationReader.parse(bytes))
@@ -163,7 +166,7 @@ public enum ConfigurationWriter {
 
   private static func editableBytes(in snapshot: ConfigurationDocument, file: ConfigurationFile) throws -> Data {
     let baseline = try file.encoded()
-    guard try canRoundTrip(snapshot.source, as: baseline) else {
+    guard try canRoundTrip(snapshot.upgradedSource ?? snapshot.source, as: baseline) else {
       throw SaveError.unsupportedSource
     }
 

@@ -11,7 +11,7 @@ extension Operation {
       case quarter(WindowFocus.Quarter, CGRect, CGFloat)
       case directional(DirectionalFocus)
       case spaceRing(WindowFocus.SpaceRing.Direction)
-      case stage(WindowFocus.SpaceRing.Direction, NSRunningApplication)
+      case savedCycle(WindowFocus.SpaceRing.Direction, WindowFocus.SavedScope, NSRunningApplication)
       case stack(WindowFocus.StackCycle.Direction)
 
       var usesSpaceRing: Bool {
@@ -22,19 +22,20 @@ extension Operation {
       var filter: Filter {
         switch self {
         case .spaceRing, .stack: .space
-        case .stage: .stage
+        case .savedCycle(_, .stage, _): .stage
+        case .savedCycle: .savedInventory
         default: .spatial
         }
       }
     }
 
-    enum Filter { case space, spatial, stage }
+    enum Filter { case space, spatial, stage, savedInventory }
     private let accessibility: AccessibilitySystem.Client
     private let processIdentifiers: Set<pid_t>?
     private var center = WindowFocus.CenterCycle()
     private var quarter = WindowFocus.QuarterCycle()
     private var spaceRing = WindowFocus.SpaceRing()
-    private var stageRing = WindowFocus.StageRing()
+    private var savedRings: [WindowFocus.SavedScope: WindowFocus.StageRing] = [:]
     private var stack = WindowFocus.StackCycle()
     private var running = false
     private let revision = OSAllocatedUnfairLock(initialState: 0)
@@ -58,14 +59,18 @@ extension Operation {
       revision.withLock { $0 &+= 1 }
       resetCycles()
       spaceRing.reset()
-      stageRing = .init()
+      savedRings.removeAll()
       stack.reset()
     }
 
     func observeStageFocus(windowID: CGWindowID, owner: pid_t) {
       guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return }
 
-      stageRing.observe(.init(windowID: windowID, owner: owner), in: Self.inventory(filter: .stage))
+      let windows = Self.inventory(filter: .savedInventory)
+      let entry = WindowFocus.StageRing.Entry(windowID: windowID, owner: owner)
+      for scope: WindowFocus.SavedScope in [.app, .space, .stage] {
+        savedRings[scope, default: .init()].observe(entry, in: windows, scope: scope)
+      }
     }
 
     func callAsFunction(_ selection: Selection) async throws -> Bool {
@@ -74,13 +79,13 @@ extension Operation {
             processIdentifiers?.contains(source.processIdentifier) ?? true,
             source.processIdentifier != getpid() else { return false }
 
-      if case let .stage(_, original) = selection, source != original { return false }
+      if case let .savedCycle(_, _, original) = selection, source != original { return false }
 
       running = true
       let usesSpaceRing = selection.usesSpaceRing
       defer {
         if usesSpaceRing { spaceRing.cancelSelection() }
-        if case .stage = selection { stageRing.cancelSelection() }
+        if case let .savedCycle(_, scope, _) = selection { savedRings[scope]?.cancelSelection() }
         running = false
       }
       let stamp = revision.withLock { $0 }
@@ -133,9 +138,10 @@ extension Operation {
         selected = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
       case let .stack(direction):
         selected = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
-      case let .stage(direction, _):
-        stageRing.observe(.init(windowID: focused, owner: source.processIdentifier), in: eligible)
-        selected = stageRing.select(direction)
+      case let .savedCycle(direction, scope, _):
+        center.reset()
+        savedRings[scope, default: .init()].observe(.init(windowID: focused, owner: source.processIdentifier), in: eligible, scope: scope)
+        selected = savedRings[scope]?.select(direction)
       }
 
       var excluded: Set<CGWindowID> = []
@@ -209,7 +215,7 @@ extension Operation {
         else { return false }
 
         if usesSpaceRing { spaceRing.observeFocus(windowID: id, owner: candidate.owner) }
-        if case .stage = selection { observeStageFocus(windowID: id, owner: candidate.owner) }
+        if case .savedCycle = selection { observeStageFocus(windowID: id, owner: candidate.owner) }
         return true
       }
       return false
@@ -265,12 +271,13 @@ extension Operation {
               let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
 
         let name = row[kCGWindowOwnerName as String] as? String
-        guard filter == .stage || name != nil else { return nil }
+        guard filter == .stage || filter == .savedInventory || name != nil else { return nil }
 
         let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name ?? "")
         switch filter {
         case .space: return window.isEligible ? window : nil
         case .spatial: return window.isSpatiallyEligible ? window : nil
+        case .savedInventory: return row[kCGWindowIsOnscreen as String] as? Bool == true && window.isEligible ? window : nil
         case .stage:
           guard row[kCGWindowIsOnscreen as String] as? Bool == true else { return nil }
 

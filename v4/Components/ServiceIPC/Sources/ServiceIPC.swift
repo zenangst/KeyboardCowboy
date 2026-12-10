@@ -223,7 +223,7 @@ public enum ServiceIPC {
     case staleConfiguration, activationReviewRequired, workflowNotFound, ambiguousWorkflowID
     case configurationMismatch, editorWorkflowRequiresExternalContext
     case workflowDisabled, workflowsPaused, unsupportedWorkflow, workflowBusy, accessibilityRequired
-    case workflowFailed, workflowOutcomeUnknown, inlineShellApprovalRequired
+    case workflowFailed, workflowOutcomeUnknown, inlineShellApprovalRequired, keyboardScriptApprovalRequired
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed, displayQueryFailed, spaceQueryUnavailable
@@ -260,6 +260,7 @@ public enum ServiceIPC {
       case .workflowsPaused: "Workflows are paused. Turn Workflows back on in the Keyboard Cowboy menu bar."
       case .unsupportedWorkflow: "The workflow contains an enabled command that is unsupported or invalid."
       case .inlineShellApprovalRequired: "Review and approve each enabled inline shell command before running this workflow."
+      case .keyboardScriptApprovalRequired: "Review and approve this script’s saved keyboard shortcut."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
       case .accessibilityRequired: "Grant the v4 Service Accessibility permission to control windows or post keys."
       case .workflowFailed: "The Service could not complete the workflow."
@@ -436,7 +437,7 @@ public enum ServiceIPC {
       let method: String
     }
 
-    // Preserve correlation when strict query validation rejects unrelated fields that fail to decode.
+    /// Preserve correlation when strict query validation rejects unrelated fields that fail to decode.
     static func recoverEnvelope(from bytes: Data) -> Self? {
       guard let envelope = try? JSONDecoder().decode(Envelope.self, from: bytes),
             let method = Method(rawValue: envelope.method),

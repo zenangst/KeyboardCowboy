@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationTriggers
 import Configuration
+import FileSystem
 import HostInput
 import os
 import OSLog
@@ -11,6 +12,7 @@ import Spaces
 final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
+  private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
   private lazy var runner = ServiceRunner { [weak self] in
     let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
@@ -153,6 +155,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let location = try ConfigurationLocation.resolve(in: arguments)
       try location.prepareForObservation()
       configurationLocation = location
+      if location.isDefault, let observer = try? FileSystem.FileObserver(at: InlineShellApproval.keyboardApprovalURL(at: location)) {
+        shellWatch = Task { [weak self] in
+          defer { observer.cancel() }
+          for await _ in observer.changes {
+            guard let self, !runner.configurationReloadFailed else { continue }
+
+            refreshKeyboardActivation()
+          }
+        }
+      }
       watch = Task { [weak self] in
         await ConfigurationReader.observe(from: location.url) { update in
           self?.apply(update, usingDefault: location.isDefault)
@@ -218,6 +230,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
     isQuitting = true
     watch?.cancel()
+    shellWatch?.cancel()
     ipcServer?.stop()
     activation.stop()
     keyboard.stop()
@@ -298,6 +311,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
     keyboard.replace(
       from: configuration, activeModeID: keyboardModeID,
+      shellLocation: configurationLocation,
+      runShell: { [weak self] id, pid, review in
+        guard let self, let location = configurationLocation else { return }
+
+        _ = try? await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, review))
+      },
       pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },
       releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
       run: { [weak self] id, pid in

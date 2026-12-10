@@ -55,7 +55,11 @@ public extension WindowFocus {
     }
 
     public func cycleInCurrentStage(_ direction: SpaceRing.Direction, from source: NSRunningApplication) async throws -> Bool {
-      try await operation(.stage(direction, source))
+      try await operation(.savedCycle(direction, .stage, source))
+    }
+
+    public func cycleSavedWindows(_ direction: SpaceRing.Direction, scope: SavedScope, from source: NSRunningApplication) async throws -> Bool {
+      try await operation(.savedCycle(direction, scope, source))
     }
 
     public func observeStageFocus(windowID: CGWindowID, owner: pid_t) {

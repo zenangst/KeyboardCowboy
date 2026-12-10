@@ -23,7 +23,11 @@ enum ServiceWorkflowValues {
     _ command: Command.Script,
     using dispatcher: ScriptCommandDispatcher,
   ) async throws -> String {
-    guard let output = try await dispatcher.execute(command) else { return command.name }
+    try await appleScriptOutput(command, output: dispatcher.execute(command))
+  }
+
+  static func appleScriptOutput(_ command: Command.Script, output: String?) -> String {
+    guard let output else { return command.name }
 
     // v3 keeps the raw result for a named variable and formats display-only output.
     return command.meta.variableName != nil ? output : shortcutOutput(name: command.name, stdout: output)
@@ -35,11 +39,12 @@ enum ServiceWorkflowValues {
   ) throws -> Command.Text.Insertion {
     var replacements = variables
     for reference in Command.ContextVariable.referenced(in: insertion.input)
-      where reference != .selectedText && replacements[reference.rawValue] == nil {
+      where reference != .selectedText && replacements[reference.rawValue] == nil
+    {
       replacements[reference.rawValue] = "$" + reference.rawValue
     }
-    let result = Command.Text.Insertion(
-      input: try expand(insertion.input, variables: replacements, failure: .invalidText),
+    let result = try Command.Text.Insertion(
+      input: expand(insertion.input, variables: replacements, failure: .invalidText),
       mode: insertion.mode,
       actions: insertion.actions,
       meta: insertion.meta,

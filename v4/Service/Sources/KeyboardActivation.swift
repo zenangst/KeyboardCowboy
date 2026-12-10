@@ -28,6 +28,7 @@ final class KeyboardActivation {
   )?
   private var peek: Peek?
   private var pending: Task<Void, Never>?
+  private var reviewedAppleScriptTasks: [UUID: Task<Void, Never>] = [:]
   private var desktopIDs: Set<String> = []
   private var desktopPending = false
   private var nextDesktops: [String] = []
@@ -35,6 +36,10 @@ final class KeyboardActivation {
   private var rebinding = OriginalRebinding()
   private var importedSession: KeyboardTriggers.OriginalKeyboardSession?
   private var originalLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
+  private var shellBindingRevision: ShellBindingRevision?
+  private var shellReviews: [KeyboardTriggers.Signature: [(String, InlineShellApproval.Review)]] = [:]
+  private var runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)?
+  private var shellPress: PeekKey?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
   private var pressedLeader: PeekKey?
@@ -75,6 +80,8 @@ final class KeyboardActivation {
 
   func replace(
     from document: ConfigurationDocument?, activeModeID: String?,
+    shellLocation: ConfigurationLocation? = nil,
+    runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)? = nil,
     pressPeek: @escaping Peek.Press, releasePeek: @escaping Peek.Release,
     run: @escaping @MainActor (String, pid_t) async -> Void,
   ) {
@@ -83,9 +90,20 @@ final class KeyboardActivation {
     guard let file = document?.file, !file.requiresActivationReview else { return }
 
     let routes = file.keyboardActivations(activeModeID: activeModeID)
+    if let document, let location = shellLocation, location.isDefault, let runShell,
+       let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    {
+      for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
+        if let key = review.binding?.keys.first { shellReviews[key.signature, default: []].append((id, review)) }
+      }
+      originalLayout = layout
+      shellBindingRevision = revision
+      self.runShell = runShell
+    }
     let canReplay = canPost()
     let sequences = file.keyboardSequenceActivations().filter { !$0.sequence.consumesInput || canReplay }
-    guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes, checkPermissions() else { return }
+    guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes || !shellReviews.isEmpty, checkPermissions() else { return }
 
     if routes.contains(where: { $0.originalKey != nil }) || file.hasImportedKeyboardRoutes,
        let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -142,7 +160,7 @@ final class KeyboardActivation {
     }
     let allRules = rules + sequenceRules
     let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in route.peek.map { (route.workflowID, $0) } })
-    binding = (MatchingSession(rules: allRules), rebinding.isInstalled || importedSession != nil || !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run)
+    binding = (MatchingSession(rules: allRules), !shellReviews.isEmpty || rebinding.isInstalled || importedSession != nil || !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run)
     if !sequences.isEmpty || !peeks.isEmpty || importedSession != nil || rebinding.isInstalled {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
@@ -174,7 +192,7 @@ final class KeyboardActivation {
     let rules = routes.compactMap { id, route -> KeyboardTriggers.Rule? in
       guard route.replacement == nil, let first = route.keys.first else { return nil }
 
-      return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: route.bundleIdentifier.map { [$0] } ?? [],
+      return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
                    disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
                    continuation: route.keys.dropFirst().map(\.signature), allowRepeat: false)
     }
@@ -314,6 +332,8 @@ final class KeyboardActivation {
   ) -> Bool {
     var matchesForward = true
     let rawSignature = Self.signature(for: event)
+    let physicalFlags = event.event.flags
+    if event.type == .keyUp || (event.type == .keyDown && !event.isRepeat) { shellPress = nil }
     let forwards = Self.route(event, remap: { event in
       if pressedLeader != nil, secureInput() {
         abandonSequence(replay: false)
@@ -394,6 +414,7 @@ final class KeyboardActivation {
       }
       if event.type != .keyUp, event.event.type == .keyUp { importedSession?.keyUp() }
       if forwardsContinuation() { return true }
+      if event.isRepeat, let shellPress, shellPress == PeekKey(event), shellMatch(event, physicalFlags: physicalFlags) != nil { return false }
       if event.type == .keyDown, event.isRepeat, importedSession != nil {
         return matchImported(event, app: frontmost()) != .suppress
       }
@@ -401,6 +422,27 @@ final class KeyboardActivation {
     }) { event in
       // A fail-open remap may have stopped its tap during the callback.
       if !forwardsContinuation(), !requiresRemapping || isRemapping {
+        if !event.isRepeat, let runShell, let (id, pid, review) = shellMatch(event, physicalFlags: physicalFlags),
+           pending == nil || review.isKeyboardAppleScript
+        {
+          shellPress = PeekKey(event)
+          if review.isKeyboardAppleScript {
+            // Let the workflow scheduler apply the saved execution lane to successive presses.
+            let taskID = UUID()
+            reviewedAppleScriptTasks[taskID] = Task { [weak self] in
+              guard let self else { return }
+
+              defer { reviewedAppleScriptTasks[taskID] = nil }
+              guard !Task.isCancelled, !secureInput(), checkPermissions() else { return }
+
+              await runShell(id, pid, review)
+            }
+          } else {
+            enqueue(id, pid: pid) { id, pid in await runShell(id, pid, review) }
+          }
+          matchesForward = finishMatch(event, false)
+          return
+        }
         let forwards = match(event, rawSignature: rawSignature)
         matchesForward = finishMatch(event, forwards)
         if event.type == .keyUp {
@@ -410,6 +452,23 @@ final class KeyboardActivation {
       }
     }
     return forwards && matchesForward
+  }
+
+  private func shellMatch(_ event: MachPortSystem.InterceptedEvent, physicalFlags: CGEventFlags) -> (String, pid_t, InlineShellApproval.Review)? {
+    guard !shellReviews.isEmpty, event.type == .keyDown, event.logicalKeyCode == event.keyCode, physicalFlags == event.event.flags,
+          let signature = KeyboardTriggers.Signature(eventKeyCode: event.keyCode, flags: physicalFlags.rawValue),
+          let reviews = shellReviews[signature], event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0,
+          binding?.matcher.pendingChordCount == 0, importedSession?.hasPendingPrefix != true, peek == nil,
+          let app = frontmost(), !app.isTerminated, let bundle = app.bundleIdentifier else { return nil }
+
+    let matches = reviews.filter { $0.1.binding?.matchesScope(bundle) == true }
+    guard matches.count == 1, let (id, review) = matches.first else { return nil }
+
+    let target = event.event.getIntegerValueField(.eventTargetUnixProcessID)
+    guard target <= 0 || target == app.processIdentifier,
+          !secureInput(), hasAccess(), originalLayout?.isCurrent == true, shellBindingRevision?.isCurrent == true else { return nil }
+
+    return (id, app.processIdentifier, review)
   }
 
   private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?) -> Bool {
@@ -587,6 +646,12 @@ final class KeyboardActivation {
     rebinding.replace(with: [:])
     importedSession = nil
     originalLayout = nil
+    shellReviews.removeAll()
+    for task in reviewedAppleScriptTasks.values { task.cancel() }
+    reviewedAppleScriptTasks.removeAll()
+    shellBindingRevision = nil
+    runShell = nil
+    shellPress = nil
     heldRoots.removeAll()
     heldQueue.removeAll()
     heldRepeats.removeAll()

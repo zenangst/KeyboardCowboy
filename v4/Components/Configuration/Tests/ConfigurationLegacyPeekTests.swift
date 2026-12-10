@@ -18,6 +18,40 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
   configurationID: "config", groupID: "group", workflowID: "workflow",
 )
 
+@Test func `retired stage option preserves Peek and does not reverse authored conversions`() async throws {
+  let staged = legacyPeek.replacingOccurrences(of: #""waitForAppToLaunch""#, with: #""addToStage","waitForAppToLaunch""#)
+  let data = legacyPeekDocument(staged)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try data.write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let fresh = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  #expect(try Data(contentsOf: url) == data)
+  let base = try #require(fresh.file)
+  let row = try base.workflow(at: peekAddress).commands[0]
+  guard case let .application(peek) = row.content else { Issue.record("Lost Peek"); return }
+
+  #expect(peek.action == .peek && peek.modifiers == [.onlyIfNotRunning, .waitForAppToLaunch])
+  #expect(row.legacyPayload?.source == legacyPeek)
+  for opaque in [true, false] {
+    var old = base
+    var converted = peek
+    converted.action = .open
+    converted.modifiers = [.switchSpace]
+    let saved = converted
+    try old.editWorkflow(at: peekAddress) {
+      $0.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+                             content: opaque ? .unsupported : .application(saved), legacyPayload: LegacyJSON(staged))
+    }
+    old.requiresActivationReview = false
+    let doc = try ConfigurationReader.parse(old.encoded())
+    let file = try #require(doc.file)
+    guard case let .application(result) = try file.workflow(at: peekAddress).commands[0].content else { Issue.record("Lost application"); return }
+
+    #expect(result == (opaque ? peek : converted))
+    #expect(file.requiresActivationReview == opaque)
+  }
+}
+
 @Test(arguments: ["unscoped", "configurationModes", "groupModes", "groupRule", "commandEffects"])
 func `legacy Peek preserves its envelope and activates only on a newly authored eligible chord`(variant: String) async throws {
   let command = variant == "commandEffects"
@@ -103,7 +137,6 @@ func `legacy Peek preserves its envelope and activates only on a newly authored 
 }
 
 @Test(arguments: [
-  (#""waitForAppToLaunch""#, #""addToStage""#),
   (#""waitForAppToLaunch""#, #""background""#),
   (#""waitForAppToLaunch""#, #""unknown""#),
   (#""waitForAppToLaunch""#, "42"),

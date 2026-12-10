@@ -44,8 +44,9 @@ public enum ConfigurationReader {
           throw ReadError.invalidDocument("Unsupported workflow schema version \(version).")
         }
 
-        let file = try decoder.decode(ConfigurationFile.self, from: data)
-        return ConfigurationDocument(source: data, configurations: file.configurations, file: file)
+        let upgraded = try ApplicationModifierMigration.upgradedFile(data)
+        let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
+        return ConfigurationDocument(source: data, configurations: file.configurations, file: file, upgradedSource: upgraded)
       } catch let error as ReadError {
         throw error
       } catch {
@@ -183,7 +184,7 @@ public enum ConfigurationReader {
     let action = fields["kind"] as? String
     do {
       switch kind {
-      case "textCommand": return .text(try decode(payload))
+      case "textCommand": return try .text(decode(payload))
       case "keyboardCommand":
         guard Set(fields.keys) == ["kind", "meta"],
               let kinds = fields["kind"] as? [String: Any], kinds.count == 1,
@@ -237,7 +238,7 @@ public enum ConfigurationReader {
           let modifiers: [String]?
         }
         typealias Legacy = Command.KeyboardSequence.Legacy
-        let count = max(1, try decode(iterations, as: Int.self))
+        let count = try max(1, decode(iterations, as: Int.self))
         let decoded: [LegacyShortcut] = try decode(shortcuts)
         guard let metadata = try compatibleMetadata() else { return .unsupported }
 
@@ -254,7 +255,7 @@ public enum ConfigurationReader {
         }
         let sequence = Command.KeyboardSequence(legacy: .init(keys: keys, iterations: count), meta: metadata)
         return sequence.isValid ? .keyboardSequence(sequence) : .unsupported
-      case "runShortcut": return .shortcut(try decode(payload))
+      case "runShortcut": return try .shortcut(decode(payload))
       case "scriptCommand":
         let command: Command.Script = try decode(payload)
         return command.isSupportedInlineAppleScript ? .script(command) : .unsupported
@@ -277,7 +278,7 @@ public enum ConfigurationReader {
         // A wildcard keeps its unresolved role until the unique target is verified at runtime.
         let command = try Command.UIElement(role: role, property: property, value: value, meta: decode(meta))
         return command.isValid ? .uiElement(command) : .unsupported
-      case "openCommand": return .open(try decode(payload))
+      case "openCommand": return try .open(decode(payload))
       case "applicationCommand" where fields["action"] as? String == "peek":
         guard Set(fields.keys).isSubset(of: ["action", "application", "modifiers", "meta"]),
               let application = fields["application"] as? [String: Any],
@@ -289,8 +290,7 @@ public enum ConfigurationReader {
 
         if let rawModifiers = fields["modifiers"], !(rawModifiers is NSNull) {
           let supported = ConfigurationFile.keyboardPeekModifiers.map(\.rawValue)
-          // The shared decoder discards the retired addToStage flag.
-          guard let names = rawModifiers as? [String], names.allSatisfy(supported.contains) else { return .unsupported }
+          guard let names = rawModifiers as? [String], names.allSatisfy({ $0 == "addToStage" || supported.contains($0) }) else { return .unsupported }
         }
         guard var command = try? decode(payload, as: Command.Application.self) else { return .unsupported }
 
@@ -301,29 +301,30 @@ public enum ConfigurationReader {
         }
         return .application(command)
       case "applicationCommand":
-        return .application(try decode(payload))
-      case "windowFocusCommand": return .windowFocus(try decode(payload))
+        return try .application(decode(payload))
+      case "windowFocusCommand": return try .windowFocus(decode(payload))
       case "windowTilingCommand" where action.flatMap(Command.WindowTiling.Kind.init(rawValue:)) != nil:
-        return .windowTiling(try decode(payload))
+        return try .windowTiling(decode(payload))
       case "windowManagementCommand":
         var normalized = fields
         if var kindFields = fields["kind"] as? [String: Any] {
           for operation in ["move", "increaseSize"] {
             if var parameters = kindFields[operation] as? [String: Any],
-               parameters["padding"] == nil || parameters["padding"] is NSNull {
+               parameters["padding"] == nil || parameters["padding"] is NSNull
+            {
               parameters["padding"] = 0
               kindFields[operation] = parameters
             }
           }
           normalized["kind"] = kindFields
         }
-        return .windowManagement(try decode(normalized))
+        return try .windowManagement(decode(normalized))
       case "systemCommand" where action.flatMap(Command.WindowSystem.Kind.init(rawValue:)) != nil:
-        return .windowSystem(try decode(payload))
+        return try .windowSystem(decode(payload))
       case "systemCommand" where action == "dismissNotification":
         guard let meta = fields["meta"] else { return .invalid("Missing notification command metadata.") }
 
-        return .dismissNotification(try decode(meta))
+        return try .dismissNotification(decode(meta))
       case "systemCommand" where action == "activateLastApplication":
         guard let meta = fields["meta"] else { return .invalid("Missing Activate Last Application metadata.") }
 
@@ -367,9 +368,9 @@ public enum ConfigurationReader {
           let tiling = legacy.tiling.flatMap(Command.AppFocus.Tiling.init(rawValue:))
           guard legacy.tiling == nil || tiling != nil else { return .unsupported }
 
-          let focus = Command.AppFocus(
+          let focus = try Command.AppFocus(
             bundleIdentifier: legacy.bundleIdentifer, tiling: tiling, createNewWindow: legacy.createNewWindow,
-            hideOtherApps: legacy.hideOtherApps, meta: try decode(meta),
+            hideOtherApps: legacy.hideOtherApps, meta: decode(meta),
           )
           return focus.isValid ? .appFocus(focus) : .unsupported
         }
@@ -377,7 +378,7 @@ public enum ConfigurationReader {
 
         let command = (tidy as? [String: Any])?["command"] as? [String: Any] ?? [:]
         if let rules = command["rules"], let meta = fields["meta"] {
-          return .windowTidy(.init(rules: try decode(rules), meta: try decode(meta)))
+          return try .windowTidy(.init(rules: decode(rules), meta: decode(meta)))
         }
         return .invalid("Invalid Window Tidy payload.")
       default: return .unsupported

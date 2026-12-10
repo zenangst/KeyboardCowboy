@@ -50,6 +50,15 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.CommandRow {
+  var originalInlineAppleScript: Command.Script? {
+    guard let legacyPayload, let (command, _) = editableInlineAppleScript,
+          command.id == id, let encoded = try? JSONEncoder().encode(["scriptCommand": command]),
+          (try? ConfigurationWriter.canRoundTrip(Data(legacyPayload.source.utf8), as: encoded)) == true
+    else { return nil }
+
+    return command
+  }
+
   var editableInlineAppleScript: (command: Command.Script, source: String)? {
     guard !id.isEmpty, kind == nil || kind == "scriptCommand",
           case let .script(command) = content, command.isSupportedInlineAppleScript,

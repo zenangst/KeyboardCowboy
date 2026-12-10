@@ -28,6 +28,7 @@ final class EditorConfiguration {
     let revision: RenameDraft
     let name: String
     let review: InlineShellApproval.Review
+    let keyboardReview: InlineShellApproval.Review?
   }
 
   enum ShellReviewError: Error {
@@ -248,28 +249,29 @@ final class EditorConfiguration {
 
   func shellReviewDraft(_ revision: RenameDraft, commandID: String) -> ShellReviewDraft? {
     guard matches(revision), let location,
-          let review = InlineShellApproval.review(
-            in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID,
-          ),
           let row = selectedWorkflow?.commands.first(where: { $0.id == commandID })
     else { return nil }
 
-    return ShellReviewDraft(revision: revision, name: row.name, review: review)
+    let keyboard = InlineShellApproval.keyboardReview(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID)
+    guard let review = InlineShellApproval.review(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID) ?? keyboard else { return nil }
+
+    return ShellReviewDraft(revision: revision, name: row.name, review: review, keyboardReview: keyboard)
   }
 
-  func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft) throws {
+  func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false) throws {
     guard matches(draft.revision), let location else { throw ConfigurationWriter.SaveError.conflict }
+    guard let review = keyboard ? draft.keyboardReview : draft.review, keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
 
     do {
       if approve {
-        try InlineShellApproval.approve(draft.review, at: location)
+        try InlineShellApproval.approve(review, at: location)
       } else {
-        try InlineShellApproval.revoke(draft.review, at: location)
+        try InlineShellApproval.revoke(review, at: location)
       }
     } catch FileSystem.RevisionedFile.Failure.conflict {
       throw ConfigurationWriter.SaveError.conflict
     }
-    let isApproved = InlineShellApproval.approvedSource(for: draft.review, at: location) != nil
+    let isApproved = InlineShellApproval.approvedSource(for: review, at: location) != nil
     guard isApproved == approve else { throw ShellReviewError.unconfirmedChange }
   }
 

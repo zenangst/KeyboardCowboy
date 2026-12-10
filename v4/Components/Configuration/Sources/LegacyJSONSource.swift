@@ -27,9 +27,18 @@ extension ConfigurationWriter {
     }
 
     static func hasUniqueObjectKeys(in data: Data) -> Bool {
+      guard let utf8 = utf8Data(data) else { return false }
+
+      var source = Self(utf8)
+      guard let root = source.root() else { return false }
+
+      return source.hasUniqueObjectKeys(in: root)
+    }
+
+    static func utf8Data(_ data: Data) -> Data? {
       // Like Foundation, recognize UTF-16 and UTF-32 by BOM or the first ASCII JSON byte.
       let prefix = Array(data.prefix(4))
-      guard prefix.count == 4 else { return false }
+      guard prefix.count == 4 else { return nil }
 
       let encoding: String.Encoding? = switch true {
       case prefix.starts(with: [0x00, 0x00, 0xFE, 0xFF]), prefix[0] == 0 && prefix[1] == 0: .utf32BigEndian
@@ -38,17 +47,9 @@ extension ConfigurationWriter {
       case prefix.starts(with: [0xFF, 0xFE]), prefix[1] == 0: .utf16LittleEndian
       default: nil
       }
-      var source: Self
-      if let encoding {
-        guard let text = String(data: data, encoding: encoding) else { return false }
+      guard let encoding else { return data }
 
-        source = Self(Data(text.utf8))
-      } else {
-        source = Self(data)
-      }
-      guard let root = source.root() else { return false }
-
-      return source.hasUniqueObjectKeys(in: root)
+      return String(data: data, encoding: encoding).map { Data($0.utf8) }
     }
 
     private mutating func hasUniqueObjectKeys(in range: Range<Int>) -> Bool {
@@ -126,7 +127,7 @@ extension ConfigurationWriter {
 
       default:
         // A number, boolean or null ends at whitespace or a container delimiter.
-        while offset < bytes.count && !Self.endsScalar(bytes[offset]) {
+        while offset < bytes.count, !Self.endsScalar(bytes[offset]) {
           offset += 1
         }
       }
@@ -175,7 +176,7 @@ extension ConfigurationWriter {
     }
 
     private mutating func skipWhitespace() {
-      while offset < bytes.count && Self.isWhitespace(bytes[offset]) { offset += 1 }
+      while offset < bytes.count, Self.isWhitespace(bytes[offset]) { offset += 1 }
     }
 
     private static func isWhitespace(_ byte: UInt8) -> Bool {

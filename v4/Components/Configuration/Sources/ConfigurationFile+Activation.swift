@@ -684,7 +684,7 @@ public extension ConfigurationDocument.Workflow {
       }
     }
 
-    fileprivate var isRunnable: Bool {
+    var isRunnable: Bool {
       switch self {
       case .unsupported: false
       case .repeatLastWorkflow: true

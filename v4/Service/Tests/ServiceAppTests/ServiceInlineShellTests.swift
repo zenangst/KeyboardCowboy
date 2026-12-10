@@ -140,7 +140,7 @@ struct ServiceInlineShellTests {
     #expect(dispatches == 1)
   }
 
-  private static func shellDispatcher(
+  static func shellDispatcher(
     _ inline: @escaping @Sendable (String) throws -> String?,
   ) -> ScriptCommandDispatcher {
     ScriptCommandDispatcher(routes: .init(

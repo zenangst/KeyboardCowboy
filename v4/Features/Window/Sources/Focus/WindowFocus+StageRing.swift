@@ -2,7 +2,9 @@ import CoreGraphics
 import RingBuffer
 
 extension WindowFocus {
-  /// The legacy stage heuristic preserves Window Server order, not window Y order.
+  public enum SavedScope: Sendable { case app, space, stage }
+
+  /// Saved focus retains a separate cursor and observed predecessor per scope.
   struct StageRing {
     struct Entry: Hashable, Identifiable {
       let windowID: CGWindowID
@@ -15,10 +17,15 @@ extension WindowFocus {
     private var previous: Entry?
     private var pending: Entry?
 
-    mutating func observe(_ focused: Entry, in windows: [SpaceRing.Window]) {
+    mutating func observe(_ focused: Entry, in windows: [SpaceRing.Window], scope: SavedScope = .stage) {
       let counts = Dictionary(grouping: windows, by: \.id)
-      let entries = windows.compactMap { window -> Entry? in
-        guard window.isStageEligible, counts[window.id]?.count == 1 else { return nil }
+      let candidates: [SpaceRing.Window] = switch scope {
+      case .app: windows.filter { $0.owner == focused.owner && $0.isEligible }
+      case .space: windows.filter(\.isEligible).sorted { $0.frame.minY < $1.frame.minY }
+      case .stage: windows.filter(\.isStageEligible)
+      }
+      let entries = candidates.compactMap { window -> Entry? in
+        guard counts[window.id]?.count == 1 else { return nil }
 
         return Entry(windowID: window.id, owner: window.owner)
       }

@@ -32,12 +32,15 @@ public extension HostInput {
       }
     }
 
-    guard targetIsFrontmost(), let window = try await focusedWindowID() else { return false }
-
-    func stillFocused() async throws -> Bool {
-      guard targetIsFrontmost(), try await focusedWindowID() == window else { return false }
+    func canDeliver() throws -> Bool {
+      guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
 
       return targetIsFrontmost()
+    }
+    guard try canDeliver(), let window = try await focusedWindowID(), window != 0 else { return false }
+
+    func stillFocused() async throws -> Bool {
+      try await verifyKeyboardTarget(window: window, canDeliver: canDeliver, focusedWindowID: focusedWindowID)
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
       guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
@@ -71,6 +74,13 @@ public extension HostInput {
 }
 
 extension HostInput {
+  @MainActor
+  static func verifyKeyboardTarget(window: CGWindowID, canDeliver: () throws -> Bool, focusedWindowID: () async throws -> CGWindowID?) async throws -> Bool {
+    guard try canDeliver(), try await focusedWindowID() == window else { return false }
+
+    return try canDeliver()
+  }
+
   enum SequenceFailure: Error, Equatable {
     case invalidSequence, postingUnavailable, focusChanged, layoutChanged, unresolvedKey(String)
   }

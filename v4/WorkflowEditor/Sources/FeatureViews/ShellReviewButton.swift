@@ -10,16 +10,17 @@ struct ShellReviewButton: View {
   let command: ConfigurationDocument.CommandRow
 
   var body: some View {
-    Button("Review Shell Script…") {
+    let language = command.originalInlineAppleScript == nil ? "Shell Script" : "AppleScript"
+    Button("Review \(language)…") {
       draft = configuration.shellReviewDraft(revision, commandID: command.id)
       reviewUnavailable = draft == nil
     }
-    .accessibilityLabel("Review shell script for \(command.name)")
+    .accessibilityLabel("Review \(language) for \(command.name)")
     .sheet(item: $draft) { draft in
       ShellReviewSheet(draft: draft)
     }
-    .alert("Shell Script Review Unavailable", isPresented: $reviewUnavailable) {} message: {
-      Text("Only a uniquely identified inline shell script in the current saved configuration can be reviewed.")
+    .alert("Script Review Unavailable", isPresented: $reviewUnavailable) {} message: {
+      Text("This saved command does not have an eligible script review.")
     }
   }
 }
@@ -37,7 +38,7 @@ private struct ShellReviewSheet: View {
     let isCurrent = configuration.matches(draft.revision)
     let isStale = becameStale || !isCurrent
     VStack(alignment: .leading, spacing: 12) {
-      Text("Review Inline Shell Script")
+      Text(draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Inline Shell Script")
         .font(.headline)
         .accessibilityHeading(.h1)
       Text(draft.name).font(.subheadline)
@@ -50,6 +51,22 @@ private struct ShellReviewSheet: View {
       }
       .frame(height: 240)
       .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+      if let binding = draft.keyboardReview?.binding, let key = binding.keys.first {
+        Text("Keyboard shortcut: \(key.display)")
+        ScrollView {
+          Text(verbatim: binding.allowedBundles.isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))")
+          if let excluded = binding.excludedBundleIdentifiers {
+            Text(verbatim: "Except: \(excluded.joined(separator: ", "))")
+          }
+        }
+        .frame(maxHeight: 84)
+        .textSelection(.enabled)
+        HStack {
+          Button("Revoke Keyboard Shortcut") { updateApproval(false, keyboard: true) }
+          Button("Approve Keyboard Shortcut") { updateApproval(true, keyboard: true) }
+        }
+        .disabled(isStale || updateFailed)
+      }
       if isStale {
         Text("The configuration changed. Close and reopen this review to see the current saved script.")
           .foregroundStyle(.secondary)
@@ -62,10 +79,12 @@ private struct ShellReviewSheet: View {
         Button("Close", role: .cancel) { dismiss() }
           .keyboardShortcut(.cancelAction)
           .focused($closeFocused)
-        Button("Revoke Approval") { updateApproval(false) }
-          .disabled(isStale || updateFailed)
-        Button("Approve Script") { updateApproval(true) }
-          .disabled(isStale || updateFailed)
+        if draft.review.binding == nil {
+          Button("Revoke Manual Approval") { updateApproval(false) }
+            .disabled(isStale || updateFailed)
+          Button("Approve Manual Run") { updateApproval(true) }
+            .disabled(isStale || updateFailed)
+        }
       }
     }
     .padding(20)
@@ -76,11 +95,11 @@ private struct ShellReviewSheet: View {
     }
   }
 
-  private func updateApproval(_ approve: Bool) {
+  private func updateApproval(_ approve: Bool, keyboard: Bool = false) {
     guard !becameStale, !updateFailed else { return }
 
     do {
-      try configuration.setShellApproval(approve, for: draft)
+      try configuration.setShellApproval(approve, for: draft, keyboard: keyboard)
       dismiss()
     } catch ConfigurationWriter.SaveError.conflict {
       becameStale = true

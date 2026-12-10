@@ -1,0 +1,126 @@
+#if DEBUG
+  import AppKit
+  import Configuration
+  import KeyCodeSystem
+  @testable import MachPortSystem
+  @testable import ServiceApp
+  import ServiceIPC
+  import Testing
+
+  @MainActor
+  struct ReviewedAppleScriptIntegrationTests {
+    @Test
+    func `keyboard script requires exact current independent consent before consuming`() async throws {
+      let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+      try location.prepareForObservation()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+      var app = try #require(apps.first)
+      let bundle = try #require(app.bundleIdentifier)
+      let legacy = home.appending(path: "legacy.json")
+      let bytes = #"""
+      [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
+        {"id":"w","name":"Workflow","execution":"concurrent","commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"  fixture only\n"}},"meta":{"id":"s","enabled":true,"name":"Script"}}}],
+         "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"q","modifiers":["fn"]}]}}}
+      ]}]}]
+      """#
+      try Data(bytes.utf8).write(to: legacy)
+      let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+      let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+      let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+      let manual = InlineShellApproval.review(in: document, at: location, workflow: address, commandID: "s")
+      #expect(manual == nil)
+      let review = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: address, commandID: "s"))
+      let key = try #require(review.binding?.keys.first)
+      #expect(review.isKeyboardAppleScript)
+      #expect(review.binding?.bundleIdentifier == bundle)
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      #expect(Int(key.code) == layout.keyCode(for: "q"))
+      #expect(key.flags == CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
+      var dispatches = 0
+      var revokeBeforeAppleScript = false
+      let runner = ServiceRunner(frontmostApplication: { app }, makeScriptDispatcher: {
+        if revokeBeforeAppleScript {
+          do { try InlineShellApproval.revoke(review, at: location) } catch { Issue.record(error) }
+          return makeDispatcher { _, _ in Issue.record("Revoked source reached the executor"); return nil }
+        }
+        dispatches += 1
+        return makeDispatcher { source, id in
+          #expect(source.utf8.elementsEqual("  fixture only\n".utf8))
+          #expect(id == "s")
+          return nil
+        }
+      }, openEditor: { Issue.record("Unexpected editor") })
+      runner.loadConfiguration(document)
+      defer { runner.stop() }
+      var context: MachPortSystem.EventTap.Context?
+      let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+        .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+              operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
+      }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+      try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+      defer { keyboard.stop(); keyboard.stopRemapping() }
+      let tap = try #require(context)
+      func press(pid: Int64 = 0) throws -> Bool {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+        let consumed = tap.deliver(type: .keyDown, event: event) == nil
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        #expect((tap.deliver(type: .keyDown, event: event) == nil) == consumed)
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+        event.type = .keyUp
+        #expect(tap.deliver(type: .keyUp, event: event) != nil)
+        return consumed
+      }
+      var completed = false
+      func bind() {
+        keyboard.replace(from: document, activeModeID: nil, shellLocation: location, runShell: { id, pid, token in
+          do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, token)) == .succeeded) }
+          catch { Issue.record(error) }
+          completed = true
+        }, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected ordinary dispatch") })
+      }
+      bind()
+      #expect(try !press())
+      try InlineShellApproval.approve(review, at: location)
+      let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
+      bind()
+      #expect(try !press(pid: 123))
+      let target = app
+      app = try #require(apps.first { $0.bundleIdentifier != bundle })
+      #expect(try !press())
+      app = target
+      #expect(try await runner.run("w") == .succeeded)
+      #expect(dispatches == 1)
+      dispatches = 0
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("w", keyboardShell: (location, review)) }
+      try #require(try press())
+      let deadline = ContinuousClock.now + .seconds(2)
+      while !completed, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(completed && dispatches == 1)
+      revokeBeforeAppleScript = true
+      await #expect(throws: ServiceIPC.Failure.keyboardScriptApprovalRequired) {
+        try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt))
+      }
+      revokeBeforeAppleScript = false
+      #expect(try !press())
+      await #expect(throws: ServiceIPC.Failure.keyboardScriptApprovalRequired) {
+        try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt))
+      }
+      try InlineShellApproval.approve(review, at: location)
+      #expect(InlineShellApproval.approvedSource(for: receipt, at: location) == nil)
+      bind()
+      let stale = String(decoding: document.source, as: UTF8.self).replacingOccurrences(of: "fixture only", with: "changed fixture")
+      try Data(stale.utf8).write(to: location.url, options: .atomic)
+      #expect(try !press())
+      await #expect(throws: ServiceIPC.Failure.staleConfiguration) {
+        try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt))
+      }
+      bind()
+      #expect(try !press())
+      #expect(dispatches == 1)
+    }
+  }
+#endif

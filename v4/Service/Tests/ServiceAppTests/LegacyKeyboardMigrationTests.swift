@@ -1,10 +1,13 @@
 import AppKit
 import Carbon
-import Configuration
+import Commands
+@testable import Configuration
 import KeyboardTriggers
 import KeyCodeSystem
 @testable import ServiceApp
+import ServiceIPC
 import Testing
+@testable import WindowFeature
 
 @MainActor
 struct LegacyKeyboardMigrationTests {
@@ -16,12 +19,55 @@ struct LegacyKeyboardMigrationTests {
     #"{ "id":"\#(id)", "name":"Open", "commands":[\#(command ?? open)], "trigger":{"keyboardShortcuts":{\#(options)"shortcuts":[\#(keys)]}} }"#
   }
 
-  private func imported(_ rows: [String]) async throws -> ConfigurationWriter.LegacyImport {
-    let json = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(rows.joined(separator: ","))]}]}]"#
+  private func imported(_ rows: [String], bundle: String? = nil) async throws -> ConfigurationWriter.LegacyImport {
+    let json = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle ?? scope)"]},"workflows":[\#(rows.joined(separator: ","))]}]}]"#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(json.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
     return try await ConfigurationWriter.prepareLegacyImport(from: url)
+  }
+
+  @Test func `unsupported built-ins do not acquire a trigger or expose a shadowed repeat action`() async throws {
+    func builtin(_ id: String, _ key: String, _ kind: String, passthrough: Bool = false) -> String {
+      row(id, #"{"key":"\#(key)"}"#,
+          command: #"{"builtInCommand":{"kind":{\#(kind)},"meta":{"id":"step","name":"Action","enabled":true}}}"#,
+          options: passthrough ? #""passthrough":true,"# : "")
+    }
+    let repeatKind = #""repeatLastWorkflow":{}"#
+    let draft = try await imported([
+      builtin("repeat", "g", repeatKind),
+      builtin("shadowed", "q", repeatKind),
+      builtin("record", "q", #""macro":{"action":{"id":"a","kind":{"record":{}}}}"#),
+      builtin("remove", "r", #""macro":{"action":{"id":"b","kind":{"remove":{}}}}"#),
+      builtin("switcher", "w", #""windowSwitcher":{}"#),
+      builtin("missing", "n", #""userMode":{"action":"enable","mode":{"id":"unknown","name":"Missing","isEnabled":true}}"#, passthrough: true),
+      builtin("disabled", "t", #""commandLine":{"action":{"argument":{"contents":""}}}"#)
+        .replacingOccurrences(of: #""id":"disabled""#, with: #""id":"disabled","disabled":true"#),
+    ])
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(Set(routes.keys) == ["repeat"])
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    for (id, key) in [("record", "q"), ("remove", "r"), ("switcher", "w"), ("missing", "n"), ("disabled", "t")] {
+      let code = try #require(layout.keyCode(for: key))
+      let signature = KeyboardTriggers.Signature(keyCode: UInt16(code), flags: CGEventFlags.maskNonCoalesced.rawValue)
+      #expect(session.keyDown(signature, isRepeat: false, bundle: scope).disposition == .passThrough)
+      session.keyUp()
+      let failure: ServiceIPC.Failure = id == "disabled" ? .workflowDisabled : .unsupportedWorkflow
+      await #expect(throws: failure) { try await runner.run(id, origin: .keyboardTrigger(processIdentifier: 1)) }
+    }
+    let key = try #require(routes["repeat"]?.keys.first?.signature)
+    let decision = session.keyDown(key, isRepeat: false, bundle: scope)
+    guard case let .exact(id) = decision.match else { Issue.record("Expected Repeat Last"); return }
+
+    #expect(decision.disposition == .suppress)
+    #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: 1)) == .noOp)
+    #expect(runner.legacyUserModes.enabledModes.isEmpty)
   }
 
   @Test func `import review and original keyboard dispatch preserve the whole scoped family`() async throws {
@@ -91,6 +137,25 @@ struct LegacyKeyboardMigrationTests {
     #expect(Set(conflicting.approvedImportedKeyboardRoutes(layout: layout).keys) == ["single"])
   }
 
+  @Test func `retired stage modifier migrates without bypassing original shortcut review`() async throws {
+    let staged = open.replacingOccurrences(of: #""action":"open""#, with: #""action":"open","modifiers":["addToStage"]"#)
+    let draft = try await imported([
+      row("staged", #"{"key":"g","modifiers":["@"]}"#, command: staged),
+      row("ordinary", #"{"key":"d","modifiers":["@"]}"#),
+    ])
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(draft.document.file?.approvedImportedKeyboardRoutes(layout: layout).isEmpty == true)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let workflows = file.configurations.flatMap(\.groups).flatMap(\.workflows)
+    let original = try #require(workflows.first { $0.id == "staged" }?.commands.first?.legacyPayload)
+    #expect(!original.source.contains(#""addToStage""#))
+    #expect(Set(file.approvedImportedKeyboardRoutes(layout: layout).keys) == ["ordinary", "staged"])
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let key = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["staged"]?.keys.first)
+    #expect(session.keyDown(key.signature, isRepeat: false, bundle: scope).match == .exact("staged"))
+  }
+
   @Test func `unsupported or conflicting branch blocks its entire prefix but not unrelated roots`() async throws {
     let branch = space + #",{"key":"d"}"#
     let good = row("valid", branch)
@@ -113,6 +178,19 @@ struct LegacyKeyboardMigrationTests {
     }
   }
 
+  @Test(arguments: ["hide", "close"])
+  func `disabled original application workflows stay unbound after review`(action: String) async throws {
+    let command = open.replacingOccurrences(of: #""action":"open""#, with: #""action":"\#(action)""#)
+    let disabled = row("disabled", space, command: command)
+      .replacingOccurrences(of: #""id":"disabled""#, with: #""id":"disabled","enabled":false"#)
+    let draft = try await imported([disabled])
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let workflow = try #require(file.configurations.first?.groups.first?.workflows.first)
+    #expect(!workflow.isEnabled && workflow.importedKeyboardRoute == nil)
+    #expect(try KeyboardActivation.importedSession(file: file, layout: .current()) == nil)
+  }
+
   @Test func `ordinary focus action is routed only after separate approval`() async throws {
     let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"step","enabled":true,"name":"Focus"}}}"#
     let draft = try await imported([row("focus", #"{"key":"g","modifiers":["@"]}"#, command: focus)])
@@ -131,6 +209,302 @@ struct LegacyKeyboardMigrationTests {
         .match == .noMatch)
     #expect(session.keyDown(expected, isRepeat: false, bundle: scope).match == .exact("focus"))
     #expect(try active.workflowForRun("focus").importedOriginalWindowFocus?.kind == .moveFocusToNextWindowGlobal)
+  }
+
+  @Test func `original destination survives import approval match and ordinary dispatch`() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let finder = #""application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"},"#
+    let disabled = #"{"openCommand":{"path":"other://ignored","meta":{"id":"off","name":"Off","enabled":false}}}"#
+    for (path, app) in [(directory.path, finder), ("https://example.invalid/a%2Fb?q=x+y#anchor", "")] {
+      let command = #"{"openCommand":{\#(app)"path":"\#(path)","meta":{"id":"on","name":"On","enabled":true}}}"#
+      let shortcut = #"{"key":"l","modifiers":["~","@"]}"#
+      let fixture = row("destination", shortcut, command: disabled + "," + command, options: #""allowRepeat":false,"#)
+      let front = try #require(NSWorkspace.shared.frontmostApplication)
+      let bundle = try #require(front.bundleIdentifier)
+      let draft = try await imported([fixture], bundle: bundle)
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      #expect(draft.requiresSeparateActivationReview)
+      let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+      let file = try #require(approved.file)
+      let workflow = try file.workflowForRun("destination")
+      #expect(workflow.commands.map(\.isEffectivelyEnabled) == [false, true])
+      let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)[workflow.id])
+      let key = try #require(route.keys.first?.signature)
+      var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+      #expect(session.keyDown(key, isRepeat: false, bundle: "org.example.Other").disposition == .passThrough)
+      guard case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: bundle).match else {
+        Issue.record("Expected scoped open"); return
+      }
+
+      var paths: [String] = []
+      let runner = ServiceRunner(frontmostApplication: { front }, recordAction: { action in
+        guard case let .originalOpen(open) = action else { Issue.record("Wrong open variant"); return }
+
+        #expect(open.application?.path == (app.isEmpty ? nil : "/System/Library/CoreServices/Finder.app"))
+        #expect(open.meta.id == "on")
+        paths.append(open.path)
+      }, openEditor: {})
+      defer { runner.stop() }
+      runner.loadConfiguration(approved)
+      let pid = front.processIdentifier
+      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
+      #expect(paths == [path])
+      let collision = try await imported([fixture, row("other", shortcut)])
+      #expect(collision.document.file?.hasImportedKeyboardRoutes == false)
+    }
+  }
+
+  @Test func `global HTTPS sequence yields its shared prefix to scoped workflows`() async throws {
+    let front = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(front.bundleIdentifier)
+    let path = "https://example.invalid/a%2Fb?q=x+y#anchor"
+    let browser = #""application":{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"},"#
+    let open = #"{"openCommand":{\#(browser)"path":"\#(path)","meta":{"id":"on","name":"Open","enabled":true}}}"#
+    let first = #"{"key":"l","modifiers":["fn"]}"#
+    let global = row("web", first + #",{"key":"j"}"#, command: open)
+    let scoped = row("other", first + #",{"key":"p"}"#, options: #""passthrough":true,"#)
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Websites","workflows":[\#(global)]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(scoped)]}]}]"#
+    try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: imported.document).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["web"])
+    #expect(route.excludedBundleIdentifiers == [scope])
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let root = route.keys[0].signature, leaf = route.keys[1].signature
+    #expect(session.keyDown(root, isRepeat: false, bundle: scope).disposition == .passThrough)
+    #expect(session.keyDown(root, isRepeat: false, bundle: bundle).match == .partial)
+    #expect(session.keyDown(leaf, isRepeat: false, bundle: scope).match == .noMatch)
+    var paths: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { front }, recordAction: { action in
+      guard case let .originalOpen(command) = action else { Issue.record("Unexpected action"); return }
+
+      #expect(command.application?.bundleIdentifier == "com.apple.Safari")
+      paths.append(command.path)
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    for _ in 0 ..< 2 {
+      #expect(session.keyDown(root, isRepeat: false, bundle: bundle).match == .partial)
+      session.keyUp()
+      guard case let .exact(id) = session.keyDown(leaf, isRepeat: false, bundle: bundle).match else {
+        Issue.record("Expected global sequence"); return
+      }
+
+      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: front.processIdentifier)) == .succeeded)
+      #expect(session.keyDown(leaf, isRepeat: true, bundle: bundle).match == .noMatch)
+    }
+    #expect(paths == [path, path])
+    let competing = row("bridge", first + #",{"key":"k"}"#)
+    try Data(source.replacingOccurrences(of: global, with: global + "," + competing).utf8).write(to: url)
+    let conflict = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    #expect(conflict.document.file?.hasImportedKeyboardRoutes == false)
+  }
+
+  @Test(arguments: ["javascript:alert(1)", "shell://run", "/bin/sh", "/System/Library/CoreServices/Finder.app", "file:///bin/sh"])
+  func `executable and custom destinations remain unbound`(path: String) async throws {
+    let command = #"{"openCommand":{"path":"\#(path)","meta":{"id":"on","name":"On","enabled":true}}}"#
+    let draft = try await imported([row("blocked", space, command: command, options: #""allowRepeat":false,"#)])
+    #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
+  }
+
+  @Test func `scoped hide keeps its exact saved action and cannot open an absent application`() async throws {
+    let front = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(front.bundleIdentifier)
+    let command = open.replacingOccurrences(of: #""action":"open""#, with: #""action":"hide""#)
+    let keys = #"{"key":"a","modifiers":["fn"]},{"key":"c"}"#
+    let draft = try await imported([row("hide", keys, command: command)], bundle: bundle)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(draft.document.file?.approvedImportedKeyboardRoutes(layout: layout).isEmpty == true)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["hide"])
+    let hide = try #require(route.application)
+    #expect(hide.action == .hide && hide.modifiers.isEmpty && route.allowedBundles == [bundle])
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(session.keyDown(route.keys[0].signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
+    #expect(session.keyDown(route.keys[0].signature, isRepeat: false, bundle: bundle).match == .partial)
+    #expect(session.keyDown(route.keys[1].signature, isRepeat: false, bundle: bundle).match == .exact("hide"))
+    let runner = ServiceRunner(frontmostApplication: { front }, recordAction: { action in
+      guard case let .originalHide(saved) = action else { Issue.record("Unexpected action"); return }
+
+      #expect(saved == hide)
+    }, openEditor: { Issue.record("Unexpected launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    #expect(try await runner.run("hide", origin: .keyboardTrigger(processIdentifier: front.processIdentifier)) == .succeeded)
+    #expect(!ServiceRunner.hideOriginal(hide, running: [], frontmost: front))
+  }
+
+  @Test func `approved saved focus keeps scope, mode conflicts and physical event semantics`() async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let kinds: [Command.WindowFocus.Kind] = [.moveFocusToPreviousWindowFront, .moveFocusToNextWindowGlobal,
+                                             .moveFocusToNextWindow, .moveFocusToNextWindowCenter,
+                                             .moveFocusToNextWindowUpperLeftQuarter]
+    let bindings = zip(kinds, ["g", "n", "s", "u", "c"]).map { kind, key in
+      row(kind.rawValue, #"{"key":"\#(key)","modifiers":["fn"]}"#,
+          command: #"{"windowFocusCommand":{"kind":"\#(kind.rawValue)","meta":{"id":"step","name":"Focus","enabled":true}}}"#)
+    }
+    let mode = #"{"id":"mode","name":"Test","isEnabled":true}"#
+    let toggle = #"{"id":"toggle","name":"Toggle","commands":[{"builtInCommand":{"kind":{"userMode":{"action":"toggle","mode":\#(mode)}},"meta":{"id":"toggle","name":"Toggle","enabled":true}}}]}"#
+    let blocked = bindings[0]
+      .replacingOccurrences(of: #""id":"moveFocusToPreviousWindowFront""#, with: #""id":"blocked""#)
+      .replacingOccurrences(of: #""key":"g""#, with: #""key":"x""#)
+    let source = """
+    [{"id":"c","name":"Config","userModes":[\(mode)],"groups":[
+    {"id":"g","name":"Apps","rule":{"allowedBundleIdentifiers":["\(bundle)","org.example.Other"]},
+     "workflows":[\(bindings.joined(separator: ",")),\(blocked)]},
+    {"id":"m","name":"Conditional","userModes":[\(mode)],"workflows":[\(blocked.replacingOccurrences(of: "\"id\":\"blocked\"", with: "\"id\":\"conditional\""))]},
+    {"id":"toggle","name":"Modes","workflows":[\(toggle)]}]}]
+    """
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(Set(routes.keys) == Set(kinds.map(\.rawValue)))
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    var calls: [ServiceWindowCommands.SavedFocus] = []
+    var raised: [CGWindowID] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, runOriginalWindowFocus: { selection, source in
+      #expect(source == app)
+      calls.append(selection)
+      if case let .cycle(direction, scope) = selection {
+        let rows = [(1, 10, 400), (4, 20, 400), (2, 20, 200), (3, 10, 400)].map { id, owner, width in
+          WindowFocus.SpaceRing.Window(id: UInt32(id), owner: Int32(owner), frame: CGRect(x: 0, y: id, width: width, height: 300))
+        }
+        var ring = WindowFocus.StageRing()
+        ring.observe(.init(windowID: 1, owner: 10), in: rows, scope: scope)
+        guard let id = ring.select(direction) else { return false }
+
+        return try Operation.RaiseVerifiedWindow.run(id: id, windows: { rows }, identity: { $0.id }, isCurrent: { true },
+                                                     raise: { raised.append($0.id) }) == .raised
+      }
+      return true
+    }, openEditor: { Issue.record("Unexpected editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(draft.document)
+    let origin = app.processIdentifier
+    await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
+      try await runner.run(kinds[0].rawValue, origin: .keyboardTrigger(processIdentifier: origin))
+    }
+    runner.loadConfiguration(approved)
+    for enabled in [false, true] {
+      if enabled { #expect(try await runner.run("toggle") == .succeeded) }
+      #expect(runner.legacyUserModes.enabledModes.isEmpty != enabled)
+      for kind in kinds {
+        let key = try #require(routes[kind.rawValue]?.keys.first?.signature)
+        for allowed in [bundle, "org.example.Other"] {
+          #expect(session.keyDown(key, isRepeat: false, bundle: allowed).match == .exact(kind.rawValue))
+          #expect(session.keyDown(key, isRepeat: true, bundle: allowed).disposition == .suppress)
+          session.keyUp()
+          #expect(session.keyDown(key, isRepeat: false, bundle: "org.example.Unrelated").disposition == .passThrough)
+        }
+        #expect(try await runner.run(kind.rawValue, origin: .keyboardTrigger(processIdentifier: -1)) == .noOp)
+        #expect(try await runner.run(kind.rawValue, origin: .keyboardTrigger(processIdentifier: origin)) == .succeeded)
+      }
+    }
+    let expected: [ServiceWindowCommands.SavedFocus] = [.cycle(.previous, .app), .cycle(.next, .space), .cycle(.next, .stage), .center, .quarter(.topLeft)]
+    #expect(calls == expected + expected)
+    #expect(raised == [3, 2, 4, 3, 2, 4])
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_FOCUS_REVIEWED_COPY"] != nil))
+  func `compare original focus markers on a full retained configuration`() async throws {
+    let source = try #require(ProcessInfo.processInfo.environment["KC_FOCUS_REVIEWED_COPY"])
+    let before = try #require(ConfigurationReader.load(from: URL(fileURLWithPath: source)).file)
+    var file = before
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let baseline = before.approvedImportedKeyboardRoutes(layout: layout)
+    let candidates = file.legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    var added: [String: ConfigurationFile.ImportedKeyboardRoute] = [:]
+    for group in file.configurations[0].groups.indices {
+      for index in file.configurations[0].groups[group].workflows.indices {
+        let row = file.configurations[0].groups[group].workflows[index]
+        guard row.importedKeyboardRoute == nil, row.importedOriginalWindowFocus != nil,
+              let route = candidates[row.id] else { continue }
+
+        file.configurations[0].groups[group].workflows[index].importedKeyboardRoute = route
+        added[row.id] = route
+      }
+    }
+    let after = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(!added.isEmpty)
+    #expect(after == baseline.merging(added) { first, _ in first })
+    print("Baseline route IDs: \(baseline.keys.sorted().joined(separator: ","))")
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    for (id, route) in added {
+      let key = try #require(route.keys.first?.signature)
+      for bundle in route.allowedBundles.isEmpty ? ["org.example.Unlisted"] : route.allowedBundles {
+        #expect(session.keyDown(key, isRepeat: false, bundle: bundle).match == .exact(id))
+        #expect(session.keyDown(key, isRepeat: true, bundle: bundle).disposition == .suppress)
+        session.keyUp()
+      }
+      for bundle in route.excludedBundleIdentifiers ?? [] {
+        #expect(session.keyDown(key, isRepeat: false, bundle: bundle).match != .exact(id))
+        session.keyUp()
+      }
+    }
+    if let export = ProcessInfo.processInfo.environment["KC_FOCUS_LEGACY_COPY"] {
+      let fresh = try await ConfigurationWriter.prepareLegacyImport(from: URL(fileURLWithPath: export))
+      #expect(fresh.requiresSeparateActivationReview)
+      let workflows = try #require(fresh.document.file).configurations.flatMap(\.groups).flatMap(\.workflows)
+      for id in added.keys {
+        let original = try #require(workflows.first { $0.id == id })
+        let reviewed = try file.workflowForRun(id)
+        #expect(original.trigger?.source == reviewed.trigger?.source)
+        #expect(original.importedOriginalWindowFocus == reviewed.importedOriginalWindowFocus)
+      }
+    }
+    let json = try JSONEncoder().encode(added)
+    print("Focus route additions: \(String(decoding: json, as: UTF8.self))")
+  }
+
+  @Test func `serial keystrokes without a saved delivery target stay unbound`() async throws {
+    func tap(_ id: String, _ key: String, delay: Int) -> String {
+      #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(key)","modifiers":["@"]}]}}},"meta":{"id":"\#(id)","name":"","delay":\#(delay),"enabled":true}}}"#
+    }
+    let commands = tap("first", "n", delay: 50) + "," + tap("second", "a", delay: 0)
+    let binding = #"{"id":"serial","name":"Two steps","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"d"}],"allowRepeat":false}},"commands":[\#(commands)]}"#
+    let draft = try await imported([binding, row("other", #"{"key":"g","modifiers":["@"]}"#)])
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let saved = try file.workflowForRun("serial")
+    guard case let .steps(steps) = file.executionSupport(for: saved) else {
+      Issue.record("Ordinary saved commands must survive import")
+      return
+    }
+
+    #expect(steps.count == 2 && saved.execution == "serial")
+    #expect(saved.importedKeyboardRoute == nil)
+    #expect(Set(file.approvedImportedKeyboardRoutes(layout: layout).keys) == ["other"])
+    let signature = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signature(for: .init(key: "d")))
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(session.keyDown(signature, isRepeat: false, bundle: scope).disposition == .passThrough)
+    session.reset()
+    #expect(session.keyDown(signature, isRepeat: true, bundle: scope).disposition == .passThrough)
+    session.keyUp()
+    #expect(!session.hasPendingPrefix)
+
+    let runner = ServiceRunner(hasAccessibility: { true }, canPost: { false }, recordAction: { _ in
+      Issue.record("Ungranted or unbound playback reached dispatch")
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("serial", origin: .keyboardTrigger(processIdentifier: getpid()))
+    }
+    await #expect(throws: ServiceIPC.Failure.accessibilityRequired) { try await runner.run("serial") }
   }
 
   /// Optional read-only migration witness for a private v3 export and its corresponding reviewed v4 copy.

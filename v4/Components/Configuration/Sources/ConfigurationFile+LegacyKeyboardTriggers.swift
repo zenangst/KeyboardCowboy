@@ -38,12 +38,19 @@ public extension ConfigurationFile {
       (bundleIdentifier.map { [$0] } ?? []) + (additionalBundleIdentifiers ?? [])
     }
 
+    public func matchesScope(_ bundle: String) -> Bool {
+      (allowedBundles.isEmpty || allowedBundles.contains(bundle)) && excludedBundleIdentifiers?.contains(bundle) != true
+    }
+
     public internal(set) var excludedBundleIdentifiers: [String]?
     public internal(set) var replacement: Key?
     public internal(set) var keyTap: Key?
     public internal(set) var dispatchesRepeat: Bool?
     public internal(set) var switchSpaceBundleIdentifier: String?
+    public internal(set) var application: Command.Application?
     public internal(set) var appFocus: Command.AppFocus?
+    public internal(set) var systemAction: String?
+    public internal(set) var windowFocusKind: Command.WindowFocus.Kind?
   }
 
   var hasImportedKeyboardRoutes: Bool {
@@ -121,7 +128,7 @@ extension ConfigurationFile {
   }
 
   func legacyKeyboardRoutes(
-    layout: KeyCodeSystem.Layout.LegacyShortcutLookup, requireMarker: Bool, heldOnly: Bool = false,
+    layout: KeyCodeSystem.Layout.LegacyShortcutLookup, requireMarker: Bool, heldOnly: Bool = false, shellOnly: Bool = false,
   ) -> [String: ImportedKeyboardRoute] {
     guard configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil else { return [:] }
 
@@ -131,8 +138,11 @@ extension ConfigurationFile {
       let path: [KeyboardTriggers.Signature]?
       let preferred: Bool
       let eligibleScope: Bool
-      let route: ImportedKeyboardRoute?
+      let hasExactScope: Bool
+      var route: ImportedKeyboardRoute?
       let fixedOutput: Bool
+      let savedFocus: Bool
+      let globalOpenSequence: ImportedKeyboardRoute?
       let unconditional: Bool
       let marker: ImportedKeyboardRoute?
     }
@@ -146,10 +156,13 @@ extension ConfigurationFile {
     let counts = workflowIDCounts
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     var claims: [KeyboardTriggers.Signature: [Claim]] = [:]
+    var timedReplacements: [String: ImportedKeyboardRoute] = [:]
+    var otherPrefixScopes: [KeyboardTriggers.Signature: Set<String?>] = [:]
+    var wildcardContinuationScopes: Set<String?> = []
     var continuationScopes: [KeyboardTriggers.Signature: Set<String?>] = [:]
     var reservedRoots: [WorkflowRoot] = []
     var reviewedCodes: Set<UInt16> = []
-    var workspaceCodes: Set<UInt16> = []
+    var workspaceRootFlags: [UInt16: Set<UInt64>] = [:]
     let decoder = JSONDecoder()
     for group in configuration.groups where group.isEnabled {
       let scope = group.originalKeyboardScope
@@ -179,18 +192,51 @@ extension ConfigurationFile {
         let signatures = shortcuts.compactMap(compiler.signature)
         guard let root = signatures.first else { continue }
 
-        for key in signatures.dropFirst() { continuationScopes[key, default: []].formUnion(scope.claims) }
+        if shortcuts.dropFirst().contains(where: { $0.key == "any" }) { wildcardContinuationScopes.formUnion(scope.claims) }
+        if shellOnly, !wildcardContinuationScopes.isEmpty { return [:] }
+        for key in signatures.dropFirst() {
+          continuationScopes[key, default: []].formUnion(scope.claims)
+          if key != root { otherPrefixScopes[key, default: []].formUnion(scope.claims) }
+        }
         if workflow.commands.contains(where: \.mayCreateWorkspaceBindings) {
-          workspaceCodes.insert(root.keyCode)
+          workspaceRootFlags[root.keyCode, default: []].insert(shortcuts.count == 1 ? root.flags : 0)
+          if shortcuts.count > 1, let terminal = signatures.last {
+            // v3 also generates modified terminals after a workspace sequence's prefix.
+            workspaceRootFlags[terminal.keyCode, default: []].insert(0)
+          }
         }
         var route: ImportedKeyboardRoute?
-        let replacement = signatures.count == 1 ? workflow.originalReplacement(layout: layout, allowFixed: scope.supported && scope.bundle != nil) : nil
+        let hide = scope.bundle != nil && signatures.count == 2 ? workflow.originalHideApplication : nil
+        let savedFocus = workflow.importedOriginalWindowFocus
+        let replacement = signatures.count == 1 ? workflow.originalReplacement(layout: layout, allowFixed: scope.supported) : nil
         let keyTap = signatures.count == 1 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalKeyTap(layout: layout) : nil
         let spaceOpen = group.rule == nil && signatures.count == 1 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalSwitchSpaceApplication : nil
         let appFocus = group.rule == nil && signatures.count == 1 ? workflow.originalAppFocus : nil
-        if heldOnly {
+        let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
+        let globalOpenSequence = group.rule == nil && signatures.count == 2 &&
+          workflow.originalOpenDestination?.literalURL?.scheme == "https"
+        let openDestination = globalOpenSequence || (signatures.count == 1 && workflow.originalOpenDestination != nil)
+        if shellOnly {
+          if !requiresActivationReview, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat"],
+             let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
+             raw.count == 1, Set(raw[0].keys).isSubset(of: ["id", "key", "modifiers"]),
+             let shortcut = shortcuts.first, !shortcut.modifiers.isEmpty, root.keyCode <= 50,
+             scope.supported, counts[workflow.id] == 1,
+             workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
+             workflow.applicationActivationBundleID == nil, workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
+             workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
+             workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
+             (workflow.execution == "serial" && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
+               workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
+             (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
+               workflow.executionSupport.isRunnable)
+          {
+            route = .init(keys: [.init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
+                                       code: root.keyCode, flags: root.flags)], bundleIdentifier: scope.bundle)
+          }
+        } else if heldOnly {
           if root.flags == CGEventFlags.maskNonCoalesced.rawValue, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat", "holdDuration", "keepLastPartialMatch"],
              workflow.legacyLeaderDelay != nil,
              let keep = fields["keepLastPartialMatch"], CFGetTypeID(keep as CFTypeRef) == CFBooleanGetTypeID(), keep as? Bool == true,
@@ -201,12 +247,15 @@ extension ConfigurationFile {
           {
             route = .init(keys: zip(shortcuts, signatures).map { .init(display: $0.key, code: $1.keyCode, flags: $1.flags) }, bundleIdentifier: nil, replacement: target)
           }
-        } else if envelope.count == 1, let fields, Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]),
+        } else if envelope.count == 1, let fields,
+                  Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
+                  (replacement != nil && workflow.legacyLeaderDelay != nil && scope.supported && scope.claims.count == 1 &&
+                    Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])),
                   fields["allowRepeat"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
                   signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
                   signatures.allSatisfy({ $0.keyCode <= 50 }), raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil, counts[workflow.id] == 1, !workflow.id.isEmpty,
-                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
+                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil, counts[workflow.id] == 1, !workflow.id.isEmpty,
+                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || systemAction != nil || openDestination || hide != nil || (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil
         {
           let dispatchesRepeat = replacement != nil && fields["allowRepeat"] as? Bool != false
@@ -215,27 +264,124 @@ extension ConfigurationFile {
                   code: signature.keyCode, flags: signature.flags)
           }, bundleIdentifier: scope.bundle, additionalBundleIdentifiers: scope.claims.count > 1 ? scope.claims.dropFirst().compactMap(\.self) : nil,
           excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap, dispatchesRepeat: dispatchesRepeat ? true : nil,
-          switchSpaceBundleIdentifier: spaceOpen?.application.bundleIdentifier, appFocus: appFocus)
+          switchSpaceBundleIdentifier: spaceOpen?.application.bundleIdentifier, application: hide, appFocus: appFocus, systemAction: systemAction)
+          // Queued global taps have no saved delivery target. Retain exact prior reviews only.
+          if keyTap != nil, workflow.importedKeyboardRoute != route { route = nil }
+          // The two original Space actions predate this review field.
+          if let kind = savedFocus?.kind, kind != .moveFocusToNextWindowGlobal, kind != .moveFocusToPreviousWindowGlobal {
+            route?.windowFocusKind = kind
+          }
+          // v3 rewrites an exact single-key replacement before consulting the hold scheduler.
+          if fields["holdDuration"] != nil {
+            timedReplacements[workflow.id] = route
+            route = nil
+          }
         }
         for bundle in scope.claims {
           claims[root, default: []].append(.init(id: workflow.id, bundle: bundle,
                                                  path: signatures.count == shortcuts.count ? signatures : nil,
-                                                 preferred: preferred.contains(group.id), eligibleScope: scope.supported && scope.claims.count == 1, route: route,
+                                                 preferred: preferred.contains(group.id), eligibleScope: scope.supported && scope.claims.count == 1,
+                                                 hasExactScope: scope.supported || scope.excluded != nil, route: globalOpenSequence ? nil : route,
                                                  fixedOutput: workflow.commands.first?.fixedKeyboardOutput == true,
+                                                 savedFocus: savedFocus != nil,
+                                                 globalOpenSequence: globalOpenSequence ? route : nil,
                                                  unconditional: group.userModes == nil, marker: workflow.importedKeyboardRoute))
         }
       }
     }
     var result: [String: ImportedKeyboardRoute] = [:]
-    for (root, family) in claims where !reviewedCodes.contains(root.keyCode) {
+    for (root, var family) in claims where !reviewedCodes.contains(root.keyCode) {
+      if family.count == 1, let claim = family.first, let route = timedReplacements[claim.id],
+         continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty, workspaceRootFlags[root.keyCode] == nil,
+         !requireMarker || claim.marker == route
+      {
+        result[claim.id] = route
+        continue
+      }
+      if shellOnly {
+        let continuations = continuationScopes[root, default: []]
+        guard workspaceRootFlags[root.keyCode] == nil, !continuations.contains(nil),
+              family.count == 1 || !family.contains(where: \.preferred),
+              family.allSatisfy({ $0.unconditional && $0.path == [root] && $0.hasExactScope }) else { continue }
+
+        // v3 writes exact entries in saved order and tries the app entry before global.
+        // An unsupported or unapproved winner still reserves its scope.
+        let scopes = Dictionary(grouping: family, by: \.bundle)
+        var winningBundles: [String: [String]] = [:]
+        for (bundle, peers) in scopes {
+          guard let winner = peers.last, var route = winner.route else { continue }
+
+          if let bundle {
+            guard !continuations.contains(bundle),
+                  !family.contains(where: { $0.marker?.matchesScope(bundle) == true }) else { continue }
+
+            winningBundles[winner.id, default: []].append(bundle)
+          } else {
+            guard peers.allSatisfy(\.eligibleScope), !family.contains(where: { $0.marker?.allowedBundles.isEmpty == true }) else { continue }
+
+            let excluded = Set(scopes.keys.compactMap(\.self)).union(continuations.compactMap(\.self))
+            route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
+            result[winner.id] = route
+          }
+        }
+        for (id, bundles) in winningBundles {
+          guard let key = family.first(where: { $0.id == id })?.route?.keys.first else { continue }
+
+          let sorted = bundles.sorted()
+          result[id] = .init(keys: [key], bundleIdentifier: sorted[0], additionalBundleIdentifiers: Array(sorted.dropFirst()))
+        }
+        continue
+      }
       // A single global application action may own the root outside every scoped claim.
       // Also exclude unresolved sequence continuations: their prefixes may have passed through.
+      if !heldOnly, family.count != 1 || continuationScopes[root] != nil || !wildcardContinuationScopes.isEmpty {
+        for index in family.indices where family[index].fixedOutput && family[index].bundle == nil && family[index].route?.replacement != nil {
+          family[index].route = nil
+        }
+      }
       let globals = family.filter { $0.bundle == nil }
+      // v3 looks up the first stroke in the app cache before trying the global sequence.
+      if globals.count == 1, let claim = globals.first, var route = claim.globalOpenSequence,
+         claim.eligibleScope, family.allSatisfy(\.unconditional), !family.contains(where: \.preferred),
+         workspaceRootFlags[root.keyCode] == nil
+      {
+        let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
+        if !continuations.contains(nil) {
+          let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
+          route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
+          if !requireMarker || claim.marker == route { result[claim.id] = route }
+        }
+      }
+      // Exact app entries precede global lookup; the last exact in each app owns the key.
+      // A mode, dynamic workspace, or unresolved continuation can change that answer.
+      if !heldOnly, !family.contains(where: \.preferred), workspaceRootFlags[root.keyCode] == nil,
+         family.allSatisfy(\.unconditional), globals.allSatisfy(\.eligibleScope)
+      {
+        let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
+        let byBundle = Dictionary(grouping: family, by: \.bundle)
+        for claim in family where claim.savedFocus && claim.bundle != nil {
+          guard let route = claim.route, claim.path == [root], !continuations.contains(nil),
+                route.allowedBundles.allSatisfy({ bundle in
+                  guard let peers = byBundle[bundle] else { return false }
+
+                  return !continuations.contains(bundle) && peers.last?.id == claim.id && peers.allSatisfy { $0.path == [root] }
+                }), !requireMarker || claim.marker == route else { continue }
+
+          result[claim.id] = route
+        }
+        if globals.count == 1, let claim = globals.first, claim.savedFocus, claim.path == [root],
+           var route = claim.route, !continuations.contains(nil)
+        {
+          let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
+          route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
+          if !requireMarker || claim.marker == route { result[claim.id] = route }
+        }
+      }
       if !family.contains(where: \.preferred), globals.count == 1, let global = globals.first, var route = global.route,
          route.switchSpaceBundleIdentifier != nil || route.appFocus != nil
       {
         let continuations = continuationScopes[root, default: []]
-        guard !workspaceCodes.contains(root.keyCode), !continuations.contains(nil) else { continue }
+        guard workspaceRootFlags[root.keyCode] == nil, !continuations.contains(nil) else { continue }
 
         let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
         route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
@@ -260,33 +406,95 @@ extension ConfigurationFile {
         .map(\.element)
       // A dynamic workspace can synthesize other modifiers on this code. Only a preferred,
       // unconditional terminal owns this exact signature across every workspace app and mode.
-      if workspaceCodes.contains(root.keyCode) {
+      if let workspaceFlags = workspaceRootFlags[root.keyCode] {
+        // A v3 workspace toggle adds flags; it cannot match a chord missing a workspace modifier.
+        if !heldOnly, !workspaceFlags.contains(where: { root.flags & $0 == $0 }), !family.contains(where: \.preferred),
+           family.allSatisfy(\.unconditional), continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty
+        {
+          for claim in family {
+            guard let route = claim.route, route.replacement != nil, route.excludedBundleIdentifiers == nil,
+                  family.allSatisfy({ other in
+                    if other.id == claim.id { return true }
+                    guard let bundle = other.bundle, !route.allowedBundles.isEmpty else { return false }
+
+                    return !route.allowedBundles.contains(bundle)
+                  }),
+                  !requireMarker || claim.marker == route else { continue }
+
+            result[claim.id] = route
+          }
+        }
         guard surviving.count == 1, let winner = surviving.first, winner.preferred, winner.eligibleScope,
               winner.bundle == nil, winner.path == [root] else { continue }
       }
       if heldOnly, surviving.count != family.count || surviving.contains(where: { $0.route == nil || $0.bundle != nil || !$0.unconditional }) { continue }
-      let scopes = Dictionary(grouping: surviving, by: \.bundle)
-      if let globals = scopes[nil], scopes.count > 1 || globals.contains(where: { $0.route?.excludedBundleIdentifiers != nil }) {
-        // Scoped cache entries (including unsupported actions and partial matches) win before global lookup.
-        guard globals.count == 1, let claim = globals.first, var route = claim.route, route.replacement != nil,
-              surviving.allSatisfy(\.unconditional) else { continue }
-
-        let scoped = Set(scopes.keys.compactMap(\.self))
-        // v3 rebuilds its deny set per group. An explicit scoped claim is an independent witness
-        // that an excluded app cannot fall through, regardless of the group's position in that cache.
-        guard Set(route.excludedBundleIdentifiers ?? []).isSubset(of: scoped) else { continue }
-
-        route.excludedBundleIdentifiers = scoped.sorted()
-        if !requireMarker || claim.marker == route { result[claim.id] = route }
+      var scopes = Dictionary(grouping: surviving, by: \.bundle)
+      if scopes.count > 1, let global = scopes[nil]?.first, var route = global.route,
+         continuationScopes[root, default: []].isEmpty, wildcardContinuationScopes.isEmpty, scopes.values.allSatisfy({ $0.count == 1 }),
+         surviving.allSatisfy({ $0.eligibleScope && $0.unconditional && $0.path == [root] && $0.route?.systemAction != nil })
+      {
+        // v3 consults the exact app cache first; the global terminal covers only the remaining apps.
+        route.excludedBundleIdentifiers = scopes.keys.compactMap(\.self).sorted()
+        for claim in surviving {
+          let scoped = claim.bundle == nil ? route : claim.route
+          if !requireMarker || claim.marker == scoped { result[claim.id] = scoped }
+        }
         continue
+      }
+      // A complete scoped Hide sequence owns its prefix before a global partial in v3.
+      if !family.contains(where: \.preferred), family.allSatisfy(\.unconditional),
+         scopes[nil]?.allSatisfy(\.eligibleScope) != false
+      {
+        let blocked = otherPrefixScopes[root, default: []].union(wildcardContinuationScopes)
+        for claim in surviving {
+          guard let route = claim.route, route.application != nil, !blocked.contains(nil),
+                route.allowedBundles.allSatisfy({ !blocked.contains($0) && scopes[$0]?.count == 1 }),
+                !requireMarker || claim.marker == route else { continue }
+
+          result[claim.id] = route
+        }
+      }
+      let mixedScopes = scopes[nil] != nil && scopes.count > 1
+      if !heldOnly, globals.count > 1, let winner = globals.last, var route = winner.route, route.replacement != nil,
+         globals.allSatisfy({ $0.eligibleScope && $0.path == [root] }), family.allSatisfy(\.unconditional),
+         !family.contains(where: \.preferred), wildcardContinuationScopes.isEmpty
+      {
+        // The last exact global owns only apps without a scoped root or a competing continuation.
+        let continuations = continuationScopes[root, default: []]
+        if !continuations.contains(nil) {
+          let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
+          route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
+          if !requireMarker || winner.marker == route { result[winner.id] = route }
+        }
+      }
+      if let globals = scopes[nil], mixedScopes || globals.contains(where: { $0.route?.excludedBundleIdentifiers != nil }) {
+        // Scoped cache entries (including unsupported actions and partial matches) win before global lookup.
+        if globals.count == 1, let claim = globals.first, var route = claim.route, route.replacement != nil,
+           surviving.allSatisfy(\.unconditional)
+        {
+          let scoped = Set(scopes.keys.compactMap(\.self))
+          if Set(route.excludedBundleIdentifiers ?? []).isSubset(of: scoped) {
+            route.excludedBundleIdentifiers = scoped.sorted()
+            if !requireMarker || claim.marker == route { result[claim.id] = route }
+          }
+        }
+        // An exact app row also wins over an unsupported global terminal. Unknown scopes,
+        // user modes and preferred-group overrides cannot establish that precedence.
+        guard mixedScopes, globals.allSatisfy({ $0.path == [root] && ($0.eligibleScope || $0.route?.excludedBundleIdentifiers != nil) }),
+              family.allSatisfy(\.unconditional),
+              !family.contains(where: \.preferred) else { continue }
+
+        scopes.removeValue(forKey: nil)
       }
 
       for overlapping in scopes.values {
         guard !overlapping.contains(where: { $0.route?.appFocus != nil || $0.route?.switchSpaceBundleIdentifier != nil }) else { continue }
 
         // For exact app entries v3 overwrites earlier rows in saved order, even for unsupported actions.
-        if let winner = overlapping.last, winner.fixedOutput, let route = winner.route, !route.allowedBundles.isEmpty {
-          let continuations = continuationScopes[root, default: []]
+        if let winner = overlapping.last, let route = winner.route, !route.allowedBundles.isEmpty,
+           (!mixedScopes && winner.fixedOutput) || (route.replacement != nil && !family.contains(where: \.preferred) && (mixedScopes || overlapping.count > 1))
+        {
+          let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
           guard !continuations.contains(nil), route.allowedBundles.allSatisfy({ bundle in
             guard let peers = scopes[bundle], !continuations.contains(bundle) else { return false }
 
@@ -296,6 +504,7 @@ extension ConfigurationFile {
           result[winner.id] = route
           continue
         }
+        if mixedScopes { continue }
         // Do not consume a prefix without every overlapping branch. Reject a whole family on
         // duplicate/terminal-prefix conflicts, including aliases that resolve to the same physical key.
         let paths = Set(overlapping.compactMap { $0.route?.keys.map(\.signature) })
@@ -305,6 +514,8 @@ extension ConfigurationFile {
               }) else { continue }
 
         for claim in overlapping {
+          if claim.route?.application != nil { continue }
+          if claim.savedFocus, claim.path == [root], !family.contains(where: \.preferred) { continue }
           if let route = claim.route, route.additionalBundleIdentifiers != nil {
             let continuations = continuationScopes[root, default: []]
             guard !continuations.contains(nil),
@@ -369,6 +580,33 @@ extension ConfigurationDocument.Workflow {
 }
 
 public extension ConfigurationDocument.Workflow {
+  var originalSystemAction: (kind: String, meta: Command.Metadata)? {
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          commands.count == 1, let row = commands.first, row.kind == "systemCommand", row.isEffectivelyEnabled,
+          let source = row.legacyPayload?.source else { return nil }
+
+    let action: String
+    let metadata: Command.Metadata
+    switch row.content {
+    case let .dock(kind, meta): (action, metadata) = (kind.rawValue, meta)
+    case let .showNotificationCenter(meta): (action, metadata) = ("showNotificationCenter", meta)
+    case let .windowSystem(command): (action, metadata) = (command.kind.rawValue, command.meta)
+    // Activate Last Application also runs on a held key's release in v3.
+    default: return nil
+    }
+    let data = Data(source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
+          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
+          let fields = envelope["systemCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
+          fields["kind"] as? String == action, let meta = fields["meta"] as? [String: Any],
+          Set(meta.keys).isSubset(of: ["id", "name", "enabled"]),
+          let original = try? JSONDecoder().decode(Command.Metadata.self, from: JSONSerialization.data(withJSONObject: meta)),
+          original == metadata, original.isEnabled else { return nil }
+
+    return (action, metadata)
+  }
+
   func originalKeyTap(layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> ConfigurationFile.ImportedKeyboardRoute.Key? {
     // v3 rewrites a single-row binding in place, but emits a complete tap when other rows are disabled.
     guard commands.count > 1 else { return nil }
@@ -392,6 +630,20 @@ public extension ConfigurationDocument.Workflow {
           case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }
 
     return focus
+  }
+
+  var originalHideApplication: Command.Application? {
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "applicationCommand",
+          row.legacyPayload != nil, case let .application(command) = row.content,
+          command.action == .hide, command.supportsManualExecution, command.modifiers.isEmpty,
+          command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
+          row.canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self, accepting: { $0 == command }),
+          command.application.path.hasPrefix("/"), ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
+          Bundle(path: command.application.path)?.bundleIdentifier == command.application.bundleIdentifier else { return nil }
+
+    return command
   }
 
   var originalSwitchSpaceApplication: Command.Application? {
@@ -423,13 +675,62 @@ public extension ConfigurationDocument.Workflow {
     }
   }
 
+  var originalOpenDestination: Command.Open? {
+    let enabled = commands.filter(\.isEffectivelyEnabled)
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          enabled.count == 1, let row = enabled.first, let command = row.editableOpenCommand,
+          let payload = row.legacyPayload, row.kind == "openCommand",
+          row.canRoundTripLegacyPayload("openCommand", as: Command.Open.self, accepting: { $0 == command }),
+          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
+          command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
+          command.reuseBrowserTab == nil, Command.ContextVariable.referenced(in: command.path).isEmpty,
+          case let .steps(steps) = executionSupport, steps.count == 1,
+          let url = command.literalURL else { return nil }
+
+    if let app = command.application {
+      guard app.path.hasPrefix("/"), Bundle(path: app.path)?.bundleIdentifier == app.bundleIdentifier else { return nil }
+
+      if url.isFileURL {
+        guard app.bundleIdentifier == "com.apple.finder" else { return nil }
+      } else {
+        guard (app.bundleIdentifier == "com.apple.Safari" && app.displayName == "Safari")
+          || app.bundleIdentifier.hasPrefix("com.apple.Safari.WebApp.")
+          || app.bundleIdentifier.hasPrefix("com.kagi.kagimacOS.WebApp.") else { return nil }
+      }
+    }
+    if url.isFileURL {
+      // The original parser treats file: and ~ as literal path text.
+      let resolved = url.resolvingSymlinksInPath()
+      guard command.path.hasPrefix("/"), !command.path.hasPrefix("//"),
+            let info = try? resolved.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isRegularFileKey, .isExecutableKey]),
+            info.isPackage == false else { return nil }
+
+      if info.isDirectory != true {
+        guard info.isRegularFile == true, info.isExecutable == false,
+              ["txt", "pdf", "png", "jpg", "jpeg"].contains(resolved.pathExtension.lowercased()),
+              resolved.pathExtension.lowercased() == url.pathExtension.lowercased() else { return nil }
+      }
+    }
+    return command
+  }
+
   var importedOriginalWindowFocus: Command.WindowFocus? {
-    guard commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-          let focus = row.editableWindowFocus,
-          focus.kind == .moveFocusToNextWindowGlobal || focus.kind == .moveFocusToPreviousWindowGlobal,
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, let payload = row.legacyPayload,
+          let focus = row.editableWindowFocus, focus.meta.isEnabled,
+          let archived = try? JSONDecoder().decode([String: Command.WindowFocus].self, from: Data(payload.source.utf8)),
+          archived["windowFocusCommand"] == focus,
           focus.meta.delay == nil, focus.meta.notification == nil, focus.meta.variableName == nil else { return nil }
 
-    return focus
+    switch focus.kind {
+    case .moveFocusToNextWindowOnLeft, .moveFocusToNextWindowOnRight, .moveFocusToNextWindowUpwards,
+         .moveFocusToNextWindowDownwards, .moveFocusToNextWindowInStack, .moveFocusToPreviousWindowInStack:
+      // The native directional selector has extra display fallbacks; stack is v4-only.
+      return nil
+    default: return focus
+    }
   }
 }
 

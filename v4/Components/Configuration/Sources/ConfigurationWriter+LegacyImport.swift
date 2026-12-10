@@ -108,8 +108,11 @@ extension ConfigurationWriter {
         workflows[index].legacyFields = try extras(fields, excluding: Keys.allCases)
         let commands = try elements(in: fields[Keys.commands.stringValue], count: workflows[index].commands.count)
         for command in commands.indices {
-          let payload = try fragment(commands[command])
           var row = workflows[index].commands[command]
+          var payload = try fragment(commands[command])
+          if row.kind == "applicationCommand", let original = payload, let migrated = try ApplicationModifierMigration.archive(original) {
+            payload = migrated
+          }
           row.legacyPayload = payload
           if let payload, let shell = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload) {
             row = .init(

@@ -42,6 +42,24 @@ private func window(
   #expect(ring.select(.previous) == d.id)
 }
 
+@Test func `saved app space and stage focus select different windows from the same inventory`() throws {
+  let a = window(1), small = window(2, owner: 20, width: 200), app = window(3), stage = window(4, owner: 20)
+  let rows = [a, stage, small, app]
+  for (scope, target): (WindowFocus.SavedScope, Window) in [(.app, app), (.space, small), (.stage, stage)] {
+    var ring = WindowFocus.StageRing()
+    ring.observe(.init(windowID: a.id, owner: a.owner), in: rows, scope: scope)
+    let selected = ring.select(.next)
+    let next = try #require(selected)
+    var raised: [CGWindowID] = []
+    let result = try Operation.RaiseVerifiedWindow.run(
+      id: next, windows: { rows }, identity: { $0.id }, isCurrent: { true }, raise: { raised.append($0.id) },
+    )
+    #expect(result == .raised && raised == [target.id])
+    ring.observe(.init(windowID: target.id, owner: target.owner), in: rows, scope: scope)
+    #expect(ring.select(.previous) == a.id)
+  }
+}
+
 @Test func `stage selection does not raise after source or target changes`() throws {
   var ring = WindowFocus.StageRing()
   let source = window(1), target = window(2, owner: 20)

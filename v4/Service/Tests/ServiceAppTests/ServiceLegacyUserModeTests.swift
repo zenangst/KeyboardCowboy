@@ -1,5 +1,6 @@
 import Configuration
 import Foundation
+import KeyCodeSystem
 @testable import ServiceApp
 import ServiceIPC
 import Testing
@@ -66,6 +67,35 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) { try await runner.run("enable-second") }
   runner.loadConfiguration(approved)
   #expect(runner.legacyUserModes.enabledModes.isEmpty)
+}
+
+@MainActor
+@Test func `mode-gated passthrough Escape is not promoted to an unconditional disable`() async throws {
+  let mode = #"{"id":"m","name":"Mode","isEnabled":false}"#
+  let source = """
+  [{"id":"c","name":"Config","userModes":[\(mode)],"groups":[
+    {"id":"global","name":"Global","workflows":[{"id":"enable","name":"Enable","commands":[
+      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}]},
+    {"id":"conditional","name":"Conditional","userModes":[\(mode)],"rule":{"allowedBundleIdentifiers":["org.example.Player"]},
+     "workflows":[{"id":"disable","name":"Disable","trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"⎋"}]}},
+       "commands":[{"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":\(mode)}},"meta":{"id":"off","name":"Disable","enabled":true}}}]}]}]}]
+  """
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: imported.document).document
+  let file = try #require(approved.file)
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  #expect(KeyboardActivation.importedSession(file: file, layout: layout) == nil)
+  let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
+  defer { runner.stop() }
+  runner.loadConfiguration(approved)
+  #expect(try await runner.run("enable") == .succeeded)
+  await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+    try await runner.run("disable", origin: .keyboardTrigger(processIdentifier: 1))
+  }
+  #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "m")])
 }
 
 @MainActor

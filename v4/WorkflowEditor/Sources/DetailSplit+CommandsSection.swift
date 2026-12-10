@@ -253,8 +253,8 @@ extension DetailSplit {
               if let action = editAction(command) {
                 editButton(for: command, action: action)
               }
-              if command.inlineShellRevision != nil, case let .script(script) = command.content,
-                 script.kind == .shellScript, case .inline = script.source
+              if case let .script(script) = command.content, case .inline = script.source,
+                 (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil
               {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)

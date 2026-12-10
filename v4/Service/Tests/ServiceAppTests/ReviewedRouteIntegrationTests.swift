@@ -4,10 +4,142 @@
   import KeyCodeSystem
   @testable import MachPortSystem
   @testable import ServiceApp
+  import ServiceIPC
   import Testing
 
   @MainActor
   struct ReviewedRouteIntegrationTests {
+    @Test func `keyboard shell requires exact current independent consent before consuming`() async throws {
+      let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+      try location.prepareForObservation()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let app = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil })
+      let bundle = try #require(app.bundleIdentifier)
+      let legacy = home.appending(path: "legacy.json")
+      func shell(_ id: String, key: String) -> String {
+        #"""
+        {"id":"\#(id)","name":"Workflow","execution":"serial","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  fixture only\n"}},"meta":{"id":"s","enabled":true,"name":"Shell"}}}],
+         "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}
+        """#
+      }
+      let rows = [shell("w", key: "q"), shell("second", key: "u")].joined(separator: ",")
+      let globalRow = shell("global", key: "q")
+      let denyRow = shell("fallback", key: "u")
+      let bytes = #"""
+      [{"id":"c","name":"Fixture","groups":[
+        {"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(rows)]},
+        {"id":"global","name":"Global","workflows":[\#(globalRow)]},
+        {"id":"deny","name":"Fallback","rule":{"disallowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(denyRow)]}
+      ]}]
+      """#
+      try Data(bytes.utf8).write(to: legacy)
+      let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+      let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+      let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+      let manual = try #require(InlineShellApproval.review(in: document, at: location, workflow: address, commandID: "s"))
+      let review = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: address, commandID: "s"))
+      let key = try #require(review.binding?.keys.first)
+      let globalAddress = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "global", workflowID: "global")
+      let globalReview = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: globalAddress, commandID: "s"))
+      #expect(Set(globalReview.binding?.excludedBundleIdentifiers ?? []) == [bundle, "example.additional"])
+      #expect(Set(review.binding?.allowedBundles ?? []) == [bundle, "example.additional"])
+      let otherAddress = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "second")
+      let otherReview = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: otherAddress, commandID: "s"))
+      var conflict = try #require(document.file)
+      conflict.configurations[0].groups[0].workflows[1].keyboardActivation = .init(keyCode: key.code, modifiers: [.function])
+      let blocked = try ConfigurationReader.parse(JSONEncoder().encode(conflict))
+      #expect(InlineShellApproval.keyboardReview(in: blocked, at: location, workflow: address, commandID: "s") == nil)
+      var dispatches = 0
+      var foreground = app
+      let runner = ServiceRunner(frontmostApplication: { foreground }, makeScriptDispatcher: {
+        dispatches += 1
+        return ServiceInlineShellTests.shellDispatcher { source in
+          #expect(source.utf8.elementsEqual("  fixture only\n".utf8))
+          return nil
+        }
+      }, openEditor: { Issue.record("Unexpected editor") })
+      runner.loadConfiguration(document)
+      defer { runner.stop() }
+      var context: MachPortSystem.EventTap.Context?
+      let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+        .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+              operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
+      }, frontmost: { foreground }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+      try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+      defer { keyboard.stop(); keyboard.stopRemapping() }
+      let tap = try #require(context)
+      func press(pid: Int64 = 0, repeatOnly: Bool = false) throws -> Bool {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatOnly ? 1 : 0)
+        let consumed = tap.deliver(type: .keyDown, event: event) == nil
+        event.type = .keyUp
+        #expect(tap.deliver(type: .keyUp, event: event) != nil)
+        return consumed
+      }
+      var completed: [String] = []
+      func bind(_ snapshot: ConfigurationDocument? = nil) {
+        let saved = snapshot ?? document
+        runner.loadConfiguration(saved)
+        keyboard.replace(from: saved, activeModeID: nil, shellLocation: location, runShell: { id, pid, token in
+          do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, token)) == .succeeded) }
+          catch { Issue.record(error) }
+          completed.append(id)
+        }, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected ordinary dispatch") })
+      }
+      try InlineShellApproval.approve(manual, at: location)
+      bind()
+      #expect(try !press())
+      try InlineShellApproval.revoke(manual, at: location)
+      try InlineShellApproval.approve(globalReview, at: location)
+      bind()
+      #expect(try !press())
+      try InlineShellApproval.approve(review, at: location)
+      try InlineShellApproval.approve(otherReview, at: location)
+      let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
+      bind()
+      foreground = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
+      try #require(try press())
+      let globalDeadline = ContinuousClock.now + .seconds(2)
+      while completed.isEmpty, ContinuousClock.now < globalDeadline { await Task.yield() }
+      #expect(completed == ["global"])
+      foreground = app
+      let globalReceipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["global"])
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+        try await runner.run("global", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, globalReceipt))
+      }
+      #expect(try !press(pid: 123))
+      #expect(try !press(repeatOnly: true))
+      await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) { try await runner.run("w", cliLocation: location) }
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("w", keyboardShell: (location, review)) }
+      try #require(try press())
+      let deadline = ContinuousClock.now + .seconds(2)
+      while completed.count < 2, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(completed == ["global", "w"] && dispatches == 2)
+      try InlineShellApproval.revoke(review, at: location)
+      #expect(Set(InlineShellApproval.approvedKeyboardReviews(in: document, at: location).keys) == ["global", "second"])
+      #expect(try !press())
+      await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) {
+        try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt))
+      }
+      try InlineShellApproval.approve(review, at: location)
+      #expect(InlineShellApproval.approvedSource(for: receipt, at: location) == nil)
+      bind()
+      var disabled = try #require(document.file)
+      disabled.configurations[0].groups[0].workflows[0].isEnabled = false
+      let disabledBytes = try JSONEncoder().encode(disabled)
+      try disabledBytes.write(to: location.url, options: .atomic)
+      #expect(try !press())
+      let disabledDocument = try ConfigurationReader.parse(disabledBytes)
+      #expect(InlineShellApproval.keyboardReview(in: disabledDocument, at: location, workflow: address, commandID: "s") == nil)
+      #expect(InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location).isEmpty)
+      bind(disabledDocument)
+      #expect(try !press())
+      #expect(dispatches == 2)
+    }
+
     @Test(arguments: ["q", "u"])
     func `scoped import`(key: String) async throws {
       let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
@@ -15,14 +147,31 @@
       let other = try #require(apps.first { $0.bundleIdentifier != app.bundleIdentifier })
       let open = #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"},"meta":{"id":"open","enabled":true,"name":"Open"}}}"#
       let shell = #"{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf example"}},"meta":{"id":"script","name":"Script","enabled":true}}}"#
-      func group(_ id: String, bundle: String, key: String, command: String) -> String {
-        #"{"id":"group-\#(id)","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[{"id":"\#(id)","name":"Example","commands":[\#(command)],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}]}"#
+      let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["identifier"],"value":"fixture-button"}],"meta":{"id":"press","name":"Press","enabled":true}}}"#
+      func menu(_ root: String, _ item: String) -> String {
+        #"{"menuBarCommand":{"meta":{"id":"menu","name":"Menu","enabled":true},"tokens":[{"menuItem":{"name":"\#(root)"}},{"menuItem":{"name":"\#(item)"}}]}}"#
+      }
+      let text = #"{"textCommand":{"kind":{"insertText":{"_0":{"input":"fixture","mode":"Instant","actions":[],"meta":{"id":"t","name":"Text","enabled":true}}}}}}"#
+      let playback = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"g"},{"key":"-","modifiers":["$"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Play"}}}"#
+      let singleOutput = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"g"}]}}},"meta":{"id":"keys","enabled":true,"name":"Tap"}}}"#
+      func group(_ id: String, bundle: String, key: String, command: String, allowRepeat: Bool? = false) -> String {
+        let repeatField = allowRepeat.map { #""allowRepeat":\#($0),"# } ?? ""
+        return #"{"id":"group-\#(id)","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[{"id":"\#(id)","name":"Example","commands":[\#(command)],"trigger":{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}]}"#
       }
       let firstBundle = try #require(app.bundleIdentifier)
       let groups = try [
         group("first", bundle: firstBundle, key: key, command: open),
         group("second", bundle: #require(other.bundleIdentifier), key: key, command: open),
         group("shell", bundle: firstBundle, key: "b", command: shell),
+        group("button", bundle: firstBundle, key: "v", command: button),
+        group("app-menu", bundle: firstBundle, key: "m", command: menu("Example", "Settings")),
+        group("window-menu", bundle: firstBundle, key: "n", command: menu("Window", "Next Tab")),
+        group("default-repeat-menu", bundle: firstBundle, key: "f", command: menu("File", "Example"), allowRepeat: nil),
+        group("explicit-repeat-menu", bundle: firstBundle, key: "r", command: menu("File", "Example"), allowRepeat: true),
+        group("text", bundle: firstBundle, key: "t", command: text),
+        group("pairs", bundle: firstBundle, key: "p", command: playback),
+        group("edges", bundle: firstBundle, key: "e", command: playback, allowRepeat: nil),
+        group("unreviewed-tap", bundle: firstBundle, key: "a", command: singleOutput + "," + menu("File", "Example").replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)),
       ]
       let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       let source = #"[{"id":"c","name":"Example","groups":[\#(groups.joined(separator: ","))]}]"#
@@ -30,6 +179,11 @@
       defer { try? FileManager.default.removeItem(at: url) }
       let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
       let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+      let review = try #require(approved.file).activationReview()
+      for id in ["button", "app-menu", "window-menu", "default-repeat-menu", "explicit-repeat-menu"] {
+        #expect(review.runnableWorkflows.contains { $0.id == id })
+        #expect(review.legacyTriggerWorkflows.contains { $0.id == id })
+      }
       let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
       var context: MachPortSystem.EventTap.Context?
       let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
@@ -54,20 +208,42 @@
           callbacks.append(id)
         })
       }
-      func press(_ label: String) throws -> Bool {
+      func press(_ label: String, expectRepeatPassthrough: Bool = false) throws -> Bool {
         let code = try #require(layout.keyCode(for: label))
         let down = try #require(CGEvent(keyboardEventSource: nil, virtualKey: UInt16(code), keyDown: true))
         down.flags = [.maskNonCoalesced, .maskSecondaryFn]
         down.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
         let consumed = tap.deliver(type: .keyDown, event: down) == nil
+        if expectRepeatPassthrough {
+          down.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+          #expect(tap.deliver(type: .keyDown, event: down) != nil)
+          down.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+        }
         down.type = .keyUp
-        _ = tap.deliver(type: .keyUp, event: down)
+        let release = tap.deliver(type: .keyUp, event: down)
+        if expectRepeatPassthrough { #expect(release != nil) }
         return consumed
       }
       bind(pending)
       #expect(try !press(key))
       bind(approved)
       #expect(try !press("b"))
+      #expect(try !press("v"))
+      #expect(try !press("m"))
+      #expect(try !press("n"))
+      for (id, label) in [("default-repeat-menu", "f"), ("explicit-repeat-menu", "r")] {
+        #expect(try !press(label, expectRepeatPassthrough: true))
+        await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+          try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+        }
+      }
+      #expect(try !press("t"))
+      #expect(try !press("p", expectRepeatPassthrough: true))
+      #expect(try !press("e", expectRepeatPassthrough: true))
+      #expect(try !press("a", expectRepeatPassthrough: true))
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+        try await runner.run("unreviewed-tap", origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+      }
       for (index, target) in [app, other].enumerated() {
         app = target
         let consumed = try press(key)

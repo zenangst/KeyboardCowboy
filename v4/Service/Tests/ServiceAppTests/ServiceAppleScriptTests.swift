@@ -15,7 +15,7 @@ private func appleScriptFixture(_ name: String) -> URL {
     .standardizedFileURL
 }
 
-private func makeDispatcher(
+func makeDispatcher(
   _ inline: @escaping @Sendable (String, String) async throws -> String?,
 ) -> ScriptCommandDispatcher {
   ScriptCommandDispatcher(routes: .init(

@@ -20,8 +20,8 @@ public actor ScriptCommandDispatcher {
   /// The same AppleScript executor is retained for all requests and cache invalidation.
   @MainActor public init(_ environment: RuntimeEnvironment.Mode) {
     let appleScript = AppleScript.Executor(environment)
-    self.routes = Routes(
-      appleScriptInline: { source, key in try await appleScript.execute(source, key: key) },
+    routes = Routes(
+      appleScriptInline: { source, key in try appleScript.execute(source, key: key) },
       appleScriptFile: { path, key in
         try await appleScript.execute(FilePath(path), key: key)
       },
@@ -36,6 +36,14 @@ public actor ScriptCommandDispatcher {
 
   public func clearAppleScriptCache() async {
     await routes.clearAppleScriptCache()
+  }
+
+  /// Resolve consent on the executor's actor, after any wait for the main thread.
+  @MainActor public func executeReviewedAppleScript(id: String, source: () throws -> String) async throws -> String? {
+    try Task.checkCancellation()
+    let output = try await routes.appleScriptInline(source(), id)
+    try Task.checkCancellation()
+    return output
   }
 
   public func execute(_ request: ScriptRequest, interpolation: ScriptInterpolation = .init()) async throws -> String? {
