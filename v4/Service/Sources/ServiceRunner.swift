@@ -23,6 +23,7 @@ final class ServiceRunner {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case savedSystem(SystemCommand.Action)
+    case originalApplication(URL, bundleID: String)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
@@ -45,7 +46,7 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
+      case .openDestination, .originalApplication, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
       case let .appFocus(command): command.tiling != nil
       case let .runWorkflow(_, steps): steps.contains { $0.payload.needsAccessibility }
@@ -253,11 +254,21 @@ final class ServiceRunner {
       try await ServiceWorkflowContext.capture($0, in: $1)
     },
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
+    runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
+    openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
+      guard Bundle(url: url)?.bundleIdentifier == id else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+      _ = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+      return true
+    },
     openEditor: @escaping @MainActor () async throws -> Void,
   ) {
     self.captureContext = captureContext
     let windows = ServiceWindowCommands()
     let runSavedSystemAction = runSavedSystemAction ?? windows.runSystem
+    let runApplication = runApplication ?? { action, bundle, modifiers in
+      try await HostOpen.runApplication(action, bundleID: bundle, modifiers: modifiers, openEditor: openEditor)
+    }
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
     let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
@@ -354,6 +365,8 @@ final class ServiceRunner {
             output = resolved.output
           case let .openDestination(url, bundleID):
             changed = try await openDestination(url, bundleID)
+          case let .originalApplication(url, bundleID):
+            changed = try await openOriginalApplication(url, bundleID)
           case let .application(action, bundleID, modifiers):
             if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
                modifiers.isDisjoint(with: [.background, .hidden]),
@@ -363,12 +376,7 @@ final class ServiceRunner {
             {
               changed = focused
             } else {
-              changed = try await HostOpen.runApplication(
-                action,
-                bundleID: bundleID,
-                modifiers: modifiers,
-                openEditor: openEditor,
-              )
+              changed = try await runApplication(action, bundleID, modifiers)
             }
           case let .text(insertion):
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
@@ -422,7 +430,9 @@ final class ServiceRunner {
           }
           state.changed = state.changed || changed
           return .init(snapshot: state, output: output)
-        }))
+        },
+      ),
+    )
   }
 
   static func executeMenuBar(
@@ -468,6 +478,16 @@ final class ServiceRunner {
 
     var workflow = try savedWorkflow(id)
     var support = file.executionSupport(for: workflow)
+    let fromOriginalBinding: Bool
+    if case .keyboardTrigger = origin, workflow.reviewedOriginalKeyCode != nil {
+      guard file.keyboardActivations().contains(where: { $0.originalKey != nil && $0.workflowID == id }) else {
+        throw .unsupportedWorkflow
+      }
+
+      fromOriginalBinding = true
+    } else {
+      fromOriginalBinding = false
+    }
     if fromEditor, let blocker = support.editorRunBlocker { throw Self.failure(for: blocker) }
 
     let isReplay: Bool
@@ -475,6 +495,7 @@ final class ServiceRunner {
       switch origin {
       case .manual: break
       case .keyboardTrigger where workflow.keyboardActivation != nil: break
+      case .keyboardTrigger where fromOriginalBinding: break
       default: throw .unsupportedWorkflow
       }
       guard let lastWorkflowID else { return .noOp }
@@ -491,13 +512,20 @@ final class ServiceRunner {
     }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
-    let steps = try Self.makeSteps(supported, workflowID: workflow.id) { workflowID, commandID throws(ServiceIPC.Failure) in
-      guard origin == .manual, !fromEditor, !isReplay, let cliLocation,
-            cliLocation.isDefault, cliLocation.url.isFileURL else { throw .unsupportedWorkflow }
+    let steps: [WorkflowRuntime.Step<Action>]
+    if fromOriginalBinding {
+      guard supported.count == 1, let original = workflow.reviewedOriginalOpen else { throw .unsupportedWorkflow }
 
-      return try ApprovedInlineShell(
-        document: configuration, location: cliLocation, workflowID: workflowID, commandID: commandID,
-      )
+      steps = [.init(metadata: original.command.meta, payload: .originalApplication(original.url, bundleID: original.command.application.bundleIdentifier))]
+    } else {
+      steps = try Self.makeSteps(supported, workflowID: workflow.id) { workflowID, commandID throws(ServiceIPC.Failure) in
+        guard origin == .manual, !fromEditor, !isReplay, let cliLocation,
+              cliLocation.isDefault, cliLocation.url.isFileURL else { throw .unsupportedWorkflow }
+
+        return try ApprovedInlineShell(
+          document: configuration, location: cliLocation, workflowID: workflowID, commandID: commandID,
+        )
+      }
     }
     guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow

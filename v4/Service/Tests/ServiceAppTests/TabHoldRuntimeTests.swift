@@ -6,6 +6,19 @@ import Testing
 
 struct TabHoldRuntimeTests {
   @MainActor
+  @Test func `active Tab requires both launch opt-in and an enabled shared tap`() {
+    for optedIn in [false, true] {
+      for tapEnabled in [false, true] {
+        let status = ModifierRemapRuntime.runtimeStatus(requested: true, tapEnabled: tapEnabled, optedIn: optedIn,
+                                                        draining: false, inactiveReason: .notOptedIn)
+        #expect(status.tabOptedIn == optedIn)
+        #expect(status.tapEnabled == tapEnabled)
+        #expect(status.tabInactiveReason == (!optedIn ? .notOptedIn : tapEnabled ? nil : .tapUnavailable))
+      }
+    }
+  }
+
+  @MainActor
   @Test func `running v3 blocks Tab preset before starting shared tap`() {
     let keyboard = KeyboardActivation()
     let runtime = ModifierRemapRuntime(keyboard: keyboard, isV3Running: { true })

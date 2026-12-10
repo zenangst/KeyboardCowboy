@@ -132,7 +132,8 @@ extension SidebarSplit {
       let chord = chordName(keyCode: route.chord.keyCode, modifiers: route.chord.modifiers.map(\.rawValue))
       Text("Keyboard trigger: \(chord).").font(.caption)
       if route.originalKey != nil {
-        Text("Original binding: left modifiers only. Consumes the press and repeats; passes the release.").font(.caption)
+        if route.chord.modifiers.contains(.command) { Text("Left modifiers only.").font(.caption) }
+        Text("Original binding: consumes the press and repeats; passes the release.").font(.caption)
       } else if route.chord.consumesInput == true {
         Text("Consumes the matched keystroke.").font(.caption)
       }

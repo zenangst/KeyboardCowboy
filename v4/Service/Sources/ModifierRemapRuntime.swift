@@ -29,7 +29,7 @@ final class ModifierRemapRuntime {
     var preflight: @MainActor () throws -> Void = TabHoldActions.preflight
     var post: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
     var enqueue: (@escaping @MainActor () async -> Void) -> Void = { work in Task { await work() } }
-    var openSpotlight: @MainActor () async throws -> Void = TabHoldActions.openSpotlight
+    var openSpotlight: @MainActor () throws -> Void = TabHoldActions.openSpotlight
     var openRex: @MainActor () async throws -> Void = TabHoldActions.openRex
   }
 
@@ -76,14 +76,21 @@ final class ModifierRemapRuntime {
   private var tabInactiveReason: TabReason = .notOptedIn
 
   func runtimeStatus(requested: Bool) -> ServiceIPC.Status.Remapping {
-    let tapEnabled = keyboard.isRemappingTapEnabled
-    let reason: TabReason? = if isTabPresetDraining, tapEnabled { .draining }
+    Self.runtimeStatus(requested: requested, tapEnabled: keyboard.isRemappingTapEnabled, optedIn: isTabPresetOptedIn,
+                       draining: isTabPresetDraining, inactiveReason: tabInactiveReason, tabLastOutcome: tabOutcome)
+  }
+
+  static func runtimeStatus(requested: Bool, tapEnabled: Bool, optedIn: Bool, draining: Bool,
+                            inactiveReason: ServiceIPC.Status.Remapping.TabInactiveReason,
+                            tabLastOutcome: ServiceIPC.Status.Remapping.TabOutcome? = nil) -> ServiceIPC.Status.Remapping
+  {
+    let reason: TabReason? = if draining, tapEnabled { .draining }
     else if !requested { .remappingOff }
-    else if !isTabPresetOptedIn { tabInactiveReason }
+    else if !optedIn { inactiveReason }
     else if !tapEnabled { .tapUnavailable }
     else { nil }
-    return .init(requested: requested, tapEnabled: tapEnabled, tabOptedIn: isTabPresetOptedIn, tabInactiveReason: reason,
-                 tabLastOutcome: tabOutcome)
+    return .init(requested: requested, tapEnabled: tapEnabled, tabOptedIn: optedIn, tabInactiveReason: reason,
+                 tabLastOutcome: tabLastOutcome)
   }
 
   private var wantsTap: Bool { input.session.rule != nil || layerInput.layer != nil || isTabPresetOptedIn }
@@ -620,7 +627,7 @@ final class ModifierRemapRuntime {
 
         if self.tabAttempt == tabAttempt { tabOutcome = .dispatched }
         do {
-          if effect == .openSpotlight { try await tabHost.openSpotlight() }
+          if effect == .openSpotlight { try tabHost.openSpotlight() }
           else { try await tabHost.openRex() }
         } catch {
           if self.tabAttempt == tabAttempt { tabOutcome = .launchFailed }

@@ -28,7 +28,7 @@ final class KeyboardActivation {
   )?
   private var peek: Peek?
   private var pending: Task<Void, Never>?
-  private var original: OriginalBinding?
+  private var original = OriginalInput()
   private var originalLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
@@ -61,13 +61,15 @@ final class KeyboardActivation {
     let sequences = file.keyboardSequenceActivations().filter { $0.sequence.leaderKey != true || canReplay }
     guard !routes.isEmpty || !sequences.isEmpty, checkPermissions() else { return }
 
-    if let route = routes.first(where: { $0.originalKey != nil }), let key = route.originalKey,
-       let bundle = route.chord.bundleIdentifier,
-       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
-       layout.keyCode(for: key) == Int(route.chord.keyCode)
+    if routes.contains(where: { $0.originalKey != nil }),
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     {
       originalLayout = layout
-      original = OriginalBinding(id: route.workflowID, code: route.chord.keyCode, bundle: bundle)
+      original.routes = routes.compactMap { route in
+        guard let key = route.originalKey, layout.keyCode(for: key) == Int(route.chord.keyCode) else { return nil }
+
+        return OriginalBinding(id: route.workflowID, code: route.chord.keyCode, bundle: route.chord.bundleIdentifier)
+      }
     }
     let singleRoutes = routes.filter { $0.originalKey == nil }.map { route in
       let flags = route.chord.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
@@ -109,7 +111,7 @@ final class KeyboardActivation {
     }
     let allRules = rules + sequenceRules
     let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in route.peek.map { (route.workflowID, $0) } })
-    binding = (MatchingSession(rules: allRules), original != nil || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run)
+    binding = (MatchingSession(rules: allRules), !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run)
     if !sequences.isEmpty || !peeks.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
@@ -267,7 +269,7 @@ final class KeyboardActivation {
     var matchesForward = true
     let rawSignature = Self.signature(for: event)
     let forwards = Self.route(event, remap: { event in
-      if original?.suppressRepeat(event.type, isRepeat: event.isRepeat) == true { return false }
+      if original.suppressRepeat(event.type, isRepeat: event.isRepeat) { return false }
       if let peek {
         switch peek.receive(event, release: binding?.releasePeek) {
         case .released:
@@ -308,19 +310,17 @@ final class KeyboardActivation {
   }
 
   private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?) -> Bool {
-    if let original {
-      guard let app = NSWorkspace.shared.frontmostApplication,
-            original.matches(code: event.keyCode, flags: event.event.flags, bundleID: app.bundleIdentifier),
-            originalLayout?.isCurrent == true, let run = binding?.run else { return true }
-
-      self.original?.matched = true
-      enqueue(original.id, pid: app.processIdentifier, run: run)
-      return false
-    }
     guard pending == nil, let signature = Self.signature(for: event),
           let app = NSWorkspace.shared.frontmostApplication else { return true }
 
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
+    if binding?.matcher.pendingChordCount == 0, let run = binding?.run,
+       let id = original.claim(code: event.keyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
+                               layoutIsCurrent: originalLayout?.isCurrent == true)
+    {
+      enqueue(id, pid: app.processIdentifier, run: run)
+      return false
+    }
     guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
                                                  pid: app.processIdentifier, bundleID: app.bundleIdentifier)
     else { return true }
@@ -416,7 +416,7 @@ final class KeyboardActivation {
   }
 
   private func clearBinding(replayLeader: Bool) {
-    original = nil
+    original = .init()
     originalLayout = nil
     abandonSequence(replay: replayLeader)
     cancelPeek()

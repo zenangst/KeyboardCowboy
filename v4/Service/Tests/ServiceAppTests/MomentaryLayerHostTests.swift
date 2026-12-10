@@ -72,8 +72,7 @@ private final class LayerFixture {
   }
 
   func send(_ key: UInt16, _ phase: Remap.Event.Phase, _ milliseconds: Int,
-            flags: CGEventFlags = [], timestamp: UInt64? = nil) throws -> Bool
-  {
+            flags: CGEventFlags = [], timestamp: UInt64? = nil) throws -> Bool {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: phase != .up))
     event.flags = flags
     if let timestamp { event.timestamp = timestamp }
