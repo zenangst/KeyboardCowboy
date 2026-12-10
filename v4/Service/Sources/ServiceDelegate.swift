@@ -312,6 +312,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     keyboard.replace(
       from: configuration, activeModeID: keyboardModeID,
       shellLocation: configurationLocation,
+      canRunShell: { [weak self] in self?.runner.canRunKeyboardShell == true },
       runShell: { [weak self] id, pid, review in
         guard let self, let location = configurationLocation else { return }
 

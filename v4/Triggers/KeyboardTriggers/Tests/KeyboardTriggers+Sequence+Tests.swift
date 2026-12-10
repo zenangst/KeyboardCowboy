@@ -47,7 +47,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .milliseconds(100), frontmostBundleIdentifier: app) == .exact("app-ab"))
   #expect(session.receive(a, at: .seconds(1), frontmostBundleIdentifier: app, enabledModeIDs: ["mode"]) == .partial)
   #expect(session.receive(b, at: .milliseconds(1100), frontmostBundleIdentifier: app, enabledModeIDs: ["mode"])
-    == .exact("mode-ab"))
+    == .exact("app-ab"))
   var reversed = Triggers.SequenceSession(matcher: .init(rules: [ordinary, globalSequence]), timeout: .seconds(1))
   #expect(reversed.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
 }

@@ -43,6 +43,11 @@ private struct ShellReviewSheet: View {
         .accessibilityHeading(.h1)
       Text(draft.name).font(.subheadline)
       Text("Approval applies only to the exact source below for this command. It does not run the script or approve configuration activation.")
+      if draft.review.executableShellArguments != nil {
+        Text("Launch the saved executable path directly using its shebang. Editing the file at that path does not require new approval.")
+      } else if draft.review.usesLegacyDirectShell {
+        Text("Launch mode: run the saved executable paths directly with literal arguments. Changes to an executable at the same path do not require a new review.")
+      }
       ScrollView([.horizontal, .vertical]) {
         Text(verbatim: draft.review.source)
           .font(.body.monospaced())

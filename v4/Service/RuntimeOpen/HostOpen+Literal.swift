@@ -11,7 +11,8 @@ package extension HostOpen {
   static func openLiteral(_ url: URL, in bundleID: String?, openEditor: () async throws -> Void) async throws -> Bool {
     try Task.checkCancellation()
     if isHost(bundleID) || (bundleID == nil && url.isFileURL
-      && url.resolvingSymlinksInPath().standardizedFileURL == Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL) {
+      && url.resolvingSymlinksInPath().standardizedFileURL == Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL)
+    {
       try await openEditor()
       return true
     }
@@ -32,6 +33,7 @@ package extension HostOpen {
   @MainActor
   static func runApplication(
     _ action: Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier>,
+    savedURL: URL? = nil,
     openEditor: () async throws -> Void,
   ) async throws -> Bool {
     try Task.checkCancellation()
@@ -70,18 +72,26 @@ package extension HostOpen {
       try await openEditor()
       return true
     }
-    _ = try await launchApplication(bundleID: bundleID, modifiers: modifiers)
+    _ = try await launchApplication(bundleID: bundleID, modifiers: modifiers, savedURL: savedURL)
     return true
   }
 
   @MainActor
   static func launchApplication(
-    bundleID: String, modifiers: Set<Command.Application.Modifier>,
+    bundleID: String, modifiers: Set<Command.Application.Modifier>, savedURL: URL? = nil,
   ) async throws -> NSRunningApplication {
     try Task.checkCancellation()
     let workspace = NSWorkspace.shared
-    guard let application = workspace.urlForApplication(withBundleIdentifier: bundleID)
-    else { throw LiteralError.applicationNotFound }
+    let application: URL
+    if let savedURL {
+      guard Bundle(url: savedURL)?.bundleIdentifier == bundleID else { throw LiteralError.applicationNotFound }
+
+      application = savedURL
+    } else {
+      guard let found = workspace.urlForApplication(withBundleIdentifier: bundleID) else { throw LiteralError.applicationNotFound }
+
+      application = found
+    }
 
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = !modifiers.contains(.background)

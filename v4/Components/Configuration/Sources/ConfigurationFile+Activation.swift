@@ -837,7 +837,7 @@ public extension ConfigurationDocument.Workflow {
 
         append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
-        guard command.supportsSavedDestination(variables: variables),
+        guard row.preservesSavedNotification(command.meta, kind: "openCommand"), command.supportsSavedDestination(variables: variables),
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
         else { return .unsupported }
 
@@ -860,6 +860,8 @@ public extension ConfigurationDocument.Workflow {
 
         append(.shortcut(command), metadata: command.meta)
       case let .script(command):
+        guard row.preservesSavedNotification(command.meta, kind: "scriptCommand") else { return .unsupported }
+
         if command.isSupportedInlineAppleScript {
           append(.appleScript(command), metadata: command.meta)
         } else {
@@ -902,6 +904,22 @@ public extension ConfigurationDocument.Workflow {
       }
     }
     return .steps(steps)
+  }
+}
+
+private extension ConfigurationDocument.CommandRow {
+  func preservesSavedNotification(_ metadata: Command.Metadata, kind: String) -> Bool {
+    guard metadata.supportsSavedCommandNotification else { return false }
+    guard let legacyPayload else { return true }
+
+    // Older imports could decode an unknown option as nil. Check the retained bytes before dispatch.
+    let data = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
+          let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]],
+          let meta = envelope[kind]?["meta"] as? [String: Any] else { return false }
+    guard let option = meta["notification"], !(option is NSNull) else { return metadata.notification == nil }
+
+    return (option as? String) == Command.Notification.capsule.rawValue && metadata.notification == .capsule
   }
 }
 

@@ -1,4 +1,4 @@
-import Configuration
+@testable import Configuration
 import Foundation
 import ScriptingFeature
 @testable import ServiceApp
@@ -61,7 +61,7 @@ func `saved apple script output reaches later text step`(format: String) async t
 
   if format == "Legacy" {
     #expect(script.meta.delay == 125)
-    #expect(script.meta.notification == .bezel)
+    #expect(script.meta.notification == .capsule)
     #expect(workflow.commands.first?.legacyPayload?.source.contains(#""kind": "scpt""#) == true)
   }
 
@@ -156,6 +156,122 @@ func `saved apple script in manual service runner`(expectedFailure: ServiceIPC.F
   let file = try #require(oldImport.file)
   #expect(!file.requiresActivationReview)
   #expect(file.activationReview().runnableWorkflows.isEmpty)
+}
+
+@MainActor
+struct SavedCommandCapsuleTests {
+  @Test func `retained unknown notification cannot become a notification-free command`() async throws {
+    let source = try ConfigurationReader.load(from: appleScriptFixture("Saved"))
+    let document = try await ConfigurationWriter.prepareEdit(in: source) { file in
+      var workflow = file.configurations[0].groups[0].workflows[0]
+      workflow.commands.removeLast()
+      workflow.commands[0].legacyPayload = LegacyJSON(#"{"scriptCommand":{"meta":{"notification":"future"}}}"#)
+      file.configurations[0].groups[0].workflows[0] = workflow
+    }.document
+    #expect(document.file?.activationReview().runnableWorkflows.isEmpty == true)
+  }
+
+  @Test(arguments: ["capsule", "bezel", "commandPanel", "unknown"])
+  func `only capsule shell metadata enters individual review`(option: String) async throws {
+    let source = #"""
+    [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Fixture","workflows":[
+      {"id":"shell","name":"Shell","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture"}},
+        "meta":{"id":"step","name":"Shell","enabled":true,"notification":"\#(option)"}}}]}
+    ]}]}]
+    """#
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+    try location.prepareForObservation()
+    let url = home.appending(path: "legacy.json")
+    try Data(source.utf8).write(to: url)
+    let preview = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+    let row = try #require(document.configurations.first?.groups.first?.workflows.first?.commands.first)
+    #expect((row.editableLiteralInlineShell != nil) == (option == "capsule"))
+    #expect((row.inlineShellRevision != nil) == (option == "capsule"))
+    #expect(row.legacyPayload?.source.contains("\"\(option)\"") == true)
+    let opaque = ConfigurationDocument.CommandRow(
+      id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+      content: .unsupported, legacyPayload: row.legacyPayload,
+    )
+    #expect((opaque.editableLiteralInlineShell != nil) == (option == "capsule"))
+    if let archived = opaque.editableLiteralInlineShell {
+      let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "shell")
+      let restored = try await ConfigurationWriter.prepareEdit(in: document) { file in
+        file.configurations[0].groups[0].workflows[0].commands[0] = opaque
+        try file.setLiteralInlineShellSource(archived.source, commandID: row.id, at: address)
+      }.document
+      let restoredRow = try #require(restored.configurations.first?.groups.first?.workflows.first?.commands.first)
+      #expect(restoredRow.editableLiteralInlineShell?.command == row.editableLiteralInlineShell?.command)
+      #expect(restoredRow.inlineShellRevision != nil && restoredRow.inlineShellRevision != row.inlineShellRevision)
+    }
+    let runner = ServiceRunner(presentCapsule: { _, _ in Issue.record("Unexpected presentation"); return false }, makeScriptDispatcher: {
+      Issue.record("Unapproved shell reached dispatch")
+      return makeDispatcher { _, _ in nil }
+    }, openEditor: { Issue.record("Unexpected Editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(document)
+    await #expect(throws: option == "capsule" ? ServiceIPC.Failure.inlineShellApprovalRequired : .unsupportedWorkflow) {
+      try await runner.run("shell", cliLocation: location)
+    }
+  }
+
+  @Test(arguments: ["quick", "slow", "failure", "cancel", "website", "bezel", "commandPanel"])
+  func `ordinary saved command dispatches the retained notification`(scenario: String) async throws {
+    let url = appleScriptFixture("Legacy")
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    let document = try await ConfigurationWriter.prepareEdit(in: imported) { file in
+      var workflow = file.configurations[0].groups[0].workflows[0]
+      workflow.commands.removeLast()
+      let row = workflow.commands[0]
+      guard case var .script(script) = row.content else { throw CocoaError(.coderInvalidValue) }
+
+      script.meta.delay = nil
+      if scenario != "quick" { script.meta.variableName = nil }
+      if scenario == "bezel" { script.meta.notification = .bezel }
+      if scenario == "commandPanel" { script.meta.notification = .commandPanel }
+      workflow.commands[0] = .init(id: row.id, name: row.name, isEnabled: true, kind: nil, content: scenario == "website"
+        ? .open(.init(path: "https://example.invalid/", meta: .init(name: "", notification: .capsule))) : .script(script))
+      file.configurations[0].groups[0].workflows[0] = workflow
+    }.document
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+    var events: [SavedCommandCapsule.Event] = []
+    var effects = 0
+    let runner = ServiceRunner(presentCapsule: { _, event in events.append(event); return true }, makeScriptDispatcher: {
+      effects += 1
+      return makeDispatcher { _, _ in
+        if scenario == "slow" { try await Task.sleep(for: .milliseconds(750)) }
+        if scenario == "cancel" { throw CancellationError() }
+        if scenario == "failure" { throw CocoaError(.coderInvalidValue) }
+        return "\nfixture\n"
+      }
+    }, openSavedDestination: { _, _ in
+      effects += 1
+      return true
+    }, openEditor: { Issue.record("Unexpected Editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    switch scenario {
+    case "bezel", "commandPanel":
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run(workflowID) }
+      #expect(events.isEmpty && effects == 0)
+    case "cancel":
+      await #expect(throws: ServiceIPC.Failure.runCancelled) { try await runner.run(workflowID) }
+      #expect(events.isEmpty && effects == 1)
+    case "failure":
+      await #expect(throws: ServiceIPC.Failure.workflowFailed) { try await runner.run(workflowID) }
+      #expect(events == [.failure(CocoaError(.coderInvalidValue).localizedDescription)])
+    default:
+      #expect(try await runner.run(workflowID) == .succeeded)
+      let expected: [SavedCommandCapsule.Event] = switch scenario {
+      case "quick": [.success("\nfixture\n")]
+      case "website": [.success("https://example.invalid/")]
+      default: [.running, .success("AppleScript result fixture")]
+      }
+      #expect(effects == 1 && events == expected)
+    }
+  }
 }
 
 @Test(arguments: [

@@ -9,6 +9,10 @@ public extension KeyboardTriggers {
     private let keepPressedLeaderUntilRelease: Bool
     private var lastKeyRelease: Duration?
     private var prefix: [Signature] = []
+    private var ownsPrefix = false
+    private var retainedModifiers: UInt64 = 0
+    private var retainedAfterCompletion = false
+    public private(set) var retainsAcrossFocus = false
     private var lastInput: Duration?
     private var app: String?
     private var modes: [String] = []
@@ -95,35 +99,43 @@ public extension KeyboardTriggers {
       _ signature: Signature,
       at time: Duration, frontmostBundleIdentifier: String?,
       enabledModeIDs: [String] = [],
+      canRunWorkflow: ((String) -> Bool)? = nil,
     ) -> Decision {
+      modifiersChanged(flags: signature.flags)
       repeating = nil
       pendingHold = nil
       pendingRelease = nil
       if let lastInput {
         // The hold itself does not use up the time budget for the next key.
         let nextKeyWindow = max(lastInput, heldPrefix?.readyAt ?? lastInput)
-        if time < nextKeyWindow || (time - nextKeyWindow >= timeout && !(keepPressedLeaderUntilRelease && pressedLeader != nil))
+        if time < nextKeyWindow || (time - nextKeyWindow >= timeout && retainedModifiers == 0 && !(keepPressedLeaderUntilRelease && pressedLeader != nil))
           || leaderExpired(at: time)
-          || app != frontmostBundleIdentifier || modes != enabledModeIDs
+          || (!retainsAcrossFocus && (app != frontmostBundleIdentifier || modes != enabledModeIDs))
         {
           clearPrefix()
         }
       }
 
       prefix.append(signature)
-      var result = resolve(signature, app: frontmostBundleIdentifier, modes: enabledModeIDs)
+      var result = resolve(signature, app: frontmostBundleIdentifier, modes: enabledModeIDs, canRunWorkflow: canRunWorkflow)
       if keepPressedLeaderUntilRelease, let leader, let rule = result.rule, rule.leaderKey, let minimum = rule.holdDuration,
          time - leader.startedAt < minimum { result = (.noMatch, nil) }
       if result.decision.match == .noMatch, prefix.count > 1 {
         clearPrefix()
         prefix = [signature]
-        result = resolve(signature, app: frontmostBundleIdentifier, modes: enabledModeIDs)
+        result = resolve(signature, app: frontmostBundleIdentifier, modes: enabledModeIDs, canRunWorkflow: canRunWorkflow)
       }
 
       let decision = result.decision
       if prefix.count > 1, decision.match != .noMatch { leader?.used = true }
       if decision.match == .partial {
+        ownsPrefix = decision.disposition == .suppress && (prefix.count == 1 || ownsPrefix)
         if prefix.count == 1, let rule = result.rule, !rule.passthrough {
+          if rule.retainWhileModifierHeld, !rule.leaderKey, rule.holdDuration == nil {
+            retainedModifiers = signature.workflowSignature.flags
+            retainsAcrossFocus = retainedModifiers != 0 && (rule.allowedBundleIdentifiers.isEmpty ||
+              (rule.allowedBundleIdentifiers.contains("*") && !rule.allowedBundleIdentifiers.contains(frontmostBundleIdentifier ?? "")))
+          }
           if let duration = rule.holdDuration, duration > .zero, !keepPressedLeaderUntilRelease || !rule.leaderKey {
             heldPrefix = .init(keyCode: signature.keyCode, readyAt: time + duration)
           } else if rule.leaderKey {
@@ -132,7 +144,7 @@ public extension KeyboardTriggers {
             {
               clearPrefix()
               suppressedKeyCodes.insert(signature.keyCode)
-              return Decision(match: .noMatch, disposition: .suppress, immediateReplay: signature)
+              return Decision(match: .noMatch, disposition: .suppress, replayTaps: [signature])
             }
             leader = .init(signature: signature, startedAt: time)
           }
@@ -140,8 +152,8 @@ public extension KeyboardTriggers {
         lastInput = time
         app = frontmostBundleIdentifier
         modes = enabledModeIDs
-      } else if case .exact = decision.match, let leader, leader.releasedAt == nil {
-        // A still-pressed leader can start another continuation.
+      } else if case .exact = decision.match, retainedModifiers != 0 || pressedLeader != nil {
+        retainedAfterCompletion = retainedModifiers != 0
         prefix.removeLast(prefix.count - 1)
         lastInput = time
       } else {
@@ -177,15 +189,15 @@ public extension KeyboardTriggers {
     private mutating func resolve(
       _ signature: Signature,
       app: String?,
-      modes: [String],
+      modes: [String], canRunWorkflow: ((String) -> Bool)?,
     ) -> (decision: Decision, rule: Rule?) {
-      let exact = matcher.matchSequence(prefix, frontmostBundleIdentifier: app, enabledModeIDs: modes)
+      let exact = matcher.matchSequence(prefix, frontmostBundleIdentifier: app, enabledModeIDs: modes, ownsPrefix: ownsPrefix, canRunWorkflow: canRunWorkflow)
       guard exact.decision.match == .noMatch, useLegacyFunctionKeyFallback else { return exact }
 
       let index = prefix.count - 1
       for candidate in signature.functionKeyFallbacks {
         prefix[index] = candidate
-        let result = matcher.matchSequence(prefix, frontmostBundleIdentifier: app, enabledModeIDs: modes)
+        let result = matcher.matchSequence(prefix, frontmostBundleIdentifier: app, enabledModeIDs: modes, ownsPrefix: ownsPrefix, canRunWorkflow: canRunWorkflow)
         if result.decision.match != .noMatch { return result }
       }
       prefix[index] = signature
@@ -219,11 +231,12 @@ public extension KeyboardTriggers {
     /// A repeat never starts, advances, or extends a pending sequence.
     public mutating func receiveRepeat(
       _ signature: Signature, frontmostBundleIdentifier: String?, enabledModeIDs: [String] = [],
+      canRunWorkflow: (String) -> Bool = { _ in true },
     ) -> Decision {
       let disposition: Decision.Disposition = suppressedKeyCodes.contains(signature.keyCode) ? .suppress : .passThrough
       guard let repeating else { return Decision(match: .noMatch, disposition: disposition) }
 
-      if repeating.app != frontmostBundleIdentifier || repeating.modes != enabledModeIDs
+      if !canRunWorkflow(repeating.workflowID) || repeating.app != frontmostBundleIdentifier || repeating.modes != enabledModeIDs
         || (repeating.signature.keyCode == signature.keyCode && repeating.signature != signature)
       {
         self.repeating = nil
@@ -296,14 +309,25 @@ public extension KeyboardTriggers {
     /// restores the original context. Cancel pending matches without discarding
     /// physical key-up suppression or an armed release follow-up.
     public mutating func invalidateMatchingContext() {
-      clearPrefix()
+      if !retainsAcrossFocus { clearPrefix() }
       pendingHold = nil
       repeating = nil
+    }
+
+    public mutating func modifiersChanged(flags: UInt64) {
+      guard retainedModifiers != 0 else { return }
+
+      retainedModifiers &= flags
+      if retainedModifiers == 0 {
+        if retainedAfterCompletion { clearPrefix() }
+        else { retainsAcrossFocus = false }
+      }
     }
 
     /// Clear the sequence and key pairings when the host loses the input stream,
     /// such as on tap disruption or capture handoff.
     public mutating func reset() {
+      clearPrefix()
       invalidateMatchingContext()
       lastKeyRelease = nil
       suppressedKeyCodes.removeAll(keepingCapacity: true)
@@ -311,6 +335,10 @@ public extension KeyboardTriggers {
     }
 
     private mutating func clearPrefix() {
+      ownsPrefix = false
+      retainedModifiers = 0
+      retainedAfterCompletion = false
+      retainsAcrossFocus = false
       prefix.removeAll(keepingCapacity: true)
       lastInput = nil
       app = nil

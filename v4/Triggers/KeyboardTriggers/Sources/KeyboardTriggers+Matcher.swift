@@ -1,16 +1,16 @@
 public extension KeyboardTriggers {
   struct Matcher: Sendable {
     private let rulesBySignature: [Signature: [Rule]]
+    private let rootsWithUnavailableContinuations: Set<Signature>
 
     public init(rules: [Rule]) {
-      rulesBySignature = Dictionary(
-        grouping: rules.filter { $0.isGroupEnabled && $0.isWorkflowEnabled },
-        by: \.signature,
-      )
+      let enabled = rules.filter { $0.isGroupEnabled && $0.isWorkflowEnabled }
+      rulesBySignature = Dictionary(grouping: enabled, by: \.signature)
+      rootsWithUnavailableContinuations = Set(enabled.lazy.filter { !$0.isAvailable && !$0.isSingleKey }.map(\.signature))
     }
 
-    /// For each active mode, try app-specific then global bindings. Then try
-    /// the same scopes without a mode. The last eligible rule wins a tie.
+    /// App-specific bindings precede global bindings; within each scope, active mode order
+    /// precedes modeless bindings. The last eligible rule wins a tie.
     public func match(
       _ signature: Signature,
       frontmostBundleIdentifier: String?,
@@ -18,16 +18,18 @@ public extension KeyboardTriggers {
     ) -> String? {
       guard let rules = rulesBySignature[signature] else { return nil }
 
-      return Self.winner(
+      let rule = Self.winner(
         in: rules,
         frontmostBundleIdentifier: frontmostBundleIdentifier,
         enabledModeIDs: enabledModeIDs,
         accepting: \.isSingleKey,
-      )?.workflowID
+      )
+      return rule?.isAvailable == true ? rule?.workflowID : nil
     }
 
     func matchSequence(
-      _ signatures: [Signature], frontmostBundleIdentifier: String?, enabledModeIDs: [String],
+      _ signatures: [Signature], frontmostBundleIdentifier: String?, enabledModeIDs: [String], ownsPrefix: Bool = false,
+      canRunWorkflow: ((String) -> Bool)? = nil,
     ) -> (decision: Decision, rule: Rule?) {
       guard let first = signatures.first, let rules = rulesBySignature[first] else { return (.noMatch, nil) }
 
@@ -38,16 +40,48 @@ public extension KeyboardTriggers {
       func isPartial(_ rule: Rule) -> Bool {
         suffix.count < rule.continuation.count + (rule.endsWithAnyKey ? 1 : 0)
       }
-      guard let rule = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier,
-                                   enabledModeIDs: enabledModeIDs, isFallback: usesWildcard,
-                                   isPartial: isPartial,
-                                   accepting: {
-                                     usesWildcard($0) ? $0.continuation.elementsEqual(suffix.dropLast())
-                                       : $0.continuation.starts(with: suffix)
-                                   }) else { return (.noMatch, nil) }
+      func matchesPath(_ rule: Rule) -> Bool {
+        usesWildcard(rule) ? rule.continuation.elementsEqual(suffix.dropLast()) : rule.continuation.starts(with: suffix)
+      }
+      let checksAvailability = rootsWithUnavailableContinuations.contains(first) || canRunWorkflow != nil
+      func available(_ rule: Rule) -> Bool {
+        rule.isAvailable && (canRunWorkflow?(rule.workflowID) ?? true)
+      }
+      guard var rule = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
+                                   isFallback: usesWildcard, isPartial: isPartial, accepting: matchesPath) else { return (.noMatch, nil) }
 
+      let blocked: Decision = ownsPrefix ? Decision(match: .unavailable, disposition: .suppress) : .noMatch
+      if checksAvailability, isPartial(rule) {
+        // Only a reachable leaf in the winning scope can own the partial. An unavailable
+        // sibling reserves its own continuation, without displacing a usable sibling.
+        let scoped = frontmostBundleIdentifier.map(rule.allowedBundleIdentifiers.contains) == true
+        let mode = enabledModeIDs.first(where: rule.modeIDs.contains)
+        let reachable = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
+                                    isPartial: isPartial)
+        { candidate in
+          guard matchesPath(candidate), isPartial(candidate), available(candidate),
+                (frontmostBundleIdentifier.map(candidate.allowedBundleIdentifiers.contains) == true) == scoped,
+                enabledModeIDs.first(where: candidate.modeIDs.contains) == mode else { return false }
+
+          let leaf = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs) {
+            $0.continuation == candidate.continuation && $0.endsWithAnyKey == candidate.endsWithAnyKey
+          }
+          return leaf.map(available) == true
+        }
+        guard let reachable else {
+          // Inside an owned path the next key may still distinguish a saved leaf from a miss.
+          return ownsPrefix ? (Decision(match: .partial, disposition: .suppress, consumesPrefix: true), nil) : (.noMatch, nil)
+        }
+
+        rule = reachable
+      }
+      guard available(rule) else { return (blocked, nil) }
+
+      let shared = isPartial(rule) && checksAvailability &&
+        Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
+                    accepting: { !available($0) && matchesPath($0) }) != nil
       let decision = Decision(match: isPartial(rule) ? .partial : .exact(rule.workflowID),
-                              disposition: rule.passthrough ? .passThrough : .suppress)
+                              disposition: rule.passthrough ? .passThrough : .suppress, consumesPrefix: shared || rule.retainWhileModifierHeld)
       return (decision, rule)
     }
 
@@ -66,6 +100,7 @@ public extension KeyboardTriggers {
         return !(current.leaderKey && isPartial(current) && isPartial(candidate))
       }
 
+      var firstGlobal: Rule?
       func matchMode(_ modeID: String?) -> Rule? {
         var global: Rule?
         var scoped: Rule?
@@ -81,19 +116,21 @@ public extension KeyboardTriggers {
             }
           }
 
-          if (rule.allowedBundleIdentifiers.isEmpty ||
-            rule.allowedBundleIdentifiers.contains(Rule.globalBundleIdentifier)),
-            shouldReplace(global, with: rule) {
+          if rule.allowedBundleIdentifiers.isEmpty ||
+            rule.allowedBundleIdentifiers.contains(Rule.globalBundleIdentifier),
+            shouldReplace(global, with: rule)
+          {
             global = rule
           }
         }
-        return scoped ?? global
+        if firstGlobal == nil { firstGlobal = global }
+        return scoped
       }
 
       for modeID in enabledModeIDs {
         if let match = matchMode(modeID) { return match }
       }
-      return matchMode(nil)
+      return matchMode(nil) ?? firstGlobal
     }
   }
 }

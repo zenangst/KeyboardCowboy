@@ -338,12 +338,66 @@ struct OriginalRebindingTests {
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
 
+  @Test func `scoped keypad rewrite uses the last exact row and preserves the original release`() async throws {
+    let chord = ##"{"key":"#2","modifiers":["r^"]}"##
+    let older = #"{"id":"old","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[\#(chord)]}}},"#
+    let apps = #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Second"]}"#
+    let draft = try await fixture(repeatField: "", preceding: older, rule: apps, modifiers: #"["r^"]"#, key: "#2", commandMeta: #""delay":75,"#)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    let route = try #require(routes["w"]), key = try #require(route.keys.first)
+    #expect(key.code == kVK_ANSI_Keypad2 && route.allowedBundles == ["org.example.Second", bundle])
+    var input = Input()
+    input.rebind.replace(with: routes)
+    let flags = CGEventFlags(rawValue: key.flags)
+    for (app, observed) in [(bundle, flags.subtracting(.maskNumericPad)), ("other", flags)] {
+      let miss = try input.edge(.keyDown, physical: key.code, flags: observed, bundle: app)
+      #expect(miss?.getIntegerValueField(.keyboardEventKeycode) == Int64(key.code) && !input.rebind.isDraining)
+      _ = try input.edge(.keyUp, physical: key.code, flags: [], bundle: app)
+    }
+    let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle)
+    #expect(down?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_D) && down?.flags == targetFlags)
+    #expect(try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle, repeatKey: true) == nil)
+    #expect(input.repeats.map(\.flags) == [targetFlags])
+    let up = try input.edge(.keyUp, physical: key.code, flags: [], bundle: "elsewhere")
+    #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_D) && !input.rebind.isDraining)
+    file.configurations[0].groups[0].workflows.reverse()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+    let continuation = #",{"id":"other","name":"Sequence","workflows":[{"id":"seq","name":"Other","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"x"},\#(chord)]}}}]}"#
+    let blocked = try await fixture(competingGroup: continuation, modifiers: #"["r^"]"#, key: "#2")
+    #expect(blocked.document.file?.hasImportedKeyboardRoutes == false)
+  }
+
+  @Test func `keypad Enter matches v3 function fallbacks only inside the approved app`() async throws {
+    let draft = try await fixture(modifiers: #"["r^"]"#, key: "⌅")
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    let key = try #require(routes["w"]?.keys.first)
+    let canonical = CGEventFlags(rawValue: key.flags)
+    let noFn = canonical.subtracting(.maskSecondaryFn)
+    let extra = CGEventFlags(rawValue: 1 << 25)
+    var input = Input()
+    input.rebind.replace(with: routes)
+    for (app, flags, wins) in [(bundle, noFn, true), (bundle, canonical.union(extra), true),
+                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)]
+    {
+      let expected = wins ? Int64(kVK_ANSI_D) : Int64(key.code)
+      let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: app)
+      #expect(down?.getIntegerValueField(.keyboardEventKeycode) == expected && input.rebind.isDraining == wins)
+      let up = try input.edge(.keyUp, physical: key.code, flags: [], bundle: "other")
+      #expect(up?.getIntegerValueField(.keyboardEventKeycode) == expected && !input.rebind.isDraining)
+    }
+  }
+
   private func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
                        output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
-                       rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#) async throws -> ConfigurationWriter.LegacyImport
+                       rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
+                       key: String = "g", commandMeta: String = "") async throws -> ConfigurationWriter.LegacyImport
   {
-    let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"g","modifiers":\#(modifiers)}]}}"#
-    let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{"id":"step","enabled":true,"name":"Replace"}}}"#
+    let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
+    let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}"#
     let ruleField = rule.map { #""rule":\#($0),"# } ?? ""
     let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",\#(ruleField)"workflows":[\#(preceding){"id":"w","name":"Replace","trigger":\#(trigger),"commands":[\#(command)]}]}\#(competingGroup)]}]"#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

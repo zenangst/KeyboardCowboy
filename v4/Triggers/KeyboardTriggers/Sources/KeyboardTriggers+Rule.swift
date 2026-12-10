@@ -16,6 +16,9 @@ public extension KeyboardTriggers {
     public let modeIDs: Set<String>
     public let isGroupEnabled: Bool
     public let isWorkflowEnabled: Bool
+    /// An unavailable continuation reserves a saved path but cannot dispatch a workflow.
+    public let isAvailable: Bool
+    public let retainWhileModifierHeld: Bool
 
     static let globalBundleIdentifier = "*"
     var isSingleKey: Bool { continuation.isEmpty && !endsWithAnyKey }
@@ -38,8 +41,12 @@ public extension KeyboardTriggers {
       holdDuration: Duration? = nil,
       releaseAfter: Duration? = nil,
       leaderKey: Bool = false,
+      isAvailable: Bool = true,
+      retainWhileModifierHeld: Bool = false,
     ) {
       self.workflowID = workflowID
+      self.isAvailable = isAvailable
+      self.retainWhileModifierHeld = retainWhileModifierHeld
       self.signature = signature
       self.continuation = continuation
       self.endsWithAnyKey = endsWithAnyKey

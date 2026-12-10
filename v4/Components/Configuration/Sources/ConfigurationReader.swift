@@ -44,7 +44,8 @@ public enum ConfigurationReader {
           throw ReadError.invalidDocument("Unsupported workflow schema version \(version).")
         }
 
-        let upgraded = try ApplicationModifierMigration.upgradedFile(data)
+        let applicationUpgrade = try ApplicationModifierMigration.upgradedFile(data)
+        let upgraded = try reparseRetainedShells(in: applicationUpgrade ?? data) ?? applicationUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
         return ConfigurationDocument(source: data, configurations: file.configurations, file: file, upgradedSource: upgraded)
       } catch let error as ReadError {
@@ -182,6 +183,10 @@ public enum ConfigurationReader {
 
     let fields = payload as? [String: Any] ?? [:]
     let action = fields["kind"] as? String
+    if ["openCommand", "scriptCommand"].contains(kind), let meta = fields["meta"] as? [String: Any],
+       let option = meta["notification"], !(option is NSNull),
+       (try? decode(option, as: Command.Notification.self)) == nil { return .unsupported }
+
     do {
       switch kind {
       case "textCommand": return try .text(decode(payload))

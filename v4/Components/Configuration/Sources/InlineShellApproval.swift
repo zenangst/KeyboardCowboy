@@ -12,6 +12,8 @@ public enum InlineShellApproval {
   /// Preview this exact source before asking for consent. Saving requires the reviewed file revision.
   public struct Review: Sendable {
     public let source: String
+    public let usesLegacyDirectShell: Bool
+    public let executableShellArguments: [String]?
     public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
     fileprivate let revision: Data
     fileprivate var grant: Grant
@@ -44,7 +46,10 @@ public enum InlineShellApproval {
     // A scoped continuation only owns this chord after its prefix, not throughout the application.
     guard !review.isKeyboardAppleScript || route.excludedBundleIdentifiers == nil else { return nil }
 
-    let language = review.isKeyboardAppleScript ? "regular-inline-applescript" : "literal-inline-shell"
+    let language = if review.isKeyboardAppleScript { "regular-inline-applescript" }
+    else if review.executableShellArguments != nil { "executable-shell-path" }
+    else if review.usesLegacyDirectShell { "legacy-direct-inline-shell" }
+    else { "literal-inline-shell" }
     review.grant.policy = "physical-keyboard/\(language)/v2/\(key.code)/\(key.flags)"
     review.grant.allowedBundles = route.allowedBundles.sorted()
     review.grant.excludedBundles = (route.excludedBundleIdentifiers ?? []).sorted()
@@ -103,21 +108,36 @@ public enum InlineShellApproval {
     let row = workflow.commands[index]
     let source: String
     let nonce: UUID?
+    let usesLegacyDirectShell: Bool
+    var executableShellArguments: [String]?
     if let shell = row.editableLiteralInlineShell, let revision = row.inlineShellRevision {
       source = shell.source
       nonce = revision
+      if case let .path(path) = shell.command.source {
+        usesLegacyDirectShell = false
+        executableShellArguments = [path]
+      } else if let payload = row.legacyPayload, let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
+                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8)
+      {
+        usesLegacyDirectShell = Command.Script.legacyDirectInlineArguments(source) != nil
+      } else {
+        usesLegacyDirectShell = false
+      }
     } else if keyboard, let script = row.originalInlineAppleScript, case let .inline(original) = script.source {
       source = original
       nonce = nil
+      usesLegacyDirectShell = false
     } else { return nil }
 
     let key = Key(
       location: location.snapshotDigest(for: Data()), configuration: address.configurationID,
       group: address.groupID, workflow: address.workflowID, command: workflow.commands[index].id,
     )
-    return Review(source: source, revision: document.source, grant: Grant(
-      key: key, nonce: nonce, sourceDigest: Data(SHA256.hash(data: Data(source.utf8))),
-      policy: "literal-inline-shell/no-host-interpolation/v1",
+    let policy = executableShellArguments != nil ? "shell-file/headless/path-trust/inherited-environment/v1" :
+      usesLegacyDirectShell ? "legacy-direct-inline-shell/inherited-environment/v1" : "literal-inline-shell/no-host-interpolation/v1"
+    let digestInput = usesLegacyDirectShell || executableShellArguments != nil ? Data((policy + "\0" + source).utf8) : Data(source.utf8)
+    return Review(source: source, usesLegacyDirectShell: usesLegacyDirectShell, executableShellArguments: executableShellArguments, revision: document.source, grant: Grant(
+      key: key, nonce: nonce, sourceDigest: Data(SHA256.hash(data: digestInput)), policy: policy,
     ))
   }
 
@@ -212,7 +232,13 @@ public extension ConfigurationFile {
     guard row.inlineShellRevision == nil || !source.utf8.elementsEqual(shell.source.utf8) else { return }
 
     var command = shell.command
-    command.source = .inline(source)
+    switch command.source {
+    case .inline: command.source = .inline(source)
+    case .path:
+      guard Command.Script.isAbsoluteExecutablePath(source) else { throw ConfigurationWriter.SaveError.unsupportedSource }
+
+      command.source = .path(source)
+    }
     try editWorkflow(at: address) {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(command),

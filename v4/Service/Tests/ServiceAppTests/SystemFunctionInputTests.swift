@@ -15,6 +15,8 @@ struct SystemFunctionInputTests {
     var delivery = ModifierRemapping.OutputDelivery()
     let router = MachPortSystem.EventRouter(syntheticSignature: 123)
     var matcher = KeyboardActivation.MatchingSession(rules: [])
+    var pid: pid_t = 42
+    var matches: [String] = []
     var observed: [(Int64, KeyboardTriggers.Signature)] = []
     var emitted: [(UInt16, CGEventType, CGEventFlags)] = []
     var eligible = true
@@ -36,12 +38,16 @@ struct SystemFunctionInputTests {
 
             return escape.route(raw, at: .zero, delivery: &delivery) { _, _ in Issue.record("Unexpected Control edge") }.forwards
           } catch { Issue.record(error); return false }
+        } afterRemap: { raw in
+          if raw.event.type == .flagsChanged { matcher.modifiersChanged(flags: raw.event.flags.rawValue) }
+          return nil
         } match: { raw in
           guard !state.forwardingContinuation, let signature = KeyboardActivation.signature(for: raw) else { return }
 
           #expect(raw.event === event)
           observed.append((raw.keyCode, signature))
-          let decision = matcher.decide(signature, at: .zero, pid: 42, bundleID: nil)
+          let decision = matcher.decide(signature, at: .zero, pid: pid, bundleID: nil)
+          if case let .exact(id) = decision.match { matches.append(id) }
           do {
             forwards = try state.finishMatch(raw, forwards: decision.disposition == .passThrough, emit: emit)
           } catch { Issue.record(error) }
@@ -60,6 +66,30 @@ struct SystemFunctionInputTests {
       event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
       return event
     }
+  }
+
+  @Test(arguments: [false, true])
+  func `retained global sequence ends on native or translated Fn release`(tab: Bool) throws {
+    let stream = Stream()
+    let fn = CGEventFlags.maskSecondaryFn
+    func chord(_ code: Int) -> KeyboardTriggers.Signature { .init(keyCode: UInt16(code), flags: fn.rawValue) }
+    stream.matcher = .init(rules: [
+      .init(workflowID: "first", signature: chord(kVK_ANSI_A), continuation: [chord(kVK_ANSI_G)], retainWhileModifierHeld: true),
+      .init(workflowID: "second", signature: chord(kVK_ANSI_A), continuation: [chord(kVK_ANSI_X)], retainWhileModifierHeld: true),
+      .init(workflowID: "root", signature: .init(keyCode: UInt16(kVK_ANSI_X), flags: 0)),
+    ])
+    let heldFlags: CGEventFlags = tab ? .maskNonCoalesced : [.maskSecondaryFn, .maskNonCoalesced]
+    _ = try stream.deliver(stream.key(tab ? kVK_Tab : kVK_Function, tab ? .keyDown : .flagsChanged, flags: heldFlags))
+    for code in [kVK_ANSI_A, kVK_ANSI_G, kVK_ANSI_X] {
+      if code == kVK_ANSI_X { stream.pid += 1 }
+      _ = try stream.deliver(stream.key(code, .keyDown, flags: heldFlags))
+      _ = try stream.deliver(stream.key(code, .keyUp, flags: heldFlags))
+    }
+    #expect(stream.matcher.pendingChordCount == 1)
+    _ = try stream.deliver(stream.key(tab ? kVK_Tab : kVK_Function, tab ? .keyUp : .flagsChanged))
+    #expect(stream.matcher.pendingChordCount == 0)
+    _ = try stream.deliver(stream.key(kVK_ANSI_X, .keyDown))
+    #expect(stream.matches == ["first", "second", "root"])
   }
 
   @Test(arguments: [false, true])

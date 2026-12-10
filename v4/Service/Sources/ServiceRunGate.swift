@@ -18,12 +18,13 @@ final class ServiceRunGate {
   private let clock = ContinuousClock()
   private let queueTimeout: Duration
   private var occupied = false
+  var canAcquireImmediately: Bool { !isStopped && !occupied }
   private(set) var isStopped = false
   private var nextID = 0
   private var waiters: [Waiter] = []
   var pendingCount: Int { waiters.count }
 
-  // Keep the queue deadline shorter than kc's ten-second reply timeout.
+  /// Keep the queue deadline shorter than kc's ten-second reply timeout.
   init(queueTimeout: Duration = .seconds(7)) {
     self.queueTimeout = queueTimeout
   }
@@ -40,7 +41,8 @@ final class ServiceRunGate {
     guard policy != .rejectIfBusy else { throw .workflowBusy }
 
     if policy == .latestNavigation,
-       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation }) {
+       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation })
+    {
       let replaced = waiters.remove(at: index)
       let admission: Admission = clock.now < replaced.deadline ? .success(false) : .failure(.commandQueueTimedOut)
       replaced.continuation.resume(returning: admission)

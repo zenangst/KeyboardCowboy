@@ -17,19 +17,21 @@
       let app = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil })
       let bundle = try #require(app.bundleIdentifier)
       let legacy = home.appending(path: "legacy.json")
-      func shell(_ id: String, key: String) -> String {
+      func shell(_ id: String, key: String, modifiers: String = #""fn""#) -> String {
         #"""
         {"id":"\#(id)","name":"Workflow","execution":"serial","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  fixture only\n"}},"meta":{"id":"s","enabled":true,"name":"Shell"}}}],
-         "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}
+         "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":[\#(modifiers)]}]}}}
         """#
       }
-      let rows = [shell("w", key: "q"), shell("second", key: "u")].joined(separator: ",")
-      let globalRow = shell("global", key: "q")
+      let rows = [shell("w", key: "x"), shell("second", key: "x", modifiers: #""@","fn""#)].joined(separator: ",")
+      let globalRow = shell("global", key: "x")
       let denyRow = shell("fallback", key: "u")
+      let olderGlobal = shell("older", key: "x")
       let bytes = #"""
       [{"id":"c","name":"Fixture","groups":[
         {"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(rows)]},
-        {"id":"global","name":"Global","workflows":[\#(globalRow)]},
+        {"id":"global","name":"Global","workflows":[\#(olderGlobal),\#(globalRow),
+         {"id":"sequence","name":"Sequence","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"x","modifiers":["fn"]}]}}}]},
         {"id":"deny","name":"Fallback","rule":{"disallowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(denyRow)]}
       ]}]
       """#
@@ -66,24 +68,36 @@
         .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
               operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
       }, frontmost: { foreground }, canPost: { true }, hasAccess: { true }, secureInput: { false })
-      try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+      var decoratePrefix = false
+      try keyboard.startRemapping(remap: { event in
+        if decoratePrefix { event.event.flags.insert(.maskSecondaryFn) }
+        return true
+      }, onDisruption: { _ in })
       defer { keyboard.stop(); keyboard.stopRemapping() }
       let tap = try #require(context)
-      func press(pid: Int64 = 0, repeatOnly: Bool = false) throws -> Bool {
-        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
-        event.flags = .init(rawValue: key.flags)
+      func press(
+        code: UInt16? = nil, flags: UInt64? = nil, pid: Int64 = 0, repeatOnly: Bool = false, held: Bool = false,
+      ) throws -> Bool {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code ?? key.code, keyDown: true))
+        event.flags = .init(rawValue: flags ?? key.flags)
         event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
         event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatOnly ? 1 : 0)
         let consumed = tap.deliver(type: .keyDown, event: event) == nil
+        if held {
+          event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+          #expect(tap.deliver(type: .keyDown, event: event) == nil)
+          event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+        }
         event.type = .keyUp
         #expect(tap.deliver(type: .keyUp, event: event) != nil)
         return consumed
       }
       var completed: [String] = []
+      var canRun = true
       func bind(_ snapshot: ConfigurationDocument? = nil) {
         let saved = snapshot ?? document
         runner.loadConfiguration(saved)
-        keyboard.replace(from: saved, activeModeID: nil, shellLocation: location, runShell: { id, pid, token in
+        keyboard.replace(from: saved, activeModeID: nil, shellLocation: location, canRunShell: { canRun }, runShell: { id, pid, token in
           do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, token)) == .succeeded) }
           catch { Issue.record(error) }
           completed.append(id)
@@ -96,12 +110,25 @@
       try InlineShellApproval.approve(globalReview, at: location)
       bind()
       #expect(try !press())
+      let commandFlags = try #require(otherReview.binding?.keys.first?.flags)
+      #expect(try !press(flags: commandFlags))
       try InlineShellApproval.approve(review, at: location)
       try InlineShellApproval.approve(otherReview, at: location)
       let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
       bind()
       foreground = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
-      try #require(try press())
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      let prefix = try #require(layout.keyCode(for: "a").flatMap(UInt16.init(exactly:)))
+      #expect(try !press(code: prefix))
+      #expect(try !press())
+      decoratePrefix = true
+      #expect(try !press(code: prefix, flags: CGEventFlags.maskNonCoalesced.rawValue))
+      decoratePrefix = false
+      #expect(try !press())
+      canRun = false
+      #expect(try !press())
+      canRun = true
+      try #require(try press(held: true))
       let globalDeadline = ContinuousClock.now + .seconds(2)
       while completed.isEmpty, ContinuousClock.now < globalDeadline { await Task.yield() }
       #expect(completed == ["global"])
@@ -118,6 +145,10 @@
       let deadline = ContinuousClock.now + .seconds(2)
       while completed.count < 2, ContinuousClock.now < deadline { await Task.yield() }
       #expect(completed == ["global", "w"] && dispatches == 2)
+      try #require(try press(flags: commandFlags))
+      let commandDeadline = ContinuousClock.now + .seconds(2)
+      while completed.count < 3, ContinuousClock.now < commandDeadline { await Task.yield() }
+      #expect(completed == ["global", "w", "second"] && dispatches == 3)
       try InlineShellApproval.revoke(review, at: location)
       #expect(Set(InlineShellApproval.approvedKeyboardReviews(in: document, at: location).keys) == ["global", "second"])
       #expect(try !press())
@@ -137,7 +168,7 @@
       #expect(InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location).isEmpty)
       bind(disabledDocument)
       #expect(try !press())
-      #expect(dispatches == 2)
+      #expect(dispatches == 3)
     }
 
     @Test(arguments: ["q", "u"])

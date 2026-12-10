@@ -306,6 +306,51 @@ struct LegacyKeyboardMigrationTests {
     #expect(conflict.document.file?.hasImportedKeyboardRoutes == false)
   }
 
+  @Test func `reviewed HTTPS sequence retains its capsule and exact browser`() async throws {
+    let browser = #"{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"}"#
+    let path = "https://example.invalid/a%2Fb?q=x+y#anchor"
+    let command = #"{"openCommand":{"application":\#(browser),"path":"\#(path)","meta":{"id":"open","enabled":true,"name":"Example","notification":"capsule"}}}"#
+    let fixture = row("web", #"{"key":"l","modifiers":["fn"]},{"key":"j"}"#, command: command)
+    let source = #"[{"id":"config","name":"Example","groups":[{"id":"group","name":"Websites","workflows":[\#(fixture)]}]}]"#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: imported.document).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["web"])
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(session.keyDown(route.keys[0].signature, isRepeat: false, bundle: bundle).match == .partial)
+    guard case let .exact(id) = session.keyDown(route.keys[1].signature, isRepeat: false, bundle: bundle).match else {
+      Issue.record("Missing HTTPS sequence"); return
+    }
+
+    var events: [SavedCommandCapsule.Event] = []
+    var opened: [Command.Open] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, presentCapsule: { _, event in
+      events.append(event)
+      return true
+    }, openOriginalDestination: { command in
+      opened.append(command)
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+    #expect(opened.count == 1 && opened.first?.path == path && opened.first?.application?.path == "/Applications/Safari.app")
+    #expect(opened.first?.application?.bundleIdentifier == "com.apple.Safari" && opened.first?.meta.notification == .capsule)
+    #expect(events == [.success("Example")])
+
+    let missing = source.replacingOccurrences(of: "/Applications/Safari.app", with: "/absent/Example.app")
+    for rejected in [missing, source.replacingOccurrences(of: "capsule", with: "bezel")] {
+      try Data(rejected.utf8).write(to: url)
+      let blocked = try await ConfigurationWriter.prepareLegacyImport(from: url)
+      #expect(blocked.document.file?.hasImportedKeyboardRoutes == false)
+    }
+  }
+
   @Test(arguments: ["javascript:alert(1)", "shell://run", "/bin/sh", "/System/Library/CoreServices/Finder.app", "file:///bin/sh"])
   func `executable and custom destinations remain unbound`(path: String) async throws {
     let command = #"{"openCommand":{"path":"\#(path)","meta":{"id":"on","name":"On","enabled":true}}}"#

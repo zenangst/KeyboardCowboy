@@ -5,6 +5,31 @@ import MachPortSystem
 import Testing
 
 @MainActor
+@Test func `a shared consuming prefix never replays on a blocked leaf or a genuine root retry`() {
+  let root = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
+  let available = KeyboardTriggers.Signature(keyCode: 2, flags: 0)
+  let blocked = KeyboardTriggers.Signature(keyCode: 3, flags: 0)
+  let other = KeyboardTriggers.Signature(keyCode: 4, flags: 0)
+  var matcher = KeyboardActivation.MatchingSession(rules: [
+    .init(workflowID: "available", signature: root, continuation: [available]),
+    .init(workflowID: "unapproved", signature: root, continuation: [blocked], isAvailable: false),
+    .init(workflowID: "standalone", signature: other),
+  ])
+  var leader = KeyboardActivation.LeaderInput()
+  for leaf in [blocked, other] {
+    let prefix = matcher.decide(root, at: .zero, pid: 1, bundleID: nil)
+    #expect(leader.receive(root, decision: prefix).isEmpty)
+    #expect(leader.suppressPairEvent(.keyUp, keyCode: root.keyCode, isRepeat: false) == true)
+    let decision = matcher.decide(leaf, at: .zero, pid: 1, bundleID: nil)
+    #expect(decision.match == (leaf == blocked ? .unavailable : .exact("standalone")))
+    #expect(leader.receive(leaf, decision: decision).isEmpty)
+    #expect(leader.suppressPairEvent(.keyDown, keyCode: leaf.keyCode, isRepeat: true) == true)
+    #expect(leader.suppressPairEvent(.keyUp, keyCode: leaf.keyCode, isRepeat: false) == true)
+    #expect(!leader.isDraining)
+  }
+}
+
+@MainActor
 @Test func keyboardSequenceRoutesWithoutSuppressingAndIgnoresRepeatsAndServiceEvents() throws {
   let fn = CGEventFlags.maskSecondaryFn
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: fn.rawValue)
@@ -23,7 +48,8 @@ import Testing
     let forwarded = router.route(event, type: .keyDown) { event in
       KeyboardActivation.route(event, remap: { _ in true }) { raw in
         if let chord = KeyboardActivation.signature(for: raw),
-           let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture") {
+           let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture")
+        {
           matches.append(match)
         }
       } ? .passThrough : .suppress

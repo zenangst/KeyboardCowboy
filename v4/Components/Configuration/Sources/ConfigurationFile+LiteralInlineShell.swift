@@ -1,5 +1,65 @@
 import Commands
+import CryptoKit
 import Foundation
+
+extension ConfigurationReader {
+  /// Older imports archived these rows before capsule output and executable file review were supported.
+  static func reparseRetainedShells(in source: Data) throws -> Data? {
+    typealias Scanner = ConfigurationWriter.LegacyJSONSource
+    guard let bytes = Scanner.utf8Data(source),
+          Scanner.hasUniqueObjectKeys(in: bytes) else { return nil }
+
+    var scanner = Scanner(bytes)
+    guard let root = scanner.root() else { return nil }
+
+    func children(_ parent: Range<Int>, _ key: String) -> [Range<Int>] {
+      guard let array = scanner.object(in: parent)?[key] else { return [] }
+
+      return scanner.array(in: array) ?? []
+    }
+
+    let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    let documentDigest = Data(SHA256.hash(data: bytes))
+    var edits: [(Range<Int>, Data)] = []
+    for config in children(root, "configurations") {
+      for group in children(config, "groups") {
+        for workflow in children(group, "workflows") {
+          for range in children(workflow, "commands") {
+            guard let fields = scanner.object(in: range),
+                  Set(fields.keys).isSubset(of: ["content", "id", "isEnabled", "kind", "legacyPayload", "name"]),
+                  let content = fields["content"],
+                  let kinds = scanner.object(in: content), kinds.count == 1,
+                  let opaque = kinds["unsupported"], scanner.object(in: opaque)?.isEmpty == true,
+                  let row = try? decoder.decode(ConfigurationDocument.CommandRow.self, from: bytes.subdata(in: range)),
+                  row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
+                  shell.command.meta.notification == .capsule || shell.command.source == .path(shell.source)
+            else { continue }
+
+            let command = shell.command
+            // Both processes must derive the same unapproved identity until the next normal save persists it.
+            let digest = SHA256.hash(data: documentDigest + Data("retained-capsule-shell/\(range.lowerBound)".utf8))
+            let identity = Array(digest.prefix(16))
+            let revision = UUID(uuid: (
+              identity[0], identity[1], identity[2], identity[3], identity[4], identity[5], identity[6], identity[7],
+              identity[8], identity[9], identity[10], identity[11], identity[12], identity[13], identity[14], identity[15],
+            ))
+            var value = try encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))
+            value.append(contentsOf: ",\"inlineShellRevision\":\"\(revision.uuidString)\"".utf8)
+            edits.append((content, value))
+          }
+        }
+      }
+    }
+    guard !edits.isEmpty else { return nil }
+
+    var updated = bytes
+    for (range, value) in edits.reversed() {
+      updated.replaceSubrange(range, with: value)
+    }
+    return updated
+  }
+}
 
 public extension ConfigurationFile {
   static func isValidLiteralInlineShellSource(_ source: String) -> Bool {
@@ -22,10 +82,22 @@ public extension ConfigurationFile {
 
 public extension ConfigurationDocument.CommandRow {
   var editableLiteralInlineShell: (command: Command.Script, source: String)? {
-    guard !id.isEmpty, kind == nil || kind == "scriptCommand",
-          case let .script(command) = content, let source = command.literalInlineShellSource,
-          legacyPayload.map({ Self.retainedLiteralInlineShell($0) != nil }) ?? true
-    else { return nil }
+    guard !id.isEmpty, kind == nil || kind == "scriptCommand" else { return nil }
+
+    let archived = legacyPayload.flatMap(Self.retainedLiteralInlineShell)
+    let command: Command.Script
+    switch content {
+    case let .script(script) where legacyPayload == nil || archived != nil:
+      command = script
+    case .unsupported where inlineShellRevision == nil:
+      // Older imports archived capsule scripts before the service could present their notifications.
+      guard let archived, archived.meta.id == id,
+            archived.meta.isEnabled == (isEnabled ?? true) else { return nil }
+
+      command = archived
+    default: return nil
+    }
+    guard let source = command.literalInlineShellSource else { return nil }
 
     return (command, source)
   }
@@ -42,10 +114,10 @@ public extension ConfigurationDocument.CommandRow {
     let kind = fields["kind"] as? [String: [String: Any]]
     guard fields["kind"] as? String == "sh" || (kind?.count == 1 && kind?["shellScript"]?.isEmpty == true),
           let source = fields["source"] as? [String: [String: String]], source.count == 1,
-          let inline = source["inline"], inline.count == 1, inline["_0"] != nil,
+          let value = source["inline"] ?? source["path"], value.count == 1, value["_0"] != nil,
           let meta = fields["meta"] as? [String: Any],
           Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
-          meta["notification"] == nil || meta["notification"] is NSNull,
+          meta["notification"] == nil || meta["notification"] is NSNull || meta["notification"] as? String == "capsule",
           let command = try? JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"],
           command.literalInlineShellSource != nil
     else { return nil }
@@ -56,10 +128,17 @@ public extension ConfigurationDocument.CommandRow {
 
 extension Command.Script {
   var literalInlineShellSource: String? {
-    // Saved runs support delays and output variables, but have no command notification presenter.
-    guard kind == .shellScript, case let .inline(source) = source,
+    let source: String
+    switch self.source {
+    case let .inline(text): source = text
+    case let .path(path):
+      guard Self.isAbsoluteExecutablePath(path) else { return nil }
+
+      source = path
+    }
+    guard kind == .shellScript,
           ConfigurationFile.isValidLiteralInlineShellSource(source),
-          !meta.id.isEmpty, meta.notification == nil, meta.variableName != "",
+          !meta.id.isEmpty, meta.supportsSavedCommandNotification, meta.variableName != "",
           meta.delay.map({ $0 >= 0 && $0 < Double(Int64.max) }) ?? true
     else { return nil }
 

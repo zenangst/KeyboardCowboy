@@ -15,7 +15,7 @@
                 "scriptCommand": {
                   "kind": "scpt",
                   "source": { "inline": { "_0": "return \"$literal\"" } },
-                  "meta": { "id": "script", "name": "AppleScript result", "enabled": true, "variableName": "result", "delay": 125, "notification": "bezel" }
+                  "meta": { "id": "script", "name": "AppleScript result", "enabled": true, "variableName": "result", "delay": 125, "notification": "capsule" }
                 }
               },
               {

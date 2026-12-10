@@ -253,13 +253,18 @@ extension DetailSplit {
               if let action = editAction(command) {
                 editButton(for: command, action: action)
               }
-              if case let .script(script) = command.content, case .inline = script.source,
+              if case let .script(script) = command.content,
                  (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil
               {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               }
               Menu {
+                if case .unsupported = command.content, let shell = command.editableLiteralInlineShell {
+                  Button("Restore Imported Shell Script") {
+                    restoreShell(shell.source, commandID: command.id, revision: revision)
+                  }
+                }
                 Button(command.isEffectivelyEnabled ? "Disable" : "Enable") {
                   setEnabled(!command.isEffectivelyEnabled, commandID: command.id, revision: revision)
                 }
@@ -975,6 +980,21 @@ extension DetailSplit {
         defer { isSaving = false }
         do {
           try await configuration.saveCommandEnabled(revision, commandID: commandID, isEnabled: isEnabled)
+        } catch {
+          self.error = error.localizedDescription
+        }
+      }
+    }
+
+    private func restoreShell(_ source: String, commandID: String, revision: EditorConfiguration.RenameDraft) {
+      isSaving = true
+      error = nil
+      Task {
+        defer { isSaving = false }
+        do {
+          try await configuration.saveRevision(revision.snapshot, while: { configuration.matches(revision) }) {
+            try $0.setLiteralInlineShellSource(source, commandID: commandID, at: revision.address)
+          }
         } catch {
           self.error = error.localizedDescription
         }

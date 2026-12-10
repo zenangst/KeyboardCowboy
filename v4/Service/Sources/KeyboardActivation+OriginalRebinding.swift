@@ -74,13 +74,21 @@ extension KeyboardActivation {
       held.removeValue(forKey: physical)
       guard event.type == .keyDown, let bundle, !bundle.isEmpty,
             let signature = KeyboardTriggers.Signature(eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue),
-            let matches = routes[signature]?.filter({ ($0.bundleIdentifier == nil || $0.allowedBundles.contains(bundle)) && $0.excludedBundleIdentifiers?.contains(bundle) != true }),
+            let matches = matchingRoutes(signature, bundle: bundle),
             matches.count == 1, let route = matches.first, let replacement = route.replacement, mayBegin() else { return .unhandled }
 
       if route.dispatchesRepeat == true { repeating = (physical, bundle) }
       held[physical] = route
       write(replacement, to: event)
       return .forward
+    }
+
+    private func matchingRoutes(_ signature: KeyboardTriggers.Signature, bundle: String) -> [Route]? {
+      if let exact = routes[signature]?.filter({ $0.matchesScope(bundle) }), !exact.isEmpty { return exact }
+      for fallback in signature.functionKeyFallbacks {
+        if let matches = routes[fallback]?.filter({ $0.matchesScope(bundle) }), !matches.isEmpty { return matches }
+      }
+      return nil
     }
 
     private func write(_ key: Route.Key, to event: CGEvent) {

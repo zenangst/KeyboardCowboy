@@ -6,7 +6,8 @@ private let app = "com.example.editor"
 private let shortcut = Triggers.Signature(keyCode: 12, flags: 0x100008)
 
 private func rule(_ id: String, apps: Set<String> = [], excluded: Set<String> = [], modes: Set<String> = [],
-                  groupEnabled: Bool = true, workflowEnabled: Bool = true) -> Triggers.Rule {
+                  groupEnabled: Bool = true, workflowEnabled: Bool = true) -> Triggers.Rule
+{
   .init(workflowID: id, signature: shortcut, allowedBundleIdentifiers: apps,
         disallowedBundleIdentifiers: excluded, modeIDs: modes,
         isGroupEnabled: groupEnabled, isWorkflowEnabled: workflowEnabled)
@@ -32,14 +33,14 @@ private func rule(_ id: String, apps: Set<String> = [], excluded: Set<String> = 
     .match(shortcut, frontmostBundleIdentifier: nil) == nil)
 }
 
-@Test func modePriorityComesBeforeAppScopeAndUnscopedModeFallback() {
+@Test func `app scope precedes mode order and unscoped mode fallback`() {
   let matcher = Triggers.Matcher(rules: [
     rule("ordinary", apps: [app]),
     rule("first-global", modes: ["first"]),
     rule("second-scoped", apps: [app], modes: ["second", "alternate"]),
     rule("second-global", modes: ["second"]),
   ])
-  #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["first", "second"]) == "first-global")
+  #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["first", "second"]) == "second-scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["second", "first"]) == "second-scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["alternate"]) == "second-scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["unrelated"]) == "ordinary")

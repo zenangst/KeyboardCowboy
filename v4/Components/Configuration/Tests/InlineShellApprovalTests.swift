@@ -4,6 +4,85 @@ import Foundation
 import Testing
 
 struct InlineShellApprovalTests {
+  @Test(arguments: [true, false])
+  func `review follows the executable path across file edits`(pathSource: Bool) async throws {
+    let fixture = try Fixture()
+    let helper = fixture.home.appending(path: pathSource ? "fixture helper" : "helper")
+    try Data("#!/bin/sh\n# first\n".utf8).write(to: helper)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+    let source = pathSource ? helper.path : "\(helper.path) --example arg"
+    let payload = Fixture.legacyPayload.replacingOccurrences(of: Fixture.legacySource, with: #"{"\#(pathSource ? "path" : "inline")":{"_0":"\#(source)"}}"#)
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    let document = try ConfigurationWriter.saveImport(preview, at: fixture.location, approveAll: true)
+    let initial = try #require(fixture.review(document))
+    #expect(initial.executableShellArguments == (pathSource ? [helper.path] : nil))
+    #expect(initial.usesLegacyDirectShell == !pathSource)
+    try InlineShellApproval.approve(initial, at: fixture.location)
+    try Data("#!/bin/bash\n# second\n".utf8).write(to: helper)
+    let updated = try #require(fixture.review(document))
+    #expect(InlineShellApproval.approvedSource(for: updated, at: fixture.location) == source)
+    try FileManager.default.removeItem(at: helper)
+    let missing = try #require(fixture.review(document))
+    #expect(InlineShellApproval.approvedSource(for: missing, at: fixture.location) == source)
+  }
+
+  @Test func `retained capsule reparse preserves exact source and cannot override the saved enabled bit`() async throws {
+    let fixture = try Fixture()
+    let payload = Fixture.legacyPayload.replacingOccurrences(of: #""delay":125"#, with: #""notification":"capsule""#)
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    var file = try #require(preview.document.file)
+    let original = try #require(file.workflow(at: Fixture.address).commands.first)
+    try file.editWorkflow(at: Fixture.address) {
+      $0.commands[0] = .init(id: original.id, name: original.name, isEnabled: true, kind: "scriptCommand",
+                             content: .unsupported, legacyPayload: original.legacyPayload)
+    }
+    let bytes = try file.encoded()
+    let parsed = try ConfigurationReader.parse(bytes)
+    let restored = try #require(parsed.file?.workflow(at: Fixture.address).commands.first)
+    #expect(parsed.source == bytes)
+    #expect(restored.editableLiteralInlineShell?.command == original.editableLiteralInlineShell?.command)
+    #expect(restored.legacyPayload?.source == original.legacyPayload?.source)
+    let revision = try #require(restored.inlineShellRevision)
+    #expect(try ConfigurationReader.parse(bytes).file?.workflow(at: Fixture.address).commands.first?.inlineShellRevision == revision)
+    #expect(try ConfigurationReader.parse(#require(parsed.upgradedSource)).upgradedSource == nil)
+    let review = try #require(fixture.review(parsed))
+    #expect(review.source.utf8.elementsEqual(Fixture.source.utf8))
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == nil)
+    try file.editWorkflow(at: Fixture.address) {
+      $0.commands[0] = .init(id: original.id, name: original.name, isEnabled: false, kind: "scriptCommand",
+                             content: .unsupported, legacyPayload: original.legacyPayload)
+    }
+    #expect(try ConfigurationReader.parse(file.encoded()).upgradedSource == nil)
+  }
+
+  @Test func `legacy direct launch requires its own consent and exact archived source`() async throws {
+    let fixture = try Fixture()
+    let original = "\(fixture.home.appending(path: "fixture-tool").path)  --fixture result"
+    let (_, preview) = try await fixture.previewLegacy(#"""
+    {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"\#(original)"}},"meta":{"id":"first","name":"Shell","enabled":true}}}
+    """#)
+    let document = try ConfigurationWriter.saveImport(preview, at: fixture.location, approveAll: true)
+    let review = try #require(fixture.review(document))
+    #expect(review.usesLegacyDirectShell)
+    #expect(review.source.utf8.elementsEqual(original.utf8))
+
+    try InlineShellApproval.approve(review, at: fixture.location)
+    let sidecar = fixture.location.url.deletingLastPathComponent().appending(path: "inline-shell-approvals.json")
+    var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: sidecar)) as? [String: Any])
+    var entries = try #require(store["entries"] as? [[String: Any]])
+    entries[0]["policy"] = "yabai-message/headless/user-only/v1"
+    store["entries"] = entries
+    try JSONSerialization.data(withJSONObject: store).write(to: sidecar, options: .atomic)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == nil)
+
+    try InlineShellApproval.approve(review, at: fixture.location)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == original)
+    let edited = try await fixture.edit(document, to: "/usr/bin/printf changed")
+    let newReview = try #require(fixture.review(edited))
+    #expect(!newReview.usesLegacyDirectShell)
+    #expect(InlineShellApproval.approvedSource(for: newReview, at: fixture.location) == nil)
+  }
+
   @Test func `approval is separate and revocation preserves other rows`() async throws {
     let fixture = try Fixture()
     let document = try await fixture.enroll(["first", "second"])
@@ -144,7 +223,8 @@ struct InlineShellApprovalTests {
   }
 
   @Test(arguments: [
-    #"{"path":{"_0":"/inert-fixture.sh"}}"#,
+    #"{"path":{"_0":"relative-fixture.sh"}}"#,
+    #"{"path":{"_0":"/before\u0000after"}}"#,
     #"{"inline":{"_0":" "}}"#,
     #"{"inline":{"_0":"before\u0000after"}}"#,
     #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,

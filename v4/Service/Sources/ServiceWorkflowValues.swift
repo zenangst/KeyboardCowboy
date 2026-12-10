@@ -23,14 +23,14 @@ enum ServiceWorkflowValues {
     _ command: Command.Script,
     using dispatcher: ScriptCommandDispatcher,
   ) async throws -> String {
-    try await appleScriptOutput(command, output: dispatcher.execute(command))
+    try await scriptOutput(command.meta, output: dispatcher.execute(command))
   }
 
-  static func appleScriptOutput(_ command: Command.Script, output: String?) -> String {
-    guard let output else { return command.name }
+  static func scriptOutput(_ metadata: Command.Metadata, output: String?) -> String {
+    guard let output else { return metadata.name }
 
     // v3 keeps the raw result for a named variable and formats display-only output.
-    return command.meta.variableName != nil ? output : shortcutOutput(name: command.name, stdout: output)
+    return metadata.variableName != nil ? output : shortcutOutput(name: metadata.name, stdout: output)
   }
 
   static func resolve(

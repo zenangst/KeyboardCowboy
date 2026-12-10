@@ -15,3 +15,9 @@ public extension Command {
     static var regularCases: [Notification] { [.bezel, .capsule] }
   }
 }
+
+public extension Command.Metadata {
+  var supportsSavedCommandNotification: Bool {
+    notification == nil || notification == .capsule
+  }
+}

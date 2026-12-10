@@ -1,4 +1,5 @@
 import Cocoa
+import Commands
 import FileSystem
 import Foundation
 import ProcessSystem
@@ -17,6 +18,28 @@ public extension ShellScript {
       setEnvironment(on: process)
       configureShell(process, source: source)
       return [process]
+    }
+
+    func buildLegacyDirect(_ source: String) throws -> [ProcessSystem.Process] {
+      guard let commands = Command.Script.legacyDirectInlineArguments(source) else { throw CocoaError(.executableLoad) }
+
+      // Check each path before starting the list, without changing the chosen launch mode.
+      return try commands.map(buildReviewedShellFile)
+    }
+
+    func buildReviewedShellFile(_ arguments: [String]) throws -> ProcessSystem.Process {
+      let files = Foundation.FileManager.default
+      var directory: ObjCBool = false
+      guard let path = arguments.first, Command.Script.isAbsoluteExecutablePath(path),
+            files.fileExists(atPath: path, isDirectory: &directory), !directory.boolValue,
+            files.isExecutableFile(atPath: path) else { throw CocoaError(.executableLoad) }
+
+      let process = Process(env, launchStyle: .headless(path))
+      process.executableURL = URL(filePath: path)
+      process.arguments = Array(arguments.dropFirst())
+      // Direct launches inherit the service environment without shell startup or shell defaults.
+      process.environment = ProcessInfo.environment(env)
+      return process
     }
 
     /// Builds a direct executable invocation without parsing a shell command.
@@ -77,7 +100,7 @@ public extension ShellScript {
       var environment = ProcessInfo.environment(env)
 
       environment["PATH"] = "/usr/local/bin:/opt/homebrew/bin:" + (environment["PATH"] ?? "")
-      environment["SHELL"] = ProcessInfo.environment(env)["SHELL", default: "/bin/zsh"]
+      environment["SHELL"] = environment["SHELL", default: "/bin/zsh"]
       environment["TERM"] = "xterm-256color"
 
       process.environment = environment

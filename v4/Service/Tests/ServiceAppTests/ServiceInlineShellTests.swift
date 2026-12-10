@@ -8,14 +8,25 @@ import WorkflowRuntime
 
 @MainActor
 struct ServiceInlineShellTests {
-  @Test(arguments: [Fixture.source] + ["west", "south", "north", "east"].map { "/opt/homebrew/bin/yabai -m window --swap \($0)" })
+  @Test(arguments: [Fixture.source, Fixture.directSource, Fixture.explicitPath, "/usr/bin/printf 'a;b'; /usr/bin/printf second"])
   func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(literal: String) async throws {
-    let fixture = try await Fixture(source: literal)
+    let pathSource = literal == Fixture.explicitPath
+    let fixture = try await Fixture(source: literal, pathSource: pathSource)
+    let expected = try fixture.review("child").source
     var dispatches = 0
     let runner = ServiceRunner(makeScriptDispatcher: {
       dispatches += 1
       return Self.shellDispatcher { source in
-        #expect(source.utf8.elementsEqual(literal.utf8))
+        #expect(literal != Fixture.directSource && !pathSource)
+        #expect(source.utf8.elementsEqual(expected.utf8))
+        return nil
+      } legacyDirect: { source in
+        #expect(literal == Fixture.directSource)
+        #expect(source.utf8.elementsEqual(expected.utf8))
+        return nil
+      } reviewedShellFile: { arguments in
+        #expect(pathSource)
+        #expect(arguments == [expected])
         return nil
       }
     }, openEditor: { Issue.record("Unexpected Editor launch") })
@@ -142,6 +153,8 @@ struct ServiceInlineShellTests {
 
   static func shellDispatcher(
     _ inline: @escaping @Sendable (String) throws -> String?,
+    legacyDirect: (@Sendable (String) throws -> String?)? = nil,
+    reviewedShellFile: @escaping @Sendable ([String]) throws -> String? = { _ in Issue.record("Unexpected executable-file route"); return nil },
   ) -> ScriptCommandDispatcher {
     ScriptCommandDispatcher(routes: .init(
       appleScriptInline: { _, _ in Issue.record("Unexpected AppleScript route"); return nil },
@@ -150,37 +163,41 @@ struct ServiceInlineShellTests {
       shellInline: inline,
       shellFile: { _ in Issue.record("Unexpected shell file route"); return nil },
       clearAppleScriptCache: { Issue.record("Unexpected cache clear") },
+      legacyDirectShellInline: legacyDirect,
+      reviewedShellFile: reviewedShellFile,
     ))
   }
 
   private final class Fixture {
     static let source = "  printf '%s\\n' \"$literal-é\"\n"
+    static let directSource = "/nonexistent/fixture-script"
+    static let explicitPath = "/nonexistent/fixture script"
 
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location: ConfigurationLocation
     let document: ConfigurationDocument
 
-    init(source: String = Fixture.source) async throws {
+    init(source: String = Fixture.source, pathSource: Bool = false) async throws {
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
-      let sourceJSON = try String(decoding: JSONEncoder().encode(source), as: UTF8.self)
+      let sourceJSON = try String(decoding: JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]]), as: UTF8.self)
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"shells","name":"Shells","workflows":[
         {"id":"child","name":"Child","commands":[
-          {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":\#(sourceJSON)}},"meta":{"id":"script","name":"Shell","enabled":true}}},
-          {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":\#(sourceJSON)}},"meta":{"id":"disabled","name":"Disabled","enabled":false}}}
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"Shell","enabled":true}}},
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"disabled","name":"Disabled","enabled":false}}}
         ]},
         {"id":"alternate","name":"Alternate","commands":[
-          {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":\#(sourceJSON)}},"meta":{"id":"script","name":"Shell","enabled":true}}}
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"Shell","enabled":true}}}
         ]},
         {"id":"repeat","name":"Repeat","commands":[
           {"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"repeat","name":"Repeat","enabled":true}}}
         ]},
         {"id":"effect","name":"Effect","commands":[
           {"systemCommand":{"kind":"missionControl","meta":{"id":"system","name":"Mission Control","enabled":true}}},
-          {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":\#(sourceJSON)}},"meta":{"id":"script","name":"First","enabled":true}}},
-          {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":\#(sourceJSON)}},"meta":{"id":"second","name":"Second","enabled":true}}}
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"First","enabled":true}}},
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"second","name":"Second","enabled":true}}}
         ]}
       ]}]}]
       """#.utf8).write(to: legacy)

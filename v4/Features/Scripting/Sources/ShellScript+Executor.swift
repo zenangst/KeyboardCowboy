@@ -20,12 +20,13 @@ extension ShellScript {
       return try execute(ShellScript.Builder(env).buildFile(at: path))
     }
 
-    func execute(_ processes: [Process]) throws -> String? {
+    func execute(_ processes: [Process], continueAfterNonzeroExit: Bool = false) throws -> String? {
       try Task.checkCancellation()
-      var output: String = ""
-      for process in processes {
+      var output = ""
+      for (index, process) in processes.enumerated() {
         try Task.checkCancellation()
-        if let pOutput = try execute(process) {
+        // A semicolon still launches the next command after a nonzero exit; the last status is reported.
+        if let pOutput = try execute(process, allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1) {
           output.append(pOutput)
         }
       }
@@ -34,16 +35,16 @@ extension ShellScript {
       return output
     }
 
-    func execute(_ process: Process) throws -> String? {
+    func execute(_ process: Process, allowNonzeroExit: Bool = false) throws -> String? {
       try Task.checkCancellation()
       let output: String?
 
       switch process.launchStyle {
       case .headless:
-        output = try run(process)
+        output = try run(process, allowNonzeroExit: allowNonzeroExit)
       case .shell:
         let fileManager = FileManager(env)
-        let directoryPath = (try fileManager.createTemporaryDirectory().path as NSString)
+        let directoryPath = try (fileManager.createTemporaryDirectory().path as NSString)
           .expandingTildeInPath
         let tempPath = (directoryPath as NSString).appendingPathComponent("script")
 
@@ -56,7 +57,7 @@ extension ShellScript {
             throw Error.createFileFailed
           }
 
-          output = try run(process)
+          output = try run(process, allowNonzeroExit: allowNonzeroExit)
         } catch {
           try? fileManager.removeItem(atPath: directoryPath)
           try Task.checkCancellation()
@@ -71,7 +72,7 @@ extension ShellScript {
 
     // MARK: Private methods
 
-    private func run(_ process: Process) throws -> String? {
+    private func run(_ process: Process, allowNonzeroExit: Bool) throws -> String? {
       let standardOutput = Pipe(env)
       let standardError = Pipe(env)
       process.standardOutput = standardOutput
@@ -80,17 +81,19 @@ extension ShellScript {
       let captured = try process.runAndCaptureOutput()
 
       try Task.checkCancellation()
-      if process.terminationReason != .exit || process.terminationStatus != 0 {
+      if process.terminationReason != .exit || (!allowNonzeroExit && process.terminationStatus != 0) {
         throw ScriptProcessError(
           status: process.terminationStatus,
           reason: process.terminationReason == .uncaughtSignal ? .signal : .exit,
           stdout: captured.stdout ?? Data(),
-          stderr: captured.stderr ?? Data())
+          stderr: captured.stderr ?? Data(),
+        )
       }
 
       let output: String
       if let data = captured.stdout,
-         let rawOutput = String(data: data, encoding: .utf8) {
+         let rawOutput = String(data: data, encoding: .utf8)
+      {
         let ansiEscapePattern = "\u{001B}\\[[0-?]*[ -/]*[@-~]"
         let regex = try NSRegularExpression(pattern: ansiEscapePattern, options: [])
         let range = NSRange(rawOutput.startIndex..., in: rawOutput)

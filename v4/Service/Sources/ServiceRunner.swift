@@ -20,6 +20,19 @@ import WorkflowRuntime
 
 @MainActor
 final class ServiceRunner {
+  static func hasSavedApplication(_ command: Command.Application, requiresRegisteredURL: Bool = true) -> Bool {
+    let target = command.application
+    let url = URL(filePath: target.path).resolvingSymlinksInPath()
+    guard FileManager.default.fileExists(atPath: url.path), let bundle = Bundle(url: url),
+          bundle.bundleIdentifier == target.bundleIdentifier,
+          !requiresRegisteredURL ||
+          NSWorkspace.shared.urlForApplication(withBundleIdentifier: target.bundleIdentifier)?.resolvingSymlinksInPath().path == url.path
+    else { return false }
+
+    return NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleIdentifier)
+      .allSatisfy { $0.isTerminated || $0.bundleURL?.resolvingSymlinksInPath().path == url.path }
+  }
+
   enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case originalWindowFocus(ServiceWindowCommands.SavedFocus)
@@ -28,6 +41,7 @@ final class ServiceRunner {
     case originalSystem(SystemCommand.Action)
     case originalHide(Command.Application)
     case originalApplication(URL, bundleID: String)
+    case originalApplicationOpen(Command.Application, requiresRegisteredURL: Bool = false)
     case originalOpen(Command.Open)
     case originalKeyTap(ConfigurationFile.ImportedKeyboardRoute.Key)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
@@ -52,7 +66,7 @@ final class ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .originalOpen, .originalHide, .originalApplication, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
+      case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
       case let .appFocus(command): command.tiling != nil
       case let .originalSystem(action): action == .fillAllOpenWindows || action == .minimizeAllOpenWindows
@@ -64,7 +78,7 @@ final class ServiceRunner {
     var requiresManualOrigin: Bool {
       switch self {
       case let .focus(kind): kind.isStageCycle
-      case .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication,
+      case .shortcut, .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication,
            .savedSystem, .legacyUserMode, .keyboardSequence: true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
       default: false
@@ -280,6 +294,7 @@ final class ServiceRunner {
     frontmostApplication: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
     canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+    presentCapsule: (@MainActor (String, SavedCommandCapsule.Event) -> Bool)? = nil,
     makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
     captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String] = {
       try await ServiceWorkflowContext.capture($0, in: $1)
@@ -287,6 +302,8 @@ final class ServiceRunner {
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     runOriginalWindowFocus: (@MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
+    openSavedDestination: (@MainActor (URL, String?) async throws -> Bool)? = nil,
+    openOriginalDestination: (@MainActor (Command.Open) async throws -> Void)? = nil,
     recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
     openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
       guard Bundle(url: url)?.bundleIdentifier == id else { throw ServiceIPC.Failure.unsupportedWorkflow }
@@ -312,9 +329,12 @@ final class ServiceRunner {
     let accessibility = AccessibilitySystem.Client()
     let originalOpen = HostOpen(hostBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.zenangst.Keyboard-Cowboy",
                                 hostBundleURL: Bundle.main.bundleURL, openHost: { try? await openEditor() })
+    let openOriginalDestination = openOriginalDestination ?? { command in
+      try await originalOpen.run(command, resolvedPath: command.path, checkCancellation: true)
+    }
     let previousWindowFocus = previousWindowFocus
     previousWindowFocus.observedFocus = windows.observeStageFocus
-    let openDestination: @MainActor (URL, String?) async throws -> Bool = { url, bundleID in
+    let openDestination: @MainActor (URL, String?) async throws -> Bool = openSavedDestination ?? { url, bundleID in
       func open() async throws -> Bool {
         try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
       }
@@ -330,6 +350,7 @@ final class ServiceRunner {
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
+    let presentCapsule = presentCapsule ?? SavedCommandCapsule().present
     scheduler = WorkflowRuntime.Scheduler(
       executor: .init(
         failurePolicy: { _, _, _ in .abort },
@@ -415,21 +436,37 @@ final class ServiceRunner {
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: command.application.bundleIdentifier)
             changed = Self.hideOriginal(command, running: running, frontmost: frontmost)
           case let .originalOpen(command):
-            try await originalOpen.run(command, resolvedPath: command.path, checkCancellation: true)
-            changed = true
-          case let .open(command):
-            let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
-            let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
-            if try HostOpen.reuseSafariTab(for: command, url: resolved.url) {
-              changed = true
-            } else {
-              changed = try await openDestination(resolved.url, command.application?.bundleIdentifier)
+            (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
+              try await openOriginalDestination(command)
+              return (true, command.name.isEmpty ? command.path : command.name)
             }
-            output = resolved.output
+          case let .open(command):
+            (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
+              let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
+              let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
+              if try HostOpen.reuseSafariTab(for: command, url: resolved.url) { return (true, resolved.output) }
+              return try await (openDestination(resolved.url, command.application?.bundleIdentifier), resolved.output)
+            }
           case let .openDestination(url, bundleID):
             changed = try await openDestination(url, bundleID)
           case let .originalApplication(url, bundleID):
             changed = try await openOriginalApplication(url, bundleID)
+          case let .originalApplicationOpen(command, requiresRegisteredURL):
+            guard Self.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+            let target = command.application
+            let url = URL(filePath: target.path)
+            if command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning]),
+               let focused = try await ApplicationSpaceOpen.focusExistingWindow(
+                 bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+               )
+            {
+              changed = focused
+            } else if command.modifiers == [.switchSpace] {
+              changed = try await openOriginalApplication(url, target.bundleIdentifier)
+            } else {
+              changed = try await HostOpen.runApplication(.open, bundleID: target.bundleIdentifier, modifiers: command.modifiers, savedURL: url, openEditor: openEditor)
+            }
           case let .application(action, bundleID, modifiers):
             if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
                modifiers.isDisjoint(with: [.background, .hidden]),
@@ -465,27 +502,30 @@ final class ServiceRunner {
             }
             changed = true
           case let .appleScript(command, approval):
-            // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
-            if let approval {
-              guard case .keyboardTrigger = request.origin else { throw ServiceIPC.Failure.unsupportedWorkflow }
+            (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
+              // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
+              if let approval {
+                guard case .keyboardTrigger = request.origin else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
-              let result = try await makeScriptDispatcher().executeReviewedAppleScript(id: command.id) {
-                do throws(ServiceIPC.Failure) { return try approval.approvedSource() }
-                catch { throw InlineShellLaunchFailure.authorization(error) }
+                let result = try await makeScriptDispatcher().executeReviewedAppleScript(id: command.id) {
+                  do throws(ServiceIPC.Failure) { return try approval.approvedSource() }
+                  catch { throw InlineShellLaunchFailure.authorization(error) }
+                }
+                return (true, ServiceWorkflowValues.scriptOutput(command.meta, output: result))
               }
-              output = ServiceWorkflowValues.appleScriptOutput(command, output: result)
-            } else {
-              output = try await ServiceWorkflowValues.runAppleScript(command, using: makeScriptDispatcher())
+              return try await (true, ServiceWorkflowValues.runAppleScript(command, using: makeScriptDispatcher()))
             }
-            changed = true
           case let .literalInlineShell(approval):
             switch (request.origin, approval.review.binding) {
             case (.manual, nil), (.keyboardTrigger, .some): break
             default: throw ServiceIPC.Failure.unsupportedWorkflow
             }
 
-            output = try await makeScriptDispatcher().executeApprovedInlineShell(approval) ?? ""
-            changed = true
+            (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
+              let result = try await makeScriptDispatcher().executeApprovedInlineShell(approval)
+              let output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(step.metadata, output: result)
+              return (true, output)
+            }
           case let .mouseClick(command):
             changed = try await HostInput.postSavedMouseClick(command, to: state.originalFrontmostApplication)
             output = command.name
@@ -509,6 +549,36 @@ final class ServiceRunner {
         },
       ),
     )
+  }
+
+  private static func presentingCapsule(
+    for metadata: Command.Metadata, using presentCapsule: @escaping @MainActor (String, SavedCommandCapsule.Event) -> Bool,
+    dispatch: @MainActor () async throws -> (changed: Bool, output: String),
+  ) async throws -> (changed: Bool, output: String) {
+    guard let option = metadata.notification else { return try await dispatch() }
+    guard option == .capsule else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    var showedRunning = false
+    let pending = Task { @MainActor in
+      try await Task.sleep(for: .milliseconds(500))
+      showedRunning = presentCapsule(metadata.id, .running)
+    }
+    defer { pending.cancel() }
+    do {
+      let result = try await dispatch()
+      try Task.checkCancellation()
+      _ = presentCapsule(metadata.id, .success(result.output))
+      return result
+    } catch {
+      if Task.isCancelled || error is CancellationError {
+        if showedRunning { _ = presentCapsule(metadata.id, .dismiss) }
+      } else if case InlineShellLaunchFailure.dispatch = error {
+        _ = presentCapsule(metadata.id, .failure("Shell command failed"))
+      } else {
+        _ = presentCapsule(metadata.id, .failure(error.localizedDescription))
+      }
+      throw error
+    }
   }
 
   static func executeMenuBar(
@@ -609,7 +679,7 @@ final class ServiceRunner {
             let app = frontmostApplication(), app.processIdentifier == pid,
             let bundle = app.bundleIdentifier, review.binding?.matchesScope(bundle) == true else { throw .unsupportedWorkflow }
 
-      let approval = ApprovedInlineShell(review: review, location: location, revision: configuration.source, commandID: row)
+      let approval = ApprovedInlineShell(review: review, location: location, revision: configuration.source)
       switch supported[0] {
       case let .literalInlineShell(command, owner, commandID) where owner == id && commandID == row && !review.isKeyboardAppleScript:
         steps = [.init(metadata: command.meta, payload: .literalInlineShell(approval))]
@@ -633,7 +703,13 @@ final class ServiceRunner {
     } else if fromOriginalBinding, let target = workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier {
       guard let command = workflow.originalSwitchSpaceApplication, command.application.bundleIdentifier == target else { throw .unsupportedWorkflow }
 
-      steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
+      if workflow.importedKeyboardRoute?.claimsSharedPrefix == true {
+        guard Self.hasSavedApplication(command) else { throw .unsupportedWorkflow }
+
+        steps = [.init(metadata: command.meta, payload: .originalApplicationOpen(command, requiresRegisteredURL: true))]
+      } else {
+        steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
+      }
     } else if fromOriginalBinding, let focus = workflow.importedKeyboardRoute?.appFocus {
       guard !isReplay, focus == workflow.originalAppFocus else { throw .unsupportedWorkflow }
 
@@ -657,6 +733,15 @@ final class ServiceRunner {
       steps = [.init(metadata: focus.meta, payload: .originalWindowFocus(selection))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
       steps = [.init(metadata: command.meta, payload: .originalOpen(command))]
+    } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
+              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty
+    {
+      guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
+            file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
+            let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),
+            Self.hasSavedApplication(command, requiresRegisteredURL: false) else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: command.meta, payload: .originalApplicationOpen(command))]
     } else if fromOriginalBinding, isReplay || workflow.importedKeyboardRoute == nil || !workflow.hasNativeImportedKeyboardAction {
       guard supported.count == 1, let original = workflow.reviewedOriginalOpen else { throw .unsupportedWorkflow }
 
@@ -747,7 +832,9 @@ final class ServiceRunner {
       case let .appleScript(command):
         return .init(metadata: command.meta, payload: .appleScript(command))
       case let .literalInlineShell(command, ownerID, commandID):
-        guard ownerID == workflowID, case let .inline(source) = command.source else { throw .unsupportedWorkflow }
+        guard ownerID == workflowID else { throw .unsupportedWorkflow }
+
+        let source: String = switch command.source { case let .inline(text), let .path(text): text }
 
         let approval = try reviewInlineShell(ownerID, commandID)
         guard source.utf8.elementsEqual(approval.review.source.utf8) else { throw .unsupportedWorkflow }
@@ -1037,6 +1124,10 @@ final class ServiceRunner {
     }
   }
 
+  var canRunKeyboardShell: Bool {
+    workflowSession != nil && !configurationReloadFailed && runGate.canAcquireImmediately
+  }
+
   func stop() {
     previousWindowFocus.stop()
     runGate.stop()
@@ -1049,13 +1140,11 @@ struct ApprovedInlineShell: Sendable {
   let review: InlineShellApproval.Review
   let location: ConfigurationLocation
   let revision: Data
-  let commandID: String
 
-  fileprivate init(review: InlineShellApproval.Review, location: ConfigurationLocation, revision: Data, commandID: String) {
+  fileprivate init(review: InlineShellApproval.Review, location: ConfigurationLocation, revision: Data) {
     self.review = review
     self.location = location
     self.revision = revision
-    self.commandID = commandID
   }
 
   init(
@@ -1076,7 +1165,6 @@ struct ApprovedInlineShell: Sendable {
     self.review = review
     self.location = location
     revision = document.source
-    self.commandID = commandID
   }
 
   func approvedSource() throws(ServiceIPC.Failure) -> String {
@@ -1095,20 +1183,17 @@ private enum InlineShellLaunchFailure: Error {
 }
 
 private extension ScriptCommandDispatcher {
-  func executeApprovedInlineShell(_ approval: ApprovedInlineShell) async throws -> String? {
-    try Task.checkCancellation()
-    // Validate on the dispatcher actor immediately before entering its synchronous inline shell route.
-    let source: String
+  func executeApprovedInlineShell(_ approval: ApprovedInlineShell) throws -> String? {
     do {
-      source = try approval.approvedSource()
+      return try executeReviewedInlineShell(usesLegacyDirectShell: approval.review.usesLegacyDirectShell, executableShellArguments: approval.review.executableShellArguments) {
+        do throws(ServiceIPC.Failure) { return try approval.approvedSource() }
+        catch { throw InlineShellLaunchFailure.authorization(error) }
+      }
+    } catch let error as InlineShellLaunchFailure {
+      throw error
     } catch {
-      throw InlineShellLaunchFailure.authorization(error)
-    }
-    do {
-      return try await execute(.init(id: approval.commandID, kind: .shellScript, source: .inline(source)))
-    } catch is CancellationError {
-      throw CancellationError()
-    } catch {
+      try Task.checkCancellation()
+      if error is CancellationError { throw error }
       // Process errors may include output containing the approved source.
       throw InlineShellLaunchFailure.dispatch
     }

@@ -31,11 +31,33 @@ public actor ScriptCommandDispatcher {
       },
       shellFile: { path in try ShellScript.Executor(environment).executeFile(at: path) },
       clearAppleScriptCache: { await appleScript.clearCache() },
+      legacyDirectShellInline: { source in
+        try ShellScript.Executor(environment).execute(
+          ShellScript.Builder(environment).buildLegacyDirect(source), continueAfterNonzeroExit: true,
+        )
+      },
+      reviewedShellFile: { arguments in
+        try ShellScript.Executor(environment).execute([ShellScript.Builder(environment).buildReviewedShellFile(arguments)])
+      },
     )
   }
 
   public func clearAppleScriptCache() async {
     await routes.clearAppleScriptCache()
+  }
+
+  /// Resolve consent on this actor immediately before dispatching the exact source.
+  public func executeReviewedInlineShell(usesLegacyDirectShell: Bool, executableShellArguments: [String]? = nil, source: @Sendable () throws -> String) throws -> String? {
+    try Task.checkCancellation()
+    let route = usesLegacyDirectShell ? routes.legacyDirectShellInline : routes.shellInline
+    let approvedSource = try source()
+    let output: String? = if let executableShellArguments {
+      try routes.reviewedShellFile(executableShellArguments)
+    } else {
+      try route(approvedSource)
+    }
+    try Task.checkCancellation()
+    return output
   }
 
   /// Resolve consent on the executor's actor, after any wait for the main thread.

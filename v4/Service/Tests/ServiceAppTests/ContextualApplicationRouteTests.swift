@@ -1,5 +1,6 @@
 import AppKit
 @testable import Configuration
+import KeyboardTriggers
 import KeyCodeSystem
 @testable import ServiceApp
 import ServiceIPC
@@ -7,12 +8,14 @@ import Testing
 
 @MainActor
 struct ContextualApplicationRouteTests {
-  @Test func `originals require review and keep their window policy`() async throws {
+  @Test(arguments: [false, true])
+  func `originals require review and keep their window policy`(tiled: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let tilingField = tiled ? #","tiling":"arrangeQuarters""# : ""
     let source = #"""
     [{"id":"c","name":"Config","groups":[{"id":"g","name":"Apps","workflows":[
       {"id":"open","name":"Browser","commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.Browser","bundleName":"Browser","displayName":"Browser","path":"/Applications/Browser.app"},"meta":{"id":"a","enabled":true,"name":"Open"}}}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"b","modifiers":["fn"]}]}}},
-      {"id":"focus","name":"Terminal","commands":[{"bundledCommand":{"kind":{"appFocus":{"command":{"id":"f","bundleIdentifer":"org.example.Terminal","createNewWindow":true,"hideOtherApps":true,"tiling":"arrangeQuarters"}}},"meta":{"id":"step","enabled":true,"name":"Focus"}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"t","modifiers":["fn","@"]}]}}}
+      {"id":"focus","name":"Terminal","commands":[{"bundledCommand":{"kind":{"appFocus":{"command":{"id":"f","bundleIdentifer":"org.example.Terminal","createNewWindow":true,"hideOtherApps":true\#(tilingField)}}},"meta":{"id":"step","enabled":true,"name":"Focus"}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"t","modifiers":["fn","@"]}]}}}
     ]},{"id":"other","name":"Scoped","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[
       {"id":"scoped","name":"Reserved","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"b","modifiers":["fn"]}]}}}
     ]}]}]
@@ -26,10 +29,22 @@ struct ContextualApplicationRouteTests {
                         application: app.application, modifiers: [.switchSpace])
     await file.migrateLegacyKeyboardTriggers()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let workflow = file.configurations[0].groups[0].workflows[1]
+    #expect((workflow.importedKeyboardRoute == nil) == tiled)
+    let focus = try #require(workflow.commands.first?.editableAppFocus)
+    if tiled {
+      #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["focus"] == nil)
+      let key = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
+        .signature(for: .init(key: "t", modifiers: [.function, .leftCommand])))
+      let keys = [ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn @ t", code: key.keyCode, flags: key.flags)]
+      file.configurations[0].groups[0].workflows[1].importedKeyboardRoute = .init(keys: keys, bundleIdentifier: "org.example.StaleScope", appFocus: focus)
+      #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["focus"] == nil)
+      file.configurations[0].groups[0].workflows[1].importedKeyboardRoute = .init(keys: keys, bundleIdentifier: nil, appFocus: focus)
+    }
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
-    try await verifyDispatch(approved)
+    try await verifyDispatch(approved, tiled: tiled)
 
     var conflict = try #require(approved.file)
     conflict.configurations[0].groups[1].rule = nil
@@ -47,7 +62,7 @@ struct ContextualApplicationRouteTests {
     }
   }
 
-  private func verifyDispatch(_ document: ConfigurationDocument) async throws {
+  private func verifyDispatch(_ document: ConfigurationDocument, tiled: Bool) async throws {
     let file = try #require(document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
@@ -81,7 +96,7 @@ struct ContextualApplicationRouteTests {
       case let .application(.open, target, modifiers):
         #expect(target == route.switchSpaceBundleIdentifier && modifiers == [.switchSpace])
       case let .appFocus(focus):
-        #expect(focus == route.appFocus && focus.createNewWindow == true && focus.hideOtherApps == true && focus.tiling == .arrangeQuarters)
+        #expect(focus == route.appFocus && focus.createNewWindow == true && focus.hideOtherApps == true && focus.tiling == (tiled ? .arrangeQuarters : nil))
       default: Issue.record("Unexpected contextual application dispatch")
       }
     }

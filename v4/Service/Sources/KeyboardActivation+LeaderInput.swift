@@ -14,6 +14,10 @@ extension KeyboardActivation {
 
     var isDraining: Bool { !held.isEmpty }
 
+    mutating func own(keyCode: UInt16, keyboardType: Int64, sourcePID: Int64) {
+      held.insert(.init(code: keyCode, keyboardType: keyboardType, sourcePID: sourcePID))
+    }
+
     /// Completing a leader consumes its prefix. A different binding may suppress its own key
     /// without consuming that unused prefix.
     mutating func receive(
@@ -22,7 +26,7 @@ extension KeyboardActivation {
     ) -> [KeyboardTriggers.Signature] {
       if decision.disposition == .suppress, decision.match == .partial {
         let unused = extendsPrefix ? [] : takePrefix()
-        prefix.append(signature)
+        if !decision.consumesPrefix { prefix.append(signature) }
         if trackPair { held.insert(.init(code: physicalCode ?? signature.keyCode, keyboardType: keyboardType, sourcePID: sourcePID)) }
         return unused
       }
@@ -31,7 +35,7 @@ extension KeyboardActivation {
       guard decision.disposition == .suppress else { return unused }
 
       if trackPair { held.insert(.init(code: physicalCode ?? signature.keyCode, keyboardType: keyboardType, sourcePID: sourcePID)) }
-      return completesLeader ? [] : unused
+      return completesLeader || decision.match == .unavailable ? [] : unused
     }
 
     mutating func takePrefix() -> [KeyboardTriggers.Signature] {
