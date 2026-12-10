@@ -9,8 +9,7 @@ extension ConfigurationFile {
     let counts = workflowIDCounts
     var candidate: (group: Int, workflow: Int, bundle: String)?
     for (groupIndex, group) in configuration.groups.enumerated()
-      where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil
-    {
+      where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
       for (workflowIndex, workflow) in group.workflows.enumerated() {
         guard workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
               workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,

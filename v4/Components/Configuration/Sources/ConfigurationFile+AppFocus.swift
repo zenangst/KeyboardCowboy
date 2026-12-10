@@ -22,8 +22,7 @@ public extension ConfigurationFile {
     guard command.isValid else { throw ConfigurationWriter.SaveError.invalidAppFocusTarget }
 
     if let previous, previous.bundleIdentifier == command.bundleIdentifier, previous.tiling == command.tiling,
-       previous.createNewWindow == command.createNewWindow, previous.hideOtherApps == command.hideOtherApps
-    {
+       previous.createNewWindow == command.createNewWindow, previous.hideOtherApps == command.hideOtherApps {
       return
     }
 

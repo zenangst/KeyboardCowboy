@@ -14,8 +14,7 @@ extension MachPortSystem.EventTap {
 
     init(configuration: MachPortSystem.TapConfiguration, signature: Int64,
          handler: @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
-         onDisruption: @escaping (Disruption) -> Void)
-    {
+         onDisruption: @escaping (Disruption) -> Void) {
       router = .init(syntheticSignature: signature)
       syntheticSignature = signature
       listenOnly = configuration.options == .listenOnly

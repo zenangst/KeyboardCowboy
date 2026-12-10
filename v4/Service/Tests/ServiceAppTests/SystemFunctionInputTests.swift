@@ -57,8 +57,7 @@ struct SystemFunctionInputTests {
     }
 
     func key(_ code: Int, _ type: CGEventType, repeat repeating: Bool = false,
-             flags: CGEventFlags = .maskNonCoalesced, milliseconds: Int = 0) throws -> CGEvent
-    {
+             flags: CGEventFlags = .maskNonCoalesced, milliseconds: Int = 0) throws -> CGEvent {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: UInt16(code), keyDown: type == .keyDown))
       event.type = type
       event.flags = flags
@@ -240,46 +239,46 @@ struct SystemFunctionInputTests {
   }
 
   #if DEBUG
-    @Test func `service event tap callback returns the transformed original on a workflow miss`() throws {
-      var captured: MachPortSystem.EventTap.Context?
-      let keyboard = KeyboardActivation { signature, handler, disruption in
-        .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-              operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in }))
-      }
-      let target = ModifierRemapRuntime.Target(pid: 42, launchDate: .distantPast)
-      var emitted: [CGEvent] = []
-      var rule = ModifierRemapping.Document.WorkflowHold()
-      rule.isEnabled = true
-      var tabHeld = false
-      let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { tabHeld && $0 == kVK_Tab },
-                                           frontmost: { target }, notifications: .init(),
-                                           postSystem: { event, _ in emitted.append(event) })
-      let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
-      runtime.applyWorkflowHold(rule)
-      defer { runtime.applyWorkflowHold(nil) }
-      let context = try #require(captured)
-      let fixture = Stream()
-      func deliver(_ event: CGEvent) -> CGEvent? {
-        if event.getIntegerValueField(.keyboardEventKeycode) == kVK_Tab { tabHeld = event.type == .keyDown }
-        event.timestamp = DispatchTime.now().uptimeNanoseconds
-        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target.pid))
-        return context.deliver(type: event.type, event: event)
-      }
-      #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
-      for type in [CGEventType.keyDown, .keyUp] {
-        let edge = try fixture.key(kVK_LeftArrow, type)
-        #expect(deliver(edge) === edge)
-        #expect(edge.getIntegerValueField(.keyboardEventKeycode) == kVK_Home)
-        #expect(edge.flags.contains(.maskSecondaryFn))
-      }
-      let up = try fixture.key(kVK_Tab, .keyUp)
-      #expect(deliver(up) === up && up.type == .flagsChanged && !up.flags.contains(.maskSecondaryFn))
-      #expect(emitted.count == 1 && emitted[0].type == .flagsChanged)
-      #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
-      let tapUp = try fixture.key(kVK_Tab, .keyUp)
-      #expect(deliver(tapUp) === tapUp && tapUp.type == .keyUp)
-      #expect(emitted.last?.type == .keyDown && emitted.last?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
+  @Test func `service event tap callback returns the transformed original on a workflow miss`() throws {
+    var captured: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation { signature, handler, disruption in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
+            operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in }))
     }
+    let target = ModifierRemapRuntime.Target(pid: 42, launchDate: .distantPast)
+    var emitted: [CGEvent] = []
+    var rule = ModifierRemapping.Document.WorkflowHold()
+    rule.isEnabled = true
+    var tabHeld = false
+    let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { tabHeld && $0 == kVK_Tab },
+                                         frontmost: { target }, notifications: .init(),
+                                         postSystem: { event, _ in emitted.append(event) })
+    let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
+    runtime.applyWorkflowHold(rule)
+    defer { runtime.applyWorkflowHold(nil) }
+    let context = try #require(captured)
+    let fixture = Stream()
+    func deliver(_ event: CGEvent) -> CGEvent? {
+      if event.getIntegerValueField(.keyboardEventKeycode) == kVK_Tab { tabHeld = event.type == .keyDown }
+      event.timestamp = DispatchTime.now().uptimeNanoseconds
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target.pid))
+      return context.deliver(type: event.type, event: event)
+    }
+    #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
+    for type in [CGEventType.keyDown, .keyUp] {
+      let edge = try fixture.key(kVK_LeftArrow, type)
+      #expect(deliver(edge) === edge)
+      #expect(edge.getIntegerValueField(.keyboardEventKeycode) == kVK_Home)
+      #expect(edge.flags.contains(.maskSecondaryFn))
+    }
+    let up = try fixture.key(kVK_Tab, .keyUp)
+    #expect(deliver(up) === up && up.type == .flagsChanged && !up.flags.contains(.maskSecondaryFn))
+    #expect(emitted.count == 1 && emitted[0].type == .flagsChanged)
+    #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
+    let tapUp = try fixture.key(kVK_Tab, .keyUp)
+    #expect(deliver(tapUp) === tapUp && tapUp.type == .keyUp)
+    #expect(emitted.last?.type == .keyDown && emitted.last?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
+  }
   #endif
 }

@@ -424,8 +424,7 @@ struct InlineShellApprovalTests {
     deinit { try? FileManager.default.removeItem(at: home) }
 
     func previewLegacy(_ commands: String = Fixture.legacyPayload) async throws
-      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport)
-    {
+      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport) {
       let legacy = home.appending(path: "legacy.json")
       try Data(#"""
       [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[

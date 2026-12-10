@@ -13,8 +13,7 @@ public extension Command {
                 action: Action = .open,
                 application: ApplicationCatalog.Application,
                 modifiers: [Modifier] = [],
-                notification: Command.Notification? = nil)
-    {
+                notification: Command.Notification? = nil) {
       meta = Metadata(id: id, name: name, isEnabled: true, notification: notification)
       self.application = application
       self.modifiers = Set(modifiers)
@@ -29,8 +28,7 @@ public extension Command {
     }
 
     init(action: Action, application: ApplicationCatalog.Application,
-         meta: Metadata, modifiers: [Modifier])
-    {
+         meta: Metadata, modifiers: [Modifier]) {
       self.application = application
       self.modifiers = Set(modifiers)
       self.meta = meta

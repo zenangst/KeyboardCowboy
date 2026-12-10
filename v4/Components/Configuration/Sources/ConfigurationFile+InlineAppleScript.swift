@@ -31,8 +31,7 @@ public extension ConfigurationFile {
       }
     } else {
       if workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled,
-         case let .uiElement(command) = row.content, command.isValid
-      {
+         case let .uiElement(command) = row.content, command.isValid {
         throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
       }
 

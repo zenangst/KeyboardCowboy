@@ -123,8 +123,7 @@ public extension Spaces {
       let inventory = try dragSource(matching: start)
       // macOS numbers these shortcuts globally; our desktop numbers are per display.
       if inventory.spaceGroups?.count == 1, let index = start.desktopIDs.firstIndex(of: destination),
-         index < 16, let keys = dragShortcut(118 + Int32(index))
-      {
+         index < 16, let keys = dragShortcut(118 + Int32(index)) {
         return try await postDragShortcut(keys, on: start.displayID, to: destination)
       }
       guard let keys = dragShortcut(steps > 0 ? 81 : 79) else { throw Failure.dragShortcutUnavailable }

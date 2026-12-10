@@ -41,8 +41,7 @@ final class ServiceRunGate {
     guard policy != .rejectIfBusy else { throw .workflowBusy }
 
     if policy == .latestNavigation,
-       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation })
-    {
+       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation }) {
       let replaced = waiters.remove(at: index)
       let admission: Admission = clock.now < replaced.deadline ? .success(false) : .failure(.commandQueueTimedOut)
       replaced.continuation.resume(returning: admission)

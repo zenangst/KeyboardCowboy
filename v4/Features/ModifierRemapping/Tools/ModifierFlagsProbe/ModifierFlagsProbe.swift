@@ -85,8 +85,7 @@ struct ModifierFlagsProbe {
       syntheticSignature: Int64.random(in: 1 ..< Int64.max),
     ) { event in
       if let code = UInt16(exactly: event.keyCode), code == left.keyCode || code == right.keyCode,
-         samples.count < expected.count
-      {
+         samples.count < expected.count {
         samples.append((code, event.event.flags))
       }
       return .passThrough

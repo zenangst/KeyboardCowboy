@@ -6,8 +6,7 @@ private let app = "com.example.editor"
 private let shortcut = Triggers.Signature(keyCode: 12, flags: 0x100008)
 
 private func rule(_ id: String, apps: Set<String> = [], excluded: Set<String> = [], modes: Set<String> = [],
-                  groupEnabled: Bool = true, workflowEnabled: Bool = true) -> Triggers.Rule
-{
+                  groupEnabled: Bool = true, workflowEnabled: Bool = true) -> Triggers.Rule {
   .init(workflowID: id, signature: shortcut, allowedBundleIdentifiers: apps,
         disallowedBundleIdentifiers: excluded, modeIDs: modes,
         isGroupEnabled: groupEnabled, isWorkflowEnabled: workflowEnabled)

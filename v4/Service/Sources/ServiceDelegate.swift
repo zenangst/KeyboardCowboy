@@ -60,7 +60,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      if runSmokeIfRequested(arguments) { return }
+    if runSmokeIfRequested(arguments) { return }
     #endif
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()

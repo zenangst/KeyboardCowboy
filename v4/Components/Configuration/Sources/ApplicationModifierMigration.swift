@@ -79,8 +79,7 @@ enum ApplicationModifierMigration {
                Scanner.hasUniqueObjectKeys(in: Data(original.source.utf8)),
                let envelope = try? JSONSerialization.jsonObject(with: Data(updated.source.utf8)) as? [String: Any],
                let app = envelope["applicationCommand"] as? [String: Any], app["action"] as? String == "peek",
-               case let .application(peek) = ConfigurationReader.parseCommandContent(kind: "applicationCommand", payload: app)
-            {
+               case let .application(peek) = ConfigurationReader.parseCommandContent(kind: "applicationCommand", payload: app) {
               try edits.append((content, JSONEncoder().encode(ConfigurationDocument.CommandRow.Content.application(peek))))
               needsReview = true
             }

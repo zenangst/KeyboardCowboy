@@ -110,8 +110,7 @@ public extension KeyboardTriggers {
         let nextKeyWindow = max(lastInput, heldPrefix?.readyAt ?? lastInput)
         if time < nextKeyWindow || (time - nextKeyWindow >= timeout && retainedModifiers == 0 && !(keepPressedLeaderUntilRelease && pressedLeader != nil))
           || leaderExpired(at: time)
-          || (!retainsAcrossFocus && (app != frontmostBundleIdentifier || modes != enabledModeIDs))
-        {
+          || (!retainsAcrossFocus && (app != frontmostBundleIdentifier || modes != enabledModeIDs)) {
           clearPrefix()
         }
       }
@@ -140,8 +139,7 @@ public extension KeyboardTriggers {
             heldPrefix = .init(keyCode: signature.keyCode, readyAt: time + duration)
           } else if rule.leaderKey {
             if useLegacyRapidLeaderTap, let lastKeyRelease, time >= lastKeyRelease,
-               time - lastKeyRelease < Self.rapidLeaderWindow
-            {
+               time - lastKeyRelease < Self.rapidLeaderWindow {
               clearPrefix()
               suppressedKeyCodes.insert(signature.keyCode)
               return Decision(match: .noMatch, disposition: .suppress, replayTaps: [signature])
@@ -237,8 +235,7 @@ public extension KeyboardTriggers {
       guard let repeating else { return Decision(match: .noMatch, disposition: disposition) }
 
       if !canRunWorkflow(repeating.workflowID) || repeating.app != frontmostBundleIdentifier || repeating.modes != enabledModeIDs
-        || (repeating.signature.keyCode == signature.keyCode && repeating.signature != signature)
-      {
+        || (repeating.signature.keyCode == signature.keyCode && repeating.signature != signature) {
         self.repeating = nil
         return Decision(match: .noMatch, disposition: disposition)
       }
@@ -296,8 +293,7 @@ public extension KeyboardTriggers {
 
       self.pendingRelease = nil
       let match: SequenceMatch = if let time, time >= pendingRelease.startedAt,
-                                    time - pendingRelease.startedAt > pendingRelease.minimumHold
-      {
+                                    time - pendingRelease.startedAt > pendingRelease.minimumHold {
         .exact(pendingRelease.workflowID)
       } else {
         .noMatch

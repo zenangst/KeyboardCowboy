@@ -182,16 +182,14 @@ struct SystemFunctionInput {
   }
 
   mutating func finishMatch(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
-                            emit: Emit) throws -> Bool
-  {
+                            emit: Emit) throws -> Bool {
     try ModifierRemapRuntime.finishTap(input, forwards: forwards, emit: emit)
     guard let fresh else { return forwards }
 
     defer { self.fresh = nil }
     var pass = forwards
     if pass, let key = UInt16(exactly: input.logicalKeyCode), let pair = pairs[fresh],
-       key != pair.output || input.event.flags != pair.downFlags
-    {
+       key != pair.output || input.event.flags != pair.downFlags {
       // Normal repeats/up still enter the next stage with the intermediate
       // code. If the stream breaks, release the output that actually left it.
       pairs[fresh]?.replacement = (key, input.event.flags)

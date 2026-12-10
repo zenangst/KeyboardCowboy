@@ -44,8 +44,7 @@ struct ModifierRemapInput {
   }
 
   mutating func receive(code: UInt16, type: CGEventType, repeat isRepeat: Bool, flags: CGEventFlags,
-                        at time: Duration) throws -> Remap.Decision
-  {
+                        at time: Duration) throws -> Remap.Decision {
     let transition: Remap.Event
     if session.rule != nil, Self.control.replacingPressedState(in: flags, with: true) == nil {
       throw Failure.ambiguousInput
@@ -123,8 +122,7 @@ struct ModifierRemapInput {
     }
 
     if isEscapeKey, event.type == .keyDown, !escapeIsOwned,
-       let allowed = session.rule?.sourceFlags, !allowed.contains(event.event.flags.rawValue)
-    {
+       let allowed = session.rule?.sourceFlags, !allowed.contains(event.event.flags.rawValue) {
       escapePassedThrough = true
       return (true, false)
     }
@@ -142,8 +140,7 @@ struct ModifierRemapInput {
       return (!owned, true)
     }
     if isEscapeKey, event.type == .keyUp, session.rule?.tapDuration != nil,
-       decision.output == [.init(keyCode: Self.source, phase: .down), .init(keyCode: Self.source, phase: .up)]
-    {
+       decision.output == [.init(keyCode: Self.source, phase: .down), .init(keyCode: Self.source, phase: .up)] {
       // The shared matcher sees this tap once. Its final disposition owns
       // both replay edges, just as for the configured Tab source.
       event.event.type = .keyDown
@@ -166,8 +163,7 @@ struct ModifierRemapInput {
     let isControl = event.keyCode == Self.control.keyCode
     let nextControl = isControl ? event.phase != .up : logicalControl
     if isControl, event.phase == .up,
-       Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down
-    {
+       Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down {
       // Transfer the press to the physical key, which will deliver its own up.
       logicalControl = false
       return

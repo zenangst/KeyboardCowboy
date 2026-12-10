@@ -120,8 +120,7 @@ extension ConfigurationWriter {
               legacyPayload: payload, inlineShellRevision: UUID(),
             )
           } else if row.kind == "builtInCommand", !modeIDs.isEmpty, let payload,
-                    let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs)
-          {
+                    let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs) {
             row = .init(
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode, legacyPayload: payload,
             )

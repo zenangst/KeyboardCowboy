@@ -171,8 +171,7 @@ public enum MenuBar {
     do {
       return try read()
     } catch let failure as AccessibilitySystem.Failure
-      where failure.kind == .noValue || failure.kind == .attributeUnsupported
-    {
+      where failure.kind == .noValue || failure.kind == .attributeUnsupported {
       return nil
     }
   }

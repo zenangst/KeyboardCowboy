@@ -143,14 +143,12 @@ public extension ModifierRemapping {
       guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping", "workflowHold"]) else { throw Failure.unsupportedFields }
 
       if let rule = fields["workflowHold"] as? [String: Any],
-         !Set(rule.keys).isSubset(of: ["isEnabled", "sourceKeyCode", "tapKeyCode", "holdModifier", "tapMilliseconds", "holdMilliseconds", "sourceFlags", "functionTranslations", "usePresetForUnmatchedChords"])
-      {
+         !Set(rule.keys).isSubset(of: ["isEnabled", "sourceKeyCode", "tapKeyCode", "holdModifier", "tapMilliseconds", "holdMilliseconds", "sourceFlags", "functionTranslations", "usePresetForUnmatchedChords"]) {
         throw Failure.unsupportedFields
       }
 
       if let mapping = fields["mapping"] as? [String: Any],
-         !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "sourceKeyCode", "tapKeyCode", "holdModifier", "holdMilliseconds", "sourceFlags", "tapMilliseconds"])
-      {
+         !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "sourceKeyCode", "tapKeyCode", "holdModifier", "holdMilliseconds", "sourceFlags", "tapMilliseconds"]) {
         throw Failure.unsupportedFields
       }
       try validate(document)

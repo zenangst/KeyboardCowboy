@@ -87,8 +87,7 @@ package struct HostOpen: Sendable {
       result = try execute(Open.BrowserTabSearch.exactSafariSource(for: url))
     } catch AppleScriptRuntime.NSAppleScript.Error.unableToCreateAppleScript,
           AppleScriptRuntime.NSAppleScript.Error.unableToCompile,
-          AppleScriptRuntime.NSAppleScript.Error.unableToCompileWithError
-    {
+          AppleScriptRuntime.NSAppleScript.Error.unableToCompileWithError {
       try Task.checkCancellation()
       return false
     } catch {

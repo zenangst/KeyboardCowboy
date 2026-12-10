@@ -182,8 +182,7 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
   var submitted: [Remap.Event] = []
 
   func route(_ key: UInt16, down: Bool, at milliseconds: Int, repeat isRepeat: Bool = false,
-             tag: Int64 = 0, servicePID: Bool = false) throws -> CGEvent?
-  {
+             tag: Int64 = 0, servicePID: Bool = false) throws -> CGEvent? {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
     event.flags = []
     event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
@@ -199,8 +198,7 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
       } match: { logical in
         offered.append(logical.keyCode)
         if let signature = KeyboardActivation.signature(for: logical),
-           let id = matcher.match(signature, frontmostBundleIdentifier: nil)
-        {
+           let id = matcher.match(signature, frontmostBundleIdentifier: nil) {
           matches.append(id)
         }
       }

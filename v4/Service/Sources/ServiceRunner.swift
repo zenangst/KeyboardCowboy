@@ -220,8 +220,7 @@ final class ServiceRunner {
   func start() { previousWindowFocus.start() }
 
   func pressPeek(_ command: Command.Application,
-                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed?
-  {
+                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed? {
     guard let workflowSession else { return nil }
 
     let workspace = NSWorkspace.shared
@@ -418,8 +417,7 @@ final class ServiceRunner {
           case let .space(navigation): changed = try await spaces.move(navigation)
           case let .moveWindowToDesktop(number):
             if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
-               try await spaces.moveWindow(target.id, toDesktop: number)
-            {
+               try await spaces.moveWindow(target.id, toDesktop: number) {
               guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
 
               changed = true
@@ -467,8 +465,7 @@ final class ServiceRunner {
             if command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning]),
                let focused = try await ApplicationSpaceOpen.focusExistingWindow(
                  bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               )
-            {
+               ) {
               changed = focused
             } else if command.modifiers == [.switchSpace] {
               changed = try await openOriginalApplication(url, target.bundleIdentifier)
@@ -480,8 +477,7 @@ final class ServiceRunner {
                modifiers.isDisjoint(with: [.background, .hidden]),
                let focused = try await ApplicationSpaceOpen.focusExistingWindow(
                  bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               )
-            {
+               ) {
               changed = focused
             } else {
               changed = try await runApplication(action, bundleID, modifiers)
@@ -688,8 +684,7 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
-       route.keyTap != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil || route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
-    {
+       route.keyTap != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil || route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil {
       let routeMatches = (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
         .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
       let currentBundle = (matchedApplication ?? frontmostApplication())?.bundleIdentifier
@@ -765,8 +760,7 @@ final class ServiceRunner {
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
       steps = [.init(metadata: command.meta, payload: .originalOpen(command))]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
-              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty
-    {
+              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
             file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
             let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),
@@ -788,8 +782,7 @@ final class ServiceRunner {
       }
     }
     let heldPlayback = if case .keyboardTrigger = origin, heldWorkflowIDs.contains(id), !isReplay,
-                          steps.count == 1, case .keyboardSequence = steps[0].payload
-    {
+                          steps.count == 1, case .keyboardSequence = steps[0].payload {
       true
     } else { false }
     guard origin == .manual || heldPlayback || keyboardShell != nil || !steps.contains(where: \.payload.requiresManualOrigin) else {

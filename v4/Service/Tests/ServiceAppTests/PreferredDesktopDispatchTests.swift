@@ -12,8 +12,7 @@ import Testing
 struct PreferredDesktopDispatchTests {
   private func tabChord(_ key: KeyboardTriggers.Signature, rule: SystemFunctionInput.Rule,
                         session: KeyboardTriggers.OriginalKeyboardSession, bundle: String?,
-                        routes: [String: ConfigurationFile.ImportedKeyboardRoute]) throws -> String
-  {
+                        routes: [String: ConfigurationFile.ImportedKeyboardRoute]) throws -> String {
     var function = SystemFunctionInput(), matcher = session, replacements = KeyboardActivation.OriginalRebinding()
     function.rule = rule
     replacements.replace(with: routes)

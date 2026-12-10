@@ -37,8 +37,7 @@ extension Operation {
         return .raised
       } catch let failure as AccessibilitySystem.Failure
         where failure.operation == kAXRaiseAction
-        && (failure.kind == .actionUnsupported || failure.kind == .attributeUnsupported)
-      {
+        && (failure.kind == .actionUnsupported || failure.kind == .attributeUnsupported) {
         // Some windows advertise AXRaise but reject it when invoked.
         guard try identity(target) == id, try isCurrent() else { return .stale }
 

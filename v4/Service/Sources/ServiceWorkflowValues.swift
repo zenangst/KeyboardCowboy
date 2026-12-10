@@ -39,8 +39,7 @@ enum ServiceWorkflowValues {
   ) throws -> Command.Text.Insertion {
     var replacements = variables
     for reference in Command.ContextVariable.referenced(in: insertion.input)
-      where reference != .selectedText && replacements[reference.rawValue] == nil
-    {
+      where reference != .selectedText && replacements[reference.rawValue] == nil {
       replacements[reference.rawValue] = "$" + reference.rawValue
     }
     let result = try Command.Text.Insertion(

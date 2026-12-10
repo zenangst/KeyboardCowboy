@@ -22,8 +22,7 @@ struct OriginalRebindingTests {
     var modifier = SystemFunctionInput()
 
     mutating func edge(_ type: CGEventType, physical: UInt16, flags: CGEventFlags, bundle: String?, repeatKey: Bool = false,
-                       secure: Bool = false, mayBegin: Bool = true, pid: Int64 = 0, transform: (CGEvent) -> Void = { _ in }) throws -> CGEvent?
-    {
+                       secure: Bool = false, mayBegin: Bool = true, pid: Int64 = 0, transform: (CGEvent) -> Void = { _ in }) throws -> CGEvent? {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: physical, keyDown: type == .keyDown))
       event.flags = flags
       event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
@@ -381,8 +380,7 @@ struct OriginalRebindingTests {
     var input = Input()
     input.rebind.replace(with: routes)
     for (app, flags, wins) in [(bundle, noFn, true), (bundle, canonical.union(extra), true),
-                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)]
-    {
+                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)] {
       let expected = wins ? Int64(kVK_ANSI_D) : Int64(key.code)
       let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: app)
       #expect(down?.getIntegerValueField(.keyboardEventKeycode) == expected && input.rebind.isDraining == wins)
@@ -394,8 +392,7 @@ struct OriginalRebindingTests {
   private func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
                        output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
                        rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
-                       key: String = "g", commandMeta: String = "") async throws -> ConfigurationWriter.LegacyImport
-  {
+                       key: String = "g", commandMeta: String = "") async throws -> ConfigurationWriter.LegacyImport {
     let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
     let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}"#
     let ruleField = rule.map { #""rule":\#($0),"# } ?? ""
@@ -434,8 +431,7 @@ struct OriginalRebindingTests {
     #expect(!input.rebind.isDraining && KeyboardActivation.importedSession(file: file, layout: layout) == nil)
     input.rebind.replace(with: routes)
     for (scope, secure, eligible, pid) in [(bundle, true, true, 0), (bundle, false, false, 0), (bundle, false, true, 99),
-                                           ("org.example.Other", false, true, 0)]
-    {
+                                           ("org.example.Other", false, true, 0)] {
       let miss = try input.edge(.keyDown, physical: source, flags: sourceFlags, bundle: scope, secure: secure, mayBegin: eligible, pid: Int64(pid))
       #expect(miss?.getIntegerValueField(.keyboardEventKeycode) == Int64(source) && !input.rebind.isDraining)
       #expect(try input.edge(.keyDown, physical: source, flags: [], bundle: scope, repeatKey: true) != nil)

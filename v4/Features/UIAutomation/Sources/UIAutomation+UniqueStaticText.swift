@@ -35,8 +35,7 @@ public extension UIAutomation {
           else { return nil }
 
           if let focus = try session.focusedElementInApplication(),
-             try optional({ try session.read(.subrole, of: focus) }) == kAXSecureTextFieldSubrole as String
-          {
+             try optional({ try session.read(.subrole, of: focus) }) == kAXSecureTextFieldSubrole as String {
             return nil
           }
 

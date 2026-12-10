@@ -48,8 +48,7 @@ import Testing
     let forwarded = router.route(event, type: .keyDown) { event in
       KeyboardActivation.route(event, remap: { _ in true }) { raw in
         if let chord = KeyboardActivation.signature(for: raw),
-           let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture")
-        {
+           let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture") {
           matches.append(match)
         }
       } ? .passThrough : .suppress

@@ -115,8 +115,7 @@ public extension ConfigurationFile {
 
       var modeOwner: (id: String, modeIDs: Set<String>)?
       if current.commands.contains(where: { if case .legacyUserMode = $0.content { true } else { false } }),
-         let matches = byID[current.id], matches.count == 1, let configurationID = matches.first?.configurationID
-      {
+         let matches = byID[current.id], matches.count == 1, let configurationID = matches.first?.configurationID {
         if modeIDsByConfiguration == nil { modeIDsByConfiguration = legacyUserModeIDs }
         if let modeIDs = modeIDsByConfiguration?[configurationID] {
           modeOwner = (configurationID, modeIDs)
@@ -533,8 +532,7 @@ public extension ConfigurationFile {
       var route = candidate
       var exclusions = scope == nil ? Set(scopes.keys.compactMap(\.self)) : []
       if !preview, modeID == nil, let activeModeID,
-         let claims = scopeCounts[.init(signature: candidate.signature, modeID: activeModeID)]
-      {
+         let claims = scopeCounts[.init(signature: candidate.signature, modeID: activeModeID)] {
         // Claims override ordinary bindings even when a conflict prevents a mode route.
         guard claims[nil] == nil, scope.map({ claims[$0] == nil }) ?? true else { return nil }
 

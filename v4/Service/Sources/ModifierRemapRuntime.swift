@@ -94,8 +94,7 @@ final class ModifierRemapRuntime {
 
   static func runtimeStatus(requested: Bool, tapEnabled: Bool, optedIn: Bool, draining: Bool,
                             inactiveReason: ServiceIPC.Status.Remapping.TabInactiveReason,
-                            tabLastOutcome: ServiceIPC.Status.Remapping.TabOutcome? = nil) -> ServiceIPC.Status.Remapping
-  {
+                            tabLastOutcome: ServiceIPC.Status.Remapping.TabOutcome? = nil) -> ServiceIPC.Status.Remapping {
     let reason: TabReason? = if draining, tapEnabled { .draining }
     else if !requested { .remappingOff }
     else if !optedIn { inactiveReason }
@@ -111,8 +110,7 @@ final class ModifierRemapRuntime {
   }
 
   init(keyboard: KeyboardActivation, host: Host = .init(),
-       isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning })
-  {
+       isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning }) {
     self.keyboard = keyboard
     self.host = host
     self.isV3Running = isV3Running
@@ -431,8 +429,7 @@ final class ModifierRemapRuntime {
     let functionForwards = routeFunction(event)
     var forwards = functionForwards ?? true
     if functionForwards == nil, event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged,
-       input.session.rule != nil || isDraining || input.reconciledRelease
-    {
+       input.session.rule != nil || isDraining || input.reconciledRelease {
       let decision = input.route(event, at: now, draining: isDraining, delivery: &delivery) {
         try Self.post($0, flags: $1, using: poster, proxy: event.proxy)
       }
@@ -479,8 +476,7 @@ final class ModifierRemapRuntime {
   /// A physical release can represent a complete tap. Offer its logical down
   /// to workflows first, then insert that down before the returned logical up.
   nonisolated static func finishTap(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
-                                    emit: SystemFunctionInput.Emit) throws
-  {
+                                    emit: SystemFunctionInput.Emit) throws {
     guard forwards, input.type == .keyUp, input.event.type == .keyDown,
           let key = UInt16(exactly: input.logicalKeyCode) else { return }
 
@@ -565,8 +561,7 @@ final class ModifierRemapRuntime {
   private func focusChanged(to target: Target?) {
     if target != host.frontmost(), functionInput.active, functionInput.canFollowFocus, isWorkflowHoldActive,
        keyboard.isRemappingTapEnabled, activationBlocker == nil, !host.secureInput(),
-       !input.logicalControl, input.session.holdDeadline == nil, host.keyHeld(UInt16(kVK_Tab))
-    {
+       !input.logicalControl, input.session.holdDeadline == nil, host.keyHeld(UInt16(kVK_Tab)) {
       return
     }
 

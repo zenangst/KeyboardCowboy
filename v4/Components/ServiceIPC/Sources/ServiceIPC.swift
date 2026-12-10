@@ -26,8 +26,7 @@ public enum ServiceIPC {
       public let tabLastOutcome: TabOutcome?
 
       public init(requested: Bool, tapEnabled: Bool, tabOptedIn: Bool, tabInactiveReason: TabInactiveReason?,
-                  tabLastOutcome: TabOutcome? = nil)
-      {
+                  tabLastOutcome: TabOutcome? = nil) {
         self.requested = requested
         self.tapEnabled = tapEnabled
         self.tabOptedIn = tabOptedIn

@@ -2,8 +2,7 @@ import SwiftUI
 
 /// Scrolls rows when present. Renders missing and empty states outside the scroll view.
 struct ScrollableList<Items: RandomAccessCollection, Row: View, NoSource: View, Empty: View>: View
-  where Items.Element: Identifiable
-{
+  where Items.Element: Identifiable {
   private let items: Items?
   private let row: (Items.Element) -> Row
   private let noSource: () -> NoSource

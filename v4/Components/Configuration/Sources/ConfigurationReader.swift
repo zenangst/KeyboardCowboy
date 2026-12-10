@@ -315,8 +315,7 @@ public enum ConfigurationReader {
         if var kindFields = fields["kind"] as? [String: Any] {
           for operation in ["move", "increaseSize"] {
             if var parameters = kindFields[operation] as? [String: Any],
-               parameters["padding"] == nil || parameters["padding"] is NSNull
-            {
+               parameters["padding"] == nil || parameters["padding"] is NSNull {
               parameters["padding"] = 0
               kindFields[operation] = parameters
             }

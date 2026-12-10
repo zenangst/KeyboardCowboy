@@ -146,8 +146,7 @@ extension Operation {
 
       var excluded: Set<CGWindowID> = []
       while let id = selected, let candidate = eligible.first(where: { $0.id == id }),
-            let target = NSRunningApplication(processIdentifier: candidate.owner)
-      {
+            let target = NSRunningApplication(processIdentifier: candidate.owner) {
         guard try await focusedID(of: source.processIdentifier) == focused,
               revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
 

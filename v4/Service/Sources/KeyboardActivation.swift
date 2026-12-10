@@ -105,8 +105,7 @@ final class KeyboardActivation {
     let routes = file.keyboardActivations(activeModeID: activeModeID)
     if let document, let location = shellLocation, location.isDefault, let runShell,
        let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
-       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    {
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
       for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
         if let key = review.binding?.keys.first { shellReviews[key.signature, default: []].append((id, review)) }
       }
@@ -120,8 +119,7 @@ final class KeyboardActivation {
     guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes || !shellReviews.isEmpty, checkPermissions() else { return }
 
     if routes.contains(where: { $0.originalKey != nil }) || file.hasImportedKeyboardRoutes,
-       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    {
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
       originalLayout = layout
       var sharedRules: [KeyboardTriggers.Rule] = []
       let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
@@ -144,8 +142,7 @@ final class KeyboardActivation {
            workflow.commands.count == 1,
            case let .windowFocus(command) = workflow.commands[0].content,
            [.moveFocusToNextWindowOnLeft, .moveFocusToNextWindowOnRight,
-            .moveFocusToNextWindowUpwards, .moveFocusToNextWindowDownwards].contains(command.kind)
-        {
+            .moveFocusToNextWindowUpwards, .moveFocusToNextWindowDownwards].contains(command.kind) {
           heldFocusIDs.insert(workflow.id)
         }
         guard let route = approved[workflow.id], route.keys.count == 1, route.allowedBundles.isEmpty,
@@ -457,14 +454,12 @@ final class KeyboardActivation {
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat,
                                   keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
-                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID))
-      {
+                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
           } else if event.isRepeat, Self.signature(for: event)?.flags == repeatBinding.flags,
-                    let run = binding?.run, pending == nil || runningHeldWorkflow
-          {
+                    let run = binding?.run, pending == nil || runningHeldWorkflow {
             dispatchHeld(repeatBinding.id, to: repeatBinding.target, run: run)
           }
         }
@@ -481,8 +476,7 @@ final class KeyboardActivation {
       }
       if physicalDown, event.logicalKeyCode == kVK_Tab,
          event.event.flags.contains(.maskControl), !secureInput(),
-         matchShared(event, false)
-      {
+         matchShared(event, false) {
         ownedTabDown()
         return false
       }
@@ -552,8 +546,7 @@ final class KeyboardActivation {
       // A fail-open remap may have stopped its tap during the callback.
       if !forwardsContinuation(), !requiresRemapping || isRemapping {
         if !event.isRepeat, let runShell, let (id, pid, review) = shellMatch(event, physicalFlags: physicalFlags),
-           review.isKeyboardAppleScript || (pending == nil && canRunShell?() == true)
-        {
+           review.isKeyboardAppleScript || (pending == nil && canRunShell?() == true) {
           shellPress = PeekKey(event)
           if review.isKeyboardAppleScript {
             // Let the workflow scheduler apply the saved execution lane to successive presses.
@@ -632,8 +625,7 @@ final class KeyboardActivation {
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
          var session = importedSession,
          case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier).match,
-         desktopIDs.contains(id) || heldFocusPending && tabDecorated && heldFocusIDs.contains(id)
-      {
+         desktopIDs.contains(id) || heldFocusPending && tabDecorated && heldFocusIDs.contains(id) {
         importedSession = session
         nextDesktops.append(id)
         if let code = UInt16(exactly: event.keyCode) {
@@ -646,8 +638,7 @@ final class KeyboardActivation {
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
          var session = importedSession,
          case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier).match,
-         heldFocusIDs.contains(id)
-      {
+         heldFocusIDs.contains(id) {
         importedSession = session
         if let code = UInt16(exactly: event.keyCode) {
           leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
@@ -665,8 +656,7 @@ final class KeyboardActivation {
     { return false }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
-                               layoutIsCurrent: originalLayout?.isCurrent == true)
-    {
+                               layoutIsCurrent: originalLayout?.isCurrent == true) {
       enqueue(id, pid: app.processIdentifier, run: run)
       return false
     }
@@ -680,8 +670,7 @@ final class KeyboardActivation {
     }
 
     if decision.disposition == .suppress, decision.match != .unavailable, decision.match == .partial || !leader.prefix.isEmpty,
-       !canPost()
-    {
+       !canPost() {
       abandonSequence(replay: false)
       return true
     }
@@ -731,8 +720,7 @@ final class KeyboardActivation {
   }
 
   private func matchImported(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication?, physical: Bool = false,
-                             tabDecorated: Bool = false) -> KeyboardTriggers.Decision.Disposition?
-  {
+                             tabDecorated: Bool = false) -> KeyboardTriggers.Decision.Disposition? {
     guard importedSession != nil, binding?.matcher.pendingChordCount == 0,
           let app, originalLayout?.isCurrent == true,
           let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
@@ -964,8 +952,7 @@ final class KeyboardActivation {
         await run(next.id, next.target.processIdentifier)
       }
       while !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(), checkPermissions(),
-            let app = frontmost()
-      {
+            let app = frontmost() {
         await run(nextDesktops.removeFirst(), app.processIdentifier)
       }
     }

@@ -57,8 +57,7 @@ public extension KeyboardTriggers {
         let scoped = frontmostBundleIdentifier.map(rule.allowedBundleIdentifiers.contains) == true
         let mode = enabledModeIDs.first(where: rule.modeIDs.contains)
         let reachable = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
-                                    isPartial: isPartial)
-        { candidate in
+                                    isPartial: isPartial) { candidate in
           guard matchesPath(candidate), isPartial(candidate), available(candidate),
                 (frontmostBundleIdentifier.map(candidate.allowedBundleIdentifiers.contains) == true) == scoped,
                 enabledModeIDs.first(where: candidate.modeIDs.contains) == mode else { return false }
@@ -118,8 +117,7 @@ public extension KeyboardTriggers {
 
           if rule.allowedBundleIdentifiers.isEmpty ||
             rule.allowedBundleIdentifiers.contains(Rule.globalBundleIdentifier),
-            shouldReplace(global, with: rule)
-          {
+            shouldReplace(global, with: rule) {
             global = rule
           }
         }

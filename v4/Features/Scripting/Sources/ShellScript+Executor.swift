@@ -92,8 +92,7 @@ extension ShellScript {
 
       let output: String
       if let data = captured.stdout,
-         let rawOutput = String(data: data, encoding: .utf8)
-      {
+         let rawOutput = String(data: data, encoding: .utf8) {
         let ansiEscapePattern = "\u{001B}\\[[0-?]*[ -/]*[@-~]"
         let regex = try NSRegularExpression(pattern: ansiEscapePattern, options: [])
         let range = NSRange(rawOutput.startIndex..., in: rawOutput)

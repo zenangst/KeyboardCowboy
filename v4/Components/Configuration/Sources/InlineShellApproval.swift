@@ -77,8 +77,7 @@ public enum InlineShellApproval {
       let key = entry.key
       let address = ConfigurationWriter.WorkflowAddress(configurationID: key.configuration, groupID: key.group, workflowID: key.workflow)
       if let route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true),
-         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant
-      {
+         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant {
         review.keyboardStoreRevision = bytes
         result[key.workflow] = review
       }
@@ -117,8 +116,7 @@ public enum InlineShellApproval {
         usesLegacyDirectShell = false
         executableShellArguments = [path]
       } else if let payload = row.legacyPayload, let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
-                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8)
-      {
+                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8) {
         usesLegacyDirectShell = Command.Script.legacyDirectInlineArguments(source) != nil
       } else {
         usesLegacyDirectShell = false
