@@ -3,14 +3,13 @@ set -eu
 
 mode=--tap-hold
 usage() {
-  echo "Usage: sh $0 [--build-only | --escape | --quote-keypad <letter-keycode> <keypad-digit> | --tab-fn]" >&2
+  echo "Usage: sh $0 [--build-only | --escape | --tab-fn]" >&2
   exit 2
 }
 case "$#:${1:-}" in
   1:--escape) mode=--escape-tap-hold ;;
   1:--tab-fn) mode=--tab-fn ;;
   1:--build-only|0:|1:) ;;
-  3:--quote-keypad) mode=--quote-keypad ;;
   *) usage ;;
 esac
 
@@ -45,11 +44,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/kc-modifier-tap.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 open_status=0
 # A quick app exit can make open's wait fail even though the app wrote its result.
-if [ "$mode" = --quote-keypad ]; then
-  /usr/bin/open -n -W "$app" --args "$mode" "$2" "$3" "$scratch/result" || open_status=$?
-else
-  /usr/bin/open -n -W "$app" --args "$mode" "$scratch/result" || open_status=$?
-fi
+/usr/bin/open -n -W "$app" --args "$mode" "$scratch/result" || open_status=$?
 if [ ! -f "$scratch/result" ]; then
   echo "Modifier probe exited without a result (open status: $open_status)." >&2
   exit 1

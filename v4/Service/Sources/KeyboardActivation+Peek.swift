@@ -6,7 +6,7 @@ import MachPortSystem
 extension KeyboardActivation {
   /// Key identity belongs to this tap. InterceptedEvent.id instead follows the
   /// most recent key-down, even when it was for a different key.
-  struct PeekKey: Equatable {
+  struct PeekKey: Hashable {
     let code: Int64
     let keyboardType: Int64
 

@@ -1,0 +1,91 @@
+import Configuration
+import CoreGraphics
+import KeyboardTriggers
+import MachPortSystem
+
+extension KeyboardActivation {
+  /// Down/up ownership uses the physical code captured
+  /// before modifier remapping; lookup uses the code and flags on the shared event afterward.
+  struct OriginalRebinding {
+    typealias Route = ConfigurationFile.ImportedKeyboardRoute
+    enum Disposition { case unhandled, forward, suppress, dispatchRepeat(CGEvent) }
+
+    private var routes: [KeyboardTriggers.Signature: [Route]] = [:]
+    private var held: [PeekKey: Route] = [:]
+    private var repeating: (physical: PeekKey, bundle: String)?
+    var isDraining: Bool { !held.isEmpty }
+    var isInstalled: Bool { !routes.isEmpty }
+
+    mutating func replace(with approved: [String: Route]) {
+      cancelRepeat()
+      routes.removeAll()
+      for route in approved.values where route.replacement != nil && route.keys.count == 1 {
+        if let source = route.keys.first { routes[source.signature, default: []].append(route) }
+      }
+    }
+
+    mutating func cancelRepeat() { repeating = nil }
+
+    mutating func lostStream() {
+      cancelRepeat()
+      held.removeAll()
+    }
+
+    mutating func discardPair(for input: MachPortSystem.InterceptedEvent) {
+      cancelRepeat()
+      if let key = PeekKey(input) { held.removeValue(forKey: key) }
+    }
+
+    @MainActor mutating func receive(
+      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, mayBegin: @autoclosure () -> Bool,
+    ) -> Disposition {
+      guard !secure else {
+        lostStream()
+        return .unhandled
+      }
+
+      if !input.isRepeat { cancelRepeat() }
+      let event = input.event
+      guard let physical = PeekKey(input) else { return .unhandled }
+
+      if input.type == .keyUp, let replacement = held.removeValue(forKey: physical)?.replacement {
+        guard event.type == .keyUp else { return .unhandled }
+
+        write(replacement, to: event)
+        return .forward
+      }
+      guard input.type == .keyDown else { return .unhandled }
+
+      if input.isRepeat || event.getIntegerValueField(.keyboardEventAutorepeat) == 1 {
+        guard event.type == .keyDown, let key = held[physical]?.replacement else { return .unhandled }
+        guard input.isRepeat, repeating?.physical == physical, repeating?.bundle == bundle else {
+          cancelRepeat()
+          return .suppress
+        }
+
+        // v3 consumes the physical repeat and dispatches one tagged down, never a tap.
+        let poster = MachPortSystem.KeyboardEventPoster(eventSource: input.eventSource, syntheticSignature: KeyboardActivation.syntheticSignature)
+        guard let repeatDown = try? poster.createEvent(keyCode: key.code, action: .down, flags: .init(rawValue: key.flags), isRepeat: true) else { return .suppress }
+
+        return .dispatchRepeat(repeatDown)
+      }
+
+      if held[physical]?.dispatchesRepeat == true { return .suppress }
+      held.removeValue(forKey: physical)
+      guard event.type == .keyDown, let bundle, !bundle.isEmpty,
+            let signature = KeyboardTriggers.Signature(eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue),
+            let matches = routes[signature]?.filter({ ($0.bundleIdentifier == nil || $0.allowedBundles.contains(bundle)) && $0.excludedBundleIdentifiers?.contains(bundle) != true }),
+            matches.count == 1, let route = matches.first, let replacement = route.replacement, mayBegin() else { return .unhandled }
+
+      if route.dispatchesRepeat == true { repeating = (physical, bundle) }
+      held[physical] = route
+      write(replacement, to: event)
+      return .forward
+    }
+
+    private func write(_ key: Route.Key, to event: CGEvent) {
+      event.setIntegerValueField(.keyboardEventKeycode, value: Int64(key.code))
+      event.flags = CGEventFlags(rawValue: key.flags)
+    }
+  }
+}

@@ -5,7 +5,7 @@ import Testing
 private typealias LayerDocument = ModifierRemapping.LayerDocument
 private typealias LayerStore = ModifierRemapping.LayerDocumentStore
 
-@Test func `momentary layer saves separately from modifier remaps and rejects stale snapshots`() throws {
+@Test func `momentary layer reads archived bindings independently of modifier remaps`() throws {
   let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
 
@@ -26,18 +26,17 @@ private typealias LayerStore = ModifierRemapping.LayerDocumentStore
     isEnabled: true, sourceKeyCode: 39, holdMilliseconds: 200,
     bindings: [.init(sourceKeyCode: 0, targetKeyCode: 123), .init(sourceKeyCode: 1, targetKeyCode: 124)],
   ))
-  let saved = try LayerStore.save(document, replacing: missing, at: url)
-  #expect(try LayerStore.load(from: url) == saved)
+  try JSONEncoder().encode(document).write(to: url)
+  let saved = try LayerStore.load(from: url)
   #expect(saved.document.mapping?.enabledLayer?.holdDuration == .milliseconds(200))
   #expect(saved.document.mapping?.enabledLayer?.bindings == document.mapping?.bindings)
-  #expect(throws: (any Error).self) { try LayerStore.save(document, replacing: missing, at: url) }
 
   document.mapping?.isEnabled = false
-  let disabled = try LayerStore.save(document, replacing: saved, at: url)
+  try JSONEncoder().encode(document).write(to: url)
+  let disabled = try LayerStore.load(from: url)
+  #expect(disabled != saved)
   #expect(disabled.document.mapping?.isValid == true)
   #expect(disabled.document.mapping?.enabledLayer == nil)
-  #expect(throws: (any Error).self) { try LayerStore.save(saved.document, replacing: saved, at: url) }
-  #expect(try LayerStore.load(from: url) == disabled)
   #expect(try Data(contentsOf: remapURL) == remapData)
 }
 
@@ -58,22 +57,4 @@ private func `momentary layer load rejects invalid settings without changing the
   try data.write(to: url)
   #expect(throws: failure) { try LayerStore.load(from: url) }
   #expect(try Data(contentsOf: url) == data)
-}
-
-@Test func `momentary layer validates before creating a file on explicit save`() throws {
-  let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: home) }
-
-  let url = LayerStore.defaultURL(homeDirectory: home)
-  let missing = try LayerStore.load(from: url)
-  let invalid = LayerDocument(mapping: .init(
-    isEnabled: true, sourceKeyCode: 39, holdMilliseconds: 0,
-    bindings: [.init(sourceKeyCode: 0, targetKeyCode: 123)],
-  ))
-  #expect(invalid.mapping?.enabledLayer == nil)
-  #expect(throws: LayerStore.Failure.invalidMapping) { try LayerStore.save(invalid, replacing: missing, at: url) }
-  #expect(!FileManager.default.fileExists(atPath: home.path))
-
-  let saved = try LayerStore.save(LayerDocument(), replacing: missing, at: url)
-  #expect(try LayerStore.load(from: url) == saved)
 }

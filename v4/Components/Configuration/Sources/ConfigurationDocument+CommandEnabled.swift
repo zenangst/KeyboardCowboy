@@ -29,7 +29,7 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .menuBar(command): command.meta.isEnabled
     case let .uiElement(command): command.meta.isEnabled
     case let .runWorkflow(command): command.meta.isEnabled
-    case let .dock(_, metadata), let .showNotificationCenter(metadata), let .dismissNotification(metadata),
+    case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata), let .dismissNotification(metadata),
          let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
       metadata.isEnabled
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
@@ -58,6 +58,7 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .windowManagement(command): .windowManagement(enable(command))
     case let .windowTidy(command): .windowTidy(enable(command))
     case let .windowSystem(command): .windowSystem(enable(command))
+    case let .navigation(action, metadata): .navigation(action, metadata: enable(metadata))
     case let .dock(action, metadata): .dock(action, metadata: enable(metadata))
     case let .showNotificationCenter(metadata): .showNotificationCenter(enable(metadata))
     case let .dismissNotification(metadata): .dismissNotification(enable(metadata))

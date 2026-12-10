@@ -6,6 +6,7 @@ public extension KeyboardTriggers {
     private let timeout: Duration
     private let useLegacyFunctionKeyFallback: Bool
     private let useLegacyRapidLeaderTap: Bool
+    private let keepPressedLeaderUntilRelease: Bool
     private var lastKeyRelease: Duration?
     private var prefix: [Signature] = []
     private var lastInput: Duration?
@@ -22,6 +23,11 @@ public extension KeyboardTriggers {
 
     /// The pending prefix length after a partial match, including this key.
     public var pendingChordCount: Int { prefix.count }
+    public var pressedLeader: Signature? {
+      guard let leader, leader.releasedAt == nil else { return nil }
+
+      return leader.signature
+    }
 
     private struct RepeatBinding: Sendable {
       let signature: Signature
@@ -53,6 +59,7 @@ public extension KeyboardTriggers {
 
     private struct LeaderPrefix: Sendable {
       let signature: Signature
+      let startedAt: Duration
       var releasedAt: Duration?
       var used = false
     }
@@ -61,12 +68,13 @@ public extension KeyboardTriggers {
     /// Opt into rapid leader taps by supplying physical key-ups via `releaseDecision`.
     public init(
       matcher: Matcher, timeout: Duration, useLegacyFunctionKeyFallback: Bool = false,
-      useLegacyRapidLeaderTap: Bool = false,
+      useLegacyRapidLeaderTap: Bool = false, keepPressedLeaderUntilRelease: Bool = false,
     ) {
       self.matcher = matcher
       self.timeout = timeout
       self.useLegacyFunctionKeyFallback = useLegacyFunctionKeyFallback
       self.useLegacyRapidLeaderTap = useLegacyRapidLeaderTap
+      self.keepPressedLeaderUntilRelease = keepPressedLeaderUntilRelease
     }
 
     /// Feed eligible non-repeating key-down events only. A mismatch retries the current key as
@@ -94,15 +102,18 @@ public extension KeyboardTriggers {
       if let lastInput {
         // The hold itself does not use up the time budget for the next key.
         let nextKeyWindow = max(lastInput, heldPrefix?.readyAt ?? lastInput)
-        if time < nextKeyWindow || time - nextKeyWindow >= timeout
+        if time < nextKeyWindow || (time - nextKeyWindow >= timeout && !(keepPressedLeaderUntilRelease && pressedLeader != nil))
           || leaderExpired(at: time)
-          || app != frontmostBundleIdentifier || modes != enabledModeIDs {
+          || app != frontmostBundleIdentifier || modes != enabledModeIDs
+        {
           clearPrefix()
         }
       }
 
       prefix.append(signature)
       var result = resolve(signature, app: frontmostBundleIdentifier, modes: enabledModeIDs)
+      if keepPressedLeaderUntilRelease, let leader, let rule = result.rule, rule.leaderKey, let minimum = rule.holdDuration,
+         time - leader.startedAt < minimum { result = (.noMatch, nil) }
       if result.decision.match == .noMatch, prefix.count > 1 {
         clearPrefix()
         prefix = [signature]
@@ -113,16 +124,17 @@ public extension KeyboardTriggers {
       if prefix.count > 1, decision.match != .noMatch { leader?.used = true }
       if decision.match == .partial {
         if prefix.count == 1, let rule = result.rule, !rule.passthrough {
-          if let duration = rule.holdDuration, duration > .zero {
+          if let duration = rule.holdDuration, duration > .zero, !keepPressedLeaderUntilRelease || !rule.leaderKey {
             heldPrefix = .init(keyCode: signature.keyCode, readyAt: time + duration)
           } else if rule.leaderKey {
             if useLegacyRapidLeaderTap, let lastKeyRelease, time >= lastKeyRelease,
-               time - lastKeyRelease < Self.rapidLeaderWindow {
+               time - lastKeyRelease < Self.rapidLeaderWindow
+            {
               clearPrefix()
               suppressedKeyCodes.insert(signature.keyCode)
               return Decision(match: .noMatch, disposition: .suppress, immediateReplay: signature)
             }
-            leader = .init(signature: signature)
+            leader = .init(signature: signature, startedAt: time)
           }
         }
         lastInput = time
@@ -186,7 +198,8 @@ public extension KeyboardTriggers {
     ) -> String? {
       guard let pendingHold else { return nil }
       guard time >= pendingHold.startedAt, pendingHold.app == frontmostBundleIdentifier,
-            pendingHold.modes == enabledModeIDs else {
+            pendingHold.modes == enabledModeIDs
+      else {
         cancelHold()
         return nil
       }
@@ -211,7 +224,8 @@ public extension KeyboardTriggers {
       guard let repeating else { return Decision(match: .noMatch, disposition: disposition) }
 
       if repeating.app != frontmostBundleIdentifier || repeating.modes != enabledModeIDs
-        || (repeating.signature.keyCode == signature.keyCode && repeating.signature != signature) {
+        || (repeating.signature.keyCode == signature.keyCode && repeating.signature != signature)
+      {
         self.repeating = nil
         return Decision(match: .noMatch, disposition: disposition)
       }
@@ -269,7 +283,8 @@ public extension KeyboardTriggers {
 
       self.pendingRelease = nil
       let match: SequenceMatch = if let time, time >= pendingRelease.startedAt,
-                                    time - pendingRelease.startedAt > pendingRelease.minimumHold {
+                                    time - pendingRelease.startedAt > pendingRelease.minimumHold
+      {
         .exact(pendingRelease.workflowID)
       } else {
         .noMatch

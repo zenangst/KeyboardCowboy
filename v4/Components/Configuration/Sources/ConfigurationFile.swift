@@ -1,6 +1,7 @@
 import ApplicationCatalog
 import Commands
 import Foundation
+import KeyCodeSystem
 
 /// The v4-owned, editable on-disk model.
 public struct ConfigurationFile: Codable, Sendable {
@@ -14,6 +15,85 @@ public struct ConfigurationFile: Codable, Sendable {
   public let schemaVersion: Int
   public var configurations: [ConfigurationDocument.Configuration]
   public var requiresActivationReview: Bool
+  /// The old remap file stays intact; its activator now belongs to workflow groups.
+  public private(set) var migratedLayerSource: UInt16?
+
+  public mutating func importHeldKeyBindings(source: UInt16, bindings: [(input: UInt16, output: UInt16)], enabled: Bool,
+                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws
+  {
+    guard migratedLayerSource == nil, !bindings.isEmpty,
+          let configuration = Self.uniqueIndex(configurationID, in: configurations),
+          let group = Self.uniqueIndex(groupID, in: configurations[configuration].groups)
+    else { throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence }
+
+    var edited = self
+    var remaining = bindings
+    var disabled: [ConfigurationWriter.WorkflowAddress] = []
+    // Reconstruct the original family even when a newer importer has installed its held triggers.
+    var original = self
+    for g in original.configurations[configuration].groups.indices {
+      for w in original.configurations[configuration].groups[g].workflows.indices {
+        let workflow = original.configurations[configuration].groups[g].workflows[w]
+        if workflow.keyboardSequenceActivation?.heldLeader == true, workflow.legacyLeaderDelay != nil {
+          original.configurations[configuration].groups[g].workflows[w].keyboardSequenceActivation = nil
+        }
+      }
+    }
+    let archived = original.legacyKeyboardRoutes(layout: layout, requireMarker: false, heldOnly: true)
+    for group in configurations[configuration].groups {
+      for workflow in group.workflows {
+        let route = archived[workflow.id]
+        if let marker = workflow.reviewedQuoteLayerTap, marker.keys.first?.code == source, marker != route {
+          throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+        }
+        guard let route, route.keys.first?.code == source, let delay = workflow.legacyLeaderDelay else { continue }
+
+        let sequence = Self.heldSequence(route, delay: delay)
+        if let existing = workflow.keyboardSequenceActivation {
+          guard existing.heldLeader == true, existing.minimumHoldMilliseconds == delay, existing.allowRepeat != true,
+                existing.bundleIdentifier == nil, existing.chords.allSatisfy(\.modifiers.isEmpty),
+                existing.chords.map(\.keyCode) == sequence.chords.map(\.keyCode) else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+        }
+        let address = ConfigurationWriter.WorkflowAddress(configurationID: configurationID, groupID: group.id, workflowID: workflow.id)
+        if let index = remaining.firstIndex(where: { $0.input == sequence.chords[1].keyCode }) {
+          let binding = remaining.remove(at: index)
+          guard workflow.commands.count == 1, let row = workflow.commands.first, case let .keyboardSequence(previous) = row.content,
+                row.isEffectivelyEnabled, row.legacyPayload != nil
+          else {
+            throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+          }
+
+          let command = Command.KeyboardSequence(keys: [.init(keyCode: binding.output)], meta: previous.meta)
+          guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+
+          try edited.editWorkflow(at: address) {
+            $0.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: "keyboardSequence",
+                                   content: .keyboardSequence(command), legacyPayload: row.legacyPayload)
+          }
+          try edited.setKeyboardSequence(at: address, sequence: .init(chords: sequence.chords, heldLeader: true, allowRepeat: true))
+          if !enabled { disabled.append(address) }
+        } else {
+          try edited.setKeyboardSequence(at: address, sequence: sequence)
+        }
+      }
+    }
+    for binding in remaining {
+      let id = UUID().uuidString
+      let address = ConfigurationWriter.WorkflowAddress(configurationID: configurationID, groupID: groupID, workflowID: id)
+      edited.configurations[configuration].groups[group].workflows.append(.init(
+        id: id, name: "Key \(source) + \(binding.input) → \(binding.output)", isEnabled: true, commands: [],
+      ))
+      try edited.setSentKeystrokes(at: address, commandID: nil, keys: [.init(keyCode: binding.output)])
+      try edited.setKeyboardSequence(at: address, sequence: .init(chords: [
+        .init(keyCode: source, modifiers: []), .init(keyCode: binding.input, modifiers: []),
+      ], heldLeader: true, allowRepeat: true))
+      if !enabled { disabled.append(address) }
+    }
+    for address in disabled { try edited.setWorkflowEnabled(false, at: address) }
+    edited.migratedLayerSource = source
+    edited.requiresActivationReview = true
+    self = edited
+  }
 
   public init(configurations: [ConfigurationDocument.Configuration], requiresActivationReview: Bool = true) {
     schemaVersion = Self.currentVersion
@@ -334,7 +414,7 @@ public struct ConfigurationFile: Codable, Sendable {
     try editWorkflow(at: address) {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-        content: .keyboardSequence(command),
+        content: .keyboardSequence(command), legacyPayload: row.legacyPayload,
       )
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
@@ -506,9 +586,17 @@ public extension ConfigurationDocument.CommandRow {
 
   var editableKeyboardSequence: Command.KeyboardSequence? {
     // Playback is a native v4 command; there is no editable legacy equivalent.
-    guard !id.isEmpty, legacyPayload == nil, kind == nil || kind == "keyboardSequence",
+    guard !id.isEmpty, kind == nil || kind == "keyboardSequence",
           case let .keyboardSequence(command) = content, command.legacy == nil, command.isValid
     else { return nil }
+
+    if let legacyPayload {
+      guard kind == "keyboardSequence",
+            let envelope = try? JSONSerialization.jsonObject(with: Data(legacyPayload.source.utf8)) as? [String: Any],
+            let payload = envelope["keyboardCommand"] as? [String: Any],
+            case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(kind: "keyboardCommand", payload: payload),
+            original.meta == command.meta else { return nil }
+    }
 
     return command
   }
@@ -602,6 +690,7 @@ private extension ConfigurationDocument.CommandRow {
     case let .windowManagement(command): .windowManagement(rekey(command))
     case let .windowTidy(command): .windowTidy(rekey(command))
     case let .windowSystem(command): .windowSystem(rekey(command))
+    case let .navigation(action, metadata): .navigation(action, metadata: rekey(metadata))
     case let .dismissNotification(metadata): .dismissNotification(rekey(metadata))
     case let .inputSource(command): .inputSource(rekey(command))
     case let .keyboardSequence(command): .keyboardSequence(rekey(command))

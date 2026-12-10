@@ -26,7 +26,6 @@ public extension ModifierRemapping {
       public var holdMilliseconds = 75
       public var sourceFlags = Document.legacyTabFlags
       public var functionTranslations = Document.legacyFunctionTranslations
-      public var usePresetForUnmatchedChords = true
 
       public init() {}
 

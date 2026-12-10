@@ -23,8 +23,14 @@ struct SystemFunctionInput {
   private(set) var forwardingContinuation = false
   private(set) var deadline: UInt64?
   private var fresh: UInt16?
-  private var fallback: TabHoldInput.Effect?
   var awaitsRelease: Bool { sourceOwned || !pairs.isEmpty }
+  var canFollowFocus: Bool { active && committed && !tapAllowed && pairs.values.allSatisfy(\.consumed) }
+  func drainsConsumedPair(_ input: MachPortSystem.InterceptedEvent) -> Bool {
+    guard let key = Key(input), key.type == .keyUp || key.repeats else { return false }
+
+    return pairs[key.identity]?.consumed == true
+  }
+
   static func recognizesAuxiliary(_ input: MachPortSystem.InterceptedEvent) -> Bool { Key(input) != nil }
 
   private struct Pair {
@@ -39,7 +45,6 @@ struct SystemFunctionInput {
   mutating func beginEvent() {
     forwardingContinuation = false
     fresh = nil
-    fallback = nil
   }
 
   mutating func reconcile(held: Set<UInt16>, nativeFn: Bool) {
@@ -172,23 +177,18 @@ struct SystemFunctionInput {
     guard !occupied else { return false }
 
     fresh = key.identity
-    if rule.usePresetForUnmatchedChords, rawFlags.subtracting(.maskNonCoalesced).isEmpty {
-      if key.identity == kVK_ANSI_D { fallback = .openSpotlight }
-      if key.identity == kVK_ANSI_E { fallback = .openRex }
-    }
     key.apply(pair, to: event, includeFn: true)
     return true
   }
 
-  mutating func finishMatch(_ input: MachPortSystem.InterceptedEvent, forwards: Bool, matched: Bool,
-                            emit: Emit) throws -> (Bool, TabHoldInput.Effect?)
+  mutating func finishMatch(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
+                            emit: Emit) throws -> Bool
   {
     try ModifierRemapRuntime.finishTap(input, forwards: forwards, emit: emit)
-    guard let fresh else { return (forwards, nil) }
+    guard let fresh else { return forwards }
 
-    defer { self.fresh = nil; fallback = nil }
-    let action = forwards && !matched ? fallback : nil
-    var pass = forwards && action == nil
+    defer { self.fresh = nil }
+    var pass = forwards
     if pass, let key = UInt16(exactly: input.logicalKeyCode), let pair = pairs[fresh],
        key != pair.output || input.event.flags != pair.downFlags
     {
@@ -199,7 +199,7 @@ struct SystemFunctionInput {
         && (key == fresh || !held.contains(key) || pairs[key] != nil)
     }
     pairs[fresh]?.consumed = !pass
-    return (pass, action)
+    return pass
   }
 
   private struct Key {

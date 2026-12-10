@@ -31,18 +31,16 @@ struct ModifierRemappingEditor: View {
 
   var body: some View {
     Form {
-      QuoteKeypadEditor(geometry: geometryOverride ?? detectedGeometry ?? .ansi, layout: layout)
       Section("Tab tap / system-wide Fn hold") {
         if let rule = Binding($workflowHold) {
           Toggle("Use the Tab / Fn remap", isOn: rule.isEnabled)
-          Toggle("Use the D/E preset when no workflow matches", isOn: rule.usePresetForUnmatchedChords)
           TextField("Tap output keycode (0–50)", value: rule.tapKeyCode, format: .number)
           TextField("Tap window (ms)", value: rule.tapMilliseconds, format: .number)
           Text("Hold → Fn. Keyboard events are translated before workflows match, and unconsumed events reach the active app. The v3 hold value (\(rule.wrappedValue.holdMilliseconds) ms) is not a chord delay. Hardware or system-reserved keys that never reach the session tap cannot be remapped.")
         } else {
-          Button("Add v3 Tab / Fn Preset") { workflowHold = .init() }
+          Button("Add Tab / Fn Remap") { workflowHold = .init() }
         }
-        Text("Save, then enable Tab hold in the Service menu. If already active, disable and re-enable it to reload. With this rule off, Tab hold uses the D/E preset.")
+        Text("Save the rule and enable Remapping in the Service menu. Changes to the saved rule take effect automatically.")
           .foregroundStyle(.secondary)
       }.disabled(saved == nil)
       Section("Supported remap") {

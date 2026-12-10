@@ -88,7 +88,7 @@ public enum ConfigurationWriter {
       case .invalidGroupName: "Enter a group name."
       case .invalidInputSource: "Choose a valid input source."
       case .invalidInlineAppleScriptSource: "Enter nonblank AppleScript source without null characters."
-      case .invalidKeyboardSequence: "Choose 2–32 valid chords. The first needs Control, Option, Command, or Fn. Use an exact bundle ID for app scope; suppression requires one."
+      case .invalidKeyboardSequence: "Choose two distinct keys for a held leader, or 2–32 chords starting with Control, Option, Command, or Fn. Use an exact bundle ID for app scope."
       case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
       case .invalidMenuBarPath: "Enter at least one nonblank menu item and choose a valid application target."
       case .invalidName: "Enter a workflow name."

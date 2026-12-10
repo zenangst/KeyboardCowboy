@@ -240,13 +240,18 @@ public extension ConfigurationFile {
     guard Self.isValidKeyboardChord(keyCode: keyCode, modifiers: modifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
     }
-    guard !importedKeyboardRootIsReserved(keyCode) else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
     let original = workflow.keyboardActivation
     var chord = ConfigurationDocument.Workflow.KeyboardActivation(
       keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
       consumesInput: workflow.needsConsumingPeekShortcut ? true : original?.consumesInput,
     )
+    guard !importedKeyboardRootIsReserved(.init(code: keyCode, modifiers: modifiers, bundle: chord.bundleIdentifier,
+                                                acceptsFnAlias: !(chord.consumesInput == true && workflow.keyboardPeek != nil)))
+    else {
+      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+    }
+
     if isImported { chord.isImportedWorkflowShortcut = true }
     if original?.keyCode == keyCode, original.map({ Set($0.modifiers) }) == Set(modifiers) {
       guard keyboardActivations().contains(where: { $0.workflowID == address.workflowID }) else {
@@ -318,7 +323,7 @@ public extension ConfigurationFile {
     let workflow = try workflow(at: address)
     guard workflow.importedKeyboardRoute == nil, workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflowIDCounts[workflow.id] == 1,
-          explicitKeyboardWorkflows.contains(where: { $0.id == workflow.id })
+          (explicitKeyboardWorkflows + heldWorkflowsInImportedConfigurations).contains(where: { $0.id == workflow.id })
     else {
       throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence
     }
@@ -343,10 +348,6 @@ public extension ConfigurationFile {
     try checkKeyboardSequenceEligibility(at: address)
     guard Self.isValidKeyboardSequence(sequence) else { throw ConfigurationWriter.SaveError.invalidKeyboardSequence }
 
-    if let first = sequence.chords.first, importedKeyboardRootIsReserved(first.keyCode) {
-      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
-    }
-
     var edited = self
     try edited.editWorkflow(at: address) { $0.keyboardSequenceActivation = sequence }
     let workflowID = address.workflowID
@@ -358,7 +359,10 @@ public extension ConfigurationFile {
 
     if let original = before.first(where: { $0.workflowID == workflowID }),
        original.signature == route.signature, original.sequence.bundleIdentifier == sequence.bundleIdentifier,
-       (original.sequence.leaderKey == true) == (sequence.leaderKey == true) { return }
+       original.sequence.consumesInput == sequence.consumesInput,
+       (original.sequence.heldLeader == true) == (sequence.heldLeader == true),
+       original.sequence.minimumHoldMilliseconds == sequence.minimumHoldMilliseconds,
+       (original.sequence.allowRepeat == true) == (sequence.allowRepeat == true) { return }
 
     edited.requiresActivationReview = true
     self = edited
@@ -366,7 +370,10 @@ public extension ConfigurationFile {
 
   private static func isValidKeyboardSequence(_ sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation) -> Bool {
     ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths.contains(sequence.chords.count)
-      && sequence.chords.first?.modifiers.contains(where: { $0 != .shift }) == true
+      && (sequence.heldLeader == true || sequence.chords.first?.modifiers.contains(where: { $0 != .shift }) == true)
+      && (sequence.heldLeader != true || (sequence.chords.count == 2 && sequence.chords[0].keyCode != sequence.chords[1].keyCode && sequence.leaderKey != true))
+      && (sequence.minimumHoldMilliseconds.map { sequence.heldLeader == true && (0 ... 60000).contains($0) } ?? true)
+      && (sequence.allowRepeat != true || sequence.heldLeader == true)
       && sequence.chords.allSatisfy { $0.keyCode < 128 && Set($0.modifiers).count == $0.modifiers.count }
       && (sequence.leaderKey != true || sequence.bundleIdentifier != nil)
       && (sequence.bundleIdentifier.map(isExactBundleID) ?? true)
@@ -377,14 +384,14 @@ public extension ConfigurationFile {
     let counts = workflowIDCounts
     let chords = keyboardCandidates()
     var candidates: [KeyboardSequenceActivation] = []
-    for workflow in explicitKeyboardWorkflows {
+    for workflow in explicitKeyboardWorkflows + heldWorkflowsInImportedConfigurations.filter({ $0.keyboardSequenceActivation?.heldLeader == true }) {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
             let sequence = workflow.keyboardSequenceActivation, Self.isValidKeyboardSequence(sequence),
-            let first = sequence.chords.first else { continue }
+            sequence.heldLeader == true || workflow.executionSupport.supportsKeyboardActivation,
+            let first = sequence.chords.first,
+            !importedKeyboardRootIsReserved(.init(code: first.keyCode, modifiers: first.modifiers, bundle: sequence.bundleIdentifier, acceptsFnAlias: false)) else { continue }
 
-      let prefix = Set(first.modifiers.compactMap {
-        ConfigurationDocument.Workflow.KeyboardActivation.Modifier(rawValue: $0.rawValue)
-      })
+      let prefix = Set(first.modifiers)
       let scope = sequence.bundleIdentifier
       guard !chords.contains(where: { route in
         let otherScope = route.chord.bundleIdentifier
@@ -397,14 +404,14 @@ public extension ConfigurationFile {
       candidates.append(.init(workflowID: workflow.id, sequence: sequence))
     }
     let compatible = candidates.filter { candidate in
-      guard candidate.sequence.leaderKey == true else { return true }
+      guard candidate.sequence.consumesInput else { return true }
 
       let signature = candidate.signature
       let scope = candidate.sequence.bundleIdentifier
       // A prefix must not suppress input that belongs to a listen-only binding.
       return !candidates.contains { other in
-        other.sequence.leaderKey != true
-          && (other.sequence.bundleIdentifier == nil || other.sequence.bundleIdentifier == scope)
+        (!other.sequence.consumesInput || (other.sequence.heldLeader == true) != (candidate.sequence.heldLeader == true))
+          && (scope == nil || other.sequence.bundleIdentifier == nil || other.sequence.bundleIdentifier == scope)
           && other.signature.first == signature.first
       }
     }
@@ -455,7 +462,15 @@ public extension ConfigurationFile {
   }
 
   private var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
-    explicitActivationWorkflows.filter(\.executionSupport.supportsKeyboardActivation)
+    explicitActivationWorkflows.filter(\.supportsSequenceActivation)
+  }
+
+  private var heldWorkflowsInImportedConfigurations: [ConfigurationDocument.Workflow] {
+    configurations.filter { $0.userModes != nil && $0.legacyFields == nil }
+      .flatMap(\.groups)
+      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil && $0.legacyFields == nil }
+      .flatMap(\.workflows)
+      .filter { $0.isEnabled && !$0.id.isEmpty && $0.supportsSequenceActivation }
   }
 
   private var importedKeyboardShortcutWorkflows: [ConfigurationDocument.Workflow] {
@@ -495,7 +510,7 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
-      guard peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) else { return nil }
+      guard !importedKeyboardRootIsReserved(.init(code: chord.keyCode, modifiers: chord.modifiers, bundle: chord.bundleIdentifier, acceptsFnAlias: peek == nil)), peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) else { return nil }
 
       return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
@@ -621,6 +636,12 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.Workflow {
+  fileprivate var supportsSequenceActivation: Bool {
+    let support = executionSupport
+    if case let .steps(steps) = support, steps.count == 1, case .keyboardSequence = steps[0] { return true }
+    return support.supportsKeyboardActivation
+  }
+
   fileprivate func supportsExplicitChord(allowsRepeatLast: Bool = true) -> Bool {
     let support = executionSupport
     if case .repeatLastWorkflow = support { return allowsRepeatLast }
@@ -702,6 +723,7 @@ public extension ConfigurationDocument.Workflow {
     case windowSystem(Command.WindowSystem)
     case dock(ConfigurationDocument.CommandRow.DockAction, metadata: Command.Metadata)
     case showNotificationCenter(Command.Metadata)
+    case navigation(ConfigurationDocument.CommandRow.NavigationAction, metadata: Command.Metadata)
     case dismissNotification(Command.Metadata)
     case inputSource(Command.InputSource)
     case keyboardSequence(Command.KeyboardSequence)
@@ -755,7 +777,7 @@ public extension ConfigurationDocument.Workflow {
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
+      case .navigation, .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
            .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
            .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
@@ -800,6 +822,10 @@ public extension ConfigurationDocument.Workflow {
         guard metadata.supportsSavedStatusOutput else { return .unsupported }
 
         append(.showNotificationCenter(metadata), metadata: metadata)
+      case let .navigation(action, metadata):
+        guard action.isValid, metadata.supportsSavedStatusOutput else { return .unsupported }
+
+        append(.navigation(action, metadata: metadata), metadata: metadata)
       case let .dismissNotification(metadata):
         append(.dismissNotification(metadata), metadata: metadata)
       case let .inputSource(command):

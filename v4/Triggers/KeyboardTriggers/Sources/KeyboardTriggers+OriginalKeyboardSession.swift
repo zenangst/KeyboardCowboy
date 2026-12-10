@@ -9,6 +9,7 @@ public extension KeyboardTriggers {
     private var previousExact = false
     private var previousMiss = false
     private var lastBundle: String?
+    public var hasPendingPrefix: Bool { !prefix.isEmpty }
 
     public init(rules: [Rule]) {
       matcher = Matcher(rules: rules)
@@ -43,10 +44,15 @@ public extension KeyboardTriggers {
       previousExact = false
       previousMiss = false
       prefix.append(signature)
-      var decision = matcher.matchSequence(prefix, frontmostBundleIdentifier: bundle, enabledModeIDs: []).decision
+      func match(_ keys: [Signature]) -> Decision {
+        let result = matcher.matchSequence(keys, frontmostBundleIdentifier: bundle, enabledModeIDs: [])
+        if bundle == nil, result.rule?.disallowedBundleIdentifiers.isEmpty == false { return .noMatch }
+        return result.decision
+      }
+      var decision = match(prefix)
       if decision.match == .noMatch, prefix.count > 1 {
         // v3 retries this event once at the root, then clears the outer partial.
-        decision = matcher.matchSequence([signature], frontmostBundleIdentifier: bundle, enabledModeIDs: []).decision
+        decision = match([signature])
         prefix.removeAll()
       }
       switch decision.match {

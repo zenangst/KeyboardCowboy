@@ -9,7 +9,7 @@ public extension KeyboardTriggers {
     case leftOption = "~", rightOption = "r~"
     case leftCommand = "@", rightCommand = "r@"
 
-    var flags: CGEventFlags {
+    public var flags: CGEventFlags {
       func device(_ mask: Int32) -> CGEventFlags { .init(rawValue: UInt64(mask)) }
       switch self {
       case .function: return .maskSecondaryFn

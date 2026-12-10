@@ -16,6 +16,9 @@ extension DetailSplit {
     @State private var chords: [ChordDraft]
     @State private var bundleIdentifier: String
     @State private var suppressesInput: Bool
+    @State private var heldLeader: Bool
+    @State private var minimumHold: Int
+    @State private var allowRepeat: Bool
     @State private var confirmingRemoval = false
 
     let keys: [UInt16]
@@ -45,6 +48,9 @@ extension DetailSplit {
       } ?? [ChordDraft(), ChordDraft()]
       bundleIdentifier = current?.bundleIdentifier ?? ""
       suppressesInput = current?.leaderKey == true
+      heldLeader = current?.heldLeader == true
+      minimumHold = current?.minimumHoldMilliseconds ?? 0
+      allowRepeat = current?.allowRepeat == true
     }
 
     var body: some View {
@@ -90,7 +96,7 @@ extension DetailSplit {
 
     @ViewBuilder
     private var chordFields: some View {
-      Text("The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.")
+      Text(heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." : "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.")
         .font(.caption)
         .foregroundStyle(.secondary)
       ForEach($chords) { $chord in
@@ -110,14 +116,20 @@ extension DetailSplit {
         }
       }
       Button("Add Chord") { chords.append(ChordDraft()) }
-        .disabled(chords.count >= Sequence.supportedLengths.upperBound)
+        .disabled(heldLeader || chords.count >= Sequence.supportedLengths.upperBound)
     }
 
     @ViewBuilder
     private var scopeFields: some View {
       TextField("Application Bundle ID", text: $bundleIdentifier, prompt: Text("com.example.App"))
-      Toggle("Suppress keystrokes (leader key)", isOn: $suppressesInput)
-      Text(suppressesInput
+      Toggle("Keep first key held across matches", isOn: $heldLeader)
+        .disabled(chords.count != 2)
+      if heldLeader {
+        TextField("Minimum hold (ms)", value: $minimumHold, format: .number)
+        Toggle("Repeat when the second key repeats", isOn: $allowRepeat)
+      }
+      if !heldLeader { Toggle("Suppress keystrokes (leader key)", isOn: $suppressesInput) }
+      Text(heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
         ? "Enter an exact bundle ID. A match consumes the keys; an unused prefix is replayed."
         : "Keystrokes pass through. Leave the bundle ID blank for a global chain.")
         .font(.caption)
@@ -136,7 +148,9 @@ extension DetailSplit {
       guard selectedChords.count == chords.count else { return nil }
 
       return .init(chords: selectedChords, bundleIdentifier: bundleIdentifier.isEmpty ? nil : bundleIdentifier,
-                   leaderKey: suppressesInput ? true : nil)
+                   leaderKey: !heldLeader && suppressesInput ? true : nil, heldLeader: heldLeader ? true : nil,
+                   minimumHoldMilliseconds: heldLeader && minimumHold != 0 ? minimumHold : nil,
+                   allowRepeat: heldLeader && allowRepeat ? true : nil)
     }
   }
 }

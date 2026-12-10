@@ -173,7 +173,7 @@ public enum ConfigurationReader {
     return .legacyUserMode(action, modeID: definition.id, metadata: metadata)
   }
 
-  private static func parseCommandContent(kind: String, payload: Any) -> ConfigurationDocument.CommandRow.Content {
+  static func parseCommandContent(kind: String, payload: Any) -> ConfigurationDocument.CommandRow.Content {
     func decode<T: Decodable>(_ input: Any, as type: T.Type = T.self) throws -> T {
       let data = try JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed])
       return try JSONDecoder().decode(type, from: data)

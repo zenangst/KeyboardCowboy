@@ -1,4 +1,6 @@
 import Configuration
+import KeyCodeSystem
+import ModifierRemappingFeature
 import SwiftUI
 
 extension SidebarSplit {
@@ -6,6 +8,7 @@ extension SidebarSplit {
   struct Groups: View {
     @Environment(EditorConfiguration.self) private var configuration
     let renameGroup: () -> Void
+    @State private var importError: String?
 
     var content: some View {
       VStack {
@@ -23,6 +26,9 @@ extension SidebarSplit {
           }
         }
       }
+      .alert("Couldn’t import saved key bindings", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+        Button("OK") { importError = nil }
+      } message: { Text(importError ?? "") }
     }
 
     private func groupRow(_ group: ConfigurationDocument.Group) -> some View {
@@ -53,6 +59,41 @@ extension SidebarSplit {
             }, label: {
               Text("Rename Group…")
             })
+            if let draft = configuration.renameGroupDraft() {
+              Button("Import Original Keyboard Triggers") {
+                Task {
+                  do {
+                    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+                    try await configuration.saveRevision(draft.snapshot, while: { configuration.matches(draft) }) { file in
+                      try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
+                    }
+                  } catch { importError = error.localizedDescription }
+                }
+              }
+            }
+            if let draft = configuration.renameGroupDraft(), draft.snapshot.file?.migratedLayerSource == nil {
+              Button("Import Saved Momentary Layer") {
+                Task {
+                  do {
+                    let store = ModifierRemapping.LayerDocumentStore.self
+                    let url = store.defaultURL()
+                    let snapshot = try store.load(from: url)
+                    guard let mapping = snapshot.document.mapping else {
+                      importError = "No saved momentary layer was found."
+                      return
+                    }
+
+                    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+                    try await configuration.saveRevision(draft.snapshot, while: {
+                      configuration.matches(draft) && (try? store.load(from: url)) == snapshot
+                    }) { file in
+                      try file.importHeldKeyBindings(source: mapping.sourceKeyCode, bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
+                                                     enabled: mapping.isEnabled, in: draft.configurationID, groupID: group.id, layout: layout)
+                    }
+                  } catch { importError = error.localizedDescription }
+                }
+              }
+            }
           }, label: {
             Image(systemName: "ellipsis.circle")
           })

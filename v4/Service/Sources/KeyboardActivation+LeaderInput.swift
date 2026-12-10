@@ -4,7 +4,13 @@ import KeyboardTriggers
 extension KeyboardActivation {
   struct LeaderInput {
     private(set) var prefix: [KeyboardTriggers.Signature] = []
-    private var held: Set<UInt16> = []
+    private struct PhysicalKey: Hashable {
+      let code: UInt16
+      let keyboardType: Int64
+      let sourcePID: Int64
+    }
+
+    private var held: Set<PhysicalKey> = []
 
     var isDraining: Bool { !held.isEmpty }
 
@@ -12,19 +18,19 @@ extension KeyboardActivation {
     /// without consuming that unused prefix.
     mutating func receive(
       _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision, physicalCode: UInt16? = nil, trackPair: Bool = true,
-      extendsPrefix: Bool = false, completesLeader: Bool = false,
+      extendsPrefix: Bool = false, completesLeader: Bool = false, keyboardType: Int64 = 0, sourcePID: Int64 = 0,
     ) -> [KeyboardTriggers.Signature] {
       if decision.disposition == .suppress, decision.match == .partial {
         let unused = extendsPrefix ? [] : takePrefix()
         prefix.append(signature)
-        if trackPair { held.insert(physicalCode ?? signature.keyCode) }
+        if trackPair { held.insert(.init(code: physicalCode ?? signature.keyCode, keyboardType: keyboardType, sourcePID: sourcePID)) }
         return unused
       }
 
       let unused = takePrefix()
       guard decision.disposition == .suppress else { return unused }
 
-      if trackPair { held.insert(physicalCode ?? signature.keyCode) }
+      if trackPair { held.insert(.init(code: physicalCode ?? signature.keyCode, keyboardType: keyboardType, sourcePID: sourcePID)) }
       return completesLeader ? [] : unused
     }
 
@@ -33,10 +39,11 @@ extension KeyboardActivation {
       return prefix
     }
 
-    mutating func suppressPairEvent(_ type: CGEventType, keyCode: UInt16, isRepeat: Bool) -> Bool {
-      switch type {
-      case .keyUp: held.remove(keyCode) != nil
-      case .keyDown where isRepeat: held.contains(keyCode)
+    mutating func suppressPairEvent(_ type: CGEventType, keyCode: UInt16, isRepeat _: Bool, keyboardType: Int64 = 0, sourcePID: Int64 = 0) -> Bool {
+      let key = PhysicalKey(code: keyCode, keyboardType: keyboardType, sourcePID: sourcePID)
+      return switch type {
+      case .keyUp: held.remove(key) != nil
+      case .keyDown: held.contains(key)
       default: false
       }
     }

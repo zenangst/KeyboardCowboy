@@ -7,6 +7,7 @@ import Configuration
 import FileSystem
 import HostInput
 import HostOpen
+import KeyCodeSystem
 import MachPortSystem
 import MenuBarFeature
 import OSLog
@@ -19,11 +20,12 @@ import WorkflowRuntime
 
 @MainActor
 final class ServiceRunner {
-  private enum Action: Sendable {
+  enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case savedSystem(SystemCommand.Action)
     case originalApplication(URL, bundleID: String)
+    case originalKeyTap(ConfigurationFile.ImportedKeyboardRoute.Key)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
     case appFocus(Command.AppFocus)
@@ -91,7 +93,7 @@ final class ServiceRunner {
 
     var postsInput: Bool {
       switch self {
-      case .keyboardSequence, .text, .moveWindowToDesktop, .mouseClick: true
+      case .originalKeyTap, .keyboardSequence, .text, .moveWindowToDesktop, .mouseClick: true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.postsInput }
       default: false
       }
@@ -143,6 +145,7 @@ final class ServiceRunner {
   private let previousWindowFocus = PreviousWindowFocus()
   private(set) var configuration: ConfigurationDocument?
   private var configurationRevision = 0
+  private var heldWorkflowIDs: Set<String> = []
   // A fresh token prevents a pending run from surviving pause and resume.
   private var workflowSession: UUID? = UUID()
   private var lastWorkflowID: String?
@@ -165,6 +168,7 @@ final class ServiceRunner {
     if configuration?.source != document.source {
       configurationRevision &+= 1
       lastWorkflowID = nil
+      heldWorkflowIDs = Set(document.file?.keyboardSequenceActivations().filter { $0.sequence.heldLeader == true }.map(\.workflowID) ?? [])
     }
     configuration = document
     configurationReloadFailed = false
@@ -248,13 +252,21 @@ final class ServiceRunner {
     }
   }
 
+  private let frontmostApplication: @MainActor @Sendable () -> NSRunningApplication?
+  private let hasAccessibility: () -> Bool
+  private let canPost: () -> Bool
+
   init(
+    frontmostApplication: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+    hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
+    canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
     makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
     captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String] = {
       try await ServiceWorkflowContext.capture($0, in: $1)
     },
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
+    recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
     openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
       guard Bundle(url: url)?.bundleIdentifier == id else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
@@ -263,6 +275,9 @@ final class ServiceRunner {
     },
     openEditor: @escaping @MainActor () async throws -> Void,
   ) {
+    self.frontmostApplication = frontmostApplication
+    self.hasAccessibility = hasAccessibility
+    self.canPost = canPost
     self.captureContext = captureContext
     let windows = ServiceWindowCommands()
     let runSavedSystemAction = runSavedSystemAction ?? windows.runSystem
@@ -295,7 +310,7 @@ final class ServiceRunner {
       executor: .init(
         failurePolicy: { _, _, _ in .abort },
         dispatchingNested: { step, request, context, runChild in
-          let frontmost = NSWorkspace.shared.frontmostApplication
+          let frontmost = frontmostApplication()
           switch request.origin {
           case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
             return .init(context: context, output: "")
@@ -304,6 +319,11 @@ final class ServiceRunner {
           var state = context.snapshot
           if let target = state.keyboardTarget, !target.matches(frontmost) {
             throw RunFailure.keyboardTargetChanged
+          }
+          if let recordAction {
+            recordAction(step.payload)
+            state.changed = true
+            return .init(snapshot: state, output: "")
           }
           let changed: Bool
           var output = ""
@@ -354,6 +374,15 @@ final class ServiceRunner {
             changed = try await layouts.selectInputSource(command)
           case let .keyboardSequence(sequence):
             changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
+          case let .originalKeyTap(key):
+            guard !IsSecureEventInputEnabled(), CGPreflightPostEventAccess() else { throw RunFailure.keyboardTargetChanged }
+
+            let flags = CGEventFlags(rawValue: key.flags)
+            let down = try poster.createEvent(keyCode: key.code, action: .down, flags: flags)
+            let up = try poster.createEvent(keyCode: key.code, action: .up, flags: flags)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            changed = true
           case let .open(command):
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
             let resolved = try ServiceWorkflowValues.resolve(command, variables: variables)
@@ -515,9 +544,26 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     let steps: [WorkflowRuntime.Step<Action>]
-    if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let focus = workflow.importedOriginalWindowFocus {
+    if fromOriginalBinding, let key = workflow.importedKeyboardRoute?.keyTap {
+      let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      guard let layout, workflow.originalKeyTap(layout: layout) == key,
+            supported.count == 1, case let .keyboardSequence(sequence) = supported[0] else { throw .unsupportedWorkflow }
+
+      // v3's single enabled keyboard-command path bypasses the command scheduler and its delay.
+      var meta = sequence.meta
+      meta.delay = nil
+      steps = [.init(metadata: meta, payload: .originalKeyTap(key))]
+    } else if fromOriginalBinding, let target = workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier {
+      guard let command = workflow.originalSwitchSpaceApplication, command.application.bundleIdentifier == target else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
+    } else if fromOriginalBinding, let focus = workflow.importedKeyboardRoute?.appFocus {
+      guard !isReplay, focus == workflow.originalAppFocus else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: focus.meta, payload: .appFocus(focus))]
+    } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let focus = workflow.importedOriginalWindowFocus {
       steps = [.init(metadata: focus.meta, payload: .focus(focus.kind))]
-    } else if fromOriginalBinding {
+    } else if fromOriginalBinding, isReplay || workflow.importedKeyboardRoute == nil || !workflow.hasNativeImportedKeyboardAction {
       guard supported.count == 1, let original = workflow.reviewedOriginalOpen else { throw .unsupportedWorkflow }
 
       steps = [.init(metadata: original.command.meta, payload: .originalApplication(original.url, bundleID: original.command.application.bundleIdentifier))]
@@ -531,7 +577,12 @@ final class ServiceRunner {
         )
       }
     }
-    guard origin == .manual || !steps.contains(where: \.payload.requiresManualOrigin) else {
+    let heldPlayback = if case .keyboardTrigger = origin, heldWorkflowIDs.contains(id), !isReplay,
+                          steps.count == 1, case .keyboardSequence = steps[0].payload
+    {
+      true
+    } else { false }
+    guard origin == .manual || heldPlayback || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
 
@@ -546,7 +597,7 @@ final class ServiceRunner {
       savedRun: (
         session: workflowSession,
         revision: configurationRevision,
-        requiresCurrentRevision: fromOriginalBinding || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
+        requiresCurrentRevision: heldPlayback || fromOriginalBinding || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,
@@ -585,6 +636,7 @@ final class ServiceRunner {
         return .init(metadata: metadata, payload: .savedSystem(effect))
       case let .showNotificationCenter(metadata):
         return .init(metadata: metadata, payload: .savedSystem(.showNotificationCenter))
+      case let .navigation(action, metadata): return .init(metadata: metadata, payload: Self.navigationAction(action))
       case let .dismissNotification(metadata): return .init(metadata: metadata, payload: .dismissNotification)
       case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
       case let .keyboardSequence(sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
@@ -629,6 +681,18 @@ final class ServiceRunner {
     }
   }
 
+  private static func navigationAction(_ action: ConfigurationDocument.CommandRow.NavigationAction) -> Action {
+    switch action {
+    case let .openAppInSpace(bundleID): .application(.open, bundleID: bundleID, modifiers: [.switchSpace])
+    case let .desktop(number): .space(.desktop(number))
+    case let .moveWindowToDesktop(number): .moveWindowToDesktop(number)
+    case let .nextSpace(wrap): .space(.adjacent(.next, wrap: wrap))
+    case let .previousSpace(wrap): .space(.adjacent(.previous, wrap: wrap))
+    case .backSpace: .space(.back)
+    case let .lastFocusedWindow(acrossSpaces): .lastFocusedWindow(acrossSpaces: acrossSpaces)
+    }
+  }
+
   func run(
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String? = nil, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
@@ -652,7 +716,7 @@ final class ServiceRunner {
         case .unhideApp: .unhide
         default: .open
         }
-        action = .application(operation, bundleID: argument, modifiers: id == .openAppInSpace ? [.switchSpace] : [])
+        action = id == .openAppInSpace ? Self.navigationAction(.openAppInSpace(bundleID: argument)) : .application(operation, bundleID: argument)
       case .openURL:
         guard let url = Command.Open.webURL(argument) else { throw .invalidRequest }
 
@@ -674,7 +738,7 @@ final class ServiceRunner {
       case .desktopSpace, .moveWindowToDesktop:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
 
-        action = id == .desktopSpace ? .space(.desktop(desktop)) : .moveWindowToDesktop(desktop)
+        action = Self.navigationAction(id == .desktopSpace ? .desktop(desktop) : .moveWindowToDesktop(desktop))
       default: throw .invalidRequest
       }
       return try await execute(
@@ -689,7 +753,7 @@ final class ServiceRunner {
     case .previousWindowInStack: .focus(.moveFocusToPreviousWindowInStack)
     case .nextWindowInSpace: .focus(.moveFocusToNextWindowGlobal)
     case .previousWindowInSpace: .focus(.moveFocusToPreviousWindowGlobal)
-    case .lastFocusedWindow: .lastFocusedWindow(acrossSpaces: argument == "--across-spaces")
+    case .lastFocusedWindow: Self.navigationAction(.lastFocusedWindow(acrossSpaces: argument == "--across-spaces"))
     case .focusLeft: .focus(.moveFocusToNextWindowOnLeft)
     case .focusRight: .focus(.moveFocusToNextWindowOnRight)
     case .focusUp: .focus(.moveFocusToNextWindowUpwards)
@@ -729,9 +793,9 @@ final class ServiceRunner {
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
     case .dismissNotification: .dismissNotification
-    case .nextSpace: .space(.adjacent(.next, wrap: argument == "--wrap"))
-    case .previousSpace: .space(.adjacent(.previous, wrap: argument == "--wrap"))
-    case .backSpace: .space(.back)
+    case .nextSpace: Self.navigationAction(.nextSpace(wrap: argument == "--wrap"))
+    case .previousSpace: Self.navigationAction(.previousSpace(wrap: argument == "--wrap"))
+    case .backSpace: Self.navigationAction(.backSpace)
     case .openApp, .openAppInSpace, .openURL, .openFile, .insertText, .pasteText, .typeText, .runShortcut,
          .closeApp, .hideApp, .unhideApp, .setKeyboardMode, .clearKeyboardMode, .desktopSpace,
          .moveWindowToDesktop: throw .invalidRequest
@@ -754,7 +818,7 @@ final class ServiceRunner {
     inlineShellApprovals: [ApprovedInlineShell] = [],
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: \.payload.postsInput)
-    let submittedTarget = if direct, postsInput, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated {
+    let submittedTarget = if direct, postsInput, let app = frontmostApplication(), !app.isTerminated {
       RunState.Target(application: app)
     } else {
       nil as RunState.Target?
@@ -779,13 +843,13 @@ final class ServiceRunner {
     for approval in inlineShellApprovals { _ = try approval.approvedSource() }
 
     if steps.contains(where: \.payload.needsAccessibility) {
-      guard AXIsProcessTrusted() else { throw .accessibilityRequired }
+      guard hasAccessibility() else { throw .accessibilityRequired }
     }
     if steps.contains(where: \.payload.switchesSpace) {
-      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
+      guard canPost() else { throw .accessibilityRequired }
     }
 
-    let originalFrontmostApplication = NSWorkspace.shared.frontmostApplication
+    let originalFrontmostApplication = frontmostApplication()
     var state = RunState(originalFrontmostApplication: originalFrontmostApplication)
     if let savedRun {
       state.applyLegacyUserMode = { [weak self, revision = savedRun.revision] action, key in
@@ -804,7 +868,7 @@ final class ServiceRunner {
       state.keyboardTarget = .init(application: app)
     }
     if postsInput {
-      guard CGPreflightPostEventAccess() else { throw .accessibilityRequired }
+      guard canPost() else { throw .accessibilityRequired }
       guard let app = originalFrontmostApplication,
             !app.isTerminated, app.processIdentifier != getpid(),
             !direct || submittedTarget?.matches(app) == true else { return .init(.noOp) }
@@ -818,7 +882,7 @@ final class ServiceRunner {
     do {
       let references = Set(steps.flatMap(\.payload.contextReferences))
       if !references.isEmpty {
-        let app = NSWorkspace.shared.frontmostApplication
+        let app = frontmostApplication()
         guard state.keyboardTarget?.matches(app) ?? true,
               app != nil || !references.contains(where: \.usesAccessibility) else { return .init(.noOp) }
 
@@ -838,7 +902,7 @@ final class ServiceRunner {
         if savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision {
           throw RunFailure.staleConfiguration
         }
-        guard state.keyboardTarget?.matches(NSWorkspace.shared.frontmostApplication) ?? true else { return .init(.noOp) }
+        guard state.keyboardTarget?.matches(frontmostApplication()) ?? true else { return .init(.noOp) }
 
         if savedRun.shouldRecord, savedRun.revision == configurationRevision { lastWorkflowID = id }
       }
@@ -887,7 +951,7 @@ final class ServiceRunner {
   }
 }
 
-private struct ApprovedInlineShell: Sendable {
+struct ApprovedInlineShell: Sendable {
   let review: InlineShellApproval.Review
   let location: ConfigurationLocation
   let revision: Data

@@ -65,7 +65,7 @@ extension DetailSplit {
         if let legacy = LegacyShortcutSummary(workflow: workflow) {
           VStack(alignment: .leading) {
             if let route = workflow.importedKeyboardRoute {
-              Text(route.bundleIdentifier.map { "Original v3 shortcut in \($0)." } ?? "Original global v3 shortcut.")
+              Text("Original v3 shortcut in \(route.scopeDescription).")
               Text(configuration.document?.file?.requiresActivationReview == true
                 ? "Pending activation review." : "Saved in configuration. Live activation is not verified here.")
             } else if workflow.reviewedOriginalKeyCode != nil {
@@ -121,7 +121,9 @@ extension DetailSplit {
       return VStack(alignment: .leading) {
         Text(chords.joined(separator: ", then "))
         Text(sequence.bundleIdentifier.map { "Only when \($0) is frontmost." } ?? "Global")
-        if sequence.leaderKey == true {
+        if sequence.heldLeader == true {
+          Text("Hold the first key across matches. Tap it alone to send it normally.")
+        } else if sequence.leaderKey == true {
           Text("Suppresses matched keystrokes and replays an unused prefix.")
         }
       }
@@ -329,5 +331,14 @@ enum LegacyShortcutSummary: Equatable {
     case .function: "Fn"
     case .capsLock: "Caps Lock"
     }
+  }
+}
+
+extension ConfigurationFile.ImportedKeyboardRoute {
+  var scopeDescription: String {
+    if let excludedBundleIdentifiers, !excludedBundleIdentifiers.isEmpty {
+      return "all applications except " + excludedBundleIdentifiers.joined(separator: ", ")
+    }
+    return allowedBundles.isEmpty ? "all applications" : allowedBundles.joined(separator: ", ")
   }
 }

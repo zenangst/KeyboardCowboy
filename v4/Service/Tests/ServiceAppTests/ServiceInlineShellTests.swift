@@ -8,13 +8,14 @@ import WorkflowRuntime
 
 @MainActor
 struct ServiceInlineShellTests {
-  @Test func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`() async throws {
-    let fixture = try await Fixture()
+  @Test(arguments: [Fixture.source] + ["west", "south", "north", "east"].map { "/opt/homebrew/bin/yabai -m window --swap \($0)" })
+  func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(literal: String) async throws {
+    let fixture = try await Fixture(source: literal)
     var dispatches = 0
     let runner = ServiceRunner(makeScriptDispatcher: {
       dispatches += 1
       return Self.shellDispatcher { source in
-        #expect(source.utf8.elementsEqual(Fixture.source.utf8))
+        #expect(source.utf8.elementsEqual(literal.utf8))
         return nil
       }
     }, openEditor: { Issue.record("Unexpected Editor launch") })
@@ -159,11 +160,11 @@ struct ServiceInlineShellTests {
     let location: ConfigurationLocation
     let document: ConfigurationDocument
 
-    init() async throws {
+    init(source: String = Fixture.source) async throws {
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
-      let sourceJSON = try String(decoding: JSONEncoder().encode(Self.source), as: UTF8.self)
+      let sourceJSON = try String(decoding: JSONEncoder().encode(source), as: UTF8.self)
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"shells","name":"Shells","workflows":[
         {"id":"child","name":"Child","commands":[

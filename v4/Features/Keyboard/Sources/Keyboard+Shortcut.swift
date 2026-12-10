@@ -1,6 +1,7 @@
 import Carbon
 import CoreGraphics
 import IOKit.hidsystem
+import KeyCodeSystem
 
 public extension Keyboard {
   struct Shortcut: Sendable {
@@ -13,18 +14,7 @@ public extension Keyboard {
     }
 
     public func eventFlags(for code: CGKeyCode) -> CGEventFlags {
-      var flags = modifiers.reduce(into: CGEventFlags.maskNonCoalesced) { $0.formUnion($1.flags) }
-      // Preserve v3's case-sensitive F-prefix rule, including its device bit.
-      if key.hasPrefix("F") {
-        flags.formUnion([.maskSecondaryFn, deviceFlag(NX_DEVICELCMDKEYMASK)])
-      }
-      switch Int(code) {
-      case kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow:
-        flags.insert(.maskNumericPad)
-      default:
-        break
-      }
-      return flags
+      KeyCodeSystem.legacyOutputFlags(label: key, code: code, modifiers: modifiers.reduce(into: []) { $0.formUnion($1.flags) })
     }
   }
 

@@ -11,7 +11,7 @@ struct RemapTargetTests {
     let target = try #require(ModifierRemapRuntime.target(for: finder))
     let lookup = NSRunningApplication(processIdentifier: finder.processIdentifier)
     #expect(ModifierRemapRuntime.target(for: lookup) == target)
-    #expect(try ModifierRemapRuntime.matchesLayerTarget(target, application: lookup))
+    #expect(try ModifierRemapRuntime.matchesTarget(target, application: lookup))
     #expect(ModifierRemapRuntime.tabEventTarget(frontmost: target, eventPID: Int64(finder.processIdentifier)) == target)
   }
 
@@ -21,32 +21,16 @@ struct RemapTargetTests {
     original.date = date
     let target = try #require(ModifierRemapRuntime.target(for: original))
     #expect(ModifierRemapRuntime.target(for: original) == target)
-    #expect(try ModifierRemapRuntime.matchesLayerTarget(target, application: original))
+    #expect(try ModifierRemapRuntime.matchesTarget(target, application: original))
     original.exited = true
     #expect(ModifierRemapRuntime.target(for: original) == nil)
-    #expect(try !ModifierRemapRuntime.matchesLayerTarget(target, application: original))
+    #expect(try !ModifierRemapRuntime.matchesTarget(target, application: original))
     let replacement = Application()
     replacement.date = date?.addingTimeInterval(1)
     let other = try #require(ModifierRemapRuntime.target(for: replacement))
     #expect(other.pid == target.pid)
     #expect(other != target)
-    #expect(try !ModifierRemapRuntime.matchesLayerTarget(target, application: replacement))
-  }
-
-  @Test func `focus switch away from an undated app drains Tab without dispatching`() throws {
-    let first = try #require(ModifierRemapRuntime.target(for: Application()))
-    let app = Application()
-    app.pid = 43
-    let second = try #require(ModifierRemapRuntime.target(for: app))
-    var input = TabHoldInput()
-    var captured: MomentaryLayerInput.Target?
-    let down = ModifierRemapRuntime.routeTab(.init(keyCode: UInt16(kVK_Tab), phase: .down), at: .zero, flags: [],
-                                             input: &input, original: &captured, eligibleTarget: first)
-    #expect(!down.forwardsInput)
-    let up = ModifierRemapRuntime.routeTab(.init(keyCode: UInt16(kVK_Tab), phase: .up), at: .zero, flags: [],
-                                           input: &input, original: &captured, eligibleTarget: second)
-    #expect(up == .init(forwardsInput: false))
-    #expect(captured == nil)
+    #expect(try !ModifierRemapRuntime.matchesTarget(target, application: replacement))
   }
 
   private final class Application: NSRunningApplication, @unchecked Sendable {

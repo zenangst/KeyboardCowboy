@@ -13,6 +13,8 @@ public struct ConfigurationDocument: Sendable {
     public let id: String
     public let name: String
     public var groups: [Group]
+    /// Opt-in priority among original imported keyboard claims, in this configuration only.
+    public var preferredImportedKeyboardGroupIDs: [String]?
     public var userModes: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
   }
@@ -41,6 +43,7 @@ public struct ConfigurationDocument: Sendable {
     /// An explicit v4 chord; imported legacy shortcuts never populate this field.
     public var keyboardActivation: KeyboardActivation?
     /// Explicit migration of an audited original binding. Older services ignore it.
+    public var reviewedQuoteLayerTap: ConfigurationFile.ImportedKeyboardRoute?
     public var reviewedOriginalKeyCode: UInt16?
     public internal(set) var importedKeyboardRoute: ConfigurationFile.ImportedKeyboardRoute?
     /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
@@ -80,9 +83,7 @@ public struct ConfigurationDocument: Sendable {
 
     public struct KeyboardSequenceActivation: Codable, Sendable {
       public struct Chord: Codable, Sendable {
-        public enum Modifier: String, Codable, Sendable {
-          case command, control, option, shift, function
-        }
+        public typealias Modifier = KeyboardActivation.Modifier
 
         public let keyCode: UInt16
         public let modifiers: [Modifier]
@@ -99,14 +100,21 @@ public struct ConfigurationDocument: Sendable {
       public let bundleIdentifier: String?
       /// An app-scoped opt-in to suppress a match and replay an unused prefix.
       public let leaderKey: Bool?
+      public let heldLeader: Bool?
+      public let minimumHoldMilliseconds: Int?
+      public let allowRepeat: Bool?
+      public var consumesInput: Bool { leaderKey == true || heldLeader == true }
 
-      public init(chords: [Chord], bundleIdentifier: String? = nil, leaderKey: Bool? = nil) {
+      public init(chords: [Chord], bundleIdentifier: String? = nil, leaderKey: Bool? = nil, heldLeader: Bool? = nil, minimumHoldMilliseconds: Int? = nil, allowRepeat: Bool? = nil) {
         self.chords = chords
         self.bundleIdentifier = bundleIdentifier
         self.leaderKey = leaderKey
+        self.heldLeader = heldLeader
+        self.minimumHoldMilliseconds = minimumHoldMilliseconds
+        self.allowRepeat = allowRepeat
       }
 
-      private enum CodingKeys: String, CodingKey { case chords, first, second, bundleIdentifier, leaderKey }
+      private enum CodingKeys: String, CodingKey { case chords, first, second, bundleIdentifier, leaderKey, heldLeader, minimumHoldMilliseconds, allowRepeat }
 
       public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -117,6 +125,9 @@ public struct ConfigurationDocument: Sendable {
         }
         bundleIdentifier = try fields.decodeIfPresent(String.self, forKey: .bundleIdentifier)
         leaderKey = try fields.decodeIfPresent(Bool.self, forKey: .leaderKey)
+        heldLeader = try fields.decodeIfPresent(Bool.self, forKey: .heldLeader)
+        minimumHoldMilliseconds = try fields.decodeIfPresent(Int.self, forKey: .minimumHoldMilliseconds)
+        allowRepeat = try fields.decodeIfPresent(Bool.self, forKey: .allowRepeat)
       }
 
       public func encode(to encoder: any Encoder) throws {
@@ -124,6 +135,9 @@ public struct ConfigurationDocument: Sendable {
         try fields.encode(chords, forKey: .chords)
         try fields.encodeIfPresent(bundleIdentifier, forKey: .bundleIdentifier)
         try fields.encodeIfPresent(leaderKey, forKey: .leaderKey)
+        try fields.encodeIfPresent(heldLeader, forKey: .heldLeader)
+        try fields.encodeIfPresent(minimumHoldMilliseconds, forKey: .minimumHoldMilliseconds)
+        try fields.encodeIfPresent(allowRepeat, forKey: .allowRepeat)
       }
     }
   }
@@ -148,6 +162,21 @@ public struct ConfigurationDocument: Sendable {
       case enable, disable, toggle
     }
 
+    public enum NavigationAction: Codable, Equatable, Sendable {
+      case openAppInSpace(bundleID: String)
+      case desktop(Int), moveWindowToDesktop(Int)
+      case nextSpace(wrap: Bool), previousSpace(wrap: Bool), backSpace
+      case lastFocusedWindow(acrossSpaces: Bool)
+
+      public var isValid: Bool {
+        switch self {
+        case let .openAppInSpace(bundleID): Command.Open.isBundleIdentifier(bundleID)
+        case let .desktop(number), let .moveWindowToDesktop(number): number > 0
+        default: true
+        }
+      }
+    }
+
     public enum Content: Codable, Sendable {
       case windowFocus(Command.WindowFocus)
       case windowTiling(Command.WindowTiling)
@@ -156,6 +185,7 @@ public struct ConfigurationDocument: Sendable {
       case windowSystem(Command.WindowSystem)
       case dock(DockAction, metadata: Command.Metadata)
       case showNotificationCenter(Command.Metadata)
+      case navigation(NavigationAction, metadata: Command.Metadata)
       case dismissNotification(Command.Metadata)
       case inputSource(Command.InputSource)
       case keyboardSequence(Command.KeyboardSequence)

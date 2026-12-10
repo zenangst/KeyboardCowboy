@@ -55,16 +55,15 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
   private var configuration: ConfigurationDocument? { runner.configuration }
 
-  func applicationDidFinishLaunching(_ notification: Notification) {
+  func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-    if runSmokeIfRequested(arguments) { return }
+      if runSmokeIfRequested(arguments) { return }
     #endif
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
     if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
     if preferences.remappingRequested { modifierRemaps.enable() }
-    resumeTabPreset()
     do {
       let state = ipcState
       ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
@@ -185,35 +184,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     preferences.setRemappingEnabled(enabled)
     if enabled {
       modifierRemaps.enable()
-      resumeTabPreset()
     } else {
-      modifierRemaps.setTabPresetOptIn(false)
-      modifierRemaps.disableLayer()
       modifierRemaps.disable()
     }
-  }
-
-  func toggleMomentaryLayer() {
-    guard !isQuitting, preferences.remappingRequested else { return }
-
-    if modifierRemaps.isLayerOptedIn {
-      modifierRemaps.disableLayer()
-    } else {
-      modifierRemaps.enableLayer()
-    }
-  }
-
-  func toggleTabPreset() {
-    guard !isQuitting, preferences.remappingRequested, !modifierRemaps.isTabPresetDraining else { return }
-
-    preferences.setTabPresetEnabled(!preferences.tabPresetEnabled)
-    modifierRemaps.setTabPresetOptIn(preferences.tabPresetEnabled)
-  }
-
-  func resumeTabPreset() {
-    guard !isQuitting, preferences.remappingRequested, preferences.tabPresetEnabled else { return }
-
-    modifierRemaps.setTabPresetOptIn(true)
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -235,7 +208,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     return isWaitingToTerminate ? .terminateLater : .terminateNow
   }
 
-  func applicationWillTerminate(_ notification: Notification) {
+  func applicationWillTerminate(_: Notification) {
     stopWork()
     modifierRemaps.stop()
   }
@@ -278,9 +251,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       guard !file.requiresActivationReview else { throw .activationReviewRequired }
       guard file.keyboardModeIDs.contains(argument) else { throw .keyboardModeNotFound }
 
-      return .init(try selectKeyboardMode(argument))
+      return try .init(selectKeyboardMode(argument))
     case .clearKeyboardMode:
-      return .init(try selectKeyboardMode(nil))
+      return try .init(selectKeyboardMode(nil))
     default: break
     }
     return try await runner.run(
@@ -405,7 +378,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ configurationState: ServiceIPC.Status.Configuration, workflows: [ServiceIPC.WorkflowList.Row]? = nil,
   ) {
     let hasSnapshot = configuration != nil
-    let keyboardModeID = self.keyboardModeID
+    let keyboardModeID = keyboardModeID
     ipcState.withLock {
       $0.status = ServiceIPC.Status(
         serviceVersion: $0.status.serviceVersion, configuration: configurationState, hasSnapshot: hasSnapshot,

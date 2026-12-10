@@ -105,8 +105,16 @@ extension SidebarSplit {
         if let route = workflow.importedKeyboardRoute {
           Text("Original keyboard trigger: \(route.keys.map(\.display).joined(separator: ", then ")).")
             .font(.caption)
-          Text("Consumes matching key-downs in \(route.bundleIdentifier ?? "all applications").")
-            .font(.caption)
+          if let replacement = route.replacement {
+            let cadence = route.dispatchesRepeat == true ? "dispatches replacement repeats" : "suppresses repeats"
+            Text("Rewrites the key press and release to \(replacement.display) in \(route.scopeDescription); \(cadence).")
+              .font(.caption)
+          } else if let tap = route.keyTap {
+            Text("Sends \(tap.display) once in \(route.scopeDescription).").font(.caption)
+          } else {
+            Text("Consumes matching key-downs in \(route.scopeDescription).")
+              .font(.caption)
+          }
         }
         if let route = draft.review.applicationActivation, route.workflowID == workflow.id {
           Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
@@ -120,7 +128,9 @@ extension SidebarSplit {
             chordName(keyCode: chord.keyCode, modifiers: chord.modifiers.map(\.rawValue))
           }
           Text("Keyboard sequence: \(chords.joined(separator: ", then ")).").font(.caption)
-          if route.sequence.leaderKey == true {
+          if route.sequence.heldLeader == true {
+            Text("Hold the first key across matches. Tap it alone to send it normally.").font(.caption)
+          } else if route.sequence.leaderKey == true {
             Text("Suppresses matched keystrokes and replays an unused prefix.").font(.caption)
           }
           if let bundle = route.sequence.bundleIdentifier {

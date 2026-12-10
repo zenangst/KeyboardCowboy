@@ -152,7 +152,7 @@ must be off. The menu shows whether the remap is active or why it couldn't
 start. v3 also installs a keyboard tap; v4 blocks remapping while v3 is
 running and suspends active remapping if v3 launches later.
 
-Choose **Disable Remapping** to stop all remaps and layers without editing the
+Choose **Disable Remapping** to stop remapping without editing the
 saved mappings or stopping workflows. Release any held remap keys to finish
 disabling. If Left Control stays active, press and release the physical Left
 Control key. To retry after fixing a permission or input issue, disable and
@@ -164,38 +164,13 @@ Remaps use the separate versioned file
 file and its override. Saving a disabled or unsupported rule, removing the
 file, or making it invalid suspends remapping without stopping workflows.
 
-#### Momentary layer
+#### Importing a saved momentary layer
 
-The experimental layer is limited to **physical ANSI Quote** as the activator,
-with distinct physical ANSI letter keys mapped to distinct numeric keypad
-digits. The v4 Service reads one enabled layer from
-`~/.config/keyboardcowboy/v4/momentary-layer.json`. With remapping enabled, choose
-**Enable Momentary Layer for This Launch**. An enabled file or the legacy launch
-flag alone does not activate the layer. Disabling global remapping or quitting
-clears the layer opt-in.
-
-For example, this uses physical ANSI J (38) to send keypad 1 (83):
-
-```json
-{
-  "schemaVersion": 1,
-  "mapping": {
-    "isEnabled": true,
-    "sourceKeyCode": 39,
-    "holdMilliseconds": 200,
-    "bindings": [{ "sourceKeyCode": 38, "targetKeyCode": 83 }]
-  }
-}
-```
-
-Tap Quote for the normal key. Hold Quote and press a bound letter to send the
-keypad digit; the press, repeats, and release stay paired even if Quote is
-released first. A physical keypad key already held takes precedence over its
-mapping. Switching apps cancels a pending Quote tap and releases any mapped
-press in the original app. The layer can share the keyboard tap with Escape /
-Left Control. If the tap is interrupted, re-enable the layer from the menu
-after resolving the problem. Validate on physical hardware before using the
-layer daily.
+In the workflow editor, choose **Import Saved Momentary Layer** from the group
+menu, then review the converted workflows for activation. The importer reads
+`~/.config/keyboardcowboy/v4/momentary-layer.json`. The Service runs the
+resulting held-leader workflows through its normal keyboard trigger and Send
+Keystrokes command; disabling or deleting a row removes that binding.
 
 When remapping is active, the Service uses one keyboard tap: it remaps each
 physical event first, then matches forwarded key-downs using their resulting

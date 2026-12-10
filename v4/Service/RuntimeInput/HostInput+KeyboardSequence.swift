@@ -65,7 +65,7 @@ public extension HostInput {
         case .shift: flags.insert(.maskShift)
         }
       }
-      try postPair(key.keyCode, flags)
+      try postPair(key.keyCode, KeyCodeSystem.keypad.contains(Int(key.keyCode)) ? flags.union(.maskNumericPad) : flags)
     }
   }
 }

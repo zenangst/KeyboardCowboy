@@ -1,6 +1,15 @@
 import Carbon
+import IOKit.hidsystem
 
 public extension KeyCodeSystem {
+  /// v3's output flags depend on the saved label as well as its resolved key code.
+  static func legacyOutputFlags(label: String, code: UInt16, modifiers: CGEventFlags) -> CGEventFlags {
+    var flags = modifiers.union(.maskNonCoalesced)
+    if label.hasPrefix("F") { flags.formUnion([.maskSecondaryFn, .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK))]) }
+    if [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow].contains(Int(code)) { flags.insert(.maskNumericPad) }
+    return flags
+  }
+
   static let specialKeys: [Int: String] = {
     var keys = [
       kVK_Space: "Space", kVK_CapsLock: "Caps Lock", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
@@ -25,7 +34,7 @@ public extension KeyCodeSystem {
 
   internal static let specialCodes = Dictionary(uniqueKeysWithValues: specialKeys.map { ($0.value, $0.key) })
 
-  private static let keypad = Set(keypadDigits + [
+  static let keypad = Set(keypadDigits + [
     kVK_ANSI_KeypadDecimal, kVK_ANSI_KeypadMultiply, kVK_ANSI_KeypadPlus, kVK_ANSI_KeypadClear,
     kVK_ANSI_KeypadDivide, kVK_ANSI_KeypadEnter, kVK_ANSI_KeypadMinus, kVK_ANSI_KeypadEquals,
     kVK_JIS_KeypadComma,

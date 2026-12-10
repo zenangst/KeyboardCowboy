@@ -11,23 +11,16 @@ struct ModifierFlagsProbe {
 
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
-    if arguments == ["--quote-keypad-self-test"] {
-      exit(QuoteKeypadProbe.selfTest() ? 0 : 1)
-    }
     if arguments == ["--tab-fn-self-test"] {
       exit(TabFnProbe.selfTest() ? 0 : 1)
     }
     let escapeSource = arguments.first == "--escape-tap-hold"
-    let quoteKeypad = arguments.first == "--quote-keypad" && arguments.count == 4
     let tabFn = arguments.first == "--tab-fn" && arguments.count == 2
-    let windowWitness = quoteKeypad || tabFn
-    if windowWitness || ((arguments.first == "--tap-hold" || escapeSource) && arguments.count <= 2) {
+    if tabFn || ((arguments.first == "--tap-hold" || escapeSource) && arguments.count <= 2) {
       let result: String
       let code: Int32
       do {
-        if quoteKeypad {
-          result = try QuoteKeypadProbe.run(sourceCode: arguments[1], digit: arguments[2])
-        } else if tabFn {
+        if tabFn {
           result = try TabFnProbe.run()
         } else {
           try ModifierTapHoldProbe.run(escapeSource: escapeSource)
@@ -39,12 +32,12 @@ struct ModifierFlagsProbe {
         result = "FAIL: \(error)"
         code = 1
       }
-      if let resultPath = (quoteKeypad || arguments.count == 2) ? arguments.last : nil {
+      if arguments.count == 2, let resultPath = arguments.last {
         do {
           try (result + "\n").write(to: URL(fileURLWithPath: resultPath), atomically: true, encoding: .utf8)
         } catch {
           let message = "Could not write the probe result: \(error)."
-          if windowWitness {
+          if tabFn {
             FileHandle.standardError.write(Data("\(message)\n".utf8))
           } else {
             say(message)
@@ -52,21 +45,21 @@ struct ModifierFlagsProbe {
           exit(2)
         }
       }
-      if !windowWitness { say(result) }
+      if !tabFn { say(result) }
       exit(code)
     }
     guard arguments.isEmpty || arguments == ["--control"] else {
       print("""
-      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold | --quote-keypad-self-test | --tab-fn-self-test]
+      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold | --tab-fn-self-test]
       Default and --control observe flags without modifying events.
-      Launch tap-hold, --quote-keypad and --tab-fn with Tools/run-tap-hold-probe.sh.
-      The self-test modes check their witnesses without opening a window.
+      Launch tap-hold and --tab-fn with Tools/run-tap-hold-probe.sh.
+      The Tab / Fn self-test checks the witness without opening a window.
       """)
       exit(arguments == ["--help"] ? 0 : 2)
     }
 
     do {
-      exit(try check(useControl: arguments == ["--control"]))
+      try exit(check(useControl: arguments == ["--control"]))
     } catch {
       say("Modifier flags probe could not start: \(error).")
       exit(2)
@@ -92,7 +85,8 @@ struct ModifierFlagsProbe {
       syntheticSignature: Int64.random(in: 1 ..< Int64.max),
     ) { event in
       if let code = UInt16(exactly: event.keyCode), code == left.keyCode || code == right.keyCode,
-         samples.count < expected.count {
+         samples.count < expected.count
+      {
         samples.append((code, event.event.flags))
       }
       return .passThrough

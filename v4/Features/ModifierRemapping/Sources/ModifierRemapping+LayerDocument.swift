@@ -100,7 +100,7 @@ public extension ModifierRemapping {
       let document = try JSONDecoder().decode(LayerDocument.self, from: data)
       try validate(document)
 
-      // Reject unknown settings rather than silently removing them on save.
+      // Do not convert an archive containing settings the importer cannot preserve.
       let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
       try rejectUnknownFields(fields, allowed: LayerDocument.CodingKeys.allCases)
       if let mapping = fields["mapping"] as? [String: Any] {
@@ -111,16 +111,6 @@ public extension ModifierRemapping {
           }
         }
       }
-      return Snapshot(document: document, revision: data)
-    }
-
-    public static func save(_ document: LayerDocument, replacing snapshot: Snapshot, at url: URL) throws -> Snapshot {
-      try validate(document)
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-      let data = try encoder.encode(document)
-      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try FileSystem.RevisionedFile.save(data, replacing: snapshot.revision, at: url)
       return Snapshot(document: document, revision: data)
     }
 

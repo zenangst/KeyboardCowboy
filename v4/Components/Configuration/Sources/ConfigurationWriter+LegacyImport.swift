@@ -9,7 +9,7 @@ public extension ConfigurationWriter {
     public var requiresSeparateActivationReview: Bool {
       guard let file = document.file else { return false }
 
-      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil
+      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil || !file.keyboardSequenceActivations().isEmpty
     }
   }
 
