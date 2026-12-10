@@ -77,11 +77,12 @@ public extension KeyCodeSystem {
       private let data: Data
       private let keyboardType: UInt32
       private let displayCodes: [String: Int]
+      private let rawCodes: [String: Int]
 
       fileprivate init(data: Data, keyboardType: UInt32) throws {
         self.data = data
         self.keyboardType = keyboardType
-        var seenRawValues: Set<String> = []
+        var rawCodes: [String: Int] = [:]
         var displayCodes: [String: Int] = [:]
         // v3 visits codes in numeric order and normally skips a duplicate raw translation.
         for code in 0 ..< 128 {
@@ -91,13 +92,14 @@ public extension KeyCodeSystem {
 
           let display = (KeyCodeSystem.specialKeys[code] ?? raw).trimmingCharacters(in: .controlCharacters)
           guard !display.isEmpty,
-                display.hasPrefix("F") || display.hasPrefix("#") || !seenRawValues.contains(raw)
+                display.hasPrefix("F") || display.hasPrefix("#") || rawCodes[raw] == nil
           else { continue }
 
-          seenRawValues.insert(raw)
+          rawCodes[raw] = code
           displayCodes[display] = code
         }
         self.displayCodes = displayCodes
+        self.rawCodes = rawCodes
       }
 
       @MainActor public static func current() throws -> Self {
@@ -124,6 +126,11 @@ public extension KeyCodeSystem {
         else { return nil }
 
         return code
+      }
+
+      /// v3's trigger cache and its Send Keystrokes command have different lookup orders.
+      public func triggerKeyCode(for label: String, matchDisplayValue: Bool) -> Int? {
+        (matchDisplayValue ? displayCodes : rawCodes)[label]
       }
     }
 

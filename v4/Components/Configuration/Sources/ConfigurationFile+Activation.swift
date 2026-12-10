@@ -10,6 +10,7 @@ public extension ConfigurationFile {
       public let name: String
       public let groupName: String
       public let configurationName: String
+      public let importedKeyboardRoute: ImportedKeyboardRoute?
     }
 
     public let runnableWorkflows: [Workflow]
@@ -147,11 +148,13 @@ public extension ConfigurationFile {
     var requiresShellApproval: [ActivationReview.Workflow] = []
     var legacy: [ActivationReview.Workflow] = []
     let counts = workflowIDCounts
+    let activation = applicationActivation()
     for configuration in configurations {
       for group in configuration.groups {
         for workflow in group.workflows {
           let row = ActivationReview.Workflow(
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
+            importedKeyboardRoute: workflow.importedKeyboardRoute,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1 {
             let support = executionSupport(for: workflow)
@@ -161,13 +164,15 @@ public extension ConfigurationFile {
               runnable.append(row)
             }
           }
-          if workflow.trigger != nil || workflow.keyboardShortcuts != nil {
+          let migratedApplicationTrigger = activation.map {
+            $0.workflowID == workflow.id && workflow.legacyFrontmostBundleIdentifier == $0.bundleIdentifier
+          } ?? false
+          if (workflow.trigger != nil && !migratedApplicationTrigger && workflow.importedKeyboardRoute == nil) || workflow.keyboardShortcuts != nil {
             legacy.append(row)
           }
         }
       }
     }
-    let activation = applicationActivation()
     return ActivationReview(
       runnableWorkflows: runnable, workflowsRequiringInlineShellApproval: requiresShellApproval,
       legacyTriggerWorkflows: legacy,
@@ -193,7 +198,7 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
   ) throws -> (workflow: ConfigurationDocument.Workflow, isImported: Bool) {
     let workflow = try workflow(at: address)
-    guard !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1 else {
+    guard !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1, workflow.importedKeyboardRoute == nil else {
       throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut
     }
 
@@ -235,6 +240,7 @@ public extension ConfigurationFile {
     guard Self.isValidKeyboardChord(keyCode: keyCode, modifiers: modifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
     }
+    guard !importedKeyboardRootIsReserved(keyCode) else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
     let original = workflow.keyboardActivation
     var chord = ConfigurationDocument.Workflow.KeyboardActivation(
@@ -310,7 +316,7 @@ public extension ConfigurationFile {
 
   func checkKeyboardSequenceEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
-    guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
+    guard workflow.importedKeyboardRoute == nil, workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflowIDCounts[workflow.id] == 1,
           explicitKeyboardWorkflows.contains(where: { $0.id == workflow.id })
     else {
@@ -336,6 +342,10 @@ public extension ConfigurationFile {
   ) throws {
     try checkKeyboardSequenceEligibility(at: address)
     guard Self.isValidKeyboardSequence(sequence) else { throw ConfigurationWriter.SaveError.invalidKeyboardSequence }
+
+    if let first = sequence.chords.first, importedKeyboardRootIsReserved(first.keyCode) {
+      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+    }
 
     var edited = self
     try edited.editWorkflow(at: address) { $0.keyboardSequenceActivation = sequence }
@@ -602,7 +612,7 @@ public extension ConfigurationFile {
       && id.unicodeScalars.allSatisfy(allowed.contains)
   }
 
-  private static func isExactBundleID(_ id: String) -> Bool {
+  internal static func isExactBundleID(_ id: String) -> Bool {
     let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
     return id.contains(".") && id.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
       !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)

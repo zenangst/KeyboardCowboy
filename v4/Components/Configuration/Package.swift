@@ -10,6 +10,8 @@ let package = Package(
     .package(path: "../ApplicationCatalog"),
     .package(path: "../Commands"),
     .package(path: "../FileSystem"),
+    .package(path: "../KeyCodeSystem"),
+    .package(path: "../../Triggers/KeyboardTriggers"),
     .package(path: "../../Features/Workspaces"),
   ],
   targets: [
@@ -17,6 +19,8 @@ let package = Package(
       "ApplicationCatalog",
       "Commands",
       "FileSystem",
+      "KeyCodeSystem",
+      "KeyboardTriggers",
       .product(name: "WorkspacesFeature", package: "Workspaces"),
     ], path: "Sources"),
     .testTarget(name: "ConfigurationTests", dependencies: ["Configuration"], path: "Tests"),

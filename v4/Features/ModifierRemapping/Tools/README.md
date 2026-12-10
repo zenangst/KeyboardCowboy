@@ -27,6 +27,16 @@ Features/ModifierRemapping/.build/release/ModifierFlagsProbe --quote-keypad-self
 
 ## Native Tab / Fn hardware witness
 
+### What the v3 remap presets reproduce
+
+`modifier-remaps.json` can hold both the Escape → Left Control `mapping` and a Tab → Fn `workflowHold`. The editor offers both v3 presets disabled. Saving a Tab rule does not start keyboard interception; the Service reads it when Tab Hold is enabled or resumed. Without an enabled Tab rule, the existing Tab+D/E preset behaves as before. With the rule enabled, workflows match the transformed event first; the optional D/E fallback runs only on an unmodified miss. Quote/keypad stays in `momentary-layer.json`.
+
+The presets contain v3's exact source flags: non-coalesced alone or with one sided Shift, Option or Command; Escape also accepts Fn, and Tab also accepts one sided Control. Both declare a 125 ms tap and 75 ms hold. The v3 controller decorated chord keys immediately, scheduled standalone modifier output at **tap minus 10 ms** (115 ms by default), and tested for a tap at **or before 125 ms**. It did not wait 75 ms to begin a chord. In v4, a foreign release never emits a tap, a committed Control hold never also taps, and a swallowed chord keeps its repeat/up paired with its down.
+
+Tab hold transforms keyboard events in the session tap before workflow matching. Unconsumed events continue downstream with the transformed keycode and flags. The hold sends Fn `flagsChanged`; a native Fn press can take over the release. All 31 legacy virtual-key translations are one-step replacements, and Numeric Pad is added based on the output. For actual keyboard events `96 → 0` and `71 → 0` mean ANSI A, not Power/Eject. Subtype-8 auxiliary brightness, volume, mute, keyboard illumination, play, previous and next controls use their own NX IDs. Unknown system-defined events pass unchanged. Firmware-only inputs and events reserved upstream of the session tap are not observable; a synthetic Fn flag does not change the keyboard's firmware mode.
+
+### Physical witness
+
 Run on a keyboard with physical Tab, Fn/Globe and an F1-position key, with no remapper intercepting those keys. Use the current keyboard settings; no input permissions are needed.
 
 ```sh

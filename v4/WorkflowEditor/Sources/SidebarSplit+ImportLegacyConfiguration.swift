@@ -144,7 +144,7 @@ extension SidebarSplit {
           }
           .frame(height: 270)
           Divider()
-          Text("Import for Review requires a separate approval before workflows can run. Nothing runs on import, and legacy triggers and shortcuts stay inactive. The v3 file stays unchanged.")
+          Text("Nothing runs on import. Review supported triggers before activation; unsupported triggers stay inactive. The v3 file stays unchanged.")
             .foregroundStyle(.secondary)
           if let error {
             Text(error).font(.caption).foregroundStyle(.red)
@@ -155,7 +155,9 @@ extension SidebarSplit {
               .keyboardShortcut(.cancelAction)
             Button("Import for Review") { save(approveAll: false) }
               .keyboardShortcut(.defaultAction)
-            Button("Import and Approve All") { save(approveAll: true) }
+            if !preview.draft.requiresSeparateActivationReview {
+              Button("Import and Approve All") { save(approveAll: true) }
+            }
           }
         }
         .padding(20)

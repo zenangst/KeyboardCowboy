@@ -11,20 +11,20 @@ extension KeyboardActivation {
     /// Completing a leader consumes its prefix. A different binding may suppress its own key
     /// without consuming that unused prefix.
     mutating func receive(
-      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision,
+      _ signature: KeyboardTriggers.Signature, decision: KeyboardTriggers.Decision, physicalCode: UInt16? = nil, trackPair: Bool = true,
       extendsPrefix: Bool = false, completesLeader: Bool = false,
     ) -> [KeyboardTriggers.Signature] {
       if decision.disposition == .suppress, decision.match == .partial {
         let unused = extendsPrefix ? [] : takePrefix()
         prefix.append(signature)
-        held.insert(signature.keyCode)
+        if trackPair { held.insert(physicalCode ?? signature.keyCode) }
         return unused
       }
 
       let unused = takePrefix()
       guard decision.disposition == .suppress else { return unused }
 
-      held.insert(signature.keyCode)
+      if trackPair { held.insert(physicalCode ?? signature.keyCode) }
       return completesLeader ? [] : unused
     }
 

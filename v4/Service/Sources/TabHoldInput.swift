@@ -2,7 +2,7 @@ import Carbon
 import ModifierRemappingFeature
 
 struct TabHoldInput {
-  enum Effect: Equatable { case tapTab, openSpotlight, openRex }
+  enum Effect: Equatable { case tap(UInt16), openSpotlight, openRex }
 
   struct Decision: Equatable {
     let forwardsInput: Bool
@@ -49,7 +49,7 @@ struct TabHoldInput {
       let owned = swallowed.remove(key) != nil
       if key == Self.tab, let deadline = tapDeadline {
         cancel()
-        return .init(forwardsInput: false, effect: solitaryTab || time < deadline ? .tapTab : nil)
+        return .init(forwardsInput: false, effect: solitaryTab || time < deadline ? .tap(Self.tab) : nil)
       }
       return .init(forwardsInput: !owned)
     case .repeated:
@@ -73,7 +73,7 @@ struct TabHoldInput {
         }
         if time < deadline {
           cancel()
-          return .init(forwardsInput: true, effect: .tapTab)
+          return .init(forwardsInput: true, effect: .tap(Self.tab))
         }
       }
       return .init(forwardsInput: true)

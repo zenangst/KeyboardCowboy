@@ -565,7 +565,7 @@ public extension ConfigurationDocument.CommandRow {
 
 extension ConfigurationDocument.Workflow {
   var hasExplicitActivation: Bool {
-    reviewedOriginalKeyCode != nil || keyboardActivation != nil || keyboardModeActivation != nil
+    importedKeyboardRoute != nil || reviewedOriginalKeyCode != nil || keyboardActivation != nil || keyboardModeActivation != nil
       || keyboardSequenceActivation != nil || applicationActivationBundleID != nil
   }
 

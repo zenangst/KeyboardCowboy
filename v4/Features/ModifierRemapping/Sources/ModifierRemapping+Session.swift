@@ -20,7 +20,7 @@ public extension ModifierRemapping {
     }
 
     public var holdDeadline: Duration? {
-      guard let rule, case .pending(let start) = state else { return nil }
+      guard let rule, case let .pending(start) = state else { return nil }
 
       return start + rule.holdDuration
     }
@@ -41,7 +41,12 @@ public extension ModifierRemapping {
       case .down, .repeated: physicalKeys[event.keyCode] = true
       case .up: physicalKeys[event.keyCode] = hasPhysicalBaseline ? nil : false
       }
-      let due = advance(to: time)
+      // A delayed v3 hold timer can lose to an in-window release. Once a
+      // logical hold has actually been delivered its release must not also tap.
+      let canStillTap = if let rule, let window = rule.tapDuration, case let .pending(start) = state {
+        event.keyCode == rule.source.keyCode && event.phase == .up && time <= start + window
+      } else { false }
+      let due = canStillTap ? [] : advance(to: time)
       if discardedReleases.contains(event.keyCode) {
         if event.phase != .repeated { discardedReleases.remove(event.keyCode) }
         // A fresh down can follow a release lost during a stream disruption.
@@ -60,7 +65,7 @@ public extension ModifierRemapping {
         state = .pending(since: time)
       case (.idle, .up), (.idle, .repeated):
         return .init(output: due, forwardsInput: true)
-      case (.pending(let start), .up):
+      case let (.pending(start), .up):
         state = .idle
         guard time >= start, physicalKeys[rule.tapKeyCode].map({ !$0 }) ?? hasPhysicalBaseline else {
           return .init(output: due, forwardsInput: false)
@@ -68,7 +73,7 @@ public extension ModifierRemapping {
 
         return .init(output: [.init(keyCode: rule.tapKeyCode, phase: .down),
                               .init(keyCode: rule.tapKeyCode, phase: .up)], forwardsInput: false)
-      case (.holding(let ownsOutput), .up):
+      case let (.holding(ownsOutput), .up):
         state = .idle
         let release: [Event] = ownsOutput ? [.init(keyCode: rule.holdModifier.keyCode, phase: .up)] : []
         return .init(output: due + release, forwardsInput: false)
@@ -107,7 +112,7 @@ public extension ModifierRemapping {
       case .pending:
         discardedReleases.insert(rule.source.keyCode)
         return []
-      case .holding(let ownsOutput):
+      case let .holding(ownsOutput):
         discardedReleases.insert(rule.source.keyCode)
         return ownsOutput ? [.init(keyCode: rule.holdModifier.keyCode, phase: .up)] : []
       }

@@ -31,6 +31,8 @@ extension DetailSplit {
             EditorShortcutBadge(activation: activation, layout: layout)
           } else if workflow.keyboardSequenceActivation != nil {
             Text("Chord Chain").foregroundStyle(.secondary)
+          } else if workflow.importedKeyboardRoute != nil || workflow.reviewedOriginalKeyCode != nil {
+            Text("Original v3 Shortcut").foregroundStyle(.secondary)
           } else {
             Text("None").foregroundStyle(.secondary)
           }
@@ -62,7 +64,15 @@ extension DetailSplit {
         }
         if let legacy = LegacyShortcutSummary(workflow: workflow) {
           VStack(alignment: .leading) {
-            Text("Original v3 Shortcut (Inactive)")
+            if let route = workflow.importedKeyboardRoute {
+              Text(route.bundleIdentifier.map { "Original v3 shortcut in \($0)." } ?? "Original global v3 shortcut.")
+              Text(configuration.document?.file?.requiresActivationReview == true
+                ? "Pending activation review." : "Saved in configuration. Live activation is not verified here.")
+            } else if workflow.reviewedOriginalKeyCode != nil {
+              Text("Reviewed original v3 shortcut")
+            } else {
+              Text("Original v3 Shortcut (Inactive)")
+            }
             switch legacy {
             case let .chords(summary):
               Text(verbatim: summary)

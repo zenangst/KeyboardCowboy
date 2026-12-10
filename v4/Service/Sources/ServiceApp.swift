@@ -40,12 +40,12 @@ struct ServiceApp: App {
         } else if preferences.tabPresetEnabled {
           Text(remaps.tabPresetStatus)
         }
-        Button(preferences.tabPresetEnabled ? "Disable Tab+D/E Preset" : "Enable Tab+D/E Preset") {
+        Button(preferences.tabPresetEnabled ? "Disable Tab Hold" : "Enable Tab Hold") {
           delegate.toggleTabPreset()
         }
         .disabled(!preferences.remappingRequested || remaps.isTabPresetDraining)
         if preferences.remappingRequested, preferences.tabPresetEnabled, !remaps.isTabPresetOptedIn {
-          Button("Resume Tab+D/E Preset") { delegate.resumeTabPreset() }
+          Button("Resume Tab Hold") { delegate.resumeTabPreset() }
             .disabled(remaps.isTabPresetDraining)
         }
       }

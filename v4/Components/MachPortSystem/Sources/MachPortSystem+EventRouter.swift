@@ -21,6 +21,7 @@ public extension MachPortSystem {
       _ event: CGEvent,
       type: CGEventType,
       eventSource: CGEventSource? = nil,
+      proxy: CGEventTapProxy? = nil,
       handler: (InterceptedEvent) -> EventDisposition,
     ) -> CGEvent? {
       if event.getIntegerValueField(.eventSourceUserData) == syntheticSignature {
@@ -47,7 +48,7 @@ public extension MachPortSystem {
 
       let intercepted = InterceptedEvent(
         id: id, event: event, eventSource: eventSource, type: type,
-        keyCode: event.getIntegerValueField(.keyboardEventKeycode), isRepeat: isRepeat,
+        keyCode: event.getIntegerValueField(.keyboardEventKeycode), isRepeat: isRepeat, proxy: proxy,
       )
       switch handler(intercepted) {
       case .passThrough: return event

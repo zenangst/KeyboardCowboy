@@ -36,12 +36,13 @@ public struct ConfigurationDocument: Sendable {
     public var commands: [CommandRow]
     public var execution: String?
     public var trigger: LegacyJSON?
-    /// An explicit v4 opt-in; legacy trigger payloads never populate this field.
+    /// An explicit v4 rule, including exact frontmost rules retained by the v3 importer.
     public var applicationActivationBundleID: String?
     /// An explicit v4 chord; imported legacy shortcuts never populate this field.
     public var keyboardActivation: KeyboardActivation?
     /// Explicit migration of an audited original binding. Older services ignore it.
     public var reviewedOriginalKeyCode: UInt16?
+    public internal(set) var importedKeyboardRoute: ConfigurationFile.ImportedKeyboardRoute?
     /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
     public var keyboardModeActivation: KeyboardActivation?
     /// Separate from single chords so older Services cannot install the prefix alone.

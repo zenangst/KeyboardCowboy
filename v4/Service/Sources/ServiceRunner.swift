@@ -479,7 +479,9 @@ final class ServiceRunner {
     var workflow = try savedWorkflow(id)
     var support = file.executionSupport(for: workflow)
     let fromOriginalBinding: Bool
-    if case .keyboardTrigger = origin, workflow.reviewedOriginalKeyCode != nil {
+    if case .keyboardTrigger = origin, workflow.importedKeyboardRoute != nil {
+      fromOriginalBinding = true
+    } else if case .keyboardTrigger = origin, workflow.reviewedOriginalKeyCode != nil {
       guard file.keyboardActivations().contains(where: { $0.originalKey != nil && $0.workflowID == id }) else {
         throw .unsupportedWorkflow
       }
@@ -513,7 +515,9 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     let steps: [WorkflowRuntime.Step<Action>]
-    if fromOriginalBinding {
+    if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let focus = workflow.importedOriginalWindowFocus {
+      steps = [.init(metadata: focus.meta, payload: .focus(focus.kind))]
+    } else if fromOriginalBinding {
       guard supported.count == 1, let original = workflow.reviewedOriginalOpen else { throw .unsupportedWorkflow }
 
       steps = [.init(metadata: original.command.meta, payload: .originalApplication(original.url, bundleID: original.command.application.bundleIdentifier))]
@@ -542,7 +546,7 @@ final class ServiceRunner {
       savedRun: (
         session: workflowSession,
         revision: configurationRevision,
-        requiresCurrentRevision: isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
+        requiresCurrentRevision: fromOriginalBinding || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,

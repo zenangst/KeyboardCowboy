@@ -5,6 +5,12 @@ public extension ConfigurationWriter {
   struct LegacyImport: Sendable {
     public let document: ConfigurationDocument
     public let sourceName: String
+
+    public var requiresSeparateActivationReview: Bool {
+      guard let file = document.file else { return false }
+
+      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil
+    }
   }
 
   @concurrent static func prepareLegacyImport(from url: URL) async throws -> LegacyImport {
@@ -14,7 +20,9 @@ public extension ConfigurationWriter {
     var configurations = try ConfigurationReader.parseLegacy(root, source: data, groupOnly: groupOnly).configurations
     var importer = LegacyImporter(source: LegacyJSONSource(data))
     try importer.fill(&configurations, groupOnly: groupOnly)
-    let file = ConfigurationFile(configurations: configurations)
+    var file = ConfigurationFile(configurations: configurations)
+    file.migrateLegacyApplicationTriggers()
+    await file.migrateLegacyKeyboardTriggers()
     return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)
   }
 
@@ -26,7 +34,7 @@ public extension ConfigurationWriter {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
 
     var document = preview.document
-    if approveAll {
+    if approveAll, !preview.requiresSeparateActivationReview {
       guard var file = document.file else { throw SaveError.importRequired }
 
       file.requiresActivationReview = false

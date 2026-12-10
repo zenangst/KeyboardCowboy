@@ -122,6 +122,12 @@ struct ModifierRemapInput {
       return (true, false)
     }
 
+    if isEscapeKey, event.type == .keyDown, !escapeIsOwned,
+       let allowed = session.rule?.sourceFlags, !allowed.contains(event.event.flags.rawValue)
+    {
+      escapePassedThrough = true
+      return (true, false)
+    }
     let decision: Remap.Decision
     do {
       decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
@@ -134,6 +140,16 @@ struct ModifierRemapInput {
         escapeIsOwned = false
       }
       return (!owned, true)
+    }
+    if isEscapeKey, event.type == .keyUp, session.rule?.tapDuration != nil,
+       decision.output == [.init(keyCode: Self.source, phase: .down), .init(keyCode: Self.source, phase: .up)]
+    {
+      // The shared matcher sees this tap once. Its final disposition owns
+      // both replay edges, just as for the configured Tab source.
+      event.event.type = .keyDown
+      event.event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      event.event.flags = .maskNonCoalesced
+      return (true, false)
     }
     do {
       try delivery.send(decision.output) { try submit($0, post: post) }
@@ -164,7 +180,7 @@ struct ModifierRemapInput {
 
       projected = updated
     } else {
-      projected = flags
+      projected = session.rule?.tapDuration == nil ? flags : .maskNonCoalesced
     }
     try post(event, projected)
     logicalControl = nextControl

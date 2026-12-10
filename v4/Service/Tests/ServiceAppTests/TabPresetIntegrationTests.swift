@@ -31,7 +31,7 @@
       let notifications = NotificationCenter()
       let host = ModifierRemapRuntime.TabHost(
         hasAccess: { access }, secureInput: { false }, keyHeld: { $0 == kVK_Tab }, frontmost: { frontmost },
-        notifications: notifications, preflight: { preflights += 1 }, post: { posts.append(($0, $1)) },
+        notifications: notifications, loadWorkflowHold: { nil }, preflight: { preflights += 1 }, post: { posts.append(($0, $1)) },
         enqueue: { pending.append($0) }, openSpotlight: {
           if failLaunch { throw CocoaError(.fileNoSuchFile) }
           actions.append("Spotlight")
@@ -174,7 +174,7 @@
                 operations: .init(start: { _, _, context in context }, stop: { _, _, _ in }))
         }
         let host = ModifierRemapRuntime.TabHost(
-          hasAccess: { true }, secureInput: { false }, keyHeld: { _ in false }, notifications: notifications, preflight: {},
+          hasAccess: { true }, secureInput: { false }, keyHeld: { _ in false }, notifications: notifications, loadWorkflowHold: { nil }, preflight: {},
         )
         let runtime = ModifierRemapRuntime(keyboard: keyboard, tabHost: host, isV3Running: { v3Running })
         let delegate = ServiceDelegate(preferences: ServicePreferences(defaults: defaults), keyboard: keyboard, modifierRemaps: runtime)

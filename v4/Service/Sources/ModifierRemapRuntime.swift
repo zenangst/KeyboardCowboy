@@ -26,6 +26,14 @@ final class ModifierRemapRuntime {
     var keyHeld: (UInt16) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }
     var frontmost = { ModifierRemapRuntime.target(for: NSWorkspace.shared.frontmostApplication) }
     var notifications: NotificationCenter = NSWorkspace.shared.notificationCenter
+    var loadWorkflowHold: () throws -> ModifierRemapping.Document.WorkflowHold? = {
+      try ModifierRemapping.DocumentStore.load(from: ModifierRemapping.DocumentStore.defaultURL()).document.workflowHold
+    }
+
+    var postSystem: (CGEvent, CGEventTapProxy?) -> Void = { event, proxy in
+      if let proxy { event.tapPostEvent(proxy) } else { event.post(tap: .cgSessionEventTap) }
+    }
+
     var preflight: @MainActor () throws -> Void = TabHoldActions.preflight
     var post: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
     var enqueue: (@escaping @MainActor () async -> Void) -> Void = { work in Task { await work() } }
@@ -42,6 +50,9 @@ final class ModifierRemapRuntime {
   private var delivery = ModifierRemapping.OutputDelivery()
   private var layerInput = MomentaryLayerInput()
   private var tabInput = TabHoldInput()
+  private var functionInput = SystemFunctionInput()
+  private var functionTimer: Task<Void, Never>?
+  private var functionTarget: MomentaryLayerInput.Target?
   private var tabTarget: MomentaryLayerInput.Target?
   private var tabArmedAt: UInt64 = 0
   private var tabGeneration = 0
@@ -95,7 +106,7 @@ final class ModifierRemapRuntime {
 
   private var wantsTap: Bool { input.session.rule != nil || layerInput.layer != nil || isTabPresetOptedIn }
   private var awaitsSuppressedRelease: Bool {
-    input.session.awaitsSuppressedRelease || layerInput.awaitsSuppressedRelease || tabInput.awaitsSuppressedRelease
+    input.session.awaitsSuppressedRelease || layerInput.awaitsSuppressedRelease || tabInput.awaitsSuppressedRelease || functionInput.awaitsRelease
   }
 
   init(keyboard: KeyboardActivation, tabHost: TabHost = .init(),
@@ -177,7 +188,9 @@ final class ModifierRemapRuntime {
       return
     }
     do {
-      try tabHost.preflight()
+      let rule = try tabHost.loadWorkflowHold()
+      functionInput.rule = rule?.isEnabled == true ? rule : nil
+      if functionInput.rule == nil { try tabHost.preflight() }
     } catch {
       tabInactiveReason = .prerequisiteUnavailable
       tabPresetStatus = "Could not enable Tab hold: \(error.localizedDescription)"
@@ -188,7 +201,7 @@ final class ModifierRemapRuntime {
       rebaseTab()
       isTabPresetOptedIn = true
       tabOutcome = .noTabCallback
-      tabPresetStatus = "Tab hold is active"
+      tabPresetStatus = functionInput.rule == nil ? "Tab+D/E preset is active" : "Tab hold applies Fn to keyboard events"
       observeBoundaries()
     } catch {
       tabInactiveReason = .tapUnavailable
@@ -204,6 +217,8 @@ final class ModifierRemapRuntime {
   private func cancelTabHold(_ reason: String, code: TabReason = .notOptedIn) {
     tabInactiveReason = code
     tabGeneration += 1
+    cancelFunctionHold()
+    if code == .secureInput, let functionTarget { releaseFunctionPairs(from: functionTarget) }
     tabInput.cancel()
     tabTarget = nil
     isTabPresetOptedIn = false
@@ -466,6 +481,20 @@ final class ModifierRemapRuntime {
     if keyboard.isRemapping { keyboard.stopRemapping() }
     try keyboard.startRemapping(
       remap: { [weak self] event in self?.receive(event) ?? true },
+      forwardsContinuation: { [weak self] in self?.functionInput.forwardingContinuation == true },
+      finishMatch: { [weak self] event, forwards, matched in
+        guard let self else { return forwards }
+
+        do {
+          let (pass, fallback) = try functionInput.finishMatch(event, forwards: forwards, matched: matched, emit: functionEmitter)
+          if let fallback, let tabTarget { performTabEffect(fallback, target: tabTarget) }
+          return pass
+        } catch {
+          if event.keyCode == kVK_Escape { pauseAndDrain("Could not replay Escape") }
+          else { disableTabHold(reason: "Could not replay the tap", code: .outputFailure) }
+          return false
+        }
+      },
       ownedTabDown: { [weak self] in
         guard let self, isTabPresetOptedIn else { return }
 
@@ -474,11 +503,14 @@ final class ModifierRemapRuntime {
       },
       onDisruption: { [weak self] reason in self?.disrupted(reason) },
     )
-    if tabInput.awaitsSuppressedRelease { rebaseTab() }
+    if tabInput.awaitsSuppressedRelease || functionInput.awaitsRelease { rebaseTab() }
     log.info("Shared keyboard remapping tap installed.")
   }
 
   private func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
+    functionInput.beginEvent()
+    if event.type.rawValue == NSEvent.EventType.systemDefined.rawValue,
+       functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) { return true }
     if tabHost.secureInput() {
       if wantsTap { suspendForSecureInput() }
     } else if reconcileAfterSecureInput {
@@ -486,18 +518,21 @@ final class ModifierRemapRuntime {
       let arrivingUp = event.type == .keyUp ? UInt16(exactly: event.keyCode) : nil
       rebaseEscape(streamGap: true, retaining: arrivingUp)
       rebaseLayer(streamGap: true, retaining: arrivingUp)
-      if tabInput.awaitsSuppressedRelease { rebaseTab(retaining: arrivingUp) }
+      if tabInput.awaitsSuppressedRelease || functionInput.awaitsRelease { rebaseTab(retaining: arrivingUp) }
       updateDrainState()
     }
     let now = epoch.duration(to: clock.now)
     let poster = poster
     let pendingLayerCleanup = layerInput.hasPendingCleanup
-    let tabForwards = routeTab(event)
-    let decision = tabForwards ? Self.route(
+    let functionForwards = routeFunction(event)
+    let tabForwards = functionForwards ?? (functionInput.rule != nil || routeTab(event))
+    let keyboardEdge = event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged
+    let runRemainingRemaps = functionForwards == nil && tabForwards && keyboardEdge
+    let decision = runRemainingRemaps ? Self.route(
       event, at: now, escape: &input, escapeDelivery: &delivery, drainingEscape: isDraining,
       layer: &layerInput, frontmost: { Self.target(for: NSWorkspace.shared.frontmostApplication) },
-      postEscape: { try Self.post($0, flags: $1, using: poster) }, postLayer: layerPoster,
-    ) : (forwards: false, failed: false, escapeFailed: false)
+      postEscape: { try Self.post($0, flags: $1, using: poster, proxy: event.proxy) }, postLayer: layerPoster,
+    ) : (forwards: tabForwards, failed: false, escapeFailed: false)
     if decision.escapeFailed {
       if isLayerOptedIn { layerStatus = "Momentary layer stopped after Escape output failed" }
       status = clearEscapePressState()
@@ -525,9 +560,89 @@ final class ModifierRemapRuntime {
     tabArmedAt = DispatchTime.now().uptimeNanoseconds
     // Flags-changed edges cancel pending taps rather than entering the key-pair tracker.
     let modifiers = UInt16(kVK_RightCommand) ... UInt16(kVK_Function)
-    tabInput.reconcile(physicallyHeldKeys: Set((UInt16(0) ... 127).filter {
+    let held = Set((UInt16(0) ... 255).filter {
       !modifiers.contains($0) && ($0 == arrivingUp || tabHost.keyHeld($0))
-    }))
+    })
+    tabInput.reconcile(physicallyHeldKeys: held)
+    functionInput.reconcile(held: held, nativeFn: tabHost.keyHeld(UInt16(kVK_Function)))
+  }
+
+  private var functionEmitter: SystemFunctionInput.Emit {
+    { [poster, tabHost] code, type, flags, proxy in
+      let edge = try poster.createEvent(keyCode: code, action: type == .keyUp ? .up : .down, flags: flags)
+      edge.type = type
+      tabHost.postSystem(edge, proxy)
+    }
+  }
+
+  /// A physical release can represent a complete tap. Offer its logical down
+  /// to workflows first, then insert that down before the returned logical up.
+  nonisolated static func finishTap(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
+                                    emit: SystemFunctionInput.Emit) throws
+  {
+    guard forwards, input.type == .keyUp, input.event.type == .keyDown,
+          let key = UInt16(exactly: input.logicalKeyCode) else { return }
+
+    try emit(key, .keyDown, input.event.flags, input.proxy)
+    input.event.type = .keyUp
+  }
+
+  private func cancelFunctionHold() {
+    functionTimer?.cancel()
+    functionTimer = nil
+    do { try functionInput.cancel(emit: functionEmitter) }
+    catch { tabPresetStatus = "Could not release the logical Fn key" }
+  }
+
+  private func routeFunction(_ event: MachPortSystem.InterceptedEvent) -> Bool? {
+    guard functionInput.rule != nil, isTabPresetOptedIn || functionInput.awaitsRelease else { return nil }
+
+    let isSource = event.keyCode == kVK_Tab && (event.type == .keyDown || event.type == .keyUp)
+    let target = (isSource || functionInput.active) ? Self.tabEventTarget(
+      frontmost: tabHost.frontmost(), eventPID: event.event.getIntegerValueField(.eventTargetUnixProcessID),
+    ) : nil
+    let eligible = target != nil && (tabTarget == nil || target == tabTarget) && isTabPresetOptedIn
+      && event.event.timestamp >= tabArmedAt && activationBlocker == nil && !input.logicalControl
+      && input.session.holdDeadline == nil && layerInput.target == nil && !layerInput.awaitsSuppressedRelease
+    if functionInput.active, !eligible { cancelFunctionHold() }
+    if let previous = functionTarget, tabHost.frontmost() != previous { releaseFunctionPairs(from: previous) }
+    do {
+      let emitter = functionEmitter
+      let result = try functionInput.route(event, eligible: eligible, emit: emitter)
+      if isSource, event.type == .keyDown, !event.isRepeat, functionInput.active, tabTarget == nil {
+        tabTarget = target
+        functionTarget = target
+        tabAttempt += 1
+        tabOutcome = .claimed
+      }
+      if isSource, event.type == .keyUp { tabTarget = nil }
+      if !functionInput.awaitsRelease { functionTarget = nil }
+      if let deadline = functionInput.deadline, functionTimer == nil {
+        functionTimer = Task { [weak self] in
+          let now = DispatchTime.now().uptimeNanoseconds
+          if deadline > now {
+            do { try await Task.sleep(nanoseconds: deadline - now) } catch { return }
+          }
+          guard let self, !Task.isCancelled else { return }
+
+          functionTimer = nil
+          guard keyboard.isRemappingTapEnabled, activationBlocker == nil, tabHost.frontmost() == tabTarget else {
+            cancelFunctionHold()
+            return
+          }
+
+          do { try functionInput.advance(at: deadline, emit: emitter) }
+          catch { disableTabHold(reason: "Could not deliver Fn", code: .outputFailure) }
+        }
+      } else if functionInput.deadline == nil {
+        functionTimer?.cancel()
+        functionTimer = nil
+      }
+      return result
+    } catch {
+      disableTabHold(reason: "Could not deliver Tab / Fn output", code: .outputFailure)
+      return isSource ? false : nil
+    }
   }
 
   private func routeTab(_ event: MachPortSystem.InterceptedEvent) -> Bool {
@@ -601,11 +716,11 @@ final class ModifierRemapRuntime {
     }
 
     switch effect {
-    case .tapTab:
+    case let .tap(key):
       do {
-        let tab = UInt16(kVK_Tab)
-        let down = try poster.createEvent(keyCode: tab, action: .down, flags: [])
-        let up = try poster.createEvent(keyCode: tab, action: .up, flags: [])
+        let flags: CGEventFlags = []
+        let down = try poster.createEvent(keyCode: key, action: .down, flags: flags)
+        let up = try poster.createEvent(keyCode: key, action: .up, flags: flags)
         tabHost.post(down, target.pid)
         tabHost.post(up, target.pid)
         tabOutcome = .dispatched
@@ -652,6 +767,7 @@ final class ModifierRemapRuntime {
         return (forwards, !cleanedUp, true)
       }
       if !decision.forwards { return (false, false, false) }
+      if event.type == .keyUp, event.event.type == .keyDown { return (true, false, false) }
     }
     guard event.type == .keyDown || event.type == .keyUp,
           layer.layer != nil || layer.awaitsSuppressedRelease || layer.hasPendingCleanup || layer.hasReconciledReleases
@@ -676,9 +792,11 @@ final class ModifierRemapRuntime {
     tabArmedAt = DispatchTime.now().uptimeNanoseconds
     if tabOutcome == .queued { tabOutcome = .cancelled }
     if tabTarget != target {
+      cancelFunctionHold()
       if isTabPresetOptedIn, tabInput.pendingTab { tabOutcome = .cancelled }
       tabInput.cancel()
     }
+    if let previous = functionTarget, previous != target { releaseFunctionPairs(from: previous) }
     if wantsTap, tabHost.secureInput() {
       suspendForSecureInput()
       return
@@ -797,13 +915,13 @@ final class ModifierRemapRuntime {
   }
 
   private static func post(
-    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
+    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster, proxy: CGEventTapProxy? = nil,
   ) throws {
     if event.phase != .up, IsSecureEventInputEnabled() { throw LayerPostFailure.secureInput }
     guard CGPreflightPostEventAccess() else { throw LayerPostFailure.permissionLost }
 
-    try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
-                    flags: flags, tapLocation: .cgSessionEventTap)
+    let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)
+    if let proxy { edge.tapPostEvent(proxy) } else { edge.post(tap: .cgSessionEventTap) }
   }
 
   private func recoverOutput() -> Bool {
@@ -855,15 +973,29 @@ final class ModifierRemapRuntime {
     let hasTap = keyboard.isRemappingTapEnabled
     isDraining = hasTap && input.session.rule == nil && input.session.awaitsSuppressedRelease
     isLayerDraining = hasTap && layerInput.layer == nil && layerInput.awaitsSuppressedRelease
-    isTabPresetDraining = hasTap && !isTabPresetOptedIn && tabInput.awaitsSuppressedRelease
+    isTabPresetDraining = hasTap && !isTabPresetOptedIn && (tabInput.awaitsSuppressedRelease || functionInput.awaitsRelease)
   }
 
   private func stopTap() {
+    do { try functionInput.releasePairs(emit: functionEmitter) }
+    catch { tabPresetStatus = "Could not release a translated key" }
     isDraining = false
     isLayerDraining = false
     isTabPresetDraining = false
     keyboard.stopRemapping()
     if !isOptedIn, !isLayerOptedIn, !isTabPresetOptedIn, !layerInput.hasPendingCleanup { removeBoundaryObservers() }
+  }
+
+  private func releaseFunctionPairs(from target: MomentaryLayerInput.Target) {
+    let post = layerPoster
+    do {
+      try functionInput.releasePairs(includeUntranslated: true) { code, _, flags, _ in
+        try post(.init(keyCode: code, phase: .up), flags, target)
+      }
+      functionTarget = nil
+    } catch {
+      tabPresetStatus = "Could not release a translated key in the previous application"
+    }
   }
 
   private func recoverAndStopTap(_ message: String? = nil, code: TabReason = .notOptedIn) {

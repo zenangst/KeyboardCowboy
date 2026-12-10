@@ -16,7 +16,7 @@ struct TabHoldInputTests {
     var input = TabHoldInput()
     #expect(input.send(tab, .down) == suppress)
     if milliseconds > 100 { #expect(input.send(tab, .repeated, at: 100) == suppress) }
-    #expect(input.send(tab, .up, at: milliseconds) == .init(forwardsInput: false, effect: .tapTab))
+    #expect(input.send(tab, .up, at: milliseconds) == .init(forwardsInput: false, effect: .tap(tab)))
     #expect(!input.awaitsSuppressedRelease)
   }
 
@@ -43,7 +43,7 @@ struct TabHoldInputTests {
     var input = TabHoldInput()
     #expect(input.send(tab, .down) == suppress)
     #expect(input.send(a, .down, at: milliseconds) ==
-      .init(forwardsInput: true, effect: milliseconds < 75 ? .tapTab : nil))
+      .init(forwardsInput: true, effect: milliseconds < 75 ? .tap(tab) : nil))
     #expect(input.send(a, .up, at: 90) == pass)
     #expect(input.send(tab, .up, at: 110) == suppress)
   }

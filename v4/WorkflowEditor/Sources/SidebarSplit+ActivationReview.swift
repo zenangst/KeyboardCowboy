@@ -102,6 +102,12 @@ extension SidebarSplit {
     private func runnableWorkflow(_ workflow: ConfigurationFile.ActivationReview.Workflow) -> some View {
       VStack(alignment: .leading) {
         workflowName(workflow)
+        if let route = workflow.importedKeyboardRoute {
+          Text("Original keyboard trigger: \(route.keys.map(\.display).joined(separator: ", then ")).")
+            .font(.caption)
+          Text("Consumes matching key-downs in \(route.bundleIdentifier ?? "all applications").")
+            .font(.caption)
+        }
         if let route = draft.review.applicationActivation, route.workflowID == workflow.id {
           Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
             .font(.caption)

@@ -1,9 +1,9 @@
 import CoreGraphics
 
 extension MachPortSystem.EventTap {
-  // The tap owns this context. The C callback takes a strong local reference
-  // before invoking client code, so stopping or destroying the tap in a handler
-  // cannot destroy the context while that callback is in flight.
+  /// The tap owns this context. The C callback takes a strong local reference
+  /// before invoking client code, so stopping or destroying the tap in a handler
+  /// cannot destroy the context while that callback is in flight.
   final class Context {
     let router: MachPortSystem.EventRouter
     let syntheticSignature: Int64
@@ -14,7 +14,8 @@ extension MachPortSystem.EventTap {
 
     init(configuration: MachPortSystem.TapConfiguration, signature: Int64,
          handler: @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
-         onDisruption: @escaping (Disruption) -> Void) {
+         onDisruption: @escaping (Disruption) -> Void)
+    {
       router = .init(syntheticSignature: signature)
       syntheticSignature = signature
       listenOnly = configuration.options == .listenOnly
@@ -23,7 +24,7 @@ extension MachPortSystem.EventTap {
       self.onDisruption = onDisruption
     }
 
-    func deliver(type: CGEventType, event: CGEvent) -> CGEvent? {
+    func deliver(type: CGEventType, event: CGEvent, proxy: CGEventTapProxy? = nil) -> CGEvent? {
       switch type {
       case .tapDisabledByTimeout:
         router.reset()
@@ -34,7 +35,7 @@ extension MachPortSystem.EventTap {
         onDisruption(.userInput)
         return event
       default:
-        return router.route(event, type: type, eventSource: eventSource) {
+        return router.route(event, type: type, eventSource: eventSource, proxy: proxy) {
           let disposition = handler($0)
           return listenOnly ? .passThrough : disposition
         }

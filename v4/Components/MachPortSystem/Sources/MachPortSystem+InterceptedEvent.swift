@@ -11,6 +11,11 @@ public extension MachPortSystem {
     public let type: CGEventType
     public let keyCode: Int64
     public let isRepeat: Bool
+    /// Valid only during this tap callback. tapPostEvent inserts an edge
+    /// downstream before the callback's returned event.
+    public let proxy: CGEventTapProxy?
+
+    public var logicalKeyCode: Int64 { event.getIntegerValueField(.keyboardEventKeycode) }
 
     /// Copies the captured keycode and current event flags and timestamp.
     /// Later event mutations do not change the snapshot.

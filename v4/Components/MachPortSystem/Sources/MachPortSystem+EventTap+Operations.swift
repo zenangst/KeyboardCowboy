@@ -33,11 +33,11 @@ extension MachPortSystem.EventTap {
         guard let port = CGEvent.tapCreate(
           tap: configuration.location, place: configuration.placement,
           options: configuration.options, eventsOfInterest: configuration.eventMask,
-          callback: { _, type, event, info in
+          callback: { proxy, type, event, info in
             guard let info else { return Unmanaged.passUnretained(event) }
 
             let context = Unmanaged<Context>.fromOpaque(info).takeUnretainedValue()
-            return callbackResult(context.deliver(type: type, event: event), original: event)
+            return callbackResult(context.deliver(type: type, event: event, proxy: proxy), original: event)
           }, userInfo: pointer,
         ) else { return nil }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
