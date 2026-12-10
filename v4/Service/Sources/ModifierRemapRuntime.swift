@@ -1,22 +1,39 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import Darwin
 import FileSystem
 import MachPortSystem
 import ModifierRemappingFeature
 import Observation
 import OSLog
+import ServiceIPC
 
 @MainActor
 @Observable
 final class ModifierRemapRuntime {
   private typealias Store = ModifierRemapping.DocumentStore
   private typealias LayerStore = ModifierRemapping.LayerDocumentStore
-  private static let v3BundleID = "com.zenangst.Keyboard-Cowboy"
+  private static let v3BundleIDs = ["com.zenangst.Keyboard-Cowboy", "com.zenangst.Keyboard-Cowboy.development"]
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "ModifierRemapping")
   private let clock = ContinuousClock()
   private let epoch = ContinuousClock.now
   private let keyboard: KeyboardActivation
+  @MainActor
+  struct TabHost {
+    var hasAccess = { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() }
+    var secureInput = { IsSecureEventInputEnabled() }
+    var keyHeld: (UInt16) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }
+    var frontmost = { ModifierRemapRuntime.target(for: NSWorkspace.shared.frontmostApplication) }
+    var notifications: NotificationCenter = NSWorkspace.shared.notificationCenter
+    var preflight: @MainActor () throws -> Void = TabHoldActions.preflight
+    var post: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
+    var enqueue: (@escaping @MainActor () async -> Void) -> Void = { work in Task { await work() } }
+    var openSpotlight: @MainActor () async throws -> Void = TabHoldActions.openSpotlight
+    var openRex: @MainActor () async throws -> Void = TabHoldActions.openRex
+  }
+
+  private let tabHost: TabHost
   private let isV3Running: () -> Bool
   private let poster = MachPortSystem.KeyboardEventPoster(
     eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
@@ -24,17 +41,27 @@ final class ModifierRemapRuntime {
   private var input = ModifierRemapInput()
   private var delivery = ModifierRemapping.OutputDelivery()
   private var layerInput = MomentaryLayerInput()
+  private var tabInput = TabHoldInput()
+  private var tabTarget: MomentaryLayerInput.Target?
+  private var tabArmedAt: UInt64 = 0
+  private var tabGeneration = 0
+  private typealias TabOutcome = ServiceIPC.Status.Remapping.TabOutcome
+  private var tabOutcome: TabOutcome?
+  // An older launch completion must not overwrite a newer Tab attempt.
+  private var tabAttempt = 0
+  private nonisolated static let tabModifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn, .maskAlphaShift]
   private var watch: Task<Void, Never>?
   private var layerWatch: Task<Void, Never>?
   private var layerSnapshot: LayerStore.Snapshot?
   private var timer: Task<Void, Never>?
-  private var recovery: Task<Void, Never>?
   private var quitTimeout: Task<Void, Never>?
   private var quitReply: (() -> Void)?
   private var boundaries: [any NSObjectProtocol] = []
   private var runningApplications: NSKeyValueObservation?
   private var snapshot: Store.Snapshot?
-  private var mayRecover = true
+  private var escapeSuspended = false
+  private var layerSuspended = false
+  private var reconcileAfterSecureInput = false
 
   private(set) var status = "Modifier remaps are off"
   private(set) var isDraining = false
@@ -42,13 +69,33 @@ final class ModifierRemapRuntime {
   private(set) var layerStatus = "Momentary layer is off"
   private(set) var isLayerDraining = false
   var isLayerOptedIn: Bool { layerWatch != nil }
-  private var wantsTap: Bool { input.session.rule != nil || layerInput.layer != nil }
-  private var awaitsSuppressedRelease: Bool {
-    input.session.awaitsSuppressedRelease || layerInput.awaitsSuppressedRelease
+  private(set) var tabPresetStatus = "Tab hold is off"
+  private(set) var isTabPresetOptedIn = false
+  private(set) var isTabPresetDraining = false
+  private typealias TabReason = ServiceIPC.Status.Remapping.TabInactiveReason
+  private var tabInactiveReason: TabReason = .notOptedIn
+
+  func runtimeStatus(requested: Bool) -> ServiceIPC.Status.Remapping {
+    let tapEnabled = keyboard.isRemappingTapEnabled
+    let reason: TabReason? = if isTabPresetDraining, tapEnabled { .draining }
+    else if !requested { .remappingOff }
+    else if !isTabPresetOptedIn { tabInactiveReason }
+    else if !tapEnabled { .tapUnavailable }
+    else { nil }
+    return .init(requested: requested, tapEnabled: tapEnabled, tabOptedIn: isTabPresetOptedIn, tabInactiveReason: reason,
+                 tabLastOutcome: tabOutcome)
   }
 
-  init(keyboard: KeyboardActivation, isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning }) {
+  private var wantsTap: Bool { input.session.rule != nil || layerInput.layer != nil || isTabPresetOptedIn }
+  private var awaitsSuppressedRelease: Bool {
+    input.session.awaitsSuppressedRelease || layerInput.awaitsSuppressedRelease || tabInput.awaitsSuppressedRelease
+  }
+
+  init(keyboard: KeyboardActivation, tabHost: TabHost = .init(),
+       isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning })
+  {
     self.keyboard = keyboard
+    self.tabHost = tabHost
     self.isV3Running = isV3Running
   }
 
@@ -62,6 +109,7 @@ final class ModifierRemapRuntime {
 
     do {
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      escapeSuspended = false
       watch = try observe(url) { [weak self] in await self?.reload(from: url) }
       status = "Reading the saved modifier remap…"
       observeBoundaries()
@@ -86,7 +134,9 @@ final class ModifierRemapRuntime {
       layerStatus = "Quit Keyboard Cowboy v3 before enabling the momentary layer"
       return
     }
+
     do {
+      layerSuspended = false
       layerWatch = try observe(url) { [weak self] in await self?.reloadLayer(from: url) }
       layerStatus = "Reading the saved momentary layer…"
       observeBoundaries()
@@ -101,6 +151,58 @@ final class ModifierRemapRuntime {
     layerSnapshot = nil
     let cleanedUp = replaceLayer(with: nil)
     layerStatus = cleanedUp ? reason : "Momentary layer stopped: keypad cleanup failed"
+  }
+
+  func setTabPresetOptIn(_ enabled: Bool) {
+    guard enabled != isTabPresetOptedIn else {
+      if !enabled { tabInactiveReason = .notOptedIn }
+      return
+    }
+    guard enabled else {
+      disableTabHold()
+      return
+    }
+    guard !isTabPresetDraining else { return }
+
+    if let blocked = activationBlocker {
+      tabInactiveReason = blocked.reason
+      tabPresetStatus = blocked.message
+      return
+    }
+    do {
+      try tabHost.preflight()
+    } catch {
+      tabInactiveReason = .prerequisiteUnavailable
+      tabPresetStatus = "Could not enable Tab hold: \(error.localizedDescription)"
+      return
+    }
+    do {
+      if !keyboard.isRemappingTapEnabled { try startTap() }
+      rebaseTab()
+      isTabPresetOptedIn = true
+      tabOutcome = .noTabCallback
+      tabPresetStatus = "Tab hold is active"
+      observeBoundaries()
+    } catch {
+      tabInactiveReason = .tapUnavailable
+      tabPresetStatus = "Could not enable Tab hold: \(error.localizedDescription)"
+    }
+  }
+
+  private func disableTabHold(reason: String = "Tab hold is off", code: TabReason = .notOptedIn) {
+    cancelTabHold(reason, code: code)
+    finishOrDrain()
+  }
+
+  private func cancelTabHold(_ reason: String, code: TabReason = .notOptedIn) {
+    tabInactiveReason = code
+    tabGeneration += 1
+    tabInput.cancel()
+    tabTarget = nil
+    isTabPresetOptedIn = false
+    tabAttempt += 1
+    tabOutcome = nil
+    tabPresetStatus = reason
   }
 
   private func observe(_ url: URL, reload: @escaping @MainActor () async -> Void) throws -> Task<Void, Never> {
@@ -119,7 +221,13 @@ final class ModifierRemapRuntime {
   }
 
   private static var v3IsRunning: Bool {
-    NSRunningApplication.runningApplications(withBundleIdentifier: v3BundleID).contains { !$0.isTerminated }
+    hasRunningV3 { id in
+      NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { !$0.isTerminated }
+    }
+  }
+
+  static func hasRunningV3(_ isRunning: (String) -> Bool) -> Bool {
+    v3BundleIDs.contains(where: isRunning)
   }
 
   private func observeBoundaries() {
@@ -127,32 +235,44 @@ final class ModifierRemapRuntime {
 
     let names = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification]
     boundaries = names.map { name in
-      NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+      tabHost.notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
-          guard let self, self.keyboard.isRemapping || self.recovery != nil else { return }
+          guard let self, self.keyboard.isRemapping else { return }
 
-          self.recoverAndStopTap("Modifier remaps stopped for sleep or session switch")
+          self.suspendForDiscontinuity("Modifier remaps stopped for sleep or session switch", code: .sessionChanged)
         }
       }
     }
-    boundaries.append(NSWorkspace.shared.notificationCenter.addObserver(
+    boundaries.append(tabHost.notifications.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
     ) { [weak self] note in
       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
       MainActor.assumeIsolated { self?.layerFocusChanged(to: Self.target(for: app)) }
     })
+    for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+      boundaries.append(tabHost.notifications.addObserver(
+        forName: name, object: nil, queue: .main,
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.retryLayerCleanup() }
+      })
+    }
     // App launch notifications omit LSUIElement apps such as v3.
-    runningApplications = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
-      Task { @MainActor in
-        guard let self, self.isV3Running() else { return }
+    runningApplications = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) { [weak self] _, _ in
+      Task { @MainActor in self?.checkForV3Launch() }
+    }
+  }
 
-        if self.isLayerOptedIn {
-          self.disableLayer(reason: "Momentary layer turned off because Keyboard Cowboy v3 launched")
-        }
-        if self.isOptedIn {
-          self.disable(reason: "Modifier remaps turned off because Keyboard Cowboy v3 launched")
-        }
-      }
+  func checkForV3Launch() {
+    guard isV3Running() else { return }
+
+    if isTabPresetOptedIn {
+      disableTabHold(reason: "Tab hold turned off because Keyboard Cowboy v3 launched", code: .conflictingRuntime)
+    }
+    if isLayerOptedIn {
+      disableLayer(reason: "Momentary layer turned off because Keyboard Cowboy v3 launched")
+    }
+    if isOptedIn {
+      disable(reason: "Modifier remaps turned off because Keyboard Cowboy v3 launched")
     }
   }
 
@@ -193,11 +313,13 @@ final class ModifierRemapRuntime {
     quitReply = nil
     quitTimeout?.cancel()
     quitTimeout = nil
+    retryLayerCleanup()
     stopTap()
     reply()
   }
 
   private func stopObserving() {
+    cancelTabHold("Tab hold is off")
     watch?.cancel()
     watch = nil
     snapshot = nil
@@ -207,7 +329,7 @@ final class ModifierRemapRuntime {
   }
 
   private func removeBoundaryObservers() {
-    for observer in boundaries { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    for observer in boundaries { tabHost.notifications.removeObserver(observer) }
     boundaries = []
     runningApplications?.invalidate()
     runningApplications = nil
@@ -224,7 +346,7 @@ final class ModifierRemapRuntime {
   private func reloadLayer(from url: URL) async {
     do {
       let latest = try await Self.loadLayer(from: url)
-      guard !Task.isCancelled, latest != layerSnapshot else { return }
+      guard !Task.isCancelled, !layerSuspended, latest != layerSnapshot else { return }
 
       layerSnapshot = latest
       guard let layer = latest.document.mapping?.enabledLayer else {
@@ -237,8 +359,9 @@ final class ModifierRemapRuntime {
         if !replaceLayer(with: nil) { layerStatus = "Momentary layer stopped: keypad cleanup failed" }
         return
       }
+
       if let blocked = activationBlocker {
-        layerStatus = blocked
+        layerStatus = blocked.message
         if !replaceLayer(with: nil) { layerStatus = "Momentary layer stopped: keypad cleanup failed" }
         return
       }
@@ -246,6 +369,7 @@ final class ModifierRemapRuntime {
         layerStatus = "Momentary layer stopped: keypad cleanup failed"
         return
       }
+
       do {
         if !keyboard.isRemappingTapEnabled { try startTap() }
         layerStatus = "Quote / keypad layer is active"
@@ -254,7 +378,7 @@ final class ModifierRemapRuntime {
         layerStatus = "Could not start the keyboard tap for the momentary layer"
       }
     } catch {
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, !layerSuspended else { return }
 
       layerSnapshot = nil
       layerStatus = replaceLayer(with: nil)
@@ -268,19 +392,18 @@ final class ModifierRemapRuntime {
     do {
       latest = try await Self.load(from: url)
     } catch {
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, !escapeSuspended else { return }
 
       snapshot = nil
       do {
         try replace(with: nil)
         status = "Could not read the saved modifier remap"
-      } catch { recoverAndStopTap("Could not read the saved modifier remap") }
+      } catch { pauseAndDrain("Could not read the saved modifier remap") }
       return
     }
-    guard !Task.isCancelled, latest != snapshot else { return }
+    guard !Task.isCancelled, !escapeSuspended, latest != snapshot else { return }
 
     snapshot = latest
-    mayRecover = true
     let rule = ModifierRemapInput.supportedRule(in: latest.document)
     do {
       try replace(with: rule)
@@ -290,23 +413,26 @@ final class ModifierRemapRuntime {
           : "Save an enabled Escape tap / Left Control hold remap in the editor"
       }
     } catch {
-      recoverAndStopTap("Could not apply the saved modifier remap")
+      pauseAndDrain("Could not apply the saved modifier remap")
     }
   }
 
-  private func replace(with rule: ModifierRemapping.Rule?) throws {
-    recovery?.cancel()
-    recovery = nil
+  func replace(with rule: ModifierRemapping.Rule?) throws {
     if input.session.rule != rule {
       keyboard.cancelPeek()
       timer?.cancel()
       timer = nil
-      try send(input.session.updateRule(rule))
+      if delivery.needsRecovery, !recoverOutput() { throw ModifierRemapping.OutputDelivery.Failure.recoveryRequired }
+      try send(input.session.updateRule(nil))
+      if rule != nil {
+        rebaseEscape(streamGap: !keyboard.isRemappingTapEnabled)
+        _ = input.session.updateRule(rule)
+      }
     }
     if rule != nil {
       if let blocked = activationBlocker {
         _ = input.session.updateRule(nil)
-        status = blocked
+        status = blocked.message
         finishOrDrain()
         return
       }
@@ -317,44 +443,63 @@ final class ModifierRemapRuntime {
     }
   }
 
-  private var activationBlocker: String? {
-    if isV3Running() { return "Quit Keyboard Cowboy v3, then disable and re-enable remapping" }
-    if !CGPreflightListenEventAccess() || !CGPreflightPostEventAccess() {
-      return "Remapping needs Input Monitoring and Accessibility"
+  private var activationBlocker: (reason: TabReason, message: String)? {
+    if isV3Running() { return (.conflictingRuntime, "Quit Keyboard Cowboy v3, then disable and re-enable remapping") }
+    if !tabHost.hasAccess() {
+      return (.permissions, "Remapping needs Input Monitoring and Accessibility")
     }
-    if IsSecureEventInputEnabled() { return "Remapping paused by Secure Event Input" }
+    if tabHost.secureInput() { return (.secureInput, "Remapping paused by Secure Event Input") }
     return nil
   }
 
   private func startTap() throws {
     guard recoverOutput() else { throw ModifierRemapping.OutputDelivery.Failure.recoveryRequired }
-    refreshPhysicalState()
+
+    reconcileAfterSecureInput = false
     if keyboard.isRemapping { keyboard.stopRemapping() }
     try keyboard.startRemapping(
       remap: { [weak self] event in self?.receive(event) ?? true },
+      ownedTabDown: { [weak self] in
+        guard let self, isTabPresetOptedIn else { return }
+
+        tabAttempt += 1
+        tabOutcome = .rejectedOwnership
+      },
       onDisruption: { [weak self] reason in self?.disrupted(reason) },
     )
+    if tabInput.awaitsSuppressedRelease { rebaseTab() }
     log.info("Shared keyboard remapping tap installed.")
   }
 
   private func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
-    if wantsTap, IsSecureEventInputEnabled() {
-      pauseAndDrain("Remapping paused by Secure Event Input")
+    if tabHost.secureInput() {
+      if wantsTap { suspendForSecureInput() }
+    } else if reconcileAfterSecureInput {
+      reconcileAfterSecureInput = false
+      let arrivingUp = event.type == .keyUp ? UInt16(exactly: event.keyCode) : nil
+      rebaseEscape(streamGap: true, retaining: arrivingUp)
+      rebaseLayer(streamGap: true, retaining: arrivingUp)
+      if tabInput.awaitsSuppressedRelease { rebaseTab(retaining: arrivingUp) }
+      updateDrainState()
     }
     let now = epoch.duration(to: clock.now)
-    let forwards: Bool
-    do {
-      let poster = self.poster
-      let decision = try Self.route(
-        event, at: now, escape: &input, escapeDelivery: &delivery, drainingEscape: isDraining,
-        layer: &layerInput, frontmost: { Self.target(for: NSWorkspace.shared.frontmostApplication) },
-        postEscape: { try Self.post($0, flags: $1, using: poster) }, postLayer: layerPoster,
-      )
-      forwards = decision.forwards
-      if decision.failed { layerStatus = "Momentary layer stopped after contested input or output failure" }
-    } catch {
-      pauseAndDrain("Modifier remaps stopped after ambiguous input or output failure")
-      return true
+    let poster = poster
+    let pendingLayerCleanup = layerInput.hasPendingCleanup
+    let tabForwards = routeTab(event)
+    let decision = tabForwards ? Self.route(
+      event, at: now, escape: &input, escapeDelivery: &delivery, drainingEscape: isDraining,
+      layer: &layerInput, frontmost: { Self.target(for: NSWorkspace.shared.frontmostApplication) },
+      postEscape: { try Self.post($0, flags: $1, using: poster) }, postLayer: layerPoster,
+    ) : (forwards: false, failed: false, escapeFailed: false)
+    if decision.escapeFailed {
+      if isLayerOptedIn { layerStatus = "Momentary layer stopped after Escape output failed" }
+      status = clearEscapePressState()
+        ? "Modifier remaps stopped after ambiguous input or output failure"
+        : "Press and release Left Control if it stays active"
+    }
+    if decision.failed { layerStatus = "Momentary layer stopped after contested input or output failure" }
+    if pendingLayerCleanup, !layerInput.hasPendingCleanup {
+      layerStatus = "Momentary layer is off; keypad cleanup completed"
     }
     scheduleHold()
     updateDrainState()
@@ -366,7 +511,123 @@ final class ModifierRemapRuntime {
         if quitReply != nil { finishQuit() } else { stopTap() }
       }
     }
-    return forwards
+    return decision.forwards
+  }
+
+  private func rebaseTab(retaining arrivingUp: UInt16? = nil) {
+    tabArmedAt = DispatchTime.now().uptimeNanoseconds
+    // Flags-changed edges cancel pending taps rather than entering the key-pair tracker.
+    let modifiers = UInt16(kVK_RightCommand) ... UInt16(kVK_Function)
+    tabInput.reconcile(physicallyHeldKeys: Set((UInt16(0) ... 127).filter {
+      !modifiers.contains($0) && ($0 == arrivingUp || tabHost.keyHeld($0))
+    }))
+  }
+
+  private func routeTab(_ event: MachPortSystem.InterceptedEvent) -> Bool {
+    guard isTabPresetOptedIn || tabInput.awaitsSuppressedRelease else { return true }
+    guard let code = UInt16(exactly: event.keyCode), event.type == .keyDown || event.type == .keyUp else {
+      if isTabPresetOptedIn, tabInput.pendingTab { tabOutcome = .cancelled }
+      tabInput.cancel()
+      return true
+    }
+
+    let tab = UInt16(kVK_Tab)
+    let timestamp = event.event.timestamp
+    let isCandidate = code == tab || tabTarget != nil
+    var target: MomentaryLayerInput.Target?
+    var rejection: TabOutcome?
+    if isCandidate, isTabPresetOptedIn {
+      if timestamp < tabArmedAt { rejection = .rejectedStale }
+      else if layerInput.target != nil || layerInput.awaitsSuppressedRelease || input.logicalControl || input.session.holdDeadline != nil {
+        rejection = .rejectedOwnership
+      } else if activationBlocker != nil { rejection = .rejectedBlocker }
+      else {
+        target = Self.tabEventTarget(frontmost: tabHost.frontmost(),
+                                     eventPID: event.event.getIntegerValueField(.eventTargetUnixProcessID))
+        if target == nil { rejection = .rejectedTarget }
+      }
+    }
+    let phase: ModifierRemapping.Event.Phase = event.type == .keyUp ? .up : event.isRepeat ? .repeated : .down
+    let wasPending = tabInput.pendingTab
+    let initial = code == tab && phase == .down && tabTarget == nil
+    let result = Self.routeTab(.init(keyCode: code, phase: phase), at: .nanoseconds(timestamp), flags: event.event.flags,
+                               input: &tabInput, original: &tabTarget, eligibleTarget: target)
+    if isTabPresetOptedIn {
+      if initial {
+        tabAttempt += 1
+        if !result.forwardsInput { tabOutcome = .claimed }
+        else if let rejection { tabOutcome = rejection }
+        else { tabOutcome = event.event.flags.intersection(Self.tabModifiers).isEmpty ? .rejectedOwnership : .rejectedModifiers }
+      } else if wasPending, !tabInput.pendingTab, result.effect == nil { tabOutcome = .cancelled }
+      else if code == tab, tabOutcome == .noTabCallback { tabOutcome = .noInitialDown }
+    }
+    if let effect = result.effect, let target { performTabEffect(effect, target: target) }
+    return result.forwardsInput
+  }
+
+  nonisolated static func routeTab(
+    _ event: ModifierRemapping.Event, at time: Duration, flags: CGEventFlags,
+    input: inout TabHoldInput, original: inout MomentaryLayerInput.Target?, eligibleTarget: MomentaryLayerInput.Target?,
+  ) -> TabHoldInput.Decision {
+    if original != eligibleTarget { input.cancel() }
+    let result = input.receive(event, at: time, isUnmodified: flags.intersection(tabModifiers).isEmpty,
+                               isEligible: eligibleTarget != nil)
+    if event.keyCode == kVK_Tab {
+      if event.phase == .down, !result.forwardsInput, original == nil { original = eligibleTarget }
+      if event.phase == .up { original = nil }
+    }
+    return result
+  }
+
+  nonisolated static func tabEventTarget(
+    frontmost: MomentaryLayerInput.Target?, eventPID: Int64,
+  ) -> MomentaryLayerInput.Target? {
+    guard let frontmost, frontmost.pid > 0, eventPID == 0 || eventPID == Int64(frontmost.pid) else { return nil }
+
+    return frontmost
+  }
+
+  private func performTabEffect(_ effect: TabHoldInput.Effect, target: MomentaryLayerInput.Target) {
+    guard tabHost.frontmost() == target, activationBlocker == nil else {
+      tabOutcome = .cancelled
+      return
+    }
+
+    switch effect {
+    case .tapTab:
+      do {
+        let tab = UInt16(kVK_Tab)
+        let down = try poster.createEvent(keyCode: tab, action: .down, flags: [])
+        let up = try poster.createEvent(keyCode: tab, action: .up, flags: [])
+        tabHost.post(down, target.pid)
+        tabHost.post(up, target.pid)
+        tabOutcome = .dispatched
+      } catch {
+        tabOutcome = .cancelled
+        tabPresetStatus = "Could not prepare the replacement Tab"
+      }
+    case .openSpotlight, .openRex:
+      tabOutcome = .queued
+      tabHost.enqueue { [weak self, tabGeneration, tabAttempt] in
+        guard let self else { return }
+        guard self.tabGeneration == tabGeneration, isTabPresetOptedIn,
+              keyboard.isRemappingTapEnabled, activationBlocker == nil,
+              tabHost.frontmost() == target
+        else {
+          if self.tabAttempt == tabAttempt { tabOutcome = .cancelled }
+          return
+        }
+
+        if self.tabAttempt == tabAttempt { tabOutcome = .dispatched }
+        do {
+          if effect == .openSpotlight { try await tabHost.openSpotlight() }
+          else { try await tabHost.openRex() }
+        } catch {
+          if self.tabAttempt == tabAttempt { tabOutcome = .launchFailed }
+          if self.tabGeneration == tabGeneration { tabPresetStatus = error.localizedDescription }
+        }
+      }
+    }
   }
 
   nonisolated static func route(
@@ -374,27 +635,48 @@ final class ModifierRemapRuntime {
     escape: inout ModifierRemapInput, escapeDelivery: inout ModifierRemapping.OutputDelivery,
     drainingEscape: Bool, layer: inout MomentaryLayerInput, frontmost: () -> MomentaryLayerInput.Target?,
     postEscape: (ModifierRemapping.Event, CGEventFlags) throws -> Void, postLayer: MomentaryLayerInput.Post,
-  ) throws -> (forwards: Bool, failed: Bool) {
-    if escape.session.rule != nil || drainingEscape {
-      guard try escape.route(event, at: time, draining: drainingEscape, delivery: &escapeDelivery, post: postEscape)
-      else { return (false, false) }
+  ) -> (forwards: Bool, failed: Bool, escapeFailed: Bool) {
+    if escape.session.rule != nil || drainingEscape || escape.reconciledRelease {
+      let decision = escape.route(event, at: time, draining: drainingEscape, delivery: &escapeDelivery, post: postEscape)
+      if decision.failed {
+        let flags = escape.logicalControl ? escape.forwardedFlags : event.event.flags
+        let cleanedUp = layer.replace(with: nil, flags: flags, post: postLayer)
+        let forwards = decision.forwards && layer.route(event, at: time, frontmost: nil, post: postLayer).forwards
+        return (forwards, !cleanedUp, true)
+      }
+      if !decision.forwards { return (false, false, false) }
     }
-    guard layer.layer != nil || layer.awaitsSuppressedRelease else { return (true, false) }
+    guard event.type == .keyDown || event.type == .keyUp,
+          layer.layer != nil || layer.awaitsSuppressedRelease || layer.hasPendingCleanup || layer.hasReconciledReleases
+    else { return (true, false, false) }
 
-    return layer.route(event, at: time, frontmost: layer.layer == nil ? nil : frontmost(), post: postLayer)
+    let decision = layer.route(event, at: time, frontmost: layer.layer == nil ? nil : frontmost(), post: postLayer)
+    if layer.hasPendingCleanup, !layer.awaitsSuppressedRelease, !decision.failed {
+      _ = layer.releaseOutput(flags: event.event.flags, post: postLayer)
+    }
+    return (decision.forwards, decision.failed, false)
   }
 
   private func replaceLayer(with layer: ModifierRemapping.MomentaryLayer?) -> Bool {
     let cleanedUp = layerInput.replace(with: layer, flags: cleanupFlags, post: layerPoster)
-    if let layer, cleanedUp {
-      let held = layerInput.baselineKeys(for: layer).filter { CGEventSource.keyState(.hidSystemState, key: $0) }
-      layerInput.reset(held: held)
-    }
+    if layer != nil, cleanedUp { rebaseLayer(streamGap: !keyboard.isRemappingTapEnabled) }
     finishOrDrain()
     return cleanedUp
   }
 
   private func layerFocusChanged(to target: MomentaryLayerInput.Target?) {
+    tabGeneration += 1
+    tabArmedAt = DispatchTime.now().uptimeNanoseconds
+    if tabOutcome == .queued { tabOutcome = .cancelled }
+    if tabTarget != target {
+      if isTabPresetOptedIn, tabInput.pendingTab { tabOutcome = .cancelled }
+      tabInput.cancel()
+    }
+    if wantsTap, tabHost.secureInput() {
+      suspendForSecureInput()
+      return
+    }
+    if layerInput.hasPendingCleanup { retryLayerCleanup() }
     guard let previous = layerInput.target, previous != target, let layer = layerInput.layer else { return }
 
     if !layerInput.replace(with: layer, flags: cleanupFlags, post: layerPoster) {
@@ -403,35 +685,69 @@ final class ModifierRemapRuntime {
     }
   }
 
+  private func retryLayerCleanup() {
+    guard layerInput.hasPendingCleanup else { return }
+
+    if layerInput.releaseOutput(flags: cleanupFlags, post: layerPoster) {
+      layerStatus = "Momentary layer is off; keypad cleanup completed"
+      finishOrDrain()
+    }
+  }
+
+  private func rebaseLayer(streamGap: Bool, retaining arrivingUp: UInt16? = nil) {
+    let keys = layerInput.baselineKeys(for: layerInput.layer)
+    let held = keys.filter { $0 == arrivingUp || CGEventSource.keyState(.hidSystemState, key: $0) }
+    layerInput.reset(held: held, armedAt: DispatchTime.now().uptimeNanoseconds, streamGap: streamGap)
+  }
+
   private var cleanupFlags: CGEventFlags {
     input.session.rule != nil ? input.forwardedFlags : CGEventSource.flagsState(.hidSystemState)
   }
 
-  private static func target(for app: NSRunningApplication?) -> MomentaryLayerInput.Target? {
-    guard let app, !app.isTerminated, let launchDate = app.launchDate else { return nil }
-    return .init(pid: app.processIdentifier, launchDate: launchDate)
+  static func target(for app: NSRunningApplication?) -> MomentaryLayerInput.Target? {
+    MomentaryLayerInput.Target(app)
   }
 
-  private var layerPoster: MomentaryLayerInput.Post {
-    let poster = self.poster
-    return { edge, flags, target in
-      guard Self.target(for: NSRunningApplication(processIdentifier: target.pid)) == target else {
-        if edge.phase == .up { return }
-        throw LayerPostFailure.targetUnavailable
-      }
-      if edge.phase == .down, MomentaryLayerInput.keypadDigits.contains(edge.keyCode),
-         CGEventSource.keyState(.hidSystemState, key: edge.keyCode) {
-        throw LayerPostFailure.physicalKeyHeld
-      }
-      guard CGPreflightPostEventAccess() else { throw LayerPostFailure.permissionLost }
-      try poster.createEvent(
-        keyCode: edge.keyCode, action: edge.phase == .up ? .up : .down, flags: flags,
-        isRepeat: edge.phase == .repeated,
-      ).postToPid(target.pid)
+  static func matchesLayerTarget(_ target: MomentaryLayerInput.Target, application: NSRunningApplication?) throws -> Bool {
+    guard let application, !application.isTerminated, application.processIdentifier == target.pid else { return false }
+
+    switch target.identity {
+    case let .undated(original):
+      return !original.isTerminated && original == application
+    case let .launched(date):
+      guard let current = application.launchDate else { throw LayerPostFailure.targetUnavailable }
+
+      return current == date
     }
   }
 
-  private enum LayerPostFailure: Error { case targetUnavailable, physicalKeyHeld, permissionLost }
+  private var layerPoster: MomentaryLayerInput.Post {
+    let poster = poster
+    return { edge, flags, target in
+      let app = NSRunningApplication(processIdentifier: target.pid)
+      if app == nil, kill(target.pid, 0) == 0 || errno != ESRCH { throw LayerPostFailure.targetUnavailable }
+      guard try Self.matchesLayerTarget(target, application: app) else {
+        if edge.phase == .up { return }
+        throw LayerPostFailure.targetUnavailable
+      }
+
+      if edge.phase == .down, MomentaryLayerInput.keypadDigits.contains(edge.keyCode),
+         CGEventSource.keyState(.hidSystemState, key: edge.keyCode)
+      {
+        throw LayerPostFailure.physicalKeyHeld
+      }
+      if edge.phase != .up, IsSecureEventInputEnabled() { throw LayerPostFailure.secureInput }
+      guard CGPreflightPostEventAccess() else { throw LayerPostFailure.permissionLost }
+
+      try poster.createEvent(
+        keyCode: edge.keyCode, action: edge.phase == .up ? .up : .down, flags: flags,
+        isRepeat: edge.phase == .repeated,
+      )
+      .postToPid(target.pid)
+    }
+  }
+
+  private enum LayerPostFailure: Error { case targetUnavailable, physicalKeyHeld, permissionLost, secureInput }
 
   private func scheduleHold() {
     guard let deadline = input.session.holdDeadline else {
@@ -447,14 +763,19 @@ final class ModifierRemapRuntime {
       guard let self, !Task.isCancelled else { return }
 
       timer = nil
-      guard keyboard.isRemappingTapEnabled, !IsSecureEventInputEnabled() else {
-        recoverAndStopTap("Modifier remaps stopped because keyboard input is unavailable")
+      guard keyboard.isRemappingTapEnabled else {
+        suspendForDiscontinuity("Modifier remaps stopped because keyboard input is unavailable", code: .tapUnavailable)
+        return
+      }
+
+      if IsSecureEventInputEnabled() {
+        suspendForSecureInput()
         return
       }
 
       do { try send(input.session.advance(to: epoch.duration(to: clock.now))) }
       catch {
-        recoverAndStopTap("Modifier remaps stopped after hold output failed")
+        pauseAndDrain("Modifier remaps stopped after hold output failed")
       }
     }
   }
@@ -464,13 +785,16 @@ final class ModifierRemapRuntime {
   }
 
   private func submit(_ event: ModifierRemapping.Event) throws {
-    let poster = self.poster
+    let poster = poster
     try input.submit(event) { try Self.post($0, flags: $1, using: poster) }
   }
 
   private static func post(
     _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
   ) throws {
+    if event.phase != .up, IsSecureEventInputEnabled() { throw LayerPostFailure.secureInput }
+    guard CGPreflightPostEventAccess() else { throw LayerPostFailure.permissionLost }
+
     try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
                     flags: flags, tapLocation: .cgSessionEventTap)
   }
@@ -492,6 +816,14 @@ final class ModifierRemapRuntime {
     input.reset(held: held, flags: CGEventSource.flagsState(.hidSystemState))
   }
 
+  private func rebaseEscape(streamGap: Bool, retaining arrivingUp: UInt16? = nil) {
+    let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
+      $0 == arrivingUp || CGEventSource.keyState(.hidSystemState, key: $0)
+    })
+    input.arm(held: held, flags: CGEventSource.flagsState(.hidSystemState),
+              at: DispatchTime.now().uptimeNanoseconds, streamGap: streamGap)
+  }
+
   @discardableResult
   private func clearPressState() -> Bool {
     let layerCleanedUp = layerInput.replace(with: nil, flags: cleanupFlags, post: layerPoster)
@@ -502,8 +834,6 @@ final class ModifierRemapRuntime {
   private func clearEscapePressState() -> Bool {
     timer?.cancel()
     timer = nil
-    recovery?.cancel()
-    recovery = nil
     refreshPhysicalState()
     _ = input.session.updateRule(nil)
     return recoverOutput()
@@ -511,23 +841,26 @@ final class ModifierRemapRuntime {
 
   private func finishOrDrain() {
     updateDrainState()
-    if !wantsTap, !isDraining, !isLayerDraining { stopTap() }
+    if !wantsTap, !isDraining, !isLayerDraining, !isTabPresetDraining { stopTap() }
   }
 
   private func updateDrainState() {
     let hasTap = keyboard.isRemappingTapEnabled
     isDraining = hasTap && input.session.rule == nil && input.session.awaitsSuppressedRelease
     isLayerDraining = hasTap && layerInput.layer == nil && layerInput.awaitsSuppressedRelease
+    isTabPresetDraining = hasTap && !isTabPresetOptedIn && tabInput.awaitsSuppressedRelease
   }
 
   private func stopTap() {
     isDraining = false
     isLayerDraining = false
+    isTabPresetDraining = false
     keyboard.stopRemapping()
-    if !isOptedIn, !isLayerOptedIn { removeBoundaryObservers() }
+    if !isOptedIn, !isLayerOptedIn, !isTabPresetOptedIn, !layerInput.hasPendingCleanup { removeBoundaryObservers() }
   }
 
-  private func recoverAndStopTap(_ message: String? = nil) {
+  private func recoverAndStopTap(_ message: String? = nil, code: TabReason = .notOptedIn) {
+    if let message, isTabPresetOptedIn { cancelTabHold(message, code: code) }
     if let message, isLayerOptedIn { layerStatus = message }
     let cleanedUp = clearPressState()
     stopTap()
@@ -537,31 +870,32 @@ final class ModifierRemapRuntime {
     }
   }
 
-  private func pauseAndDrain(_ message: String) {
+  private func pauseAndDrain(_ message: String, code: TabReason = .outputFailure) {
+    if isTabPresetOptedIn { cancelTabHold(message, code: code) }
     if isLayerOptedIn { layerStatus = message }
     status = clearPressState() ? message : "Press and release Left Control if it stays active"
     finishOrDrain()
     log.info("\(message, privacy: .public)")
   }
 
-  private func disrupted(_ reason: MachPortSystem.EventTap.Disruption) {
+  private func suspendForSecureInput() {
+    reconcileAfterSecureInput = true
+    escapeSuspended = isOptedIn
+    layerSuspended = isLayerOptedIn
+    pauseAndDrain("Remapping paused by Secure Event Input; disable and re-enable to resume", code: .secureInput)
+  }
+
+  private func suspendForDiscontinuity(_ message: String, code: TabReason) {
+    escapeSuspended = isOptedIn
+    layerSuspended = isLayerOptedIn
+    recoverAndStopTap(message, code: code)
+  }
+
+  private func disrupted(_: MachPortSystem.EventTap.Disruption) {
     if quitReply != nil {
       Task { [weak self] in self?.finishQuit() }
-      return
-    }
-
-    let rule = input.session.rule
-    recoverAndStopTap("Modifier remap keyboard tap was interrupted")
-    guard reason == .timeout, mayRecover, let rule else { return }
-
-    mayRecover = false
-    recovery = Task { [weak self] in
-      guard let self, !Task.isCancelled else { return }
-
-      do { try replace(with: rule) }
-      catch {
-        recoverAndStopTap("Could not restart the modifier remap keyboard tap")
-      }
+    } else {
+      suspendForDiscontinuity("Modifier remap tap was interrupted; disable and re-enable to resume", code: .interrupted)
     }
   }
 }

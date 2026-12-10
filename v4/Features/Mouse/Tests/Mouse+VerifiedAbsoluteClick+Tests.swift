@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 private enum AbsoluteClickScenario: CaseIterable {
-  case verified, outsideWindow, onWindowEdge, offDisplay, changedFocus, mismatchedHit
+  case verified, outsideWindow, onWindowEdge, offDisplay, changedFocus, mismatchedHit, lostAuthorization
   case overlay, sameAppOverlay, wrongOwner, wrongLayer, duplicateWindow, unavailableWindows
 }
 
@@ -55,6 +55,7 @@ private func `absolute click requires an uncovered verified original window`(_ s
       return scenario != .offDisplay
     },
     onScreenWindows: { windows },
+    stillAuthorized: { scenario != .lostAuthorization },
     post: { location, verify in
       try Mouse.postClick(.rightClick, at: location, canPost: { true }, stillVerified: verify, makeEvent: { type, point, button in
         prepared.append(type)
@@ -74,6 +75,7 @@ private func `absolute click requires an uncovered verified original window`(_ s
     stillMatchesFocusedHit: { _, _ in false },
     isOnDisplay: { _ in false },
     onScreenWindows: { nil },
+    stillAuthorized: { false },
     post: { _, _ in
       Issue.record("Unexpected event preparation")
       return false

@@ -26,13 +26,28 @@ struct ServiceApp: App {
       Button(preferences.remappingRequested ? "Disable Remapping" : "Enable Remapping") {
         delegate.toggleModifierRemaps()
       }
-      .disabled(!preferences.remappingRequested && (remaps.isDraining || remaps.isLayerDraining))
+      .disabled(!preferences.remappingRequested && (remaps.isDraining || remaps.isLayerDraining || remaps.isTabPresetDraining))
       if preferences.remappingRequested || remaps.isLayerDraining {
         Text(remaps.isLayerDraining ? "Release held layer keys to finish disabling" : remaps.layerStatus)
         Button(remaps.isLayerOptedIn ? "Disable Momentary Layer" : "Enable Momentary Layer for This Launch") {
           delegate.toggleMomentaryLayer()
         }
         .disabled(!preferences.remappingRequested || (remaps.isLayerDraining && !remaps.isLayerOptedIn))
+      }
+      if preferences.remappingRequested || remaps.isTabPresetDraining {
+        if remaps.isTabPresetDraining {
+          Text("Release held Tab preset keys to finish disabling")
+        } else if preferences.tabPresetEnabled {
+          Text(remaps.tabPresetStatus)
+        }
+        Button(preferences.tabPresetEnabled ? "Disable Tab+D/E Preset" : "Enable Tab+D/E Preset") {
+          delegate.toggleTabPreset()
+        }
+        .disabled(!preferences.remappingRequested || remaps.isTabPresetDraining)
+        if preferences.remappingRequested, preferences.tabPresetEnabled, !remaps.isTabPresetOptedIn {
+          Button("Resume Tab+D/E Preset") { delegate.resumeTabPreset() }
+            .disabled(remaps.isTabPresetDraining)
+        }
       }
       Divider()
       Button("Quit Keyboard Cowboy v4") { NSApp.terminate(nil) }

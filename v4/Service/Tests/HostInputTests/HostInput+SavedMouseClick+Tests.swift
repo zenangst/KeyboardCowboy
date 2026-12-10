@@ -1,3 +1,4 @@
+import Commands
 import CoreGraphics
 @testable import HostInput
 import Testing
@@ -54,4 +55,27 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
     },
   )
   #expect(!posted)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func `saved absolute click passes unchanged coordinates only to the absolute verifier`(enabled: Bool) async throws {
+  let command = Command.Mouse(kind: .rightClick(.focused(.custom(x: -40, y: -20))), meta: .init(isEnabled: enabled))
+  var submissions = 0
+  let posted = try await HostInput.postSavedMouseClick(
+    command,
+    isFrontmost: { Issue.record("Unexpected relative focus check"); return false },
+    focusedWindow: { Issue.record("Unexpected relative window lookup"); return nil },
+    resolve: { _ in Issue.record("Unexpected relative anchor resolution"); return nil },
+    matchesFocusedHit: { _, _ in Issue.record("Unexpected relative hit check"); return false },
+    post: { _, _, _, _ in Issue.record("Unexpected relative post"); return false },
+    postAbsolute: { kind, x, y in
+      #expect(kind == .rightClick)
+      #expect(x == -40 && y == -20)
+      submissions += 1
+      return true
+    },
+  )
+  #expect(posted == enabled)
+  #expect(submissions == (enabled ? 1 : 0))
 }

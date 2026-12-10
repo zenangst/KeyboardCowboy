@@ -11,6 +11,7 @@ extension Operation {
       case quarter(WindowFocus.Quarter, CGRect, CGFloat)
       case directional(DirectionalFocus)
       case spaceRing(WindowFocus.SpaceRing.Direction)
+      case stage(WindowFocus.SpaceRing.Direction, NSRunningApplication)
       case stack(WindowFocus.StackCycle.Direction)
 
       var usesSpaceRing: Bool {
@@ -18,19 +19,22 @@ extension Operation {
         return false
       }
 
-      var usesSpatialFilter: Bool {
+      var filter: Filter {
         switch self {
-        case .spaceRing, .stack: false
-        default: true
+        case .spaceRing, .stack: .space
+        case .stage: .stage
+        default: .spatial
         }
       }
     }
 
+    enum Filter { case space, spatial, stage }
     private let accessibility: AccessibilitySystem.Client
     private let processIdentifiers: Set<pid_t>?
     private var center = WindowFocus.CenterCycle()
     private var quarter = WindowFocus.QuarterCycle()
     private var spaceRing = WindowFocus.SpaceRing()
+    private var stageRing = WindowFocus.StageRing()
     private var stack = WindowFocus.StackCycle()
     private var running = false
     private let revision = OSAllocatedUnfairLock(initialState: 0)
@@ -54,7 +58,14 @@ extension Operation {
       revision.withLock { $0 &+= 1 }
       resetCycles()
       spaceRing.reset()
+      stageRing = .init()
       stack.reset()
+    }
+
+    func observeStageFocus(windowID: CGWindowID, owner: pid_t) {
+      guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return }
+
+      stageRing.observe(.init(windowID: windowID, owner: owner), in: Self.inventory(filter: .stage))
     }
 
     func callAsFunction(_ selection: Selection) async throws -> Bool {
@@ -63,18 +74,21 @@ extension Operation {
             processIdentifiers?.contains(source.processIdentifier) ?? true,
             source.processIdentifier != getpid() else { return false }
 
+      if case let .stage(_, original) = selection, source != original { return false }
+
       running = true
       let usesSpaceRing = selection.usesSpaceRing
       defer {
         if usesSpaceRing { spaceRing.cancelSelection() }
+        if case .stage = selection { stageRing.cancelSelection() }
         running = false
       }
       let stamp = revision.withLock { $0 }
       guard let focused = try await focusedID(of: source.processIdentifier),
             revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
 
-      let usesSpatialFilter = selection.usesSpatialFilter
-      let inventory = Self.inventory(usesSpatialFilter: usesSpatialFilter)
+      let filter = selection.filter
+      let inventory = Self.inventory(filter: filter)
       let anchors = inventory.filter { $0.id == focused }
       guard anchors.count == 1, let anchor = anchors.first, anchor.owner == source.processIdentifier else {
         return false
@@ -119,6 +133,9 @@ extension Operation {
         selected = spaceRing.select(direction, frontmostOwner: source.processIdentifier)?.id
       case let .stack(direction):
         selected = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
+      case let .stage(direction, _):
+        stageRing.observe(.init(windowID: focused, owner: source.processIdentifier), in: eligible)
+        selected = stageRing.select(direction)
       }
 
       var excluded: Set<CGWindowID> = []
@@ -136,10 +153,11 @@ extension Operation {
                 guard let current = try session.focusedWindow(),
                       try session.windowIDCandidate(for: current) == focused else { return false }
               }
-              let fresh = Self.inventory(usesSpatialFilter: usesSpatialFilter)
-              return Self.isCurrent(candidate, in: target, inventory: fresh)
-                && Self.isCurrent(anchor, in: source, inventory: fresh)
-                && NSWorkspace.shared.frontmostApplication == source && revision.withLock { $0 } == stamp
+              let fresh = Self.inventory(filter: filter)
+              return !target.isHidden && !target.isTerminated && !source.isHidden && !source.isTerminated
+                && Self.isSelectionCurrent(anchor: anchor, target: candidate, in: fresh,
+                                           originalAppIsFrontmost: NSWorkspace.shared.frontmostApplication == source)
+                && revision.withLock { $0 } == stamp
             },
             isEligible: {
               // Some apps expose non-key overlays as layer-zero AX system dialogs.
@@ -180,7 +198,7 @@ extension Operation {
           continue
         }
         guard result == .raised || result == .activated,
-              Self.isCurrent(candidate, in: target, inventory: Self.inventory(usesSpatialFilter: usesSpatialFilter))
+              Self.isCurrent(candidate, in: target, inventory: Self.inventory(filter: filter))
         else { return false }
 
         if result == .raised, NSWorkspace.shared.frontmostApplication != target {
@@ -191,6 +209,7 @@ extension Operation {
         else { return false }
 
         if usesSpaceRing { spaceRing.observeFocus(windowID: id, owner: candidate.owner) }
+        if case .stage = selection { observeStageFocus(windowID: id, owner: candidate.owner) }
         return true
       }
       return false
@@ -214,14 +233,25 @@ extension Operation {
       in app: NSRunningApplication,
       inventory: [WindowFocus.SpaceRing.Window],
     ) -> Bool {
-      guard !app.isHidden, !app.isTerminated else { return false }
+      !app.isHidden && !app.isTerminated && stillPresent(candidate, in: inventory)
+    }
 
+    nonisolated static func isSelectionCurrent(
+      anchor: WindowFocus.SpaceRing.Window, target: WindowFocus.SpaceRing.Window,
+      in inventory: [WindowFocus.SpaceRing.Window], originalAppIsFrontmost: Bool,
+    ) -> Bool {
+      originalAppIsFrontmost && stillPresent(anchor, in: inventory) && stillPresent(target, in: inventory)
+    }
+
+    private nonisolated static func stillPresent(
+      _ candidate: WindowFocus.SpaceRing.Window, in inventory: [WindowFocus.SpaceRing.Window],
+    ) -> Bool {
       let matches = inventory.filter { $0.id == candidate.id }
       return matches.count == 1 && matches[0].owner == candidate.owner
         && matches[0].frame == candidate.frame
     }
 
-    private nonisolated static func inventory(usesSpatialFilter: Bool) -> [WindowFocus.SpaceRing.Window] {
+    private nonisolated static func inventory(filter: Filter) -> [WindowFocus.SpaceRing.Window] {
       guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] else { return [] }
 
@@ -230,15 +260,22 @@ extension Operation {
         guard row[kCGWindowLayer as String] as? Int == 0,
               let id = row[kCGWindowNumber as String] as? CGWindowID, id != 0,
               let owner = row[kCGWindowOwnerPID as String] as? pid_t, owner > 0,
-              let name = row[kCGWindowOwnerName as String] as? String,
               let alpha = row[kCGWindowAlpha as String] as? Double,
               let bounds = row[kCGWindowBounds as String] as? [String: Any],
               let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
 
-        let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name)
-        guard usesSpatialFilter ? window.isSpatiallyEligible : window.isEligible else { return nil }
+        let name = row[kCGWindowOwnerName as String] as? String
+        guard filter == .stage || name != nil else { return nil }
 
-        return window
+        let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name ?? "")
+        switch filter {
+        case .space: return window.isEligible ? window : nil
+        case .spatial: return window.isSpatiallyEligible ? window : nil
+        case .stage:
+          guard row[kCGWindowIsOnscreen as String] as? Bool == true else { return nil }
+
+          return window.isStageEligible ? window : nil
+        }
       }
     }
   }

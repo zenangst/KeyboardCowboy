@@ -15,7 +15,18 @@ public extension HostInput {
           return true
         }
       }
-    }, pressButton: { try await pressSavedButton($0, in: application) })
+    }, pressButton: { role, property, value in
+      let property: UIAutomation.Property = switch property {
+      case .title: .title
+      case .identifier: .identifier
+      case .description: .description
+      case .value: .value
+      }
+      if let role {
+        return try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: property, value: value, in: application)
+      }
+      return try await UIAutomation.pressUniqueButton(matchingAnyRoleBy: property, value: value, in: application)
+    })
   }
 }
 
@@ -23,31 +34,20 @@ public extension HostInput {
 extension HostInput {
   static func runSavedUIElement(
     _ command: Command.UIElement, clickStaticText: (String) async throws -> Bool,
-    pressButton: (Command.UIElement) async throws -> Bool,
+    pressButton: (String?, Command.UIElement.Property, String) async throws -> Bool,
   ) async throws -> Bool {
     try Task.checkCancellation()
     guard command.isValid else { return false }
 
-    if command.role == .staticText { return try await clickStaticText(command.value) }
-    return try await pressButton(command)
-  }
-
-  private static func pressSavedButton(_ command: Command.UIElement, in application: NSRunningApplication?) async throws -> Bool {
-    let role: String? = switch command.role {
-    case .button: kAXButtonRole
-    case .radioButton: kAXRadioButtonRole
-    case .popUpButton: kAXPopUpButtonRole
-    case .menuButton: kAXMenuButtonRole
-    case .staticText: nil
+    let role: String?
+    switch command.role {
+    case .button: role = kAXButtonRole
+    case .radioButton: role = kAXRadioButtonRole
+    case .popUpButton: role = kAXPopUpButtonRole
+    case .menuButton: role = kAXMenuButtonRole
+    case .wildcard: role = nil
+    case .staticText: return try await clickStaticText(command.value)
     }
-    let property: UIAutomation.Property? = switch command.property {
-    case .title: .title
-    case .identifier: .identifier
-    case .description: .description
-    case .value: nil
-    }
-    guard let role, let property else { return false }
-
-    return try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: property, value: command.value, in: application)
+    return try await pressButton(role, command.property, command.value)
   }
 }

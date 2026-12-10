@@ -1,0 +1,62 @@
+import CoreGraphics
+import RingBuffer
+
+extension WindowFocus {
+  /// The legacy stage heuristic preserves Window Server order, not window Y order.
+  struct StageRing {
+    struct Entry: Hashable, Identifiable {
+      let windowID: CGWindowID
+      let owner: pid_t
+      var id: Self { self }
+    }
+
+    private var ring = RingBuffer<Entry>()
+    private var current: Entry?
+    private var previous: Entry?
+    private var pending: Entry?
+
+    mutating func observe(_ focused: Entry, in windows: [SpaceRing.Window]) {
+      let counts = Dictionary(grouping: windows, by: \.id)
+      let entries = windows.compactMap { window -> Entry? in
+        guard window.isStageEligible, counts[window.id]?.count == 1 else { return nil }
+
+        return Entry(windowID: window.id, owner: window.owner)
+      }
+      ring.update(entries)
+      if let previous, !entries.contains(previous) { self.previous = nil }
+      guard entries.contains(focused) else {
+        current = nil
+        previous = nil
+        return
+      }
+      guard current != focused else { return }
+
+      previous = current.flatMap { entries.contains($0) ? $0 : nil }
+      current = focused
+      if pending == focused {
+        ring.setCursor(to: focused)
+      } else {
+        ring.moveEntryToCursor(focused)
+      }
+      pending = nil
+    }
+
+    mutating func select(_ direction: SpaceRing.Direction) -> CGWindowID? {
+      guard let current, ring.currentEntries.count > 1 else { return nil }
+
+      if direction == .previous, let previous {
+        pending = previous
+      } else {
+        ring.setCursor(to: current)
+        pending = ring.navigate(direction == .next ? .right : .left, entries: ring.currentEntries)
+      }
+      return pending?.windowID
+    }
+
+    mutating func cancelSelection() { pending = nil }
+  }
+}
+
+extension WindowFocus.SpaceRing.Window {
+  var isStageEligible: Bool { isEligible && frame.width > 300 && frame.height > 200 }
+}

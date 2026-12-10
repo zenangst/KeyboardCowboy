@@ -274,6 +274,7 @@ public enum ConfigurationReader {
               let property = Command.UIElement.Property(rawValue: properties[0]),
               let value = predicate["value"] as? String, let meta = fields["meta"] else { return .unsupported }
 
+        // A wildcard keeps its unresolved role until the unique target is verified at runtime.
         let command = try Command.UIElement(role: role, property: property, value: value, meta: decode(meta))
         return command.isValid ? .uiElement(command) : .unsupported
       case "openCommand": return .open(try decode(payload))

@@ -47,11 +47,6 @@ private let app = "com.example.Editor"
   let appendedCommands = try #require(appended.document.file).workflow(at: target).commands
   #expect(try encoder.encode(Array(appendedCommands.dropLast())) == encoder.encode(commands))
   #expect(appendedCommands.last?.name == "Next Window")
-  await #expect(throws: Writer.SaveError.unsupportedWindowFocus) {
-    try await Writer.prepareEdit(in: original) { file in
-      try file.setWindowFocus(at: target, commandID: row.id, kind: .moveFocusToNextWindow)
-    }
-  }
 }
 
 @Test func `window focus cannot rewrite unsupported rows or ambiguous IDs`() async throws {

@@ -40,6 +40,8 @@ public struct ConfigurationDocument: Sendable {
     public var applicationActivationBundleID: String?
     /// An explicit v4 chord; imported legacy shortcuts never populate this field.
     public var keyboardActivation: KeyboardActivation?
+    /// Explicit migration of an audited original binding. Older services ignore it.
+    public var reviewedOriginalKeyCode: UInt16?
     /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
     public var keyboardModeActivation: KeyboardActivation?
     /// Separate from single chords so older Services cannot install the prefix alone.
@@ -60,6 +62,8 @@ public struct ConfigurationDocument: Sendable {
       public let modeID: String?
       /// Opt in to consuming the matched key pair. Ordinary chords still pass through.
       public let consumesInput: Bool?
+      /// Set when v4 authors a new ordinary shortcut under retained configuration-level v3 modes.
+      public internal(set) var isImportedWorkflowShortcut: Bool?
 
       public init(
         keyCode: UInt16, modifiers: [Modifier], bundleIdentifier: String? = nil, modeID: String? = nil,

@@ -319,12 +319,15 @@ func invalidMembershipSelectorsPrintUsageOffline(prefix: [String], overflow: Str
     configurationID: "config", groupID: "group", id: "exact id", name: "Saved workflow", isEnabled: false,
   )
   let list = ServiceIPC.WorkflowList(workflows: [row], isStale: true)
-  let server = try ServiceIPC.Server(at: fixture.endpoint, workflowList: { list }) { loaded }
+  var snapshot = loaded
+  snapshot.remapping = .init(requested: true, tapEnabled: true, tabOptedIn: true, tabInactiveReason: nil,
+                             tabLastOutcome: .rejectedTarget)
+  let server = try ServiceIPC.Server(at: fixture.endpoint, workflowList: { list }) { [snapshot] in snapshot }
   defer { server.stop() }
 
   let status = try fixture.run(["status", "--json"])
   #expect(status.code == 0)
-  #expect(try status.decode().status == loaded)
+  #expect(try status.decode().status == snapshot)
   #expect(try status.decode().requestID != nil)
   let json = try fixture.run(["workflow", "list", "--json"])
   #expect(json.code == 0)

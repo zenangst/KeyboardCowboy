@@ -1,7 +1,10 @@
+import Commands
 import Configuration
 import Foundation
 @testable import ServiceApp
+import ServiceIPC
 import Testing
+import WorkflowRuntime
 
 @MainActor
 @Test func applicationActivationWithoutDocumentHasNoRule() {
@@ -22,6 +25,25 @@ import Testing
   #expect(rule.workflowID == "window-stack")
   #expect(rule.bundleIdentifier == "com.example.fixture")
   #expect(rule.contexts == [.frontMost])
+}
+
+@MainActor
+@Test(arguments: [Command.WindowFocus.Kind.moveFocusToNextWindow, .moveFocusToPreviousWindow])
+func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind) async throws {
+  var file = try #require(applicationActivationDocument(requiresActivationReview: false).file)
+  try file.setWindowFocus(at: .init(configurationID: "fixture", groupID: "focus", workflowID: "window-stack"),
+                          commandID: "stack-command", kind: kind)
+  file.requiresActivationReview = false
+  let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
+  defer { runner.stop() }
+  try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+  let origins: [WorkflowRuntime.Origin] = [
+    .keyboardTrigger(processIdentifier: -1),
+    .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
+  ]
+  for origin in origins {
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("window-stack", origin: origin) }
+  }
 }
 
 private func applicationActivationDocument(requiresActivationReview: Bool) throws -> ConfigurationDocument {

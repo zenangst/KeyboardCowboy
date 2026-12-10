@@ -1,8 +1,9 @@
 public extension Command {
-  /// An exact match by one AX role and attribute.
+  /// An exact AX attribute match, optionally restricted to a role.
   struct UIElement: MetaDataProviding {
     public enum Role: String, Codable, Sendable {
       case button, radioButton, popUpButton, menuButton, staticText
+      case wildcard = "*"
     }
 
     public enum Property: String, Codable, Sendable {

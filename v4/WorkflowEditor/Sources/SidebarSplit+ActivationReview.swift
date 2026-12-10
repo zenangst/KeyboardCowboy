@@ -131,7 +131,9 @@ extension SidebarSplit {
     private func keyboardChord(_ route: ConfigurationFile.KeyboardActivation) -> some View {
       let chord = chordName(keyCode: route.chord.keyCode, modifiers: route.chord.modifiers.map(\.rawValue))
       Text("Keyboard trigger: \(chord).").font(.caption)
-      if route.chord.consumesInput == true {
+      if route.originalKey != nil {
+        Text("Original binding: left modifiers only. Consumes the press and repeats; passes the release.").font(.caption)
+      } else if route.chord.consumesInput == true {
         Text("Consumes the matched keystroke.").font(.caption)
       }
       if let mode = route.chord.modeID {
@@ -142,6 +144,8 @@ extension SidebarSplit {
       } else if !route.excludedBundleIdentifiers.isEmpty {
         let bundles = route.excludedBundleIdentifiers.sorted().joined(separator: ", ")
         Text("Global except in: \(bundles).").font(.caption)
+      } else if route.chord.isImportedWorkflowShortcut == true {
+        Text("Global shortcut. The matched keystroke is passed through.").font(.caption)
       }
     }
 

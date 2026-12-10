@@ -24,3 +24,26 @@ For a check without opening a window:
 swift build --package-path Features/ModifierRemapping -c release --product ModifierFlagsProbe
 Features/ModifierRemapping/.build/release/ModifierFlagsProbe --quote-keypad-self-test
 ```
+
+## Native Tab / Fn hardware witness
+
+Run on a keyboard with physical Tab, Fn/Globe and an F1-position key, with no remapper intercepting those keys. Use the current keyboard settings; no input permissions are needed.
+
+```sh
+sh Features/ModifierRemapping/Tools/run-tap-hold-probe.sh --tab-fn
+```
+
+Click the witness window, follow each prompt once, release all keys, and click **Next** with the mouse. Keep the window focused. Finish each step within 20 seconds, even if a key seems to do nothing.
+
+1. Tap physical Tab. Check the delivered event types and flags on both edges.
+2. Press and release physical Fn/Globe alone. Check whether it delivers `flagsChanged` edges and whether the Fn flag changes.
+3. Tap ANSI A alone, then repeat in the next step with Fn held through A's release. Compare A's down/up types and flags across the two steps.
+4. Tap the physical F1-position key alone, then repeat in the next step with Fn held through its release. Compare any delivered F1 down/up types and flags. Depending on the keyboard and settings, one or both presses may invoke a system action instead of delivering F1.
+
+The report shows keycodes, AppKit event types, repeat bits, raw flags (from the backing CGEvent when available), and whether the Fn flag was set. It includes only the keys allowlisted for each prompt (up to 32 events each), reads no characters, and passes events through. A completed run isn't a parity verdict. An empty step means only that none of its allowlisted events reached the focused window; this does not measure HID ingress or system/media events.
+
+After building as above, check the allowlist and sample cap without opening a window:
+
+```sh
+Features/ModifierRemapping/.build/release/ModifierFlagsProbe --tab-fn-self-test
+```

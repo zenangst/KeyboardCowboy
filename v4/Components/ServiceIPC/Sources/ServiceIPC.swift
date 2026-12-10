@@ -8,10 +8,39 @@ public enum ServiceIPC {
       case loading, missing, loaded, reloadError
     }
 
+    public struct Remapping: Codable, Equatable, Sendable {
+      public enum TabInactiveReason: String, Codable, Sendable {
+        case remappingOff, notOptedIn, conflictingRuntime, permissions, secureInput, prerequisiteUnavailable
+        case tapUnavailable, interrupted, sessionChanged, outputFailure, draining
+      }
+
+      public let requested: Bool
+      public let tapEnabled: Bool
+      public let tabOptedIn: Bool
+      public let tabInactiveReason: TabInactiveReason?
+      public enum TabOutcome: String, Codable, Sendable {
+        case noTabCallback, noInitialDown, rejectedStale, rejectedModifiers, rejectedTarget, rejectedBlocker, rejectedOwnership
+        case claimed, cancelled, queued, dispatched, launchFailed
+      }
+
+      public let tabLastOutcome: TabOutcome?
+
+      public init(requested: Bool, tapEnabled: Bool, tabOptedIn: Bool, tabInactiveReason: TabInactiveReason?,
+                  tabLastOutcome: TabOutcome? = nil)
+      {
+        self.requested = requested
+        self.tapEnabled = tapEnabled
+        self.tabOptedIn = tabOptedIn
+        self.tabInactiveReason = tabInactiveReason
+        self.tabLastOutcome = tabLastOutcome
+      }
+    }
+
     public let serviceVersion: String
     public let configuration: Configuration
     public let hasSnapshot: Bool
     public let keyboardModeID: String?
+    public var remapping: Remapping?
 
     public init(serviceVersion: String, configuration: Configuration, hasSnapshot: Bool, keyboardModeID: String? = nil) {
       self.serviceVersion = serviceVersion

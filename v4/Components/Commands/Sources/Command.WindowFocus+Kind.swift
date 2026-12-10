@@ -31,10 +31,12 @@ public extension Command.WindowFocus {
       }
     }
 
-    public var isSupportedManually: Bool {
+    public var isSupportedManually: Bool { true }
+
+    public var isStageCycle: Bool {
       switch self {
-      case .moveFocusToNextWindow, .moveFocusToPreviousWindow: false // Stage Manager
-      default: true
+      case .moveFocusToNextWindow, .moveFocusToPreviousWindow: true
+      default: false
       }
     }
 
@@ -51,8 +53,8 @@ public extension Command.WindowFocus {
       case .moveFocusToNextWindowCenter: "Focus Window in the Center"
       case .moveFocusToNextWindowFront: "Next Window of Active App"
       case .moveFocusToPreviousWindowFront: "Previous Window of Active App"
-      case .moveFocusToNextWindow: "Next Window in Stage Manager (Unsupported)"
-      case .moveFocusToPreviousWindow: "Previous Window in Stage Manager (Unsupported)"
+      case .moveFocusToNextWindow: "Next Window in Stage Manager"
+      case .moveFocusToPreviousWindow: "Previous Window in Stage Manager"
       case .moveFocusToNextWindowGlobal: "Next Window in Space"
       case .moveFocusToPreviousWindowGlobal: "Previous Window in Space"
       case .moveFocusToNextWindowInStack: "Next Window in Stack"

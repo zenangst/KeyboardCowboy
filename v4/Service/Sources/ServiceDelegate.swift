@@ -18,10 +18,23 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private let activation = ApplicationActivation()
-  private let keyboard = KeyboardActivation()
+  private let keyboard: KeyboardActivation
   private var keyboardModeID: String?
-  let preferences = ServicePreferences()
-  private(set) lazy var modifierRemaps = ModifierRemapRuntime(keyboard: keyboard)
+  let preferences: ServicePreferences
+  let modifierRemaps: ModifierRemapRuntime
+
+  override convenience init() {
+    let keyboard = KeyboardActivation()
+    self.init(preferences: ServicePreferences(), keyboard: keyboard, modifierRemaps: ModifierRemapRuntime(keyboard: keyboard))
+  }
+
+  init(preferences: ServicePreferences, keyboard: KeyboardActivation, modifierRemaps: ModifierRemapRuntime) {
+    self.preferences = preferences
+    self.keyboard = keyboard
+    self.modifierRemaps = modifierRemaps
+    super.init()
+  }
+
   private var isQuitting = false
   private var isWaitingToTerminate = false
   private let ipcState = OSAllocatedUnfairLock(initialState: (
@@ -51,6 +64,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     runner.start()
     if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
     if preferences.remappingRequested { modifierRemaps.enable() }
+    resumeTabPreset()
     do {
       let state = ipcState
       ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
@@ -126,7 +140,13 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         try await InventoryQuery.mouseSpace()
       }, windowMouse: { () async throws(ServiceIPC.Failure) in
         try await WindowQuery.mouse()
-      }, status: { state.withLock { $0.status } })
+      }, status: { [modifierRemaps, preferences] in
+        DispatchQueue.main.sync {
+          var status = state.withLock { $0.status }
+          status.remapping = modifierRemaps.runtimeStatus(requested: preferences.remappingRequested)
+          return status
+        }
+      })
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
     }
@@ -165,7 +185,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     preferences.setRemappingEnabled(enabled)
     if enabled {
       modifierRemaps.enable()
+      resumeTabPreset()
     } else {
+      modifierRemaps.setTabPresetOptIn(false)
       modifierRemaps.disableLayer()
       modifierRemaps.disable()
     }
@@ -179,6 +201,19 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     } else {
       modifierRemaps.enableLayer()
     }
+  }
+
+  func toggleTabPreset() {
+    guard !isQuitting, preferences.remappingRequested, !modifierRemaps.isTabPresetDraining else { return }
+
+    preferences.setTabPresetEnabled(!preferences.tabPresetEnabled)
+    modifierRemaps.setTabPresetOptIn(preferences.tabPresetEnabled)
+  }
+
+  func resumeTabPreset() {
+    guard !isQuitting, preferences.remappingRequested, preferences.tabPresetEnabled else { return }
+
+    modifierRemaps.setTabPresetOptIn(true)
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

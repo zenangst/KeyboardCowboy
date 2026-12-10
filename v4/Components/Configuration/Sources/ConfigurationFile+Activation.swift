@@ -30,6 +30,7 @@ public extension ConfigurationFile {
     public let workflowName: String
     public let chord: ConfigurationDocument.Workflow.KeyboardActivation
     public let peek: Command.Application?
+    public internal(set) var originalKey: String?
     /// Apps that claim a global chord, including those with conflicting claims.
     public fileprivate(set) var excludedBundleIdentifiers: Set<String> = []
 
@@ -183,16 +184,32 @@ public extension ConfigurationFile {
     resolveKeyboardActivations(keyboardCandidates(), activeModeID: activeModeID)
   }
 
+  /// Check whether the Editor can offer its single-chord picker, including the v3 import pilot.
   func checkKeyboardShortcutEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
+    _ = try keyboardShortcutTarget(at: address)
+  }
+
+  private func keyboardShortcutTarget(
+    at address: ConfigurationWriter.WorkflowAddress,
+  ) throws -> (workflow: ConfigurationDocument.Workflow, isImported: Bool) {
     let workflow = try workflow(at: address)
+    guard !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1 else {
+      throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut
+    }
+
+    if importedKeyboardShortcutWorkflows.contains(where: { $0.id == workflow.id }) {
+      return (workflow, true)
+    }
+
     guard workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
-          workflow.keyboardActivation?.modeID == nil,
+          workflow.keyboardActivation?.isImportedWorkflowShortcut != true, workflow.keyboardActivation?.modeID == nil,
           workflow.keyboardActivation?.bundleIdentifier.map(Self.isExactBundleID) ?? true,
-          !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1,
           explicitActivationWorkflows.contains(where: { $0.id == workflow.id }),
           workflow.supportsExplicitChord() || workflow.needsConsumingPeekShortcut
           || (workflow.keyboardActivation?.consumesInput == true && workflow.keyboardPeek != nil)
     else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
+
+    return (workflow, false)
   }
 
   func canClearKeyboardShortcut(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
@@ -209,21 +226,22 @@ public extension ConfigurationFile {
     requiresActivationReview = true
   }
 
+  /// Save a picker-authored chord and require activation review when the chord changes.
   mutating func setKeyboardShortcut(
     at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
     modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
   ) throws {
-    try checkKeyboardShortcutEligibility(at: address)
-    guard keyCode < 128, modifiers.contains(where: { $0 != .shift }), Set(modifiers).count == modifiers.count else {
+    let (workflow, isImported) = try keyboardShortcutTarget(at: address)
+    guard Self.isValidKeyboardChord(keyCode: keyCode, modifiers: modifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
     }
 
-    let workflow = try workflow(at: address)
     let original = workflow.keyboardActivation
-    let chord = ConfigurationDocument.Workflow.KeyboardActivation(
+    var chord = ConfigurationDocument.Workflow.KeyboardActivation(
       keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
       consumesInput: workflow.needsConsumingPeekShortcut ? true : original?.consumesInput,
     )
+    if isImported { chord.isImportedWorkflowShortcut = true }
     if original?.keyCode == keyCode, original.map({ Set($0.modifiers) }) == Set(modifiers) {
       guard keyboardActivations().contains(where: { $0.workflowID == address.workflowID }) else {
         throw ConfigurationWriter.SaveError.keyboardShortcutConflict
@@ -430,15 +448,39 @@ public extension ConfigurationFile {
     explicitActivationWorkflows.filter(\.executionSupport.supportsKeyboardActivation)
   }
 
+  private var importedKeyboardShortcutWorkflows: [ConfigurationDocument.Workflow] {
+    // shortcut: Only a single v3 import with no group rules or memberships is supported until their semantics are implemented.
+    guard configurations.count == 1, let configuration = configurations.first, configuration.userModes != nil else { return [] }
+
+    return configuration.groups
+      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }
+      .flatMap(\.workflows)
+      .filter { workflow in
+        workflow.isEnabled && !workflow.id.isEmpty
+          && workflow.keyboardModeActivation == nil && workflow.keyboardSequenceActivation == nil
+          && (workflow.keyboardActivation.map {
+            $0.isImportedWorkflowShortcut == true && $0.bundleIdentifier == nil && $0.modeID == nil && $0.consumesInput != true
+          } ?? true)
+          && workflow.commands.contains { $0.legacyPayload != nil }
+          && workflow.executionSupport.supportsKeyboardActivation
+      }
+  }
+
+  private static func isValidKeyboardChord(
+    keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) -> Bool {
+    keyCode < 128 && modifiers.contains(where: { $0 != .shift }) && Set(modifiers).count == modifiers.count
+  }
+
   private func keyboardCandidates() -> [KeyboardActivation] {
-    explicitActivationWorkflows.compactMap { workflow in
+    let native = explicitActivationWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut != true }
+    let imported = importedKeyboardShortcutWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut == true }
+    return reviewedOriginalBindings + (native + imported).compactMap { workflow in
       guard workflow.keyboardSequenceActivation == nil,
             workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
             let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
             (chord.modeID != nil) == (workflow.keyboardModeActivation != nil),
-            chord.keyCode < 128,
-            chord.modifiers.contains(where: { $0 != .shift }),
-            Set(chord.modifiers).count == chord.modifiers.count,
+            Self.isValidKeyboardChord(keyCode: chord.keyCode, modifiers: chord.modifiers),
             chord.bundleIdentifier.map(Self.isExactBundleID) ?? true,
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
@@ -852,20 +894,18 @@ extension Command.Script {
 
 extension Command.Mouse {
   var isSupportedSavedLeftClick: Bool {
-    guard case .click = kind else { return false }
-
-    return isSupportedSavedClick
-  }
-
-  var isSupportedSavedClick: Bool {
-    let anchor: Anchor = switch kind {
-    case let .click(.focused(anchor)), let .rightClick(.focused(anchor)), let .doubleClick(.focused(anchor)):
-      anchor
-    }
+    guard case let .click(.focused(anchor)) = kind else { return false }
 
     if case .custom = anchor { return false }
 
     return true
+  }
+
+  var isSupportedSavedClick: Bool {
+    switch kind {
+    case .click(.focused), .rightClick(.focused), .doubleClick(.focused):
+      true
+    }
   }
 }
 

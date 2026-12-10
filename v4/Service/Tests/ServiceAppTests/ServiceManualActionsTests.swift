@@ -7,16 +7,18 @@ import ServiceIPC
 import Testing
 import WorkflowRuntime
 
-private func importManualActions(staticText: Bool = false) async throws -> ConfigurationDocument {
+private func importManualActions(uiElementRole: Command.UIElement.Role? = nil) async throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
     .deletingLastPathComponent()
     .appending(path: "../../../Scripts/Fixtures/LegacyManualActions.json")
     .standardizedFileURL
-  guard staticText else { return try await ConfigurationWriter.prepareLegacyImport(from: fixture).document }
+  guard let uiElementRole else { return try await ConfigurationWriter.prepareLegacyImport(from: fixture).document }
 
-  let source = try String(contentsOf: fixture, encoding: .utf8)
-    .replacingOccurrences(of: #""kind": "button""#, with: #""kind": "staticText""#)
-    .replacingOccurrences(of: #"["title"]"#, with: #"["value"]"#)
+  var source = try String(contentsOf: fixture, encoding: .utf8)
+    .replacingOccurrences(of: #""kind": "button""#, with: "\"kind\": \"\(uiElementRole.rawValue)\"")
+  if uiElementRole == .staticText {
+    source = source.replacingOccurrences(of: #"["title"]"#, with: #"["value"]"#)
+  }
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -60,19 +62,20 @@ private func `manual menu bar dispatch preserves the original app for current ap
 
 @MainActor
 @Test(arguments: [
-  ("saved-mouse", false), ("saved-menu", false), ("saved-last-app", false), ("saved-ui-element", false),
-  ("saved-ui-element", true),
+  ("saved-mouse", nil as Command.UIElement.Role?), ("saved-menu", nil), ("saved-last-app", nil), ("saved-ui-element", nil),
+  ("saved-ui-element", .staticText), ("saved-ui-element", .wildcard),
 ])
-func `saved manual actions reject unapproved and nonmanual runs`(id: String, staticText: Bool) async throws {
-  let pending = try await importManualActions(staticText: staticText)
-  if staticText {
+func `saved manual actions reject unapproved and nonmanual runs`(id: String, uiElementRole: Command.UIElement.Role?) async throws {
+  let pending = try await importManualActions(uiElementRole: uiElementRole)
+  if let uiElementRole {
     let row = try #require(pending.configurations.flatMap(\.groups).flatMap(\.workflows).first { $0.id == id }?.commands.first)
     guard case let .uiElement(command) = row.content else {
-      Issue.record("Expected a static-text UI Element fixture")
+      Issue.record("Expected a UI Element fixture for \(uiElementRole)")
       return
     }
 
-    #expect(command.role == .staticText && command.property == .value)
+    #expect(command.role == uiElementRole)
+    #expect(command.property == (uiElementRole == .staticText ? .value : .title))
   }
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
   runner.loadConfiguration(pending)

@@ -13,6 +13,10 @@ struct ModifierRemapInput {
   var session = Remap.Session()
   private(set) var flags: CGEventFlags = []
   private(set) var logicalControl = false
+  private var escapeIsOwned = false
+  private var escapePassedThrough = false
+  private(set) var reconciledRelease = false
+  private var armedAt: UInt64 = 0
 
   static func supportedRule(in document: Remap.Document) -> Remap.Rule? {
     guard let rule = document.mapping?.enabledRule, rule.source == .escape,
@@ -26,8 +30,22 @@ struct ModifierRemapInput {
     _ = session.reset(physicallyHeldKeys: held)
   }
 
+  /// New activation follows a physical snapshot, even if the layer already owns the tap.
+  mutating func arm(held: Set<UInt16>, flags: CGEventFlags, at timestamp: UInt64, streamGap: Bool = true) {
+    reset(held: held, flags: flags)
+    let escapeHeld = held.contains(Self.source)
+    if streamGap, !escapeHeld, session.awaitsSuppressedRelease {
+      _ = session.receive(.init(keyCode: Self.source, phase: .up), at: .zero)
+      reconciledRelease = true
+    }
+    escapeIsOwned = session.awaitsSuppressedRelease
+    escapePassedThrough = escapeHeld && !escapeIsOwned
+    armedAt = timestamp
+  }
+
   mutating func receive(code: UInt16, type: CGEventType, repeat isRepeat: Bool, flags: CGEventFlags,
-                        at time: Duration) throws -> Remap.Decision {
+                        at time: Duration) throws -> Remap.Decision
+  {
     let transition: Remap.Event
     if session.rule != nil, Self.control.replacingPressedState(in: flags, with: true) == nil {
       throw Failure.ambiguousInput
@@ -42,9 +60,13 @@ struct ModifierRemapInput {
 
       transition = edge
     } else {
-      transition = .init(keyCode: code, phase: isRepeat ? .repeated : type == .keyUp ? .up : .down)
+      transition = .init(keyCode: code, phase: type == .keyUp ? .up : isRepeat ? .repeated : .down)
     }
     let decision = session.receive(transition, at: time)
+    if code == Self.source {
+      if transition.phase == .up { escapeIsOwned = false }
+      if transition.phase == .down { escapeIsOwned = !decision.forwardsInput }
+    }
     // A real press/release of the owned modifier must not duplicate or end
     // the logical press. Its physical state still participates in cleanup.
     if logicalControl, code == Self.control.keyCode {
@@ -63,33 +85,73 @@ struct ModifierRemapInput {
     _ event: MachPortSystem.InterceptedEvent, at time: Duration, draining: Bool = false,
     delivery: inout Remap.OutputDelivery,
     post: (Remap.Event, CGEventFlags) throws -> Void,
-  ) throws -> Bool {
-    guard let code = UInt16(exactly: event.keyCode) else { return true }
+  ) -> (forwards: Bool, failed: Bool) {
+    guard let code = UInt16(exactly: event.keyCode) else { return (true, false) }
 
-    if draining, code == Self.source {
-      // Some held Escape downs lack the autorepeat flag.
-      if event.type == .keyDown { return false }
+    let isEscapeKey = code == Self.source && (event.type == .keyDown || event.type == .keyUp)
+    if isEscapeKey, reconciledRelease {
       if event.type == .keyUp {
-        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
-        return false
+        reconciledRelease = false
+        escapePassedThrough = false
+        return (false, false)
       }
+      if event.isRepeat || event.event.timestamp < armedAt { return (false, false) }
+      reconciledRelease = false
     }
-    if draining, delivery.needsRecovery { return true }
+    if isEscapeKey, escapePassedThrough {
+      if event.type == .keyUp {
+        escapePassedThrough = false
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+      }
+      return (true, false)
+    }
+    if isEscapeKey, session.awaitsSuppressedRelease, draining || session.rule != nil {
+      // Some held Escape downs lack the autorepeat flag.
+      if event.type == .keyUp {
+        escapeIsOwned = false
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+      }
+      return (false, false)
+    }
+    if draining, delivery.needsRecovery { return (true, false) }
+    if event.type == .keyDown, event.event.timestamp < armedAt {
+      if isEscapeKey {
+        if escapeIsOwned { return (false, false) }
+        escapePassedThrough = true
+      }
+      return (true, false)
+    }
 
-    let decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
-                               flags: event.event.flags, at: time)
-    try delivery.send(decision.output) { try submit($0, post: post) }
-    guard decision.forwardsInput else { return false }
+    let decision: Remap.Decision
+    do {
+      decision = try receive(code: code, type: event.type, repeat: event.isRepeat,
+                             flags: event.event.flags, at: time)
+    } catch {
+      let owned = isEscapeKey && escapeIsOwned
+      if owned, event.type == .keyUp {
+        _ = session.reset()
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+        escapeIsOwned = false
+      }
+      return (!owned, true)
+    }
+    do {
+      try delivery.send(decision.output) { try submit($0, post: post) }
+    } catch {
+      return (decision.forwardsInput, true)
+    }
+    guard decision.forwardsInput else { return (false, false) }
 
     if logicalControl { event.event.flags = forwardedFlags }
-    return true
+    return (true, false)
   }
 
   mutating func submit(_ event: Remap.Event, post: (Remap.Event, CGEventFlags) throws -> Void) throws {
     let isControl = event.keyCode == Self.control.keyCode
     let nextControl = isControl ? event.phase != .up : logicalControl
     if isControl, event.phase == .up,
-       Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down {
+       Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down
+    {
       // Transfer the press to the physical key, which will deliver its own up.
       logicalControl = false
       return

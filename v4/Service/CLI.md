@@ -272,6 +272,26 @@ No snapshot returns `noConfigurationSnapshot`; a retained list after a
 reload failure is marked `isStale`. An empty loaded configuration returns
 an empty list.
 
+`kc status --json` also reports `status.remapping`. `requested` is the
+effective global setting (including a launch override), `tapEnabled` is the
+current shared remapping tap state, and `tabOptedIn` is the Tab preset's
+opt-in for this launch. `tabInactiveReason` gives a reason code when inactive,
+such as `notOptedIn`, `secureInput`, or `interrupted`. Older services omit
+`remapping`; a missing field means the runtime state is unknown.
+
+While the Tab preset is opted in, `tabLastOutcome` reports only the latest
+attempt. `noTabCallback` means no Tab reached the preset since opt-in; the tap
+bypasses the Service's signed or same-process input. `noInitialDown` means
+only a release or repeat reached the preset. `rejectedStale`,
+`rejectedModifiers`, `rejectedTarget`, `rejectedBlocker`, and `rejectedOwnership`
+describe why an initial down wasn't claimed. A claimed attempt can be
+`cancelled`, or its action `queued` then `dispatched`. `dispatched` means the
+launch was requested or replacement Tab posted; it doesn't confirm visible UI.
+A thrown launch error gives `launchFailed`. Opt-out clears the field.
+
+From `v4/`, `swift test --package-path Service --filter TabPresetIntegrationTests`
+exercises these decisions through a synthetic tap and fake action handlers.
+
 `command run mode.set <mode-id>` selects one configured keyboard mode for
 the current Service session. `command run mode.clear` returns to ordinary
 bindings. `status` shows the selected mode (`keyboardModeID` in its JSON
@@ -645,8 +665,12 @@ closed or no longer overlap the stack's reference window. Windows that
 newly overlap join before their closest existing member behind them in live
 z-order, or at the end if none is behind them.
 The current-Space ring has separate history. The saved `Global` focus kinds
-refer to the current Space. The distinct Stage Manager-only Next/Previous
-variants remain unsupported. App cycling uses verified visible app windows;
+refer to the current Space. Saved Stage Manager Next/Previous actions are
+manual only. They use v3’s heuristic: layer-zero, on-screen windows wider
+than 300 and taller than 200 points with positive opacity, excluding window
+manager and border overlays. The ring starts in Window Server order;
+Previous prefers the last focused window if it still qualifies. This does
+not verify Stage Manager group membership. App cycling uses verified visible app windows;
 Previous can use history recorded by Service app-cycle runs.
 
 Fill does not enter macOS fullscreen, and neither Fill nor Center restores

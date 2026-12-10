@@ -4,32 +4,36 @@ import Testing
 
 @MainActor
 @Test(arguments: [
-  (Command.UIElement.Role.staticText, Command.UIElement.Property.value, true),
-  (.staticText, .title, false),
-  (.button, .value, false),
-  (.button, .title, true),
-  (.radioButton, .identifier, true),
-  (.popUpButton, .description, true),
-  (.menuButton, .title, true),
+  (Command.UIElement.Role.staticText, Command.UIElement.Property.value, nil as String?, true),
+  (.staticText, .title, nil, false),
+  (.button, .value, nil, false),
+  (.button, .title, "AXButton", true),
+  (.radioButton, .identifier, "AXRadioButton", true),
+  (.popUpButton, .description, "AXPopUpButton", true),
+  (.menuButton, .title, "AXMenuButton", true),
+  (.wildcard, .title, nil, true),
+  (.wildcard, .description, nil, true),
+  (.wildcard, .identifier, nil, true),
+  (.wildcard, .value, nil, false),
 ])
 func `saved UI Element dispatches static text to click and buttons to AXPress`(
-  role: Command.UIElement.Role, property: Command.UIElement.Property, supported: Bool,
+  role: Command.UIElement.Role, property: Command.UIElement.Property, expectedAXRole: String?, supported: Bool,
 ) async throws {
   let value = "  Target  "
   let command = Command.UIElement(role: role, property: property, value: value, meta: .init(name: "Fixture"))
   var clicks: [String] = []
-  var presses: [Command.UIElement.Role] = []
+  var presses: [String?] = []
   let changed = try await HostInput.runSavedUIElement(command, clickStaticText: {
     clicks.append($0)
     return true
-  }, pressButton: {
-    #expect($0.property == property && $0.value == value)
-    presses.append($0.role)
+  }, pressButton: { axRole, matchProperty, matchValue in
+    #expect(matchProperty == property && matchValue == value)
+    presses.append(axRole)
     return true
   })
   #expect(changed == supported)
   #expect(clicks == (supported && role == .staticText ? [value] : []))
-  #expect(presses == (supported && role != .staticText ? [role] : []))
+  #expect(presses == (supported && role != .staticText ? [expectedAXRole] : []))
 }
 
 @MainActor
@@ -40,10 +44,28 @@ func `saved UI Element dispatches static text to click and buttons to AXPress`(
     try await HostInput.runSavedUIElement(command, clickStaticText: { _ in
       clicks += 1
       throw CancellationError()
-    }, pressButton: { _ in
+    }, pressButton: { _, _, _ in
       Issue.record("Unexpected AXPress fallback")
       return true
     })
   }
   #expect(clicks == 1)
+}
+
+@MainActor
+@Test func `a failed wildcard press never retries or clicks`() async {
+  enum FixtureError: Error { case unverifiedButton }
+  let command = Command.UIElement(role: .wildcard, property: .title, value: "Target", meta: .init(name: "Fixture"))
+  var presses = 0
+  await #expect(throws: FixtureError.unverifiedButton) {
+    try await HostInput.runSavedUIElement(command, clickStaticText: { _ in
+      Issue.record("Unexpected pointer fallback")
+      return true
+    }, pressButton: { role, _, _ in
+      #expect(role == nil)
+      presses += 1
+      throw FixtureError.unverifiedButton
+    })
+  }
+  #expect(presses == 1)
 }

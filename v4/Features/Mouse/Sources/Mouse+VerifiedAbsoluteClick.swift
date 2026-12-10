@@ -4,11 +4,13 @@ import Foundation
 public extension Mouse {
   /// Posts a legacy custom point in AX/Quartz global coordinates to the original window.
   /// The host must capture the original PID/window and synchronously recheck app identity,
-  /// frontmost focus, and the AX hit in that window, including its secure-input policy.
+  /// frontmost focus, and the AX hit in that window. It rechecks authorization
+  /// after the display and overlay checks, immediately before submission.
   /// Call from the host's AX transaction. Verification and delivery are not atomic.
   static func postVerifiedAbsoluteClick(
     _ kind: ClickKind, legacyX: Int, legacyY: Int, to pid: pid_t, in windowID: CGWindowID,
     stillMatchesFocusedHit: @escaping (CGPoint, CGWindowID) throws -> Bool,
+    stillAuthorized: @escaping () throws -> Bool,
   ) throws -> Bool {
     try withVerifiedAbsoluteClick(
       legacyX: legacyX, legacyY: legacyY, pid: pid, windowID: windowID,
@@ -20,6 +22,7 @@ public extension Mouse {
       onScreenWindows: {
         CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
       },
+      stillAuthorized: stillAuthorized,
       post: { point, verify in try postClick(kind, at: point, to: pid, stillVerified: verify) },
     )
   }
@@ -31,6 +34,7 @@ extension Mouse {
     stillMatchesFocusedHit: @escaping (CGPoint, CGWindowID) throws -> Bool,
     isOnDisplay: @escaping (CGPoint) -> Bool,
     onScreenWindows: @escaping () -> [[String: Any]]?,
+    stillAuthorized: @escaping () throws -> Bool,
     post: (CGPoint, () throws -> Bool) throws -> Bool,
   ) throws -> Bool {
     try Task.checkCancellation()
@@ -42,9 +46,10 @@ extension Mouse {
 
     return try post(point) {
       guard try stillMatchesFocusedHit(point, windowID), isOnDisplay(point),
-            let windows = onScreenWindows() else { return false }
+            let windows = onScreenWindows(),
+            isUncovered(point, in: windowID, ownedBy: pid, windows: windows) else { return false }
 
-      return isUncovered(point, in: windowID, ownedBy: pid, windows: windows)
+      return try stillAuthorized()
     }
   }
 

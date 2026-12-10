@@ -14,14 +14,21 @@ struct ModifierFlagsProbe {
     if arguments == ["--quote-keypad-self-test"] {
       exit(QuoteKeypadProbe.selfTest() ? 0 : 1)
     }
+    if arguments == ["--tab-fn-self-test"] {
+      exit(TabFnProbe.selfTest() ? 0 : 1)
+    }
     let escapeSource = arguments.first == "--escape-tap-hold"
     let quoteKeypad = arguments.first == "--quote-keypad" && arguments.count == 4
-    if quoteKeypad || ((arguments.first == "--tap-hold" || escapeSource) && arguments.count <= 2) {
+    let tabFn = arguments.first == "--tab-fn" && arguments.count == 2
+    let windowWitness = quoteKeypad || tabFn
+    if windowWitness || ((arguments.first == "--tap-hold" || escapeSource) && arguments.count <= 2) {
       let result: String
       let code: Int32
       do {
         if quoteKeypad {
           result = try QuoteKeypadProbe.run(sourceCode: arguments[1], digit: arguments[2])
+        } else if tabFn {
+          result = try TabFnProbe.run()
         } else {
           try ModifierTapHoldProbe.run(escapeSource: escapeSource)
           let hold = escapeSource ? "Control" : "Shift"
@@ -37,7 +44,7 @@ struct ModifierFlagsProbe {
           try (result + "\n").write(to: URL(fileURLWithPath: resultPath), atomically: true, encoding: .utf8)
         } catch {
           let message = "Could not write the probe result: \(error)."
-          if quoteKeypad {
+          if windowWitness {
             FileHandle.standardError.write(Data("\(message)\n".utf8))
           } else {
             say(message)
@@ -45,15 +52,15 @@ struct ModifierFlagsProbe {
           exit(2)
         }
       }
-      if !quoteKeypad { say(result) }
+      if !windowWitness { say(result) }
       exit(code)
     }
     guard arguments.isEmpty || arguments == ["--control"] else {
       print("""
-      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold | --quote-keypad-self-test]
+      Usage: ModifierFlagsProbe [--control | --tap-hold | --escape-tap-hold | --quote-keypad-self-test | --tab-fn-self-test]
       Default and --control observe flags without modifying events.
-      Launch tap-hold and --quote-keypad with Tools/run-tap-hold-probe.sh.
-      --quote-keypad-self-test checks the witness without opening a window.
+      Launch tap-hold, --quote-keypad and --tab-fn with Tools/run-tap-hold-probe.sh.
+      The self-test modes check their witnesses without opening a window.
       """)
       exit(arguments == ["--help"] ? 0 : 2)
     }

@@ -24,30 +24,7 @@ public extension AppleScript {
     /// Does not interpolate, standardize path components, or follow links.
     public init(at path: String) throws {
       let path = try Self.literalAbsolutePath(path)
-      let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
-      guard descriptor >= 0 else { throw Self.readError }
-
-      defer { close(descriptor) }
-
-      var info = stat()
-      guard fstat(descriptor, &info) == 0 else { throw Self.readError }
-      guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw ReadError.notRegularFile }
-
-      try Self.rejectFinderAlias(descriptor)
-
-      var bytes = Data()
-      var buffer = [UInt8](repeating: 0, count: 16384)
-      while bytes.count <= Self.maximumByteCount {
-        let remaining = Self.maximumByteCount + 1 - bytes.count
-        let count = read(descriptor, &buffer, min(remaining, buffer.count))
-        if count == 0 { break }
-        if count < 0 {
-          if errno == EINTR { continue }
-          throw Self.readError
-        }
-        bytes.append(contentsOf: buffer.prefix(count))
-      }
-      guard bytes.count <= Self.maximumByteCount else { throw ReadError.sourceTooLarge }
+      let bytes = try Self.readBytes(atAbsolutePath: path)
       guard !bytes.starts(with: "FasdUAS".utf8) else { throw ReadError.unsupportedFormat }
 
       let source = String(decoding: bytes, as: UTF8.self)
@@ -74,6 +51,40 @@ public extension AppleScript {
       guard expanded.hasPrefix("/") else { throw ReadError.invalidPath }
 
       return expanded
+    }
+
+    static func readBytes(atAbsolutePath path: String, rejectResourceFork: Bool = false) throws -> Data {
+      let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
+      guard descriptor >= 0 else { throw Self.readError }
+
+      defer { close(descriptor) }
+
+      var info = stat()
+      guard fstat(descriptor, &info) == 0 else { throw Self.readError }
+      guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw ReadError.notRegularFile }
+
+      try Self.rejectFinderAlias(descriptor)
+      if rejectResourceFork {
+        let size = fgetxattr(descriptor, "com.apple.ResourceFork", nil, 0, 0, 0)
+        if size >= 0 { throw ReadError.unsupportedFormat }
+        guard errno == ENOATTR else { throw Self.readError }
+      }
+
+      var bytes = Data()
+      var buffer = [UInt8](repeating: 0, count: 16384)
+      while bytes.count <= Self.maximumByteCount {
+        let remaining = Self.maximumByteCount + 1 - bytes.count
+        let count = read(descriptor, &buffer, min(remaining, buffer.count))
+        if count == 0 { break }
+        if count < 0 {
+          if errno == EINTR { continue }
+          throw Self.readError
+        }
+        bytes.append(contentsOf: buffer.prefix(count))
+      }
+      guard bytes.count <= Self.maximumByteCount else { throw ReadError.sourceTooLarge }
+
+      return bytes
     }
 
     private static var readError: ReadError {

@@ -58,6 +58,7 @@ final class PreviousWindowFocus {
   private var recentByPID: [pid_t: AppHistory] = [:]
   private var switching = false
   private var started = false
+  var observedFocus: ((Window) -> Void)?
 
   func start() {
     guard !started else { return }
@@ -173,6 +174,7 @@ final class PreviousWindowFocus {
   }
 
   private func record(_ window: Window) {
+    observedFocus?(window)
     history.record(window)
     recentByPID[window.pid, default: AppHistory()].record(window)
   }

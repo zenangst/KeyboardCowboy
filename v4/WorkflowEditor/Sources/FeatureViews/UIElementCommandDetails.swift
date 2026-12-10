@@ -9,6 +9,7 @@ extension DetailSplit.CommandsSection {
     case .popUpButton: "Pop-Up Button"
     case .menuButton: "Menu Button"
     case .staticText: "Static Text"
+    case .wildcard: "Unique Button (Wildcard Match)"
     }
     return switch command.property {
     case .title:

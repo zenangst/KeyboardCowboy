@@ -95,7 +95,16 @@ final class ServiceWindowCommands {
     return outcome == .completed
   }
 
+  func observeStageFocus(_ window: WindowFocusTarget) {
+    focus.observeStageFocus(windowID: window.id, owner: window.pid)
+  }
+
   func runFocus(_ kind: Command.WindowFocus.Kind, in app: NSRunningApplication?) async throws -> Bool {
+    if kind.isStageCycle {
+      guard let app else { return false }
+
+      return try await focus.cycleInCurrentStage(kind == .moveFocusToNextWindow ? .next : .previous, from: app)
+    }
     if let cycle = kind.cycleAction {
       return switch cycle {
       case .nextInStack: try await focus.cycleWindowStack(.next)

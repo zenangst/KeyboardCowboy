@@ -56,6 +56,7 @@ let package = Package(
         "FileSystem",
         "HostInput",
         "HostOpen",
+        "KeyCodeSystem",
         .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),
         "MachPortSystem",
         .product(name: "MenuBarFeature", package: "MenuBar"),

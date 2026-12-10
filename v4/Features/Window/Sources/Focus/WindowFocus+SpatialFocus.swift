@@ -1,5 +1,5 @@
 import AccessibilitySystem
-import CoreGraphics
+import AppKit
 
 public extension WindowFocus {
   /// Use a single session across repeated invocations.
@@ -52,6 +52,14 @@ public extension WindowFocus {
     /// Use the same session for successive calls to retain ring order.
     public func cycleInCurrentSpace(_ direction: SpaceRing.Direction) async throws -> Bool {
       try await operation(.spaceRing(direction))
+    }
+
+    public func cycleInCurrentStage(_ direction: SpaceRing.Direction, from source: NSRunningApplication) async throws -> Bool {
+      try await operation(.stage(direction, source))
+    }
+
+    public func observeStageFocus(windowID: CGWindowID, owner: pid_t) {
+      operation.observeStageFocus(windowID: windowID, owner: owner)
     }
 
     /// Cycles overlapping windows behind the focused window, independent of

@@ -86,16 +86,47 @@ func `legacy relative mouse clicks round trip as manual actions`(kind: String) a
 }
 
 @Test(arguments: ["click", "rightClick", "doubleClick"])
-func `legacy absolute mouse clicks remain unsupported`(kind: String) throws {
+func `legacy absolute mouse clicks import as read-only manual actions`(kind: String) async throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #""click""#, with: "\"\(kind)\"")
-    .replacingOccurrences(of: #""center": {}"#, with: #""custom": {"x": 50, "y": 50}"#)
-  let document = try ConfigurationReader.parse(Data(source.utf8))
-  let workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .unsupported = workflow.commands[0].content, case .unsupported = workflow.executionSupport else {
-    Issue.record("Expected absolute coordinates to prevent execution")
+    .replacingOccurrences(of: #""center": {}"#, with: #""custom": {"x": -50, "y": 60}"#)
+    .replacingOccurrences(of: #""mouseCommand": {"#, with: #""mouseCommand": {"future": 123456789012345678901234567890,"#)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+
+  let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  #expect(pending.file?.requiresActivationReview == true)
+  let approval = try await ConfigurationWriter.prepareActivationApproval(in: pending)
+  var file = try #require(try ConfigurationReader.parse(approval.document.source).file)
+  file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.control])
+  let workflow = file.configurations[0].groups[0].workflows[0]
+  let row = try #require(workflow.commands.first)
+  let support = file.executionSupport(for: workflow)
+  guard case let .mouse(saved) = row.content,
+        case let .steps(steps) = support, steps.count == 1, case let .mouseClick(command) = steps.first
+  else {
+    Issue.record("Expected one saved absolute mouse click")
     return
   }
+
+  switch command.kind {
+  case .click(.focused(.custom(x: -50, y: 60))): #expect(kind == "click")
+  case .rightClick(.focused(.custom(x: -50, y: 60))): #expect(kind == "rightClick")
+  case .doubleClick(.focused(.custom(x: -50, y: 60))): #expect(kind == "doubleClick")
+  default: Issue.record("Expected unchanged absolute coordinates")
+  }
+  #expect(saved == command)
+  #expect(command.meta.variableName == "clicked")
+  #expect(row.legacyPayload?.source.contains(#""future": 123456789012345678901234567890"#) == true)
+  #expect(row.legacyPayload?.source == pending.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?.source)
+  #expect(row.editableMouseClick == nil)
+  #expect(!workflow.hasOnlyRepeatableCommands)
+  #expect(file.activationReview().runnableWorkflows.contains { $0.id == workflow.id })
+  #expect(support.editorRunBlocker == .requiresExternalContext)
+  #expect(file.applicationActivation() == nil)
+  #expect(file.keyboardActivations().isEmpty)
 }
 
 @Test(arguments: [
@@ -103,7 +134,6 @@ func `legacy absolute mouse clicks remain unsupported`(kind: String) throws {
   ("saved-menu", #""com.example.fixture""#, #""*.*.current""#),
   ("saved-last-app", #""activateLastApplication""#, #""hideAllApps""#),
   ("saved-ui-element", #""button""#, #""staticText""#),
-  ("saved-ui-element", #""button""#, #""*""#),
   ("saved-ui-element", #""equals""#, #""contains""#),
   ("saved-ui-element", #"["title"]"#, #"["title", "identifier"]"#),
   ("saved-ui-element", #"["title"]"#, #"["value"]"#),
@@ -124,10 +154,8 @@ func `legacy manual actions reject unsupported variants`(id: String, original: S
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: fixture).document
   let rows = [
     #"""
-    {"id":"mouse","name":"Double","content":{"mouse":{"_0":{
-      "kind":{"doubleClick":{"_0":{"focused":{"_0":{"custom":{"x":50,"y":50}}}}}},
-      "meta":{"id":"mouse","name":"Double","enabled":true}
-    }}}}
+    {"id":"mouse","name":"Double","kind":"mouseCommand","content":{"unsupported":{}},
+      "legacyPayload":"{\"mouseCommand\":{\"kind\":{\"doubleClick\":{\"_0\":{\"focused\":{\"_0\":{\"custom\":{\"x\":50,\"y\":50}}}}}},\"meta\":{\"id\":\"mouse\",\"name\":\"Double\",\"enabled\":true}}}"}
     """#,
     #"""
     {"id":"menu","name":"Empty","content":{"menuBar":{"_0":{
@@ -192,6 +220,9 @@ func `legacy manual actions reject unsupported variants`(id: String, original: S
   (.popUpButton, .identifier, "fixture.open"),
   (.menuButton, .identifier, "fixture.open"),
   (.staticText, .value, "  Stop Capture  "),
+  (.wildcard, .title, "  Continue  "),
+  (.wildcard, .description, "Continue"),
+  (.wildcard, .identifier, "fixture.continue"),
 ])
 func `legacy exact AX matches round trip as standalone manual steps`(
   role: Command.UIElement.Role, property: Command.UIElement.Property, value: String,
@@ -252,8 +283,13 @@ func `legacy exact AX matches round trip as standalone manual steps`(
   #"{"kind":"staticText","compare":{"equals":{}},"properties":["description"],"value":"Target"}"#,
   #"{"kind":"staticText","compare":{"equals":{}},"properties":["value"],"value":7}"#,
   #"{"kind":"any","compare":{"equals":{}},"properties":["value"],"value":"Target"}"#,
+  #"{"kind":"*","compare":{"equals":{}},"properties":["value"],"value":"Target"}"#,
+  #"{"kind":"*","compare":{"hasSuffix":{}},"properties":["title"],"value":"Target"}"#,
+  #"{"kind":"menuButton","compare":{"hasSuffix":{}},"properties":["description"],"value":"Target"}"#,
+  #"{"kind":"*","compare":{"equals":{}},"properties":["title","description"],"value":"Target"}"#,
+  #"{"kind":"*","compare":{"equals":{}},"properties":["title"],"value":"First"},{"id":"other","kind":"*","compare":{"equals":{}},"properties":["title"],"value":"Second"}"#,
 ])
-func `legacy static text requires the exact role and a single equals value predicate`(predicate: String) throws {
+func `legacy UI Elements reject unsupported roles and predicate shapes`(predicate: String) throws {
   let source = Data("""
   [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
     {"id":"workflow","name":"Target","commands":[{"uiElementCommand":{
@@ -270,9 +306,11 @@ func `legacy static text requires the exact role and a single equals value predi
   }
 }
 
-@Test func `UI Element identifiers are supported only as standalone steps`() throws {
+@Test(arguments: [Command.UIElement.Role.button, .wildcard])
+func `UI Element identifiers are supported only as standalone steps`(role: Command.UIElement.Role) throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #"["title"]"#, with: #"["identifier"]"#)
+    .replacingOccurrences(of: #""kind": "button""#, with: "\"kind\": \"\(role.rawValue)\"")
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflows = document.configurations[0].groups[0].workflows
   let button = try #require(workflows.last)
@@ -281,7 +319,7 @@ func `legacy static text requires the exact role and a single equals value predi
     return
   }
 
-  #expect(command.property == .identifier)
+  #expect(command.role == role && command.property == .identifier)
   var sequence = button
   sequence.commands.append(workflows[0].commands[0])
   guard case .unsupported = sequence.executionSupport else {

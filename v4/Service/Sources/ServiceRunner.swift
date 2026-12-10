@@ -55,9 +55,9 @@ final class ServiceRunner {
 
     var requiresManualOrigin: Bool {
       switch self {
+      case let .focus(kind): kind.isStageCycle
       case .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication,
-           .savedSystem, .legacyUserMode: true
-      case let .keyboardSequence(sequence): sequence.legacy != nil
+           .savedSystem, .legacyUserMode, .keyboardSequence: true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
       default: false
       }
@@ -263,6 +263,7 @@ final class ServiceRunner {
     let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
     let accessibility = AccessibilitySystem.Client()
     let previousWindowFocus = previousWindowFocus
+    previousWindowFocus.observedFocus = windows.observeStageFocus
     let openDestination: @MainActor (URL, String?) async throws -> Bool = { url, bundleID in
       func open() async throws -> Bool {
         try await HostOpen.openLiteral(url, in: bundleID, openEditor: openEditor)
@@ -300,7 +301,8 @@ final class ServiceRunner {
             let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
             let result = try await runChild(child, .shared(context))
             return .init(context: result.context, output: "")
-          case let .focus(kind): changed = try await windows.runFocus(kind, in: frontmost)
+          case let .focus(kind):
+            changed = try await windows.runFocus(kind, in: kind.isStageCycle ? state.originalFrontmostApplication : frontmost)
           case let .appFocus(command):
             let previous: String? = if case .previous = command.target {
               previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)

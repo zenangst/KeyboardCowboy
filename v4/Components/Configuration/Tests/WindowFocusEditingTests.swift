@@ -32,20 +32,12 @@ struct WindowFocusEditingTests {
   }
 
   @Test(arguments: [Kind.moveFocusToNextWindow, .moveFocusToPreviousWindow])
-  func `stage manager action stays read only`(_ kind: Kind) async throws {
+  func `stage manager saved action may only run manually`(_ kind: Kind) throws {
     let existing = focusRow(kind, name: "Stage Manager")
-    let source = try snapshot(existing: existing)
-    #expect(existing.editableWindowFocus == nil)
-    await #expect(throws: Writer.SaveError.unsupportedWindowFocus) {
-      try await Writer.prepareEdit(in: source) {
-        try $0.setWindowFocus(at: Self.address, commandID: existing.id, kind: .moveFocusToNextWindowOnLeft)
-      }
-    }
-    await #expect(throws: Writer.SaveError.unsupportedWindowFocus) {
-      try await Writer.prepareEdit(in: source) {
-        try $0.setWindowFocus(at: Self.address, commandID: nil, kind: kind)
-      }
-    }
+    let review = try #require(snapshot(existing: existing, assigned: true).file).activationReview()
+    #expect(review.runnableWorkflows.map(\.id) == [Self.address.workflowID])
+    #expect(review.keyboardActivations.isEmpty)
+    #expect(review.applicationActivation == nil)
   }
 
   @Test func `unknown legacy window focus fields stay read only`() async throws {

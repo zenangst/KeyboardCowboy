@@ -89,7 +89,8 @@ exec "/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc" command run window
 
 Start v4 first and grant **the installed v4 app** Accessibility for window
 commands. Direct commands don't require importing or approving workflows.
-When v3 owns your shortcuts, leave v4 triggers and modifier remaps inactive.
+When v3 owns your shortcuts, choose **Disable Workflows** in the v4 menu.
+Direct `kc` commands still work. v4 remapping is blocked while v3 is running.
 
 To bind **Last Focused Window** in v3, use this in a v3 **Shell Script** command:
 
@@ -144,23 +145,57 @@ reload from disk to discard edits.
 
 The Service applies one hardware-verified mapping: **Escape → Escape on tap,
 Left Control on hold**. Enable and save that mapping in the editor, quit
-Keyboard Cowboy v3, then choose **Enable Modifier Remaps for This Launch** in
-the v4 menu bar. The Service needs Input Monitoring and Accessibility, and
-Secure Event Input must be off. The menu shows whether the remap is active
-or why it couldn't start. v3 also installs a keyboard tap; v4 blocks remap
-activation while v3 is running and turns the remap off if v3 launches later.
+Keyboard Cowboy v3, then choose **Enable Remapping** in the v4 menu bar.
+Remapping defaults off and the menu saves your choice across launches. The
+Service needs Input Monitoring and Accessibility, and Secure Event Input
+must be off. The menu shows whether the remap is active or why it couldn't
+start. v3 also installs a keyboard tap; v4 blocks remapping while v3 is
+running and suspends active remapping if v3 launches later.
 
-Choose **Disable Modifier Remaps** to turn it off without editing the saved
-mapping or stopping workflows. If you're holding Escape, release it to finish
+Choose **Disable Remapping** to stop all remaps and layers without editing the
+saved mappings or stopping workflows. Release any held remap keys to finish
 disabling. If Left Control stays active, press and release the physical Left
 Control key. To retry after fixing a permission or input issue, disable and
-re-enable from the menu. Quitting also clears the opt-in. Remaps start off at
-each launch unless explicitly requested with `--enable-modifier-remaps`.
+re-enable from the menu. The launch flag `--enable-modifier-remaps` requests
+remapping for that launch only and leaves the saved preference alone.
 
 Remaps use the separate versioned file
 `~/.config/keyboardcowboy/v4/modifier-remaps.json`, independent of the workflow
 file and its override. Saving a disabled or unsupported rule, removing the
 file, or making it invalid suspends remapping without stopping workflows.
+
+#### Momentary layer
+
+The experimental layer is limited to **physical ANSI Quote** as the activator,
+with distinct physical ANSI letter keys mapped to distinct numeric keypad
+digits. The v4 Service reads one enabled layer from
+`~/.config/keyboardcowboy/v4/momentary-layer.json`. With remapping enabled, choose
+**Enable Momentary Layer for This Launch**. An enabled file or the legacy launch
+flag alone does not activate the layer. Disabling global remapping or quitting
+clears the layer opt-in.
+
+For example, this uses physical ANSI J (38) to send keypad 1 (83):
+
+```json
+{
+  "schemaVersion": 1,
+  "mapping": {
+    "isEnabled": true,
+    "sourceKeyCode": 39,
+    "holdMilliseconds": 200,
+    "bindings": [{ "sourceKeyCode": 38, "targetKeyCode": 83 }]
+  }
+}
+```
+
+Tap Quote for the normal key. Hold Quote and press a bound letter to send the
+keypad digit; the press, repeats, and release stay paired even if Quote is
+released first. A physical keypad key already held takes precedence over its
+mapping. Switching apps cancels a pending Quote tap and releases any mapped
+press in the original app. The layer can share the keyboard tap with Escape /
+Left Control. If the tap is interrupted, re-enable the layer from the menu
+after resolving the problem. Validate on physical hardware before using the
+layer daily.
 
 When remapping is active, the Service uses one keyboard tap: it remaps each
 physical event first, then matches forwarded key-downs using their resulting
@@ -180,6 +215,10 @@ See the [CLI reference](CLI.md) for workflow and command syntax, supported IDs,
 JSON output, and exit codes.
 
 ## Triggers
+
+**Disable Workflows** pauses saved workflows and their triggers across launches.
+Configuration discovery, editing, and direct `kc` commands remain available.
+Workflows default to enabled and their switch is independent of remapping.
 
 The Service supports one explicit application-activation trigger and multiple
 explicit keyboard chords. Use an approved v4 configuration with a unique,
@@ -209,6 +248,10 @@ The chord must include Control, Option, Command, or Fn (`"function"`). It
 does not distinguish left and right modifiers and ignores repeat keydowns.
 By default it passes the keystroke through. Add `"consumesInput": true` to
 consume that chord instead. Input Monitoring and Accessibility are required.
+
+**Requested for v4:** In v3, shortcuts can stop responding without explanation
+when macOS Secure Input suspends keyboard handling. When that condition is
+observable, show a visible indicator distinct from the user-disabled state.
 
 Each workflow can declare one chord. To scope it to one app, add its exact
 `bundleIdentifier` inside `keyboardActivation`. Omit that field for a

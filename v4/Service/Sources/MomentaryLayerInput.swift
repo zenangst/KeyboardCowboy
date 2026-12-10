@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import CoreGraphics
 import Foundation
@@ -9,7 +10,26 @@ struct MomentaryLayerInput {
   typealias Remap = ModifierRemapping
   struct Target: Equatable {
     let pid: pid_t
-    let launchDate: Date
+    enum Identity: Equatable {
+      case launched(Date)
+      case undated(NSRunningApplication)
+    }
+
+    let identity: Identity
+
+    init(pid: pid_t, launchDate: Date) {
+      self.pid = pid
+      identity = .launched(launchDate)
+    }
+
+    init?(_ app: NSRunningApplication?) {
+      guard let app, !app.isTerminated else { return nil }
+
+      pid = app.processIdentifier
+      guard pid > 0 else { return nil }
+
+      identity = app.launchDate.map(Identity.launched) ?? .undated(app)
+    }
   }
 
   typealias Post = (Remap.Event, CGEventFlags, Target) throws -> Void
@@ -28,10 +48,16 @@ struct MomentaryLayerInput {
   private var session = Remap.MomentaryLayerSession()
   private var delivery = Remap.OutputDelivery()
   private var suppressed: Set<UInt16> = []
+  private var reconciledReleases: Set<UInt16> = []
+  private var quotePassedThrough = false
+  private var quoteFlags: CGEventFlags?
+  private var armedAt: UInt64 = 0
   private(set) var target: Target?
 
   var layer: Remap.MomentaryLayer? { session.layer }
   var awaitsSuppressedRelease: Bool { !suppressed.isEmpty && session.awaitsSuppressedRelease }
+  var hasPendingCleanup: Bool { delivery.needsRecovery }
+  var hasReconciledReleases: Bool { !reconciledReleases.isEmpty }
 
   static func supports(_ layer: Remap.MomentaryLayer) -> Bool {
     layer.sourceKeyCode == quote && layer.bindings.allSatisfy {
@@ -51,21 +77,39 @@ struct MomentaryLayerInput {
     return keys
   }
 
-  mutating func reset(held: Set<UInt16>) {
+  mutating func reset(held: Set<UInt16>, armedAt: UInt64 = 0, streamGap: Bool = true) {
     _ = session.reset(physicallyHeldKeys: held)
-    suppressed.formIntersection(held)
+    if streamGap {
+      let missing = suppressed.subtracting(held)
+      for key in missing { _ = session.receive(.init(keyCode: key, phase: .up), at: .zero) }
+      reconciledReleases.formUnion(missing)
+      suppressed.formIntersection(held)
+    }
+    quotePassedThrough = held.contains(Self.quote) && !suppressed.contains(Self.quote)
+    self.armedAt = armedAt
   }
 
   /// Drop pending taps, release only accepted output, and keep swallowing owned physical pairs.
   mutating func replace(with layer: Remap.MomentaryLayer?, flags: CGEventFlags, post: Post) -> Bool {
     _ = session.updateLayer(nil)
+    guard releaseOutput(flags: flags, post: post) else { return false }
+
+    _ = session.updateLayer(layer)
+    return true
+  }
+
+  mutating func releaseOutput(flags: CGEventFlags, post: Post) -> Bool {
     do {
-      let target = self.target
+      let target = target
+      let quoteFlags = quoteFlags
       try delivery.recover { edge in
-        if let target { try post(edge, Self.flags(for: edge, from: flags), target) }
+        if let target {
+          let modifiers = edge.keyCode == Self.quote ? quoteFlags ?? flags : flags
+          try post(edge, Self.flags(for: edge, from: modifiers), target)
+        }
       }
       self.target = nil
-      _ = session.updateLayer(layer)
+      self.quoteFlags = nil
       return true
     } catch {
       return false
@@ -85,6 +129,34 @@ struct MomentaryLayerInput {
     if let target, target != frontmost, layer != nil {
       failed = !replace(with: layer, flags: flags, post: post)
     }
+    if reconciledReleases.contains(code) {
+      if raw.type == .keyUp {
+        reconciledReleases.remove(code)
+        if code == Self.quote { quotePassedThrough = false }
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+        return (false, failed)
+      }
+      if raw.isRepeat || raw.event.timestamp < armedAt { return (false, failed) }
+      reconciledReleases.remove(code)
+    }
+    if code == Self.quote, quotePassedThrough {
+      if raw.type == .keyUp {
+        quotePassedThrough = false
+        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+      }
+      return (true, failed)
+    }
+    if raw.type == .keyDown, !raw.isRepeat, !suppressed.contains(code) {
+      if layer != nil, raw.event.timestamp < armedAt {
+        // A queued down from before arming must only establish a forwarded physical pair.
+        _ = session.receive(.init(keyCode: code, phase: .repeated), at: time)
+        return (true, failed)
+      }
+      if code == layer?.sourceKeyCode, frontmost == nil {
+        quotePassedThrough = true
+        return (true, failed)
+      }
+    }
 
     // A second down from a still-suppressed key can be marked as fresh.
     let phase: Remap.Event.Phase = if raw.type == .keyUp { .up } else if raw.isRepeat || suppressed.contains(code) {
@@ -97,19 +169,26 @@ struct MomentaryLayerInput {
       suppressed.insert(code)
     }
 
-    if phase == .down, code == layer?.sourceKeyCode, !decision.forwardsInput, target == nil {
-      target = frontmost
-      if target == nil { _ = replace(with: layer, flags: flags, post: post) }
+    if phase == .down, code == layer?.sourceKeyCode, !decision.forwardsInput {
+      if target == nil { target = frontmost }
+      quoteFlags = flags
     }
     if let target, !decision.output.isEmpty {
       do {
-        try delivery.send(decision.output) { try post($0, Self.flags(for: $0, from: flags), target) }
+        let quoteFlags = quoteFlags
+        try delivery.send(decision.output) { edge in
+          let modifiers = edge.keyCode == Self.quote ? quoteFlags ?? flags : flags
+          try post(edge, Self.flags(for: edge, from: modifiers), target)
+        }
       } catch {
         _ = replace(with: nil, flags: flags, post: post)
         failed = true
       }
     }
-    if !awaitsSuppressedRelease, !delivery.needsRecovery { target = nil }
+    if !awaitsSuppressedRelease, !delivery.needsRecovery {
+      target = nil
+      quoteFlags = nil
+    }
     return (decision.forwardsInput, failed)
   }
 

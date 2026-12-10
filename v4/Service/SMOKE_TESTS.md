@@ -1186,3 +1186,22 @@ whether the range is a caret. This mode does not read the text or post clicks.
 For Xcode, focus a source editor with a selection and use `--xcode-anchors`
 instead of `--bounds`. The log reports the leading, center, and trailing
 target points without editing the document or posting clicks.
+
+### Saved Stage Manager Next/Previous (physical check)
+
+Use a disposable session with two Stage Manager groups on the same Space.
+In the active group, open at least three windows larger than 300 × 200 points
+across two apps. Leave another large window in the other group. Run the two
+saved commands manually from a surface that keeps the source app frontmost.
+
+1. Run Next repeatedly. Verify the focused window (including its owner),
+   wraparound, and whether the other group stays out of the cycle. This is a
+   check of the legacy visibility heuristic on this OS, not a membership guarantee.
+2. Click a different eligible window, then run Previous: focus should return
+   to the window you just left. Close or minimize that predecessor and repeat;
+   Previous should fall back to the preceding surviving ring entry.
+3. Close or minimize windows while cycling. Windows gone before selection
+   should drop out of the ring; a window that disappears after selection
+   should not be replaced mid-attempt. Separately, add a delay to the saved
+   command and switch apps during it: the command should leave focus alone.
+   Switch Spaces and confirm old focus history is not reused.

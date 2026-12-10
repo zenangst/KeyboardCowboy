@@ -93,7 +93,7 @@ func `file source snapshot rejects invalid UTF-8 or nontext source bytes`(_ byte
   }
 }
 
-private func withSnapshotDirectory(_ body: (URL) throws -> Void) throws {
+func withSnapshotDirectory(_ body: (URL) throws -> Void) throws {
   let manager = FileManager.default
   // The system temporary directory can be spelled through the /var symlink.
   let path = try #require(realpath(manager.temporaryDirectory.path, nil))

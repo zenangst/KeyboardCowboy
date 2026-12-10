@@ -18,7 +18,7 @@ private func fixture() throws -> ModifierRemapInput {
   let rule = Remap.Rule(
     source: .escape, tapKeyCode: source, holdModifier: control, holdDuration: .milliseconds(200),
   )
-  _ = input.session.updateRule(try #require(rule))
+  _ = input.session.updateRule(rule)
   return input
 }
 
@@ -85,15 +85,11 @@ func `disabling drains held escape even after a failed cleanup`(cleanupFails: Bo
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: source, keyDown: down))
     event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
     return router.route(event, type: event.type) { raw in
-      do {
-        let forwards = try input.route(raw, at: .milliseconds(300), draining: true, delivery: &delivery) { _, _ in
-          Issue.record("Draining Escape must not post replacement input")
-        }
-        return forwards ? .passThrough : .suppress
-      } catch {
-        Issue.record("Could not route a drained Escape edge: \(error)")
-        return .passThrough
+      let decision = input.route(raw, at: .milliseconds(300), draining: true, delivery: &delivery) { _, _ in
+        Issue.record("Draining Escape must not post replacement input")
       }
+      #expect(!decision.failed)
+      return decision.forwards ? .passThrough : .suppress
     }
   }
 
@@ -194,14 +190,11 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
     if !servicePID { event.setIntegerValueField(.eventSourceUnixProcessID, value: 0) }
     return router.route(event, type: event.type) { raw in
       let forwards = KeyboardActivation.route(raw) { raw in
-        do {
-          return try input.route(raw, at: .milliseconds(milliseconds), delivery: &delivery) { edge, _ in
-            submitted.append(edge)
-          }
-        } catch {
-          Issue.record("Could not route physical input: \(error)")
-          return true
+        let decision = input.route(raw, at: .milliseconds(milliseconds), delivery: &delivery) { edge, _ in
+          submitted.append(edge)
         }
+        #expect(!decision.failed)
+        return decision.forwards
       } match: { logical in
         offered.append(logical.keyCode)
         if let signature = KeyboardActivation.signature(for: logical),

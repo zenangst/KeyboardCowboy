@@ -4,17 +4,23 @@ import CoreGraphics
 
 public extension Mouse {
   /// The saved-workflow host supplies a resolver and a verified, PID-directed
-  /// submitter. Absolute coordinates are out of scope.
+  /// submitter. Absolute coordinates require a separate verified submitter.
   @MainActor
   static func executeSavedClick(
     _ command: Command.Mouse,
     resolve: (Anchor) async throws -> CGPoint?,
+    submitVerifiedAbsoluteClick: ((ClickKind, Int, Int) async throws -> Bool)? = nil,
     submitVerifiedClick: (ClickKind, CGPoint) async throws -> Bool,
   ) async throws -> Bool {
     guard command.meta.isEnabled else { return false }
 
     let (kind, anchor) = executionTarget(for: command.kind)
-    if case .custom = anchor { return false }
+    if case let .custom(x, y) = anchor {
+      guard let submitVerifiedAbsoluteClick else { return false }
+
+      try Task.checkCancellation()
+      return try await submitVerifiedAbsoluteClick(kind, x, y)
+    }
 
     return try await execute(kind, resolve: {
       guard let point = try await resolve(anchor),

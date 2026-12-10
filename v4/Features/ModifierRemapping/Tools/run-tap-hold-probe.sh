@@ -3,11 +3,12 @@ set -eu
 
 mode=--tap-hold
 usage() {
-  echo "Usage: sh $0 [--build-only | --escape | --quote-keypad <letter-keycode> <keypad-digit>]" >&2
+  echo "Usage: sh $0 [--build-only | --escape | --quote-keypad <letter-keycode> <keypad-digit> | --tab-fn]" >&2
   exit 2
 }
 case "$#:${1:-}" in
   1:--escape) mode=--escape-tap-hold ;;
+  1:--tab-fn) mode=--tab-fn ;;
   1:--build-only|0:|1:) ;;
   3:--quote-keypad) mode=--quote-keypad ;;
   *) usage ;;

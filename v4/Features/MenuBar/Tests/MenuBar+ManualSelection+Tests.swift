@@ -1,4 +1,5 @@
 import Commands
+import CoreGraphics
 import Foundation
 @testable import MenuBarFeature
 import Testing
@@ -84,6 +85,92 @@ func `manual selection presses once even when action fails`(failPress: Bool) thr
     try select()
   }
   #expect(events == ["verified", "pressed"])
+}
+
+@Test func `ordinary manual menu selection does not require a focused window`() throws {
+  var appChecks = 0
+  try MenuBar.verifySelectionTarget(
+    verifyApplication: { appChecks += 1 }, expectedWindowID: nil,
+    focusedWindowID: { Issue.record("Unexpected focused-window read"); return nil },
+  )
+  #expect(appChecks == 1)
+}
+
+@Test(arguments: [CGWindowID?.some(17), .some(18), nil])
+func `pinned menu press requires the original focused window`(focusedWindowID: CGWindowID?) throws {
+  var events: [String] = []
+  func select() throws {
+    try MenuBar.pressManualItem(
+      isMenuItem: true, isLeaf: true, isEnabled: true,
+      verifyTarget: {
+        try MenuBar.verifySelectionTarget(
+          verifyApplication: { events.append("app") }, expectedWindowID: 17,
+          focusedWindowID: { events.append("window"); return focusedWindowID },
+        )
+      },
+      perform: { action in
+        guard case .press = action else { Issue.record("Expected AXPress"); return }
+
+        events.append("press")
+      },
+    )
+  }
+
+  if focusedWindowID == 17 {
+    try select()
+    #expect(events == ["app", "window", "app", "press"])
+  } else {
+    #expect(throws: MenuBar.ManualSelectionError.focusedWindowChanged) { try select() }
+    #expect(events == ["app", "window"])
+  }
+}
+
+@Test(arguments: [false, true])
+func `pinned menu verifies the same process before and after reading focused window`(changedDuringRead: Bool) {
+  let target = MenuBar.ManualTarget(processIdentifier: .max, launchDate: Date(timeIntervalSince1970: 1))
+  let replacement = MenuBar.ManualTarget(processIdentifier: .max, launchDate: Date(timeIntervalSince1970: 2))
+  var frontmost = changedDuringRead ? target : replacement
+  var windowReads = 0
+
+  #expect(throws: MenuBar.ManualSelectionError.frontmostTargetChanged) {
+    try MenuBar.pressManualItem(
+      isMenuItem: true, isLeaf: true, isEnabled: true,
+      verifyTarget: {
+        try MenuBar.verifySelectionTarget(
+          verifyApplication: { try target.verify(frontmost: frontmost) }, expectedWindowID: 17,
+          focusedWindowID: {
+            windowReads += 1
+            frontmost = replacement
+            return 17
+          },
+        )
+      },
+      perform: { _ in Issue.record("Unexpected action") },
+    )
+  }
+  #expect(windowReads == (changedDuringRead ? 1 : 0))
+}
+
+@Test func `pinned menu propagates an AX window read failure without pressing or retrying`() {
+  enum ReadFailure: Error { case cannotComplete }
+  var windowReads = 0
+
+  #expect(throws: ReadFailure.cannotComplete) {
+    try MenuBar.pressManualItem(
+      isMenuItem: true, isLeaf: true, isEnabled: true,
+      verifyTarget: {
+        try MenuBar.verifySelectionTarget(
+          verifyApplication: {}, expectedWindowID: 17,
+          focusedWindowID: {
+            windowReads += 1
+            throw ReadFailure.cannotComplete
+          },
+        )
+      },
+      perform: { _ in Issue.record("Unexpected action") },
+    )
+  }
+  #expect(windowReads == 1)
 }
 
 @MainActor
