@@ -158,6 +158,7 @@ extension ConfigurationFile {
       let plainPrefix: Bool
       let unconditional: Bool
       let marker: ImportedKeyboardRoute?
+      let menu: ImportedKeyboardRoute?
     }
     let selection = configuration.preferredImportedKeyboardGroupIDs ?? []
     let unique = Set(selection)
@@ -248,6 +249,9 @@ extension ConfigurationFile {
           ? workflow.originalSwitchSpaceWebApp : nil
         let appFocus = group.rule == nil && signatures.count == 1 ? workflow.originalAppFocus : nil
         let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
+        let menu = scope.bundle != nil && scope.supported && signatures.count == 1 &&
+          fields?["allowRepeat"] as? Bool == false ? workflow.originalMenuBar : nil
+        let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
         let globalOpenSequence = group.rule == nil && webSequence
@@ -305,8 +309,8 @@ extension ConfigurationFile {
                   signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
                   signatures.allSatisfy({ $0.keyCode <= 50 }) || (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil),
                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil, counts[workflow.id] == 1, !workflow.id.isEmpty,
-                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || systemAction != nil || openDestination || sharedDestinationSequence || hide != nil ||
+                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil || isMenu, counts[workflow.id] == 1, !workflow.id.isEmpty,
+                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
                   applicationSequence ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil
@@ -339,7 +343,7 @@ extension ConfigurationFile {
           claims[root, default: []].append(.init(id: workflow.id, bundle: bundle,
                                                  path: signatures.count == shortcuts.count ? signatures : nil,
                                                  preferred: preferred.contains(group.id), eligibleScope: scope.supported && scope.claims.count == 1,
-                                                 hasExactScope: scope.supported || scope.excluded != nil, route: sharedDestinationSequence ? nil : route,
+                                                 hasExactScope: scope.supported || scope.excluded != nil, route: isMenu || sharedDestinationSequence ? nil : route,
                                                  literalShell: shellOnly && route != nil && workflow.commands.first?.editableLiteralInlineShell != nil,
                                                  fixedOutput: workflow.commands.first?.fixedKeyboardOutput == true,
                                                  savedFocus: savedFocus != nil,
@@ -347,7 +351,8 @@ extension ConfigurationFile {
                                                  sharedDestinationSequence: sharedDestinationSequence ? route : nil,
                                                  functionDestination: folderSequence || (applicationSequence && signatures.count == 2), applicationDestination: applicationSequence && signatures.count == 2,
                                                  plainPrefix: fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true,
-                                                 unconditional: group.userModes == nil, marker: workflow.importedKeyboardRoute))
+                                                 unconditional: group.userModes == nil, marker: workflow.importedKeyboardRoute,
+                                                 menu: isMenu ? route : nil))
         }
       }
     }
@@ -397,6 +402,20 @@ extension ConfigurationFile {
                              guardedPrecedingKeys: entry.route.guardedPrecedingKeys)
         }
         continue
+      }
+      if !heldOnly, !family.contains(where: \.preferred), workspaceRootFlags[root.keyCode] == nil {
+        let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
+        for claim in family {
+          guard let menu = claim.menu, !continuations.contains(nil),
+                menu.allowedBundles.allSatisfy({ bundle in
+                  !continuations.contains(bundle) &&
+                    family.last(where: { $0.bundle == bundle })?.id == claim.id &&
+                    family.filter { $0.bundle == nil || $0.bundle == bundle }
+                    .allSatisfy { $0.unconditional && $0.hasExactScope }
+                }), !requireMarker || claim.marker == menu else { continue }
+
+          result[claim.id] = menu
+        }
       }
       // A single global application action may own the root outside every scoped claim.
       // Also exclude unresolved sequence continuations: their prefixes may have passed through.
@@ -756,6 +775,20 @@ extension ConfigurationDocument.Workflow {
 }
 
 public extension ConfigurationDocument.Workflow {
+  var originalMenuBar: Command.MenuBar? {
+    let enabled = commands.filter(\.isEffectivelyEnabled)
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          enabled.count == 1, let row = enabled.first, let command = row.editableMenuBarCommand,
+          command.application == nil, command.meta.delay == nil, command.meta.notification == nil,
+          command.meta.variableName == nil, let payload = row.legacyPayload,
+          let original = try? JSONDecoder().decode([String: Command.MenuBar].self, from: Data(payload.source.utf8)),
+          original["menuBarCommand"] == command, case let .steps(steps) = executionSupport, steps.count == 1
+    else { return nil }
+
+    return command
+  }
+
   var originalSystemAction: (kind: String, meta: Command.Metadata)? {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
@@ -856,8 +889,11 @@ public extension ConfigurationDocument.Workflow {
   var hasNativeImportedKeyboardAction: Bool {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          commands.count == 1, let row = commands.first, row.legacyPayload == nil, row.isEffectivelyEnabled,
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
           case let .steps(steps) = executionSupport, steps.count == 1 else { return false }
+
+    if importedOriginalWindowFullscreen != nil { return true }
+    guard row.legacyPayload == nil else { return false }
 
     switch steps[0] {
     case .navigation, .dismissNotification: return true
@@ -932,6 +968,30 @@ public extension ConfigurationDocument.Workflow {
 }
 
 private extension ConfigurationDocument.Workflow {
+  var importedOriginalWindowFullscreen: Command.WindowManagement? {
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
+          row.kind == "windowManagementCommand",
+          case let .windowManagement(command) = row.content,
+          let source = row.legacyPayload?.source,
+          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
+          let envelope = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
+          Set(envelope.keys) == ["windowManagementCommand"],
+          let payload = envelope["windowManagementCommand"] as? [String: Any],
+          Set(payload.keys) == ["animationDuration", "kind", "meta"],
+          let duration = payload["animationDuration"] as? NSNumber,
+          CFGetTypeID(duration) != CFBooleanGetTypeID(), duration.doubleValue == 0,
+          case .fullscreen = command.kind,
+          command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
+          let archived = try? JSONDecoder().decode([String: Command.WindowManagement].self, from: Data(source.utf8)),
+          archived["windowManagementCommand"] == command,
+          case let .steps(steps) = executionSupport, steps.count == 1
+    else { return nil }
+
+    return command
+  }
+
   func originalReplacement(layout: KeyCodeSystem.Layout.LegacyShortcutLookup, allowFixed: Bool, tap: Bool = false, allowDelay: Bool = false) -> ConfigurationFile.ImportedKeyboardRoute.Key? {
     let rows = tap ? commands.filter(\.isEffectivelyEnabled) : commands
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
@@ -975,6 +1035,7 @@ private extension ConfigurationDocument.Workflow {
     switch executionSupport {
     case .steps:
       if importedOriginalWindowFocus != nil { return true }
+      if importedOriginalWindowFullscreen != nil { return true }
       guard let open = reviewedOriginalOpen, command.editableOpenAppCommand != nil else { return false }
 
       return open.command.meta.delay == nil && open.command.meta.notification == nil && open.command.meta.variableName == nil

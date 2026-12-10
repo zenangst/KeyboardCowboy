@@ -5,11 +5,11 @@ import Testing
 
 struct LegacyWindowManagementRouteTests {
   @Test(arguments: [
-    #"{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}}"#,
-    #"{"decreaseSize":{"by":100,"direction":"bottom","constrainedToScreen":true}}"#,
-    #"{"fullscreen":{"padding":8}}"#,
+    (#"{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}}"#, false),
+    (#"{"decreaseSize":{"by":100,"direction":"bottom","constrainedToScreen":true}}"#, false),
+    (#"{"fullscreen":{"padding":8}}"#, true),
   ])
-  func `runnable window step cannot stand in for the repeating MouseDef-aware shortcut`(_ kind: String) async throws {
+  func `only native fullscreen has a safe imported keyboard action`(_ kind: String, _ canImport: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let json = """
@@ -31,7 +31,6 @@ struct LegacyWindowManagementRouteTests {
     }
 
     let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    #expect(workflow.importedKeyboardRoute == nil)
-    #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)[workflow.id] == nil)
+    #expect((file.legacyKeyboardRoutes(layout: layout, requireMarker: false)[workflow.id] != nil) == canImport)
   }
 }

@@ -120,6 +120,29 @@ private let source = #"""
   #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == false)
 }
 
+@Test func activationApprovalPreservesTheRawRetainedScriptPayload() async throws {
+  let legacy = """
+  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"workflow","name":"Workflow","commands":[
+      {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf 'kept'"}},"meta":{"id":"script","name":"Script","enabled":true},"future":1.2300}}
+    ]}
+  ]}]}]
+  """
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try Data(legacy.utf8).write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  let originalPayload = try #require(pending.file?.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?.source)
+  let approval = try await ConfigurationWriter.prepareActivationApproval(in: pending)
+  let approved = try #require(approval.document.file)
+
+  #expect(!approved.requiresActivationReview)
+  #expect(approved.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?.source == originalPayload)
+  var expected = try #require(JSONSerialization.jsonObject(with: pending.source) as? [String: Any])
+  expected["requiresActivationReview"] = false
+  #expect(try NSDictionary(dictionary: expected).isEqual(JSONSerialization.jsonObject(with: approval.document.source)))
+}
+
 @Test func keyboardActivationRequiresAnExplicitSupportedChord() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#,

@@ -4,6 +4,7 @@ import Commands
 @testable import Configuration
 import KeyboardTriggers
 import KeyCodeSystem
+@testable import MachPortSystem
 @testable import ServiceApp
 import ServiceIPC
 import Testing
@@ -135,6 +136,106 @@ struct LegacyKeyboardMigrationTests {
     // An edit after import cannot install a reviewed branch alongside a changed sibling.
     conflicting.configurations[0].groups[0].workflows[2].trigger = try active.workflowForRun("one").trigger
     #expect(Set(conflicting.approvedImportedKeyboardRoutes(layout: layout).keys) == ["single"])
+  }
+
+  @Test func `nonrepeating scoped menu dispatches captured application only`() async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItems":{"name":"Choose","fallbackName":"Select"}}]}}"#
+    let key = #"{"key":"g","modifiers":["@"]}"#
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let fixture = row("menu", key, command: menu, options: #""allowRepeat":false,"#)
+    let draft = try await imported([fixture], bundle: bundle)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(draft.document.file?.approvedImportedKeyboardRoutes(layout: layout).isEmpty == true)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    let file = try #require(approved.file)
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["menu"])
+    let workflow = try #require(file.configurations.flatMap(\.groups).flatMap(\.workflows).first { $0.id == "menu" })
+    #expect(workflow.originalMenuBar != nil)
+    #expect(workflow.importedKeyboardRoute == route)
+    let signature = try #require(route.keys.first?.signature)
+    var picks: [(Command.MenuBar, NSRunningApplication)] = []
+    let runner = ServiceRunner(frontmostApplication: { NSRunningApplication(processIdentifier: app.processIdentifier) }, hasAccessibility: { true },
+                               isApplicationRunning: { _ in true },
+                               pickOriginalMenuBar: { command, target in
+                                 picks.append((command, target))
+                                 return true
+                               }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    #expect(try await runner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                 matchedApplication: app) == .succeeded)
+    #expect(picks.count == 1)
+    picks.removeAll()
+
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { id, pid in
+                       do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
+                       catch { Issue.record(error) }
+                     }, runMatchedMenu: { id, target in
+                       do {
+                         #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier),
+                                                      matchedApplication: target) == .succeeded)
+                       } catch { Issue.record(error) }
+                     })
+
+    let context = try #require(tap)
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: true))
+    event.flags = CGEventFlags(rawValue: signature.flags)
+    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    #expect(context.deliver(type: .keyDown, event: event) == nil)
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    #expect(context.deliver(type: .keyDown, event: event) == nil)
+    event.type = .keyUp
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+    #expect(context.deliver(type: .keyUp, event: event) != nil)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while picks.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(picks.count == 1)
+    #expect(picks.first?.0.tokens == [.menuItem(name: "File"), .menuItems(name: "Choose", fallbackName: "Select")])
+    #expect(picks.first?.1 == app)
+
+    try await Task.sleep(for: .milliseconds(50))
+    let otherApp = try #require(NSWorkspace.shared.runningApplications.first { $0.processIdentifier != app.processIdentifier && !$0.isTerminated })
+    let switchedRunner = ServiceRunner(frontmostApplication: { otherApp }, hasAccessibility: { true },
+                                       pickOriginalMenuBar: { _, _ in Issue.record("Picked after app switch"); return true },
+                                       openEditor: {})
+    defer { switchedRunner.stop() }
+    switchedRunner.loadConfiguration(approved)
+    #expect(try await switchedRunner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                         matchedApplication: app) == .noOp)
+    #expect(picks.count == 1)
+    let noFrontmostRunner = ServiceRunner(frontmostApplication: { nil }, hasAccessibility: { true },
+                                          pickOriginalMenuBar: { _, _ in Issue.record("Picked with no frontmost app"); return true },
+                                          openEditor: {})
+    defer { noFrontmostRunner.stop() }
+    noFrontmostRunner.loadConfiguration(approved)
+    #expect(try await noFrontmostRunner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                            matchedApplication: app) == .noOp)
+    #expect(picks.count == 1)
+    let terminatedRunner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true },
+                                         isApplicationRunning: { _ in false },
+                                         pickOriginalMenuBar: { _, _ in Issue.record("Picked after process termination"); return true },
+                                         openEditor: {})
+    defer { terminatedRunner.stop() }
+    terminatedRunner.loadConfiguration(approved)
+    #expect(try await terminatedRunner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                           matchedApplication: app) == .noOp)
+    #expect(picks.count == 1)
+    #expect(try await runner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                 matchedApplication: app) == .succeeded)
+    #expect(picks.count == 2)
+
+    let repeatDraft = try await imported([row("repeat-menu", key, command: menu)], bundle: bundle)
+    let repeatFile = try #require(await ConfigurationWriter.prepareActivationApproval(in: repeatDraft.document).document.file)
+    #expect(repeatFile.approvedImportedKeyboardRoutes(layout: layout)["repeat-menu"] == nil)
   }
 
   @Test func `retired stage modifier migrates without bypassing original shortcut review`() async throws {

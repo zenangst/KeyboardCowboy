@@ -41,6 +41,7 @@ final class ServiceRunner {
     case originalSystem(SystemCommand.Action)
     case originalHide(Command.Application)
     case originalApplication(URL, bundleID: String)
+    case originalMenuBar(Command.MenuBar)
     case originalApplicationOpen(Command.Application, requiresRegisteredURL: Bool = false)
     case originalOpen(Command.Open)
     case originalKeyTap(ConfigurationFile.ImportedKeyboardRoute.Key)
@@ -80,6 +81,7 @@ final class ServiceRunner {
       case let .focus(kind): kind.isStageCycle
       case .shortcut, .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement, .activateLastApplication,
            .savedSystem, .legacyUserMode, .keyboardSequence: true
+      case .originalMenuBar: false
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
       default: false
       }
@@ -289,11 +291,14 @@ final class ServiceRunner {
   private let frontmostApplication: @MainActor @Sendable () -> NSRunningApplication?
   private let hasAccessibility: () -> Bool
   private let canPost: () -> Bool
+  private let isApplicationRunning: (NSRunningApplication) -> Bool
+  private let pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)?
 
   init(
     frontmostApplication: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
     canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+    isApplicationRunning: @escaping (NSRunningApplication) -> Bool = { !$0.isTerminated },
     presentCapsule: (@MainActor (String, SavedCommandCapsule.Event) -> Bool)? = nil,
     makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
     captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws -> [String: String] = {
@@ -302,6 +307,7 @@ final class ServiceRunner {
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     runOriginalWindowFocus: (@MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
+    pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)? = nil,
     openSavedDestination: (@MainActor (URL, String?) async throws -> Bool)? = nil,
     openOriginalDestination: (@MainActor (Command.Open) async throws -> Void)? = nil,
     recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
@@ -316,6 +322,8 @@ final class ServiceRunner {
     self.frontmostApplication = frontmostApplication
     self.hasAccessibility = hasAccessibility
     self.canPost = canPost
+    self.isApplicationRunning = isApplicationRunning
+    self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
     let windows = ServiceWindowCommands()
     let runOriginalWindowFocus = runOriginalWindowFocus ?? windows.runOriginalWindowFocus
@@ -537,6 +545,19 @@ final class ServiceRunner {
               runInOriginal: { try await MenuBar.executeManual(command, in: $0) },
             )
             output = command.name
+          case let .originalMenuBar(command):
+            guard let target = state.keyboardTarget, target.matches(frontmostApplication()) else {
+              changed = false
+              output = command.name
+              break
+            }
+
+            if let pickOriginalMenuBar {
+              changed = try await pickOriginalMenuBar(command, target.application)
+            } else {
+              changed = try await MenuBar.pickOriginal(command.tokens, in: target.application, using: accessibility)
+            }
+            output = command.name
           case let .uiElement(command):
             changed = try await HostInput.pressSavedUIElement(command, in: state.originalFrontmostApplication)
             output = command.name
@@ -601,6 +622,7 @@ final class ServiceRunner {
     editorSnapshot: (ConfigurationLocation, Data)? = nil,
     cliLocation: ConfigurationLocation? = nil,
     keyboardShell: (ConfigurationLocation, InlineShellApproval.Review)? = nil,
+    matchedApplication: NSRunningApplication? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let workflowSession else { throw .workflowsPaused }
@@ -625,6 +647,10 @@ final class ServiceRunner {
 
     var workflow = try savedWorkflow(id)
     var support = file.executionSupport(for: workflow)
+    if case let .keyboardTrigger(pid) = origin, let matchedApplication {
+      guard let current = frontmostApplication(), current == matchedApplication,
+            matchedApplication.processIdentifier == pid, isApplicationRunning(matchedApplication) else { return .noOp }
+    }
     let fromOriginalBinding: Bool
     if case .keyboardTrigger = origin, workflow.importedKeyboardRoute != nil {
       fromOriginalBinding = true
@@ -662,13 +688,16 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
-       route.keyTap != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil || route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil
+       route.keyTap != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil || route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
     {
-      guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
-            file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
-            let bundle = frontmostApplication()?.bundleIdentifier,
-            route.allowedBundles.isEmpty || route.allowedBundles.contains(bundle),
-            route.excludedBundleIdentifiers?.contains(bundle) != true else { throw .unsupportedWorkflow }
+      let routeMatches = (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
+        .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
+      let currentBundle = (matchedApplication ?? frontmostApplication())?.bundleIdentifier
+      let bundleMatches = currentBundle.map { route.allowedBundles.isEmpty || route.allowedBundles.contains($0) } ?? false
+      let bundleExcluded = currentBundle.map { route.excludedBundleIdentifiers?.contains($0) == true } ?? true
+      guard routeMatches, bundleMatches, !bundleExcluded else {
+        throw .unsupportedWorkflow
+      }
     }
 
     let steps: [WorkflowRuntime.Step<Action>]
@@ -731,6 +760,8 @@ final class ServiceRunner {
             let selection = ServiceWindowCommands.SavedFocus(focus.kind) else { throw .unsupportedWorkflow }
 
       steps = [.init(metadata: focus.meta, payload: .originalWindowFocus(selection))]
+    } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let menu = workflow.originalMenuBar {
+      steps = [.init(metadata: menu.meta, payload: .originalMenuBar(menu))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
       steps = [.init(metadata: command.meta, payload: .originalOpen(command))]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
@@ -780,6 +811,7 @@ final class ServiceRunner {
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,
+      matchedApplication: matchedApplication,
     ).outcome
   }
 
@@ -997,6 +1029,7 @@ final class ServiceRunner {
     direct: Bool = false,
     savedRun: (session: UUID, revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
     inlineShellApprovals: [ApprovedInlineShell] = [],
+    matchedApplication: NSRunningApplication? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     let postsInput = steps.contains(where: \.payload.postsInput)
     let submittedTarget = if direct, postsInput, let app = frontmostApplication(), !app.isTerminated {
@@ -1043,8 +1076,9 @@ final class ServiceRunner {
       }
     }
     if case let .keyboardTrigger(pid) = origin {
-      guard let app = originalFrontmostApplication,
-            app.processIdentifier == pid, !app.isTerminated else { return .init(.noOp) }
+      let app = matchedApplication ?? originalFrontmostApplication
+      guard let current = originalFrontmostApplication, current == app, let app,
+            app.processIdentifier == pid, isApplicationRunning(app) else { return .init(.noOp) }
 
       state.keyboardTarget = .init(application: app)
     }

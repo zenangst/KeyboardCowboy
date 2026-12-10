@@ -563,6 +563,13 @@ final class ModifierRemapRuntime {
   }
 
   private func focusChanged(to target: Target?) {
+    if target != host.frontmost(), functionInput.active, functionInput.canFollowFocus, isWorkflowHoldActive,
+       keyboard.isRemappingTapEnabled, activationBlocker == nil, !host.secureInput(),
+       !input.logicalControl, input.session.holdDeadline == nil, host.keyHeld(UInt16(kVK_Tab))
+    {
+      return
+    }
+
     tabArmedAt = DispatchTime.now().uptimeNanoseconds
     if tabTarget != target { followFunctionFocus(to: target) }
     if tabTarget != target {

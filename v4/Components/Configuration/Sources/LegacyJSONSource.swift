@@ -52,6 +52,19 @@ extension ConfigurationWriter {
       return String(data: data, encoding: encoding).map { Data($0.utf8) }
     }
 
+    static func replacingTopLevelBoolean(_ key: String, with value: Bool, in data: Data) -> Data? {
+      guard let utf8 = utf8Data(data) else { return nil }
+
+      var source = Self(utf8)
+      guard let root = source.root(), var fields = source.object(in: root),
+            let range = fields.removeValue(forKey: key),
+            let text = String(data: utf8, encoding: .utf8) else { return nil }
+
+      var result = Data(text.utf8)
+      result.replaceSubrange(range, with: Data((value ? "true" : "false").utf8))
+      return result
+    }
+
     private mutating func hasUniqueObjectKeys(in range: Range<Int>) -> Bool {
       switch Byte(rawValue: bytes[range.lowerBound]) {
       case .objectOpen:

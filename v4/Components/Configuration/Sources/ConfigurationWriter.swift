@@ -138,7 +138,18 @@ public enum ConfigurationWriter {
   }
 
   public static func prepareActivationApproval(in snapshot: ConfigurationDocument) async throws -> Edit {
-    try await prepareEdit(in: snapshot) { $0.requiresActivationReview = false }
+    guard let file = snapshot.file else { throw SaveError.importRequired }
+
+    _ = try editableBytes(in: snapshot, file: file)
+    guard file.requiresActivationReview else {
+      return Edit(source: snapshot.source, document: snapshot)
+    }
+    guard let approved = LegacyJSONSource.replacingTopLevelBoolean(
+      "requiresActivationReview", with: false, in: snapshot.source,
+    )
+    else { throw SaveError.unsupportedSource }
+
+    return Edit(source: snapshot.source, document: try ConfigurationReader.parse(approved))
   }
 
   @concurrent public static func prepareEdit(

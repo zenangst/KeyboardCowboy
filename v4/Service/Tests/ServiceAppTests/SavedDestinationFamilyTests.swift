@@ -1,16 +1,120 @@
 #if DEBUG
   import AppKit
+  import Carbon
   import Commands
   @testable import Configuration
   import KeyboardTriggers
   import KeyCodeSystem
   @testable import MachPortSystem
+  import ModifierRemappingFeature
   @testable import ServiceApp
   import ServiceIPC
   import Testing
 
   @MainActor
   struct SavedDestinationFamilyTests {
+    enum ControlTabCase: CaseIterable {
+      case remappingOff, remappingOn, capsEscapeControl, plainTab, rightControl, noEligibleRoute
+    }
+
+    @Test(arguments: ControlTabCase.allCases)
+    func `Control Tab sequence dispatch preserves remapper fallbacks`(testCase: ControlTabCase) async throws {
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      let app = try #require(NSWorkspace.shared.frontmostApplication)
+      let routeRows = testCase == .noEligibleRoute ? [] : ["y", "i"].map { key in
+        #"{"id":"\#(key)","name":"\#(key)","commands":[{"openCommand":{"path":"https://example.invalid/\#(key)","meta":{"id":"open","name":"Open","enabled":true}}}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"⇥","modifiers":["^"]},{"key":"\#(key)"}]}}}"#
+      }
+      let source = #"[{"id":"c","name":"Control Tab","groups":[{"id":"g","name":"Control Tab","workflows":[\#(routeRows.joined(separator: ","))]}]}]"#
+      let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: url) }
+      try Data(source.utf8).write(to: url)
+      let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
+      var document = imported.document
+      if !routeRows.isEmpty {
+        var file = try #require(imported.document.file)
+        try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+        document = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded())).document
+      }
+
+      var context: MachPortSystem.EventTap.Context?
+      var function = SystemFunctionInput()
+      var escape = ModifierRemapInput()
+      let remapEscape = testCase == .capsEscapeControl
+      if remapEscape {
+        _ = escape.session.updateRule(.init(source: .escape, tapKeyCode: ModifierRemapInput.source,
+                                            holdModifier: .leftControl, holdDuration: .milliseconds(200)))
+      }
+      var escapeDelivery = ModifierRemapping.OutputDelivery()
+      var remapTime = Duration.zero
+      if testCase == .remappingOn || testCase == .plainTab || testCase == .rightControl || testCase == .noEligibleRoute {
+        function.rule = .init()
+      }
+      var emitted: [CGEventFlags] = []
+      let emit: SystemFunctionInput.Emit = { _, _, flags, _ in emitted.append(flags) }
+      var matches: [String] = []
+      let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+        .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+              operations: .init(start: { _, _, newContext in context = newContext; return newContext }, stop: { _, _, _ in }))
+      }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false },
+      postReplay: { _, _ in Issue.record("Unexpected replay") })
+      try keyboard.startRemapping(remap: { event in
+        let eligible = !escape.logicalControl && escape.session.holdDeadline == nil
+        if let forwards = try? function.route(event, eligible: eligible, emit: emit) { return forwards }
+        guard remapEscape else { return true }
+
+        remapTime += .milliseconds(10)
+        return (try? escape.route(event, at: remapTime, delivery: &escapeDelivery) { _, _ in }.forwards) ?? false
+      }, forwardsContinuation: { function.forwardingContinuation }, finishMatch: { event, forwards in
+        (try? function.finishMatch(event, forwards: forwards, emit: emit)) ?? false
+      }, onDisruption: { _ in })
+      defer { keyboard.stop(); keyboard.stopRemapping() }
+      keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }) { id, _ in matches.append(id) }
+      let tap = try #require(context)
+      func send(_ type: CGEventType, _ code: UInt16, _ flags: UInt64) throws -> CGEvent? {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type == .keyDown))
+        event.type = type
+        event.flags = .init(rawValue: flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+        return tap.deliver(type: type, event: event)
+      }
+      let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
+      let flags: UInt64 = switch testCase {
+      case .plainTab: CGEventFlags.maskNonCoalesced.rawValue
+      case .rightControl:
+        try #require(compiler.signature(for: .init(key: "⇥", modifiers: [.rightControl]))).flags
+      default:
+        try #require(compiler.signature(for: .init(key: "⇥", modifiers: [.leftControl]))).flags
+      }
+      if testCase == .remappingOff || testCase == .remappingOn || remapEscape {
+        let route = try #require(document.file?.approvedImportedKeyboardRoutes(layout: layout)["y"])
+        if remapEscape {
+          #expect(try send(.keyDown, UInt16(kVK_Escape), CGEventFlags.maskNonCoalesced.rawValue) == nil)
+        } else {
+          _ = try send(.flagsChanged, UInt16(kVK_Control), flags)
+        }
+        let rootFlags = remapEscape ? CGEventFlags.maskNonCoalesced.rawValue : flags
+        #expect(try send(.keyDown, route.keys[0].code, rootFlags) == nil)
+        #expect(try send(.keyUp, route.keys[0].code, rootFlags) == nil)
+        if remapEscape {
+          #expect(try send(.keyUp, UInt16(kVK_Escape), CGEventFlags.maskNonCoalesced.rawValue) == nil)
+        } else {
+          _ = try send(.flagsChanged, UInt16(kVK_Control), CGEventFlags.maskNonCoalesced.rawValue)
+        }
+        #expect(try send(.keyDown, route.keys[1].code, route.keys[1].flags) == nil)
+        #expect(try send(.keyUp, route.keys[1].code, route.keys[1].flags) == nil)
+        for _ in 0 ..< 100 where matches.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(matches == ["y"])
+      } else {
+        #expect(try send(.keyDown, UInt16(kVK_Tab), flags) == nil)
+        #expect(function.active)
+        try function.advance(at: #require(function.deadline), emit: emit)
+        #expect(emitted.count == 1 && emitted[0].contains(.maskSecondaryFn))
+        #expect(try send(.keyUp, UInt16(kVK_Tab), flags)?.type == .flagsChanged)
+        #expect(!function.active && matches.isEmpty)
+      }
+    }
+
     @Test func `individually reviewed website leaves preserve the saved command and leave unsupported siblings unavailable`() async throws {
       let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
       let defaultDestination = #"{"openCommand":{"path":"https://example.invalid/a%2Fb?q=x+y#anchor","meta":{"id":"default","name":"Default","enabled":true,"notification":"capsule"}}}"#

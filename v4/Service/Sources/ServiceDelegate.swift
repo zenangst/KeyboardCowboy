@@ -333,6 +333,20 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
           log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
         }
       },
+      runMatchedMenu: { [weak self] id, application in
+        guard let self else { return }
+
+        do throws(ServiceIPC.Failure) {
+          let outcome = try await runner.run(
+            id,
+            origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
+            matchedApplication: application,
+          )
+          log.info("Keyboard menu activation finished: \(outcome.rawValue, privacy: .public)")
+        } catch {
+          log.info("Keyboard menu activation did not run: \(error.rawValue, privacy: .public)")
+        }
+      },
     )
   }
 

@@ -1,4 +1,5 @@
 import AccessibilitySystem
+import AppKit
 import Commands
 
 public enum MenuBar {
@@ -29,6 +30,23 @@ public enum MenuBar {
     let underlying: any Error
   }
 
+  /// Executes an imported v3 menu path without retargeting if the foreground app changes.
+  public static func pickOriginal(
+    _ tokens: [Token], in application: NSRunningApplication, using accessibility: AccessibilitySystem.Client,
+  ) async throws -> Bool {
+    let target = ManualTarget(application)
+    guard target.isVerifiable else { throw ManualSelectionError.frontmostTargetChanged }
+
+    try target.verify(frontmost: ManualTarget.frontmost())
+
+    return try await accessibility.withApplication(processIdentifier: target.processIdentifier) { session in
+      try execute(tokens, in: session, budget: .init(), firstChildFallbackOnly: true) {
+        try target.verify(frontmost: ManualTarget.frontmost())
+        try session.perform(.pick, on: $0)
+      }
+    }
+  }
+
   static func executeAttempt(
     _ tokens: [Token], processIdentifier: Int32,
     using accessibility: AccessibilitySystem.Client,
@@ -53,11 +71,12 @@ public enum MenuBar {
 
   static func execute(
     _ tokens: [Token], in session: AccessibilitySystem.Session, budget: AccessibilitySystem.TraversalBudget,
+    firstChildFallbackOnly: Bool = false,
     select: (AccessibilitySystem.Element) throws -> Void,
     mapReadError: (any Error) -> any Error = { $0 },
   ) throws -> Bool {
     try execute(
-      tokens, budget: budget, root: session.menuBar,
+      tokens, budget: budget, firstChildFallbackOnly: firstChildFallbackOnly, root: session.menuBar,
       children: { element in try optional { try session.children(of: element) } ?? [] },
       enabled: { element in try optional { try session.read(.enabled, of: element) } ?? false },
       title: { element in try optional { try session.read(.title, of: element) } },
@@ -68,6 +87,7 @@ public enum MenuBar {
   static func execute<Node: Hashable>(
     _ tokens: [Token],
     budget: AccessibilitySystem.TraversalBudget = .init(),
+    firstChildFallbackOnly: Bool = false,
     root: () throws -> Node?,
     children: (Node) throws -> [Node],
     enabled: (Node) throws -> Bool,
@@ -129,7 +149,7 @@ public enum MenuBar {
               return (item, ancestors.union([parent]))
             }
           }
-          fallback.append(item)
+          if !firstChildFallbackOnly || fallback.isEmpty { fallback.append(item) }
         }
         if !fallback.isEmpty { stack.append((fallback[...], ancestors.union([parent]))) }
       }
@@ -161,8 +181,8 @@ public enum MenuBar {
 private extension MenuBar.Token {
   func matches(_ title: String) -> Bool {
     switch self {
-    case .menuItem(let name): title.hasPrefix(name)
-    case .menuItems(let name, let fallbackName): title.hasPrefix(name) || title.hasPrefix(fallbackName)
+    case let .menuItem(name): title.hasPrefix(name)
+    case let .menuItems(name, fallbackName): title.hasPrefix(name) || title.hasPrefix(fallbackName)
     }
   }
 }
