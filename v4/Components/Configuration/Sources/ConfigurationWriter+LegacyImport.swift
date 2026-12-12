@@ -13,7 +13,9 @@ public extension ConfigurationWriter {
     }
   }
 
-  @concurrent static func prepareLegacyImport(from url: URL) async throws -> LegacyImport {
+  @concurrent static func prepareLegacyImport(
+    from url: URL, shortcutCatalog: @Sendable () async -> [(name: String, id: UUID)] = { [] },
+  ) async throws -> LegacyImport {
     let data = try ConfigurationReader.read(from: url)
     let root = try ConfigurationReader.jsonObject(data)
     let groupOnly = ConfigurationReader.isGroupOnly(root)
@@ -21,6 +23,9 @@ public extension ConfigurationWriter {
     var importer = LegacyImporter(source: LegacyJSONSource(data))
     try importer.fill(&configurations, groupOnly: groupOnly)
     var file = ConfigurationFile(configurations: configurations)
+    if configurations.contains(where: { $0.groups.contains { $0.workflows.contains { $0.commands.contains(where: { $0.legacyShortcutName != nil }) } } }) {
+      await file.migrateLegacyShortcutTargets(using: shortcutCatalog())
+    }
     file.migrateLegacyApplicationTriggers()
     await file.migrateLegacyKeyboardTriggers()
     return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)

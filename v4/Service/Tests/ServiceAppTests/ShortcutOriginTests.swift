@@ -14,7 +14,7 @@ import WorkflowRuntime
   let document = try ConfigurationReader.load(from: fixture)
   var dispatched: [String] = []
   let runner = ServiceRunner(frontmostApplication: { nil }, recordAction: { action in
-    if case let .shortcut(command, _) = action { dispatched.append(command.shortcutIdentifier) }
+    if case let .shortcut(id, _) = action { dispatched.append(id.uuidString) }
   }, openEditor: {})
   defer { runner.stop() }
   runner.loadConfiguration(document)
@@ -30,4 +30,12 @@ import WorkflowRuntime
   #expect(dispatched.isEmpty)
   #expect(try await runner.run("child") == .succeeded)
   #expect(dispatched == ["00000000-0000-0000-0000-000000000000"])
+
+  let legacyName = String(decoding: document.source, as: UTF8.self)
+    .replacingOccurrences(of: "00000000-0000-0000-0000-000000000000", with: "Legacy Shortcut Name")
+  try runner.loadConfiguration(ConfigurationReader.parse(Data(legacyName.utf8)))
+  for id in ["child", "parent"] {
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run(id) }
+  }
+  #expect(dispatched.count == 1)
 }

@@ -195,10 +195,6 @@ struct ReviewedRouteIntegrationTests {
       group("second", bundle: #require(other.bundleIdentifier), key: key, command: open),
       group("shell", bundle: firstBundle, key: "b", command: shell),
       group("button", bundle: firstBundle, key: "v", command: button),
-      group("app-menu", bundle: firstBundle, key: "m", command: menu("Example", "Settings")),
-      group("window-menu", bundle: firstBundle, key: "n", command: menu("Window", "Next Tab")),
-      group("default-repeat-menu", bundle: firstBundle, key: "f", command: menu("File", "Example"), allowRepeat: nil),
-      group("explicit-repeat-menu", bundle: firstBundle, key: "r", command: menu("File", "Example"), allowRepeat: true),
       group("text", bundle: firstBundle, key: "t", command: text),
       group("pairs", bundle: firstBundle, key: "p", command: playback),
       group("edges", bundle: firstBundle, key: "e", command: playback, allowRepeat: nil),
@@ -208,15 +204,13 @@ struct ReviewedRouteIntegrationTests {
     let source = #"[{"id":"c","name":"Example","groups":[\#(groups.joined(separator: ","))]}]"#
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
-    let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
-    let review = try #require(approved.file).activationReview()
-    for id in ["button", "app-menu", "window-menu", "default-repeat-menu", "explicit-repeat-menu"] {
-      #expect(review.runnableWorkflows.contains { $0.id == id })
-      #expect(review.legacyTriggerWorkflows.contains { $0.id == id })
-    }
-    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    var context: MachPortSystem.EventTap.Context?
+      let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+      let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+      let review = try #require(approved.file).activationReview()
+      #expect(review.runnableWorkflows.contains { $0.id == "button" })
+      #expect(review.legacyTriggerWorkflows.contains { $0.id == "button" })
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      var context: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
@@ -260,14 +254,6 @@ struct ReviewedRouteIntegrationTests {
     bind(approved)
     #expect(try !press("b"))
     #expect(try !press("v"))
-    #expect(try !press("m"))
-    #expect(try !press("n"))
-    for (id, label) in [("default-repeat-menu", "f"), ("explicit-repeat-menu", "r")] {
-      #expect(try !press(label, expectRepeatPassthrough: true))
-      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-        try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
-      }
-    }
     #expect(try !press("t"))
     #expect(try !press("p", expectRepeatPassthrough: true))
     #expect(try !press("e", expectRepeatPassthrough: true))

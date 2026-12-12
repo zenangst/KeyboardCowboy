@@ -1,4 +1,3 @@
-import AccessibilitySystem
 import AppKit
 import Carbon
 import Commands
@@ -8,49 +7,22 @@ import MachPortSystem
 
 @MainActor
 public extension HostInput {
-  /// Submit bounded key pairs to the original frontmost application only,
-  /// validating its focused window before every pair.
+  enum KeystrokeDelivery: String, Sendable {
+    case systemWide, originalApp
+  }
+
   static func postKeyboardSequence(
-    _ sequence: Command.KeyboardSequence, to application: NSRunningApplication?,
+    _ sequence: Command.KeyboardSequence, delivery: KeystrokeDelivery, to application: NSRunningApplication?,
     using poster: MachPortSystem.KeyboardEventPoster,
   ) async throws -> Bool {
     guard sequence.isValid else { throw SequenceFailure.invalidSequence }
-    guard let application, let launchDate = application.launchDate,
-          application.processIdentifier != getpid() else { return false }
 
-    let pid = application.processIdentifier
-    let accessibility = AccessibilitySystem.Client()
-    func targetIsFrontmost() -> Bool {
-      let active = NSWorkspace.shared.frontmostApplication
-      return active?.processIdentifier == pid && active?.launchDate == launchDate
-    }
-    func focusedWindowID() async throws -> CGWindowID? {
-      try await accessibility.withApplication(processIdentifier: pid) { session in
-        guard let window = try session.focusedWindow() else { return nil }
-
-        return try session.windowIDCandidate(for: window)
-      }
-    }
-
-    func canDeliver() throws -> Bool {
-      guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
-
-      return targetIsFrontmost()
-    }
-    guard try canDeliver(), let window = try await focusedWindowID(), window != 0 else { return false }
-
-    func stillFocused() async throws -> Bool {
-      try await verifyKeyboardTarget(window: window, canDeliver: canDeliver, focusedWindowID: focusedWindowID)
+    let target = KeyboardProcess(application)
+    func stillFocused() -> Bool {
+      delivery.destination(original: target, frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)) != nil
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
-      guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { throw SequenceFailure.postingUnavailable }
-
-      let down = try poster.createEvent(keyCode: code, action: .down, flags: flags)
-      let up = try poster.createEvent(keyCode: code, action: .up, flags: flags)
-      guard targetIsFrontmost() else { throw SequenceFailure.focusChanged }
-
-      down.postToPid(pid)
-      up.postToPid(pid)
+      try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)
     }
     if let legacy = sequence.legacy {
       let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -71,14 +43,58 @@ public extension HostInput {
       try postPair(key.keyCode, KeyCodeSystem.keypad.contains(Int(key.keyCode)) ? flags.union(.maskNumericPad) : flags)
     }
   }
+
+  static func postKeyboardPair(
+    _ code: UInt16, _ flags: CGEventFlags, delivery: KeystrokeDelivery, to application: NSRunningApplication?,
+    using poster: MachPortSystem.KeyboardEventPoster,
+  ) throws {
+    try submitKeyboardPair(code, flags, delivery: delivery, original: KeyboardProcess(application), using: poster)
+  }
 }
 
 extension HostInput {
-  @MainActor
-  static func verifyKeyboardTarget(window: CGWindowID, canDeliver: () throws -> Bool, focusedWindowID: () async throws -> CGWindowID?) async throws -> Bool {
-    guard try canDeliver(), try await focusedWindowID() == window else { return false }
+  struct KeyboardProcess: Equatable {
+    let pid: pid_t
+    let launchDate: Date
 
-    return try canDeliver()
+    init(pid: pid_t, launchDate: Date) {
+      self.pid = pid
+      self.launchDate = launchDate
+    }
+
+    @MainActor
+    init?(_ app: NSRunningApplication?) {
+      guard let app, !app.isTerminated, app.processIdentifier > 0, app.processIdentifier != getpid(),
+            let launchDate = app.launchDate else { return nil }
+
+      self.init(pid: app.processIdentifier, launchDate: launchDate)
+    }
+  }
+
+  enum KeyboardDestination: Equatable {
+    case systemWide, process(pid_t)
+  }
+
+  @MainActor
+  static func submitKeyboardPair(
+    _ code: UInt16, _ flags: CGEventFlags, delivery: KeystrokeDelivery, original: KeyboardProcess?,
+    using poster: MachPortSystem.KeyboardEventPoster,
+    canPost: () -> Bool = { CGPreflightPostEventAccess() && !IsSecureEventInputEnabled() },
+    frontmost: () -> KeyboardProcess? = { KeyboardProcess(NSWorkspace.shared.frontmostApplication) },
+    post: (CGEvent, KeyboardDestination) -> Void = { event, destination in
+      switch destination {
+      case .systemWide: event.post(tap: .cghidEventTap)
+      case let .process(pid): event.postToPid(pid)
+      }
+    },
+  ) throws {
+    let down = try poster.createEvent(keyCode: code, action: .down, flags: flags)
+    let up = try poster.createEvent(keyCode: code, action: .up, flags: flags)
+    guard canPost() else { throw SequenceFailure.postingUnavailable }
+    guard let destination = delivery.destination(original: original, frontmost: frontmost()) else { throw SequenceFailure.focusChanged }
+
+    post(down, destination)
+    post(up, destination)
   }
 
   enum SequenceFailure: Error, Equatable {
@@ -146,5 +162,17 @@ extension HostInput {
       try postPair(key)
     }
     return !keys.isEmpty
+  }
+}
+
+private extension HostInput.KeystrokeDelivery {
+  func destination(original: HostInput.KeyboardProcess?, frontmost: @autoclosure () -> HostInput.KeyboardProcess?) -> HostInput.KeyboardDestination? {
+    switch self {
+    case .systemWide: return .systemWide
+    case .originalApp:
+      guard let original, original == frontmost() else { return nil }
+
+      return .process(original.pid)
+    }
   }
 }

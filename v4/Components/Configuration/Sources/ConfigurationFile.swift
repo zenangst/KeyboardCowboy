@@ -653,7 +653,7 @@ public extension ConfigurationDocument.CommandRow {
 extension ConfigurationDocument.Workflow {
   var hasExplicitActivation: Bool {
     importedKeyboardRoute != nil || reviewedOriginalKeyCode != nil || keyboardActivation != nil || keyboardModeActivation != nil
-      || keyboardSequenceActivation != nil || applicationActivationBundleID != nil
+      || keyboardSequenceActivation != nil || applicationActivationBundleID != nil || applicationCompanionActivation != nil
   }
 
   static var nextWindow: Self {

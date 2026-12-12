@@ -1,6 +1,7 @@
 import Carbon
 import Commands
 import CoreGraphics
+import Foundation
 @testable import HostInput
 import IOKit.hidsystem
 import KeyCodeSystem
@@ -33,33 +34,40 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
 }
 
 @MainActor
-@Test(arguments: [false, true])
-func `interrupted pinned keyboard sequence finishes only the original pair`(secureDuringWindowRead: Bool) async {
-  let original: CGWindowID = 3
-  var focused = original
-  var secure = false
+@Test(arguments: ["system-wide", "original app", "PID reused", "app changed", "no original app", "posting blocked"])
+func `generated key pair uses one validated destination for both edges`(scenario: String) throws {
+  let launch = Date(timeIntervalSince1970: 42)
+  let original = HostInput.KeyboardProcess(pid: 3, launchDate: launch)
+  let frontmost: HostInput.KeyboardProcess = switch scenario {
+  case "PID reused": .init(pid: 3, launchDate: launch + 1)
+  case "system-wide", "app changed": .init(pid: 4, launchDate: launch)
+  default: original
+  }
+  let systemWide = scenario == "system-wide"
+  var destinations: [HostInput.KeyboardDestination] = []
   var edges: [CGEventType] = []
   let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 42)
-  let error: HostInput.SequenceFailure = secureDuringWindowRead ? .postingUnavailable : .focusChanged
-  await #expect(throws: error) {
-    _ = try await HostInput.postSequence(keys, sleep: {
-      if !secureDuringWindowRead { focused += 1 } // Same application, different window.
-    }, stillFocused: {
-      try await HostInput.verifyKeyboardTarget(window: original, canDeliver: {
-        guard !secure else { throw HostInput.SequenceFailure.postingUnavailable }
-
-        return true
-      }, focusedWindowID: {
-        if !edges.isEmpty, secureDuringWindowRead { secure = true }
-        return focused
-      })
-    }, postPair: { key in
-      for action: MachPortSystem.KeyboardEventPoster.KeyAction in [.down, .up] {
-        try edges.append(poster.createEvent(keyCode: key.keyCode, action: action, flags: []).type)
-      }
-    })
+  func submit() throws {
+    try HostInput.submitKeyboardPair(
+      0, [], delivery: systemWide ? .systemWide : .originalApp, original: scenario == "no original app" ? nil : original,
+      using: poster, canPost: { scenario != "posting blocked" }, frontmost: { frontmost },
+      post: { event, destination in
+        edges.append(event.type)
+        destinations.append(destination)
+      },
+    )
   }
-  #expect(edges == [.keyDown, .keyUp])
+  if systemWide || scenario == "original app" {
+    try submit()
+    #expect(edges == [.keyDown, .keyUp])
+    #expect(destinations == Array(repeating: systemWide ? .systemWide : .process(original.pid), count: 2))
+  } else {
+    let error: HostInput.SequenceFailure = scenario == "posting blocked" ? .postingUnavailable : .focusChanged
+    #expect(throws: error) {
+      try submit()
+    }
+    #expect(edges.isEmpty)
+  }
 }
 
 @MainActor

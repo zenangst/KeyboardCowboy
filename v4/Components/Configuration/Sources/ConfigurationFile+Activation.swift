@@ -24,6 +24,8 @@ public extension ConfigurationFile {
   struct ApplicationActivation: Sendable {
     public let workflowID: String
     public let bundleIdentifier: String
+    public let contexts: Set<String>
+    public let companion: Command.Application?
   }
 
   struct KeyboardActivation: Sendable {
@@ -164,7 +166,8 @@ public extension ConfigurationFile {
             }
           }
           let migratedApplicationTrigger = activation.map {
-            $0.workflowID == workflow.id && workflow.legacyFrontmostBundleIdentifier == $0.bundleIdentifier
+            $0.workflowID == workflow.id
+              && (workflow.applicationCompanionActivation != nil || workflow.legacyApplicationTrigger?.bundle == $0.bundleIdentifier)
           } ?? false
           if (workflow.trigger != nil && !migratedApplicationTrigger && workflow.importedKeyboardRoute == nil) || workflow.keyboardShortcuts != nil {
             legacy.append(row)
@@ -601,12 +604,29 @@ public extension ConfigurationFile {
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.
   func applicationActivation(excluding serviceID: String = Self.serviceBundleIdentifier) -> ApplicationActivation? {
-    let candidates: [ApplicationActivation] = explicitActivationWorkflows.compactMap { workflow in
-      guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
-            Self.isExactBundleID(bundleID),
+    var candidates: [ApplicationActivation] = explicitActivationWorkflows.compactMap { workflow in
+      guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID, Self.isExactBundleID(bundleID),
             workflow.executionSupport.supportsApplicationActivation else { return nil }
 
-      return .init(workflowID: workflow.id, bundleIdentifier: bundleID)
+      return .init(workflowID: workflow.id, bundleIdentifier: bundleID, contexts: ["frontMost"], companion: nil)
+    }
+    // A mode definition does not scope a group that has no mode rule.
+    if configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil {
+      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
+        for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
+          guard let activation = workflow.applicationCompanionActivation, workflow.applicationActivationBundleID == nil,
+                activation.bundleIdentifier != serviceID, Self.isExactBundleID(activation.bundleIdentifier),
+                !activation.contexts.isEmpty, Set(activation.contexts).count == activation.contexts.count,
+                let companion = workflow.applicationCompanionCommand, companion == activation.command,
+                companion.application.bundleIdentifier != serviceID,
+                companion.application.bundleIdentifier != activation.bundleIdentifier else { continue }
+
+          candidates.append(.init(
+            workflowID: workflow.id, bundleIdentifier: activation.bundleIdentifier,
+            contexts: Set(activation.contexts.map(\.rawValue)), companion: companion,
+          ))
+        }
+      }
     }
     guard candidates.count == 1, let rule = candidates.first,
           workflowIDCounts[rule.workflowID] == 1 else { return nil }
@@ -630,6 +650,21 @@ public extension ConfigurationFile {
     return id.contains(".") && id.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
       !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)
     }
+  }
+}
+
+extension ConfigurationDocument.Workflow {
+  var applicationCompanionCommand: Command.Application? {
+    let enabled = commands.filter(\.isEffectivelyEnabled)
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          enabled.count == 1, let row = enabled.first, case let .application(command) = row.content,
+          command.action == .open, command.supportsManualExecution,
+          command.modifiers == [.background, .hidden, .onlyIfNotRunning],
+          command.meta.notification == nil, command.meta.delay == nil, command.meta.variableName == nil,
+          command.application.path.hasPrefix("/"), ConfigurationFile.isExactBundleID(command.application.bundleIdentifier) else { return nil }
+
+    return command
   }
 }
 

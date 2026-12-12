@@ -83,9 +83,9 @@ struct ServiceRepeatLastTests {
     try await runner.loadConfiguration(snapshot())
     #expect(try await runner.run(.openFile, argument: Bundle.main.bundleURL.path, includeOutput: false).outcome == .succeeded)
     #expect(try await runner.run("repeat") == .noOp)
-    #expect(try await runner.run(
-      "open", origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated"),
-    ) == .noOp)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("open", origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated"))
+    }
     #expect(try await runner.run("repeat") == .noOp)
   }
 

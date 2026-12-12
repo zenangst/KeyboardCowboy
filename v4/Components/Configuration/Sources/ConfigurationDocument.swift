@@ -42,6 +42,7 @@ public struct ConfigurationDocument: Sendable {
     public var trigger: LegacyJSON?
     /// An explicit v4 rule, including exact frontmost rules retained by the v3 importer.
     public var applicationActivationBundleID: String?
+    public var applicationCompanionActivation: ApplicationCompanionActivation?
     /// An explicit v4 chord; imported legacy shortcuts never populate this field.
     public var keyboardActivation: KeyboardActivation?
     /// Explicit migration of an audited original binding. Older services ignore it.
@@ -55,6 +56,20 @@ public struct ConfigurationDocument: Sendable {
     public var keyboardShortcuts: LegacyJSON?
     public var metadata: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
+
+    public struct ApplicationCompanionActivation: Codable, Sendable {
+      public enum Context: String, Codable, Sendable { case launched, frontMost }
+
+      public let bundleIdentifier: String
+      public let contexts: [Context]
+      public let command: Command.Application
+
+      public init(bundleIdentifier: String, contexts: [Context], command: Command.Application) {
+        self.bundleIdentifier = bundleIdentifier
+        self.contexts = contexts
+        self.command = command
+      }
+    }
 
     public struct KeyboardActivation: Codable, Sendable {
       public enum Modifier: String, Codable, Sendable {

@@ -1,4 +1,5 @@
 import AppKit
+import HostInput
 import SwiftUI
 
 @main
@@ -28,8 +29,22 @@ struct ServiceApp: App {
       }
       .disabled(!preferences.remappingRequested && (remaps.isDraining || remaps.isWorkflowHoldDraining))
       Divider()
+      SettingsLink { Text("Settings…") }
       Button("Quit Keyboard Cowboy v4") { NSApp.terminate(nil) }
         .keyboardShortcut("q")
+    }
+    Settings {
+      let preferences = delegate.preferences
+      Form {
+        Picker("Generated keystrokes", selection: Binding(
+          get: { preferences.keystrokeDelivery },
+          set: { preferences.setKeystrokeDelivery($0) },
+        )) {
+          Text("System-wide").tag(HostInput.KeystrokeDelivery.systemWide)
+          Text("Original app").tag(HostInput.KeystrokeDelivery.originalApp)
+        }
+      }
+      .padding()
     }
   }
 

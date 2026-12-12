@@ -1,4 +1,5 @@
 import Configuration
+import ShortcutsFeature
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -34,7 +35,9 @@ extension SidebarSplit {
         let url = try result.get()
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        preview = try await Preview(ConfigurationWriter.prepareLegacyImport(from: url))
+        preview = try await Preview(ConfigurationWriter.prepareLegacyImport(from: url) {
+          await ((try? Shortcuts.Catalog().refresh()) ?? []).map { ($0.name, $0.id) }
+        })
       } catch {
         self.error = error.localizedDescription
       }
@@ -80,6 +83,8 @@ extension SidebarSplit {
                   reason = "Unsupported command: \(command.kind ?? "Unknown")"
                 case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
                   reason = "Legacy Workspace commands cannot run in v4."
+                case let .shortcut(shortcut) where UUID(uuidString: shortcut.shortcutIdentifier) == nil:
+                  reason = "Choose an installed Shortcut to replace this unresolved legacy name."
                 default:
                   continue
                 }

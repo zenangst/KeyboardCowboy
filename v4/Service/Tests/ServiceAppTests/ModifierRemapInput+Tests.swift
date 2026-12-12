@@ -340,3 +340,15 @@ func `both v3 bundle identifiers block startup and turn off remapping on a late 
   #expect(!ServicePreferences(defaults: defaults).workflowsEnabled)
   #expect(!ServicePreferences(defaults: defaults).remappingRequested)
 }
+
+@MainActor
+@Test func `generated keystrokes default to system wide and remember the selected delivery`() throws {
+  let suite = "KeystrokeDeliveryTests.\(UUID().uuidString)"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+
+  let preferences = ServicePreferences(defaults: defaults)
+  #expect(preferences.keystrokeDelivery == .systemWide)
+  preferences.setKeystrokeDelivery(.originalApp)
+  #expect(ServicePreferences(defaults: defaults).keystrokeDelivery == .originalApp)
+}

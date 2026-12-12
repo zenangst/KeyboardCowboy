@@ -14,7 +14,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var watch: Task<Void, Never>?
   private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var runner = ServiceRunner { [weak self] in
+  private lazy var runner = ServiceRunner(keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery }) { [weak self] in
     let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
     try await EditorLauncher.open(arguments: arguments)
   }

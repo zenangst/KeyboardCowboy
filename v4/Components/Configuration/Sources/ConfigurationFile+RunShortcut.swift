@@ -2,6 +2,26 @@ import Commands
 import Foundation
 
 public extension ConfigurationFile {
+  mutating func migrateLegacyShortcutTargets(using catalog: [(name: String, id: UUID)]) {
+    let targets = Dictionary(grouping: catalog, by: \.name).mapValues { Set($0.map(\.id)) }
+    for c in configurations.indices {
+      for g in configurations[c].groups.indices {
+        for w in configurations[c].groups[g].workflows.indices {
+          for i in configurations[c].groups[g].workflows[w].commands.indices {
+            let row = configurations[c].groups[g].workflows[w].commands[i]
+            guard let name = row.legacyShortcutName, let ids = targets[name], ids.count == 1,
+                  let id = ids.first, case let .shortcut(command) = row.content else { continue }
+
+            configurations[c].groups[g].workflows[w].commands[i] = .init(
+              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+              content: .shortcut(.init(shortcutIdentifier: id.uuidString, meta: command.meta)), legacyPayload: row.legacyPayload,
+            )
+          }
+        }
+      }
+    }
+  }
+
   mutating func setRunShortcut(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, shortcutIdentifier: String, variableName: String,
   ) throws {
@@ -41,5 +61,13 @@ public extension ConfigurationFile {
       needsReview = workflow.hasExplicitActivation
     }
     if needsReview { requiresActivationReview = true }
+  }
+}
+
+extension ConfigurationDocument.CommandRow {
+  var legacyShortcutName: String? {
+    guard legacyPayload != nil, let command = editableRunShortcut, UUID(uuidString: command.shortcutIdentifier) == nil else { return nil }
+
+    return command.shortcutIdentifier
   }
 }

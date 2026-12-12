@@ -14,6 +14,27 @@ struct RunShortcutEditingTests {
     delay: 20, id: "inner", name: "Custom Shortcut", notification: .capsule, variableName: "result",
   )
 
+  @Test func `legacy import pins only unique shortcut names and retains the original command`() async throws {
+    let first = try #require(UUID(uuidString: Self.selection))
+    let second = UUID()
+    let rows = [Self.legacyName, "Duplicate", "Missing", second.uuidString].map { identifier in
+      #"{"runShortcut":{"shortcutIdentifier":"\#(identifier)","meta":{"id":"\#(identifier)","name":"Run","enabled":true,"variableName":"result"}}}"#
+    }
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[{"id":"w","name":"Workflow","commands":[\#(rows.joined(separator: ","))]}]}]}]"#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let preview = try await Writer.prepareLegacyImport(from: url) {
+      [(Self.legacyName, first), ("Duplicate", first), ("Duplicate", second), (second.uuidString, first)]
+    }
+    let commands = preview.document.configurations[0].groups[0].workflows[0].commands
+    #expect(commands.compactMap(\.editableRunShortcut).map(\.shortcutIdentifier) == [first.uuidString, "Duplicate", "Missing", second.uuidString])
+    #expect(commands.first?.editableRunShortcut?.variableName == "result")
+    #expect(commands.first?.legacyPayload?.source.contains(Self.legacyName) == true)
+    #expect(try Data(contentsOf: url) == Data(source.utf8))
+  }
+
   @Test(arguments: [false, true])
   func `adding a shortcut appends a runnable command with an optional output variable`(assigned: Bool) async throws {
     let neighbor = Row(id: "opaque", name: "Opaque", isEnabled: false, kind: "future", content: .unsupported,

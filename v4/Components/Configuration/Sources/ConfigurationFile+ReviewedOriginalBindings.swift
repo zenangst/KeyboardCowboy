@@ -16,7 +16,7 @@ extension ConfigurationFile {
     return groups.filter { $0.isEnabled && $0.userModes == nil }.flatMap { group in
       group.workflows.compactMap { workflow -> KeyboardActivation? in
         guard let code = workflow.reviewedOriginalKeyCode, !occupied.contains(code),
-              workflow.applicationActivationBundleID == nil, workflow.keyboardActivation == nil,
+              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil, workflow.keyboardActivation == nil,
               workflow.keyboardSequenceActivation == nil, workflow.keyboardModeActivation == nil,
               let route = reviewedOriginalBinding(workflow, in: group), let key = route.originalKey,
               !enabled.contains(where: { other in

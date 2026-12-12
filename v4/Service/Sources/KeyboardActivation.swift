@@ -400,6 +400,7 @@ final class KeyboardActivation {
                                              canRunWorkflow: { [sharedDestinations] id in
                                                guard let workflow = sharedDestinations[id] else { return false }
 
+                                               if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return self.canPost() && self.pending == nil }
                                                if workflow.importedKeyboardRoute?.application != nil { return true }
                                                if workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier != nil, let command = workflow.originalSwitchSpaceApplication { return ServiceRunner.hasSavedApplication(command) }
                                                if let command = workflow.originalApplicationSequenceOpen { return ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) }
@@ -414,7 +415,13 @@ final class KeyboardActivation {
       sharedSession = session
       leader.own(keyCode: signature.keyCode, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
       if case let .exact(id) = decision.match, let run = binding?.run {
-        if pending != nil { heldQueue.append((id, app)) }
+        if sharedDestinations[id]?.importedKeyboardRoute?.generatedKeyboardSequence != nil {
+          enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
+            guard let self, frontmost() == app, !app.isTerminated else { return }
+
+            await run(id, pid)
+          }
+        } else if pending != nil { heldQueue.append((id, app)) }
         else { enqueue(id, pid: app.processIdentifier, run: run) }
       }
       return true

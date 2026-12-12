@@ -50,7 +50,7 @@ final class ServiceRunner {
     case appFocus(Command.AppFocus)
     case inputSource(Command.InputSource)
     case text(Command.Text.Insertion)
-    case shortcut(Command.Shortcut, captureOutput: Bool = false)
+    case shortcut(UUID, captureOutput: Bool = false)
     case appleScript(Command.Script, approval: ApprovedInlineShell? = nil)
     case literalInlineShell(ApprovedInlineShell)
     case mouseClick(Command.Mouse)
@@ -149,6 +149,7 @@ final class ServiceRunner {
     var changed = false
     var keyboardTarget: Target?
     var originalFrontmostApplication: NSRunningApplication?
+    var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
     var commandOutput: String?
     var applyLegacyUserMode: (@MainActor @Sendable (
@@ -157,7 +158,7 @@ final class ServiceRunner {
   }
 
   private enum RunFailure: Error {
-    case keyboardTargetChanged, shortcutNameNotUnique, movedWindowNotFocused, staleConfiguration, serviceStopped
+    case keyboardTargetChanged, movedWindowNotFocused, staleConfiguration, serviceStopped
   }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
@@ -290,6 +291,7 @@ final class ServiceRunner {
   private let frontmostApplication: @MainActor @Sendable () -> NSRunningApplication?
   private let hasAccessibility: () -> Bool
   private let canPost: () -> Bool
+  private let keystrokeDelivery: @MainActor () -> HostInput.KeystrokeDelivery
   private let isApplicationRunning: (NSRunningApplication) -> Bool
   private let pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)?
 
@@ -297,6 +299,7 @@ final class ServiceRunner {
     frontmostApplication: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
     canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+    keystrokeDelivery: @escaping @MainActor () -> HostInput.KeystrokeDelivery = { .systemWide },
     isApplicationRunning: @escaping (NSRunningApplication) -> Bool = { !$0.isTerminated },
     presentCapsule: (@MainActor (String, SavedCommandCapsule.Event) -> Bool)? = nil,
     makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
@@ -309,6 +312,7 @@ final class ServiceRunner {
     pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)? = nil,
     openSavedDestination: (@MainActor (URL, String?) async throws -> Bool)? = nil,
     openOriginalDestination: (@MainActor (Command.Open) async throws -> Void)? = nil,
+    openSavedApplication: (@MainActor (Command.Application) async throws -> Bool)? = nil,
     recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
     openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
       guard Bundle(url: url)?.bundleIdentifier == id else { throw ServiceIPC.Failure.unsupportedWorkflow }
@@ -321,6 +325,7 @@ final class ServiceRunner {
     self.frontmostApplication = frontmostApplication
     self.hasAccessibility = hasAccessibility
     self.canPost = canPost
+    self.keystrokeDelivery = keystrokeDelivery
     self.isApplicationRunning = isApplicationRunning
     self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
@@ -353,18 +358,23 @@ final class ServiceRunner {
       }
       return try await open()
     }
-    let shortcutCatalog = Shortcuts.Catalog()
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
     let presentCapsule = presentCapsule ?? SavedCommandCapsule().present
+    let openSavedApplication = openSavedApplication ?? { command in
+      try await HostOpen.runApplication(
+        .open, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
+        savedURL: URL(filePath: command.application.path), openEditor: openEditor,
+      )
+    }
     scheduler = WorkflowRuntime.Scheduler(
       executor: .init(
         failurePolicy: { _, _, _ in .abort },
         dispatchingNested: { step, request, context, runChild in
           let frontmost = frontmostApplication()
           switch request.origin {
-          case let .applicationTrigger(bundleID, _) where frontmost?.bundleIdentifier != bundleID:
+          case let .applicationTrigger(bundleID, eventContext) where eventContext != "launched" && frontmost?.bundleIdentifier != bundleID:
             return .init(context: context, output: "")
           default: break
           }
@@ -428,15 +438,14 @@ final class ServiceRunner {
           case let .inputSource(command):
             changed = try await layouts.selectInputSource(command)
           case let .keyboardSequence(sequence):
-            changed = try await HostInput.postKeyboardSequence(sequence, to: frontmost, using: poster)
+            changed = try await HostInput.postKeyboardSequence(
+              sequence, delivery: state.keystrokeDelivery, to: state.originalFrontmostApplication, using: poster,
+            )
           case let .originalKeyTap(key):
-            guard !IsSecureEventInputEnabled(), CGPreflightPostEventAccess() else { throw RunFailure.keyboardTargetChanged }
-
-            let flags = CGEventFlags(rawValue: key.flags)
-            let down = try poster.createEvent(keyCode: key.code, action: .down, flags: flags)
-            let up = try poster.createEvent(keyCode: key.code, action: .up, flags: flags)
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            try HostInput.postKeyboardPair(
+              key.code, CGEventFlags(rawValue: key.flags), delivery: state.keystrokeDelivery,
+              to: state.originalFrontmostApplication, using: poster,
+            )
             changed = true
           case let .originalHide(command):
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: command.application.bundleIdentifier)
@@ -470,7 +479,7 @@ final class ServiceRunner {
             } else if command.modifiers == [.switchSpace] {
               changed = try await openOriginalApplication(url, target.bundleIdentifier)
             } else {
-              changed = try await HostOpen.runApplication(.open, bundleID: target.bundleIdentifier, modifiers: command.modifiers, savedURL: url, openEditor: openEditor)
+              changed = try await openSavedApplication(command)
             }
           case let .application(action, bundleID, modifiers):
             if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
@@ -486,23 +495,12 @@ final class ServiceRunner {
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
             let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
             changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
-          case let .shortcut(command, captureOutput):
-            let id: UUID
-            if let uuid = UUID(uuidString: command.shortcutIdentifier) {
-              id = uuid
-            } else {
-              // Legacy files can store names. Resolve exactly one match instead
-              // of passing potentially ambiguous names or flags to the CLI.
-              let matches = try await shortcutCatalog.refresh().filter { $0.name == command.shortcutIdentifier }
-              guard matches.count == 1 else { throw RunFailure.shortcutNameNotUnique }
-
-              id = matches[0].id
-            }
+          case let .shortcut(id, captureOutput):
             if captureOutput {
               state.commandOutput = try await shortcuts.runCapturingStdout(id.uuidString, cancellation: .checkBeforeLaunch)
             } else {
               let stdout = try await shortcuts.run(id.uuidString, cancellation: .checkBeforeLaunch)
-              output = ServiceWorkflowValues.shortcutOutput(name: command.name, stdout: stdout)
+              output = ServiceWorkflowValues.shortcutOutput(name: step.metadata.name, stdout: stdout)
             }
             changed = true
           case let .appleScript(command, approval):
@@ -643,6 +641,15 @@ final class ServiceRunner {
 
     var workflow = try savedWorkflow(id)
     var support = file.executionSupport(for: workflow)
+    let companion: Command.Application?
+    if case let .applicationTrigger(bundle, context) = origin {
+      guard let route = file.applicationActivation(), route.workflowID == id,
+            route.bundleIdentifier == bundle, route.contexts.contains(context) else { throw .unsupportedWorkflow }
+
+      companion = route.companion
+    } else {
+      companion = nil
+    }
     if case let .keyboardTrigger(pid) = origin, let matchedApplication {
       guard let current = frontmostApplication(), current == matchedApplication,
             matchedApplication.processIdentifier == pid, isApplicationRunning(matchedApplication) else { return .noOp }
@@ -684,7 +691,9 @@ final class ServiceRunner {
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
-       route.keyTap != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil || route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil {
+       route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
+       route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
+    {
       let routeMatches = (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
         .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
       let currentBundle = (matchedApplication ?? frontmostApplication())?.bundleIdentifier
@@ -696,7 +705,9 @@ final class ServiceRunner {
     }
 
     let steps: [WorkflowRuntime.Step<Action>]
-    if let (location, review) = keyboardShell {
+    if let companion {
+      steps = [.init(metadata: companion.meta, payload: .originalApplicationOpen(companion))]
+    } else if let (location, review) = keyboardShell {
       guard case let .keyboardTrigger(pid) = origin, !fromOriginalBinding, !fromEditor, !isReplay,
             supported.count == 1, let row = workflow.commands.first?.id,
             review.authorizesKeyboardCommand(row, workflow: id, in: configuration),
@@ -759,6 +770,8 @@ final class ServiceRunner {
       steps = [.init(metadata: menu.meta, payload: .originalMenuBar(menu))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
       steps = [.init(metadata: command.meta, payload: .originalOpen(command))]
+    } else if fromOriginalBinding, !isReplay, let sequence = workflow.importedKeyboardRoute?.generatedKeyboardSequence {
+      steps = [.init(metadata: sequence.meta, payload: .keyboardSequence(sequence))]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
               let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
@@ -781,11 +794,13 @@ final class ServiceRunner {
         )
       }
     }
-    let heldPlayback = if case .keyboardTrigger = origin, heldWorkflowIDs.contains(id), !isReplay,
-                          steps.count == 1, case .keyboardSequence = steps[0].payload {
+    let approvedKeyboardPlayback = if case .keyboardTrigger = origin, !isReplay,
+                                      heldWorkflowIDs.contains(id) || (fromOriginalBinding && workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil),
+                                      steps.count == 1, case .keyboardSequence = steps[0].payload
+    {
       true
     } else { false }
-    guard origin == .manual || heldPlayback || keyboardShell != nil || !steps.contains(where: \.payload.requiresManualOrigin) else {
+    guard origin == .manual || approvedKeyboardPlayback || keyboardShell != nil || !steps.contains(where: \.payload.requiresManualOrigin) else {
       throw .unsupportedWorkflow
     }
 
@@ -800,7 +815,7 @@ final class ServiceRunner {
       savedRun: (
         session: workflowSession,
         revision: configurationRevision,
-        requiresCurrentRevision: heldPlayback || fromOriginalBinding || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
+        requiresCurrentRevision: approvedKeyboardPlayback || fromOriginalBinding || companion != nil || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
         shouldRecord: shouldRecord,
       ),
       inlineShellApprovals: approvals,
@@ -853,7 +868,9 @@ final class ServiceRunner {
       case let .text(insertion):
         return .init(metadata: insertion.meta, payload: .text(insertion))
       case let .shortcut(command):
-        return .init(metadata: command.meta, payload: .shortcut(command))
+        guard let id = UUID(uuidString: command.shortcutIdentifier) else { throw .unsupportedWorkflow }
+
+        return .init(metadata: command.meta, payload: .shortcut(id))
       case let .appleScript(command):
         return .init(metadata: command.meta, payload: .appleScript(command))
       case let .literalInlineShell(command, ownerID, commandID):
@@ -940,7 +957,7 @@ final class ServiceRunner {
       case .runShortcut:
         guard let uuid = UUID(uuidString: argument) else { throw .invalidRequest }
 
-        action = .shortcut(.init(shortcutIdentifier: uuid.uuidString), captureOutput: includeOutput)
+        action = .shortcut(uuid, captureOutput: includeOutput)
       case .desktopSpace, .moveWindowToDesktop:
         guard let desktop = Int(argument), desktop > 0 else { throw .invalidRequest }
 
@@ -1057,7 +1074,7 @@ final class ServiceRunner {
     }
 
     let originalFrontmostApplication = frontmostApplication()
-    var state = RunState(originalFrontmostApplication: originalFrontmostApplication)
+    var state = RunState(originalFrontmostApplication: originalFrontmostApplication, keystrokeDelivery: keystrokeDelivery())
     if let savedRun {
       state.applyLegacyUserMode = { [weak self, revision = savedRun.revision] action, key in
         try Task.checkCancellation()
@@ -1115,15 +1132,10 @@ final class ServiceRunner {
         if savedRun.shouldRecord, savedRun.revision == configurationRevision { lastWorkflowID = id }
       }
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
-      let result: WorkflowRuntime.Result<RunState> = switch origin {
-      case .manual, .keyboardTrigger:
-        try await withTaskCancellationHandler {
-          try await run.value
-        } onCancel: {
-          run.cancel()
-        }
-      case .applicationTrigger:
+      let result = try await withTaskCancellationHandler {
         try await run.value
+      } onCancel: {
+        run.cancel()
       }
       let snapshot = result.context.snapshot
       return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)

@@ -45,6 +45,7 @@ public extension ConfigurationFile {
     public internal(set) var excludedBundleIdentifiers: [String]?
     public internal(set) var replacement: Key?
     public internal(set) var keyTap: Key?
+    public internal(set) var generatedKeyboardSequence: Command.KeyboardSequence?
     public internal(set) var dispatchesRepeat: Bool?
     public internal(set) var switchSpaceBundleIdentifier: String?
     public internal(set) var application: Command.Application?
@@ -247,13 +248,14 @@ extension ConfigurationFile {
           ? workflow.originalSwitchSpaceWebApp : nil
         let appFocus = group.rule == nil && signatures.count == 1 ? workflow.originalAppFocus : nil
         let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
-        let menu = scope.bundle != nil && scope.supported && signatures.count == 1 &&
-          fields?["allowRepeat"] as? Bool == false ? workflow.originalMenuBar : nil
+        let menu = ordinaryScopedChord ? workflow.originalMenuBar : nil
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
+        let keyboardSequence = scope.bundle != nil && scope.claims.count == 1 && signatures.count == 2 &&
+          fields?["allowRepeat"] as? Bool == false ? workflow.originalGeneratedKeyboardSequence(layout: layout) : nil
         let globalOpenSequence = group.rule == nil && webSequence
-        let sharedDestinationSequence = webSequence || webAppOpen != nil
+        let sharedDestinationSequence = webSequence || webAppOpen != nil || keyboardSequence != nil
         let folderSequence = signatures.count == 3 && workflow.originalFolderOpenDestination != nil
         let applicationSequence = signatures.count > 1 && workflow.originalApplicationSequenceOpen != nil
         let openDestination = folderSequence || globalOpenSequence || (signatures.count == 1 && workflow.originalOpenDestination != nil)
@@ -264,7 +266,8 @@ extension ConfigurationFile {
              let shortcut = shortcuts.first, !shortcut.modifiers.isEmpty, root.keyCode <= 50,
              scope.supported, counts[workflow.id] == 1,
              workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
-             workflow.applicationActivationBundleID == nil, workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
+             workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
+             workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
              workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
              workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
              (workflow.execution == "serial" && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
@@ -287,7 +290,7 @@ extension ConfigurationFile {
         } else if envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat", "holdDuration"],
                   let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
                   let delay = workflow.legacyLeaderDelay, delay > 0, scope.supported, scope.claims.count == 1, let bundle = scope.bundle,
-                  counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil,
+                  counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
                   workflow.originalOpenDestination?.literalURL?.scheme == "https" {
@@ -296,7 +299,7 @@ extension ConfigurationFile {
           }, bundleIdentifier: bundle, prefixHoldMilliseconds: delay)
         } else if envelope.count == 1, let fields,
                   Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
-                  (sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
+                  (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])) ||
                   (replacement != nil && workflow.legacyLeaderDelay != nil && scope.supported && scope.claims.count == 1 &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])),
@@ -308,13 +311,15 @@ extension ConfigurationFile {
                   workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
                   applicationSequence ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
-                  workflow.applicationActivationBundleID == nil {
+                  workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil
+        {
           let dispatchesRepeat = replacement != nil && fields["allowRepeat"] as? Bool != false
           route = ImportedKeyboardRoute(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
                   code: signature.keyCode, flags: signature.flags)
           }, bundleIdentifier: scope.bundle, additionalBundleIdentifiers: scope.claims.count > 1 ? scope.claims.dropFirst().compactMap(\.self) : nil,
-          excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap, dispatchesRepeat: dispatchesRepeat ? true : nil,
+          excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap, generatedKeyboardSequence: keyboardSequence,
+          dispatchesRepeat: dispatchesRepeat ? true : nil,
           switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, appFocus: appFocus, systemAction: systemAction)
           // Queued global taps have no saved delivery target. Retain exact prior reviews only.
           if keyTap != nil, workflow.importedKeyboardRoute != route { route = nil }
@@ -525,6 +530,8 @@ extension ConfigurationFile {
               guard let winner = winners.last, let path = winner.path else { continue }
 
               var route = winner.sharedDestinationSequence
+              if route?.generatedKeyboardSequence != nil,
+                 scopes.count != 1 || winner.bundle == nil || !peers.allSatisfy(\.plainPrefix) { route = nil }
               route?.claimsSharedPrefix = true
               let approved = route != nil && (!requireMarker || winner.marker == route)
               if approved { result[winner.id] = route }
@@ -753,6 +760,29 @@ extension ConfigurationDocument.Workflow {
 }
 
 public extension ConfigurationDocument.Workflow {
+  fileprivate func originalGeneratedKeyboardSequence(layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> Command.KeyboardSequence? {
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          execution == nil || execution == "serial" || execution == "concurrent",
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "keyboardCommand",
+          case let .keyboardSequence(sequence) = row.content, sequence.isValid, let legacy = sequence.legacy,
+          legacy.iterations == 1, legacy.keys.allSatisfy({ key in
+            guard let code = layout.keyCode(for: key.label, expectedFixedCode: key.expectedKeyCode).flatMap(UInt16.init(exactly:)) else { return false }
+
+            return Command.KeyboardSequence.Key(keyCode: code).isValid
+          }),
+          let source = row.legacyPayload?.source else { return nil }
+
+    let data = Data(source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
+          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
+          let payload = envelope["keyboardCommand"] as? [String: Any],
+          let meta = payload["meta"] as? [String: Any], Set(meta.keys).isSubset(of: ["id", "name", "enabled"]),
+          case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(kind: "keyboardCommand", payload: payload),
+          original == sequence else { return nil }
+
+    return sequence
+  }
+
   var originalMenuBar: Command.MenuBar? {
     let enabled = commands.filter(\.isEffectivelyEnabled)
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
