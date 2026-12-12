@@ -2,9 +2,9 @@ import Carbon
 import Foundation
 
 public extension Command.KeyboardSequence {
-  struct Legacy: Hashable, Codable, Sendable {
+  struct LayoutPlayback: Hashable, Codable, Sendable {
     public struct Key: Hashable, Codable, Sendable {
-      /// Unsuffixed v3 modifier tokens encode the left-side device flag.
+      /// Unsuffixed modifier tokens encode the left-side device flag.
       public enum Modifier: String, Codable, Sendable {
         case command = "@", control = "^", option = "~", shift = "$"
         case rightCommand = "r@", rightControl = "r^", rightOption = "r~", rightShift = "r$"
@@ -22,7 +22,7 @@ public extension Command.KeyboardSequence {
       /// Only keys that can use native fixed playback without losing special-event flags.
       public var fixedKeyCode: UInt16? { Self.fixedKeyCodes[label].map(UInt16.init) }
 
-      /// A named key must still resolve to this code in the active legacy lookup.
+      /// A named key must still resolve to this code in the active layout.
       public var expectedKeyCode: UInt16? {
         fixedKeyCode ?? Self.flaggedKeyCodes[label.uppercased()].map(UInt16.init)
       }

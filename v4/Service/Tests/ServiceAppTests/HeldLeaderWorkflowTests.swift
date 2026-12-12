@@ -106,7 +106,7 @@ struct HeldLeaderWorkflowTests {
       }
 
       if let key = sequence.keys.first { outputs.append(key.keyCode) }
-      else if let label = sequence.legacy?.keys.first?.label, let code = layout.keyCode(for: label) { outputs.append(UInt16(code)) }
+        else if let label = sequence.layoutPlayback?.keys.first?.label, let code = layout.keyCode(for: label) { outputs.append(UInt16(code)) }
       else { Issue.record("Missing key output") }
     }, openEditor: { Issue.record("Unexpected editor launch") })
     defer { runner.stop() }

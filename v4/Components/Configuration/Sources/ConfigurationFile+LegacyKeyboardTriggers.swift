@@ -734,7 +734,7 @@ private extension ConfigurationDocument.Group {
 
 private extension ConfigurationDocument.CommandRow {
   var fixedKeyboardOutput: Bool {
-    if case let .keyboardSequence(sequence) = content { return sequence.legacy == nil }
+    if case let .keyboardSequence(sequence) = content { return sequence.layoutPlayback == nil }
     return false
   }
 
@@ -764,8 +764,8 @@ public extension ConfigurationDocument.Workflow {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "keyboardCommand",
-          case let .keyboardSequence(sequence) = row.content, sequence.isValid, let legacy = sequence.legacy,
-          legacy.iterations == 1, legacy.keys.allSatisfy({ key in
+          case let .keyboardSequence(sequence) = row.content, sequence.isValid, let playback = sequence.layoutPlayback,
+          playback.iterations == 1, playback.keys.allSatisfy({ key in
             guard let code = layout.keyCode(for: key.label, expectedFixedCode: key.expectedKeyCode).flatMap(UInt16.init(exactly:)) else { return false }
 
             return Command.KeyboardSequence.Key(keyCode: code).isValid
@@ -1019,8 +1019,8 @@ private extension ConfigurationDocument.Workflow {
           let kind = payload["kind"] as? [String: Any], let wrapper = kind["key"] as? [String: Any],
           let command = wrapper["command"] as? [String: Any], command["iterations"] as? Int == 1 else { return nil }
 
-    let key: Command.KeyboardSequence.Legacy.Key
-    if let legacy = sequence.legacy, legacy.iterations == 1, legacy.keys.count == 1, let only = legacy.keys.first {
+    let key: Command.KeyboardSequence.LayoutPlayback.Key
+    if let playback = sequence.layoutPlayback, playback.iterations == 1, playback.keys.count == 1, let only = playback.keys.first {
       key = only
     } else if allowFixed, sequence.keys.count == 1, let saved = command["keyboardShortcuts"] as? [[String: Any]], let label = saved.first?["key"] as? String {
       key = .init(label: label)

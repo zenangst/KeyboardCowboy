@@ -11,7 +11,7 @@ import Testing
 private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(keyCode: 11), .init(keyCode: 8)]
 
 @MainActor
-@Test func fixedKeyboardSequenceSubmitsEachPairInOrder() async throws {
+@Test func `fixed keyboard sequence submits each pair in order`() async throws {
   var pairs: [UInt16] = []
   var sleeps = 0
   let submitted = try await HostInput.postSequence(keys, sleep: { sleeps += 1 }, stillFocused: { true }) {
@@ -23,7 +23,22 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
 }
 
 @MainActor
-@Test func fixedKeyboardSequenceStopsWhenTheTargetChanges() async {
+@Test func `native physical playback does not need a layout`() async throws {
+  let sequence = Command.KeyboardSequence(keys: [.init(keyCode: UInt16(kVK_ANSI_Keypad1), modifiers: [.shift])])
+  var submitted: [CGEventFlags] = []
+  let played = try await HostInput.playKeyboardSequence(
+    sequence, lookup: { _ in Issue.record("Physical keys do not use label lookup"); return nil },
+    layoutIsCurrent: { false }, stillFocused: { true },
+  ) { code, flags in
+    #expect(code == UInt16(kVK_ANSI_Keypad1))
+    submitted.append(flags)
+  }
+  #expect(played)
+  #expect(submitted == [[.maskShift, .maskNumericPad]])
+}
+
+@MainActor
+@Test func `fixed keyboard sequence stops when the target changes`() async {
   var pairs: [UInt16] = []
   await #expect(throws: HostInput.SequenceFailure.focusChanged) {
     _ = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { pairs.isEmpty }) {
@@ -71,7 +86,7 @@ func `generated key pair uses one validated destination for both edges`(scenario
 }
 
 @MainActor
-@Test func fixedKeyboardSequenceDoesNotPostWithoutAnInitialTarget() async throws {
+@Test func `fixed keyboard sequence does not post without an initial target`() async throws {
   let submitted = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { false }) { _ in
     Issue.record("No key pairs should be posted")
   }
@@ -79,7 +94,7 @@ func `generated key pair uses one validated destination for both edges`(scenario
 }
 
 @MainActor
-@Test func `legacy keyboard sequence uses the supplied layout and keeps legacy flags and iteration order`() async throws {
+@Test func `native layout playback keeps sided flags and iteration order`() async throws {
   typealias Layout = KeyCodeSystem.Layout
   let us = try Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
   let french = try Layout(inputSourceID: "com.apple.keylayout.French").legacyShortcutLookup()
@@ -89,13 +104,13 @@ func `generated key pair uses one validated destination for both edges`(scenario
   #expect(us.keyCode(for: "#1") == nil)
   #expect(us.keyCode(for: "#1", expectedFixedCode: UInt16(kVK_ANSI_Keypad1)) == kVK_ANSI_Keypad1)
 
-  let sequence = Command.KeyboardSequence.Legacy(
+  let playback = Command.KeyboardSequence.LayoutPlayback(
     keys: [.init(label: "a", modifiers: [.command, .option, .control, .shift]), .init(label: "↩")], iterations: 2,
   )
   var codes: [UInt16] = []
   var eventFlags: [CGEventFlags] = []
-  let submitted = try await HostInput.postLegacySequence(
-    sequence, lookup: { french.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
+  let submitted = try await HostInput.playKeyboardSequence(
+    .init(layoutPlayback: playback, meta: .init()), lookup: { french.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
     layoutIsCurrent: { true }, stillFocused: { true },
   ) {
     codes.append($0)
@@ -111,9 +126,9 @@ func `generated key pair uses one validated destination for both edges`(scenario
 }
 
 @MainActor
-@Test func `legacy keyboard sequence produces matched tagged events with exact special flags`() async throws {
+@Test func `native layout playback produces matched tagged events with exact special flags`() async throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
-  let sequence = Command.KeyboardSequence.Legacy(keys: [
+  let playback = Command.KeyboardSequence.LayoutPlayback(keys: [
     .init(label: "a", modifiers: [.rightCommand, .rightOption, .rightControl, .rightShift, .function, .capsLock]),
     .init(label: "↑", modifiers: [.command, .rightCommand]),
     .init(label: "F1"),
@@ -121,8 +136,8 @@ func `generated key pair uses one validated destination for both edges`(scenario
   ], iterations: 1)
   let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 42)
   var events: [CGEvent] = []
-  let submitted = try await HostInput.postLegacySequence(
-    sequence, lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
+  let submitted = try await HostInput.playKeyboardSequence(
+    .init(layoutPlayback: playback, meta: .init()), lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
     layoutIsCurrent: { true }, stillFocused: { true },
   ) { code, flags in
     try events.append(poster.createEvent(keyCode: code, action: .down, flags: flags))
@@ -147,24 +162,24 @@ func `generated key pair uses one validated destination for both edges`(scenario
 }
 
 @MainActor
-@Test func `legacy keyboard sequence preflights every key before posting`() async {
-  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a"), .init(label: "b")], iterations: 1)
+@Test func `native layout playback preflights every key before posting`() async {
+  let playback = Command.KeyboardSequence.LayoutPlayback(keys: [.init(label: "a"), .init(label: "b")], iterations: 1)
   await #expect(throws: HostInput.SequenceFailure.unresolvedKey("b")) {
-    try await HostInput.postLegacySequence(
-      sequence, lookup: { $0.label == "a" ? kVK_ANSI_A : nil }, layoutIsCurrent: { true }, stillFocused: { true },
+    try await HostInput.playKeyboardSequence(
+      .init(layoutPlayback: playback, meta: .init()), lookup: { $0.label == "a" ? kVK_ANSI_A : nil }, layoutIsCurrent: { true }, stillFocused: { true },
     ) { _, _ in Issue.record("An unresolved sequence must not post even its first pair") }
   }
 }
 
 @MainActor
 @Test(arguments: [true, false])
-func `legacy keyboard sequence stops when focus or layout changes`(changeLayout: Bool) async {
-  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a")], iterations: 2)
+func `native layout playback stops when focus or layout changes`(changeLayout: Bool) async {
+  let playback = Command.KeyboardSequence.LayoutPlayback(keys: [.init(label: "a")], iterations: 2)
   var codes: [UInt16] = []
   let error: HostInput.SequenceFailure = changeLayout ? .layoutChanged : .focusChanged
   await #expect(throws: error) {
-    try await HostInput.postLegacySequence(
-      sequence, lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { !changeLayout || codes.isEmpty },
+    try await HostInput.playKeyboardSequence(
+      .init(layoutPlayback: playback, meta: .init()), lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { !changeLayout || codes.isEmpty },
       stillFocused: { changeLayout || codes.isEmpty },
     ) { code, _ in codes.append(code) }
   }
@@ -172,10 +187,10 @@ func `legacy keyboard sequence stops when focus or layout changes`(changeLayout:
 }
 
 @MainActor
-@Test func `legacy keyboard sequence checks cancellation again after verifying focus`() async {
-  let sequence = Command.KeyboardSequence.Legacy(keys: [.init(label: "a")], iterations: 1)
+@Test func `native layout playback checks cancellation again after verifying focus`() async {
+  let sequence = Command.KeyboardSequence.LayoutPlayback(keys: [.init(label: "a")], iterations: 1)
   let playback = Task {
-    try await HostInput.postLegacySequence(sequence, lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { true }, stillFocused: {
+    try await HostInput.playKeyboardSequence(.init(layoutPlayback: sequence, meta: .init()), lookup: { _ in kVK_ANSI_A }, layoutIsCurrent: { true }, stillFocused: {
       withUnsafeCurrentTask { $0?.cancel() }
       return true
     }) { _, _ in Issue.record("A cancelled sequence must not post") }

@@ -73,7 +73,7 @@ public extension KeyCodeSystem {
     }
 
     /// The v3 Send Keystrokes resolver uses the active layout directly and no shortcut modifiers during lookup.
-    public struct LegacyShortcutLookup: Sendable {
+    public struct ShortcutLookup: Sendable {
       private let data: Data
       private let keyboardType: UInt32
       private let displayCodes: [String: Int]
@@ -134,7 +134,9 @@ public extension KeyCodeSystem {
       }
     }
 
-    public func legacyShortcutLookup() throws -> LegacyShortcutLookup {
+    public typealias LegacyShortcutLookup = ShortcutLookup
+
+    public func legacyShortcutLookup() throws -> ShortcutLookup {
       try .init(data: data, keyboardType: keyboardType)
     }
 

@@ -270,7 +270,7 @@ enum LegacyShortcutSummary: Equatable {
   case chords(String)
   case unavailable
 
-  private typealias Key = Command.KeyboardSequence.Legacy.Key
+  private typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
 
   init?(workflow: ConfigurationDocument.Workflow) {
     let trigger = Self.json(workflow.trigger) as? [String: Any]

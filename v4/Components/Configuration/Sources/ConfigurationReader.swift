@@ -45,7 +45,8 @@ public enum ConfigurationReader {
         }
 
         let applicationUpgrade = try ApplicationModifierMigration.upgradedFile(data)
-        let upgraded = try reparseRetainedShells(in: applicationUpgrade ?? data) ?? applicationUpgrade
+        let playbackUpgrade = KeyboardPlaybackMigration.upgradedFile(applicationUpgrade ?? data) ?? applicationUpgrade
+        let upgraded = try reparseRetainedShells(in: playbackUpgrade ?? data) ?? playbackUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
         return ConfigurationDocument(source: data, configurations: file.configurations, file: file, upgradedSource: upgraded)
       } catch let error as ReadError {
@@ -242,15 +243,15 @@ public enum ConfigurationReader {
           let key: String
           let modifiers: [String]?
         }
-        typealias Legacy = Command.KeyboardSequence.Legacy
+        typealias Playback = Command.KeyboardSequence.LayoutPlayback
         let count = try max(1, decode(iterations, as: Int.self))
         let decoded: [LegacyShortcut] = try decode(shortcuts)
         guard let metadata = try compatibleMetadata() else { return .unsupported }
 
-        var keys: [Legacy.Key] = []
+        var keys: [Playback.Key] = []
         for shortcut in decoded {
           let names = shortcut.modifiers ?? []
-          let modifiers = names.compactMap(Legacy.Key.Modifier.init(rawValue:))
+          let modifiers = names.compactMap(Playback.Key.Modifier.init(rawValue:))
           guard modifiers.count == names.count else { return .unsupported }
 
           keys.append(.init(label: shortcut.key, modifiers: modifiers))
@@ -258,7 +259,7 @@ public enum ConfigurationReader {
         if count == 1, keys.count == 1, let key = keys.first, key.modifiers.isEmpty, let code = key.fixedKeyCode {
           return .keyboardSequence(.init(keys: [.init(keyCode: code)], meta: metadata))
         }
-        let sequence = Command.KeyboardSequence(legacy: .init(keys: keys, iterations: count), meta: metadata)
+        let sequence = Command.KeyboardSequence(layoutPlayback: .init(keys: keys, iterations: count), meta: metadata)
         return sequence.isValid ? .keyboardSequence(sequence) : .unsupported
       case "runShortcut": return try .shortcut(decode(payload))
       case "scriptCommand":

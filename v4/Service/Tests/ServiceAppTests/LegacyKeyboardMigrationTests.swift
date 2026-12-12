@@ -138,7 +138,8 @@ struct LegacyKeyboardMigrationTests {
     #expect(Set(conflicting.approvedImportedKeyboardRoutes(layout: layout).keys) == ["single"])
   }
 
-  @Test func `scoped two stroke shortcuts dispatch complete pairs and reserve unavailable siblings`() async throws {
+  @Test(arguments: [false, true])
+  func `scoped two stroke shortcuts dispatch complete pairs and reserve unavailable siblings`(remappedControl: Bool) async throws {
     let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"g"},{"key":"d","modifiers":["@"]},{"key":"g"}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
     let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Close"},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
     let root = #"{"key":"w","modifiers":["^"]}"#
@@ -166,7 +167,13 @@ struct LegacyKeyboardMigrationTests {
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
-    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    var addControl = false
+    try keyboard.startRemapping(remap: { event in
+      if addControl, let flags = ModifierRemapInput.control.replacingPressedState(in: event.event.flags, with: true) {
+        event.event.flags = flags
+      }
+      return true
+    }, onDisruption: { _ in })
     defer { keyboard.stop(); keyboard.stopRemapping() }
     let context = try #require(tap)
     var delivered: [ServiceRunner.Action] = []
@@ -181,6 +188,11 @@ struct LegacyKeyboardMigrationTests {
     func send(_ signature: KeyboardTriggers.Signature, repeat isRepeat: Bool = false) throws -> Bool {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: true))
       event.flags = CGEventFlags(rawValue: signature.flags)
+      addControl = remappedControl && event.flags.contains(.maskControl)
+      defer { addControl = false }
+      if addControl {
+        event.flags = try #require(ModifierRemapInput.control.replacingPressedState(in: event.flags, with: false))
+      }
       event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
       let consumed = context.deliver(type: .keyDown, event: event) == nil
       if isRepeat {

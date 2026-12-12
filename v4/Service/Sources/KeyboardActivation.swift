@@ -385,8 +385,7 @@ final class KeyboardActivation {
       guard !forwardsContinuation(), !requiresRemapping || isRemapping,
             let app = frontmost(), isPhysicalPrefixEvent(event, app: app), hasAccess(),
             physicalFlags == event.event.flags || physicalFlags.union(.maskSecondaryFn) == event.event.flags
-            || (event.type == .keyDown && event.keyCode == kVK_Tab && event.logicalKeyCode == kVK_Tab
-              && event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0
+            || (event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0
               && ModifierRemapInput.control.replacingPressedState(in: physicalFlags, with: true) == event.event.flags),
             pending == nil || session.retainsAcrossFocus, peek == nil, importedSession?.hasPendingPrefix != true,
             binding?.matcher.pendingChordCount == 0,

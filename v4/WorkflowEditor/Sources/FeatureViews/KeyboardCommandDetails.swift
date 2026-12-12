@@ -7,16 +7,16 @@ extension DetailSplit.CommandsSection {
   func commandDetails(_ command: Command.KeyboardSequence) -> some View {
     if !command.isValid {
       Text("Invalid keyboard sequence.")
-    } else if let legacy = command.legacy {
-      let keys = legacy.keys
+    } else if let playback = command.layoutPlayback {
+      let keys = playback.keys
         .map { key in
           (key.modifiers.map(\.rawValue) + [key.label]).joined(separator: " + ")
         }
         .joined(separator: ", ")
       Text("Send Keys Using Current Layout: \(keys)")
         .commandSummary()
-      if legacy.iterations > 1 {
-        Text("Iterations: \(legacy.iterations)")
+      if playback.iterations > 1 {
+        Text("Iterations: \(playback.iterations)")
       }
       if let delay = command.meta.delay, delay > 0 {
         Text("Delay After Command: \(delay.formatted()) ms")

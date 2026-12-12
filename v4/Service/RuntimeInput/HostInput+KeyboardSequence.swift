@@ -24,24 +24,11 @@ public extension HostInput {
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
       try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)
     }
-    if let legacy = sequence.legacy {
-      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-      return try await postLegacySequence(
-        legacy, lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) }, layoutIsCurrent: { layout.isCurrent },
-        stillFocused: stillFocused, postPair: postPair,
-      )
-    }
-    return try await postSequence(sequence.keys, stillFocused: stillFocused) { key in
-      let flags = key.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
-        switch modifier {
-        case .command: flags.insert(.maskCommand)
-        case .control: flags.insert(.maskControl)
-        case .option: flags.insert(.maskAlternate)
-        case .shift: flags.insert(.maskShift)
-        }
-      }
-      try postPair(key.keyCode, KeyCodeSystem.keypad.contains(Int(key.keyCode)) ? flags.union(.maskNumericPad) : flags)
-    }
+    let layout = sequence.layoutPlayback == nil ? nil : try KeyCodeSystem.Layout.ShortcutLookup.current()
+    return try await playKeyboardSequence(
+      sequence, lookup: { layout?.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
+      layoutIsCurrent: { layout?.isCurrent ?? true }, stillFocused: stillFocused, postPair: postPair,
+    )
   }
 
   static func postKeyboardPair(
@@ -102,43 +89,59 @@ extension HostInput {
   }
 
   @MainActor
-  static func postLegacySequence(
-    _ legacy: Command.KeyboardSequence.Legacy, lookup: (Command.KeyboardSequence.Legacy.Key) -> Int?, layoutIsCurrent: () -> Bool,
+  static func playKeyboardSequence(
+    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?, layoutIsCurrent: () -> Bool,
     stillFocused: () async throws -> Bool, postPair: (UInt16, CGEventFlags) throws -> Void,
   ) async throws -> Bool {
     try Task.checkCancellation()
-    guard legacy.isValid else { throw SequenceFailure.invalidSequence }
+    guard sequence.isValid else { throw SequenceFailure.invalidSequence }
 
-    let pairs = try legacy.keys.map { key -> (UInt16, CGEventFlags) in
-      guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
-        throw SequenceFailure.unresolvedKey(key.label)
-      }
-
-      let modifiers: [Keyboard.Modifier] = key.modifiers.map {
-        switch $0 {
-        case .command: .leftCommand
-        case .control: .leftControl
-        case .option: .leftOption
-        case .shift: .leftShift
-        case .rightCommand: .rightCommand
-        case .rightControl: .rightControl
-        case .rightOption: .rightOption
-        case .rightShift: .rightShift
-        case .function: .function
-        case .capsLock: .capsLock
+    let pairs: [(UInt16, CGEventFlags)]
+    let playback = sequence.layoutPlayback
+    if let playback {
+      let resolved = try playback.keys.map { key -> (UInt16, CGEventFlags) in
+        guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
+          throw SequenceFailure.unresolvedKey(key.label)
         }
+
+        let modifiers: [Keyboard.Modifier] = key.modifiers.map {
+          switch $0 {
+          case .command: .leftCommand
+          case .control: .leftControl
+          case .option: .leftOption
+          case .shift: .leftShift
+          case .rightCommand: .rightCommand
+          case .rightControl: .rightControl
+          case .rightOption: .rightOption
+          case .rightShift: .rightShift
+          case .function: .function
+          case .capsLock: .capsLock
+          }
+        }
+        return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
       }
-      return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
+      pairs = Array(repeating: resolved, count: playback.iterations).flatMap(\.self)
+    } else {
+      pairs = sequence.keys.map { key in
+        let flags = key.modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+          switch modifier {
+          case .command: flags.insert(.maskCommand)
+          case .control: flags.insert(.maskControl)
+          case .option: flags.insert(.maskAlternate)
+          case .shift: flags.insert(.maskShift)
+          }
+        }
+        return (key.keyCode, KeyCodeSystem.keypad.contains(Int(key.keyCode)) ? flags.union(.maskNumericPad) : flags)
+      }
     }
-    let submitted = try await postSequence(
-      Array(repeating: pairs, count: legacy.iterations).flatMap(\.self), sleep: {}, stillFocused: stillFocused,
-    ) { code, flags in
-      guard layoutIsCurrent() else { throw SequenceFailure.layoutChanged }
+    let submitted = try await postSequence(pairs, sleep: {
+      if playback == nil { try await Task.sleep(for: .milliseconds(150)) }
+    }, stillFocused: stillFocused) { code, flags in
+      guard playback == nil || layoutIsCurrent() else { throw SequenceFailure.layoutChanged }
 
       try postPair(code, flags)
     }
-    // v3 only waited after the whole command, never between key pairs.
-    if submitted { try await Task.sleep(for: .milliseconds(1)) }
+    if submitted, playback != nil { try await Task.sleep(for: .milliseconds(1)) }
     return submitted
   }
 

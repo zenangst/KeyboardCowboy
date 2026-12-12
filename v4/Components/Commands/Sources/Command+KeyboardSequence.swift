@@ -1,7 +1,7 @@
 import Carbon
 
 public extension Command {
-  /// Fixed v4 playback, or guarded playback of a layout-dependent v3 import.
+  /// Playback of physical keys or key labels resolved against the current layout.
   struct KeyboardSequence: MetaDataProviding {
     public enum Modifier: String, CaseIterable, Codable, Sendable { case command, control, option, shift }
 
@@ -25,24 +25,45 @@ public extension Command {
     }
 
     public let keys: [Key]
-    public let legacy: Legacy?
+    public let layoutPlayback: LayoutPlayback?
     public var meta: Metadata
 
     public init(keys: [Key], meta: Metadata = .init()) {
       self.keys = keys
-      legacy = nil
+      layoutPlayback = nil
       self.meta = meta
     }
 
-    public init(legacy: Legacy, meta: Metadata) {
-      // Readers predating legacy playback see an invalid empty fixed sequence.
+    public init(layoutPlayback: LayoutPlayback, meta: Metadata) {
       keys = []
-      self.legacy = legacy
+      self.layoutPlayback = layoutPlayback
       self.meta = meta
+    }
+
+    private enum CodingKeys: String, CodingKey { case keys, layoutPlayback, legacy, meta }
+
+    public init(from decoder: Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      keys = try container.decode([Key].self, forKey: .keys)
+      meta = try container.decode(Metadata.self, forKey: .meta)
+      let playback = try container.decodeIfPresent(LayoutPlayback.self, forKey: .layoutPlayback)
+      let oldPlayback = try container.decodeIfPresent(LayoutPlayback.self, forKey: .legacy)
+      guard playback == nil || oldPlayback == nil else {
+        throw DecodingError.dataCorruptedError(forKey: .layoutPlayback, in: container, debugDescription: "Conflicting keyboard playback records")
+      }
+
+      layoutPlayback = playback ?? oldPlayback
+    }
+
+    public func encode(to encoder: Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(keys, forKey: .keys)
+      try container.encode(meta, forKey: .meta)
+      try container.encodeIfPresent(layoutPlayback, forKey: .layoutPlayback)
     }
 
     public var isValid: Bool {
-      if let legacy { return keys.isEmpty && legacy.isValid }
+      if let layoutPlayback { return keys.isEmpty && layoutPlayback.isValid }
 
       return Self.supportedLengths.contains(keys.count) && keys.allSatisfy(\.isValid)
     }

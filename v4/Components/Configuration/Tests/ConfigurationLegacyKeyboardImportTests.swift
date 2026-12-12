@@ -105,7 +105,7 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
     return
   }
 
-  let key = try #require(sequence.legacy?.keys.first)
+  let key = try #require(sequence.layoutPlayback?.keys.first)
   #expect(sequence.keys.isEmpty)
   #expect(key.label == label)
   #expect(key.modifiers.map(\.rawValue) == modifiers)
@@ -132,7 +132,7 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
     return
   }
 
-  let legacy = try #require(sequence.legacy)
+  let legacy = try #require(sequence.layoutPlayback)
   #expect(sequence.keys.isEmpty)
   #expect(sequence.meta.name == "Example keys" && sequence.meta.delay == 3.5 && sequence.meta.isEnabled)
   #expect(legacy.iterations == 16)
@@ -142,6 +142,20 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   #expect(workflow.commands[0].editableKeyboardSequence == nil)
   #expect(!workflow.executionSupport.supportsKeyboardActivation)
   #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
+
+  let native = try file.encoded()
+  let old = Data(String(decoding: native, as: UTF8.self).replacingOccurrences(of: #""layoutPlayback""#, with: #""legacy""#).utf8)
+  let upgraded = try ConfigurationReader.parse(old)
+  #expect(upgraded.source == old && upgraded.upgradedSource == native)
+  let edit = try await ConfigurationWriter.prepareEdit(in: upgraded) { _ in }
+  #expect(edit.document.source == native)
+
+  var archiveFree = file
+  archiveFree.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+  let archiveFreeWorkflow = try ConfigurationReader.parse(archiveFree.encoded()).file?.workflowForRun("keys")
+  if case let .keyboardSequence(restored)? = archiveFreeWorkflow?.commands.first?.content {
+    #expect(restored == sequence)
+  } else { Issue.record("Missing native playback after dropping the archive") }
 
   file.configurations[0].groups[0].workflows[0].commands[0] = .init(
     id: "keys", name: "Example keys", isEnabled: true, kind: "keyboardCommand",

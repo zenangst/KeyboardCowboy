@@ -586,7 +586,7 @@ public extension ConfigurationDocument.CommandRow {
   var editableKeyboardSequence: Command.KeyboardSequence? {
     // Playback is a native v4 command; there is no editable legacy equivalent.
     guard !id.isEmpty, kind == nil || kind == "keyboardSequence",
-          case let .keyboardSequence(command) = content, command.legacy == nil, command.isValid
+          case let .keyboardSequence(command) = content, command.layoutPlayback == nil, command.isValid
     else { return nil }
 
     if let legacyPayload {
