@@ -762,7 +762,6 @@ public extension ConfigurationDocument.Workflow {
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
     case application(Command.Application)
-    case appFocus(Command.AppFocus)
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case appleScript(Command.Script)
@@ -879,10 +878,7 @@ public extension ConfigurationDocument.Workflow {
         guard command.supportsManualExecution || (allowsPeek && command.action == .peek) else { return .unsupported }
 
         append(.application(command), metadata: command.meta)
-      case let .appFocus(command):
-        guard command.isValid else { return .unsupported }
-
-        append(.appFocus(command), metadata: command.meta)
+      case .appFocus: return .unsupported
       case let .text(command):
         guard case let .insertText(insertion) = command.kind else { continue }
         guard insertion.isValid else { return .unsupported }

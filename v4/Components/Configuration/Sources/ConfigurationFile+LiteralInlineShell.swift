@@ -3,8 +3,8 @@ import CryptoKit
 import Foundation
 
 extension ConfigurationReader {
-  /// Older imports archived these rows before capsule output and executable file review were supported.
-  static func reparseRetainedShells(in source: Data) throws -> Data? {
+  /// Reparse archived command shapes that now have an exact native representation.
+  static func reparseRetainedCommands(in source: Data) throws -> Data? {
     typealias Scanner = ConfigurationWriter.LegacyJSONSource
     guard let bytes = Scanner.utf8Data(source),
           Scanner.hasUniqueObjectKeys(in: bytes) else { return nil }
@@ -31,8 +31,14 @@ extension ConfigurationReader {
                   let content = fields["content"],
                   let kinds = scanner.object(in: content), kinds.count == 1,
                   let opaque = kinds["unsupported"], scanner.object(in: opaque)?.isEmpty == true,
-                  let row = try? decoder.decode(ConfigurationDocument.CommandRow.self, from: bytes.subdata(in: range)),
-                  row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
+                  let row = try? decoder.decode(ConfigurationDocument.CommandRow.self, from: bytes.subdata(in: range))
+            else { continue }
+
+            if let command = retainedUIElement(row) {
+              try edits.append((content, encoder.encode(ConfigurationDocument.CommandRow.Content.uiElement(command))))
+              continue
+            }
+            guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
                   shell.command.meta.notification == .capsule || shell.command.source == .path(shell.source)
             else { continue }
 
@@ -58,6 +64,23 @@ extension ConfigurationReader {
       updated.replaceSubrange(range, with: value)
     }
     return updated
+  }
+
+  private static func retainedUIElement(_ row: ConfigurationDocument.CommandRow) -> Command.UIElement? {
+    guard row.kind == "uiElementCommand", let payload = row.legacyPayload else { return nil }
+
+    let bytes = Data(payload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let envelope = try? jsonObject(bytes) as? [String: [String: Any]], envelope.count == 1,
+          let fields = envelope["uiElementCommand"], Set(fields.keys) == ["meta", "predicates"],
+          let meta = fields["meta"] as? [String: Any], Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
+          let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
+          Set(predicates[0].keys) == ["id", "kind", "compare", "properties", "value"],
+          case let .uiElement(command) = parseCommandContent(kind: "uiElementCommand", payload: fields),
+          command.role == .wildcard, command.meta.id == row.id, command.meta.isEnabled == (row.isEnabled ?? true)
+    else { return nil }
+
+    return command
   }
 }
 

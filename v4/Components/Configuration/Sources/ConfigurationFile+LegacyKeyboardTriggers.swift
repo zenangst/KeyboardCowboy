@@ -49,6 +49,7 @@ public extension ConfigurationFile {
     public internal(set) var dispatchesRepeat: Bool?
     public internal(set) var switchSpaceBundleIdentifier: String?
     public internal(set) var application: Command.Application?
+    /// Retained for round-tripping old review markers; never projected for execution.
     public internal(set) var appFocus: Command.AppFocus?
     public internal(set) var systemAction: String?
     public internal(set) var windowFocusKind: Command.WindowFocus.Kind?
@@ -56,6 +57,8 @@ public extension ConfigurationFile {
     public internal(set) var guardedPrecedingKeys: [Key]?
     public internal(set) var claimsSharedPrefix: Bool?
     public internal(set) var retainWhileModifierHeld: Bool?
+    public internal(set) var requiredSharedContinuations: [String]?
+    public internal(set) var requiredSharedPrecedingKey: Key?
   }
 
   var hasImportedKeyboardRoutes: Bool {
@@ -175,6 +178,9 @@ extension ConfigurationFile {
     var otherPrefixScopes: [KeyboardTriggers.Signature: Set<String?>] = [:]
     var wildcardContinuationScopes: Set<String?> = []
     var continuationScopes: [KeyboardTriggers.Signature: Set<String?>] = [:]
+    var globalContinuations: [KeyboardTriggers.Signature: Set<String>] = [:]
+    var precedingGlobalRoots: [KeyboardTriggers.Signature: Set<KeyboardTriggers.Signature>] = [:]
+    var unguardableGlobalContinuations: Set<KeyboardTriggers.Signature> = []
     var complexContinuationScopes: [KeyboardTriggers.Signature: Set<String?>] = [:]
     var precedingKeys: [KeyboardTriggers.Signature: [ImportedKeyboardRoute.Key]] = [:]
     var scopedExactReplacements: [String: ImportedKeyboardRoute] = [:]
@@ -214,6 +220,7 @@ extension ConfigurationFile {
         if shellOnly, !wildcardContinuationScopes.isEmpty { return [:] }
         for key in signatures.dropFirst() {
           continuationScopes[key, default: []].formUnion(scope.claims)
+          if scope.claims.contains(nil) { globalContinuations[key, default: []].insert(workflow.id) }
           if key != root { otherPrefixScopes[key, default: []].formUnion(scope.claims) }
           if shellOnly, shortcuts.count == 2, signatures.count == 2, key != root,
              let fields, Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]),
@@ -225,6 +232,14 @@ extension ConfigurationFile {
             }
           } else if shellOnly {
             complexContinuationScopes[key, default: []].formUnion(scope.claims)
+          }
+        }
+        if !heldOnly, !shellOnly, scope.claims.contains(nil), signatures.count > 1 {
+          if signatures.count == shortcuts.count {
+            precedingGlobalRoots[signatures[1], default: []].insert(root)
+            unguardableGlobalContinuations.formUnion(signatures.dropFirst(2))
+          } else {
+            unguardableGlobalContinuations.formUnion(signatures.dropFirst())
           }
         }
         if workflow.commands.contains(where: \.mayCreateWorkspaceBindings) {
@@ -246,9 +261,10 @@ extension ConfigurationFile {
           ? workflow.originalSwitchSpaceApplication : nil
         let webAppOpen = signatures.count == 2 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalSwitchSpaceWebApp : nil
-        let appFocus = group.rule == nil && signatures.count == 1 ? workflow.originalAppFocus : nil
         let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
-        let menu = ordinaryScopedChord ? workflow.originalMenuBar : nil
+        let scopedMenuSequence = scope.supported && scope.bundle != nil && scope.claims.count == 1 && shortcuts.count == 2 &&
+          fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true
+        let menu = ordinaryScopedChord || scopedMenuSequence ? workflow.originalMenuBar : nil
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
@@ -287,13 +303,16 @@ extension ConfigurationFile {
              let target = workflow.originalReplacement(layout: layout, allowFixed: true), target.flags == root.flags {
             route = .init(keys: zip(shortcuts, signatures).map { .init(display: $0.key, code: $1.keyCode, flags: $1.flags) }, bundleIdentifier: nil, replacement: target)
           }
-        } else if envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat", "holdDuration"],
+        } else if envelope.count == 1, let fields,
+                  Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration", "keepLastPartialMatch"]),
+                  fields["keepLastPartialMatch"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
                   let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
                   let delay = workflow.legacyLeaderDelay, delay > 0, scope.supported, scope.claims.count == 1, let bundle = scope.bundle,
                   counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
-                  workflow.originalOpenDestination?.literalURL?.scheme == "https" {
+                  workflow.originalOpenDestination?.literalURL?.scheme == "https"
+        {
           timedSequences[workflow.id] = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "), code: signature.keyCode, flags: signature.flags)
           }, bundleIdentifier: bundle, prefixHoldMilliseconds: delay)
@@ -308,7 +327,7 @@ extension ConfigurationFile {
                   signatures.allSatisfy({ $0.keyCode <= 50 }) || (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil),
                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil || isMenu, counts[workflow.id] == 1, !workflow.id.isEmpty,
-                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || appFocus != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
+                  workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
                   applicationSequence ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil
@@ -320,7 +339,7 @@ extension ConfigurationFile {
           }, bundleIdentifier: scope.bundle, additionalBundleIdentifiers: scope.claims.count > 1 ? scope.claims.dropFirst().compactMap(\.self) : nil,
           excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap, generatedKeyboardSequence: keyboardSequence,
           dispatchesRepeat: dispatchesRepeat ? true : nil,
-          switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, appFocus: appFocus, systemAction: systemAction)
+          switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, systemAction: systemAction)
           // Queued taps without an ordinary app scope still need an exact prior review.
           if keyTap != nil, !ordinaryScopedChord, workflow.importedKeyboardRoute != route { route = nil }
           // The two original Space actions predate this review field.
@@ -355,6 +374,13 @@ extension ConfigurationFile {
       }
     }
     var result: [String: ImportedKeyboardRoute] = [:]
+    var overlappingMenus: [(Claim, ImportedKeyboardRoute)] = []
+    var overlappingHeld: [[Claim]] = []
+    var compiledSharedRules: [KeyboardTriggers.Rule] = []
+    func addSharedRule(_ rule: KeyboardTriggers.Rule) {
+      compiledSharedRules.append(rule)
+      sharedRule?(rule)
+    }
     for (root, var family) in claims where !reviewedCodes.contains(root.keyCode) {
       if family.count == 1, let claim = family.first, let route = timedReplacements[claim.id],
          continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty, workspaceRootFlags[root.keyCode] == nil,
@@ -403,15 +429,16 @@ extension ConfigurationFile {
       if !heldOnly, !family.contains(where: \.preferred), workspaceRootFlags[root.keyCode] == nil {
         let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
         for claim in family {
-          guard let menu = claim.menu, !continuations.contains(nil),
+          guard claim.path == [root], let menu = claim.menu, !wildcardContinuationScopes.contains(nil),
                 menu.allowedBundles.allSatisfy({ bundle in
                   !continuations.contains(bundle) &&
                     family.last(where: { $0.bundle == bundle })?.id == claim.id &&
                     family.filter { $0.bundle == nil || $0.bundle == bundle }
                     .allSatisfy { $0.unconditional && $0.hasExactScope }
-                }), !requireMarker || claim.marker == menu else { continue }
+                }) else { continue }
 
-          result[claim.id] = menu
+          if continuations.contains(nil) { overlappingMenus.append((claim, menu)) }
+          else if !requireMarker || claim.marker == menu { result[claim.id] = menu }
         }
       }
       // A single global application action may own the root outside every scoped claim.
@@ -425,6 +452,7 @@ extension ConfigurationFile {
       // Keep an app's distinct root (including timed and exact owners) and an incoming
       // continuation out of the global projection. Those contexts retain their saved bindings.
       let incoming = otherPrefixScopes[root, default: []].union(wildcardContinuationScopes)
+      var handlesFunctionFamily = false
       if !heldOnly, root.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue,
          globals.count > 1, globals.contains(where: \.functionDestination), globals.last?.plainPrefix == true,
          globals.allSatisfy({ $0.eligibleScope && ($0.path?.count ?? 0) > 1 }),
@@ -434,7 +462,9 @@ extension ConfigurationFile {
 
            return !globals.contains { $0.functionDestination && ($0.path?.starts(with: path) == true || path.starts(with: $0.path ?? [])) }
          }),
-         !incoming.contains(nil), workspaceRootFlags[root.keyCode] == nil {
+         !incoming.contains(nil), workspaceRootFlags[root.keyCode] == nil
+      {
+        handlesFunctionFamily = true
         let scoped = Dictionary(grouping: family.filter { $0.bundle != nil }, by: \.bundle)
         let incomingApps = Set(incoming.compactMap(\.self))
         // A reviewed scoped Hide owns an ordinary partial. Other exact children in
@@ -464,20 +494,25 @@ extension ConfigurationFile {
           route?.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
           let approved = route != nil && (!requireMarker || claim.marker == route)
           if approved { result[claim.id] = route }
-          sharedRule?(.init(workflowID: claim.id, signature: root, disallowedBundleIdentifiers: excluded,
-                            continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved, retainWhileModifierHeld: retain))
+          addSharedRule(.init(workflowID: claim.id, signature: root, disallowedBundleIdentifiers: excluded,
+                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved, retainWhileModifierHeld: retain))
           if retain, !excluded.isEmpty {
             // A retained global prefix can enter a shadowed scope before the next press.
-            sharedRule?(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: excluded,
-                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: false))
+            addSharedRule(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: excluded,
+                                continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: false))
           }
         }
         for claim in family where claim.bundle != nil {
           guard let path = claim.path, path.count > 1, let bundle = claim.bundle else { continue }
 
           let hide = claim.route?.application != nil && claim.route == claim.marker && !incoming.contains(bundle)
-          sharedRule?(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: [bundle],
-                            continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: hide))
+          var menu = claim.menu
+          menu?.claimsSharedPrefix = true
+          let reviewedMenu = menu != nil && path.count == 2 && !incoming.contains(bundle) &&
+            scoped[bundle]?.count == 1 && (!requireMarker || claim.marker == menu)
+          if reviewedMenu { result[claim.id] = menu }
+          addSharedRule(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: [bundle],
+                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: hide || reviewedMenu))
         }
       }
       if family.allSatisfy({ $0.hasExactScope && $0.unconditional && !$0.preferred }), workspaceRootFlags[root.keyCode] == nil {
@@ -495,16 +530,17 @@ extension ConfigurationFile {
          !family.contains(where: \.preferred), workspaceRootFlags[root.keyCode] == nil {
         let blocked = continuationScopes[root, default: []].union(wildcardContinuationScopes)
         for (scope, peers) in Dictionary(grouping: family, by: \.bundle) {
-          guard let scope, !blocked.contains(nil), !blocked.contains(scope),
+          guard let scope, !blocked.contains(scope), !wildcardContinuationScopes.contains(nil),
                 let first = peers.first.flatMap({ timedSequences[$0.id] }),
                 Set(peers.compactMap(\.path)).count == peers.count,
                 peers.allSatisfy({ peer in
                   guard let route = timedSequences[peer.id], route.prefixHoldMilliseconds == first.prefixHoldMilliseconds else { return false }
 
-                  return !requireMarker || peer.marker == route
+                  return blocked.contains(nil) || !requireMarker || peer.marker == route
                 }) else { continue }
 
-          for peer in peers { result[peer.id] = timedSequences[peer.id] }
+          if blocked.contains(nil) { overlappingHeld.append(peers) }
+          else { for peer in peers { result[peer.id] = timedSequences[peer.id] } }
         }
       }
       // v3 looks up the first stroke in the app cache before trying the global sequence.
@@ -520,9 +556,10 @@ extension ConfigurationFile {
       }
       // The last saved partial in each scope determines the root's behavior.
       // Unavailable terminals still reserve their exact path after a reviewed leaf arms it.
-      if !heldOnly, family.count > 1, !(globals.count == 1 && globals.first?.globalOpenSequence != nil),
+      if !heldOnly, !handlesFunctionFamily, family.count > 1, !(globals.count == 1 && globals.first?.globalOpenSequence != nil),
          family.allSatisfy({ $0.eligibleScope && $0.unconditional && !$0.preferred && $0.path?.count == 2 }),
-         workspaceRootFlags[root.keyCode] == nil, continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty {
+         workspaceRootFlags[root.keyCode] == nil, continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty
+      {
         let scopes = Dictionary(grouping: family, by: \.bundle)
         if scopes.values.allSatisfy({ $0.last?.plainPrefix == true }) {
           for peers in scopes.values {
@@ -535,7 +572,7 @@ extension ConfigurationFile {
               route?.claimsSharedPrefix = true
               let approved = route != nil && (!requireMarker || winner.marker == route)
               if approved { result[winner.id] = route }
-              sharedRule?(.init(workflowID: winner.id, signature: root,
+              addSharedRule(.init(workflowID: winner.id, signature: root,
                                 allowedBundleIdentifiers: winner.bundle.map { [$0] } ?? [],
                                 continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved))
             }
@@ -566,13 +603,13 @@ extension ConfigurationFile {
         }
       }
       if !family.contains(where: \.preferred), globals.count == 1, let global = globals.first, var route = global.route,
-         route.switchSpaceBundleIdentifier != nil || route.appFocus != nil {
+         route.switchSpaceBundleIdentifier != nil {
         let continuations = continuationScopes[root, default: []]
         guard workspaceRootFlags[root.keyCode] == nil, !continuations.contains(nil) else { continue }
 
         let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
         route.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
-        if global.marker == route || (!requireMarker && route.appFocus?.tiling == nil) { result[global.id] = route }
+        if global.marker == route || !requireMarker { result[global.id] = route }
         continue
       }
       // Keep unresolved paths and prefix conflicts in the conservative family check below.
@@ -670,7 +707,7 @@ extension ConfigurationFile {
       }
 
       for overlapping in scopes.values {
-        guard !overlapping.contains(where: { $0.route?.appFocus != nil || $0.route?.switchSpaceBundleIdentifier != nil }) else { continue }
+        guard !overlapping.contains(where: { $0.route?.switchSpaceBundleIdentifier != nil }) else { continue }
 
         // For exact app entries v3 overwrites earlier rows in saved order, even for unsupported actions.
         if let winner = overlapping.last, let route = winner.route, !route.allowedBundles.isEmpty,
@@ -706,7 +743,50 @@ extension ConfigurationFile {
         }
       }
     }
-    return result.filter { _, route in !reservedRoots.contains { $0.overlaps(route) } }
+    result = result.filter { _, route in !reservedRoots.contains { $0.overlaps(route) } }
+    for (claim, var menu) in overlappingMenus {
+      guard let root = menu.keys.first?.signature, let owners = globalContinuations[root],
+            owners.allSatisfy({ id in
+              guard let route = result[id], route.claimsSharedPrefix == true,
+                    let first = route.keys.first?.signature, first != root,
+                    route.keys.dropFirst().contains(where: { $0.signature == root }),
+                    claims[first]?.contains(where: { $0.id == id && $0.marker == route }) == true
+              else { return false }
+
+              return menu.allowedBundles.allSatisfy { route.matchesScope($0) }
+            }), !reservedRoots.contains(where: { $0.overlaps(menu) }) else { continue }
+
+      menu.requiredSharedContinuations = owners.sorted()
+      if !requireMarker || claim.marker == menu { result[claim.id] = menu }
+    }
+    if !overlappingHeld.isEmpty {
+      let reviewedShared = result.filter { _, route in
+        guard route.claimsSharedPrefix == true, let root = route.keys.first?.signature else { return false }
+
+        return claims[root]?.contains(where: { $0.marker == route }) == true
+      }
+      let session = KeyboardTriggers.SequenceSession(matcher: .init(rules: compiledSharedRules), timeout: .seconds(1))
+      for peers in overlappingHeld {
+        guard let claim = peers.first, let bundle = claim.bundle, let root = claim.path?.first,
+              !unguardableGlobalContinuations.contains(root),
+              let prefixes = precedingGlobalRoots[root], prefixes.count == 1, let first = prefixes.first, first != root,
+              let key = reviewedShared.values
+                .compactMap({ $0.matchesScope(bundle) ? $0.keys.first : nil })
+                .filter({ $0.signature == first })
+                .min(by: { $0.display < $1.display }),
+              session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil })
+        else { continue }
+
+        let guarded = peers.compactMap { peer -> (String, ImportedKeyboardRoute)? in
+          guard var route = timedSequences[peer.id], !reservedRoots.contains(where: { $0.overlaps(route) }) else { return nil }
+
+          route.requiredSharedPrecedingKey = key
+          return !requireMarker || peer.marker == route ? (peer.id, route) : nil
+        }
+        if guarded.count == peers.count { for (id, route) in guarded { result[id] = route } }
+      }
+    }
+    return result
   }
 }
 
@@ -829,27 +909,6 @@ public extension ConfigurationDocument.Workflow {
     guard commands.count > 1 else { return nil }
 
     return originalReplacement(layout: layout, allowFixed: true, tap: true)
-  }
-
-  var originalAppFocus: Command.AppFocus? {
-    let enabled = commands.filter(\.isEffectivelyEnabled)
-    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
-          execution == nil || execution == "serial" || execution == "concurrent",
-          enabled.count == 1, let row = enabled.first, let focus = row.editableAppFocus,
-          case .application = focus.target, let payload = row.legacyPayload else { return nil }
-
-    // v3's tiling can reposition the pointer on another display; keep only prior reviews.
-    guard focus.tiling == nil || importedKeyboardRoute?.appFocus == focus else { return nil }
-
-    let data = Data(payload.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-          let body = envelope["bundledCommand"] as? [String: Any],
-          case let .appFocus(original) = ConfigurationReader.parseCommandContent(kind: "bundledCommand", payload: body),
-          original == focus, focus.meta.delay == nil, focus.meta.notification == nil, focus.meta.variableName == nil,
-          case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }
-
-    return focus
   }
 
   var originalHideApplication: Command.Application? {

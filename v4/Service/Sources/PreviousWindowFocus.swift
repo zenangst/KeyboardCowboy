@@ -100,11 +100,6 @@ final class PreviousWindowFocus {
     recentByPID.removeAll()
   }
 
-  func previousAppBundleIdentifier(relativeTo app: NSRunningApplication?) -> String? {
-    recordApplication(app)
-    return applicationHistory.previous?.bundleID
-  }
-
   func previousRunningApplication(relativeTo app: NSRunningApplication) -> NSRunningApplication? {
     recordApplication(app)
     guard let previous = applicationHistory.previous, let launchDate = previous.launchDate,

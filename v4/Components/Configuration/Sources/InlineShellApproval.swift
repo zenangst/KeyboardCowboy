@@ -39,7 +39,8 @@ public enum InlineShellApproval {
   }
 
   private static func keyboardReview(_ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute, digest: Data) -> Review? {
-    guard let key = route.keys.first else { return nil }
+    // The current keyboard consent format only authorizes one chord.
+    guard route.keys.count == 1, let key = route.keys.first else { return nil }
 
     var review = manual
     review.binding = route

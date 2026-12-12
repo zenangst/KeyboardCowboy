@@ -1,5 +1,5 @@
 import Commands
-import Configuration
+@testable import Configuration
 import Foundation
 import Testing
 
@@ -7,6 +7,43 @@ private let fixture = URL(filePath: #filePath)
   .deletingLastPathComponent()
   .appending(path: "../../../Scripts/Fixtures/LegacyManualActions.json")
   .standardizedFileURL
+
+@Test(arguments: [true, false])
+func `archived exact UI Element becomes manual-only without changing its saved row`(sameEnabled: Bool) async throws {
+  let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: path) }
+  let source = #"""
+  [{"id":"config","name":"Example","groups":[{"id":"group","name":"Group","workflows":[{
+    "id":"workflow","name":"Target","commands":[{"uiElementCommand":{
+      "meta":{"id":"button","name":"Select","enabled":true},
+      "predicates":[{"id":"predicate","kind":"*","compare":{"equals":{}},"properties":["description"],"value":"Fixture"}]
+    }}]
+  }]}]}]
+  """#
+  try Data(source.utf8).write(to: path)
+  var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: path).document.file)
+  let row = file.configurations[0].groups[0].workflows[0].commands[0]
+  file.configurations[0].groups[0].workflows[0].commands[0] = .init(
+    id: row.id, name: row.name, isEnabled: sameEnabled, kind: row.kind, content: .unsupported, legacyPayload: row.legacyPayload,
+  )
+  let opaque = try JSONEncoder().encode(file)
+  let restored = try ConfigurationReader.parse(opaque)
+  let workflow = try #require(restored.configurations.first?.groups.first?.workflows.first)
+  #expect(restored.source == opaque)
+  #expect(workflow.commands[0].legacyPayload?.source == row.legacyPayload?.source)
+  #expect(workflow.commands[0].isEnabled == sameEnabled)
+  #expect(restored.file?.keyboardActivations().isEmpty == true)
+  if sameEnabled {
+    guard case let .uiElement(expected) = row.content, case let .uiElement(actual) = workflow.commands[0].content else {
+      Issue.record("Expected the archived UI Element to be restored")
+      return
+    }
+
+    #expect(actual == expected)
+  } else {
+    guard case .unsupported = workflow.commands[0].content else { Issue.record("Changed enable state must remain opaque"); return }
+  }
+}
 
 @Test func `legacy manual actions round trip through approval`() async throws {
   #expect(try ConfigurationReader.load(from: fixture).file == nil)

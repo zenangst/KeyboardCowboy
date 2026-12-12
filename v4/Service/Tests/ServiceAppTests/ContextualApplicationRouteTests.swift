@@ -5,11 +5,12 @@ import KeyCodeSystem
 @testable import ServiceApp
 import ServiceIPC
 import Testing
+import WorkflowRuntime
 
 @MainActor
 struct ContextualApplicationRouteTests {
   @Test(arguments: [false, true])
-  func `originals require review and keep their window policy`(tiled: Bool) async throws {
+  func `retired App Focus cannot run and approved Open still switches Space`(tiled: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let tilingField = tiled ? #","tiling":"arrangeQuarters""# : ""
     let source = #"""
@@ -30,21 +31,17 @@ struct ContextualApplicationRouteTests {
     await file.migrateLegacyKeyboardTriggers()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let workflow = file.configurations[0].groups[0].workflows[1]
-    #expect((workflow.importedKeyboardRoute == nil) == tiled)
+    #expect(workflow.importedKeyboardRoute == nil)
     let focus = try #require(workflow.commands.first?.editableAppFocus)
-    if tiled {
-      #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["focus"] == nil)
-      let key = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
-        .signature(for: .init(key: "t", modifiers: [.function, .leftCommand])))
-      let keys = [ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn @ t", code: key.keyCode, flags: key.flags)]
-      file.configurations[0].groups[0].workflows[1].importedKeyboardRoute = .init(keys: keys, bundleIdentifier: "org.example.StaleScope", appFocus: focus)
-      #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["focus"] == nil)
-      file.configurations[0].groups[0].workflows[1].importedKeyboardRoute = .init(keys: keys, bundleIdentifier: nil, appFocus: focus)
-    }
+    let key = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
+      .signature(for: .init(key: "t", modifiers: [.function, .leftCommand])))
+    let keys = [ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn @ t", code: key.keyCode, flags: key.flags)]
+    file.configurations[0].groups[0].workflows[1].importedKeyboardRoute = .init(keys: keys, bundleIdentifier: nil, appFocus: focus)
+    #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["focus"] == nil)
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
-    try await verifyDispatch(approved, tiled: tiled)
+    try await verifyDispatch(approved)
 
     var conflict = try #require(approved.file)
     conflict.configurations[0].groups[1].rule = nil
@@ -62,19 +59,25 @@ struct ContextualApplicationRouteTests {
     }
   }
 
-  private func verifyDispatch(_ document: ConfigurationDocument, tiled: Bool) async throws {
+  private func verifyDispatch(_ document: ConfigurationDocument) async throws {
     let file = try #require(document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
-    let actions = routes.filter { $0.value.switchSpaceBundleIdentifier != nil || $0.value.appFocus != nil }
-    #expect(actions.values.contains { $0.switchSpaceBundleIdentifier != nil })
-    #expect(actions.values.contains { $0.appFocus != nil })
+    let actions = routes.filter { $0.value.switchSpaceBundleIdentifier != nil }
+    #expect(Set(actions.keys) == ["open"])
+    #expect(routes["focus"] == nil)
     let session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
     var recorded: [ServiceRunner.Action] = []
     let runner = ServiceRunner(hasAccessibility: { true }, canPost: { true }, recordAction: { recorded.append($0) }, openEditor: { Issue.record("Unexpected editor launch") })
     defer { runner.stop() }
     runner.loadConfiguration(document)
     let pid = try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier)
+    for origin in [WorkflowRuntime.Origin.manual, .keyboardTrigger(processIdentifier: pid)] {
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+        try await runner.run("focus", origin: origin)
+      }
+    }
+    #expect(recorded.isEmpty)
     for (id, route) in actions {
       var matcher = session
       let key = try #require(route.keys.first?.signature)
@@ -95,8 +98,6 @@ struct ContextualApplicationRouteTests {
       switch try #require(recorded.first) {
       case let .application(.open, target, modifiers):
         #expect(target == route.switchSpaceBundleIdentifier && modifiers == [.switchSpace])
-      case let .appFocus(focus):
-        #expect(focus == route.appFocus && focus.createNewWindow == true && focus.hideOtherApps == true && focus.tiling == (tiled ? .arrangeQuarters : nil))
       default: Issue.record("Unexpected contextual application dispatch")
       }
     }

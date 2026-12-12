@@ -499,6 +499,196 @@ struct LegacyKeyboardMigrationTests {
     #expect(conflict.document.file?.hasImportedKeyboardRoutes == false)
   }
 
+  @Test(arguments: [false, true])
+  func `held Slash imports unless another sequence owns its continuation`(incoming: Bool) async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let browser = #""application":{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"},"#
+    let destination = #"{"openCommand":{\#(browser)"path":"https://example.invalid","meta":{"id":"open","name":"Open","enabled":true}}}"#
+    let slash = #"{"key":"/"}"#
+    let global = row("global", #"{"key":"l","modifiers":["fn"]},"# + slash, command: destination)
+    let scoped = row("held", slash + #",{"key":"j"}"#, command: destination, options: #""allowRepeat":false,"holdDuration":0.2,"#)
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(incoming ? global : "")]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(scoped)]}]}]"#
+    try Data(source.utf8).write(to: url)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft).document
+    let file = try #require(approved.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    if incoming {
+      #expect(routes["held"] == nil)
+      let route = try #require(routes["global"])
+      #expect(session.keyDown(route.keys[0].signature, isRepeat: false, bundle: scope, at: .zero).match == .partial)
+      #expect(session.keyDown(route.keys[1].signature, isRepeat: false, bundle: scope, at: .milliseconds(10)).match == .exact("global"))
+    } else {
+      let route = try #require(routes["held"])
+      let delay = try #require(route.prefixHoldMilliseconds)
+      #expect(session.keyDown(route.keys[0].signature, isRepeat: false, bundle: scope, at: .zero).match == .partial)
+      #expect(session.keyDown(route.keys[1].signature, isRepeat: false, bundle: scope, at: .milliseconds(delay + 1)).match == .exact("held"))
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func `held Slash imports only where a reviewed shared prefix reserves Slash`(keepPartial: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = #"{"openCommand":{"path":"\#(directory.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
+    let url = #"{"openCommand":{"path":"https://example.invalid","meta":{"id":"url","name":"Open","enabled":true}}}"#
+    let slash = #"{"key":"/"}"#
+    let sibling = row("folder", space + #",{"key":"f"},{"key":"a"}"#, command: folder)
+    let blocked = row("blocked", space + "," + slash + #",{"key":"a"}"#, command: #"{"futureCommand":{}}"#)
+    let options = #""allowRepeat":false,"holdDuration":0.2,"# + (keepPartial ? #""keepLastPartialMatch":true,"# : "")
+    let held = row("held", slash + #",{"key":"j"}"#, command: url, options: options)
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(sibling),\#(blocked)]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(held)]}]}]"#
+    let path = directory.appending(path: "source.json")
+    try Data(source.utf8).write(to: path)
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: path).document.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["held"] == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    try file.importOriginalKeyboardTriggers(in: "s", layout: layout)
+    let approval = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file)))
+    file = try #require(approval.document.file)
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    let route = try #require(routes["held"])
+    let preceding = try #require(route.requiredSharedPrecedingKey)
+    #expect(preceding == routes["folder"]?.keys.first)
+    let key = route.keys[0].signature
+    let shared = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+    #expect(shared.reservesContinuation(preceding.signature, followedBy: key, bundle: scope, canRunWorkflow: { $0 == "folder" }))
+    #expect(!shared.reservesContinuation(preceding.signature, followedBy: key, bundle: scope, canRunWorkflow: { _ in false }))
+    var standalone = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(standalone.keyDown(key, isRepeat: false, bundle: "org.example.Other", at: .zero).match == .noMatch)
+    #expect(standalone.keyDown(key, isRepeat: false, bundle: scope, at: .zero).match == .partial)
+    let delay = try #require(route.prefixHoldMilliseconds)
+    let leaf = route.keys[1].signature
+    #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 1)).match == .exact("held"))
+    _ = standalone.keyUp(leaf, at: .milliseconds(delay + 2))
+    #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 3)).match == .exact("held"))
+    _ = standalone.keyUp(key, at: .milliseconds(delay + 4))
+    #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 5)).match == .noMatch)
+
+    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = nil
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["held"] == nil)
+  }
+
+  @Test func `menu chord is withheld when it also completes a global sequence`() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let browser = #""application":{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"},"#
+    let destination = #"{"openCommand":{\#(browser)"path":"https://example.invalid","meta":{"id":"open","name":"Open","enabled":true}}}"#
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Close","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
+    let leaf = #"{"key":"j"}"#
+    let global = row("web", #"{"key":"l","modifiers":["fn"]},"# + leaf, command: destination)
+    let scoped = row("menu", leaf, command: menu)
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Websites","workflows":[\#(global)]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(scoped)]}]}]"#
+    try Data(source.utf8).write(to: url)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    let approval = try await ConfigurationWriter.prepareActivationApproval(in: draft)
+    let file = try #require(approval.document.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["menu"] == nil)
+    let web = try #require(routes["web"])
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(session.keyDown(web.keys[1].signature, isRepeat: false, bundle: scope).match == .noMatch)
+    session.keyUp()
+    #expect(session.keyDown(web.keys[0].signature, isRepeat: false, bundle: scope).match == .partial)
+    #expect(session.keyDown(web.keys[1].signature, isRepeat: false, bundle: scope).match == .exact("web"))
+  }
+
+  @Test(arguments: [false, true])
+  func `scoped menu dispatch preserves ownership of its exact path`(sequence: Bool) async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Close","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
+    let prefix = #"{"key":"a","modifiers":["fn"]},"#
+    let leaf = #"{"key":"x","modifiers":["fn"]}"#
+    let targets = [row("open", prefix + leaf), row("other", prefix + #"{"key":"z","modifiers":["fn"]}"#)]
+    let reserved = row("reserved", prefix + leaf, command: menu)
+    let menuPath = sequence ? prefix + leaf : leaf
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(targets.joined(separator: ","))]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[\#(row("menu", menuPath, command: menu))]},{"id":"r","name":"Other","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[\#(reserved)]}]}]"#
+    try Data(source.utf8).write(to: url)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    try file.importOriginalKeyboardTriggers(in: "s", layout: layout)
+    let draft = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft).document
+    file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    let open = try #require(routes["open"])
+    #expect(open.claimsSharedPrefix == true)
+    let menuRoute = try #require(routes["menu"])
+    #expect(menuRoute.requiredSharedContinuations == (sequence ? nil : ["open"]))
+    #expect(menuRoute.allowedBundles == [bundle])
+    #expect(menuRoute.keys.count == (sequence ? 2 : 1))
+    var rules: [KeyboardTriggers.Rule] = []
+    _ = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    var matcher = KeyboardActivation.MatchingSession(rules: rules)
+    #expect(matcher.decide(open.keys[0].signature, at: .zero, pid: app.processIdentifier, bundleID: bundle).match == .partial)
+    #expect(matcher.decide(open.keys[1].signature, at: .zero, pid: app.processIdentifier, bundleID: bundle).match == .exact(sequence ? "menu" : "open"))
+    matcher.reset()
+    #expect(matcher.decide(open.keys[0].signature, at: .zero, pid: app.processIdentifier, bundleID: "org.example.Other").match == .noMatch)
+
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var deliveries: [String] = []
+    func bind() {
+      keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                       run: { id, _ in deliveries.append(id) }, runMatchedMenu: { id, target in
+                         #expect(target == app)
+                         deliveries.append(id)
+                       })
+    }
+    bind()
+    let context = try #require(tap)
+    func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key, repeatDown: Bool = false) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = CGEventFlags(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+      #expect(context.deliver(type: .keyDown, event: event) == nil, "\(key.display) must be consumed")
+      if repeatDown {
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        #expect(context.deliver(type: .keyDown, event: event) == nil)
+      }
+      event.type = .keyUp
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      _ = context.deliver(type: .keyUp, event: event)
+    }
+    func waitFor(_ count: Int) async {
+      let deadline = ContinuousClock.now + .seconds(1)
+      while deliveries.count < count, ContinuousClock.now < deadline { await Task.yield() }
+    }
+    try press(open.keys[0])
+    try press(open.keys[1], repeatDown: sequence)
+    await waitFor(1)
+    if sequence {
+      #expect(deliveries == ["menu"])
+    } else {
+      #expect(deliveries == ["open"])
+      bind()
+      try press(open.keys[1], repeatDown: true)
+      await waitFor(2)
+      #expect(deliveries == ["open", "menu"])
+    }
+
+    file.configurations[0].groups[sequence ? 1 : 0].workflows[0].importedKeyboardRoute = nil
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["menu"] == nil)
+  }
+
   @Test func `reviewed HTTPS sequence retains its capsule and exact browser`() async throws {
     let browser = #"{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"}"#
     let path = "https://example.invalid/a%2Fb?q=x+y#anchor"

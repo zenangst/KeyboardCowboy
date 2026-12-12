@@ -32,6 +32,7 @@ final class KeyboardActivation {
   private var reviewedAppleScriptTasks: [UUID: Task<Void, Never>] = [:]
   private var desktopIDs: Set<String> = []
   private var menuIDs: Set<String> = []
+  private var menuContinuations: [String: [String]] = [:]
   private var heldFocusIDs: Set<String> = []
   private var desktopPending = false
   private var heldFocusPending = false
@@ -43,6 +44,7 @@ final class KeyboardActivation {
   private var sharedDestinations: [String: ConfigurationDocument.Workflow] = [:]
   private var importedHoldTarget: (app: NSRunningApplication, keyboardType: Int64)?
   private var importedHoldRoots: Set<KeyboardTriggers.Signature> = []
+  private var guardedHoldRoots: [KeyboardTriggers.Signature: [ConfigurationFile.ImportedKeyboardRoute]] = [:]
   private var importedHoldIDs: Set<String> = []
   private var originalLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
   private var shellBindingRevision: ShellBindingRevision?
@@ -128,11 +130,13 @@ final class KeyboardActivation {
         .flatMap(\.workflows)
         .filter { approved[$0.id] != nil && $0.originalMenuBar != nil }
         .map(\.id))
+      menuContinuations = approved.compactMapValues(\.requiredSharedContinuations)
       let sharedRoots = Set(approved.values.filter { $0.claimsSharedPrefix == true }.compactMap { $0.keys.first?.signature })
       sharedRules.removeAll { !sharedRoots.contains($0.signature) }
       let sharedIDs = Set(sharedRules.filter(\.isAvailable).map(\.workflowID))
       let timed = approved.filter { $0.value.prefixHoldMilliseconds != nil }
       importedHoldRoots = Set(timed.values.compactMap { $0.keys.first?.signature })
+      guardedHoldRoots = Dictionary(grouping: timed.values.filter { $0.requiredSharedPrecedingKey != nil }) { $0.keys[0].signature }
       importedHoldIDs = Set(timed.keys)
       for workflow in file.configurations.flatMap(\.groups).flatMap(\.workflows) {
         if sharedIDs.contains(workflow.id), approved[workflow.id] != nil { sharedDestinations[workflow.id] = workflow }
@@ -396,16 +400,7 @@ final class KeyboardActivation {
       }
 
       let decision = session.receiveDecision(signature, at: startedAt.duration(to: .now), frontmostBundleIdentifier: app.bundleIdentifier,
-                                             canRunWorkflow: { [sharedDestinations] id in
-                                               guard let workflow = sharedDestinations[id] else { return false }
-
-                                               if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return self.canPost() && self.pending == nil }
-                                               if workflow.importedKeyboardRoute?.application != nil { return true }
-                                               if workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier != nil, let command = workflow.originalSwitchSpaceApplication { return ServiceRunner.hasSavedApplication(command) }
-                                               if let command = workflow.originalApplicationSequenceOpen { return ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) }
-                                               if workflow.importedKeyboardRoute?.keys.count == 3 { return workflow.originalFolderOpenDestination != nil }
-                                               return workflow.originalOpenDestination != nil
-                                             })
+                                             canRunWorkflow: canRunSharedDestination)
       guard decision.disposition == .suppress else {
         if commitMiss { sharedSession = session }
         return false
@@ -414,7 +409,9 @@ final class KeyboardActivation {
       sharedSession = session
       leader.own(keyCode: signature.keyCode, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
       if case let .exact(id) = decision.match, let run = binding?.run {
-        if sharedDestinations[id]?.importedKeyboardRoute?.generatedKeyboardSequence != nil {
+        if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
+          enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
+        } else if sharedDestinations[id]?.importedKeyboardRoute?.generatedKeyboardSequence != nil {
           enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
             guard let self, frontmost() == app, !app.isTerminated else { return }
 
@@ -736,7 +733,8 @@ final class KeyboardActivation {
     }
 
     let wasHeld = importedSession?.hasHeldPrefix == true
-    let mayHold = physical && event.type == .keyDown && importedHoldRoots.contains(signature) && isPhysicalHoldEvent(event, app: app)
+    let mayHold = physical && event.type == .keyDown && importedHoldRoots.contains(signature) && isPhysicalHoldEvent(event, app: app) &&
+      canBeginGuardedHold(signature, bundle: app.bundleIdentifier)
     let decision = importedSession?.keyDown(signature, isRepeat: event.isRepeat, bundle: app.bundleIdentifier,
                                             at: startedAt.duration(to: .now), mayBeginHold: mayHold)
     if importedSession?.hasHeldPrefix == true {
@@ -745,6 +743,10 @@ final class KeyboardActivation {
     if let decision { replay(decision.replayTaps, to: app) }
     if case let .exact(id) = decision?.match, let run = binding?.run {
       if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
+        // A shared prefix with no runnable destination can pass through instead of owning the leaf.
+        if let owners = menuContinuations[id],
+           !isPhysicalPrefixEvent(event, app: app) || !owners.allSatisfy(canRunSharedDestination) { return .suppress }
+
         enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
       } else if wasHeld, importedHoldIDs.contains(id) { dispatchHeld(id, to: app, run: run) }
       else if pending == nil {
@@ -753,6 +755,24 @@ final class KeyboardActivation {
       }
     }
     return decision?.disposition
+  }
+
+  private func canRunSharedDestination(_ id: String) -> Bool {
+    guard let workflow = sharedDestinations[id] else { return false }
+
+    if menuIDs.contains(id) { return pending == nil && binding?.runMatchedMenu != nil }
+    if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return canPost() && pending == nil }
+    if workflow.importedKeyboardRoute?.application != nil { return true }
+    if workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier != nil, let command = workflow.originalSwitchSpaceApplication { return ServiceRunner.hasSavedApplication(command) }
+    if let command = workflow.originalApplicationSequenceOpen { return ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) }
+    if workflow.importedKeyboardRoute?.keys.count == 3 { return workflow.originalFolderOpenDestination != nil }
+    return workflow.originalOpenDestination != nil
+  }
+
+  private func canBeginGuardedHold(_ key: KeyboardTriggers.Signature, bundle: String?) -> Bool {
+    guard let bundle, let preceding = guardedHoldRoots[key]?.first(where: { $0.matchesScope(bundle) })?.requiredSharedPrecedingKey else { return true }
+
+    return sharedSession?.reservesContinuation(preceding.signature, followedBy: key, bundle: bundle, canRunWorkflow: canRunSharedDestination) == true
   }
 
   private func isPhysicalHoldEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
@@ -830,6 +850,8 @@ final class KeyboardActivation {
     cancelDesktopDispatch()
     desktopIDs.removeAll()
     menuIDs.removeAll()
+    menuContinuations.removeAll()
+    guardedHoldRoots.removeAll()
     heldFocusIDs.removeAll()
     original = .init()
     rebinding.replace(with: [:])

@@ -27,6 +27,20 @@ public extension KeyboardTriggers {
 
     /// The pending prefix length after a partial match, including this key.
     public var pendingChordCount: Int { prefix.count }
+
+    /// Check a competing two-stroke path without changing the active sequence.
+    public func reservesContinuation(
+      _ prefix: Signature, followedBy key: Signature, bundle: String,
+      canRunWorkflow: @escaping (String) -> Bool,
+    ) -> Bool {
+      var probe = self
+      probe.reset()
+      let first = probe.receiveDecision(prefix, at: .zero, frontmostBundleIdentifier: bundle, canRunWorkflow: canRunWorkflow)
+      guard first.match == .partial, first.disposition == .suppress else { return false }
+
+      return probe.receiveDecision(key, at: .zero, frontmostBundleIdentifier: bundle, canRunWorkflow: canRunWorkflow).disposition == .suppress
+    }
+
     public var pressedLeader: Signature? {
       guard let leader, leader.releasedAt == nil else { return nil }
 

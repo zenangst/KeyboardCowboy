@@ -9,18 +9,14 @@ private let fixture = URL(filePath: #filePath)
   .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures/LegacyAppFocusWorkflows.json")
 
-@Test func legacyAppFocusRoundTripsThroughApprovedConfigurationAsAManualStep() async throws {
+@Test func legacyAppFocusIsRetainedButNotRunnable() async throws {
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixture)
   var file = try #require(preview.document.file)
   #expect(file.requiresActivationReview)
   let workflows = file.configurations[0].groups[0].workflows
-  guard case .steps(let focus) = file.executionSupport(for: workflows[0]), focus.count == 1,
-        case .appFocus(let command) = focus[0],
-        case .steps(let center) = file.executionSupport(for: workflows[1]), center.count == 1,
-        case .appFocus(let centered) = center[0] else {
-    Issue.record("Expected imported App Focus steps")
-    return
-  }
+  let command = try #require(workflows[0].commands[0].editableAppFocus)
+  let centered = try #require(workflows[1].commands[0].editableAppFocus)
+  #expect(workflows.allSatisfy { file.executionSupport(for: $0).editorRunBlocker == .unsupported })
 
   #expect(command.bundleIdentifier == "com.apple.TextEdit")
   #expect(command.tiling == nil)
@@ -30,7 +26,7 @@ private let fixture = URL(filePath: #filePath)
   #expect(workflows[0].commands[0].legacyPayload?.source.contains(#""bundleIdentifer""#) == true)
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.control])
   file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
-  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["focus-textedit", "center-textedit"])
+  #expect(file.activationReview().runnableWorkflows.isEmpty)
   #expect(file.keyboardActivations().isEmpty)
   #expect(file.applicationActivation() == nil)
 }
@@ -58,11 +54,7 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
     .replacingOccurrences(of: #""hideOtherApps": false"#, with: #""hideOtherApps": true"#)
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
-        case .appFocus(let command) = steps[0] else {
-    Issue.record("Expected an executable App Focus step")
-    return
-  }
+  let command = try #require(workflow.commands[0].editableAppFocus)
 
   #expect(command.hideOtherApps == true)
 }
@@ -77,11 +69,7 @@ func legacyAppFocusImportsItsMultiWindowLayouts(tiling: String) throws {
     .replacingOccurrences(of: #""tiling": "center""#, with: #""tiling": "\#(tiling)""#)
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflow = document.configurations[0].groups[0].workflows[1]
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
-        case .appFocus(let command) = steps[0] else {
-    Issue.record("Expected a runnable App Focus layout")
-    return
-  }
+  let command = try #require(workflow.commands[0].editableAppFocus)
 
   #expect(command.tiling?.rawValue == tiling)
 }
@@ -97,11 +85,7 @@ func legacyRelativeAppFocusPreservesTheTargetAndReopenOption(bundleID: String, c
   }
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
-        case .appFocus(let command) = steps[0] else {
-    Issue.record("Expected a manual relative App Focus step")
-    return
-  }
+  let command = try #require(workflow.commands[0].editableAppFocus)
 
   #expect(command.bundleIdentifier == bundleID)
   #expect(command.createNewWindow == createNewWindow)

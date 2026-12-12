@@ -290,4 +290,16 @@ func `saved apple script rejects routes outside the slice`(kind: String, source:
   let document = try ConfigurationReader.parse(Data(fixture.utf8))
   let file = try #require(document.file)
   #expect(file.activationReview().runnableWorkflows.isEmpty)
+  if source == "path" {
+    let workflow = try #require(file.configurations.first?.groups.first?.workflows.first)
+    let command = try #require(workflow.commands.first)
+    guard case let .script(script) = command.content, case let .path(path) = script.source else {
+      Issue.record("Expected the archived file-backed AppleScript source")
+      return
+    }
+
+    #expect(path == value)
+    #expect(command.editableInlineAppleScript == nil)
+    #expect(file.executionSupport(for: workflow).editorRunBlocker == .unsupported)
+  }
 }

@@ -35,7 +35,7 @@ extension DetailSplit {
         case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
         case .open: commandID == nil ? "New Open Command" : "Edit Open Command"
         case let .application(action): "\(commandID == nil ? "New" : "Edit") \(action.displayValue) App"
-        case .appFocus: commandID == nil ? "New App Focus" : "Edit App Focus"
+        case .appFocus: "Edit App Focus (Deprecated)"
         case .inlineAppleScript: commandID == nil ? "New Inline AppleScript" : "Edit Inline AppleScript"
         case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
         case .sentKeystrokes: commandID == nil ? "New Send Keystrokes Command" : "Edit Sent Keystrokes"
@@ -148,7 +148,6 @@ extension DetailSplit {
                 Button("Close App") { editApplication(.close) }
                 Button("Hide App") { editApplication(.hide) }
                 Button("Unhide App") { editApplication(.unhide) }
-                Button("App Focus") { editAppFocus() }
                 Button("Activate Last Application") { newActivateLastApplication() }
                 Button("Menu Bar") { editMenuBar() }
                 let buttonTitle: LocalizedStringKey = commands.isEmpty
@@ -430,6 +429,7 @@ extension DetailSplit {
       case let .application(value): commandDetails(value)
       case let .appFocus(value):
         commandDetails(value)
+        Text("Deprecated — this command no longer runs. Use Open App, Windows, or Spaces instead.")
         if command.editableAppFocus == nil {
           Text("Read-only in Editor")
         }
@@ -686,7 +686,7 @@ extension DetailSplit {
       draft = Draft(revision: revision, commandID: commandID, kind: .open(savedReuse: reuseSafariTab))
     }
 
-    private func editAppFocus(_ command: Command.AppFocus? = nil, commandID: String? = nil) {
+    private func editAppFocus(_ command: Command.AppFocus, commandID: String) {
       guard let revision = configuration.renameDraft() else { return }
 
       appFocus = .init(command)

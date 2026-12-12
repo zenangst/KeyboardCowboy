@@ -46,7 +46,7 @@ public enum ConfigurationReader {
 
         let applicationUpgrade = try ApplicationModifierMigration.upgradedFile(data)
         let playbackUpgrade = KeyboardPlaybackMigration.upgradedFile(applicationUpgrade ?? data) ?? applicationUpgrade
-        let upgraded = try reparseRetainedShells(in: playbackUpgrade ?? data) ?? playbackUpgrade
+        let upgraded = try reparseRetainedCommands(in: playbackUpgrade ?? data) ?? playbackUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
         return ConfigurationDocument(source: data, configurations: file.configurations, file: file, upgradedSource: upgraded)
       } catch let error as ReadError {

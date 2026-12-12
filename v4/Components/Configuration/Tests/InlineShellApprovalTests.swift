@@ -83,6 +83,24 @@ struct InlineShellApprovalTests {
     #expect(InlineShellApproval.approvedSource(for: newReview, at: fixture.location) == nil)
   }
 
+  @MainActor
+  @Test(arguments: [(1, false), (1, true), (2, false), (3, false)])
+  func `saved shell trigger shapes preserve source but only exact non-repeating chords are reviewable`(
+    strokes: Int, inheritRepeat: Bool,
+  ) async throws {
+    let fixture = try Fixture()
+    let keys = [#"{"key":"Space","modifiers":["fn"]}"#, #"{"key":"q"}"#, #"{"key":"x"}"#].prefix(strokes)
+    let options = inheritRepeat ? "" : #""allowRepeat":false,"#
+    let trigger = #"{"keyboardShortcuts":{\#(options)"shortcuts":[\#(keys.joined(separator: ","))]}}"#
+    let (_, saved) = try await fixture.previewLegacy(Fixture.legacyPayload, trigger: trigger)
+    let document = try ConfigurationWriter.saveImport(saved, at: fixture.location, approveAll: true)
+    let manual = try #require(fixture.review(document))
+    #expect(manual.source.utf8.elementsEqual(Fixture.source.utf8))
+    let review = InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: Fixture.address, commandID: "first")
+    #expect((review != nil) == (strokes == 1 && !inheritRepeat))
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).isEmpty)
+  }
+
   @Test func `approval is separate and revocation preserves other rows`() async throws {
     let fixture = try Fixture()
     let document = try await fixture.enroll(["first", "second"])
@@ -228,6 +246,7 @@ struct InlineShellApprovalTests {
     #"{"inline":{"_0":" "}}"#,
     #"{"inline":{"_0":"before\u0000after"}}"#,
     #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,
+    #"{"inline":{"_0":"printf '%s' \"$FILEPATH\""}}"#,
     #"{"inline":{"_0":"printf '$LAST_KEY_CODE'"}}"#,
     ##"{"inline":{"_0":"#!/usr/bin/osascript -l JavaScript\nno-op"}}"##,
     #"{"inline":{"_0":"ok","_0":"duplicate"}}"#,
@@ -423,12 +442,13 @@ struct InlineShellApprovalTests {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
-    func previewLegacy(_ commands: String = Fixture.legacyPayload) async throws
+    func previewLegacy(_ commands: String = Fixture.legacyPayload, trigger: String? = nil) async throws
       -> (ConfigurationDocument, ConfigurationWriter.LegacyImport) {
       let legacy = home.appending(path: "legacy.json")
+      let binding = trigger.map { #","execution":"serial","trigger":\#($0)"# } ?? ""
       try Data(#"""
       [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
-        {"id":"workflow","name":"Workflow","commands":[\#(commands)]}
+        {"id":"workflow","name":"Workflow","commands":[\#(commands)]\#(binding)}
       ]}]}]
       """#.utf8).write(to: legacy)
       return try await (ConfigurationReader.load(from: legacy), ConfigurationWriter.prepareLegacyImport(from: legacy))

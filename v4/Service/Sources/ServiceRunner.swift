@@ -47,7 +47,6 @@ final class ServiceRunner {
     case originalKeyTap(ConfigurationFile.ImportedKeyboardRoute.Key)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
     case application(Command.Application.Action, bundleID: String, modifiers: Set<Command.Application.Modifier> = [])
-    case appFocus(Command.AppFocus)
     case inputSource(Command.InputSource)
     case text(Command.Text.Insertion)
     case shortcut(UUID, captureOutput: Bool = false)
@@ -69,7 +68,6 @@ final class ServiceRunner {
       case .open: contextReferences.contains(where: \.usesAccessibility)
       case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
-      case let .appFocus(command): command.tiling != nil
       case let .originalSystem(action): action == .fillAllOpenWindows || action == .minimizeAllOpenWindows
       case let .runWorkflow(_, steps): steps.contains { $0.payload.needsAccessibility }
       default: true
@@ -400,14 +398,6 @@ final class ServiceRunner {
             guard let app = state.originalFrontmostApplication else { throw RunFailure.keyboardTargetChanged }
 
             changed = try await runOriginalWindowFocus(kind, app)
-          case let .appFocus(command):
-            let previous: String? = if case .previous = command.target {
-              previousWindowFocus.previousAppBundleIdentifier(relativeTo: frontmost)
-            } else {
-              nil
-            }
-            changed = try await windows.runAppFocus(command, current: frontmost, previousBundleID: previous)
-            output = command.name
           case let .tiling(kind): changed = try await windows.runTiling(kind, in: frontmost)
           case let .management(kind): changed = try await windows.runManagement(kind, in: frontmost)
           case let .tidy(command): changed = try await windows.runTidy(command, in: frontmost)
@@ -692,7 +682,7 @@ final class ServiceRunner {
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
        route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
-       route.appFocus != nil || route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
+       route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
     {
       let routeMatches = (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
         .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
@@ -745,10 +735,6 @@ final class ServiceRunner {
       } else {
         steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
       }
-    } else if fromOriginalBinding, let focus = workflow.importedKeyboardRoute?.appFocus {
-      guard !isReplay, focus == workflow.originalAppFocus else { throw .unsupportedWorkflow }
-
-      steps = [.init(metadata: focus.meta, payload: .appFocus(focus))]
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let action = route.systemAction {
       guard !isReplay, let original = workflow.originalSystemAction, action == original.kind, let effect = SystemCommand.Action(rawValue: action) else { throw .unsupportedWorkflow }
 
@@ -841,7 +827,6 @@ final class ServiceRunner {
     try supported.map { step throws(ServiceIPC.Failure) in
       switch step {
       case let .windowFocus(action, metadata): return .init(metadata: metadata, payload: .focus(action))
-      case let .appFocus(command): return .init(metadata: command.meta, payload: .appFocus(command))
       case let .windowTiling(command): return .init(metadata: command.meta, payload: .tiling(command.kind))
       case let .windowManagement(command): return .init(metadata: command.meta, payload: .management(command.kind))
       case let .windowTidy(command): return .init(metadata: command.meta, payload: .tidy(command))
