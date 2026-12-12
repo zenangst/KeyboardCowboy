@@ -1,21 +1,20 @@
 import SwiftUI
 
 extension ContentSplit {
+  @Injectable
   struct AddWorkflow: View {
     @Environment(EditorConfiguration.self) private var configuration
     @State private var isAdding = false
     @State private var error: String?
 
-    var body: some View {
+    var content: some View {
       VStack {
         HStack {
           Text("Workflows").font(.headline)
           Spacer()
-          Menu {
-            Button("Next Window") { add() }
-          } label: {
-            Label("Add Workflow", systemImage: "plus")
-          }
+          Button(action: add, label: {
+            Text("Add Workflow")
+          })
           .disabled(!configuration.canAddWorkflow || isAdding)
         }
         if let error {

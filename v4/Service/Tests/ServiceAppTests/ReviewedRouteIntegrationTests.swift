@@ -1,11 +1,11 @@
 #if DEBUG
-import AppKit
-import Configuration
-import KeyCodeSystem
-@testable import MachPortSystem
-@testable import ServiceApp
-import ServiceIPC
-import Testing
+  import AppKit
+  @testable import Configuration
+  import KeyCodeSystem
+  @testable import MachPortSystem
+  @testable import ServiceApp
+  import ServiceIPC
+  import Testing
 
 @MainActor
 struct ReviewedRouteIntegrationTests {
@@ -205,7 +205,11 @@ struct ReviewedRouteIntegrationTests {
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
       let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-      let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+      var reviewDraft = try #require(pending.file)
+      let unreviewed = try #require(reviewDraft.configurations[0].groups.firstIndex { $0.id == "group-unreviewed-tap" })
+      // Approving the file must not activate a tap omitted from the reviewed routes.
+      reviewDraft.configurations[0].groups[unreviewed].workflows[0].importedKeyboardRoute = nil
+      let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(reviewDraft))).document
       let review = try #require(approved.file).activationReview()
       #expect(review.runnableWorkflows.contains { $0.id == "button" })
       #expect(review.legacyTriggerWorkflows.contains { $0.id == "button" })

@@ -93,9 +93,13 @@ struct PreferredDesktopDispatchTests {
     #expect(active.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
   }
 
-  @Test func `a reviewed workflow with disabled siblings sends its configured shortcut once`() async throws {
+  @Test(arguments: [false, true])
+  func `a reviewed workflow with disabled siblings sends its configured shortcut once`(scoped: Bool) async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let rule = scoped ? #""rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"# : ""
     let source = #"""
-    [{"id":"config","name":"Example","groups":[{"id":"group","name":"Keys","workflows":[{
+    [{"id":"config","name":"Example","groups":[{"id":"group","name":"Keys",\#(rule)"workflows":[{
       "id":"tap","name":"Send shortcut","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"d","modifiers":["fn"]}]}},
       "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"enabled":false,"id":"unused","name":"Unused"},
       "source":{"inline":{"_0":"echo unused"}}}},{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,
@@ -108,26 +112,30 @@ struct PreferredDesktopDispatchTests {
     var file = try #require(draft.document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let workflow = file.configurations[0].groups[0].workflows[0]
-    #expect(workflow.importedKeyboardRoute == nil)
     try file.importOriginalKeyboardTriggers(in: "group", layout: layout)
-    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
-    // Simulate a v4 file that already contains a review for this exact source and output.
-    let sourceCode = try #require(layout.keyCode(for: "d"))
-    let trigger = ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn d", code: UInt16(sourceCode),
-                                                              flags: CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
-    let output = try #require(workflow.originalKeyTap(layout: layout))
-    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(keys: [trigger], bundleIdentifier: nil, keyTap: output)
+    let marker = file.configurations[0].groups[0].workflows[0].importedKeyboardRoute
+    if scoped {
+      let marker = try #require(marker)
+      #expect(marker.allowedBundles == [bundle])
+    } else {
+      #expect(marker == nil)
+      // Global taps require an exact prior review.
+      let sourceCode = try #require(layout.keyCode(for: "d"))
+      let trigger = ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn d", code: UInt16(sourceCode),
+                                                                flags: CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
+      let output = try #require(workflow.originalKeyTap(layout: layout))
+      file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(keys: [trigger], bundleIdentifier: nil, keyTap: output)
+    }
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     let active = try #require(approved.file)
     let routes = active.approvedImportedKeyboardRoutes(layout: layout)
     let key = try #require(routes["tap"]?.keys.first?.signature)
     let session = try #require(KeyboardActivation.importedSession(file: active, layout: layout))
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
-    let winner = try tabChord(key, rule: .init(), session: session, bundle: app.bundleIdentifier, routes: routes)
+    let winner = try tabChord(key, rule: .init(), session: session, bundle: bundle, routes: routes)
     var taps: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
-    let runner = ServiceRunner(hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
       if case let .originalKeyTap(key) = action { taps.append(key) } else { Issue.record("Unexpected workflow action") }
     }, openEditor: {})
     defer { runner.stop() }

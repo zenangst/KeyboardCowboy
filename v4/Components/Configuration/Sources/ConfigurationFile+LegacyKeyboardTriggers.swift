@@ -321,8 +321,8 @@ extension ConfigurationFile {
           excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap, generatedKeyboardSequence: keyboardSequence,
           dispatchesRepeat: dispatchesRepeat ? true : nil,
           switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, appFocus: appFocus, systemAction: systemAction)
-          // Queued global taps have no saved delivery target. Retain exact prior reviews only.
-          if keyTap != nil, workflow.importedKeyboardRoute != route { route = nil }
+          // Queued taps without an ordinary app scope still need an exact prior review.
+          if keyTap != nil, !ordinaryScopedChord, workflow.importedKeyboardRoute != route { route = nil }
           // The two original Space actions predate this review field.
           if let kind = savedFocus?.kind, kind != .moveFocusToNextWindowGlobal, kind != .moveFocusToPreviousWindowGlobal {
             route?.windowFocusKind = kind

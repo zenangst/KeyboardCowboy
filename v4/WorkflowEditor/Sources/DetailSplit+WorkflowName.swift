@@ -41,6 +41,7 @@ extension DetailSplit {
             .keyboardShortcut(.cancelAction)
           Button("Save") { save() }
             .disabled(isStale || name == draft.name || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .keyboardShortcut(.defaultAction)
         }
       }
       .padding()

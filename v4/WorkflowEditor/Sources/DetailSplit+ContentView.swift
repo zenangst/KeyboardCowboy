@@ -21,6 +21,7 @@ extension DetailSplit {
         VStack(alignment: .leading, spacing: 16) {
           if let workflow = configuration.selectedWorkflow {
             workflowDetail(workflow)
+              .padding(\.large)
               .id(configuration.workflowAddress)
           } else {
             Text("Select a workflow").foregroundStyle(.secondary)
@@ -34,6 +35,7 @@ extension DetailSplit {
       }
       .sheet(item: $rename) { draft in
         WorkflowName(draft: draft)
+          .padding(\.large)
       }
       .alert("Delete Workflow?", isPresented: Binding(
         get: { removal != nil },
@@ -60,9 +62,18 @@ extension DetailSplit {
       let runBlocker = configuration.workflowRunBlocker
       return VStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 8) {
-          Text(workflow.name)
-            .font(.title2)
-            .fixedSize(horizontal: false, vertical: true)
+          HStack {
+            Text(workflow.name)
+              .font(.title2)
+              .fixedSize(horizontal: false, vertical: true)
+              .onTapGesture {
+                rename = configuration.renameDraft()
+              }
+            Spacer()
+
+            EnableButton()
+          }
+
           ViewThatFits(in: .horizontal) {
             HStack { workflowActions(workflow, runBlocker: runBlocker) }
             VStack(alignment: .leading) { workflowActions(workflow, runBlocker: runBlocker) }
@@ -84,7 +95,7 @@ extension DetailSplit {
       Button("Run Workflow", action: configuration.runSelectedWorkflow)
         .disabled(runBlocker != nil || configuration.isRunningWorkflow)
         .help(runBlocker ?? "Run the selected workflow from the current saved default configuration")
-      EnableButton()
+
       if configuration.canRenameWorkflow {
         Menu {
           Button("Rename…") { rename = configuration.renameDraft() }
