@@ -166,7 +166,7 @@ final class ServiceRunner {
   private let previousWindowFocus = PreviousWindowFocus()
   private(set) var configuration: ConfigurationDocument?
   private var configurationRevision = 0
-  private var originalFocusRoutes: (layout: KeyCodeSystem.Layout.LegacyShortcutLookup, routes: [String: ConfigurationFile.ImportedKeyboardRoute])?
+  private var originalRoutes: (layout: KeyCodeSystem.Layout.LegacyShortcutLookup, routes: [String: ConfigurationFile.ImportedKeyboardRoute])?
   private var heldWorkflowIDs: Set<String> = []
   // A fresh token prevents a pending run from surviving pause and resume.
   private var workflowSession: UUID? = UUID()
@@ -188,13 +188,22 @@ final class ServiceRunner {
 
   func loadConfiguration(_ document: ConfigurationDocument) {
     if configuration?.source != document.source {
-      originalFocusRoutes = nil
+      originalRoutes = nil
       configurationRevision &+= 1
       lastWorkflowID = nil
       heldWorkflowIDs = Set(document.file?.keyboardSequenceActivations().filter { $0.sequence.heldLeader == true }.map(\.workflowID) ?? [])
     }
     configuration = document
     configurationReloadFailed = false
+  }
+
+  private func cachedOriginalRoute(_ id: String, in file: ConfigurationFile) -> ConfigurationFile.ImportedKeyboardRoute? {
+    if originalRoutes?.layout.isCurrent != true {
+      guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return nil }
+
+      originalRoutes = (layout, file.approvedImportedKeyboardRoutes(layout: layout))
+    }
+    return originalRoutes?.routes[id]
   }
 
   func setWorkflowsEnabled(_ enabled: Bool) {
@@ -684,8 +693,12 @@ final class ServiceRunner {
        route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
        route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
     {
-      let routeMatches = (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
-        .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
+      let routeMatches = if route.generatedKeyboardSequence != nil {
+        cachedOriginalRoute(id, in: file) == route
+      } else {
+        (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
+          .map { file.approvedImportedKeyboardRoutes(layout: $0)[id] == route } ?? false
+      }
       let currentBundle = (matchedApplication ?? frontmostApplication())?.bundleIdentifier
       let bundleMatches = currentBundle.map { route.allowedBundles.isEmpty || route.allowedBundles.contains($0) } ?? false
       let bundleExcluded = currentBundle.map { route.excludedBundleIdentifiers?.contains($0) == true } ?? true
@@ -740,12 +753,7 @@ final class ServiceRunner {
 
       steps = [.init(metadata: original.meta, payload: .originalSystem(effect))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let focus = workflow.importedOriginalWindowFocus {
-      if originalFocusRoutes?.layout.isCurrent != true {
-        guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { throw .unsupportedWorkflow }
-
-        originalFocusRoutes = (layout, file.approvedImportedKeyboardRoutes(layout: layout))
-      }
-      guard let route = originalFocusRoutes?.routes[id],
+      guard let route = cachedOriginalRoute(id, in: file),
             let bundle = frontmostApplication()?.bundleIdentifier,
             route.allowedBundles.isEmpty || route.allowedBundles.contains(bundle),
             route.excludedBundleIdentifiers?.contains(bundle) != true,

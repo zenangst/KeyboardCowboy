@@ -72,9 +72,9 @@ public extension KeyboardTriggers {
           return ownsPrefix ? (Decision(match: .partial, disposition: .suppress, consumesPrefix: true), nil) : (.noMatch, nil)
         }
 
-        rule = reachable
-      }
-      guard available(rule) else { return (blocked, nil) }
+        // Reachability admits the prefix; it cannot replace a saved leader's timing.
+        if !rule.leaderKey { rule = reachable }
+      } else if !available(rule) { return (blocked, nil) }
 
       let shared = isPartial(rule) && checksAvailability &&
         Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,

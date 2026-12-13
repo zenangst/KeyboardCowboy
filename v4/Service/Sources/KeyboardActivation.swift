@@ -411,7 +411,10 @@ final class KeyboardActivation {
       if case let .exact(id) = decision.match, let run = binding?.run {
         if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
           enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
-        } else if sharedDestinations[id]?.importedKeyboardRoute?.generatedKeyboardSequence != nil {
+        } else if let route = sharedDestinations[id]?.importedKeyboardRoute, route.generatedKeyboardSequence != nil {
+          if route.dispatchesRepeat == true, let key = PeekKey(event) {
+            heldRepeats[key] = (id, app, signature.workflowSignature.flags)
+          }
           enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
             guard let self, frontmost() == app, !app.isTerminated else { return }
 
@@ -457,13 +460,27 @@ final class KeyboardActivation {
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat,
                                   keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
-                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) {
+                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID))
+      {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
           } else if event.isRepeat, Self.signature(for: event)?.flags == repeatBinding.flags,
-                    let run = binding?.run, pending == nil || runningHeldWorkflow {
-            dispatchHeld(repeatBinding.id, to: repeatBinding.target, run: run)
+                    let run = binding?.run
+          {
+            if sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
+              // Busy repeats are dropped, not queued past key-up.
+              if canRunSharedDestination(repeatBinding.id), isPhysicalPrefixEvent(event, app: repeatBinding.target) {
+                enqueue(repeatBinding.id, pid: repeatBinding.target.processIdentifier) { [weak self] id, pid in
+                  guard let self, heldRepeats[key]?.id == id, frontmost() == repeatBinding.target,
+                        !repeatBinding.target.isTerminated else { return }
+
+                  await run(id, pid)
+                }
+              }
+            } else if pending == nil || runningHeldWorkflow {
+              dispatchHeld(repeatBinding.id, to: repeatBinding.target, run: run)
+            }
           }
         }
         if event.type == .keyUp, let pressedLeader, pressedLeader == PeekKey(event) {

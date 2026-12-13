@@ -269,8 +269,11 @@ extension ConfigurationFile {
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
-        let keyboardSequence = scope.bundle != nil && scope.claims.count == 1 && signatures.count == 2 &&
-          fields?["allowRepeat"] as? Bool == false ? workflow.originalGeneratedKeyboardSequence(layout: layout) : nil
+        let repeatGeneratedSequence = fields?["allowRepeat"] as? Bool != false &&
+          root.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue && signatures.last?.workflowSignature.flags == 0
+        let keyboardSequence = scope.bundle != nil && signatures.count == 2 &&
+          (repeatGeneratedSequence || (scope.claims.count == 1 && fields?["allowRepeat"] as? Bool == false))
+          ? workflow.originalGeneratedKeyboardSequence(layout: layout) : nil
         let globalOpenSequence = group.rule == nil && webSequence
         let sharedDestinationSequence = webSequence || webAppOpen != nil || keyboardSequence != nil
         let folderSequence = signatures.count == 3 && workflow.originalFolderOpenDestination != nil
@@ -290,7 +293,8 @@ extension ConfigurationFile {
              (workflow.execution == "serial" && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
                workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
              (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
-               workflow.executionSupport.isRunnable) {
+               workflow.executionSupport.isRunnable)
+          {
             route = .init(keys: [.init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
                                        code: root.keyCode, flags: root.flags)], bundleIdentifier: scope.bundle)
           }
@@ -301,7 +305,8 @@ extension ConfigurationFile {
              let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
              raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key"]) }), signatures.count == 2,
              let leaf = signatures.last, leaf.flags == root.flags, scope.supported, group.rule == nil, group.userModes == nil, counts[workflow.id] == 1,
-             let target = workflow.originalReplacement(layout: layout, allowFixed: true), target.flags == root.flags {
+             let target = workflow.originalReplacement(layout: layout, allowFixed: true), target.flags == root.flags
+          {
             route = .init(keys: zip(shortcuts, signatures).map { .init(display: $0.key, code: $1.keyCode, flags: $1.flags) }, bundleIdentifier: nil, replacement: target)
           }
         } else if envelope.count == 1, let fields,
@@ -327,13 +332,16 @@ extension ConfigurationFile {
                   signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
                   signatures.allSatisfy({ $0.keyCode <= 50 }) || (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil),
                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil), scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil || isMenu, counts[workflow.id] == 1, !workflow.id.isEmpty,
+                  scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil),
+                  scope.claims.count == 1 || replacement != nil || savedFocus != nil || hide != nil || isMenu || keyboardSequence != nil,
+                  counts[workflow.id] == 1, !workflow.id.isEmpty,
                   workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
                   applicationSequence ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil
         {
-          let dispatchesRepeat = replacement != nil && fields["allowRepeat"] as? Bool != false
+          let dispatchesRepeat = (replacement != nil && fields["allowRepeat"] as? Bool != false) ||
+            (keyboardSequence != nil && repeatGeneratedSequence)
           route = ImportedKeyboardRoute(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
                   code: signature.keyCode, flags: signature.flags)
@@ -514,11 +522,15 @@ extension ConfigurationFile {
           let hide = claim.route?.application != nil && claim.route == claim.marker && !incoming.contains(bundle)
           var menu = claim.menu
           menu?.claimsSharedPrefix = true
-          let reviewedMenu = menu != nil && !incoming.contains(bundle) &&
-            scoped[bundle]?.count == 1 && (!requireMarker || claim.marker == menu)
-          if reviewedMenu { result[claim.id] = menu }
+          var generated = claim.sharedDestinationSequence
+          if generated?.dispatchesRepeat != true { generated = nil }
+          generated?.claimsSharedPrefix = true
+          let route = menu ?? generated
+          let reviewed = route?.allowedBundles.allSatisfy { !incoming.contains($0) && scoped[$0]?.count == 1 } == true &&
+            (!requireMarker || claim.marker == route)
+          if reviewed { result[claim.id] = route }
           addSharedRule(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: [bundle],
-                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: hide || reviewedMenu))
+                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: hide || reviewed))
         }
       }
       if family.allSatisfy({ $0.hasExactScope && $0.unconditional && !$0.preferred }), workspaceRootFlags[root.keyCode] == nil {
@@ -583,7 +595,7 @@ extension ConfigurationFile {
 
               var route = winner.sharedDestinationSequence ?? winner.menu
               if route?.generatedKeyboardSequence != nil,
-                 scopes.count != 1 || winner.bundle == nil || !peers.allSatisfy(\.plainPrefix) { route = nil }
+                 route?.dispatchesRepeat == true || scopes.count != 1 || winner.bundle == nil || !peers.allSatisfy(\.plainPrefix) { route = nil }
               route?.claimsSharedPrefix = true
               let approved = route != nil && (!requireMarker || winner.marker == route)
               if approved { result[winner.id] = route }

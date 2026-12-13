@@ -9,6 +9,7 @@ import KeyCodeSystem
 import ServiceIPC
 import Testing
 @testable import WindowFeature
+import WorkflowRuntime
 
 @MainActor
 struct LegacyKeyboardMigrationTests {
@@ -683,6 +684,87 @@ struct LegacyKeyboardMigrationTests {
     session.keyUp()
     #expect(session.keyDown(web.keys[0].signature, isRepeat: false, bundle: scope).match == .partial)
     #expect(session.keyDown(web.keys[1].signature, isRepeat: false, bundle: scope).match == .exact("web"))
+  }
+
+  @Test func `shared generated shortcut repeats only while its terminal key is held`() async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"h","modifiers":["$","@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let targets = [row("open", space + #",{"key":"g"}"#), row("other", space + #",{"key":"k"}"#)]
+    let scoped = row("generated", space + #",{"key":"h"}"#, command: output)
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(targets.joined(separator: ","))]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]},"workflows":[\#(scoped)]}]}]"#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Data(source.utf8).write(to: url)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    let updated = try await ConfigurationWriter.prepareEdit(in: draft) {
+      try $0.importOriginalKeyboardTriggers(in: "s", layout: layout)
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: updated.document).document
+    let route = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["generated"])
+    #expect(route.dispatchesRepeat == true)
+    #expect(Set(route.allowedBundles) == [bundle, "org.example.Other"])
+    let playback = try #require(route.generatedKeyboardSequence?.layoutPlayback)
+    #expect(playback.keys == [.init(label: "h", modifiers: [.shift, .command])])
+
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var deliveries: [Command.KeyboardSequence] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+      if case let .keyboardSequence(sequence) = action { deliveries.append(sequence) }
+      else { Issue.record("Unexpected non-keyboard action") }
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    var completed = 0
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
+      #expect(id == "generated" && pid == app.processIdentifier)
+      do {
+        #expect(try await runner.run(id, origin: origin) == .succeeded)
+        completed += 1
+      } catch { Issue.record(error) }
+    })
+    let context = try #require(tap)
+    func send(_ type: CGEventType, _ key: ConfigurationFile.ImportedKeyboardRoute.Key, repeatDown: Bool = false) throws -> Bool {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: type == .keyDown))
+      event.flags = CGEventFlags(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatDown ? 1 : 0)
+      return context.deliver(type: type, event: event) == nil
+    }
+    func waitFor(_ count: Int) async {
+      let deadline = ContinuousClock.now + .seconds(1)
+      while completed < count, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(completed == count && deliveries.count == count)
+      #expect(deliveries.allSatisfy { $0 == route.generatedKeyboardSequence })
+    }
+    let prefix = route.keys[0], leaf = route.keys[1]
+    #expect(try send(.keyDown, prefix))
+    #expect(try send(.keyUp, prefix))
+    #expect(try send(.keyDown, leaf))
+    await waitFor(1)
+    #expect(try send(.keyDown, leaf, repeatDown: true))
+    await waitFor(2)
+    #expect(try send(.keyUp, leaf))
+    _ = try send(.keyDown, leaf, repeatDown: true)
+    await Task.yield()
+    #expect(deliveries.count == 2)
+
+    let edited = try await ConfigurationWriter.prepareEdit(in: approved) {
+      $0.configurations[0].groups[1].workflows[0].trigger = nil
+    }
+    try #require(edited.document.file?.workflowForRun("generated").importedKeyboardRoute == route)
+    runner.loadConfiguration(edited.document)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("generated", origin: origin) }
+    #expect(deliveries.count == 2)
   }
 
   @Test(arguments: [1, 2, 3])

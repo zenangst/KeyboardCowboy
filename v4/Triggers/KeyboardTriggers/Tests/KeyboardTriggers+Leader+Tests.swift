@@ -19,6 +19,20 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .milliseconds(20), frontmostBundleIdentifier: nil) == .exact("leader"))
 }
 
+@Test func availableLeafDoesNotReplaceTheSavedLeaderPrefix() {
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "saved-leader", signature: leader, allowedBundleIdentifiers: ["app"],
+          continuation: [b], leaderKey: true, isAvailable: false),
+    .init(workflowID: "later-leaf", signature: leader, allowedBundleIdentifiers: ["app"],
+          continuation: [b], holdDuration: .milliseconds(92)),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: "app") == .partial)
+  #expect(session.pressedLeader == leader)
+  #expect(session.receive(b, at: .milliseconds(10), frontmostBundleIdentifier: "app") == .exact("later-leaf"))
+  #expect(session.pressedLeader == leader)
+}
+
 @Test func laterExactOrHigherScopeCanReplaceTheLeaderPrefix() {
   let leaderRule = Triggers.Rule(workflowID: "leader", signature: leader, continuation: [b], leaderKey: true)
   let exact = Triggers.Rule(workflowID: "exact", signature: leader)
