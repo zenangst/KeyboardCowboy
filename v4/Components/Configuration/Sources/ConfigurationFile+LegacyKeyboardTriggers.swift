@@ -252,8 +252,9 @@ extension ConfigurationFile {
         var route: ImportedKeyboardRoute?
         let hide = scope.bundle != nil && signatures.count == 2 ? workflow.originalHideApplication : nil
         let savedFocus = workflow.importedOriginalWindowFocus
-        let ordinaryScopedChord = scope.supported && scope.bundle != nil && shortcuts.count == 1 &&
+        let ordinaryChord = scope.supported && shortcuts.count == 1 &&
           fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true
+        let ordinaryScopedChord = ordinaryChord && scope.bundle != nil
         let replacement = signatures.count == 1 ? workflow.originalReplacement(layout: layout, allowFixed: scope.supported, allowDelay: ordinaryScopedChord) : nil
         let keyTap = signatures.count == 1 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalKeyTap(layout: layout) : nil
@@ -262,9 +263,9 @@ extension ConfigurationFile {
         let webAppOpen = signatures.count == 2 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalSwitchSpaceWebApp : nil
         let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
-        let scopedMenuSequence = scope.supported && scope.bundle != nil && scope.claims.count == 1 && shortcuts.count == 2 &&
+        let scopedMenuSequence = scope.supported && scope.bundle != nil && scope.claims.count == 1 && (2 ... 3).contains(shortcuts.count) &&
           fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true
-        let menu = ordinaryScopedChord || scopedMenuSequence ? workflow.originalMenuBar : nil
+        let menu = ordinaryChord || scopedMenuSequence ? workflow.originalMenuBar : nil
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
@@ -428,7 +429,12 @@ extension ConfigurationFile {
       }
       if !heldOnly, !family.contains(where: \.preferred), workspaceRootFlags[root.keyCode] == nil {
         let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
-        for claim in family {
+        if continuations.isEmpty, family.allSatisfy({ $0.bundle == nil && $0.eligibleScope && $0.unconditional && $0.path == [root] }),
+           let winner = family.last, let menu = winner.menu, !requireMarker || winner.marker == menu
+        {
+          result[winner.id] = menu
+        }
+        for claim in family where claim.bundle != nil {
           guard claim.path == [root], let menu = claim.menu, !wildcardContinuationScopes.contains(nil),
                 menu.allowedBundles.allSatisfy({ bundle in
                   !continuations.contains(bundle) &&
@@ -508,7 +514,7 @@ extension ConfigurationFile {
           let hide = claim.route?.application != nil && claim.route == claim.marker && !incoming.contains(bundle)
           var menu = claim.menu
           menu?.claimsSharedPrefix = true
-          let reviewedMenu = menu != nil && path.count == 2 && !incoming.contains(bundle) &&
+          let reviewedMenu = menu != nil && !incoming.contains(bundle) &&
             scoped[bundle]?.count == 1 && (!requireMarker || claim.marker == menu)
           if reviewedMenu { result[claim.id] = menu }
           addSharedRule(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: [bundle],
@@ -557,23 +563,32 @@ extension ConfigurationFile {
       // The last saved partial in each scope determines the root's behavior.
       // Unavailable terminals still reserve their exact path after a reviewed leaf arms it.
       if !heldOnly, !handlesFunctionFamily, family.count > 1, !(globals.count == 1 && globals.first?.globalOpenSequence != nil),
-         family.allSatisfy({ $0.eligibleScope && $0.unconditional && !$0.preferred && $0.path?.count == 2 }),
+         family.allSatisfy({ $0.eligibleScope && $0.unconditional && !$0.preferred &&
+             ($0.path?.count == 2 || (globals.isEmpty && $0.path?.count == 3)) }),
          workspaceRootFlags[root.keyCode] == nil, continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty
       {
         let scopes = Dictionary(grouping: family, by: \.bundle)
-        if scopes.values.allSatisfy({ $0.last?.plainPrefix == true }) {
+        if scopes.values.allSatisfy({ peers in
+          guard peers.last?.plainPrefix == true else { return false }
+
+          let paths = peers.compactMap(\.path)
+          let triples = paths.filter { $0.count == 3 }
+          // A two-stroke terminal must not compete with a three-stroke partial in the same scope.
+          return triples.isEmpty || (peers.allSatisfy(\.plainPrefix) &&
+            !triples.contains { paths.contains(Array($0.prefix(2))) })
+        }) {
           for peers in scopes.values {
             for winners in Dictionary(grouping: peers, by: \.path).values {
               guard let winner = winners.last, let path = winner.path else { continue }
 
-              var route = winner.sharedDestinationSequence
+              var route = winner.sharedDestinationSequence ?? winner.menu
               if route?.generatedKeyboardSequence != nil,
                  scopes.count != 1 || winner.bundle == nil || !peers.allSatisfy(\.plainPrefix) { route = nil }
               route?.claimsSharedPrefix = true
               let approved = route != nil && (!requireMarker || winner.marker == route)
               if approved { result[winner.id] = route }
               addSharedRule(.init(workflowID: winner.id, signature: root,
-                                allowedBundleIdentifiers: winner.bundle.map { [$0] } ?? [],
+                                  allowedBundleIdentifiers: winner.bundle.map { [$0] } ?? [],
                                 continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved))
             }
           }

@@ -138,8 +138,8 @@ struct LegacyKeyboardMigrationTests {
     #expect(Set(conflicting.approvedImportedKeyboardRoutes(layout: layout).keys) == ["single"])
   }
 
-  @Test(arguments: [false, true])
-  func `scoped two stroke shortcuts dispatch complete pairs and reserve unavailable siblings`(remappedControl: Bool) async throws {
+  @Test(arguments: [false, true], [false, true])
+  func `scoped two stroke shortcuts dispatch pairs and approved menus without fallback`(remappedControl: Bool, approvedMenu: Bool) async throws {
     let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"g"},{"key":"d","modifiers":["@"]},{"key":"g"}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
     let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Close"},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
     let root = #"{"key":"w","modifiers":["^"]}"#
@@ -155,10 +155,12 @@ struct LegacyKeyboardMigrationTests {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let increment = try await ConfigurationWriter.prepareEdit(in: draft.document) {
       try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+      if !approvedMenu { $0.configurations[0].groups[0].workflows[2].importedKeyboardRoute = nil }
     }
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: increment.document).document
     let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout)
-    #expect(Set(routes.keys) == ["plain", "held-modifier", "standalone", "sibling-standalone"])
+    let expectedRoutes: Set = ["plain", "held-modifier", "standalone", "sibling-standalone"]
+    try #require(Set(routes.keys) == expectedRoutes.union(approvedMenu ? ["menu-sibling"] : []))
     let plain = try #require(routes["plain"])
     #expect(plain.claimsSharedPrefix == true && plain.dispatchesRepeat == nil)
 
@@ -184,6 +186,12 @@ struct LegacyKeyboardMigrationTests {
     keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
       do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
       catch { Issue.record(error) }
+    }, runMatchedMenu: { id, target in
+      #expect(target == app)
+      do {
+        #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier),
+                                     matchedApplication: target) == .succeeded)
+      } catch { Issue.record(error) }
     })
     func send(_ signature: KeyboardTriggers.Signature, repeat isRepeat: Bool = false) throws -> Bool {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: true))
@@ -211,7 +219,17 @@ struct LegacyKeyboardMigrationTests {
     }
     let rootKey = plain.keys[0].signature
     #expect(try send(rootKey))
-    #expect(try send(#require(routes["sibling-standalone"]).keys[0].signature))
+    #expect(try send(#require(routes["sibling-standalone"]).keys[0].signature, repeat: approvedMenu))
+    if approvedMenu {
+      try await waitForActions(1)
+      guard case let .originalMenuBar(command) = delivered.removeFirst() else {
+        Issue.record("Expected one captured-app menu action")
+        return
+      }
+
+      #expect(command.tokens == [.menuItem(name: "File"), .menuItem(name: "Close")])
+      await Task.yield()
+    }
     #expect(try send(rootKey))
     #expect(try send(#require(routes["standalone"]).keys[0].signature))
     try await waitForActions(1)
@@ -530,6 +548,43 @@ struct LegacyKeyboardMigrationTests {
   }
 
   @Test(arguments: [false, true])
+  func `scoped menu pairs coexist with triples on the same root`(overlap: Bool) async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Close"},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
+    let root = #"{"key":"z","modifiers":["^"]}"#
+    let leaf = #",{"key":"c","modifiers":["^"]}"#
+    let middle = overlap ? leaf : #",{"key":"a","modifiers":["^"]}"#
+    let draft = try await imported([
+      row("pair", root + leaf, command: menu),
+      row("triple", root + middle + leaf, command: menu),
+    ])
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let increment = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: increment.document).document
+    let file = try #require(approved.file)
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    if overlap {
+      #expect(routes.isEmpty)
+      return
+    }
+
+    let pair = try #require(routes["pair"])
+    let triple = try #require(routes["triple"])
+    var matcher = KeyboardActivation.MatchingSession(rules: rules)
+    func stroke(_ key: ConfigurationFile.ImportedKeyboardRoute.Key, bundle: String? = nil) -> KeyboardTriggers.Decision {
+      matcher.decide(key.signature, at: .zero, pid: 1, bundleID: bundle ?? scope)
+    }
+    #expect(stroke(pair.keys[0], bundle: "org.example.Other").match == .noMatch)
+    #expect(stroke(pair.keys[0]).match == .partial)
+    #expect(stroke(pair.keys[1]).match == .exact("pair"))
+    #expect(stroke(triple.keys[0]).match == .partial)
+    #expect(stroke(triple.keys[1]).match == .partial)
+    #expect(stroke(triple.keys[2]).match == .exact("triple"))
+  }
+
+  @Test(arguments: [false, true])
   func `held Slash imports only where a reviewed shared prefix reserves Slash`(keepPartial: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -575,6 +630,36 @@ struct LegacyKeyboardMigrationTests {
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["held"] == nil)
   }
 
+  @Test(arguments: [false, true])
+  func `only the last exact global menu claimant can run`(unsupportedWinner: Bool) async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Close","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
+    let keys = #"{"key":"m","modifiers":["$","~","@"]}"#
+    let draft = try await imported([
+      row("earlier", keys, command: menu),
+      row("later", keys, command: menu, options: unsupportedWinner ? #""passthrough":true,"# : ""),
+    ])
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let increment = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      $0.configurations[0].groups[0].rule = nil
+      for index in $0.configurations[0].groups[0].workflows.indices {
+        $0.configurations[0].groups[0].workflows[index].importedKeyboardRoute = nil
+      }
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: increment.document).document
+    let file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    try #require(Set(routes.keys) == (unsupportedWinner ? [] : ["later"]))
+    if unsupportedWinner { return }
+
+    let route = try #require(routes["later"])
+    #expect(route.allowedBundles.isEmpty && route.excludedBundleIdentifiers == nil)
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let chord = route.keys[0].signature
+    #expect(session.keyDown(chord, isRepeat: false, bundle: scope).match == .exact("later"))
+    #expect(session.keyDown(chord, isRepeat: true, bundle: scope).match != .exact("later"))
+  }
+
   @Test func `menu chord is withheld when it also completes a global sequence`() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -600,8 +685,9 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.keyDown(web.keys[1].signature, isRepeat: false, bundle: scope).match == .exact("web"))
   }
 
-  @Test(arguments: [false, true])
-  func `scoped menu dispatch preserves ownership of its exact path`(sequence: Bool) async throws {
+  @Test(arguments: [1, 2, 3])
+  func `scoped menu dispatch preserves ownership of its exact path`(strokes: Int) async throws {
+    let sequence = strokes > 1
     let app = try #require(NSWorkspace.shared.frontmostApplication)
     let bundle = try #require(app.bundleIdentifier)
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -611,7 +697,11 @@ struct LegacyKeyboardMigrationTests {
     let leaf = #"{"key":"x","modifiers":["fn"]}"#
     let targets = [row("open", prefix + leaf), row("other", prefix + #"{"key":"z","modifiers":["fn"]}"#)]
     let reserved = row("reserved", prefix + leaf, command: menu)
-    let menuPath = sequence ? prefix + leaf : leaf
+    let menuPath = switch strokes {
+    case 3: prefix + #"{"key":"-"},"# + leaf
+    case 2: prefix + leaf
+    default: leaf
+    }
     let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(targets.joined(separator: ","))]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[\#(row("menu", menuPath, command: menu))]},{"id":"r","name":"Other","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[\#(reserved)]}]}]"#
     try Data(source.utf8).write(to: url)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -628,11 +718,14 @@ struct LegacyKeyboardMigrationTests {
     let menuRoute = try #require(routes["menu"])
     #expect(menuRoute.requiredSharedContinuations == (sequence ? nil : ["open"]))
     #expect(menuRoute.allowedBundles == [bundle])
-    #expect(menuRoute.keys.count == (sequence ? 2 : 1))
+    #expect(menuRoute.keys.count == strokes)
     var rules: [KeyboardTriggers.Rule] = []
     _ = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
     var matcher = KeyboardActivation.MatchingSession(rules: rules)
     #expect(matcher.decide(open.keys[0].signature, at: .zero, pid: app.processIdentifier, bundleID: bundle).match == .partial)
+    if strokes == 3 {
+      #expect(matcher.decide(menuRoute.keys[1].signature, at: .zero, pid: app.processIdentifier, bundleID: bundle).match == .partial)
+    }
     #expect(matcher.decide(open.keys[1].signature, at: .zero, pid: app.processIdentifier, bundleID: bundle).match == .exact(sequence ? "menu" : "open"))
     matcher.reset()
     #expect(matcher.decide(open.keys[0].signature, at: .zero, pid: app.processIdentifier, bundleID: "org.example.Other").match == .noMatch)
@@ -673,6 +766,7 @@ struct LegacyKeyboardMigrationTests {
       while deliveries.count < count, ContinuousClock.now < deadline { await Task.yield() }
     }
     try press(open.keys[0])
+    if strokes == 3 { try press(menuRoute.keys[1]) }
     try press(open.keys[1], repeatDown: sequence)
     await waitFor(1)
     if sequence {
