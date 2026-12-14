@@ -651,9 +651,15 @@ Next and Previous in Space traverse the same window order in opposite
 directions. Use `window.focus.last` to toggle with the last focused window.
 
 `window.move.to-desktop` uses the same desktop numbering as `space.desktop`.
-Keep the pointer on the focused window's display. The command moves a window
-that belongs to that display's current desktop, waits for confirmed membership,
-then jumps to the destination and focuses the window. If the move succeeds but
+Keep the pointer on the focused window's display. On macOS 27.0–27.2 the
+command first requests a direct move and follows only after confirmation.
+On 27.3 and later 27.x releases, or when a direct move is unavailable or
+unconfirmed, the service briefly drags a blank title-bar area and uses
+the enabled Mission Control shortcut for that desktop. If macOS already
+allows Control-Command dragging (`NSWindowShouldDragOnGesture`), the
+service uses that gesture and can also grab a noninteractive background.
+This fallback requires a single Space group and a movable standard
+window. Leave the pointer still until the move finishes. If the move succeeds but
 following or focusing fails, the window is not moved back automatically.
 
 Directional focus stays put and returns `noOp` when no eligible window

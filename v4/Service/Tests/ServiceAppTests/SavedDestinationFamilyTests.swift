@@ -174,7 +174,7 @@ struct SavedDestinationFamilyTests {
     let target = try #require(NSWorkspace.shared.frontmostApplication)
     var opened: [Command.Open] = []
     var notifications = 0
-    let runner = ServiceRunner(frontmostApplication: { target }, presentCapsule: { _, event in
+    let runner = ServiceRunner(frontmostApplication: { target }, presentNotification: { _, event in
       if case .success("Default") = event { notifications += 1 }
       return true
     }, runApplication: { _, _, _ in Issue.record("Unexpected bundle fallback"); return false },

@@ -4,11 +4,84 @@ import Foundation
 import MachO
 import ObjectiveC
 
+extension Spaces.Navigator {
+  nonisolated static func dragOffset(for frame: CGRect, in display: CGRect) -> CGFloat {
+    frame.minX - display.minX > display.maxX - frame.maxX ? -6 : 6
+  }
+
+  nonisolated static func confirmsDrag(from original: CGRect, to moved: CGRect, dx: CGFloat) -> Bool {
+    let travel = (moved.minX - original.minX) * (dx < 0 ? -1 : 1)
+    // Tiled windows can settle four points into a six-point drag.
+    return moved.size == original.size && abs(moved.minY - original.minY) <= 1 &&
+      (abs(dx) - 2 ... abs(dx) + 1).contains(travel)
+  }
+
+  static func visibleFrame(_ window: CGWindowID) -> CGRect? {
+    guard let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow, .excludeDesktopElements], window) as? [[String: Any]],
+          rows.count == 1, let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
+          let bounds = row[kCGWindowBounds as String] as? NSDictionary else { return nil }
+
+    return CGRect(dictionaryRepresentation: bounds)
+  }
+
+  static func dragWindow(at point: CGPoint, dx: CGFloat, gesture: Bool = false, signature: Int64, pointer: () -> CGPoint?, post: (CGEvent) -> Void,
+                         grabbed: (CGFloat) -> Bool, jump: () async throws -> Void) async throws
+  {
+    func mouse(_ type: CGEventType, _ position: CGPoint) throws -> CGEvent {
+      guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: position, mouseButton: .left)
+      else { throw Failure.unavailable }
+
+      event.flags = gesture && type != .mouseMoved ? [.maskControl, .maskCommand] : []
+      event.setIntegerValueField(.eventSourceUserData, value: signature)
+      event.setIntegerValueField(.mouseEventClickState, value: 1)
+      return event
+    }
+    guard let original = pointer() else { throw Failure.unavailable }
+
+    let displaced = CGPoint(x: point.x + dx, y: point.y)
+    let down = try mouse(.leftMouseDown, point)
+    let drag = try mouse(.leftMouseDragged, displaced)
+    let back = try mouse(.leftMouseDragged, point)
+    drag.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx))
+    back.setIntegerValueField(.mouseEventDeltaX, value: -Int64(dx))
+    let up = try mouse(.leftMouseUp, point)
+    let restore = try mouse(.mouseMoved, original)
+    var arrived = false
+    try Task.checkCancellation()
+    post(down)
+    defer {
+      let current = pointer()
+      if current == displaced {
+        // A successful drop must retain the displacement until mouse-up.
+        if arrived { up.location = displaced } else { post(back) }
+        post(up)
+        post(restore)
+      } else {
+        up.location = current ?? displaced
+        post(up)
+      }
+    }
+    post(drag)
+    // A mouse-down alone is not evidence that the intended window was grabbed.
+    for _ in 0 ..< 10 {
+      try await Task.sleep(for: .milliseconds(15))
+      guard pointer() == displaced else { throw Failure.dragPointerMoved }
+
+      if grabbed(dx) {
+        try await jump()
+        arrived = true
+        return
+      }
+    }
+    throw Failure.dragGrabNotConfirmed
+  }
+}
+
 public extension Spaces {
   /// Requests a move using the macOS 27 window-management bridge. Verify membership after submission.
   @MainActor
   static func submitWindowMove(_ window: CGWindowID, to destination: UInt64) -> Bool {
-    guard isSupported, window != 0, destination != 0,
+    guard compatibility.windowMove == .bridgeThenDrag, window != 0, destination != 0,
           let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
     else { return false }
 

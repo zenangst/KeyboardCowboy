@@ -144,7 +144,7 @@ final class KeyboardActivation {
       menuIDs = Set(file.configurations
         .flatMap(\.groups)
         .flatMap(\.workflows)
-        .filter { approved[$0.id] != nil && $0.originalMenuBar != nil }
+        .filter { approved[$0.id]?.applicationMenu != nil || (approved[$0.id] != nil && $0.originalMenuBar != nil) }
         .map(\.id))
       menuContinuations = approved.compactMapValues(\.requiredSharedContinuations)
       let sharedRoots = Set(approved.values.filter { $0.claimsSharedPrefix == true }.compactMap { $0.keys.first?.signature })

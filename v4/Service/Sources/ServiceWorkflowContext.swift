@@ -6,11 +6,22 @@ import Commands
 enum ServiceWorkflowContext {
   enum Failure: Error { case sourceChanged, secureSelection }
 
-  static func documentVariables(_ value: String, references: Set<Command.ContextVariable>) -> [String: String] {
-    guard let url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
+  static func documentVariables(_ value: String, references: Set<Command.ContextVariable>,
+                                selectedFile: () -> URL? = { nil }) -> [String: String]
+  {
+    guard var url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
 
-    let directory = url.deletingLastPathComponent().path
     let isDirectory = url.hasDirectoryPath || value.hasSuffix("/")
+    let workingDirectory = isDirectory ? url.path : url.deletingLastPathComponent().path
+    if isDirectory, references.contains(where: { $0.usesDocument && $0 != .currentWorkingDirectory }) {
+      guard let selected = selectedFile(), !selected.hasDirectoryPath,
+            let file = Command.Open(path: selected.absoluteString).literalURL, file.isFileURL, !file.hasDirectoryPath
+      else {
+        return references.contains(.currentWorkingDirectory) ? [Command.ContextVariable.currentWorkingDirectory.rawValue: workingDirectory] : [:]
+      }
+
+      url = file
+    }
     return references.reduce(into: [:]) { variables, reference in
       let expansion: String
       switch reference {
@@ -19,8 +30,8 @@ enum ServiceWorkflowContext {
       case .file: expansion = url.lastPathComponent
       case .filename: expansion = url.deletingPathExtension().lastPathComponent
       case .fileExtension: expansion = url.pathExtension
-      case .directory: expansion = directory
-      case .currentWorkingDirectory: expansion = isDirectory ? url.path : directory
+      case .directory: expansion = url.deletingLastPathComponent().path
+      case .currentWorkingDirectory: expansion = workingDirectory
       }
       variables[reference.rawValue] = expansion
     }
@@ -66,8 +77,12 @@ enum ServiceWorkflowContext {
         values[Command.ContextVariable.selectedText.rawValue] = selection
       }
       if references.contains(where: \.usesDocument), let window = try session.focusedWindow(),
-         let document = try? session.read(.document, of: window) {
-        values.merge(documentVariables(document, references: references)) { _, document in document }
+         let document = try? session.read(.document, of: window)
+      {
+        let variables = documentVariables(document, references: references) {
+          try? session.selectedFileURL(in: window)
+        }
+        values.merge(variables) { _, document in document }
       }
       return values
     }

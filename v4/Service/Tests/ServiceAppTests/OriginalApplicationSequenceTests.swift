@@ -12,6 +12,98 @@ import Testing
 
 @MainActor
 struct OriginalApplicationSequenceTests {
+  @Test(arguments: ["switchSpace", "waitForAppToLaunch"])
+  func `shared open then menu requires a serial handoff to the saved application`(modifier: String) async throws {
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.launchDate != nil && $0.bundleURL != nil }
+    let target = try #require(apps.first { app in
+      guard let id = app.bundleIdentifier else { return false }
+
+      return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1 && app.isFinishedLaunching
+    })
+    let source = try #require(apps.first { $0 != target })
+    let id = try #require(target.bundleIdentifier)
+    let path = try #require(target.bundleURL?.path)
+    let encodedPath = try String(decoding: JSONEncoder().encode(path), as: UTF8.self)
+    let json = #"""
+    [{"id":"c","name":"Test","groups":[{"id":"apps","name":"Apps","workflows":[
+      {"id":"pair","name":"Open and fill","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"y","modifiers":["@"]}]}},
+       "commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.disabled","bundleName":"Other","displayName":"Other","path":"/Applications/Other.app"},"meta":{"id":"disabled","name":"Other","enabled":false}}},
+       {"applicationCommand":{"action":"open","modifiers":["\#(modifier)"],"application":{"bundleIdentifier":"\#(id)","bundleName":"Target","displayName":"Target","path":\#(encodedPath)},"meta":{"id":"open","name":"Open","enabled":true}}},
+       {"menuBarCommand":{"meta":{"id":"pick","name":"Fill","enabled":true},"tokens":[{"menuItem":{"name":"Window"}},{"menuItem":{"name":"Fill"}}]}}]},
+      {"id":"reserved","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"z","modifiers":["fn"]}]}},"commands":[]}
+    ]}]}]
+    """#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(json.utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    try file.importOriginalKeyboardTriggers(in: "apps", layout: layout)
+    let doc = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let routes = try #require(doc.file).approvedImportedKeyboardRoutes(layout: layout)
+    let route = try #require(routes["pair"])
+    file.configurations[0].groups[0].workflows[0].execution = "concurrent"
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["pair"] == nil)
+    var front = source
+    var calls: [String] = []
+    @MainActor final class Launch {
+      var override: (() -> NSRunningApplication)?
+    }
+    let launch = Launch()
+    let runner = ServiceRunner(frontmostApplication: { front }, hasAccessibility: { true }, pickOriginalMenuBar: { menu, app in
+      #expect(app == target && menu.meta.id == "pick")
+      calls.append("pick")
+      return true
+    }, launchForMenu: { command in
+      #expect(command.modifiers == (modifier == "switchSpace" ? [.switchSpace] : [.waitForAppToLaunch]))
+      calls.append("open")
+      front = target
+      return launch.override?() ?? target
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    runner.loadConfiguration(doc)
+    var callback: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disruption in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
+            operations: .init(start: { _, _, context in callback = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { front }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var finished = false
+    keyboard.replace(from: doc, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing captured app") }, runMatchedMenu: { workflow, app in
+                       #expect(app == source)
+                       do { #expect(try await runner.run(workflow, origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app) == .succeeded) }
+                       catch { Issue.record(error) }
+                       finished = true
+                     })
+    let tap = try #require(callback)
+    for key in route.keys {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = CGEventFlags(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      event.type = .keyUp
+      _ = tap.deliver(type: .keyUp, event: event)
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while !finished, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(finished)
+    #expect(calls == ["open", "pick"])
+    launch.override = { source }
+    front = source
+    _ = try? await runner.run("pair", origin: .keyboardTrigger(processIdentifier: source.processIdentifier), matchedApplication: source)
+    #expect(calls == ["open", "pick", "open"])
+    launch.override = { front = .current; return target }
+    front = source
+    _ = try? await runner.run("pair", origin: .keyboardTrigger(processIdentifier: source.processIdentifier), matchedApplication: source)
+    #expect(calls == ["open", "pick", "open", "open"])
+    front = source
+    launch.override = { [weak runner] in runner?.setWorkflowsEnabled(false); return target }
+    _ = try? await runner.run("pair", origin: .keyboardTrigger(processIdentifier: source.processIdentifier), matchedApplication: source)
+    #expect(calls == ["open", "pick", "open", "open", "open"])
+  }
+
   @Test(arguments: [
     #"{"key":"Space","modifiers":["fn"]},{"key":","}"#,
     #"{"key":"⇥","modifiers":["^"]}"#,

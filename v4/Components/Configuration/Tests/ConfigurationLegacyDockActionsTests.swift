@@ -64,7 +64,6 @@ private let dockFixture = URL(filePath: #filePath)
   (#""delay":1"#, #""delay":"1""#),
   (#""delay":1"#, #""delay":-1"#),
   (#""delay":1"#, #""notification":"unknown""#),
-  (#""delay":1"#, #""notification":"capsule""#),
 ])
 func `legacy Dock action planning fails closed on unsupported payloads`(original: String, replacement: String) throws {
   let source = try String(contentsOf: dockFixture, encoding: .utf8).replacingOccurrences(of: original, with: replacement)

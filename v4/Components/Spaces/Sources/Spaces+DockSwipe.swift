@@ -41,8 +41,6 @@ public enum Spaces {
     }
   }
 
-  public static var isSupported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 }
-
   @MainActor
   public static var canPostSwipe: Bool {
     isSupported && AXIsProcessTrusted() && CGPreflightPostEventAccess()

@@ -914,7 +914,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["menu"] == nil)
   }
 
-  @Test func `reviewed HTTPS sequence retains its capsule and exact browser`() async throws {
+  @Test func `reviewed HTTPS sequence retains its notification and exact browser`() async throws {
     let browser = #"{"bundleIdentifier":"com.apple.Safari","bundleName":"Safari","displayName":"Safari","path":"/Applications/Safari.app"}"#
     let path = "https://example.invalid/a%2Fb?q=x+y#anchor"
     let command = #"{"openCommand":{"application":\#(browser),"path":"\#(path)","meta":{"id":"open","enabled":true,"name":"Example","notification":"capsule"}}}"#
@@ -936,9 +936,9 @@ struct LegacyKeyboardMigrationTests {
       Issue.record("Missing HTTPS sequence"); return
     }
 
-    var events: [SavedCommandCapsule.Event] = []
+    var events: [SavedCommandNotification.Event] = []
     var opened: [Command.Open] = []
-    let runner = ServiceRunner(frontmostApplication: { app }, presentCapsule: { _, event in
+    let runner = ServiceRunner(frontmostApplication: { app }, presentNotification: { _, event in
       events.append(event)
       return true
     }, openOriginalDestination: { command in
@@ -952,7 +952,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(events == [.success("Example")])
 
     let missing = source.replacingOccurrences(of: "/Applications/Safari.app", with: "/absent/Example.app")
-    for rejected in [missing, source.replacingOccurrences(of: "capsule", with: "bezel")] {
+    for rejected in [missing, source.replacingOccurrences(of: "capsule", with: "unknown")] {
       try Data(rejected.utf8).write(to: url)
       let blocked = try await ConfigurationWriter.prepareLegacyImport(from: url)
       #expect(blocked.document.file?.hasImportedKeyboardRoutes == false)

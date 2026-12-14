@@ -43,7 +43,7 @@ extension ConfigurationReader {
               continue
             }
             guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
-                  shell.command.meta.notification == .capsule || shell.command.source == .path(shell.source) ||
+                  shell.command.meta.notification != nil || shell.command.source == .path(shell.source) ||
                   !Command.ContextVariable.referenced(in: shell.source).isEmpty
             else { continue }
 
@@ -118,7 +118,7 @@ public extension ConfigurationDocument.CommandRow {
     case let .script(script) where legacyPayload == nil || archived != nil:
       command = script
     case .unsupported where inlineShellRevision == nil:
-      // Older imports archived capsule scripts before the service could present their notifications.
+      // Older imports archived scripts before the service could present their notifications.
       guard let archived, archived.meta.id == id,
             archived.meta.isEnabled == (isEnabled ?? true) else { return nil }
 
@@ -145,7 +145,8 @@ public extension ConfigurationDocument.CommandRow {
           let value = source["inline"] ?? source["path"], value.count == 1, value["_0"] != nil,
           let meta = fields["meta"] as? [String: Any],
           Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
-          meta["notification"] == nil || meta["notification"] is NSNull || meta["notification"] as? String == "capsule",
+          meta["notification"] == nil || meta["notification"] is NSNull ||
+          (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
           let command = try? JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"],
           command.literalInlineShellSource != nil
     else { return nil }
@@ -166,7 +167,7 @@ extension Command.Script {
     }
     guard kind == .shellScript,
           ConfigurationFile.isValidLiteralInlineShellSource(source),
-          !meta.id.isEmpty, meta.supportsSavedCommandNotification, meta.variableName != "",
+          !meta.id.isEmpty, meta.variableName != "",
           meta.delay.map({ $0 >= 0 && $0 < Double(Int64.max) }) ?? true
     else { return nil }
 

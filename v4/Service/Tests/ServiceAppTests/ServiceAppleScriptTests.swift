@@ -159,7 +159,7 @@ func `saved apple script in manual service runner`(expectedFailure: ServiceIPC.F
 }
 
 @MainActor
-struct SavedCommandCapsuleTests {
+struct SavedCommandNotificationTests {
   @Test func `retained unknown notification cannot become a notification-free command`() async throws {
     let source = try ConfigurationReader.load(from: appleScriptFixture("Saved"))
     let document = try await ConfigurationWriter.prepareEdit(in: source) { file in
@@ -172,7 +172,7 @@ struct SavedCommandCapsuleTests {
   }
 
   @Test(arguments: ["capsule", "bezel", "commandPanel", "unknown"])
-  func `only capsule shell metadata enters individual review`(option: String) async throws {
+  func `known notification styles enter individual shell review`(option: String) async throws {
     let source = #"""
     [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Fixture","workflows":[
       {"id":"shell","name":"Shell","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture"}},
@@ -188,14 +188,14 @@ struct SavedCommandCapsuleTests {
     let preview = try await ConfigurationWriter.prepareLegacyImport(from: url)
     let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
     let row = try #require(document.configurations.first?.groups.first?.workflows.first?.commands.first)
-    #expect((row.editableLiteralInlineShell != nil) == (option == "capsule"))
-    #expect((row.inlineShellRevision != nil) == (option == "capsule"))
+    #expect((row.editableLiteralInlineShell != nil) == (option != "unknown"))
+    #expect((row.inlineShellRevision != nil) == (option != "unknown"))
     #expect(row.legacyPayload?.source.contains("\"\(option)\"") == true)
     let opaque = ConfigurationDocument.CommandRow(
       id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
       content: .unsupported, legacyPayload: row.legacyPayload,
     )
-    #expect((opaque.editableLiteralInlineShell != nil) == (option == "capsule"))
+    #expect((opaque.editableLiteralInlineShell != nil) == (option != "unknown"))
     if let archived = opaque.editableLiteralInlineShell {
       let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "shell")
       let restored = try await ConfigurationWriter.prepareEdit(in: document) { file in
@@ -206,13 +206,13 @@ struct SavedCommandCapsuleTests {
       #expect(restoredRow.editableLiteralInlineShell?.command == row.editableLiteralInlineShell?.command)
       #expect(restoredRow.inlineShellRevision != nil && restoredRow.inlineShellRevision != row.inlineShellRevision)
     }
-    let runner = ServiceRunner(presentCapsule: { _, _ in Issue.record("Unexpected presentation"); return false }, makeScriptDispatcher: {
+    let runner = ServiceRunner(presentNotification: { _, _ in Issue.record("Unexpected presentation"); return false }, makeScriptDispatcher: {
       Issue.record("Unapproved shell reached dispatch")
       return makeDispatcher { _, _ in nil }
     }, openEditor: { Issue.record("Unexpected Editor launch") })
     defer { runner.stop() }
     runner.loadConfiguration(document)
-    await #expect(throws: option == "capsule" ? ServiceIPC.Failure.inlineShellApprovalRequired : .unsupportedWorkflow) {
+    await #expect(throws: option != "unknown" ? ServiceIPC.Failure.inlineShellApprovalRequired : .unsupportedWorkflow) {
       try await runner.run("shell", cliLocation: location)
     }
   }
@@ -236,9 +236,9 @@ struct SavedCommandCapsuleTests {
       file.configurations[0].groups[0].workflows[0] = workflow
     }.document
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
-    var events: [SavedCommandCapsule.Event] = []
+    var events: [SavedCommandNotification.Event] = []
     var effects = 0
-    let runner = ServiceRunner(presentCapsule: { _, event in events.append(event); return true }, makeScriptDispatcher: {
+    let runner = ServiceRunner(presentNotification: { _, event in events.append(event); return true }, makeScriptDispatcher: {
       effects += 1
       return makeDispatcher { _, _ in
         if scenario == "slow" { try await Task.sleep(for: .milliseconds(750)) }
@@ -253,9 +253,6 @@ struct SavedCommandCapsuleTests {
     defer { runner.stop() }
     runner.loadConfiguration(approved)
     switch scenario {
-    case "bezel", "commandPanel":
-      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run(workflowID) }
-      #expect(events.isEmpty && effects == 0)
     case "cancel":
       await #expect(throws: ServiceIPC.Failure.runCancelled) { try await runner.run(workflowID) }
       #expect(events.isEmpty && effects == 1)
@@ -264,7 +261,8 @@ struct SavedCommandCapsuleTests {
       #expect(events == [.failure(CocoaError(.coderInvalidValue).localizedDescription)])
     default:
       #expect(try await runner.run(workflowID) == .succeeded)
-      let expected: [SavedCommandCapsule.Event] = switch scenario {
+      let expected: [SavedCommandNotification.Event] = switch scenario {
+      case "bezel", "commandPanel": [.success("AppleScript result fixture")]
       case "quick": [.success("\nfixture\n")]
       case "website": [.success("https://example.invalid/")]
       default: [.running, .success("AppleScript result fixture")]

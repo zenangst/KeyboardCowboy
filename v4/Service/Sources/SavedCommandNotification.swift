@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class SavedCommandCapsule {
+final class SavedCommandNotification {
   enum Event: Equatable {
     case running, success(String), failure(String), dismiss
   }
@@ -13,7 +13,7 @@ final class SavedCommandCapsule {
   @discardableResult
   func present(id: String, event: Event) -> Bool {
     if event == .running, finishedCommandID == id { return false }
-    // v3 publishes failures into an existing capsule; only running and success open it.
+    // v3 publishes failures into an existing notification; only running and success open it.
     if case .failure = event, panel?.isVisible != true { return false }
 
     dismissal?.cancel()

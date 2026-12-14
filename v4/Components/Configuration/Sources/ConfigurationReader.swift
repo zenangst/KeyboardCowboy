@@ -163,7 +163,8 @@ public enum ConfigurationReader {
           let mode = userMode["mode"] as? [String: Any], Set(mode.keys) == ["id", "name", "isEnabled"],
           let meta = fields["meta"] as? [String: Any],
           Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
-          meta["notification"] == nil || meta["notification"] is NSNull,
+          meta["notification"] == nil || meta["notification"] is NSNull ||
+          (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let modeBytes = try? JSONSerialization.data(withJSONObject: mode),
           let definition = try? JSONDecoder().decode(LegacyUserModeDefinition.self, from: modeBytes),
@@ -184,7 +185,7 @@ public enum ConfigurationReader {
 
     let fields = payload as? [String: Any] ?? [:]
     let action = fields["kind"] as? String
-    if ["openCommand", "scriptCommand"].contains(kind), let meta = fields["meta"] as? [String: Any],
+    if let meta = fields["meta"] as? [String: Any],
        let option = meta["notification"], !(option is NSNull),
        (try? decode(option, as: Command.Notification.self)) == nil { return .unsupported }
 
@@ -200,8 +201,7 @@ public enum ConfigurationReader {
 
         func compatibleMetadata() throws -> Command.Metadata? {
           let metadata: Command.Metadata = try decode(meta)
-          // Neither saved keyboard step reports the legacy name as output or shows legacy notifications.
-          guard metadata.variableName == nil, meta["notification"] == nil || meta["notification"] is NSNull,
+          guard metadata.variableName == nil,
                 metadata.delay.map({ $0 >= 0 && $0 < Double(Int64.max) }) ?? true
           else { return nil }
 
@@ -298,13 +298,8 @@ public enum ConfigurationReader {
           let supported = ConfigurationFile.keyboardPeekModifiers.map(\.rawValue)
           guard let names = rawModifiers as? [String], names.allSatisfy({ $0 == "addToStage" || supported.contains($0) }) else { return .unsupported }
         }
-        guard var command = try? decode(payload, as: Command.Application.self) else { return .unsupported }
+        guard let command = try? decode(payload, as: Command.Application.self) else { return .unsupported }
 
-        if let notification = meta["notification"], !(notification is NSNull) {
-          guard let value = try? decode(notification, as: Command.Notification.self) else { return .unsupported }
-
-          command.meta.notification = value
-        }
         return .application(command)
       case "applicationCommand":
         return try .application(decode(payload))
@@ -341,11 +336,7 @@ public enum ConfigurationReader {
               Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"])
         else { return .unsupported }
 
-        var metadata: Command.Metadata = try decode(meta)
-        // The shared metadata decoder tolerates unknown notification values.
-        if let notification = meta["notification"], !(notification is NSNull) {
-          metadata.notification = try decode(notification)
-        }
+        let metadata: Command.Metadata = try decode(meta)
         if let dockAction { return .dock(dockAction, metadata: metadata) }
 
         return .showNotificationCenter(metadata)

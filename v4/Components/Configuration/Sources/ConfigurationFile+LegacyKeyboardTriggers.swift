@@ -51,6 +51,7 @@ public extension ConfigurationFile {
     public internal(set) var dispatchesRepeat: Bool?
     public internal(set) var switchSpaceBundleIdentifier: String?
     public internal(set) var application: Command.Application?
+    public internal(set) var applicationMenu: ApplicationMenu?
     /// Retained for round-tripping old review markers; never projected for execution.
     public internal(set) var appFocus: Command.AppFocus?
     public internal(set) var systemAction: String?
@@ -323,7 +324,8 @@ extension ConfigurationFile {
         let globalOpenSequence = group.rule == nil && webSequence
         let sharedDestinationSequence = webSequence || webAppOpen != nil || keyboardSequence != nil || newWindow != nil
         let folderSequence = signatures.count == 3 && workflow.originalFolderOpenDestination != nil
-        let applicationSequence = signatures.count > 1 && workflow.originalApplicationSequenceOpen != nil
+        let applicationMenu = signatures.count == 2 && group.rule == nil ? workflow.originalApplicationMenu : nil
+        let applicationSequence = applicationMenu != nil || (signatures.count > 1 && workflow.originalApplicationSequenceOpen != nil)
         let sharedApp = applicationSequence && group.rule == nil && fields?["allowRepeat"] as? Bool == false
         let openDestination = folderSequence || globalOpenSequence || (signatures.count == 1 && workflow.originalOpenDestination != nil)
         if shellOnly {
@@ -401,7 +403,7 @@ extension ConfigurationFile {
           excludedBundleIdentifiers: scope.excluded, replacement: replacement, keyTap: keyTap,
           generatedKeyboardSequence: keyboardSequence ?? newWindow?.0, newWindowTiling: newWindow?.1,
           dispatchesRepeat: dispatchesRepeat ? true : nil,
-          switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, systemAction: systemAction)
+          switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, applicationMenu: applicationMenu, systemAction: systemAction)
           // Queued taps without an ordinary app scope still need an exact prior review.
           if keyTap != nil, !ordinaryScopedChord, workflow.importedKeyboardRoute != route { route = nil }
           // The two original Space actions predate this review field.
@@ -896,7 +898,9 @@ extension ConfigurationFile {
         }
       }
     }
-    result = result.filter { _, route in !reservedRoots.contains { $0.overlaps(route) } }
+    result = result.filter { _, route in
+      (route.applicationMenu == nil || route.claimsSharedPrefix == true) && !reservedRoots.contains { $0.overlaps(route) }
+    }
     for (claim, var menu) in overlappingMenus {
       guard let root = menu.keys.first?.signature, let owners = globalContinuations[root],
             owners.allSatisfy({ id in
@@ -1210,7 +1214,7 @@ public extension ConfigurationDocument.Workflow {
           let payload = row.legacyPayload, row.kind == "openCommand",
           row.canRoundTripLegacyPayload("openCommand", as: Command.Open.self, accepting: { $0 == command }),
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
-          command.meta.delay == nil, command.meta.supportsSavedCommandNotification, command.meta.variableName == nil,
+          command.meta.delay == nil, command.meta.variableName == nil,
           command.reuseBrowserTab == nil, Command.ContextVariable.referenced(in: command.path).isEmpty,
           case let .steps(steps) = executionSupport, steps.count == 1,
           let url = command.literalURL, command.meta.notification == nil || url.scheme == "https" else { return nil }

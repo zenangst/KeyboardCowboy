@@ -6,7 +6,7 @@ import Testing
 @Test func `legacy keyboard import preserves the fixed key and remains manual`() async throws {
   let enabled = legacyKeyboardCommand(
     keys: #"[{"key":"↩","modifiers":null}]"#,
-    meta: #"{"id":"return","name":"Send Return","enabled":true,"delay":42.5}"#,
+    meta: #"{"id":"return","name":"Send Return","enabled":true,"delay":42.5,"notification":"bezel"}"#,
   )
   let disabled = legacyKeyboardCommand(
     keys: #"[{"id":"key","key":"⇥","modifiers":[]}]"#,
@@ -52,6 +52,7 @@ import Testing
   #expect(sequence.keys == [.init(keyCode: UInt16(kVK_Return))])
   #expect(sequence.meta.id == "return" && sequence.meta.name == "Send Return")
   #expect(sequence.meta.isEnabled && sequence.meta.delay == 42.5)
+  #expect(sequence.meta.notification?.displayValue == "Notification")
   #expect(disabledSequence.keys == [.init(keyCode: UInt16(kVK_Tab))])
   #expect(!disabledSequence.meta.isEnabled)
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["keys"])
@@ -73,7 +74,7 @@ import Testing
   ("Unknown key fields may change timing", #"[{"key":"↩","duration":150}]"#, 1, ""),
   ("Playback requires a valid delay", #"[{"key":"↩"}]"#, 1, #","delay":-1"#),
   ("Playback does not produce legacy variable output", #"[{"key":"↩"}]"#, 1, #","variableName":"value""#),
-  ("Playback does not show legacy notifications", #"[{"key":"↩"}]"#, 1, #","notification":"bezel""#),
+  ("Unknown playback notification", #"[{"key":"↩"}]"#, 1, #","notification":"unknown""#),
 ])
 func `legacy keyboard import leaves incompatible commands unsupported`(
   _ reason: String, keys: String, iterations: Int, extraMetadata: String,
@@ -245,7 +246,7 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   ("Missing legacy identity", #"{"inputSourceId":"com.example.Layout"}"#, ""),
   ("Invalid display name", #"{"id":"inner","inputSourceId":"com.example.Layout","name":1}"#, ""),
   ("Unknown selection option", #"{"id":"inner","inputSourceId":"com.example.Layout","includeAllInstalled":true}"#, ""),
-  ("Notification", #"{"id":"inner","inputSourceId":"com.example.Layout"}"#, #","notification":"bezel""#),
+  ("Unknown notification", #"{"id":"inner","inputSourceId":"com.example.Layout"}"#, #","notification":"unknown""#),
   ("Variable output", #"{"id":"inner","inputSourceId":"com.example.Layout"}"#, #","variableName":"source""#),
 ])
 func `legacy input source import rejects malformed or incompatible commands`(

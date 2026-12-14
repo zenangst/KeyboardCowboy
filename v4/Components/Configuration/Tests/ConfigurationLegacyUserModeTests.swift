@@ -65,7 +65,7 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   (#""action":"enable","mode":{"id":"shared""#, #""action":"turnOn","mode":{"id":"shared""#),
   (#""action":"enable","mode":{"id":"shared""#, #""action":"enable","mode":{"id":"shared","id":"shared""#),
   (#""delay":0"#, #""delay":-1"#),
-  (#""delay":0"#, #""notification":"capsule""#),
+  (#""delay":0"#, #""notification":"unknown""#),
   (#""id": "second", "name": "Second Configuration""#, #""id": "first", "name": "Second Configuration""#),
 ])
 func `invalid User Mode definitions, targets and metadata stay unrunnable`(original: String, replacement: String) async throws {

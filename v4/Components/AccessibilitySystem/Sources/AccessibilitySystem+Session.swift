@@ -166,6 +166,42 @@ public extension AccessibilitySystem {
       try relatedElement(kAXFocusedUIElementAttribute, of: application)
     }
 
+    /// Only inspect the focused selection, never other rows or the window's sidebar.
+    public func selectedFileURL(in window: Element) throws -> URL? {
+      guard let focus = try focusedElementInApplication(), try self.window(containing: focus) == window else { return nil }
+
+      func selection() throws -> Element? {
+        for name in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] {
+          guard let rows = try toleratingMissing(.skipNoValueOrUnsupported, {
+            try transport.readElements(name, from: handle(for: focus), limit: 1)
+          }) else { continue }
+          guard let row = rows.first else { return nil }
+
+          return try element(row)
+        }
+        return nil
+      }
+
+      guard let item = try selection() else { return nil }
+
+      var file: URL?
+      _ = try firstElement(under: item, includingRoot: true, missingChildren: .skipNoValueOrUnsupported,
+                           budget: .init(maximumNodes: 32, maximumDepth: 5))
+      { node in
+        guard let url = try toleratingMissing(.skipNoValueOrUnsupported, { try read(.url, of: node) }) else { return .descend }
+        guard url.isFileURL, file == nil || file == url else {
+          file = nil
+          return .match
+        }
+
+        file = url
+        return .prune
+      }
+      guard try focusedWindow() == window, try focusedElementInApplication() == focus, try selection() == item else { return nil }
+
+      return file
+    }
+
     public func menuBar() throws -> Element? {
       try relatedElement(kAXMenuBarAttribute, of: application)
     }

@@ -27,9 +27,10 @@ struct InlineShellApprovalTests {
     #expect(InlineShellApproval.approvedSource(for: missing, at: fixture.location) == source)
   }
 
-  @Test func `retained capsule reparse preserves exact source and cannot override the saved enabled bit`() async throws {
+  @Test(arguments: ["capsule", "bezel", "commandPanel"])
+  func `retained notification reparse preserves exact source and cannot override the saved enabled bit`(option: String) async throws {
     let fixture = try Fixture()
-    let payload = Fixture.legacyPayload.replacingOccurrences(of: #""delay":125"#, with: #""notification":"capsule""#)
+    let payload = Fixture.legacyPayload.replacingOccurrences(of: #""delay":125"#, with: #""notification":"\#(option)""#)
     let (_, preview) = try await fixture.previewLegacy(payload)
     var file = try #require(preview.document.file)
     let original = try #require(file.workflow(at: Fixture.address).commands.first)
@@ -341,7 +342,7 @@ struct InlineShellApprovalTests {
     #expect(fixture.review(preview.document) == nil)
   }
 
-  @Test(arguments: [#""notification":"bezel""#, #""notification":"future""#, #""unknown":true"#, #""enabled":true"#])
+  @Test(arguments: [#""notification":"future""#, #""unknown":true"#, #""enabled":true"#])
   func `incompatible legacy metadata stays opaque`(field: String) async throws {
     let fixture = try Fixture()
     let payload = Fixture.legacyPayload.replacingOccurrences(of: #""delay":125"#, with: field)

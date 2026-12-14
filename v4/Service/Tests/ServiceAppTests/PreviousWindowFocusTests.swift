@@ -3,6 +3,21 @@ import Foundation
 @testable import ServiceApp
 import Testing
 
+@Test func dragDiagnosticRolesExcludeApplicationDefinedStrings() {
+  #expect(WindowFocusTarget.diagnosticRole("AXTextArea") == "AXTextArea")
+  #expect(WindowFocusTarget.diagnosticRole("AXGroup: private title") == "other")
+}
+
+@Test func gestureDragRejectsControlsAndActionableGroups() {
+  #expect(WindowFocusTarget.isDragBackground(role: "AXGroup", actions: []))
+  #expect(WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["AXShowMenu", "AXScrollToVisible"]))
+  #expect(!WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["AXScrollToVisible", "AXPress"]))
+  #expect(!WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["unknown"]))
+  #expect(!WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["AXPress"]))
+  #expect(!WindowFocusTarget.isDragBackground(role: "AXButton", actions: []))
+  #expect(!WindowFocusTarget.isDragBackground(role: "AXTextField", actions: []))
+}
+
 @Test func previousAppTracksDistinctActivationsWithoutWindowHistory() {
   var history = PreviousWindowFocus.ApplicationHistory()
   let editor = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.editor", pid: 11, launchDate: Date())

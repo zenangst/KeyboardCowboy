@@ -1,5 +1,7 @@
 import AccessibilitySystem
 import AppKit
+import OSLog
+import Spaces
 
 struct WindowFocusTarget: Equatable, Sendable {
   let id: CGWindowID
@@ -68,6 +70,77 @@ struct WindowFocusTarget: Equatable, Sendable {
 
     let target = Self(id: id, app: app)
     return target.matches(app) && target.exists(onScreenOnly: true) ? target : nil
+  }
+
+  static func isDragBackground(role: String, actions: [String]) -> Bool {
+    [kAXGroupRole, kAXScrollAreaRole, "AXWebArea"].contains(role) &&
+      actions.allSatisfy { $0 == kAXShowMenuAction || $0 == "AXScrollToVisible" }
+  }
+
+  static func diagnosticRole(_ role: String) -> String {
+    // AX roles can be application-defined. Never log arbitrary accessibility strings.
+    switch role {
+    case "AXGroup", "AXScrollArea", "AXWebArea", "AXToolbar", "AXWindow", "AXButton", "AXRadioButton",
+         "AXTextField", "AXTextArea", "AXStaticText", "AXLink", "AXImage", "AXTabGroup", "AXList",
+         "AXSplitGroup", "AXTable", "AXCell", "AXRow", "AXUnknown", "AXPopUpButton", "AXCheckBox": role
+    default: "other"
+    }
+  }
+
+  @MainActor
+  func dragPoint(in frame: CGRect, gesture: Bool, using accessibility: AccessibilitySystem.Client) async throws -> CGPoint? {
+    typealias Failure = Spaces.Navigator.Failure
+    guard let app = NSWorkspace.shared.frontmostApplication, matches(app) else { throw Failure.dragFocusChanged }
+    guard frame.width >= 240, frame.height >= 48 else { throw Failure.dragWindowTooSmall }
+
+    let point = try await accessibility.withApplication(processIdentifier: pid) { session -> CGPoint? in
+      guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == id else { throw Failure.dragFocusChanged }
+      guard try session.read(.subrole, of: window) == kAXStandardWindowSubrole else { throw Failure.dragWindowNotStandard }
+      guard try session.isSettable(.position, of: window) else { throw Failure.dragWindowNotMovable }
+      guard try session.frame(of: window) == frame else { throw Failure.dragFrameMismatch }
+
+      // Prefer the title bar. Only the system gesture can use a background inside the window.
+      let top = frame.minY.rounded() + 12
+      var rejected: [String] = []
+      for y in gesture ? [top, frame.midY.rounded()] : [top] {
+        for fraction in [0.5, 0.375, 0.625, 0.75] {
+          let point = CGPoint(x: (frame.minX + frame.width * fraction).rounded(), y: y)
+          let hit = try session.element(at: point)
+          if hit == window { return point }
+          let role = try session.read(.role, of: hit).rawValue
+          let label = Self.diagnosticRole(role)
+          if role != kAXToolbarRole {
+            guard gesture, let actions = try? session.actionNames(on: hit) else {
+              rejected.append(gesture ? "\(label):unreadable" : label)
+              continue
+            }
+            guard Self.isDragBackground(role: role, actions: actions) else {
+              rejected.append("\(label):disallowed")
+              continue
+            }
+          }
+          if let owner = try session.window(containing: hit) {
+            if owner == window { return point }
+          } else if gesture {
+            var child = hit
+            for _ in 0 ..< 6 {
+              guard let parent = try session.parent(of: child) else { break }
+
+              if parent == window { return point }
+              if try session.read(.role, of: parent) == .window { break }
+              child = parent
+            }
+          }
+          rejected.append("\(label):owner")
+        }
+      }
+      let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowDrag")
+      log.error("No grab point: gesture=\(gesture, privacy: .public) rejected=\(rejected.joined(separator: ","), privacy: .public)")
+      return nil
+    }
+    guard matches(app), app == NSWorkspace.shared.frontmostApplication, exists(onScreenOnly: true) else { throw Failure.dragFocusChanged }
+
+    return point
   }
 
   func exists(onScreenOnly: Bool) -> Bool {

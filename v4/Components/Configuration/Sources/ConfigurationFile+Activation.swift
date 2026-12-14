@@ -949,7 +949,6 @@ public extension ConfigurationDocument.Workflow {
 
 private extension ConfigurationDocument.CommandRow {
   func preservesSavedNotification(_ metadata: Command.Metadata, kind: String) -> Bool {
-    guard metadata.supportsSavedCommandNotification else { return false }
     guard let legacyPayload else { return true }
 
     // Older imports could decode an unknown option as nil. Check the retained bytes before dispatch.
@@ -958,15 +957,15 @@ private extension ConfigurationDocument.CommandRow {
           let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]],
           let meta = envelope[kind]?["meta"] as? [String: Any] else { return false }
     guard let option = meta["notification"], !(option is NSNull) else { return metadata.notification == nil }
+    guard let saved = option as? String else { return false }
 
-    return (option as? String) == Command.Notification.capsule.rawValue && metadata.notification == .capsule
+    return saved == metadata.notification?.rawValue
   }
 }
 
 extension Command.Metadata {
   var supportsSavedStatusOutput: Bool {
-    // shortcut: Command notifications are retained but require a notification presenter to run.
-    notification == nil && (delay.map { $0 >= 0 && $0 < Double(Int64.max) } ?? true)
+    delay.map { $0 >= 0 && $0 < Double(Int64.max) } ?? true
   }
 }
 

@@ -31,6 +31,7 @@ private final class Fixture: AX.Transport {
   var selectedRange = NSRange(location: 0, length: 0)
   var missingSelection = false
   var missingFirstURL = false
+  var selectedFiles: [AX.Handle]?
   var stringURL = false
   var cycle = false
   var malformedRole = false
@@ -73,6 +74,9 @@ private final class Fixture: AX.Transport {
       return .bool(handle == first || handle == nested || (selectBothDirectChildren && handle == second))
     }
     if name == "AXFocusedWindow", handle == app { return .element(second) }
+    if name == kAXFocusedUIElementAttribute, handle == app, selectedFiles != nil { return .element(first) }
+    if name == kAXSelectedRowsAttribute, handle == first, let selectedFiles { return .elements(selectedFiles) }
+    if name == kAXURLAttribute, handle == nested, selectedFiles != nil { return .url(URL(fileURLWithPath: "/tmp/a file.png")) }
     if name == kAXWindowAttribute, handle == first, hitHasWindow { return .element(second) }
     if name == kAXMenuBarAttribute, handle == app { return .element(first) }
     if name == kAXEnabledAttribute { return .bool(handle == nested) }
@@ -609,6 +613,21 @@ func focusedElementRequestsBoundsForCaretOrSelection(_ length: Int) async throws
     #expect(failure.kind == .malformedValue)
     #expect(failure.operation == "AXURL")
   }
+}
+
+@Test(arguments: [0, 1, 2])
+func `focused selection requires one file in the focused window`(count: Int) async throws {
+  let client = AX.Client(makeTransport: {
+    let fixture = Fixture()
+    fixture.hitHasWindow = true
+    fixture.selectedFiles = Array([fixture.nested, fixture.second].prefix(count))
+    return fixture
+  })
+  let path = try await client.withApplication(processIdentifier: 42) { session in
+    let window = try #require(try session.focusedWindow())
+    return try? session.selectedFileURL(in: window)?.path
+  }
+  #expect(path == (count == 1 ? "/tmp/a file.png" : nil))
 }
 
 @Test func rootInclusionAndPreorder() async throws {

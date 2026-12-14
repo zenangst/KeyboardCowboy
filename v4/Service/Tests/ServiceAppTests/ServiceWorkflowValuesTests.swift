@@ -127,6 +127,17 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
     "selected $result\n/tmp/a file.txt\nfrom earlier step")
 }
 
+@Test func `folder document uses selected file or omits file variables`() {
+  let references: Set<Command.ContextVariable> = [.filePath, .filename, .currentWorkingDirectory]
+  let folder = "file:///tmp/folder/"
+  let selected = ServiceWorkflowContext.documentVariables(folder, references: references) {
+    URL(string: "file:///tmp/folder/a%20file.png")
+  }
+  #expect(selected == ["FILEPATH": "/tmp/folder/a file.png", "FILENAME": "a file", "CURRENT_WORKING_DIRECTORY": "/tmp/folder"])
+  let missing = ServiceWorkflowContext.documentVariables(folder, references: references) { nil }
+  #expect(missing == ["CURRENT_WORKING_DIRECTORY": "/tmp/folder"])
+}
+
 @Test func focusedDocumentPathAcceptsOnlyLocalFiles() {
   func capture(_ value: String) -> [String: String] {
     ServiceWorkflowContext.documentVariables(value, references: [.filePath])
@@ -152,7 +163,7 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
   func capture(_ path: String) -> [String: String] {
     ServiceWorkflowContext.documentVariables(path, references: [.currentWorkingDirectory, .fileExtension])
   }
-  #expect(capture("file:///tmp/smoke/") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke", "EXTENSION": ""])
+  #expect(capture("file:///tmp/smoke/") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke"])
   #expect(capture("file:///tmp/smoke/Makefile") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke", "EXTENSION": ""])
 }
 
