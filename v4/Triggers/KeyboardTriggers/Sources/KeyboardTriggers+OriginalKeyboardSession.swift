@@ -15,6 +15,7 @@ public extension KeyboardTriggers {
       }
 
       let root: Signature
+      let keepLastPartialMatch: Bool
       var phase: Phase
 
       mutating func observeEdge(at time: Duration) {
@@ -63,7 +64,7 @@ public extension KeyboardTriggers {
       held?.observeEdge(at: time)
       guard let current = held, current.phase != .interrupted else { return .noMatch }
       guard signature.keyCode == current.root.keyCode else {
-        if current.phase == .held { held?.phase = .leafReleased }
+        if current.phase == .held, !current.keepLastPartialMatch { held?.phase = .leafReleased }
         return .noMatch
       }
 
@@ -98,7 +99,7 @@ public extension KeyboardTriggers {
             // The v3 tap coordinator swaps the early edge; the outer lookup re-enters
             // the root partial and emits both complete taps in typing order.
             reset()
-            held = Held(root: current.root, phase: .rolledOver)
+            held = Held(root: current.root, keepLastPartialMatch: false, phase: .rolledOver)
             return Decision(match: .noMatch, disposition: .suppress, replayTaps: [current.root, signature])
           }
           held = nil
@@ -132,7 +133,7 @@ public extension KeyboardTriggers {
         if let duration = result.rule?.holdDuration {
           guard mayBeginHold, let time, !isRepeat else { reset(); return .noMatch }
 
-          held = Held(root: signature, phase: .waiting(time + duration))
+          held = Held(root: signature, keepLastPartialMatch: result.rule?.keepLastPartialMatch == true, phase: .waiting(time + duration))
         }
       case .exact:
         if held?.phase == .held, prefix.count == 2 { prefix.removeLast() }

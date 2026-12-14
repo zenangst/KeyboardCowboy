@@ -585,8 +585,10 @@ struct LegacyKeyboardMigrationTests {
     #expect(stroke(triple.keys[2]).match == .exact("triple"))
   }
 
-  @Test(arguments: [false, true])
-  func `held Slash imports only where a reviewed shared prefix reserves Slash`(keepPartial: Bool) async throws {
+  @Test(arguments: [false, true], [false, true])
+  func `held Slash imports only where a reviewed shared prefix reserves Slash`(keepPartial: Bool, generated: Bool) async throws {
+    let app = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil })
+    let scope = try #require(app.bundleIdentifier)
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -596,8 +598,10 @@ struct LegacyKeyboardMigrationTests {
     let sibling = row("folder", space + #",{"key":"f"},{"key":"a"}"#, command: folder)
     let blocked = row("blocked", space + "," + slash + #",{"key":"a"}"#, command: #"{"futureCommand":{}}"#)
     let options = #""allowRepeat":false,"holdDuration":0.2,"# + (keepPartial ? #""keepLastPartialMatch":true,"# : "")
-    let held = row("held", slash + #",{"key":"j"}"#, command: url, options: options)
-    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(sibling),\#(blocked)]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(held)]}]}]"#
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"t","modifiers":["$","@"]}]}}},"meta":{"id":"send","name":"Send","enabled":true}}}"#
+    let held = row("held", slash + #",{"key":"j"}"#, command: generated ? output : url, options: options)
+    let excluded = generated ? "," + row("local", space + #",{"key":"d"}"#, command: #"{"futureCommand":{}}"#) : ""
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Global","workflows":[\#(sibling),\#(blocked)]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(scope)"]},"workflows":[\#(held)\#(excluded)]}]}]"#
     let path = directory.appending(path: "source.json")
     try Data(source.utf8).write(to: path)
     var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: path).document.file)
@@ -609,12 +613,19 @@ struct LegacyKeyboardMigrationTests {
     file = try #require(approval.document.file)
     var rules: [KeyboardTriggers.Rule] = []
     let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    if generated, !keepPartial {
+      #expect(routes["held"] == nil)
+      return
+    }
     let route = try #require(routes["held"])
-    let preceding = try #require(route.requiredSharedPrecedingKey)
+    if generated {
+      #expect(route.generatedKeyboardSequence?.layoutPlayback?.keys == [.init(label: "t", modifiers: [.shift, .command])])
+    }
+    let preceding = try #require(generated ? route.guardedPrecedingKeys?.first : route.requiredSharedPrecedingKey)
     #expect(preceding == routes["folder"]?.keys.first)
     let key = route.keys[0].signature
     let shared = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
-    #expect(shared.reservesContinuation(preceding.signature, followedBy: key, bundle: scope, canRunWorkflow: { $0 == "folder" }))
+    #expect(shared.reservesContinuation(preceding.signature, followedBy: key, bundle: scope, canRunWorkflow: { $0 == "folder" }) == !generated)
     #expect(!shared.reservesContinuation(preceding.signature, followedBy: key, bundle: scope, canRunWorkflow: { _ in false }))
     var standalone = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
     #expect(standalone.keyDown(key, isRepeat: false, bundle: "org.example.Other", at: .zero).match == .noMatch)
@@ -624,6 +635,21 @@ struct LegacyKeyboardMigrationTests {
     #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 1)).match == .exact("held"))
     _ = standalone.keyUp(leaf, at: .milliseconds(delay + 2))
     #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 3)).match == .exact("held"))
+    if generated {
+      _ = standalone.keyUp(leaf, at: .milliseconds(delay + 3))
+      #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 4)).match == .exact("held"))
+      var calls = 0
+      let runner = ServiceRunner(frontmostApplication: { app }, recordAction: { action in
+        guard case let .keyboardSequence(sequence) = action else { Issue.record("Unexpected action"); return }
+
+        #expect(sequence == route.generatedKeyboardSequence)
+        calls += 1
+      }, openEditor: { Issue.record("Unexpected editor") })
+      defer { runner.stop() }
+      runner.loadConfiguration(approval.document)
+      #expect(try await runner.run("held", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+      #expect(calls == 1)
+    }
     _ = standalone.keyUp(key, at: .milliseconds(delay + 4))
     #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 5)).match == .noMatch)
 

@@ -304,6 +304,7 @@ extension ConfigurationFile {
         let sharedDestinationSequence = webSequence || webAppOpen != nil || keyboardSequence != nil || newWindow != nil
         let folderSequence = signatures.count == 3 && workflow.originalFolderOpenDestination != nil
         let applicationSequence = signatures.count > 1 && workflow.originalApplicationSequenceOpen != nil
+        let sharedApp = applicationSequence && group.rule == nil && fields?["allowRepeat"] as? Bool == false
         let openDestination = folderSequence || globalOpenSequence || (signatures.count == 1 && workflow.originalOpenDestination != nil)
         if shellOnly {
           if !requiresActivationReview, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat"],
@@ -346,10 +347,14 @@ extension ConfigurationFile {
                   counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
-                  workflow.originalOpenDestination?.literalURL?.scheme == "https" {
+                  workflow.originalOpenDestination?.literalURL?.scheme == "https" ||
+                  (keyboardSequence != nil && fields["leaderKey"] == nil && fields["keepLastPartialMatch"] as? Bool == true &&
+                    signatures.allSatisfy { $0.workflowSignature.flags == 0 })
+        {
           timedSequences[workflow.id] = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "), code: signature.keyCode, flags: signature.flags)
-          }, bundleIdentifier: bundle, prefixHoldMilliseconds: workflow.legacyLeaderDelay, leaderKey: fields["leaderKey"] as? Bool)
+          }, bundleIdentifier: bundle, generatedKeyboardSequence: keyboardSequence,
+          prefixHoldMilliseconds: workflow.legacyLeaderDelay, leaderKey: fields["leaderKey"] as? Bool)
         } else if envelope.count == 1, let fields,
                   Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
                   (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
@@ -402,8 +407,8 @@ extension ConfigurationFile {
                                                  fixedOutput: workflow.commands.first?.fixedKeyboardOutput == true,
                                                  savedFocus: savedFocus != nil,
                                                  globalOpenSequence: globalOpenSequence && fields?["holdDuration"] == nil ? route : nil,
-                                                 sharedDestinationSequence: sharedDestinationSequence ? route : nil,
-                                                 functionDestination: folderSequence || (applicationSequence && signatures.count == 2), applicationDestination: applicationSequence && signatures.count == 2,
+                                                 sharedDestinationSequence: sharedDestinationSequence || (sharedApp && signatures.count == 2) ? route : nil,
+                                                 functionDestination: folderSequence || (applicationSequence && signatures.count == 2) || (sharedApp && signatures.count == 3), applicationDestination: applicationSequence && signatures.count == 2,
                                                  plainPrefix: fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true,
                                                  unconditional: group.userModes == nil, marker: workflow.importedKeyboardRoute,
                                                  menu: isMenu ? route : nil))
@@ -625,7 +630,8 @@ extension ConfigurationFile {
           }
           guard Set(peers.compactMap(\.path)).count == peers.count,
                 peers.allSatisfy({ peer in
-                  guard let route = timedSequences[peer.id], route.prefixHoldMilliseconds == first.prefixHoldMilliseconds else { return false }
+                  guard let route = timedSequences[peer.id], route.prefixHoldMilliseconds == first.prefixHoldMilliseconds,
+                        (route.generatedKeyboardSequence != nil) == (first.generatedKeyboardSequence != nil) else { return false }
 
                   return blocked.contains(nil) || !requireMarker || peer.marker == route
                 }) else { continue }
@@ -883,14 +889,18 @@ extension ConfigurationFile {
       for peers in overlappingHeld {
         guard let claim = peers.first, let bundle = claim.bundle, let root = claim.path?.first,
               !unguardableGlobalContinuations.contains(root),
-              let prefixes = precedingGlobalRoots[root], prefixes.count == 1, let first = prefixes.first, first != root,
-              let key = reviewedShared.values
-                .compactMap({ $0.matchesScope(bundle) ? $0.keys.first : nil })
-                .filter({ $0.signature == first })
-                .min(by: { $0.display < $1.display })
+              let prefixes = precedingGlobalRoots[root], prefixes.count == 1, let first = prefixes.first, first != root
         else { continue }
 
-        if !session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) {
+        let passive = timedSequences[claim.id]?.generatedKeyboardSequence != nil &&
+          !reviewedShared.values.contains(where: { $0.keys.first?.signature == first && $0.matchesScope(bundle) })
+        guard let key = reviewedShared.values
+          .compactMap({ passive || $0.matchesScope(bundle) ? $0.keys.first : nil })
+          .filter({ $0.signature == first })
+          .min(by: { $0.display < $1.display })
+        else { continue }
+
+        if !passive, !session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) {
           // A scoped prefix can exclude global destinations without freeing their incoming paths.
           guard timedSequences[claim.id]?.leaderKey == true else { continue }
 
@@ -922,7 +932,9 @@ extension ConfigurationFile {
         let guarded = peers.compactMap { peer -> (String, ImportedKeyboardRoute)? in
           guard var route = timedSequences[peer.id], !reservedRoots.contains(where: { $0.overlaps(route) }) else { return nil }
 
-          route.requiredSharedPrecedingKey = key
+          // An excluded shared prefix passes through, but its continuation must not start a hold.
+          if passive { route.guardedPrecedingKeys = [key] }
+          else { route.requiredSharedPrecedingKey = key }
           return !requireMarker || peer.marker == route ? (peer.id, route) : nil
         }
         if guarded.count == peers.count { for (id, route) in guarded { result[id] = route } }

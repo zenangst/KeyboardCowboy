@@ -63,6 +63,7 @@ final class KeyboardActivation {
   private var runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)?
   private var canRunShell: (() -> Bool)?
   private var shellPress: PeekKey?
+  private var directPresses: (id: String, app: NSRunningApplication, queued: Int)?
   private var previousShellKey: KeyboardTriggers.Signature?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
@@ -166,7 +167,7 @@ final class KeyboardActivation {
         }
       }
       importedHoldRoots = Set(timed.values.compactMap { $0.keys.first?.signature })
-      guardedHoldRoots = Dictionary(grouping: timed.values.filter { $0.requiredSharedPrecedingKey != nil }) { $0.keys[0].signature.workflowSignature }
+      guardedHoldRoots = Dictionary(grouping: timed.values.filter { $0.requiredSharedPrecedingKey != nil || $0.guardedPrecedingKeys != nil }) { $0.keys[0].signature.workflowSignature }
       importedHoldIDs = Set(timed.keys)
       for workflow in file.configurations.flatMap(\.groups).flatMap(\.workflows) {
         if sharedIDs.contains(workflow.id), approved[workflow.id] != nil { sharedDestinations[workflow.id] = workflow }
@@ -249,6 +250,7 @@ final class KeyboardActivation {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         MainActor.assumeIsolated {
           self?.shellPrefix = nil
+          self?.directPresses = nil
           self?.sharedShellTarget = nil
           if self?.binding?.matcher.retainsAcrossFocus == true || self?.sharedSession?.retainsAcrossFocus == true { self?.resetImportedHold() }
           else { self?.abandonSequence(replay: false) }
@@ -279,7 +281,8 @@ final class KeyboardActivation {
       return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
                    disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
                    continuation: route.keys.dropFirst().map(\.signature), allowRepeat: false,
-                   holdDuration: route.prefixHoldMilliseconds.map { .milliseconds($0) })
+                   holdDuration: route.prefixHoldMilliseconds.map { .milliseconds($0) },
+                   keepLastPartialMatch: route.prefixHoldMilliseconds != nil && route.generatedKeyboardSequence != nil)
     }
     return rules.isEmpty ? nil : .init(rules: rules)
   }
@@ -428,7 +431,7 @@ final class KeyboardActivation {
     }
     var precedingSignature = KeyboardTriggers.Signature(eventKeyCode: event.keyCode, flags: physicalFlags.rawValue)
     defer {
-      if physicalDown, !shellReviews.isEmpty {
+      if physicalDown, !shellReviews.isEmpty || !guardedHoldRoots.isEmpty {
         previousShellKey = precedingSignature
       }
     }
@@ -567,7 +570,7 @@ final class KeyboardActivation {
         return false
       }
       let forwards = remap(event)
-      if physicalDown, !shellReviews.isEmpty {
+      if physicalDown, !shellReviews.isEmpty || !guardedHoldRoots.isEmpty {
         precedingSignature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
       }
       if !forwards {
@@ -633,11 +636,12 @@ final class KeyboardActivation {
       // A fail-open remap may have stopped its tap during the callback.
       if !forwardsContinuation(), !requiresRemapping || isRemapping {
         if !event.isRepeat, let runShell, let match = shellMatch(event, physicalFlags: physicalFlags, prefix: incomingShell) {
-          guard case let .run(id, pid, review) = match else {
+          guard case let .run(id, app, review) = match else {
             matchesForward = finishMatch(event, false)
             return
           }
 
+          let pid = app.processIdentifier
           shellPress = PeekKey(event)
           if review.isKeyboardAppleScript {
             // Let the workflow scheduler apply the saved execution lane to successive presses.
@@ -649,6 +653,22 @@ final class KeyboardActivation {
               guard !Task.isCancelled, !secureInput(), checkPermissions() else { return }
 
               await runShell(id, pid, review)
+            }
+          } else if review.usesLegacyDirectShell, review.binding?.keys.count == 1 {
+            directPresses = (id, app, 0)
+            enqueue(id, pid: pid) { [weak self] id, pid in
+              guard let self else { return }
+
+              repeat {
+                guard !Task.isCancelled, frontmost() == app, !app.isTerminated,
+                      !secureInput(), checkPermissions(), shellBindingRevision?.isCurrent == true,
+                      originalLayout?.isCurrent == true, canRunShell?() == true else { return }
+
+                await runShell(id, pid, review)
+                guard !Task.isCancelled, let queued = directPresses?.queued, queued > 0 else { return }
+
+                directPresses?.queued -= 1
+              } while true
             }
           } else {
             enqueue(id, pid: pid) { id, pid in await runShell(id, pid, review) }
@@ -669,7 +689,7 @@ final class KeyboardActivation {
 
   private enum ShellMatch {
     case consume
-    case run(String, pid_t, InlineShellApproval.Review)
+    case run(String, NSRunningApplication, InlineShellApproval.Review)
   }
 
   private static func trustedModifiers(_ physical: CGEventFlags, mapped: CGEventFlags) -> Bool {
@@ -700,11 +720,17 @@ final class KeyboardActivation {
       guard pending == nil, canRunShell?() == true,
             let (id, review) = matches.first(where: { $0.1.binding?.keys.last?.signature == signature }) else { return .consume }
 
-      return .run(id, app.processIdentifier, review)
+      return .run(id, app, review)
     }
     guard let (id, review) = matches.first, let route = review.binding else { return nil }
 
     if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return nil }
+    if pending != nil, matches.count == 1, directPresses?.id == id, directPresses?.app == app {
+      // Distinct taps may arrive before the previous serial process has exited.
+      if let queued = directPresses?.queued, queued < 16 { directPresses?.queued += 1 }
+      shellPress = physical
+      return .consume
+    }
     guard review.isKeyboardAppleScript || (pending == nil && canRunShell?() == true) else { return nil }
 
     if route.keys.count == 2 {
@@ -714,7 +740,7 @@ final class KeyboardActivation {
     }
     guard matches.count == 1 else { return nil }
 
-    return .run(id, app.processIdentifier, review)
+    return .run(id, app, review)
   }
 
   private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?) -> Bool {
@@ -898,7 +924,10 @@ final class KeyboardActivation {
   }
 
   private func canBeginGuardedHold(_ key: KeyboardTriggers.Signature, bundle: String?) -> Bool {
-    guard let bundle, let preceding = guardedHoldRoots[key.workflowSignature]?.first(where: { $0.matchesScope(bundle) })?.requiredSharedPrecedingKey else { return true }
+    guard let bundle, let route = guardedHoldRoots[key.workflowSignature]?.first(where: { $0.matchesScope(bundle) }) else { return true }
+
+    if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return false }
+    guard let preceding = route.requiredSharedPrecedingKey else { return true }
 
     return sharedSession?.reservesContinuation(preceding.signature, followedBy: key, bundle: bundle, canRunWorkflow: canRunSharedDestination) == true
   }
@@ -999,6 +1028,7 @@ final class KeyboardActivation {
     runShell = nil
     canRunShell = nil
     shellPress = nil
+    directPresses = nil
     previousShellKey = nil
     heldRoots.removeAll()
     heldQueue.removeAll()
@@ -1097,6 +1127,7 @@ final class KeyboardActivation {
       defer {
         if !Task.isCancelled {
           self?.pending = nil
+          self?.directPresses = nil
           self?.runningHeldWorkflow = false
           self?.heldQueue.removeAll()
           self?.desktopPending = false

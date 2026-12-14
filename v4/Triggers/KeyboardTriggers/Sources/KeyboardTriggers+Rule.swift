@@ -7,6 +7,7 @@ public extension KeyboardTriggers {
     public let passthrough: Bool
     public let allowRepeat: Bool
     public let holdDuration: Duration?
+    public let keepLastPartialMatch: Bool
     /// Optional follow-up after key-down, instead of autorepeat. A scheduled hold takes precedence.
     public let releaseAfter: Duration?
     /// Allows a suppressing prefix to stay active across completed continuations.
@@ -39,6 +40,7 @@ public extension KeyboardTriggers {
       passthrough: Bool = false,
       allowRepeat: Bool = true,
       holdDuration: Duration? = nil,
+      keepLastPartialMatch: Bool = false,
       releaseAfter: Duration? = nil,
       leaderKey: Bool = false,
       isAvailable: Bool = true,
@@ -53,6 +55,7 @@ public extension KeyboardTriggers {
       self.passthrough = passthrough
       self.allowRepeat = allowRepeat
       self.holdDuration = holdDuration
+      self.keepLastPartialMatch = keepLastPartialMatch
       self.releaseAfter = releaseAfter
       self.leaderKey = leaderKey
       self.allowedBundleIdentifiers = allowedBundleIdentifiers

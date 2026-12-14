@@ -1,5 +1,6 @@
 import Commands
 @testable import Configuration
+import CryptoKit
 import Foundation
 import Testing
 
@@ -131,6 +132,52 @@ struct InlineShellApprovalTests {
     store["entries"] = entries
     try JSONSerialization.data(withJSONObject: store).write(to: url, options: .atomic)
     #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).isEmpty)
+  }
+
+  @MainActor
+  @Test(arguments: [false, true])
+  func `only fingerprinted keyboard grants survive unrelated document edits`(legacy: Bool) async throws {
+    let fixture = try Fixture()
+    let (_, preview) = try await fixture.previewLegacy(Fixture.legacyPayload,
+                                                       trigger: #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"Space","modifiers":["fn"]}]}}"#)
+    let document = try ConfigurationWriter.saveImport(preview, at: fixture.location, approveAll: true)
+    let review = try #require(InlineShellApproval.keyboardReview(
+      in: document, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    try InlineShellApproval.approve(review, at: fixture.location)
+    if legacy {
+      let url = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+      var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+      var entries = try #require(store["entries"] as? [[String: Any]])
+      entries[0]["fingerprint"] = nil
+      entries[0]["documentDigest"] = Data(SHA256.hash(data: document.source)).base64EncodedString()
+      store["entries"] = entries
+      try JSONSerialization.data(withJSONObject: store).write(to: url)
+      #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == review.source)
+      #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
+    }
+    let changedBytes = Data(String(decoding: document.source, as: UTF8.self)
+      .replacingOccurrences(of: #""Configuration""#, with: #""Renamed configuration""#)
+      .utf8)
+    #expect(changedBytes != document.source)
+    try changedBytes.write(to: fixture.location.url)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == nil)
+    let changed = try ConfigurationReader.parse(changedBytes)
+    if legacy {
+      #expect(InlineShellApproval.approvedKeyboardReviews(in: changed, at: fixture.location).isEmpty)
+      return
+    }
+    let approved = try #require(InlineShellApproval.approvedKeyboardReviews(in: changed, at: fixture.location)["workflow"])
+    #expect(InlineShellApproval.approvedSource(for: approved, at: fixture.location) == review.source)
+
+    let editedBytes = Data(String(decoding: changedBytes, as: UTF8.self)
+      .replacingOccurrences(of: "printf 'é'", with: "printf changed")
+      .utf8)
+    try editedBytes.write(to: fixture.location.url)
+    #expect(try InlineShellApproval.approvedKeyboardReviews(
+      in: ConfigurationReader.parse(editedBytes), at: fixture.location,
+    )
+    .isEmpty)
   }
 
   @Test func `approval is separate and revocation preserves other rows`() async throws {

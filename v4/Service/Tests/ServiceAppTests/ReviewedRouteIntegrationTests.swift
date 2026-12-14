@@ -239,6 +239,13 @@ struct ReviewedRouteIntegrationTests {
     }
     input.addedFlags = CGEventFlags(rawValue: commandFlags)
     #expect(try !press())
+    input.addedFlags = .maskSecondaryFn
+    for _ in 0 ..< 3 {
+      #expect(try press(flags: commandFlags & ~CGEventFlags.maskSecondaryFn.rawValue))
+    }
+    let burstDeadline = ContinuousClock.now + .seconds(1)
+    while completed.count < 10, ContinuousClock.now < burstDeadline { await Task.yield() }
+    #expect(completed.count == 10 && completed.suffix(3) == ["second", "second", "second"])
     input.addedFlags = []
     bind()
     var disabled = try #require(document.file)
@@ -248,10 +255,11 @@ struct ReviewedRouteIntegrationTests {
     #expect(try !press())
     let disabledDocument = try ConfigurationReader.parse(disabledBytes)
     #expect(InlineShellApproval.keyboardReview(in: disabledDocument, at: location, workflow: address, commandID: "s") == nil)
-    #expect(InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location).isEmpty)
+    let surviving = InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location)
+    #expect(surviving["w"] == nil && surviving["second"] != nil)
     bind(disabledDocument)
     #expect(try !press())
-    #expect(dispatches == 7)
+    #expect(dispatches == 10)
   }
 
   @Test(arguments: ["q", "u"])
