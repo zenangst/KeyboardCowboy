@@ -309,7 +309,7 @@ func `legacy exact AX matches round trip as standalone manual steps`(
 
   workflow.commands.append(legacyRow)
   guard case .unsupported = file.executionSupport(for: workflow) else {
-    Issue.record("Expected a multi-command workflow to stay unsupported")
+    Issue.record("Expected duplicate UI command IDs to stay unsupported")
     return
   }
 }
@@ -344,7 +344,7 @@ func `legacy UI Elements reject unsupported roles and predicate shapes`(predicat
 }
 
 @Test(arguments: [Command.UIElement.Role.button, .wildcard])
-func `UI Element identifiers are supported only as standalone steps`(role: Command.UIElement.Role) throws {
+func `UI Element identifiers allow button chains but not mixed or nested effects`(role: Command.UIElement.Role) throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #"["title"]"#, with: #"["identifier"]"#)
     .replacingOccurrences(of: #""kind": "button""#, with: "\"kind\": \"\(role.rawValue)\"")
@@ -360,9 +360,26 @@ func `UI Element identifiers are supported only as standalone steps`(role: Comma
   var sequence = button
   sequence.commands.append(workflows[0].commands[0])
   guard case .unsupported = sequence.executionSupport else {
-    Issue.record("Expected a UI Element sequence to be unsupported")
+    Issue.record("Expected a mixed UI Element sequence to be unsupported")
     return
   }
+
+  sequence.commands[1] = .init(id: "disabled", name: "Archived", isEnabled: false, kind: "future", content: .unsupported)
+  guard case let .steps(single) = sequence.executionSupport else {
+    Issue.record("Disabled siblings must not block the only enabled button")
+    return
+  }
+
+  #expect(single.count == 1)
+  let next = Command.UIElement(property: .title, value: "Next", meta: .init(id: "next", name: "Next"))
+  sequence.commands.append(.init(id: next.id, name: next.name, isEnabled: true, kind: "uiElementCommand", content: .uiElement(next)))
+  guard case let .steps(chain) = sequence.executionSupport else {
+    Issue.record("Expected a manual button chain")
+    return
+  }
+
+  #expect(chain.count == 2)
+  #expect(!sequence.executionSupport.supportsKeyboardActivation)
 
   let nested = fixture.deletingLastPathComponent().appending(path: "SavedNestedWorkflow.json")
   var file = try #require(ConfigurationReader.load(from: nested).file)

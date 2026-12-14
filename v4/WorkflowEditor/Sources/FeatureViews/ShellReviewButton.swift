@@ -56,8 +56,8 @@ private struct ShellReviewSheet: View {
       }
       .frame(height: 240)
       .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
-      if let binding = draft.keyboardReview?.binding, let key = binding.keys.first {
-        Text("Keyboard shortcut: \(key.display)")
+      if let binding = draft.keyboardReview?.binding, !binding.keys.isEmpty {
+        Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
         ScrollView {
           Text(verbatim: binding.allowedBundles.isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))")
           if let excluded = binding.excludedBundleIdentifiers {

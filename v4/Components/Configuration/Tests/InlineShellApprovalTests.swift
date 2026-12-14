@@ -85,19 +85,20 @@ struct InlineShellApprovalTests {
 
   @MainActor
   @Test(arguments: [(1, false), (1, true), (2, false), (3, false)])
-  func `saved shell trigger shapes preserve source but only exact non-repeating chords are reviewable`(
+  func `saved shell trigger shapes preserve source and ordered non-repeating sequences are reviewable`(
     strokes: Int, inheritRepeat: Bool,
   ) async throws {
     let fixture = try Fixture()
-    let keys = [#"{"key":"Space","modifiers":["fn"]}"#, #"{"key":"q"}"#, #"{"key":"x"}"#].prefix(strokes)
+    let keys = [#"{"key":"Space","modifiers":["fn"]}"#, #"{"key":"q","modifiers":["fn"]}"#, #"{"key":"x"}"#].prefix(strokes)
     let options = inheritRepeat ? "" : #""allowRepeat":false,"#
     let trigger = #"{"keyboardShortcuts":{\#(options)"shortcuts":[\#(keys.joined(separator: ","))]}}"#
-    let (_, saved) = try await fixture.previewLegacy(Fixture.legacyPayload, trigger: trigger)
+    let scope = strokes > 1 ? #""rule":{"allowedBundleIdentifiers":["com.example.fixture"]},"# : ""
+    let (_, saved) = try await fixture.previewLegacy(Fixture.legacyPayload, trigger: trigger, scope: scope)
     let document = try ConfigurationWriter.saveImport(saved, at: fixture.location, approveAll: true)
     let manual = try #require(fixture.review(document))
     #expect(manual.source.utf8.elementsEqual(Fixture.source.utf8))
     let review = InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: Fixture.address, commandID: "first")
-    #expect((review != nil) == (strokes == 1 && !inheritRepeat))
+    #expect(review?.binding?.keys.count == (inheritRepeat || strokes > 2 ? nil : strokes))
     #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).isEmpty)
   }
 
@@ -114,6 +115,7 @@ struct InlineShellApprovalTests {
     let legacy = InlineShellApproval.keyboardPolicy(language: language, keys: [first])
     let ordered = try #require(InlineShellApproval.keyboardPolicy(language: language, keys: [first, second]))
     #expect(legacy == "physical-keyboard/\(language)/v2/\(first.code)/\(first.flags)")
+    #expect(ordered == "physical-keyboard/\(language)/v3/2/\(first.code)/\(first.flags)/\(second.code)/\(second.flags)")
     #expect(ordered != legacy)
     #expect(ordered != InlineShellApproval.keyboardPolicy(language: language, keys: [second, first]))
     #expect(ordered != InlineShellApproval.keyboardPolicy(language: language, keys: [
@@ -472,12 +474,13 @@ struct InlineShellApprovalTests {
 
     deinit { try? FileManager.default.removeItem(at: home) }
 
-    func previewLegacy(_ commands: String = Fixture.legacyPayload, trigger: String? = nil) async throws
-      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport) {
+    func previewLegacy(_ commands: String = Fixture.legacyPayload, trigger: String? = nil, scope: String = "") async throws
+      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport)
+    {
       let legacy = home.appending(path: "legacy.json")
       let binding = trigger.map { #","execution":"serial","trigger":\#($0)"# } ?? ""
       try Data(#"""
-      [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
+      [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group",\#(scope)"workflows":[
         {"id":"workflow","name":"Workflow","commands":[\#(commands)]\#(binding)}
       ]}]}]
       """#.utf8).write(to: legacy)

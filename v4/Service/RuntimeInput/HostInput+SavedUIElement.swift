@@ -7,7 +7,7 @@ import UIAutomationFeature
 @MainActor
 public extension HostInput {
   /// Executes the saved UI Element step; static text uses a PID-directed click.
-  static func pressSavedUIElement(_ command: Command.UIElement, in application: NSRunningApplication?) async throws -> Bool {
+  static func pressSavedUIElement(_ command: Command.UIElement, in application: NSRunningApplication?, expectedWindowID: CGWindowID? = nil) async throws -> Bool {
     try await runSavedUIElement(command, clickStaticText: { value in
       try await UIAutomation.withVerifiedUniqueStaticText(value: value, in: application) { pid, point, verify in
         try Mouse.postClick(at: point, to: pid) {
@@ -23,9 +23,10 @@ public extension HostInput {
       case .value: .value
       }
       if let role {
-        return try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: property, value: value, in: application)
+        return try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: property, value: value, in: application,
+                                                        expectedWindowID: expectedWindowID)
       }
-      return try await UIAutomation.pressUniqueButton(matchingAnyRoleBy: property, value: value, in: application)
+      return try await UIAutomation.pressUniqueButton(matchingAnyRoleBy: property, value: value, in: application, expectedWindowID: expectedWindowID)
     })
   }
 }

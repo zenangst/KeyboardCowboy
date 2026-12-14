@@ -15,6 +15,7 @@ public enum InlineShellApproval {
     public let usesLegacyDirectShell: Bool
     public let executableShellArguments: [String]?
     public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
+    public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
     fileprivate let revision: Data
     fileprivate var grant: Grant
     fileprivate var keyboardStoreRevision: Data?
@@ -39,8 +40,7 @@ public enum InlineShellApproval {
   }
 
   private static func keyboardReview(_ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute, digest: Data) -> Review? {
-    // The current keyboard consent format only authorizes one chord.
-    guard route.keys.count == 1 else { return nil }
+    guard route.keys.count == 1 || (route.keys.count == 2 && manual.grant.nonce != nil) else { return nil }
 
     var review = manual
     review.binding = route
@@ -89,8 +89,14 @@ public enum InlineShellApproval {
       let key = entry.key
       let address = ConfigurationWriter.WorkflowAddress(configurationID: key.configuration, groupID: key.group, workflowID: key.workflow)
       if let route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true),
-         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant {
+         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant
+      {
         review.keyboardStoreRevision = bytes
+        if route.keys.count == 2 {
+          review.reservedLeaves = routes.values.compactMap { sibling in
+            sibling.keys.first?.signature == route.keys.first?.signature ? sibling.keys.last : nil
+          }
+        }
         result[key.workflow] = review
       }
     }

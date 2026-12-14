@@ -56,6 +56,7 @@ public extension ConfigurationFile {
     public internal(set) var systemAction: String?
     public internal(set) var windowFocusKind: Command.WindowFocus.Kind?
     public internal(set) var prefixHoldMilliseconds: Int?
+    public internal(set) var leaderKey: Bool?
     public internal(set) var guardedPrecedingKeys: [Key]?
     public internal(set) var claimsSharedPrefix: Bool?
     public internal(set) var retainWhileModifierHeld: Bool?
@@ -309,8 +310,8 @@ extension ConfigurationFile {
         if shellOnly {
           if !requiresActivationReview, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat"],
              let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
-             raw.count == 1, Set(raw[0].keys).isSubset(of: ["id", "key", "modifiers"]),
-             let shortcut = shortcuts.first, !shortcut.modifiers.isEmpty, root.keyCode <= 50,
+             (1 ... 2).contains(raw.count), signatures.count == shortcuts.count, Set(raw.flatMap(\.keys)).isSubset(of: ["id", "key", "modifiers"]),
+             shortcuts.allSatisfy({ !$0.modifiers.isEmpty }), signatures.allSatisfy({ $0.keyCode <= 50 }),
              scope.supported, counts[workflow.id] == 1,
              workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
@@ -322,8 +323,10 @@ extension ConfigurationFile {
              (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
                workflow.executionSupport.isRunnable)
           {
-            route = .init(keys: [.init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
-                                       code: root.keyCode, flags: root.flags)], bundleIdentifier: scope.bundle)
+            route = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
+              .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
+                    code: signature.keyCode, flags: signature.flags)
+            }, bundleIdentifier: scope.bundle)
           }
         } else if heldOnly {
           if root.flags == CGEventFlags.maskNonCoalesced.rawValue, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat", "holdDuration", "keepLastPartialMatch"],
@@ -337,10 +340,13 @@ extension ConfigurationFile {
             route = .init(keys: zip(shortcuts, signatures).map { .init(display: $0.key, code: $1.keyCode, flags: $1.flags) }, bundleIdentifier: nil, replacement: target)
           }
         } else if envelope.count == 1, let fields,
-                  Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration", "keepLastPartialMatch"]),
+                  Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration", "keepLastPartialMatch"]) ||
+                  (Set(fields.keys) == ["shortcuts", "allowRepeat", "leaderKey"] &&
+                    fields["leaderKey"] as? Bool == true && CFGetTypeID(fields["leaderKey"] as CFTypeRef) == CFBooleanGetTypeID()),
                   fields["keepLastPartialMatch"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
                   let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
-                  let delay = workflow.legacyLeaderDelay, delay > 0, scope.supported, scope.claims.count == 1, let bundle = scope.bundle,
+                  scope.supported, let bundle = scope.bundle,
+                  fields["leaderKey"] != nil || (scope.claims.count == 1 && (workflow.legacyLeaderDelay ?? 0) > 0),
                   counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
@@ -348,7 +354,7 @@ extension ConfigurationFile {
         {
           timedSequences[workflow.id] = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "), code: signature.keyCode, flags: signature.flags)
-          }, bundleIdentifier: bundle, prefixHoldMilliseconds: delay)
+          }, bundleIdentifier: bundle, prefixHoldMilliseconds: workflow.legacyLeaderDelay, leaderKey: fields["leaderKey"] as? Bool)
         } else if envelope.count == 1, let fields,
                   Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
                   (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
@@ -428,8 +434,22 @@ extension ConfigurationFile {
       if shellOnly {
         guard workspaceRootFlags[root.keyCode] == nil,
               family.count == 1 || !family.contains(where: \.preferred),
-              family.allSatisfy({ $0.unconditional && $0.path == [root] && $0.hasExactScope }) else { continue }
+              family.allSatisfy({ $0.unconditional && $0.hasExactScope }) else { continue }
 
+        if !family.allSatisfy({ $0.path == [root] }) {
+          // Only an isolated family of explicit, non-repeating shell pairs can own a prefix.
+          guard let first = family.first, !first.preferred, complexContinuationScopes[root] == nil,
+                family.allSatisfy({ $0.eligibleScope && $0.bundle == first.bundle && $0.literalShell &&
+                    $0.path?.count == 2 && $0.path?.last != root && $0.marker == nil }) else { continue }
+
+          for peers in Dictionary(grouping: family, by: \.path).values {
+            guard let winner = peers.last, var route = winner.route else { continue }
+
+            route.guardedPrecedingKeys = precedingKeys[root]
+            result[winner.id] = route
+          }
+          continue
+        }
         // v3 writes exact entries in saved order and tries the app entry before global.
         // An unsupported or unapproved winner still reserves its scope.
         let scopes = Dictionary(grouping: family, by: \.bundle)
@@ -437,12 +457,10 @@ extension ConfigurationFile {
         for (bundle, peers) in scopes {
           guard let winner = peers.last, var route = winner.route else { continue }
 
-          // A two-stroke continuation reserves its last key only after its first key.
-          let literalShell = winner.literalShell
-          let continuations = literalShell ? complexContinuationScopes[root, default: []] : continuationScopes[root, default: []]
+          let continuations = winner.literalShell ? complexContinuationScopes[root, default: []] : continuationScopes[root, default: []]
           guard !continuations.contains(nil) else { continue }
 
-          if literalShell { route.guardedPrecedingKeys = precedingKeys[root] }
+          if winner.literalShell { route.guardedPrecedingKeys = precedingKeys[root] }
           if let bundle {
             guard !continuations.contains(bundle),
                   !family.contains(where: { $0.marker?.matchesScope(bundle) == true }) else { continue }
@@ -580,8 +598,18 @@ extension ConfigurationFile {
         let blocked = continuationScopes[root, default: []].union(wildcardContinuationScopes)
         for (scope, peers) in Dictionary(grouping: family, by: \.bundle) {
           guard let scope, !blocked.contains(scope), !wildcardContinuationScopes.contains(nil),
-                let first = peers.first.flatMap({ timedSequences[$0.id] }),
-                Set(peers.compactMap(\.path)).count == peers.count,
+                let first = peers.first.flatMap({ timedSequences[$0.id] }) else { continue }
+
+          // The first partial owns leader timing; the last exact path owns the destination.
+          if first.leaderKey == true {
+            guard blocked.contains(nil), peers.allSatisfy({ peer in
+              timedSequences[peer.id] != nil && peer.path?.allSatisfy { $0.workflowSignature.flags == 0 } == true
+            }) else { continue }
+
+            overlappingHeld.append(peers)
+            continue
+          }
+          guard Set(peers.compactMap(\.path)).count == peers.count,
                 peers.allSatisfy({ peer in
                   guard let route = timedSequences[peer.id], route.prefixHoldMilliseconds == first.prefixHoldMilliseconds else { return false }
 
@@ -836,6 +864,9 @@ extension ConfigurationFile {
         return claims[root]?.contains(where: { $0.marker == route }) == true
       }
       let session = KeyboardTriggers.SequenceSession(matcher: .init(rules: compiledSharedRules), timeout: .seconds(1))
+      var leaders: [String: ImportedKeyboardRoute] = [:]
+      var leaderFamilies: [KeyboardTriggers.Signature: [Claim]] = [:]
+      var reservations: [KeyboardTriggers.Signature: [KeyboardTriggers.Rule]] = [:]
       for peers in overlappingHeld {
         guard let claim = peers.first, let bundle = claim.bundle, let root = claim.path?.first,
               !unguardableGlobalContinuations.contains(root),
@@ -843,10 +874,38 @@ extension ConfigurationFile {
               let key = reviewedShared.values
                 .compactMap({ $0.matchesScope(bundle) ? $0.keys.first : nil })
                 .filter({ $0.signature == first })
-                .min(by: { $0.display < $1.display }),
-              session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil })
+                .min(by: { $0.display < $1.display })
         else { continue }
 
+        if !session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) {
+          // A scoped prefix can exclude global destinations without freeing their incoming paths.
+          guard timedSequences[claim.id]?.leaderKey == true else { continue }
+
+          let blocked = compiledSharedRules.compactMap { rule -> KeyboardTriggers.Rule? in
+            guard rule.signature == first, rule.continuation.first == root,
+                  rule.disallowedBundleIdentifiers.contains(bundle) else { return nil }
+
+            return .init(workflowID: rule.workflowID, signature: first, allowedBundleIdentifiers: [bundle],
+                         continuation: rule.continuation, allowRepeat: false, isAvailable: false)
+          }
+          let probe = KeyboardTriggers.SequenceSession(matcher: .init(rules: compiledSharedRules + blocked), timeout: .seconds(1))
+          guard probe.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) else { continue }
+
+          reservations[root, default: []].append(contentsOf: blocked)
+        }
+        if timedSequences[claim.id]?.leaderKey == true {
+          let winners = Dictionary(grouping: peers, by: \.path).values.compactMap(\.last)
+          leaderFamilies[root, default: []].append(contentsOf: winners)
+          for winner in winners {
+            guard let saved = timedSequences[winner.id] else { continue }
+
+            let scopes = ((leaders[winner.id]?.allowedBundles ?? []) + [bundle]).sorted()
+            leaders[winner.id] = .init(keys: saved.keys, bundleIdentifier: scopes.first,
+                                       additionalBundleIdentifiers: scopes.count > 1 ? Array(scopes.dropFirst()) : nil,
+                                       leaderKey: true, requiredSharedPrecedingKey: key)
+          }
+          continue
+        }
         let guarded = peers.compactMap { peer -> (String, ImportedKeyboardRoute)? in
           guard var route = timedSequences[peer.id], !reservedRoots.contains(where: { $0.overlaps(route) }) else { return nil }
 
@@ -854,6 +913,14 @@ extension ConfigurationFile {
           return !requireMarker || peer.marker == route ? (peer.id, route) : nil
         }
         if guarded.count == peers.count { for (id, route) in guarded { result[id] = route } }
+      }
+      for (root, winners) in leaderFamilies where winners.allSatisfy({ winner in
+        guard let route = leaders[winner.id], !reservedRoots.contains(where: { $0.overlaps(route) }) else { return false }
+
+        return !requireMarker || winner.marker == route
+      }) {
+        for rule in reservations[root] ?? [] { addSharedRule(rule) }
+        for winner in winners { result[winner.id] = leaders[winner.id] }
       }
     }
     return result

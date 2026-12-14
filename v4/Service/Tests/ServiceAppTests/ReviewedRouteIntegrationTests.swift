@@ -27,10 +27,13 @@ struct ReviewedRouteIntegrationTests {
     let globalRow = shell("global", key: "x")
     let denyRow = shell("fallback", key: "u")
     let olderGlobal = shell("older", key: "x")
+    let pair = shell("pair", key: "q").replacingOccurrences(of: #""shortcuts":["#, with: #""shortcuts":[{"key":"l","modifiers":["fn"]},"#)
+    let sibling = shell("sibling", key: "x").replacingOccurrences(of: #""shortcuts":["#, with: #""shortcuts":[{"key":"l","modifiers":["fn"]},"#)
     let bytes = #"""
     [{"id":"c","name":"Fixture","groups":[
       {"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(rows)]},
-      {"id":"global","name":"Global","workflows":[\#(olderGlobal),\#(globalRow),
+      {"id":"global","name":"Global","workflows":[\#(olderGlobal),\#(globalRow),\#(pair),\#(sibling),
+       {"id":"incoming","name":"Incoming","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"l","modifiers":["fn"]}]}}},
        {"id":"sequence","name":"Sequence","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"x","modifiers":["fn"]}]}}}]},
       {"id":"deny","name":"Fallback","rule":{"disallowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(denyRow)]}
     ]}]
@@ -76,7 +79,7 @@ struct ReviewedRouteIntegrationTests {
     defer { keyboard.stop(); keyboard.stopRemapping() }
     let tap = try #require(context)
     func press(
-      code: UInt16? = nil, flags: UInt64? = nil, pid: Int64 = 0, repeatOnly: Bool = false, held: Bool = false,
+      code: UInt16? = nil, flags: UInt64? = nil, pid: Int64 = 0, repeatOnly: Bool = false, held: Bool = false, ownsUp: Bool = false,
     ) throws -> Bool {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code ?? key.code, keyDown: true))
       event.flags = .init(rawValue: flags ?? key.flags)
@@ -89,7 +92,7 @@ struct ReviewedRouteIntegrationTests {
         event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
       }
       event.type = .keyUp
-      #expect(tap.deliver(type: .keyUp, event: event) != nil)
+      #expect((tap.deliver(type: .keyUp, event: event) == nil) == ownsUp)
       return consumed
     }
     var completed: [String] = []
@@ -158,6 +161,33 @@ struct ReviewedRouteIntegrationTests {
     try InlineShellApproval.approve(review, at: location)
     #expect(InlineShellApproval.approvedSource(for: receipt, at: location) == nil)
     bind()
+    let pairAddress = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "global", workflowID: "pair")
+    let pairReview = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: pairAddress, commandID: "s"))
+    let path = try #require(pairReview.binding?.keys)
+    try #require(path.count == 2)
+    let root = path[0].code, leaf = path[1].code
+    #expect(try !press(code: root))
+    #expect(try !press(code: leaf))
+    try InlineShellApproval.approve(pairReview, at: location)
+    bind()
+    #expect(try !press(code: prefix))
+    #expect(try !press(code: root))
+    #expect(try !press(code: leaf))
+    #expect(try press(code: root, ownsUp: true))
+    #expect(try !press(code: leaf, pid: 42))
+    #expect(try !press(code: leaf))
+    #expect(try press(code: root, ownsUp: true))
+    #expect(try press(ownsUp: true))
+    #expect(try press(code: root, ownsUp: true))
+    #expect(completed.count == 3 && dispatches == 3)
+    #expect(try press(code: leaf, ownsUp: true))
+    let pairDeadline = ContinuousClock.now + .seconds(2)
+    while completed.count < 4, ContinuousClock.now < pairDeadline { await Task.yield() }
+    #expect(completed == ["global", "w", "second", "pair"] && dispatches == 4)
+    #expect(try press(code: root, ownsUp: true))
+    try InlineShellApproval.revoke(pairReview, at: location)
+    #expect(try !press(code: leaf))
+    bind()
     var disabled = try #require(document.file)
     disabled.configurations[0].groups[0].workflows[0].isEnabled = false
     let disabledBytes = try JSONEncoder().encode(disabled)
@@ -168,7 +198,7 @@ struct ReviewedRouteIntegrationTests {
     #expect(InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location).isEmpty)
     bind(disabledDocument)
     #expect(try !press())
-    #expect(dispatches == 3)
+    #expect(dispatches == 4)
   }
 
   @Test(arguments: ["q", "u"])

@@ -148,6 +148,7 @@ final class ServiceRunner {
 
     var changed = false
     var keyboardTarget: Target?
+    var buttonWindow: WindowFocusTarget?
     var originalFrontmostApplication: NSRunningApplication?
     var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
@@ -158,7 +159,7 @@ final class ServiceRunner {
   }
 
   private enum RunFailure: Error {
-    case keyboardTargetChanged, movedWindowNotFocused, staleConfiguration, serviceStopped
+    case keyboardTargetChanged, buttonUnavailable, movedWindowNotFocused, staleConfiguration, serviceStopped
   }
 
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WorkflowRun")
@@ -317,6 +318,10 @@ final class ServiceRunner {
     },
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     runOriginalWindowFocus: (@MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool)? = nil,
+    focusedButtonWindow: (@MainActor (NSRunningApplication) async throws -> WindowFocusTarget?)? = nil,
+    pressButton: @escaping @MainActor (Command.UIElement, NSRunningApplication, CGWindowID) async throws -> Bool = {
+      try await HostInput.pressSavedUIElement($0, in: $1, expectedWindowID: $2)
+    },
     runNewWindowTiling: (@MainActor (Command.KeyboardSequence, Command.WindowTiling.Kind, NSRunningApplication, HostInput.KeystrokeDelivery) async throws -> Bool)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
     pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)? = nil,
@@ -564,7 +569,26 @@ final class ServiceRunner {
             }
             output = command.name
           case let .uiElement(command):
-            changed = try await HostInput.pressSavedUIElement(command, in: state.originalFrontmostApplication)
+            if request.steps.count == 1 {
+              changed = try await HostInput.pressSavedUIElement(command, in: state.originalFrontmostApplication)
+            } else {
+              guard let app = state.originalFrontmostApplication, app == frontmost, command.role != .staticText else {
+                throw RunFailure.buttonUnavailable
+              }
+
+              if state.buttonWindow == nil {
+                if let focusedButtonWindow {
+                  state.buttonWindow = try await focusedButtonWindow(app)
+                } else {
+                  state.buttonWindow = try await WindowFocusTarget.focused(in: app, using: accessibility)
+                }
+              }
+              try Task.checkCancellation()
+              guard let window = state.buttonWindow, window.launchDate != nil, window.matches(app), app == frontmostApplication(),
+                    try await pressButton(command, app, window.id) else { throw RunFailure.buttonUnavailable }
+
+              changed = true
+            }
             output = command.name
           case .activateLastApplication:
             changed = try await previousWindowFocus.activateLastApplication(from: frontmost)

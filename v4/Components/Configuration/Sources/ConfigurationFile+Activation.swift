@@ -911,7 +911,7 @@ public extension ConfigurationDocument.Workflow {
 
         append(.menuBar(command), metadata: command.meta)
       case let .uiElement(command):
-        guard commands.count == 1, command.isValid else { return .unsupported }
+        guard command.isValid else { return .unsupported }
 
         append(.uiElement(command), metadata: command.meta)
       case let .activateLastApplication(metadata):
@@ -931,6 +931,15 @@ public extension ConfigurationDocument.Workflow {
       case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
         return .unsupported
       }
+    }
+    if steps.count > 1, steps.contains(where: { if case .uiElement = $0 { true } else { false } }) {
+      // Only button presses can share the original window across steps.
+      var buttonIDs = Set<String>()
+      guard steps.allSatisfy({ step in
+        guard case let .uiElement(command) = step else { return false }
+
+        return command.role != .staticText && !command.id.isEmpty && buttonIDs.insert(command.id).inserted
+      }) else { return .unsupported }
     }
     return .steps(steps)
   }

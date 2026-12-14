@@ -17,28 +17,31 @@ public extension UIAutomation {
   /// Matches one exact AX role and property, then verifies that the unique target supports AXPress.
   static func pressUniqueButton(
     role: AccessibilitySystem.Role, property: Property, value: String, in application: NSRunningApplication?,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
     guard pressableButtonRoles.contains(role) else { throw ButtonFailure.invalidPredicate }
 
     return try await pressUniqueButton(matchingRole: role, property: property, value: value, in: application,
-                                       using: accessibility, budget: budget)
+                                       expectedWindowID: expectedWindowID, using: accessibility, budget: budget)
   }
 
   /// Matches one exact property across all roles. A unique match must still be
   /// a verified button; matches on other roles block a press.
   static func pressUniqueButton(
     matchingAnyRoleBy property: Property, value: String, in application: NSRunningApplication?,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
     try await pressUniqueButton(matchingRole: nil, property: property, value: value, in: application,
-                                using: accessibility, budget: budget)
+                                expectedWindowID: expectedWindowID, using: accessibility, budget: budget)
   }
 
   private static func pressUniqueButton(
     matchingRole: AccessibilitySystem.Role?, property: Property, value: String, in application: NSRunningApplication?,
+    expectedWindowID: CGWindowID?,
     using accessibility: AccessibilitySystem.Client, budget: AccessibilitySystem.TraversalBudget,
   ) async throws -> Bool {
     guard property == .title || property == .identifier || property == .description,
@@ -66,6 +69,7 @@ public extension UIAutomation {
         focusedWindow: {
           guard let window = try session.focusedWindow(), try session.read(.role, of: window) == .window,
                 try session.processIdentifier(of: window) == pid else { return nil }
+          if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
 
           return window
         },
