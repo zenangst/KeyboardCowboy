@@ -42,6 +42,8 @@ final class KeyboardActivation {
   private var importedSession: KeyboardTriggers.OriginalKeyboardSession?
   private var sharedSession: KeyboardTriggers.SequenceSession?
   private var newWindowIncomingSession: KeyboardTriggers.SequenceSession?
+  private var incomingSession: KeyboardTriggers.SequenceSession?
+  private var guardedStandaloneIDs: Set<String> = []
   private var sharedDestinations: [String: ConfigurationDocument.Workflow] = [:]
   private var importedHoldTarget: (app: NSRunningApplication, keyboardType: Int64)?
   private var importedHoldRoots: Set<KeyboardTriggers.Signature> = []
@@ -198,6 +200,21 @@ final class KeyboardActivation {
       }
       if !protectedPaths.isEmpty {
         newWindowIncomingSession = .init(matcher: .init(rules: protectedPaths), timeout: Self.sequenceTimeout)
+      }
+      let incoming = approved.flatMap { id, route -> [KeyboardTriggers.Rule] in
+        guard let paths = route.guardedIncomingPaths else { return [] }
+
+        guardedStandaloneIDs.insert(id)
+        return paths.compactMap { path in
+          guard let first = path.first else { return nil }
+
+          return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
+                       disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
+                       continuation: path.dropFirst().map(\.signature), passthrough: true, allowRepeat: false)
+        }
+      }
+      if !incoming.isEmpty {
+        incomingSession = .init(matcher: .init(rules: incoming), timeout: Self.sequenceTimeout)
       }
       rebinding.replace(with: approved.filter { canReplay || $0.value.dispatchesRepeat != true })
       importedSession = Self.importedSession(routes: approved)
@@ -496,6 +513,7 @@ final class KeyboardActivation {
       }
       return true
     }
+    var isContinuation = false
     let forwards = Self.route(event, remap: { event in
       if pressedLeader != nil, secureInput() {
         abandonSequence(replay: false)
@@ -605,6 +623,14 @@ final class KeyboardActivation {
           if decision.disposition == .suppress { return false }
         }
       }
+      // Observe even a prefix consumed by the shared matcher, without claiming its input.
+      if incomingSession != nil, event.event.type == .keyDown, !event.isRepeat,
+         let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
+      {
+        let match = incomingSession?.receive(key, at: startedAt.duration(to: .now), frontmostBundleIdentifier: frontmost()?.bundleIdentifier)
+        if case .exact = match { isContinuation = true }
+        else { isContinuation = (incomingSession?.pendingChordCount ?? 0) > 1 }
+      }
       if matchShared(event, true) { return finishMatch(event, false) }
       if rebinding.isInstalled || rebinding.isDraining {
         let disposition = rebinding.receive(event, bundle: frontmost()?.bundleIdentifier,
@@ -676,7 +702,7 @@ final class KeyboardActivation {
           matchesForward = finishMatch(event, false)
           return
         }
-        let forwards = match(event, rawSignature: rawSignature)
+        let forwards = match(event, rawSignature: rawSignature, isContinuation: isContinuation)
         matchesForward = finishMatch(event, forwards)
         if event.type == .keyUp {
           importedSession?.keyUp()
@@ -743,7 +769,7 @@ final class KeyboardActivation {
     return .run(id, app, review)
   }
 
-  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?) -> Bool {
+  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?, isContinuation: Bool) -> Bool {
     guard let signature = Self.signature(for: event),
           let app = frontmost()
     else {
@@ -806,7 +832,7 @@ final class KeyboardActivation {
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
     if pending == nil || continuingImportedHold,
        matchImported(event, app: app, physical: rawSignature == signature,
-                     tabDecorated: tabDecorated) == .suppress
+                     tabDecorated: tabDecorated, isContinuation: isContinuation) == .suppress
     { return false }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
@@ -874,7 +900,7 @@ final class KeyboardActivation {
   }
 
   private func matchImported(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication?, physical: Bool = false,
-                             tabDecorated: Bool = false) -> KeyboardTriggers.Decision.Disposition? {
+                             tabDecorated: Bool = false, isContinuation: Bool = false) -> KeyboardTriggers.Decision.Disposition? {
     guard importedSession != nil, binding?.matcher.pendingChordCount == 0,
           let app, originalLayout?.isCurrent == true,
           let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
@@ -893,6 +919,7 @@ final class KeyboardActivation {
     } else { importedHoldTarget = nil }
     if let decision { replay(decision.replayTaps, to: app) }
     if case let .exact(id) = decision?.match, let run = binding?.run {
+      if isContinuation, guardedStandaloneIDs.contains(id) { return .passThrough }
       if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
         // A shared prefix with no runnable destination can pass through instead of owning the leaf.
         if let owners = menuContinuations[id],
@@ -1015,6 +1042,8 @@ final class KeyboardActivation {
     importedSession = nil
     sharedSession = nil
     newWindowIncomingSession = nil
+    incomingSession = nil
+    guardedStandaloneIDs.removeAll()
     sharedDestinations.removeAll()
     importedHoldRoots.removeAll()
     importedHoldIDs.removeAll()
@@ -1078,6 +1107,7 @@ final class KeyboardActivation {
     sharedShellTarget = nil
     sharedSession?.reset()
     newWindowIncomingSession?.reset()
+    incomingSession?.reset()
     shellPrefix = nil
     resetImportedHold()
     leaderTimeout?.cancel()

@@ -2,6 +2,7 @@ import AppKit
 @testable import Configuration
 import KeyboardTriggers
 import KeyCodeSystem
+@testable import MachPortSystem
 @testable import ServiceApp
 import ServiceIPC
 import Testing
@@ -9,6 +10,84 @@ import WorkflowRuntime
 
 @MainActor
 struct ContextualApplicationRouteTests {
+  @Test func `standalone open and scoped cycle yield to incoming pairs and triples`() async throws {
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+    var app = try #require(apps.first)
+    let scoped = try #require(apps.first { $0.bundleIdentifier != app.bundleIdentifier })
+    let bundle = try #require(scoped.bundleIdentifier)
+    let source = #"""
+    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Apps","workflows":[
+      {"id":"open","name":"Open","commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"\#(bundle)","bundleName":"App","displayName":"App","path":"/Applications/App.app"},"meta":{"id":"a","enabled":true,"name":"Open"}}}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"m","modifiers":["fn"]}]}}},
+      {"id":"pair","name":"Pair","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["fn"]},{"key":"m","modifiers":["fn"]}]}}},
+      {"id":"triple","name":"Triple","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"m","modifiers":["fn"]},{"key":"m","modifiers":["fn"]}]}}}
+    ]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
+      {"id":"local-pair","name":"Local pair","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["fn"]},{"key":"m","modifiers":["fn"]}]}}},
+      {"id":"cycle","name":"Next","commands":[{"windowFocusCommand":{"kind":"moveFocusToNextWindowFront","meta":{"id":"w","enabled":true,"name":"Next"}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"m","modifiers":["fn"]}]}}}
+    ]}]}]
+    """#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(source.utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    let command = try #require(file.configurations[0].groups[0].workflows[0].commands.first?.editableOpenAppCommand)
+    try file.setOpenApp(at: .init(configurationID: "c", groupID: "g", workflowID: "open"), commandID: "a",
+                        application: command.application, modifiers: [.switchSpace])
+    await file.migrateLegacyKeyboardTriggers()
+    let doc = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let routes = try #require(doc.file).approvedImportedKeyboardRoutes(layout: layout)
+    try #require(Set(routes.keys) == ["open", "cycle"])
+    var changed = try #require(doc.file)
+    changed.configurations[0].groups[0].workflows[2].isEnabled = false
+    #expect(changed.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    var context: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { event in event.event.flags.insert(.maskSecondaryFn); return true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    let tap = try #require(context)
+    var actions: [String] = []
+    var completed = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, recordAction: { action in
+      switch action {
+      case let .application(.open, target, modifiers):
+        #expect(target == bundle && modifiers == [.switchSpace])
+        actions.append("open")
+      case .originalWindowFocus(.cycle(.next, .app)): actions.append("cycle")
+      default: Issue.record("Unexpected action")
+      }
+    }, openEditor: {})
+    runner.loadConfiguration(doc)
+    defer { runner.stop() }
+    keyboard.replace(from: doc, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
+      do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
+      catch { Issue.record(error) }
+      completed += 1
+    })
+    func press(_ label: String) throws -> Bool {
+      let code = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
+        .signature(for: .init(key: label, modifiers: [.function]))?
+        .keyCode)
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+      event.flags = .maskNonCoalesced
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      let consumed = tap.deliver(type: .keyDown, event: event) == nil
+      event.type = .keyUp
+      _ = tap.deliver(type: .keyUp, event: event)
+      return consumed
+    }
+    for (index, target) in [app, scoped].enumerated() {
+      app = target
+      for key in ["p", "m", "Space", "m", "m"] { #expect(try !press(key)) }
+      #expect(try press("m"))
+      let deadline = ContinuousClock.now + .seconds(1)
+      while completed <= index, ContinuousClock.now < deadline { await Task.yield() }
+    }
+    #expect(actions == ["open", "cycle"])
+  }
+
   @Test(arguments: [false, true])
   func `retired App Focus cannot run and approved Open still switches Space`(tiled: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -125,18 +125,24 @@ public enum InlineShellApproval {
     for entry in entries {
       let key = entry.key
       let address = ConfigurationWriter.WorkflowAddress(configurationID: key.configuration, groupID: key.group, workflowID: key.workflow)
-      if let route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true),
-         var review = keyboardReview(manual, route: route, routes: routes, document: document, address: address)
-      {
-        if entry.fingerprint == nil {
-          review.grant.fingerprint = nil
-          review.grant.documentDigest = digest
-        }
-        guard entry == review.grant else { continue }
+      guard var route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true) else { continue }
 
-        review.keyboardStoreRevision = bytes
-        result[key.workflow] = review
+      // A newly guardable continuation may expand eligibility, never an existing grant.
+      if entry.fingerprint != nil, route.allowedBundles.isEmpty, route.guardedPrecedingKeys != nil,
+         let excluded = entry.excludedBundles, Set(excluded).isStrictSuperset(of: route.excludedBundleIdentifiers ?? [])
+      {
+        route.excludedBundleIdentifiers = excluded
       }
+      guard var review = keyboardReview(manual, route: route, routes: routes, document: document, address: address) else { continue }
+
+      if entry.fingerprint == nil {
+        review.grant.fingerprint = nil
+        review.grant.documentDigest = digest
+      }
+      guard entry == review.grant else { continue }
+
+      review.keyboardStoreRevision = bytes
+      result[key.workflow] = review
     }
     return result
   }

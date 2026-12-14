@@ -141,7 +141,8 @@ struct SystemFunctionInput {
 
       sourceOwned = true
       active = true
-      tapAllowed = held.count == 1
+      // Unrelated keys sampled at startup may never release. Only a subsequent chord cancels plain Tab.
+      tapAllowed = rule.tapKeyCode == kVK_Tab || held.count == 1
       tapLimit = event.timestamp + UInt64(rule.tapMilliseconds) * 1_000_000
       deadline = event.timestamp + UInt64(max(0, rule.tapMilliseconds - 10)) * 1_000_000
       return false

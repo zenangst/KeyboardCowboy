@@ -46,6 +46,13 @@ final class ModifierRemapRuntime {
   struct Host {
     var hasAccess = { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() }
     var secureInput = { IsSecureEventInputEnabled() }
+    var sessionActive = {
+      guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+
+      return session[kCGSessionOnConsoleKey] as? Bool == true && session[kCGSessionLoginDoneKey] as? Bool == true
+        && session["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
     var keyHeld: (UInt16) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }
     var frontmost = { ModifierRemapRuntime.target(for: NSWorkspace.shared.frontmostApplication) }
     var notifications: NotificationCenter = NSWorkspace.shared.notificationCenter
@@ -69,6 +76,10 @@ final class ModifierRemapRuntime {
   private typealias TabOutcome = ServiceIPC.Status.Remapping.TabOutcome
   private var tabOutcome: TabOutcome?
   private var watch: Task<Void, Never>?
+  private var watchedURL: URL?
+  private var recovery: Task<Void, Never>?
+  private var sleeping = false
+  private var inactive = false
   private var timer: Task<Void, Never>?
   private var quitTimeout: Task<Void, Never>?
   private var quitReply: (() -> Void)?
@@ -128,6 +139,7 @@ final class ModifierRemapRuntime {
       try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       escapeSuspended = false
       watch = try observe(url) { [weak self] in await self?.reload(from: url) }
+      watchedURL = url
       status = "Reading the saved modifier remap…"
       observeBoundaries()
     } catch {
@@ -137,10 +149,7 @@ final class ModifierRemapRuntime {
   }
 
   func disable(reason: String = "Modifier remaps are off") {
-    watch?.cancel()
-    watch = nil
-    snapshot = nil
-    cancelTabHold("Workflow hold is off")
+    stopObserving()
     let cleanedUp = clearEscapePressState()
     finishOrDrain()
     status = cleanedUp ? reason : "Press and release Left Control if it stays active"
@@ -156,6 +165,7 @@ final class ModifierRemapRuntime {
     if let blocked = activationBlocker {
       tabInactiveReason = blocked.reason
       workflowHoldStatus = blocked.message
+      if blocked.reason == .secureInput { suspendForSecureInput() }
       return
     }
     functionInput.rule = rule
@@ -216,13 +226,23 @@ final class ModifierRemapRuntime {
   private func observeBoundaries() {
     guard boundaries.isEmpty else { return }
 
-    let names = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification]
+    let names = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                 NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification]
     boundaries = names.map { name in
       host.notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
-          guard let self, self.keyboard.isRemapping else { return }
+          guard let self else { return }
+
+          switch name {
+          case NSWorkspace.didWakeNotification: self.sleeping = false; return
+          case NSWorkspace.sessionDidBecomeActiveNotification: self.inactive = false; return
+          case NSWorkspace.willSleepNotification: self.sleeping = true
+          default: self.inactive = true
+          }
+          guard self.keyboard.isRemapping || self.isOptedIn && !self.escapeSuspended else { return }
 
           self.suspendForDiscontinuity("Modifier remaps stopped for sleep or session switch", code: .sessionChanged)
+          self.scheduleRecovery()
         }
       }
     }
@@ -291,6 +311,9 @@ final class ModifierRemapRuntime {
   }
 
   private func stopObserving() {
+    recovery?.cancel()
+    recovery = nil
+    watchedURL = nil
     cancelTabHold("Tab hold is off")
     watch?.cancel()
     watch = nil
@@ -298,6 +321,8 @@ final class ModifierRemapRuntime {
   }
 
   private func removeBoundaryObservers() {
+    sleeping = false
+    inactive = false
     for observer in boundaries { host.notifications.removeObserver(observer) }
     boundaries = []
     runningApplications?.invalidate()
@@ -306,6 +331,28 @@ final class ModifierRemapRuntime {
 
   @concurrent private static func load(from url: URL) async throws -> Store.Snapshot {
     try Store.load(from: url)
+  }
+
+  private var sessionReady: Bool { !sleeping && !inactive && host.sessionActive() }
+
+  private func scheduleRecovery() {
+    guard let url = watchedURL else { return }
+
+    recovery?.cancel()
+    escapeSuspended = true
+    // Secure Input has no matching end notification. Retry only while temporarily paused.
+    recovery = Task { [weak self] in
+      while true {
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        guard let self, !Task.isCancelled else { return }
+        guard sessionReady, activationBlocker == nil else { continue }
+
+        escapeSuspended = false
+        snapshot = nil
+        await reload(from: url)
+        return
+      }
+    }
   }
 
   private func reload(from url: URL) async {
@@ -324,9 +371,16 @@ final class ModifierRemapRuntime {
       return
     }
     guard !Task.isCancelled, !escapeSuspended, latest != snapshot else { return }
+    guard sessionReady else {
+      suspendForDiscontinuity("Remapping paused until session is active", code: .sessionChanged)
+      scheduleRecovery()
+      return
+    }
 
     snapshot = latest
     applyWorkflowHold(latest.document.workflowHold)
+    guard !escapeSuspended else { return }
+
     let rule = ModifierRemapInput.supportedRule(in: latest.document)
     do {
       try replace(with: rule)
@@ -358,6 +412,7 @@ final class ModifierRemapRuntime {
       if let blocked = activationBlocker {
         _ = input.session.updateRule(nil)
         status = blocked.message
+        if blocked.reason == .secureInput { suspendForSecureInput(); return }
         finishOrDrain()
         return
       }
@@ -748,7 +803,8 @@ final class ModifierRemapRuntime {
   private func suspendForSecureInput() {
     reconcileAfterSecureInput = true
     escapeSuspended = isOptedIn
-    pauseAndDrain("Remapping paused by Secure Event Input; disable and re-enable to resume", code: .secureInput)
+    pauseAndDrain("Remapping paused by Secure Event Input", code: .secureInput)
+    scheduleRecovery()
   }
 
   private func suspendForDiscontinuity(_ message: String, code: TabReason) {

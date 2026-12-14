@@ -239,7 +239,8 @@ struct SystemFunctionInputTests {
   }
 
   #if DEBUG
-  @Test func `service event tap callback returns the transformed original on a workflow miss`() throws {
+  @Test(arguments: [false, true])
+  func `an unrelated key in the startup snapshot does not swallow standalone Tab`(staleKey: Bool) throws {
     var captured: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation { signature, handler, disruption in
       .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
@@ -250,7 +251,7 @@ struct SystemFunctionInputTests {
     var rule = ModifierRemapping.Document.WorkflowHold()
     rule.isEnabled = true
     var tabHeld = false
-    let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { tabHeld && $0 == kVK_Tab },
+    let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
                                          frontmost: { target }, notifications: .init(),
                                          postSystem: { event, _ in emitted.append(event) })
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })

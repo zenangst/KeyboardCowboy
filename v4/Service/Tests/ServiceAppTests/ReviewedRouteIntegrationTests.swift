@@ -16,6 +16,8 @@ struct ReviewedRouteIntegrationTests {
     defer { try? FileManager.default.removeItem(at: home) }
     let app = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil })
     let bundle = try #require(app.bundleIdentifier)
+    let otherApp = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
+    let otherBundle = try #require(otherApp.bundleIdentifier)
     let legacy = home.appending(path: "legacy.json")
     func shell(_ id: String, key: String, modifiers: String = #""fn""#) -> String {
       let source = ["move", "resize", "second", "pair"].contains(id) ? "/fixture/tool --direction west" : #"  fixture only\n"#
@@ -40,6 +42,8 @@ struct ReviewedRouteIntegrationTests {
         "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}}},
        {"id":"incoming","name":"Incoming","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"l","modifiers":["fn"]}]}}},
        {"id":"sequence","name":"Sequence","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"x","modifiers":["fn"]}]}}}]},
+      {"id":"timed","name":"Scoped prefix","rule":{"allowedBundleIdentifiers":["\#(otherBundle)"]},"workflows":[
+        {"id":"timed-pair","name":"Reserved","commands":[],"trigger":{"keyboardShortcuts":{"holdDuration":0.1,"allowRepeat":false,"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"x","modifiers":["fn"]}]}}}]},
       {"id":"deny","name":"Fallback","rule":{"disallowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(denyRow)]}
     ]}]
     """#
@@ -129,6 +133,19 @@ struct ReviewedRouteIntegrationTests {
     bind()
     #expect(try !press())
     try InlineShellApproval.revoke(manual, at: location)
+    // A previously unguardable scoped sequence excluded the entire app from the grant.
+    var restricted = try #require(document.file)
+    let timed = try #require(restricted.configurations[0].groups[2].workflows[0].trigger)
+    restricted.configurations[0].groups[2].workflows[0].trigger = .init(timed.source.replacingOccurrences(of: "holdDuration", with: "unknownTiming"))
+    let prior = try ConfigurationReader.parse(JSONEncoder().encode(restricted))
+    try prior.source.write(to: location.url, options: .atomic)
+    let narrow = try #require(InlineShellApproval.keyboardReview(in: prior, at: location, workflow: globalAddress, commandID: "s"))
+    #expect(narrow.binding?.matchesScope(otherBundle) == false)
+    try InlineShellApproval.approve(narrow, at: location)
+    try document.source.write(to: location.url, options: .atomic)
+    let retained = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["global"])
+    #expect(retained.binding == narrow.binding)
+    #expect(InlineShellApproval.approvedSource(for: globalReview, at: location) == nil)
     try InlineShellApproval.approve(globalReview, at: location)
     bind()
     #expect(try !press())
@@ -137,7 +154,6 @@ struct ReviewedRouteIntegrationTests {
     try InlineShellApproval.approve(otherReview, at: location)
     let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
     bind()
-    let otherApp = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
     input.foreground = otherApp
     let prefix = try #require(layout.keyCode(for: "a").flatMap(UInt16.init(exactly:)))
     #expect(try !press(code: prefix))
