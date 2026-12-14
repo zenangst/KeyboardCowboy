@@ -1098,7 +1098,7 @@ public extension ConfigurationDocument.Workflow {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           enabled.count == 1, let row = enabled.first, let command = row.editableMenuBarCommand,
-          command.application == nil, command.meta.delay == nil, command.meta.notification == nil,
+          command.application == nil, command.meta.delay == nil,
           command.meta.variableName == nil, let payload = row.legacyPayload,
           let original = try? JSONDecoder().decode([String: Command.MenuBar].self, from: Data(payload.source.utf8)),
           original["menuBarCommand"] == command, case let .steps(steps) = executionSupport, steps.count == 1

@@ -251,6 +251,24 @@ struct LegacyKeyboardMigrationTests {
     }
   }
 
+  @Test(arguments: [false, true])
+  func `scoped menu notifies only after a successful selection`(picked: Bool) async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Done","enabled":true,"notification":"capsule"},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Copy Link"}}]}}"#
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let draft = try await imported([row("menu", #"{"key":"s","modifiers":["r@"]}"#, command: menu)], bundle: bundle)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
+    var events: [SavedCommandNotification.Event] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true },
+                               presentNotification: { _, event in events.append(event); return true },
+                               pickOriginalMenuBar: { _, _ in picked }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    let result = try await runner.run("menu", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    #expect(result == (picked ? .succeeded : .noOp))
+    #expect(events == (picked ? [.success("Done")] : []))
+  }
+
   @Test(arguments: ["", #""allowRepeat":true,"#, #""allowRepeat":false,"#])
   func `scoped menu dispatches once to the captured application regardless of saved repeat`(options: String) async throws {
     let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItems":{"name":"Choose","fallbackName":"Select"}}]}}"#

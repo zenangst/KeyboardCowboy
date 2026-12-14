@@ -152,6 +152,7 @@ final class ServiceRunner {
     }
 
     var changed = false
+    var lastStepChanged = false
     var keyboardTarget: Target?
     var menuHandoffIsCurrent: (@MainActor @Sendable () -> Bool)?
     var buttonWindow: WindowFocusTarget?
@@ -659,6 +660,7 @@ final class ServiceRunner {
             changed = try await previousWindowFocus.activateLastApplication(from: frontmost)
             output = step.metadata.name
           }
+          state.lastStepChanged = changed
           state.changed = state.changed || changed
           return .init(snapshot: state, output: output)
         },
@@ -685,6 +687,15 @@ final class ServiceRunner {
       do {
         let result = try await dispatch(step, request, context, runChild)
         try Task.checkCancellation()
+        switch step.payload {
+        case .menuBar, .originalMenuBar:
+          guard result.snapshot.lastStepChanged else {
+            if showedRunning { _ = present(metadata.id, .dismiss) }
+            return result
+          }
+
+        default: break
+        }
         _ = present(metadata.id, .success(result.output.isEmpty ? metadata.name : result.output))
         return result
       } catch {
