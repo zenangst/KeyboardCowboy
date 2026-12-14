@@ -6,6 +6,28 @@ private let leader = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
+@Test func ownedIncomingContinuationCannotStartScopedWindowShortcut() {
+  let app = "org.example.Editor"
+  let k = Triggers.Signature(keyCode: 3, flags: 0)
+  let session = Triggers.SequenceSession(matcher: .init(rules: [
+    .init(workflowID: "available-sibling", signature: leader, allowedBundleIdentifiers: [app], continuation: [k]),
+    .init(workflowID: "unavailable-incoming", signature: leader, allowedBundleIdentifiers: [app], continuation: [b, c], isAvailable: false),
+    .init(workflowID: "open-and-tile", signature: c, allowedBundleIdentifiers: [app], continuation: [k]),
+  ]), timeout: .seconds(1))
+
+  var incoming = session
+  #expect(incoming.receive(leader, at: .zero, frontmostBundleIdentifier: app) == .partial)
+  #expect(incoming.receive(b, at: .milliseconds(20), frontmostBundleIdentifier: app) == .partial)
+  let blocked = incoming.receiveDecision(c, at: .milliseconds(40), frontmostBundleIdentifier: app)
+  #expect(blocked.match == .unavailable && blocked.disposition == .suppress)
+  #expect(incoming.receive(k, at: .milliseconds(60), frontmostBundleIdentifier: app) == .noMatch)
+
+  var standalone = session
+  #expect(standalone.receive(c, at: .zero, frontmostBundleIdentifier: "org.example.Other") == .noMatch)
+  #expect(standalone.receive(c, at: .milliseconds(20), frontmostBundleIdentifier: app) == .partial)
+  #expect(standalone.receive(k, at: .milliseconds(40), frontmostBundleIdentifier: app) == .exact("open-and-tile"))
+}
+
 @Test func leaderPrefixSurvivesLaterPartialInTheSameScope() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "leader", signature: leader, continuation: [b], leaderKey: true),

@@ -661,6 +661,29 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.keyDown(chord, isRepeat: true, bundle: scope).match != .exact("later"))
   }
 
+  @Test(arguments: [false, true])
+  func `a workspace chord only reserves menu chords with its required modifiers`(includesFn: Bool) async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Continue"},"tokens":[{"menuItem":{"name":"Debug"}},{"menuItem":{"name":"Continue"}}]}}"#
+    let workspace = #"{"bundledCommand":{"kind":{"workspace":{"command":{"id":"workspace","applications":[],"appToggleModifiers":["r$"],"hideOtherApps":false}}},"meta":{"id":"workspace-command","name":"Workspace","enabled":true}}}"#
+    let workspaceKeys = #"{"key":"4","modifiers":["fn"]}"#
+    let menuKeys = includesFn ? #"{"key":"4","modifiers":["r$","fn"]}"# : #"{"key":"4","modifiers":["r$","r@"]}"#
+    let draft = try await imported([row("workspace", workspaceKeys, command: workspace), row("menu", menuKeys, command: menu)])
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let edit = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: edit.document).document
+    let file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    try #require(Set(routes.keys) == (includesFn ? [] : ["menu"]))
+    if includesFn { return }
+
+    let signature = try #require(routes["menu"]?.keys.first?.signature)
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    #expect(session.keyDown(signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
+    #expect(session.keyDown(signature, isRepeat: false, bundle: scope).match == .exact("menu"))
+  }
+
   @Test func `menu chord is withheld when it also completes a global sequence`() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }

@@ -101,6 +101,36 @@ struct InlineShellApprovalTests {
     #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).isEmpty)
   }
 
+  @MainActor
+  @Test func `ordered script policy cannot match an existing one chord grant`() async throws {
+    let fixture = try Fixture()
+    let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"Space","modifiers":["fn"]}]}}"#
+    let (_, preview) = try await fixture.previewLegacy(Fixture.legacyPayload, trigger: trigger)
+    let document = try ConfigurationWriter.saveImport(preview, at: fixture.location, approveAll: true)
+    let review = try #require(InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: Fixture.address, commandID: "first"))
+    let first = try #require(review.binding?.keys.first)
+    let second = ConfigurationFile.ImportedKeyboardRoute.Key(display: "Q", code: 12, flags: 0)
+    let language = "literal-inline-shell"
+    let legacy = InlineShellApproval.keyboardPolicy(language: language, keys: [first])
+    let ordered = try #require(InlineShellApproval.keyboardPolicy(language: language, keys: [first, second]))
+    #expect(legacy == "physical-keyboard/\(language)/v2/\(first.code)/\(first.flags)")
+    #expect(ordered != legacy)
+    #expect(ordered != InlineShellApproval.keyboardPolicy(language: language, keys: [second, first]))
+    #expect(ordered != InlineShellApproval.keyboardPolicy(language: language, keys: [
+      first, .init(display: second.display, code: second.code, flags: 1),
+    ]))
+
+    try InlineShellApproval.approve(review, at: fixture.location)
+    try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
+    let url = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var entries = try #require(store["entries"] as? [[String: Any]])
+    entries[0]["policy"] = ordered
+    store["entries"] = entries
+    try JSONSerialization.data(withJSONObject: store).write(to: url, options: .atomic)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).isEmpty)
+  }
+
   @Test func `approval is separate and revocation preserves other rows`() async throws {
     let fixture = try Fixture()
     let document = try await fixture.enroll(["first", "second"])

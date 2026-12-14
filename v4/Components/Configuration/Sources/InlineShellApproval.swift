@@ -40,7 +40,7 @@ public enum InlineShellApproval {
 
   private static func keyboardReview(_ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute, digest: Data) -> Review? {
     // The current keyboard consent format only authorizes one chord.
-    guard route.keys.count == 1, let key = route.keys.first else { return nil }
+    guard route.keys.count == 1 else { return nil }
 
     var review = manual
     review.binding = route
@@ -51,11 +51,22 @@ public enum InlineShellApproval {
     else if review.executableShellArguments != nil { "executable-shell-path" }
     else if review.usesLegacyDirectShell { "legacy-direct-inline-shell" }
     else { "literal-inline-shell" }
-    review.grant.policy = "physical-keyboard/\(language)/v2/\(key.code)/\(key.flags)"
+    guard let policy = keyboardPolicy(language: language, keys: route.keys) else { return nil }
+
+    review.grant.policy = policy
     review.grant.allowedBundles = route.allowedBundles.sorted()
     review.grant.excludedBundles = (route.excludedBundleIdentifiers ?? []).sorted()
     review.grant.documentDigest = digest
     return review
+  }
+
+  static func keyboardPolicy(language: String, keys: [ConfigurationFile.ImportedKeyboardRoute.Key]) -> String? {
+    guard let first = keys.first else { return nil }
+
+    if keys.count == 1 { return "physical-keyboard/\(language)/v2/\(first.code)/\(first.flags)" }
+
+    let ordered = keys.map { "\($0.code)/\($0.flags)" }.joined(separator: "/")
+    return "physical-keyboard/\(language)/v3/\(keys.count)/\(ordered)"
   }
 
   public static func keyboardApprovalURL(at location: ConfigurationLocation) -> URL {

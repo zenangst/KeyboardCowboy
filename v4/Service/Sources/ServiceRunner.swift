@@ -16,6 +16,7 @@ import ServiceIPC
 import ShortcutsFeature
 import Spaces
 import SystemFeature
+import WindowFeature
 import WorkflowRuntime
 
 @MainActor
@@ -37,6 +38,7 @@ final class ServiceRunner {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case originalWindowFocus(ServiceWindowCommands.SavedFocus)
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
+    case openAndTileNewWindow(Command.KeyboardSequence, Command.WindowTiling.Kind)
     case savedSystem(SystemCommand.Action)
     case originalSystem(SystemCommand.Action)
     case originalHide(Command.Application)
@@ -113,7 +115,7 @@ final class ServiceRunner {
 
     var postsInput: Bool {
       switch self {
-      case .originalKeyTap, .keyboardSequence, .text, .moveWindowToDesktop, .mouseClick: true
+      case .originalKeyTap, .keyboardSequence, .openAndTileNewWindow, .text, .moveWindowToDesktop, .mouseClick: true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.postsInput }
       default: false
       }
@@ -315,6 +317,7 @@ final class ServiceRunner {
     },
     runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
     runOriginalWindowFocus: (@MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool)? = nil,
+    runNewWindowTiling: (@MainActor (Command.KeyboardSequence, Command.WindowTiling.Kind, NSRunningApplication, HostInput.KeystrokeDelivery) async throws -> Bool)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
     pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)? = nil,
     openSavedDestination: (@MainActor (URL, String?) async throws -> Bool)? = nil,
@@ -368,6 +371,11 @@ final class ServiceRunner {
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
     )
+    let runNewWindowTiling = runNewWindowTiling ?? { sequence, kind, app, delivery in
+      guard let action = WindowTiling.Action(rawValue: kind.rawValue) else { return false }
+
+      return try await WindowTilingNewWindow.openAndTile(sequence, action, in: app, delivery: delivery, accessibility: accessibility, poster: poster)
+    }
     let presentCapsule = presentCapsule ?? SavedCommandCapsule().present
     let openSavedApplication = openSavedApplication ?? { command in
       try await HostOpen.runApplication(
@@ -440,6 +448,10 @@ final class ServiceRunner {
             changed = try await HostInput.postKeyboardSequence(
               sequence, delivery: state.keystrokeDelivery, to: state.originalFrontmostApplication, using: poster,
             )
+          case let .openAndTileNewWindow(sequence, kind):
+            guard let app = state.originalFrontmostApplication else { throw RunFailure.keyboardTargetChanged }
+
+            changed = try await runNewWindowTiling(sequence, kind, app, state.keystrokeDelivery)
           case let .originalKeyTap(key):
             try HostInput.postKeyboardPair(
               key.code, CGEventFlags(rawValue: key.flags), delivery: state.keystrokeDelivery,
@@ -765,9 +777,11 @@ final class ServiceRunner {
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
       steps = [.init(metadata: command.meta, payload: .originalOpen(command))]
     } else if fromOriginalBinding, !isReplay, let sequence = workflow.importedKeyboardRoute?.generatedKeyboardSequence {
-      steps = [.init(metadata: sequence.meta, payload: .keyboardSequence(sequence))]
+      let action = workflow.importedKeyboardRoute?.newWindowTiling.map { Action.openAndTileNewWindow(sequence, $0) } ?? .keyboardSequence(sequence)
+      steps = [.init(metadata: sequence.meta, payload: action)]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
-              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
+              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty
+    {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
             file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
             let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),

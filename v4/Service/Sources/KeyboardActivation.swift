@@ -41,6 +41,7 @@ final class KeyboardActivation {
   private var rebinding = OriginalRebinding()
   private var importedSession: KeyboardTriggers.OriginalKeyboardSession?
   private var sharedSession: KeyboardTriggers.SequenceSession?
+  private var newWindowIncomingSession: KeyboardTriggers.SequenceSession?
   private var sharedDestinations: [String: ConfigurationDocument.Workflow] = [:]
   private var importedHoldTarget: (app: NSRunningApplication, keyboardType: Int64)?
   private var importedHoldRoots: Set<KeyboardTriggers.Signature> = []
@@ -157,6 +158,16 @@ final class KeyboardActivation {
       }
       if !sharedDestinations.isEmpty {
         sharedSession = .init(matcher: .init(rules: sharedRules), timeout: Self.sequenceTimeout)
+      }
+      let protectedPaths = approved.compactMap { id, route -> KeyboardTriggers.Rule? in
+        guard let path = route.newWindowIncomingPath, let first = path.first else { return nil }
+
+        return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
+                     continuation: path.dropFirst().map(\.signature), passthrough: true, allowRepeat: false,
+                     retainWhileModifierHeld: true)
+      }
+      if !protectedPaths.isEmpty {
+        newWindowIncomingSession = .init(matcher: .init(rules: protectedPaths), timeout: Self.sequenceTimeout)
       }
       rebinding.replace(with: approved.filter { canReplay || $0.value.dispatchesRepeat != true })
       importedSession = Self.importedSession(routes: approved)
@@ -395,12 +406,25 @@ final class KeyboardActivation {
             binding?.matcher.pendingChordCount == 0,
             let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
       else {
-        if commitMiss { sharedSession?.reset() }
+        if commitMiss {
+          sharedSession?.reset()
+          newWindowIncomingSession?.reset()
+        }
         return false
       }
 
-      let decision = session.receiveDecision(signature, at: startedAt.duration(to: .now), frontmostBundleIdentifier: app.bundleIdentifier,
+      let now = startedAt.duration(to: .now)
+      var isIncomingWindowKey = false
+      if commitMiss, case .exact = newWindowIncomingSession?.receive(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) {
+        isIncomingWindowKey = true
+      }
+      let decision = session.receiveDecision(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier,
                                              canRunWorkflow: canRunSharedDestination)
+      if isIncomingWindowKey, decision.match == .partial, session.pendingChordCount == 1 {
+        // An unavailable incoming path must not restart at the new-window root.
+        sharedSession?.reset()
+        return false
+      }
       guard decision.disposition == .suppress else {
         if commitMiss { sharedSession = session }
         return false
@@ -496,7 +520,8 @@ final class KeyboardActivation {
       }
       if physicalDown, event.logicalKeyCode == kVK_Tab,
          event.event.flags.contains(.maskControl), !secureInput(),
-         matchShared(event, false) {
+         matchShared(event, false)
+      {
         ownedTabDown()
         return false
       }
@@ -513,6 +538,7 @@ final class KeyboardActivation {
       if event.event.type == .flagsChanged {
         binding?.matcher.modifiersChanged(flags: event.event.flags.rawValue)
         sharedSession?.modifiersChanged(flags: event.event.flags.rawValue)
+        newWindowIncomingSession?.modifiersChanged(flags: event.event.flags.rawValue)
       }
       if importedSession?.hasHeldPrefix == true {
         guard !forwardsContinuation(), !requiresRemapping || isRemapping,
@@ -874,6 +900,7 @@ final class KeyboardActivation {
     rebinding.replace(with: [:])
     importedSession = nil
     sharedSession = nil
+    newWindowIncomingSession = nil
     sharedDestinations.removeAll()
     importedHoldRoots.removeAll()
     importedHoldIDs.removeAll()
@@ -932,6 +959,7 @@ final class KeyboardActivation {
 
   private func abandonSequence(replay shouldReplay: Bool) {
     sharedSession?.reset()
+    newWindowIncomingSession?.reset()
     resetImportedHold()
     leaderTimeout?.cancel()
     leaderTimeout = nil
