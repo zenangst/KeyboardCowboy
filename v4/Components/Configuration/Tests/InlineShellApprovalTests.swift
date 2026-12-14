@@ -487,8 +487,7 @@ struct InlineShellApprovalTests {
     deinit { try? FileManager.default.removeItem(at: home) }
 
     func previewLegacy(_ commands: String = Fixture.legacyPayload, trigger: String? = nil, scope: String = "") async throws
-      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport)
-    {
+      -> (ConfigurationDocument, ConfigurationWriter.LegacyImport) {
       let legacy = home.appending(path: "legacy.json")
       let binding = trigger.map { #","execution":"serial","trigger":\#($0)"# } ?? ""
       try Data(#"""

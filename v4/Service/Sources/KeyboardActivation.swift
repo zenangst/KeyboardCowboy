@@ -528,14 +528,12 @@ final class KeyboardActivation {
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat,
                                   keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
-                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID))
-      {
+                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
           } else if event.isRepeat, Self.signature(for: event)?.flags == repeatBinding.flags,
-                    let run = binding?.run
-          {
+                    let run = binding?.run {
             if sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
               // Busy repeats are dropped, not queued past key-up.
               if canRunSharedDestination(repeatBinding.id), isPhysicalPrefixEvent(event, app: repeatBinding.target) {
@@ -564,8 +562,7 @@ final class KeyboardActivation {
       }
       if physicalDown, event.logicalKeyCode == kVK_Tab,
          event.event.flags.contains(.maskControl), !secureInput(),
-         matchShared(event, false)
-      {
+         matchShared(event, false) {
         ownedTabDown()
         return false
       }
@@ -640,6 +637,7 @@ final class KeyboardActivation {
             matchesForward = finishMatch(event, false)
             return
           }
+
           shellPress = PeekKey(event)
           if review.isKeyboardAppleScript {
             // Let the workflow scheduler apply the saved execution lane to successive presses.
@@ -731,8 +729,7 @@ final class KeyboardActivation {
     let heldCandidate = pressedLeader != nil || heldRoots.contains(signature)
     if let bundle = app.bundleIdentifier,
        let route = guardedHoldRoots[binding?.matcher.pressedLeader ?? signature]?.first(where: { $0.leaderKey == true && $0.matchesScope(bundle) }),
-       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(route.keys[0].signature, bundle: bundle)
-    {
+       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(route.keys[0].signature, bundle: bundle) {
       abandonSequence(replay: false)
       return true
     }

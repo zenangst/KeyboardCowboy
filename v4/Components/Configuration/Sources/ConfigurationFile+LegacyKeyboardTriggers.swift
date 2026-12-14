@@ -221,12 +221,11 @@ extension ConfigurationFile {
         guard let root = signatures.first else { continue }
 
         let windowIncomingPath: [ImportedKeyboardRoute.Key]? = if !heldOnly, !shellOnly, envelope.count == 1,
-          scope.supported, scope.bundle != nil, scope.claims.count == 1, !preferred.contains(group.id),
+                                                                  scope.supported, scope.bundle != nil, scope.claims.count == 1, !preferred.contains(group.id),
                                                                   counts[workflow.id] == 1, let fields, Set(fields.keys) == ["shortcuts", "holdDuration"],
                                                                   workflow.legacyLeaderDelay != nil, shortcuts.count == 3, signatures.count == 3, Set(signatures).count == 3,
                                                                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-                                                                  signatures.allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue })
-        {
+                                                                  signatures.allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }) {
           zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
                   code: signature.keyCode, flags: signature.flags)
@@ -246,8 +245,7 @@ extension ConfigurationFile {
           if key != root { otherPrefixScopes[key, default: []].formUnion(scope.claims) }
           if shellOnly, shortcuts.count == 2, signatures.count == 2, key != root,
              let fields, Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]),
-             let prefix = shortcuts.first
-          {
+             let prefix = shortcuts.first {
             let preceding = ImportedKeyboardRoute.Key(display: (prefix.modifiers.map(\.rawValue) + [prefix.key]).joined(separator: " "),
                                                       code: root.keyCode, flags: root.flags)
             if precedingKeys[key]?.contains(where: { $0.signature == root }) != true {
@@ -321,8 +319,7 @@ extension ConfigurationFile {
              ((workflow.execution == "serial" || (raw.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
                workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
              (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
-               workflow.executionSupport.isRunnable)
-          {
+               workflow.executionSupport.isRunnable) {
             route = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
               .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
                     code: signature.keyCode, flags: signature.flags)
@@ -335,8 +332,7 @@ extension ConfigurationFile {
              let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
              raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key"]) }), signatures.count == 2,
              let leaf = signatures.last, leaf.flags == root.flags, scope.supported, group.rule == nil, group.userModes == nil, counts[workflow.id] == 1,
-             let target = workflow.originalReplacement(layout: layout, allowFixed: true), target.flags == root.flags
-          {
+             let target = workflow.originalReplacement(layout: layout, allowFixed: true), target.flags == root.flags {
             route = .init(keys: zip(shortcuts, signatures).map { .init(display: $0.key, code: $1.keyCode, flags: $1.flags) }, bundleIdentifier: nil, replacement: target)
           }
         } else if envelope.count == 1, let fields,
@@ -350,8 +346,7 @@ extension ConfigurationFile {
                   counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
-                  workflow.originalOpenDestination?.literalURL?.scheme == "https"
-        {
+                  workflow.originalOpenDestination?.literalURL?.scheme == "https" {
           timedSequences[workflow.id] = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "), code: signature.keyCode, flags: signature.flags)
           }, bundleIdentifier: bundle, prefixHoldMilliseconds: workflow.legacyLeaderDelay, leaderKey: fields["leaderKey"] as? Bool)
@@ -371,8 +366,7 @@ extension ConfigurationFile {
                   workflow.isOrdinaryOriginalKeyboardAction || replacement != nil || keyTap != nil || spaceOpen != nil || systemAction != nil || isMenu || openDestination || sharedDestinationSequence || hide != nil ||
                   applicationSequence ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
-                  workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil
-        {
+                  workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil {
           let dispatchesRepeat = (replacement != nil && fields["allowRepeat"] as? Bool != false) ||
             (keyboardSequence != nil && repeatGeneratedSequence)
           route = ImportedKeyboardRoute(keys: zip(shortcuts, signatures).map { shortcut, signature in
@@ -507,8 +501,7 @@ extension ConfigurationFile {
         let continuations = continuationScopes[root, default: []].union(wildcardContinuationScopes)
         if workspaceRootFlags[root.keyCode] == nil, continuations.isEmpty,
            family.allSatisfy({ $0.bundle == nil && $0.eligibleScope && $0.unconditional && $0.path == [root] }),
-           let winner = family.last, let menu = winner.menu, !requireMarker || winner.marker == menu
-        {
+           let winner = family.last, let menu = winner.menu, !requireMarker || winner.marker == menu {
           result[winner.id] = menu
         }
         for claim in family where claim.bundle != nil {
@@ -547,8 +540,7 @@ extension ConfigurationFile {
 
            return !globals.contains { $0.functionDestination && ($0.path?.starts(with: path) == true || path.starts(with: $0.path ?? [])) }
          }),
-         !incoming.contains(nil), workspaceRootFlags[root.keyCode] == nil
-      {
+         !incoming.contains(nil), workspaceRootFlags[root.keyCode] == nil {
         handlesFunctionFamily = true
         let scoped = Dictionary(grouping: family.filter { $0.bundle != nil }, by: \.bundle)
         let incomingApps = Set(incoming.compactMap(\.self))
@@ -662,8 +654,7 @@ extension ConfigurationFile {
          family.allSatisfy({ $0.unconditional && !$0.preferred &&
              ($0.path?.count == 2 || (globals.isEmpty && $0.path?.count == 3)) }),
          workspaceRootFlags[root.keyCode] == nil, wildcardContinuationScopes.isEmpty,
-         continuationScopes[root] == nil || hasNewWindow
-      {
+         continuationScopes[root] == nil || hasNewWindow {
         let scopes = Dictionary(grouping: family, by: \.bundle)
         if scopes.values.allSatisfy({ peers in
           guard peers.last?.plainPrefix == true else { return false }

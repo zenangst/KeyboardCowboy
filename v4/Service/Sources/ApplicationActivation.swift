@@ -12,8 +12,7 @@ final class ApplicationActivation {
   private let frontmost: () -> String?
 
   init(source: ApplicationTriggers.Source = .workspace(),
-       frontmost: @escaping () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier })
-  {
+       frontmost: @escaping () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }) {
     self.source = source
     self.frontmost = frontmost
   }

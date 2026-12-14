@@ -1,11 +1,11 @@
 #if DEBUG
-  import AppKit
-  @testable import Configuration
-  import KeyCodeSystem
-  @testable import MachPortSystem
-  @testable import ServiceApp
-  import ServiceIPC
-  import Testing
+import AppKit
+@testable import Configuration
+import KeyCodeSystem
+@testable import MachPortSystem
+@testable import ServiceApp
+import ServiceIPC
+import Testing
 
 @MainActor
 struct ReviewedRouteIntegrationTests {
@@ -287,17 +287,17 @@ struct ReviewedRouteIntegrationTests {
     let source = #"[{"id":"c","name":"Example","groups":[\#(groups.joined(separator: ","))]}]"#
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
-      let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-      var reviewDraft = try #require(pending.file)
-      let unreviewed = try #require(reviewDraft.configurations[0].groups.firstIndex { $0.id == "group-unreviewed-tap" })
-      // Approving the file must not activate a tap omitted from the reviewed routes.
-      reviewDraft.configurations[0].groups[unreviewed].workflows[0].importedKeyboardRoute = nil
-      let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(reviewDraft))).document
-      let review = try #require(approved.file).activationReview()
-      #expect(review.runnableWorkflows.contains { $0.id == "button" })
-      #expect(review.legacyTriggerWorkflows.contains { $0.id == "button" })
-      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-      var context: MachPortSystem.EventTap.Context?
+    let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    var reviewDraft = try #require(pending.file)
+    let unreviewed = try #require(reviewDraft.configurations[0].groups.firstIndex { $0.id == "group-unreviewed-tap" })
+    // Approving the file must not activate a tap omitted from the reviewed routes.
+    reviewDraft.configurations[0].groups[unreviewed].workflows[0].importedKeyboardRoute = nil
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(reviewDraft))).document
+    let review = try #require(approved.file).activationReview()
+    #expect(review.runnableWorkflows.contains { $0.id == "button" })
+    #expect(review.legacyTriggerWorkflows.contains { $0.id == "button" })
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var context: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))

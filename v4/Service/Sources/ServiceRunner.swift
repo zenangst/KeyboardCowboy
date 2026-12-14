@@ -741,8 +741,7 @@ final class ServiceRunner {
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
        route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
-       route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
-    {
+       route.systemAction != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil {
       let routeMatches = if route.generatedKeyboardSequence != nil {
         cachedOriginalRoute(id, in: file) == route
       } else {
@@ -818,8 +817,7 @@ final class ServiceRunner {
       let action = workflow.importedKeyboardRoute?.newWindowTiling.map { Action.openAndTileNewWindow(sequence, $0) } ?? .keyboardSequence(sequence)
       steps = [.init(metadata: sequence.meta, payload: action)]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
-              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty
-    {
+              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
             file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
             let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),
@@ -842,8 +840,7 @@ final class ServiceRunner {
     }
     let approvedKeyboardPlayback = if case .keyboardTrigger = origin, !isReplay,
                                       heldWorkflowIDs.contains(id) || (fromOriginalBinding && workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil),
-                                      steps.count == 1, case .keyboardSequence = steps[0].payload
-    {
+                                      steps.count == 1, case .keyboardSequence = steps[0].payload {
       true
     } else { false }
     guard origin == .manual || approvedKeyboardPlayback || keyboardShell != nil || !steps.contains(where: \.payload.requiresManualOrigin) else {

@@ -69,6 +69,7 @@ public extension UIAutomation {
         focusedWindow: {
           guard let window = try session.focusedWindow(), try session.read(.role, of: window) == .window,
                 try session.processIdentifier(of: window) == pid else { return nil }
+
           if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
 
           return window

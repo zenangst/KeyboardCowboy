@@ -9,8 +9,7 @@ extension ConfigurationFile {
     let counts = workflowIDCounts
     var candidate: (group: Int, workflow: Int, bundle: String, companion: ConfigurationDocument.Workflow.ApplicationCompanionActivation?)?
     for (groupIndex, group) in configuration.groups.enumerated()
-      where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil
-    {
+      where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
       for (workflowIndex, workflow) in group.workflows.enumerated() {
         guard workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
               workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
@@ -20,8 +19,7 @@ extension ConfigurationFile {
 
         let windowFocus = if configuration.userModes == nil, trigger.contexts == ["frontMost"], workflow.commands.count == 1,
                              let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-                             let command = row.editableWindowFocus
-        {
+                             let command = row.editableWindowFocus {
           (command.kind == .moveFocusToNextWindowGlobal || command.kind == .moveFocusToPreviousWindowGlobal)
             && command.meta.notification == nil && command.meta.delay == nil && command.meta.variableName == nil
         } else { false }

@@ -94,8 +94,7 @@ public enum InlineShellApproval {
       let key = entry.key
       let address = ConfigurationWriter.WorkflowAddress(configurationID: key.configuration, groupID: key.group, workflowID: key.workflow)
       if let route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true),
-         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant
-      {
+         var review = keyboardReview(manual, route: route, digest: digest), entry == review.grant {
         review.keyboardStoreRevision = bytes
         if route.keys.count == 2 {
           review.reservedLeaves = routes.values.compactMap { sibling in
@@ -146,8 +145,7 @@ public enum InlineShellApproval {
         usesLegacyDirectShell = false
       }
     } else if !keyboard, workflow.commands.count == 1, let script = row.reviewedAppleScriptFile,
-              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path)
-    {
+              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path) {
       compiled = snapshot
       source = snapshot.path
       nonce = nil
