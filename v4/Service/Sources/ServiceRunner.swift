@@ -67,8 +67,8 @@ final class ServiceRunner {
 
     var needsAccessibility: Bool {
       switch self {
-      case .open: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application, .inputSource, .shortcut, .appleScript, .literalInlineShell,
+      case .open, .literalInlineShell: contextReferences.contains(where: \.usesAccessibility)
+      case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application, .inputSource, .shortcut, .appleScript,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
       case let .originalSystem(action): action == .fillAllOpenWindows || action == .minimizeAllOpenWindows
       case let .runWorkflow(_, steps): steps.contains { $0.payload.needsAccessibility }
@@ -108,6 +108,10 @@ final class ServiceRunner {
       switch self {
       case let .open(command): Command.ContextVariable.referenced(in: command.path)
       case let .text(insertion): Command.ContextVariable.referenced(in: insertion.input)
+      case let .literalInlineShell(approval)
+        where !approval.review.isKeyboardAppleScript && !approval.review.usesLegacyDirectShell &&
+        approval.review.executableShellArguments == nil:
+        Command.ContextVariable.referenced(in: approval.review.source)
       case let .runWorkflow(_, steps): Set(steps.flatMap(\.payload.contextReferences))
       default: []
       }
@@ -523,6 +527,13 @@ final class ServiceRunner {
             (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
               // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
               if let approval {
+                if let snapshot = approval.review.compiledAppleScript {
+                  guard request.origin == .manual else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+                  _ = try approval.approvedSource()
+                  let result = try makeScriptDispatcher().executeReviewedAppleScriptFile(snapshot)
+                  return (true, ServiceWorkflowValues.scriptOutput(command.meta, output: result))
+                }
                 guard case .keyboardTrigger = request.origin else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
                 let result = try await makeScriptDispatcher().executeReviewedAppleScript(id: command.id) {
@@ -540,7 +551,10 @@ final class ServiceRunner {
             }
 
             (changed, output) = try await Self.presentingCapsule(for: step.metadata, using: presentCapsule) {
-              let result = try await makeScriptDispatcher().executeApprovedInlineShell(approval)
+              let result = try await makeScriptDispatcher().executeApprovedInlineShell(
+                approval,
+                environment: ServiceWorkflowContext.shellEnvironment(state.contextVariables, source: approval.review.source),
+              )
               let output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(step.metadata, output: result)
               return (true, output)
             }
@@ -903,6 +917,12 @@ final class ServiceRunner {
 
         return .init(metadata: command.meta, payload: .shortcut(id))
       case let .appleScript(command):
+        if case .path = command.source {
+          let approval = try reviewInlineShell(workflowID, command.id)
+          guard approval.review.compiledAppleScript != nil else { throw .unsupportedWorkflow }
+
+          return .init(metadata: command.meta, payload: .appleScript(command, approval: approval))
+        }
         return .init(metadata: command.meta, payload: .appleScript(command))
       case let .literalInlineShell(command, ownerID, commandID):
         guard ownerID == workflowID else { throw .unsupportedWorkflow }
@@ -1143,6 +1163,10 @@ final class ServiceRunner {
               app != nil || !references.contains(where: \.usesAccessibility) else { return .init(.noOp) }
 
         state.contextVariables = try await captureContext(references, app)
+        for step in steps {
+          guard case .literalInlineShell = step.payload else { continue }
+          guard step.payload.contextReferences.allSatisfy({ state.contextVariables[$0.rawValue]?.isEmpty == false }) else { return .init(.noOp) }
+        }
       }
       if let savedRun, savedRun.session != workflowSession { throw ServiceIPC.Failure.workflowsPaused }
       if origin == .manual { try Task.checkCancellation() }
@@ -1253,9 +1277,9 @@ private enum InlineShellLaunchFailure: Error {
 }
 
 private extension ScriptCommandDispatcher {
-  func executeApprovedInlineShell(_ approval: ApprovedInlineShell) throws -> String? {
+  func executeApprovedInlineShell(_ approval: ApprovedInlineShell, environment: [String: String]) throws -> String? {
     do {
-      return try executeReviewedInlineShell(usesLegacyDirectShell: approval.review.usesLegacyDirectShell, executableShellArguments: approval.review.executableShellArguments) {
+      return try executeReviewedInlineShell(usesLegacyDirectShell: approval.review.usesLegacyDirectShell, executableShellArguments: approval.review.executableShellArguments, environment: environment) {
         do throws(ServiceIPC.Failure) { return try approval.approvedSource() }
         catch { throw InlineShellLaunchFailure.authorization(error) }
       }

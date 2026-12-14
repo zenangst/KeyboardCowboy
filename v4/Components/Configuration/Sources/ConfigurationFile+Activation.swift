@@ -711,9 +711,11 @@ public extension ConfigurationDocument.Workflow {
       guard case let .steps(steps) = self else { return [] }
 
       return steps.compactMap { step in
-        guard case let .literalInlineShell(_, _, commandID) = step else { return nil }
-
-        return commandID
+        switch step {
+        case let .literalInlineShell(_, _, commandID): commandID
+        case let .appleScript(command) where command.isSupportedAppleScriptFile: command.id
+        default: nil
+        }
       }
     }
 
@@ -891,7 +893,7 @@ public extension ConfigurationDocument.Workflow {
       case let .script(command):
         guard row.preservesSavedNotification(command.meta, kind: "scriptCommand") else { return .unsupported }
 
-        if command.isSupportedInlineAppleScript {
+        if command.isSupportedInlineAppleScript || (allowsLiteralInlineShell && commands.count == 1 && row.reviewedAppleScriptFile != nil) {
           append(.appleScript(command), metadata: command.meta)
         } else {
           guard allowsLiteralInlineShell, !id.isEmpty, row.inlineShellRevision != nil,
@@ -977,6 +979,13 @@ extension Command.Open {
 }
 
 extension Command.Script {
+  var isSupportedAppleScriptFile: Bool {
+    guard case .appleScript(.regular) = kind, case let .path(path) = source,
+          !path.utf8.contains(0), path.lowercased().hasSuffix(".scpt"), path.hasPrefix("/") || path.hasPrefix("~/") else { return false }
+
+    return true
+  }
+
   var isSupportedInlineAppleScript: Bool {
     guard case .appleScript(.regular) = kind, case let .inline(source) = source else { return false }
 

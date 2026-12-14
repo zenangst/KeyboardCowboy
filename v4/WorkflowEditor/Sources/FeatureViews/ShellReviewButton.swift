@@ -1,4 +1,6 @@
+import Commands
 import Configuration
+import CryptoKit
 import SwiftUI
 
 struct ShellReviewButton: View {
@@ -10,7 +12,7 @@ struct ShellReviewButton: View {
   let command: ConfigurationDocument.CommandRow
 
   var body: some View {
-    let language = command.originalInlineAppleScript == nil ? "Shell Script" : "AppleScript"
+    let language = command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil ? "AppleScript" : "Shell Script"
     Button("Review \(language)…") {
       draft = configuration.shellReviewDraft(revision, commandID: command.id)
       reviewUnavailable = draft == nil
@@ -38,15 +40,23 @@ private struct ShellReviewSheet: View {
     let isCurrent = configuration.matches(draft.revision)
     let isStale = becameStale || !isCurrent
     VStack(alignment: .leading, spacing: 12) {
-      Text(draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Inline Shell Script")
+      Text(draft.review.compiledAppleScript != nil ? "Review Compiled AppleScript" : draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script")
         .font(.headline)
         .accessibilityHeading(.h1)
       Text(draft.name).font(.subheadline)
-      Text("Approval applies only to the exact source below for this command. It does not run the script or approve configuration activation.")
-      if draft.review.executableShellArguments != nil {
-        Text("Launch the saved executable path directly using its shebang. Editing the file at that path does not require new approval.")
-      } else if draft.review.usesLegacyDirectShell {
-        Text("Launch mode: run the saved executable paths directly with literal arguments. Changes to an executable at the same path do not require a new review.")
+      if let snapshot = draft.review.compiledAppleScript {
+        Text("Compiled script. Source is not shown. Verify the file and SHA-256 before approving. Manual runs use these exact bytes without a script location.")
+        Text(verbatim: SHA256.hash(data: snapshot.bytes).map { String(format: "%02x", $0) }.joined())
+          .font(.caption.monospaced())
+          .textSelection(.enabled)
+      } else if draft.review.executableShellArguments != nil || draft.review.usesLegacyDirectShell {
+        Text("Launches the executable paths below directly with literal arguments. Changes to an executable at the same path do not require a new review.")
+      } else {
+        Text("Approval applies only to this source. It does not run the script or approve configuration activation.")
+        let variables = Command.ContextVariable.referenced(in: draft.review.source)
+        if !draft.review.isKeyboardAppleScript, !variables.isEmpty {
+          Text("Provides document values as environment variables: \(variables.map(\.rawValue).sorted().joined(separator: ", "))")
+        }
       }
       ScrollView([.horizontal, .vertical]) {
         Text(verbatim: draft.review.source)
@@ -57,6 +67,8 @@ private struct ShellReviewSheet: View {
       .frame(height: 240)
       .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
       if let binding = draft.keyboardReview?.binding, !binding.keys.isEmpty {
+        Text(draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved")
+          .font(.subheadline.weight(.medium))
         Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
         ScrollView {
           Text(verbatim: binding.allowedBundles.isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))")
@@ -71,6 +83,10 @@ private struct ShellReviewSheet: View {
           Button("Approve Keyboard Shortcut") { updateApproval(true, keyboard: true) }
         }
         .disabled(isStale || updateFailed)
+      }
+      if !draft.review.isKeyboardAppleScript {
+        Text(draft.isManuallyApproved ? "Manual approval: Approved" : "Manual approval: Not approved")
+          .font(.subheadline.weight(.medium))
       }
       if isStale {
         Text("The configuration changed. Close and reopen this review to see the current saved script.")

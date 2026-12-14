@@ -18,8 +18,9 @@ struct ReviewedRouteIntegrationTests {
     let bundle = try #require(app.bundleIdentifier)
     let legacy = home.appending(path: "legacy.json")
     func shell(_ id: String, key: String, modifiers: String = #""fn""#) -> String {
-      #"""
-      {"id":"\#(id)","name":"Workflow","execution":"serial","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  fixture only\n"}},"meta":{"id":"s","enabled":true,"name":"Shell"}}}],
+      let source = ["move", "resize", "second", "pair"].contains(id) ? "/fixture/tool --direction west" : #"  fixture only\n"#
+      return #"""
+      {"id":"\#(id)","name":"Workflow","execution":"serial","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"\#(source)"}},"meta":{"id":"s","enabled":true,"name":"Shell"}}}],
        "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":[\#(modifiers)]}]}}}
       """#
     }
@@ -29,10 +30,14 @@ struct ReviewedRouteIntegrationTests {
     let olderGlobal = shell("older", key: "x")
     let pair = shell("pair", key: "q").replacingOccurrences(of: #""shortcuts":["#, with: #""shortcuts":[{"key":"l","modifiers":["fn"]},"#)
     let sibling = shell("sibling", key: "x").replacingOccurrences(of: #""shortcuts":["#, with: #""shortcuts":[{"key":"l","modifiers":["fn"]},"#)
+    let triple = shell("triple", key: "j").replacingOccurrences(of: #"{"key":"j","modifiers":["fn"]}"#, with: #"{"key":"Space","modifiers":["fn"]},{"key":","},{"key":"j"}"#)
     let bytes = #"""
     [{"id":"c","name":"Fixture","groups":[
       {"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(rows)]},
       {"id":"global","name":"Global","workflows":[\#(olderGlobal),\#(globalRow),\#(pair),\#(sibling),
+       \#(shell("move", key: "h", modifiers: #""^","fn""#)),\#(shell("resize", key: "h", modifiers: #""~","fn""#)),\#(triple),
+       {"id":"folder","name":"Folder","commands":[{"openCommand":{"path":"\#(home.path)","meta":{"id":"open","name":"Folder","enabled":true}}}],
+        "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}}},
        {"id":"incoming","name":"Incoming","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"l","modifiers":["fn"]}]}}},
        {"id":"sequence","name":"Sequence","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"x","modifiers":["fn"]}]}}}]},
       {"id":"deny","name":"Fallback","rule":{"disallowedBundleIdentifiers":["\#(bundle)","example.additional"]},"workflows":[\#(denyRow)]}
@@ -40,7 +45,13 @@ struct ReviewedRouteIntegrationTests {
     """#
     try Data(bytes.utf8).write(to: legacy)
     let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
-    let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+    let imported = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let pending = try await ConfigurationWriter.prepareEdit(in: imported) {
+      try $0.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    }.document
+    let document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    try document.source.write(to: location.url, options: .atomic)
     let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
     let manual = try #require(InlineShellApproval.review(in: document, at: location, workflow: address, commandID: "s"))
     let review = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: address, commandID: "s"))
@@ -51,16 +62,25 @@ struct ReviewedRouteIntegrationTests {
     #expect(Set(review.binding?.allowedBundles ?? []) == [bundle, "example.additional"])
     let otherAddress = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "second")
     let otherReview = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: otherAddress, commandID: "s"))
+    let commandFlags = try #require(otherReview.binding?.keys.first?.flags)
     var conflict = try #require(document.file)
     conflict.configurations[0].groups[0].workflows[1].keyboardActivation = .init(keyCode: key.code, modifiers: [.function])
     let blocked = try ConfigurationReader.parse(JSONEncoder().encode(conflict))
     #expect(InlineShellApproval.keyboardReview(in: blocked, at: location, workflow: address, commandID: "s") == nil)
     var dispatches = 0
-    var foreground = app
-    let runner = ServiceRunner(frontmostApplication: { foreground }, makeScriptDispatcher: {
+    @MainActor final class Input {
+      var foreground: NSRunningApplication?
+      var addedFlags: CGEventFlags = []
+    }
+    let input = Input()
+    input.foreground = app
+    let runner = ServiceRunner(frontmostApplication: { input.foreground }, makeScriptDispatcher: {
       dispatches += 1
       return ServiceInlineShellTests.shellDispatcher { source in
         #expect(source.utf8.elementsEqual("  fixture only\n".utf8))
+        return nil
+      } legacyDirect: { source in
+        #expect(source == "/fixture/tool --direction west")
         return nil
       }
     }, openEditor: { Issue.record("Unexpected editor") })
@@ -70,10 +90,9 @@ struct ReviewedRouteIntegrationTests {
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
-    }, frontmost: { foreground }, canPost: { true }, hasAccess: { true }, secureInput: { false })
-    var decoratePrefix = false
+    }, frontmost: { input.foreground }, canPost: { true }, hasAccess: { true }, secureInput: { false })
     try keyboard.startRemapping(remap: { event in
-      if decoratePrefix { event.event.flags.insert(.maskSecondaryFn) }
+      event.event.flags.formUnion(input.addedFlags)
       return true
     }, onDisruption: { _ in })
     defer { keyboard.stop(); keyboard.stopRemapping() }
@@ -113,20 +132,19 @@ struct ReviewedRouteIntegrationTests {
     try InlineShellApproval.approve(globalReview, at: location)
     bind()
     #expect(try !press())
-    let commandFlags = try #require(otherReview.binding?.keys.first?.flags)
     #expect(try !press(flags: commandFlags))
     try InlineShellApproval.approve(review, at: location)
     try InlineShellApproval.approve(otherReview, at: location)
     let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
     bind()
-    foreground = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
-    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let otherApp = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0.bundleIdentifier != bundle })
+    input.foreground = otherApp
     let prefix = try #require(layout.keyCode(for: "a").flatMap(UInt16.init(exactly:)))
     #expect(try !press(code: prefix))
     #expect(try !press())
-    decoratePrefix = true
+    input.addedFlags = .maskSecondaryFn
     #expect(try !press(code: prefix, flags: CGEventFlags.maskNonCoalesced.rawValue))
-    decoratePrefix = false
+    input.addedFlags = []
     #expect(try !press())
     canRun = false
     #expect(try !press())
@@ -135,7 +153,7 @@ struct ReviewedRouteIntegrationTests {
     let globalDeadline = ContinuousClock.now + .seconds(2)
     while completed.isEmpty, ContinuousClock.now < globalDeadline { await Task.yield() }
     #expect(completed == ["global"])
-    foreground = app
+    input.foreground = app
     let globalReceipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["global"])
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
       try await runner.run("global", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, globalReceipt))
@@ -148,7 +166,9 @@ struct ReviewedRouteIntegrationTests {
     let deadline = ContinuousClock.now + .seconds(2)
     while completed.count < 2, ContinuousClock.now < deadline { await Task.yield() }
     #expect(completed == ["global", "w"] && dispatches == 2)
-    try #require(try press(flags: commandFlags))
+    input.addedFlags = .maskSecondaryFn
+    try #require(try press(flags: commandFlags & ~CGEventFlags.maskSecondaryFn.rawValue))
+    input.addedFlags = []
     let commandDeadline = ContinuousClock.now + .seconds(2)
     while completed.count < 3, ContinuousClock.now < commandDeadline { await Task.yield() }
     #expect(completed == ["global", "w", "second"] && dispatches == 3)
@@ -187,6 +207,39 @@ struct ReviewedRouteIntegrationTests {
     #expect(try press(code: root, ownsUp: true))
     try InlineShellApproval.revoke(pairReview, at: location)
     #expect(try !press(code: leaf))
+    for id in ["move", "resize", "triple"] {
+      let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "global", workflowID: id)
+      let token = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: address, commandID: "s"))
+      let keys = try #require(token.binding?.keys)
+      try InlineShellApproval.approve(token, at: location)
+      bind()
+      if keys.count == 3 {
+        #expect(try press(code: keys[0].code, flags: keys[0].flags, ownsUp: true))
+        #expect(try press(code: keys[1].code, flags: keys[1].flags, ownsUp: true))
+        try InlineShellApproval.revoke(token, at: location)
+        #expect(try press(code: keys[2].code, flags: keys[2].flags, ownsUp: true))
+        #expect(dispatches == 6)
+        try InlineShellApproval.approve(token, at: location)
+        bind()
+      }
+      input.addedFlags = .maskSecondaryFn
+      if id == "move" { input.addedFlags = try #require(ModifierRemapInput.control.replacingPressedState(in: .maskSecondaryFn, with: true)) }
+      let physical = keys[0].flags & ~input.addedFlags.rawValue
+      #expect(try !press(code: keys[0].code, flags: physical, pid: 42))
+      let before = completed.count
+      #expect(try press(code: keys[0].code, flags: physical, ownsUp: keys.count > 1))
+      input.addedFlags = []
+      for stroke in keys.dropFirst() {
+        #expect(completed.count == before)
+        #expect(try press(code: stroke.code, flags: stroke.flags, ownsUp: true))
+      }
+      let limit = ContinuousClock.now + .seconds(2)
+      while completed.count == before, ContinuousClock.now < limit { await Task.yield() }
+      #expect(completed.last == id && dispatches == before + 1)
+    }
+    input.addedFlags = CGEventFlags(rawValue: commandFlags)
+    #expect(try !press())
+    input.addedFlags = []
     bind()
     var disabled = try #require(document.file)
     disabled.configurations[0].groups[0].workflows[0].isEnabled = false
@@ -198,7 +251,7 @@ struct ReviewedRouteIntegrationTests {
     #expect(InlineShellApproval.approvedKeyboardReviews(in: disabledDocument, at: location).isEmpty)
     bind(disabledDocument)
     #expect(try !press())
-    #expect(dispatches == 4)
+    #expect(dispatches == 7)
   }
 
   @Test(arguments: ["q", "u"])

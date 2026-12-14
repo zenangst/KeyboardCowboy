@@ -13,6 +13,7 @@ let package = Package(
     .package(path: "../KeyCodeSystem"),
     .package(path: "../../Triggers/KeyboardTriggers"),
     .package(path: "../../Features/Workspaces"),
+    .package(path: "../../Features/Scripting"),
   ],
   targets: [
     .target(name: "Configuration", dependencies: [
@@ -22,6 +23,7 @@ let package = Package(
       "KeyCodeSystem",
       "KeyboardTriggers",
       .product(name: "WorkspacesFeature", package: "Workspaces"),
+      .product(name: "ScriptingFeature", package: "Scripting"),
     ], path: "Sources"),
     .testTarget(name: "ConfigurationTests", dependencies: ["Configuration"], path: "Tests"),
   ],

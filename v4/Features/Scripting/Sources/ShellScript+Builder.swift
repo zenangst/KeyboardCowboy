@@ -13,9 +13,10 @@ public extension ShellScript {
       self.env = env
     }
 
-    func build(_ source: String) throws -> [ProcessSystem.Process] {
+    func build(_ source: String, contextEnvironment: [String: String] = [:]) throws -> [ProcessSystem.Process] {
       let process = Process(env, launchStyle: .shell(source))
       setEnvironment(on: process)
+      process.environment?.merge(contextEnvironment) { _, value in value }
       configureShell(process, source: source)
       return [process]
     }

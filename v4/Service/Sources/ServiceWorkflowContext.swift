@@ -26,6 +26,11 @@ enum ServiceWorkflowContext {
     }
   }
 
+  static func shellEnvironment(_ variables: [String: String], source: String) -> [String: String] {
+    let references = Command.ContextVariable.referenced(in: source).map(\.rawValue)
+    return variables.filter { references.contains($0.key) }
+  }
+
   @MainActor
   static func capture(
     _ references: Set<Command.ContextVariable>, in app: NSRunningApplication?,

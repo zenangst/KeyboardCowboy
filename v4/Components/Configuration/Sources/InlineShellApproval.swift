@@ -3,6 +3,7 @@ import CryptoKit
 import FileSystem
 import Foundation
 import KeyCodeSystem
+import ScriptingFeature
 
 public enum InlineShellApproval {
   public enum Failure: Error {
@@ -14,6 +15,7 @@ public enum InlineShellApproval {
     public let source: String
     public let usesLegacyDirectShell: Bool
     public let executableShellArguments: [String]?
+    public fileprivate(set) var compiledAppleScript: AppleScript.CompiledFileSnapshot?
     public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
     public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
     fileprivate let revision: Data
@@ -40,16 +42,19 @@ public enum InlineShellApproval {
   }
 
   private static func keyboardReview(_ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute, digest: Data) -> Review? {
-    guard route.keys.count == 1 || (route.keys.count == 2 && manual.grant.nonce != nil) else { return nil }
+    guard route.keys.count == 1 || (manual.grant.nonce != nil && (route.keys.count == 2 || route.claimsSharedPrefix == true)) else { return nil }
 
     var review = manual
     review.binding = route
     // A scoped continuation only owns this chord after its prefix, not throughout the application.
     guard !review.isKeyboardAppleScript || route.excludedBundleIdentifiers == nil else { return nil }
 
+    let hasContextVariables = !review.usesLegacyDirectShell && review.executableShellArguments == nil &&
+      !Command.ContextVariable.referenced(in: review.source).isEmpty
     let language = if review.isKeyboardAppleScript { "regular-inline-applescript" }
     else if review.executableShellArguments != nil { "executable-shell-path" }
     else if review.usesLegacyDirectShell { "legacy-direct-inline-shell" }
+    else if hasContextVariables { "literal-inline-shell/context-environment" }
     else { "literal-inline-shell" }
     guard let policy = keyboardPolicy(language: language, keys: route.keys) else { return nil }
 
@@ -124,6 +129,7 @@ public enum InlineShellApproval {
 
     let row = workflow.commands[index]
     let source: String
+    var compiled: AppleScript.CompiledFileSnapshot?
     let nonce: UUID?
     let usesLegacyDirectShell: Bool
     var executableShellArguments: [String]?
@@ -139,6 +145,13 @@ public enum InlineShellApproval {
       } else {
         usesLegacyDirectShell = false
       }
+    } else if !keyboard, workflow.commands.count == 1, let script = row.reviewedAppleScriptFile,
+              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path)
+    {
+      compiled = snapshot
+      source = snapshot.path
+      nonce = nil
+      usesLegacyDirectShell = false
     } else if keyboard, let script = row.originalInlineAppleScript, case let .inline(original) = script.source {
       source = original
       nonce = nil
@@ -149,7 +162,16 @@ public enum InlineShellApproval {
       location: location.snapshotDigest(for: Data()), configuration: address.configurationID,
       group: address.groupID, workflow: address.workflowID, command: workflow.commands[index].id,
     )
+    let hasContextVariables = !usesLegacyDirectShell && executableShellArguments == nil &&
+      !Command.ContextVariable.referenced(in: source).isEmpty
+    if let compiled {
+      let digest = SHA256.hash(data: Data((source + "\0").utf8) + compiled.bytes)
+      return Review(source: source, usesLegacyDirectShell: false, executableShellArguments: nil, compiledAppleScript: compiled,
+                    revision: document.source, grant: Grant(key: key, nonce: nil, sourceDigest: Data(digest),
+                                                            policy: "manual/compiled-applescript/no-origin/v1", documentDigest: Data(SHA256.hash(data: document.source))))
+    }
     let policy = executableShellArguments != nil ? "shell-file/headless/path-trust/inherited-environment/v1" :
+      hasContextVariables ? "literal-inline-shell/context-environment/v1" :
       usesLegacyDirectShell ? "legacy-direct-inline-shell/inherited-environment/v1" : "literal-inline-shell/no-host-interpolation/v1"
     let digestInput = usesLegacyDirectShell || executableShellArguments != nil ? Data((policy + "\0" + source).utf8) : Data(source.utf8)
     return Review(source: source, usesLegacyDirectShell: usesLegacyDirectShell, executableShellArguments: executableShellArguments, revision: document.source, grant: Grant(
@@ -175,11 +197,16 @@ public enum InlineShellApproval {
           let current = try? FileSystem.RevisionedFile.read(at: location.url), current == review.revision
     else { return nil }
 
+    if let snapshot = review.compiledAppleScript,
+       (try? AppleScript.CompiledFileSnapshot(at: snapshot.path).bytes) != snapshot.bytes { return nil }
     return review.source
   }
 
   private static func update(_ review: Review, at location: ConfigurationLocation, approve: Bool) throws {
     guard matches(review, location) else { throw Failure.wrongLocation }
+
+    if approve, let snapshot = review.compiledAppleScript,
+       (try? AppleScript.CompiledFileSnapshot(at: snapshot.path).bytes) != snapshot.bytes { throw Failure.invalidStore }
 
     try FileSystem.RevisionedFile.update(at: sidecar(for: location, review: review), checking: review.revision, of: location.url) { bytes in
       var entries = try grants(from: bytes)

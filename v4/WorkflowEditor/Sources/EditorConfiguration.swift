@@ -29,6 +29,8 @@ final class EditorConfiguration {
     let name: String
     let review: InlineShellApproval.Review
     let keyboardReview: InlineShellApproval.Review?
+    let isManuallyApproved: Bool
+    let isKeyboardApproved: Bool
   }
 
   enum ShellReviewError: Error {
@@ -255,7 +257,11 @@ final class EditorConfiguration {
     let keyboard = InlineShellApproval.keyboardReview(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID)
     guard let review = InlineShellApproval.review(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID) ?? keyboard else { return nil }
 
-    return ShellReviewDraft(revision: revision, name: row.name, review: review, keyboardReview: keyboard)
+    return ShellReviewDraft(
+      revision: revision, name: row.name, review: review, keyboardReview: keyboard,
+      isManuallyApproved: InlineShellApproval.approvedSource(for: review, at: location) != nil,
+      isKeyboardApproved: keyboard.flatMap { InlineShellApproval.approvedSource(for: $0, at: location) } != nil,
+    )
   }
 
   func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false) throws {

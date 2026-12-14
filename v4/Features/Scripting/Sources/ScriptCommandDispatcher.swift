@@ -1,3 +1,4 @@
+import Commands
 import FileSystem
 import Foundation
 import RuntimeEnvironment
@@ -20,7 +21,7 @@ public actor ScriptCommandDispatcher {
   /// The same AppleScript executor is retained for all requests and cache invalidation.
   @MainActor public init(_ environment: RuntimeEnvironment.Mode) {
     let appleScript = AppleScript.Executor(environment)
-    routes = Routes(
+    var configured = Routes(
       appleScriptInline: { source, key in try appleScript.execute(source, key: key) },
       appleScriptFile: { path, key in
         try await appleScript.execute(FilePath(path), key: key)
@@ -40,6 +41,16 @@ public actor ScriptCommandDispatcher {
         try ShellScript.Executor(environment).execute([ShellScript.Builder(environment).buildReviewedShellFile(arguments)])
       },
     )
+    configured.contextShell = { source, context in
+      try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(source, contextEnvironment: context))
+    }
+    configured.reviewedAppleScriptFile = { try appleScript.executeReviewed($0) }
+    routes = configured
+  }
+
+  @MainActor public func executeReviewedAppleScriptFile(_ snapshot: AppleScript.CompiledFileSnapshot) throws -> String? {
+    try Task.checkCancellation()
+    return try routes.reviewedAppleScriptFile(snapshot)
   }
 
   public func clearAppleScriptCache() async {
@@ -47,14 +58,24 @@ public actor ScriptCommandDispatcher {
   }
 
   /// Resolve consent on this actor immediately before dispatching the exact source.
-  public func executeReviewedInlineShell(usesLegacyDirectShell: Bool, executableShellArguments: [String]? = nil, source: @Sendable () throws -> String) throws -> String? {
+  public func executeReviewedInlineShell(
+    usesLegacyDirectShell: Bool, executableShellArguments: [String]? = nil, environment: [String: String] = [:],
+    source: @Sendable () throws -> String,
+  ) throws -> String? {
     try Task.checkCancellation()
-    let route = usesLegacyDirectShell ? routes.legacyDirectShellInline : routes.shellInline
     let approvedSource = try source()
-    let output: String? = if let executableShellArguments {
-      try routes.reviewedShellFile(executableShellArguments)
+    let output: String?
+    if let executableShellArguments {
+      output = try routes.reviewedShellFile(executableShellArguments)
+    } else if !usesLegacyDirectShell, !Command.ContextVariable.referenced(in: approvedSource).isEmpty {
+      let names = Set(Command.ContextVariable.referenced(in: approvedSource).map(\.rawValue))
+      guard names == Set(environment.keys), environment.values.allSatisfy({ !$0.isEmpty && !$0.utf8.contains(0) })
+      else { throw CocoaError(.executableLoad) }
+
+      output = try routes.contextShell(approvedSource, environment)
     } else {
-      try route(approvedSource)
+      let route = usesLegacyDirectShell ? routes.legacyDirectShellInline : routes.shellInline
+      output = try route(approvedSource)
     }
     try Task.checkCancellation()
     return output

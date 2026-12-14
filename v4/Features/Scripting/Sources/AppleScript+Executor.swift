@@ -1,5 +1,6 @@
 import AppleScriptRuntime
 import Cocoa
+import OSAKit
 import RuntimeEnvironment
 import System
 
@@ -80,6 +81,19 @@ public extension AppleScript {
         try Task.checkCancellation()
         throw error
       }
+    }
+
+    public func executeReviewed(_ snapshot: CompiledFileSnapshot) throws -> String? {
+      try Task.checkCancellation()
+      try beginExecution()
+      defer { finishExecution() }
+      let script = try snapshot.load()
+      try Task.checkCancellation()
+      var error: NSDictionary?
+      let result = script.executeAndReturnError(&error)
+      guard error == nil else { throw CocoaError(.executableLoad) }
+
+      return result?.stringValue
     }
 
     private func executeCached(_ script: AppleScriptRuntime.NSAppleScript,

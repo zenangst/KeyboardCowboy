@@ -264,7 +264,7 @@ public enum ConfigurationReader {
       case "runShortcut": return try .shortcut(decode(payload))
       case "scriptCommand":
         let command: Command.Script = try decode(payload)
-        return command.isSupportedInlineAppleScript ? .script(command) : .unsupported
+        return command.isSupportedInlineAppleScript || command.isSupportedAppleScriptFile ? .script(command) : .unsupported
       case "mouseCommand":
         let command: Command.Mouse = try decode(payload)
         return command.isSupportedSavedClick ? .mouse(command) : .unsupported

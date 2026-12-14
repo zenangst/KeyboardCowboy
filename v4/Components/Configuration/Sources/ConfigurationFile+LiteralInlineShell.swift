@@ -38,8 +38,13 @@ extension ConfigurationReader {
               try edits.append((content, encoder.encode(ConfigurationDocument.CommandRow.Content.uiElement(command))))
               continue
             }
+            if let command = row.reviewedAppleScriptFile {
+              try edits.append((content, encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))))
+              continue
+            }
             guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
-                  shell.command.meta.notification == .capsule || shell.command.source == .path(shell.source)
+                  shell.command.meta.notification == .capsule || shell.command.source == .path(shell.source) ||
+                  !Command.ContextVariable.referenced(in: shell.source).isEmpty
             else { continue }
 
             let command = shell.command
@@ -87,7 +92,7 @@ extension ConfigurationReader {
 public extension ConfigurationFile {
   static func isValidLiteralInlineShellSource(_ source: String) -> Bool {
     guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !source.utf8.contains(0),
-          Command.ContextVariable.referenced(in: source).isEmpty, !source.contains("$LAST_KEY")
+          Command.ContextVariable.referenced(in: source).allSatisfy(\.usesDocument), !source.contains("$LAST_KEY")
     else { return false }
     guard source.hasPrefix("#!"), let firstLine = source.split(separator: "\n").first else { return true }
 

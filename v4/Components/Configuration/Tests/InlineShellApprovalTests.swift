@@ -278,7 +278,6 @@ struct InlineShellApprovalTests {
     #"{"inline":{"_0":" "}}"#,
     #"{"inline":{"_0":"before\u0000after"}}"#,
     #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,
-    #"{"inline":{"_0":"printf '%s' \"$FILEPATH\""}}"#,
     #"{"inline":{"_0":"printf '$LAST_KEY_CODE'"}}"#,
     ##"{"inline":{"_0":"#!/usr/bin/osascript -l JavaScript\nno-op"}}"##,
     #"{"inline":{"_0":"ok","_0":"duplicate"}}"#,
@@ -318,6 +317,19 @@ struct InlineShellApprovalTests {
       payload.replacingOccurrences(of: #""sh""#, with: #"{"appleScript":{"variant":"jxa"}}"#),
     )
     #expect(fixture.review(jxa.document) == nil)
+  }
+
+  @Test func `plans context-variable shell only with a distinct approval policy`() async throws {
+    let fixture = try Fixture()
+    let source = #"printf '%s' "$FILEPATH" "#
+    let document = try await fixture.enroll(["first"])
+    let updated = try await fixture.edit(document, to: source)
+    let review = try #require(fixture.review(updated))
+    try InlineShellApproval.approve(review, at: fixture.location)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == source)
+    let store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.sidecar)) as? [String: Any])
+    let entries = try #require(store["entries"] as? [[String: Any]])
+    #expect(entries.first?["policy"] as? String == "literal-inline-shell/context-environment/v1")
   }
 
   @Test func `plans top level shell with row identity and excludes other origins`() async throws {

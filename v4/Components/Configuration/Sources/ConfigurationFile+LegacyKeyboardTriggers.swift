@@ -310,15 +310,15 @@ extension ConfigurationFile {
         if shellOnly {
           if !requiresActivationReview, envelope.count == 1, let fields, Set(fields.keys) == ["shortcuts", "allowRepeat"],
              let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(), repeats as? Bool == false,
-             (1 ... 2).contains(raw.count), signatures.count == shortcuts.count, Set(raw.flatMap(\.keys)).isSubset(of: ["id", "key", "modifiers"]),
-             shortcuts.allSatisfy({ !$0.modifiers.isEmpty }), signatures.allSatisfy({ $0.keyCode <= 50 }),
+             (1 ... 4).contains(raw.count), signatures.count == shortcuts.count, Set(raw.flatMap(\.keys)).isSubset(of: ["id", "key", "modifiers"]),
+             raw.count > 2 || shortcuts.allSatisfy({ !$0.modifiers.isEmpty }), signatures.allSatisfy({ $0.keyCode <= 50 }),
              scope.supported, counts[workflow.id] == 1,
              workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
              workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
              workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
              workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-             (workflow.execution == "serial" && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
+             ((workflow.execution == "serial" || (raw.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
                workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
              (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
                workflow.executionSupport.isRunnable)
@@ -424,6 +424,10 @@ extension ConfigurationFile {
       compiledSharedRules.append(rule)
       sharedRule?(rule)
     }
+    // A script may fill an unavailable leaf, never create or reorder a shared prefix.
+    var reservations: [KeyboardTriggers.Rule] = []
+    let installed = shellOnly ? approvedImportedKeyboardRoutes(layout: layout) { reservations.append($0) } : [:]
+    let installedRoots = Set(installed.values.filter { $0.claimsSharedPrefix == true }.compactMap { $0.keys.first?.signature })
     for (root, var family) in claims where !reviewedCodes.contains(root.keyCode) {
       if family.count == 1, let claim = family.first, let route = timedReplacements[claim.id],
          continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty, workspaceRootFlags[root.keyCode] == nil,
@@ -432,6 +436,24 @@ extension ConfigurationFile {
         continue
       }
       if shellOnly {
+        if installedRoots.contains(root) {
+          let globals = family.filter { $0.bundle == nil }
+          for claim in globals {
+            guard claim.literalShell, claim.eligibleScope, claim.unconditional, !claim.preferred,
+                  let path = claim.path, path.count > 2, var route = claim.route,
+                  globals.last(where: { $0.path == path })?.id == claim.id,
+                  !globals.contains(where: { $0.path != path && ($0.path?.starts(with: path) == true || path.starts(with: $0.path ?? [])) }),
+                  (1 ..< path.count).allSatisfy({ length in globals.last(where: { $0.path?.starts(with: path.prefix(length)) == true })?.plainPrefix == true }),
+                  let rule = reservations.first(where: { $0.workflowID == claim.id && $0.allowedBundleIdentifiers.isEmpty }),
+                  !rule.isAvailable, !rule.retainWhileModifierHeld, rule.signature == root,
+                  rule.continuation.elementsEqual(path.dropFirst()) else { continue }
+
+            route.claimsSharedPrefix = true
+            route.excludedBundleIdentifiers = rule.disallowedBundleIdentifiers.isEmpty ? nil : rule.disallowedBundleIdentifiers.sorted()
+            result[claim.id] = route
+          }
+          continue
+        }
         guard workspaceRootFlags[root.keyCode] == nil,
               family.count == 1 || !family.contains(where: \.preferred),
               family.allSatisfy({ $0.unconditional && $0.hasExactScope }) else { continue }
