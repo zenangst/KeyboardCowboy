@@ -143,9 +143,11 @@ final class KeyboardActivation {
       originalLayout = layout
       var sharedRules: [KeyboardTriggers.Rule] = []
       let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
-      guardedInputIDs = Set(approved.compactMap { $0.value.textDigest != nil || $0.value.keyboardPairDigest != nil ? $0.key : nil })
+      guardedInputIDs = Set(approved.compactMap { id, route in
+        route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ? id : nil
+      })
       repeatableInputIDs = Set(approved.compactMap { id, route in
-        route.dispatchesRepeat == true && (route.keyboardPairDigest != nil || route.menuHoldDuration != nil) ? id : nil
+        route.dispatchesRepeat == true && (guardedInputIDs.contains(id) || route.menuHoldDuration != nil) ? id : nil
       })
       guardedInputIDs.formUnion(repeatableInputIDs)
       menuIDs = Set(file.configurations
@@ -304,7 +306,7 @@ final class KeyboardActivation {
 
       return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
                    disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
-                   continuation: route.keys.dropFirst().map(\.signature), allowRepeat: false,
+                   continuation: route.keys.dropFirst().map(\.signature), passthrough: route.menuPassthrough == true, allowRepeat: false,
                    holdDuration: route.prefixHoldMilliseconds.map { .milliseconds($0) },
                    keepLastPartialMatch: route.prefixHoldMilliseconds != nil && route.generatedKeyboardSequence != nil)
     }
@@ -557,10 +559,13 @@ final class KeyboardActivation {
         case .unrelated: break
         }
       }
+      // Passthrough menus own repeats, but never the physical release.
+      let menuRepeat = event.type == .keyDown && event.isRepeat && PeekKey(event).map { heldRepeats[$0] != nil } == true
       if let code = UInt16(exactly: event.keyCode),
          leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat,
                                   keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
-                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) {
+                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) || menuRepeat
+      {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
@@ -601,6 +606,7 @@ final class KeyboardActivation {
         }
         return false
       }
+      if event.type == .keyUp, let key = PeekKey(event) { heldRepeats.removeValue(forKey: key) }
       if physicalDown, event.logicalKeyCode == kVK_Tab,
          event.event.flags.contains(.maskControl), !secureInput(),
          matchShared(event, false) {
@@ -859,9 +865,9 @@ final class KeyboardActivation {
 
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
     if pending == nil || continuingImportedHold,
-       matchImported(event, app: app, physical: rawSignature == signature,
-                     tabDecorated: tabDecorated, physicalFlags: physicalFlags, isContinuation: isContinuation) == .suppress
-    { return false }
+       let disposition = matchImported(event, app: app, physical: rawSignature == signature,
+                                       tabDecorated: tabDecorated, physicalFlags: physicalFlags, isContinuation: isContinuation)
+    { return disposition == .passThrough }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
                                layoutIsCurrent: originalLayout?.isCurrent == true) {
@@ -954,7 +960,9 @@ final class KeyboardActivation {
               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalHoldEvent(event, app: app) else { return .passThrough }
 
         if repeatableInputIDs.contains(id), let key = PeekKey(event) {
-          leader.own(keyCode: signature.keyCode, keyboardType: key.keyboardType, sourcePID: 0)
+          if decision?.disposition == .suppress {
+            leader.own(keyCode: signature.keyCode, keyboardType: key.keyboardType, sourcePID: 0)
+          }
           heldRepeats[key] = (id, app, signature.workflowSignature.flags)
         }
         enqueue(id, pid: app.processIdentifier) { id, _ in await run(id, app) }
@@ -970,7 +978,9 @@ final class KeyboardActivation {
         enqueue(id, pid: app.processIdentifier, run: run)
       }
     }
-    return decision?.disposition
+    // A passthrough match is final. Falling through resets its repeat state.
+    if case .exact = decision?.match { return decision?.disposition }
+    return decision?.disposition == .suppress ? .suppress : nil
   }
 
   private func canRunSharedDestination(_ id: String) -> Bool {

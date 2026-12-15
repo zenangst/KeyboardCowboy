@@ -19,6 +19,8 @@ public extension KeyboardTriggers {
     public let isWorkflowEnabled: Bool
     /// An unavailable continuation reserves a saved path but cannot dispatch a workflow.
     public let isAvailable: Bool
+    /// This leaf can complete an owned path but cannot make its prefix runnable.
+    public let requiresOwnedPrefix: Bool
     public let retainWhileModifierHeld: Bool
 
     static let globalBundleIdentifier = "*"
@@ -44,10 +46,12 @@ public extension KeyboardTriggers {
       releaseAfter: Duration? = nil,
       leaderKey: Bool = false,
       isAvailable: Bool = true,
+      requiresOwnedPrefix: Bool = false,
       retainWhileModifierHeld: Bool = false,
     ) {
       self.workflowID = workflowID
       self.isAvailable = isAvailable
+      self.requiresOwnedPrefix = requiresOwnedPrefix
       self.retainWhileModifierHeld = retainWhileModifierHeld
       self.signature = signature
       self.continuation = continuation

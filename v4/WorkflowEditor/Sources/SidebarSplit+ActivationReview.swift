@@ -111,6 +111,12 @@ extension SidebarSplit {
               .font(.caption)
           } else if let tap = route.keyTap {
             Text("Sends \(tap.display) once in \(route.scopeDescription).").font(.caption)
+          } else if route.sharedMenuLeaf == true {
+            let cadence = route.dispatchesRepeat == true ? "repeats while held" : "runs once"
+            Text("Selects the menu item in \(route.scopeDescription) only after another shortcut has claimed the prefix. The final key \(cadence).").font(.caption)
+          } else if route.menuPassthrough == true {
+            let cadence = route.dispatchesRepeat == true ? "repeats while held" : "runs once"
+            Text("Passes the key press and release through to \(route.scopeDescription). The menu action \(cadence); key repeats are consumed.").font(.caption)
           } else if route.menuHoldDuration != nil {
             if let delay = route.prefixHoldMilliseconds {
               Text("Hold the first key for \(delay) ms, then press the second key to select the menu item in \(route.scopeDescription).").font(.caption)

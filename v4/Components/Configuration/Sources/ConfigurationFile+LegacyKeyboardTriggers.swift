@@ -51,6 +51,8 @@ public extension ConfigurationFile {
     public internal(set) var newWindowIncomingPath: [Key]?
     public internal(set) var dispatchesRepeat: Bool?
     public internal(set) var menuHoldDuration: Double?
+    public internal(set) var menuPassthrough: Bool?
+    public internal(set) var sharedMenuLeaf: Bool?
     public internal(set) var switchSpaceBundleIdentifier: String?
     public internal(set) var application: Command.Application?
     public internal(set) var applicationMenu: ApplicationMenu?
@@ -68,6 +70,15 @@ public extension ConfigurationFile {
     public internal(set) var retainWhileModifierHeld: Bool?
     public internal(set) var requiredSharedContinuations: [String]?
     public internal(set) var requiredSharedPrecedingKey: Key?
+
+    fileprivate func expandsMenuScope(of saved: Self) -> Bool {
+      guard sharedMenuLeaf == true,
+            Set(excludedBundleIdentifiers ?? []).isStrictSubset(of: Set(saved.excludedBundleIdentifiers ?? [])) else { return false }
+
+      var previous = self
+      previous.excludedBundleIdentifiers = saved.excludedBundleIdentifiers
+      return previous == saved
+    }
   }
 
   var hasImportedKeyboardRoutes: Bool {
@@ -116,7 +127,9 @@ public extension ConfigurationFile {
     let routes = legacyKeyboardRoutes(layout: layout, requireMarker: false)
     for w in configurations[0].groups[g].workflows.indices {
       let workflow = configurations[0].groups[g].workflows[w]
-      guard workflow.importedKeyboardRoute == nil, let route = routes[workflow.id] else { continue }
+      guard let route = routes[workflow.id] else { continue }
+
+      if let saved = workflow.importedKeyboardRoute, !route.expandsMenuScope(of: saved) { continue }
 
       configurations[0].groups[g].workflows[w].importedKeyboardRoute = route
       requiresActivationReview = true
@@ -156,7 +169,7 @@ extension ConfigurationFile {
 
     let routes = legacyKeyboardRoutes(layout: layout, requireMarker: false).filter {
       $0.value.claimsSharedPrefix != true && $0.value.keyboardPairDigest == nil && $0.value.menuHoldDuration == nil &&
-        !($0.value.replacement != nil && $0.value.guardedIncomingPaths != nil)
+        $0.value.menuPassthrough == nil && !($0.value.replacement != nil && $0.value.guardedIncomingPaths != nil)
     }
     let held = legacyKeyboardRoutes(layout: layout, requireMarker: false, heldOnly: true)
     guard !routes.isEmpty || !held.isEmpty else { return }
@@ -374,7 +387,14 @@ extension ConfigurationFile {
           ((shortcuts.count == 1 && !shortcuts[0].modifiers.isEmpty) ||
             (shortcuts.count == 2 && shortcuts.allSatisfy(\.modifiers.isEmpty))) &&
           (workflow.legacyLeaderDelay ?? 0) > 0 && workflow.originalMenuBar != nil
-        let menu = ordinaryChord || scopedMenuSequence || timedMenu ? workflow.originalMenuBar : nil
+        let passthroughMenu = scope.supported && scope.bundle != nil && shortcuts.count == 1 &&
+          fields?["passthrough"] as? Bool == true && CFGetTypeID(fields?["passthrough"] as CFTypeRef) == CFBooleanGetTypeID() &&
+          fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat", "passthrough"]) } == true &&
+          workflow.originalMenuBar != nil
+        let sharedMenuLeaf = group.rule == nil && shortcuts.count == 3 &&
+          root.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue &&
+          shortcuts.dropFirst().allSatisfy(\.modifiers.isEmpty) && workflow.originalMenuBar != nil
+        let menu = ordinaryChord || scopedMenuSequence || timedMenu || passthroughMenu || sharedMenuLeaf ? workflow.originalMenuBar : nil
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
@@ -448,14 +468,14 @@ extension ConfigurationFile {
           if timedMenu { timedSequences[workflow.id]?.menuHoldDuration = fields["holdDuration"] as? Double }
         } else if envelope.count == 1, let fields,
                   Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
-                  (timedMenu && signatures.count == 1) ||
+                  passthroughMenu || (timedMenu && signatures.count == 1) ||
                   (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])) ||
                   (replacement != nil && workflow.legacyLeaderDelay != nil && scope.supported && scope.claims.count == 1 &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])),
                   fields["allowRepeat"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
                   signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
-                  signatures.allSatisfy({ $0.keyCode <= 50 }) || (timedMenu && root.keyCode == kVK_Escape) ||
+                  signatures.allSatisfy({ $0.keyCode <= 50 }) || ((timedMenu || passthroughMenu) && root.keyCode == kVK_Escape) ||
                   (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil) ||
                   (text != nil && signatures.count == 2 && root.keyCode == kVK_Escape && signatures[1].keyCode <= 50),
                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
@@ -466,7 +486,7 @@ extension ConfigurationFile {
                   applicationSequence || text != nil || pair != nil ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil {
-          let dispatchesRepeat = ((replacement != nil || pair != nil || timedMenu) && fields["allowRepeat"] as? Bool != false) ||
+          let dispatchesRepeat = ((replacement != nil || pair != nil || timedMenu || passthroughMenu || sharedMenuLeaf) && fields["allowRepeat"] as? Bool != false) ||
             (keyboardSequence != nil && repeatGeneratedSequence)
           route = ImportedKeyboardRoute(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
@@ -478,6 +498,8 @@ extension ConfigurationFile {
           switchSpaceBundleIdentifier: (spaceOpen ?? webAppOpen)?.application.bundleIdentifier, application: hide, applicationMenu: applicationMenu, systemAction: systemAction)
           route?.textDigest = text
           route?.keyboardPairDigest = pair
+          if passthroughMenu { route?.menuPassthrough = true }
+          if sharedMenuLeaf { route?.sharedMenuLeaf = true }
           // Queued taps without an ordinary app scope still need an exact prior review.
           if keyTap != nil, !ordinaryScopedChord, workflow.importedKeyboardRoute != route { route = nil }
           // The two original Space actions predate this review field.
@@ -624,7 +646,7 @@ extension ConfigurationFile {
                 }) else { continue }
 
           if continuations.contains(nil) {
-            if menu.menuHoldDuration == nil { overlappingMenus.append((claim, menu)) }
+            if menu.menuHoldDuration == nil, menu.menuPassthrough == nil { overlappingMenus.append((claim, menu)) }
           }
           else if !requireMarker || claim.marker == menu { result[claim.id] = menu }
         }
@@ -663,14 +685,29 @@ extension ConfigurationFile {
           return bundle
         })
         let reservedScopes = Set(family.compactMap(\.bundle)).subtracting(ownedScopes).union(incomingApps)
+        // The scoped rule owns the first stroke. A global menu may complete a
+        // different branch, but cannot arm the root if the scoped rule is unavailable.
+        let menuOwners = scoped.compactMapValues { peers -> KeyboardTriggers.Signature? in
+          guard peers.count == 1, let owner = peers.first, owner.plainPrefix,
+                owner.menu != nil || owner.sharedDestinationSequence?.dispatchesRepeat == true,
+                let path = owner.path, path.count > 1 else { return nil }
+
+          return path[1]
+        }
         let retain = globals.contains(where: \.applicationDestination)
         for claim in globals {
           guard let path = claim.path else { continue }
 
           let shadowed = ownedScopes.filter { scope in scoped[scope]?.contains { $0.path == path } == true }
-          let excluded = reservedScopes.union(shadowed)
+          var excluded = reservedScopes.union(shadowed)
 
           var route = claim.functionDestination ? claim.route : nil
+          if !retain, claim.menu?.sharedMenuLeaf == true, claim.plainPrefix,
+             !globals.contains(where: { $0.path != path && ($0.path?.starts(with: path) == true || path.starts(with: $0.path ?? [])) })
+          {
+            route = claim.menu
+            excluded = excluded.filter { incomingApps.contains($0) || menuOwners[$0] == nil || menuOwners[$0] == path[1] }
+          }
           // Timing belongs to the last partial owner at each physical prefix.
           for length in 1 ..< path.count where globals.last(where: { $0.path?.starts(with: path.prefix(length)) == true })?.plainPrefix != true {
             route = nil
@@ -679,10 +716,16 @@ extension ConfigurationFile {
           route?.claimsSharedPrefix = true
           route?.retainWhileModifierHeld = retain ? true : nil
           route?.excludedBundleIdentifiers = excluded.isEmpty ? nil : excluded.sorted()
+          // Keep existing narrower reviews intact until the user reviews the expansion.
+          if requireMarker, let saved = claim.marker, route?.expandsMenuScope(of: saved) == true {
+            route = saved
+            excluded = Set(saved.excludedBundleIdentifiers ?? [])
+          }
           let approved = route != nil && (!requireMarker || claim.marker == route)
           if approved { result[claim.id] = route }
           addSharedRule(.init(workflowID: claim.id, signature: root, disallowedBundleIdentifiers: excluded,
-                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved, retainWhileModifierHeld: retain))
+                              continuation: Array(path.dropFirst()), allowRepeat: false, isAvailable: approved,
+                              requiresOwnedPrefix: route?.sharedMenuLeaf == true, retainWhileModifierHeld: retain))
           if retain, !excluded.isEmpty {
             // A retained global prefix can enter a shadowed scope before the next press.
             addSharedRule(.init(workflowID: claim.id, signature: root, allowedBundleIdentifiers: excluded,
@@ -1074,13 +1117,20 @@ extension ConfigurationFile {
           .min(by: { $0.display < $1.display })
         else { continue }
 
-        if !passive, !session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) {
+        // A newly reachable menu must not release the other reserved leaves of a scoped leader.
+        let menuBranch = timedSequences[claim.id]?.leaderKey == true && reviewedShared.values.contains {
+          $0.sharedMenuLeaf == true && $0.matchesScope(bundle) && $0.keys[0].signature == first && $0.keys[1].signature == root
+        }
+        if !passive, menuBranch || !session.reservesContinuation(first, followedBy: root, bundle: bundle, canRunWorkflow: { reviewedShared[$0] != nil }) {
           // A scoped prefix can exclude global destinations without freeing their incoming paths.
           guard timedSequences[claim.id]?.leaderKey == true else { continue }
 
           let blocked = compiledSharedRules.compactMap { rule -> KeyboardTriggers.Rule? in
             guard rule.signature == first, rule.continuation.first == root,
-                  rule.disallowedBundleIdentifiers.contains(bundle) else { return nil }
+                  rule.disallowedBundleIdentifiers.contains(bundle),
+                  !compiledSharedRules.contains(where: {
+                    $0.signature == first && $0.continuation == rule.continuation && $0.allowedBundleIdentifiers.contains(bundle)
+                  }) else { return nil }
 
             return .init(workflowID: rule.workflowID, signature: first, allowedBundleIdentifiers: [bundle],
                          continuation: rule.continuation, allowRepeat: false, isAvailable: false)

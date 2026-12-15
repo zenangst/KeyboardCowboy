@@ -6,7 +6,7 @@ public extension KeyboardTriggers {
     public init(rules: [Rule]) {
       let enabled = rules.filter { $0.isGroupEnabled && $0.isWorkflowEnabled }
       rulesBySignature = Dictionary(grouping: enabled, by: \.signature)
-      rootsWithUnavailableContinuations = Set(enabled.lazy.filter { !$0.isAvailable && !$0.isSingleKey }.map(\.signature))
+      rootsWithUnavailableContinuations = Set(enabled.lazy.filter { (!$0.isAvailable || $0.requiresOwnedPrefix) && !$0.isSingleKey }.map(\.signature))
     }
 
     /// App-specific bindings precede global bindings; within each scope, active mode order
@@ -45,7 +45,7 @@ public extension KeyboardTriggers {
       }
       let checksAvailability = rootsWithUnavailableContinuations.contains(first) || canRunWorkflow != nil
       func available(_ rule: Rule) -> Bool {
-        rule.isAvailable && (canRunWorkflow?(rule.workflowID) ?? true)
+        rule.isAvailable && (!rule.requiresOwnedPrefix || (ownsPrefix && !isPartial(rule))) && (canRunWorkflow?(rule.workflowID) ?? true)
       }
       guard var rule = Self.winner(in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
                                    isFallback: usesWildcard, isPartial: isPartial, accepting: matchesPath) else { return (.noMatch, nil) }
