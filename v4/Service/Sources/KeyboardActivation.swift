@@ -33,7 +33,7 @@ final class KeyboardActivation {
   private var desktopIDs: Set<String> = []
   private var menuIDs: Set<String> = []
   private var guardedInputIDs: Set<String> = []
-  private var repeatablePairIDs: Set<String> = []
+  private var repeatableInputIDs: Set<String> = []
   private var menuContinuations: [String: [String]] = [:]
   private var heldFocusIDs: Set<String> = []
   private var desktopPending = false
@@ -144,7 +144,10 @@ final class KeyboardActivation {
       var sharedRules: [KeyboardTriggers.Rule] = []
       let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
       guardedInputIDs = Set(approved.compactMap { $0.value.textDigest != nil || $0.value.keyboardPairDigest != nil ? $0.key : nil })
-      repeatablePairIDs = Set(approved.compactMap { $0.value.keyboardPairDigest != nil && $0.value.dispatchesRepeat == true ? $0.key : nil })
+      repeatableInputIDs = Set(approved.compactMap { id, route in
+        route.dispatchesRepeat == true && (route.keyboardPairDigest != nil || route.menuHoldDuration != nil) ? id : nil
+      })
+      guardedInputIDs.formUnion(repeatableInputIDs)
       menuIDs = Set(file.configurations
         .flatMap(\.groups)
         .flatMap(\.workflows)
@@ -503,7 +506,7 @@ final class KeyboardActivation {
           enqueue(id, pid: app.processIdentifier) { id, pid in await runShell(id, pid, review) }
         } else if menuIDs.contains(id) || guardedInputIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
           if guardedInputIDs.contains(id), !sameTarget { return true }
-          if repeatablePairIDs.contains(id), let key = PeekKey(event) {
+          if repeatableInputIDs.contains(id), let key = PeekKey(event) {
             heldRepeats[key] = (id, app, signature.workflowSignature.flags)
           }
           enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
@@ -562,23 +565,23 @@ final class KeyboardActivation {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
           } else if event.isRepeat, let run = binding?.run {
-            let pair = repeatablePairIDs.contains(repeatBinding.id)
+            let guarded = repeatableInputIDs.contains(repeatBinding.id)
             // Owned repeats arrive before the normal remap pass. Recheck the current modifier layer.
-            if pair {
+            if guarded {
               guard remap(event), Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
                     !forwardsContinuation(), !requiresRemapping || isRemapping else { return false }
             }
             guard Self.signature(for: event)?.flags == repeatBinding.flags else { return false }
 
-            if pair || sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
+            if guarded || sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
               // Busy repeats are dropped, not queued past key-up.
-              let available = pair ? pending == nil && canPost() : canRunSharedDestination(repeatBinding.id)
+              let available = guarded ? pending == nil && canPost() : canRunSharedDestination(repeatBinding.id)
               if available, isPhysicalPrefixEvent(event, app: repeatBinding.target) {
                 enqueue(repeatBinding.id, pid: repeatBinding.target.processIdentifier) { [weak self] id, pid in
                   guard let self, heldRepeats[key]?.id == id, frontmost() == repeatBinding.target,
                         !repeatBinding.target.isTerminated else { return }
 
-                  if pair { await binding?.runMatchedMenu?(id, repeatBinding.target) }
+                  if guarded { await binding?.runMatchedMenu?(id, repeatBinding.target) }
                   else { await run(id, pid) }
                 }
               }
@@ -950,7 +953,7 @@ final class KeyboardActivation {
         guard let run = binding?.runMatchedMenu, let physicalFlags,
               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalHoldEvent(event, app: app) else { return .passThrough }
 
-        if repeatablePairIDs.contains(id), let key = PeekKey(event) {
+        if repeatableInputIDs.contains(id), let key = PeekKey(event) {
           leader.own(keyCode: signature.keyCode, keyboardType: key.keyboardType, sourcePID: 0)
           heldRepeats[key] = (id, app, signature.workflowSignature.flags)
         }
@@ -1071,7 +1074,7 @@ final class KeyboardActivation {
     desktopIDs.removeAll()
     menuIDs.removeAll()
     guardedInputIDs.removeAll()
-    repeatablePairIDs.removeAll()
+    repeatableInputIDs.removeAll()
     menuContinuations.removeAll()
     guardedHoldRoots.removeAll()
     heldFocusIDs.removeAll()

@@ -50,6 +50,7 @@ public extension ConfigurationFile {
     public internal(set) var newWindowTiling: Command.WindowTiling.Kind?
     public internal(set) var newWindowIncomingPath: [Key]?
     public internal(set) var dispatchesRepeat: Bool?
+    public internal(set) var menuHoldDuration: Double?
     public internal(set) var switchSpaceBundleIdentifier: String?
     public internal(set) var application: Command.Application?
     public internal(set) var applicationMenu: ApplicationMenu?
@@ -154,7 +155,7 @@ extension ConfigurationFile {
     guard let layout = try? await KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return }
 
     let routes = legacyKeyboardRoutes(layout: layout, requireMarker: false).filter {
-      $0.value.claimsSharedPrefix != true && $0.value.keyboardPairDigest == nil &&
+      $0.value.claimsSharedPrefix != true && $0.value.keyboardPairDigest == nil && $0.value.menuHoldDuration == nil &&
         !($0.value.replacement != nil && $0.value.guardedIncomingPaths != nil)
     }
     let held = legacyKeyboardRoutes(layout: layout, requireMarker: false, heldOnly: true)
@@ -163,6 +164,7 @@ extension ConfigurationFile {
     for g in configurations[0].groups.indices {
       for w in configurations[0].groups[g].workflows.indices {
         let id = configurations[0].groups[g].workflows[w].id
+        if routes[id]?.replacement != nil, configurations[0].groups[g].workflows[w].commands.count > 1 { continue }
         configurations[0].groups[g].workflows[w].importedKeyboardRoute = routes[id]
         if let route = held[id], let delay = configurations[0].groups[g].workflows[w].legacyLeaderDelay {
           configurations[0].groups[g].workflows[w].keyboardSequenceActivation = Self.heldSequence(route, delay: delay)
@@ -224,6 +226,8 @@ extension ConfigurationFile {
     var precedingKeys: [KeyboardTriggers.Signature: [ImportedKeyboardRoute.Key]] = [:]
     var incomingPaths: [KeyboardTriggers.Signature: [(bundle: String?, path: [ImportedKeyboardRoute.Key]?)]] = [:]
     var scopedExactReplacements: [String: ImportedKeyboardRoute] = [:]
+    var repeatingKeys: [String: ImportedKeyboardRoute] = [:]
+    var timedPrefixes: [KeyboardTriggers.Signature: (bundle: String, key: ImportedKeyboardRoute.Key)] = [:]
     var reservedRoots: [WorkflowRoot] = []
     var reviewedCodes: Set<UInt16> = []
     var workspaceRootFlags: [UInt16: Set<UInt64>] = [:]
@@ -265,7 +269,8 @@ extension ConfigurationFile {
            signatures.allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }) ||
            ((scope.bundle != nil || signatures.count == 2) && scope.claims.count == 1 && !preferred.contains(group.id) &&
              root.workflowSignature.flags != 0 && signatures.allSatisfy { $0.workflowSignature.flags == root.workflowSignature.flags } &&
-             Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]))
+             (Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
+               (scope.bundle != nil && signatures.count == 2 && Set(fields.keys) == ["shortcuts", "holdDuration"])))
         {
           let path: [ImportedKeyboardRoute.Key] = zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
@@ -275,6 +280,10 @@ extension ConfigurationFile {
              fields["allowRepeat"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true
           {
             incomingPath = path
+          } else if let bundle = scope.bundle, scope.claims.count == 1, !preferred.contains(group.id),
+                    Set(fields.keys) == ["shortcuts", "holdDuration"], workflow.legacyLeaderDelay != nil, path.count == 2
+          {
+            timedPrefixes[signatures[1]] = (bundle, path[0])
           } else if scope.bundle != nil, scope.claims.count == 1, !preferred.contains(group.id),
                     Set(fields.keys) == ["shortcuts", "holdDuration"], workflow.legacyLeaderDelay != nil,
                     Set(signatures).count == 3
@@ -343,7 +352,15 @@ extension ConfigurationFile {
         let text = scope.supported && scope.claims.count == 1 && (1 ... 2).contains(shortcuts.count) &&
           !shortcuts[0].modifiers.isEmpty && fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat"]) } == true
           ? workflow.originalTextDigest : nil
-        let replacement = signatures.count == 1 ? workflow.originalReplacement(layout: layout, allowFixed: scope.supported, allowDelay: ordinaryScopedChord) : nil
+        // With repeat enabled v3 forwards each edge of the single enabled key, not a complete tap.
+        var binding = workflow
+        if ordinaryScopedChord, scope.claims.count == 1, !shortcuts[0].modifiers.isEmpty,
+           fields?["allowRepeat"] as? Bool != false, workflow.commands.count > 1,
+           workflow.commands.allSatisfy({ $0.kind == "keyboardCommand" })
+        {
+          binding.commands = workflow.commands.filter(\.isEffectivelyEnabled)
+        }
+        let replacement = signatures.count == 1 ? binding.originalReplacement(layout: layout, allowFixed: scope.supported, allowDelay: ordinaryScopedChord) : nil
         let keyTap = signatures.count == 1 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalKeyTap(layout: layout) : nil
         let spaceOpen = group.rule == nil && signatures.count == 1 && fields?["allowRepeat"] as? Bool == false
@@ -351,7 +368,13 @@ extension ConfigurationFile {
         let webAppOpen = signatures.count == 2 && fields?["allowRepeat"] as? Bool == false
           ? workflow.originalSwitchSpaceWebApp : nil
         let systemAction = signatures.count == 1 ? workflow.originalSystemAction?.kind : nil
-        let menu = ordinaryChord || scopedMenuSequence ? workflow.originalMenuBar : nil
+        // v3 dispatches exact menu chords before its delay scheduler. Only a partial starts a hold.
+        let timedMenu = scope.supported && scope.bundle != nil && fields?["holdDuration"] != nil &&
+          fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"]) } == true &&
+          ((shortcuts.count == 1 && !shortcuts[0].modifiers.isEmpty) ||
+            (shortcuts.count == 2 && shortcuts.allSatisfy(\.modifiers.isEmpty))) &&
+          (workflow.legacyLeaderDelay ?? 0) > 0 && workflow.originalMenuBar != nil
+        let menu = ordinaryChord || scopedMenuSequence || timedMenu ? workflow.originalMenuBar : nil
         let isMenu = menu != nil
         let webSequence = signatures.count == 2 &&
           workflow.originalOpenDestination?.literalURL?.scheme == "https"
@@ -414,7 +437,7 @@ extension ConfigurationFile {
                   counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
                   raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode, signatures.allSatisfy({ $0.keyCode <= 50 }),
-                  workflow.originalOpenDestination?.literalURL?.scheme == "https" ||
+                  timedMenu || workflow.originalOpenDestination?.literalURL?.scheme == "https" ||
                   (keyboardSequence != nil && fields["leaderKey"] == nil && fields["keepLastPartialMatch"] as? Bool == true &&
                     signatures.allSatisfy { $0.workflowSignature.flags == 0 })
         {
@@ -422,15 +445,18 @@ extension ConfigurationFile {
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "), code: signature.keyCode, flags: signature.flags)
           }, bundleIdentifier: bundle, generatedKeyboardSequence: keyboardSequence,
           prefixHoldMilliseconds: workflow.legacyLeaderDelay, leaderKey: fields["leaderKey"] as? Bool)
+          if timedMenu { timedSequences[workflow.id]?.menuHoldDuration = fields["holdDuration"] as? Double }
         } else if envelope.count == 1, let fields,
                   Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
+                  (timedMenu && signatures.count == 1) ||
                   (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])) ||
                   (replacement != nil && workflow.legacyLeaderDelay != nil && scope.supported && scope.claims.count == 1 &&
                     Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])),
                   fields["allowRepeat"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
                   signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
-                  signatures.allSatisfy({ $0.keyCode <= 50 }) || (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil) ||
+                  signatures.allSatisfy({ $0.keyCode <= 50 }) || (timedMenu && root.keyCode == kVK_Escape) ||
+                  (ordinaryScopedChord && KeyCodeSystem.keypad.contains(Int(root.keyCode)) && replacement != nil) ||
                   (text != nil && signatures.count == 2 && root.keyCode == kVK_Escape && signatures[1].keyCode <= 50),
                   raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
                   scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil),
@@ -440,7 +466,7 @@ extension ConfigurationFile {
                   applicationSequence || text != nil || pair != nil ||
                   (preferred.contains(group.id) && workflow.hasNativeImportedKeyboardAction),
                   workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil {
-          let dispatchesRepeat = ((replacement != nil || pair != nil) && fields["allowRepeat"] as? Bool != false) ||
+          let dispatchesRepeat = ((replacement != nil || pair != nil || timedMenu) && fields["allowRepeat"] as? Bool != false) ||
             (keyboardSequence != nil && repeatGeneratedSequence)
           route = ImportedKeyboardRoute(keys: zip(shortcuts, signatures).map { shortcut, signature in
             .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
@@ -459,8 +485,15 @@ extension ConfigurationFile {
             route?.windowFocusKind = kind
           }
           // v3 rewrites an exact single-key replacement before consulting the hold scheduler.
-          if fields["holdDuration"] != nil, !sharedDestinationSequence {
+          if timedMenu {
+            route?.menuHoldDuration = fields["holdDuration"] as? Double
+          } else if fields["holdDuration"] != nil, !sharedDestinationSequence {
             timedReplacements[workflow.id] = route
+            route = nil
+          } else if let replacement, workflow.commands.count > 1 {
+            if ![kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(replacement.code)) {
+              repeatingKeys[workflow.id] = route
+            }
             route = nil
           } else if replacement != nil, case let .keyboardSequence(sequence) = workflow.commands.first?.content,
                     root.keyCode > 50 || sequence.meta.delay != nil {
@@ -590,7 +623,9 @@ extension ConfigurationFile {
                     .allSatisfy { $0.unconditional && $0.hasExactScope }
                 }) else { continue }
 
-          if continuations.contains(nil) { overlappingMenus.append((claim, menu)) }
+          if continuations.contains(nil) {
+            if menu.menuHoldDuration == nil { overlappingMenus.append((claim, menu)) }
+          }
           else if !requireMarker || claim.marker == menu { result[claim.id] = menu }
         }
       }
@@ -794,6 +829,22 @@ extension ConfigurationFile {
       {
         let continuations = blockedScopes.union(wildcardContinuationScopes)
         let byBundle = Dictionary(grouping: family, by: \.bundle)
+        for claim in family {
+          guard var route = repeatingKeys[claim.id], let bundle = claim.bundle,
+                byBundle[bundle]?.last?.id == claim.id, globals.isEmpty,
+                family.allSatisfy({ $0.hasExactScope && $0.path == [root] }),
+                wildcardContinuationScopes.isEmpty else { continue }
+
+          if let replacementGuard {
+            route.guardedIncomingPaths = [replacementGuard]
+          } else if continuationScopes[root]?.contains(nil) == true { continue }
+          else if continuationScopes[root]?.contains(bundle) == true {
+            guard let prefix = timedPrefixes[root], prefix.bundle == bundle, incomingPaths[root]?.count == 1 else { continue }
+
+            route.guardedPrecedingKeys = [prefix.key]
+          }
+          if !requireMarker || claim.marker == route { result[claim.id] = route }
+        }
         for claim in family where claim.scopedTerminal && claim.bundle != nil {
           // The global replacement below excludes every app with its own exact root.
           guard exactGlobals || (claim.route?.keyboardPairDigest != nil && globals.count == 1 &&

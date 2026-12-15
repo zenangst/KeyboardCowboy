@@ -630,6 +630,72 @@ struct LegacyKeyboardMigrationTests {
     #expect(picks.count == 2)
   }
 
+  @Test(arguments: [true, false])
+  func `reviewed menu timing distinguishes exact chords from held prefixes`(repeats: Bool) async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
+    let chord = #"{"key":"g","modifiers":["@"]}"#
+    let options = repeats ? #""holdDuration":0.1,"# : #""holdDuration":0.1,"allowRepeat":false,"#
+    let draft = try await imported([
+      row("exact", chord, command: menu, options: options),
+      row("prefix", #"{"key":"b"},{"key":"c"}"#, command: menu, options: #""holdDuration":0.1,"allowRepeat":false,"#),
+      row("invalid", #"{"key":"v","modifiers":["@"]}"#, command: menu, options: #""holdDuration":true,"#),
+      row("pass", #"{"key":"x","modifiers":["@"]}"#, command: menu, options: #""holdDuration":0.1,"passthrough":true,"#),
+    ], bundle: bundle)
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    #expect(file.requiresActivationReview)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(Set(routes.keys) == ["exact", "prefix"])
+    let exact = try #require(routes["exact"])
+    #expect(exact.menuHoldDuration == 0.1 && exact.prefixHoldMilliseconds == nil)
+    #expect((exact.dispatchesRepeat == true) == repeats)
+    let prefix = try #require(routes["prefix"])
+    let delay = try #require(prefix.prefixHoldMilliseconds)
+    #expect(delay == Int(0.1 * 1.15 * 1000))
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let root = prefix.keys[0].signature
+    #expect(session.keyDown(root, isRepeat: false, bundle: bundle, at: .zero).match == .partial)
+    #expect(session.keyUp(root, at: .milliseconds(delay - 1)).replayTaps == [root])
+    #expect(session.keyDown(root, isRepeat: false, bundle: bundle, at: .seconds(1)).match == .partial)
+    #expect(session.keyDown(prefix.keys[1].signature, isRepeat: false, bundle: bundle, at: .seconds(1) + .milliseconds(delay)).match == .exact("prefix"))
+
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var picks: [String] = []
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing captured target") }, runMatchedMenu: { id, target in
+                       #expect(target == app)
+                       picks.append(id)
+                     })
+    let context = try #require(tap)
+    let key = exact.keys[0]
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+    event.flags = .init(rawValue: key.flags)
+    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    for index in 0 ... 1 {
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: Int64(index))
+      #expect(context.deliver(type: .keyDown, event: event) == nil)
+      let deadline = ContinuousClock.now + .seconds(2)
+      while picks.count <= index, index == 0 || repeats, ContinuousClock.now < deadline { await Task.yield() }
+    }
+    event.type = .keyUp
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+    _ = context.deliver(type: .keyUp, event: event)
+    await Task.yield()
+    #expect(picks == (repeats ? ["exact", "exact"] : ["exact"]))
+  }
+
   @Test func `retired stage modifier migrates without bypassing original shortcut review`() async throws {
     let staged = open.replacingOccurrences(of: #""action":"open""#, with: #""action":"open","modifiers":["addToStage"]"#)
     let draft = try await imported([

@@ -439,14 +439,66 @@ struct OriginalRebindingTests {
     }
   }
 
+  @Test(arguments: ["plain", "global", "timed"])
+  func `a reviewed repeating key ignores disabled siblings until reenabled`(incoming: String) async throws {
+    let timed = incoming == "timed"
+    let rule = timed ? #""rule":{"allowedBundleIdentifiers":["org.example.Source"]},"# : ""
+    let delay = timed ? #""holdDuration":0.05,"# : ""
+    let group = #",{"id":"other","name":"Other",\#(rule)"workflows":[{"id":"seq","name":"Sequence","trigger":{"keyboardShortcuts":{\#(delay)"shortcuts":[{"key":"b","modifiers":["^"]},{"key":"g","modifiers":["^"]}]}}}]}"#
+    let unused = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"x"}]}}},"meta":{"id":"unused","enabled":false,"name":"Disabled"}}}"#
+    let draft = try await fixture(competingGroup: incoming == "plain" ? "" : group, repeatField: timed ? #""allowRepeat":true,"# : "",
+                                  output: timed ? #"{"key":"d","modifiers":["@"]}"# : #"{"key":"⇟"}"#,
+                                  modifiers: #"["^"]"#, sibling: unused, siblingFirst: !timed)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    let commands = file.configurations[0].groups[0].workflows[0].commands
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    file = try #require(await ConfigurationWriter.prepareActivationApproval(in: pending).document.file)
+    let saved = file.configurations[0].groups[0].workflows[0].commands
+    #expect(saved.map { $0.legacyPayload?.source } == commands.map { $0.legacyPayload?.source })
+    #expect(saved.filter(\.isEffectivelyEnabled).map(\.id) == ["step"])
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    let route = try #require(routes["w"])
+    #expect(route.dispatchesRepeat == true && route.keyTap == nil)
+    #expect((route.guardedIncomingPaths != nil) == (incoming == "global"))
+    let key = try #require(route.keys.first)
+    let output = try #require(route.replacement)
+    #expect(Int(output.code) == (timed ? kVK_ANSI_D : kVK_PageDown))
+    var input = Input()
+    input.rebind.replace(with: routes)
+    let flags = CGEventFlags(rawValue: key.flags)
+    if timed {
+      let prefix = try #require(route.guardedPrecedingKeys?.first)
+      _ = try input.edge(.keyDown, physical: prefix.code, flags: flags, bundle: bundle)
+      let leaf = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle)
+      #expect(leaf?.getIntegerValueField(.keyboardEventKeycode) == Int64(key.code))
+      _ = try input.edge(.keyUp, physical: key.code, flags: [], bundle: bundle)
+      _ = try input.edge(.keyUp, physical: prefix.code, flags: [], bundle: bundle)
+    }
+    let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle)
+    #expect(down?.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code))
+    _ = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle, repeatKey: true)
+    #expect(input.repeats.count == 1)
+    let up = try input.edge(.keyUp, physical: key.code, flags: [], bundle: bundle)
+    #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code))
+    try file.setCommandEnabled(true, commandID: "unused", at: .init(configurationID: "c", groupID: "g", workflowID: "w"))
+    let edited = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    let reapproved = try #require(await ConfigurationWriter.prepareActivationApproval(in: edited).document.file)
+    #expect(reapproved.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+  }
+
   private func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
                        output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
                        rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
-                       key: String = "g", commandMeta: String = "") async throws -> ConfigurationWriter.LegacyImport {
+                       key: String = "g", commandMeta: String = "", sibling: String? = nil, siblingFirst: Bool = false) async throws -> ConfigurationWriter.LegacyImport
+  {
     let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
     let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}"#
     let ruleField = rule.map { #""rule":\#($0),"# } ?? ""
-    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",\#(ruleField)"workflows":[\#(preceding){"id":"w","name":"Replace","trigger":\#(trigger),"commands":[\#(command)]}]}\#(competingGroup)]}]"#
+    let commands = sibling.map { siblingFirst ? $0 + "," + command : command + "," + $0 } ?? command
+    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",\#(ruleField)"workflows":[\#(preceding){"id":"w","name":"Replace","trigger":\#(trigger),"commands":[\#(commands)]}]}\#(competingGroup)]}]"#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }

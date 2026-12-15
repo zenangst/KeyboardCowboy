@@ -111,6 +111,13 @@ extension SidebarSplit {
               .font(.caption)
           } else if let tap = route.keyTap {
             Text("Sends \(tap.display) once in \(route.scopeDescription).").font(.caption)
+          } else if route.menuHoldDuration != nil {
+            if let delay = route.prefixHoldMilliseconds {
+              Text("Hold the first key for \(delay) ms, then press the second key to select the menu item in \(route.scopeDescription).").font(.caption)
+            } else {
+              let cadence = route.dispatchesRepeat == true ? "repeats while held" : "does not repeat"
+              Text("Selects the menu item immediately in \(route.scopeDescription), as in v3; \(cadence).").font(.caption)
+            }
           } else {
             Text("Consumes matching key-downs in \(route.scopeDescription).")
               .font(.caption)

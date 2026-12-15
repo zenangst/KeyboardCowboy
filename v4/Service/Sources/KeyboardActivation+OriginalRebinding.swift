@@ -12,14 +12,19 @@ extension KeyboardActivation {
 
     private var routes: [KeyboardTriggers.Signature: [Route]] = [:]
     private var held: [PeekKey: Route] = [:]
+    private var prefixKeys: Set<KeyboardTriggers.Signature> = []
+    private var pressedPrefixes: [PeekKey: (signature: KeyboardTriggers.Signature, bundle: String)] = [:]
     private var repeating: (physical: PeekKey, bundle: String)?
-    var isDraining: Bool { !held.isEmpty }
+    var isDraining: Bool { !held.isEmpty || !pressedPrefixes.isEmpty }
     var isInstalled: Bool { !routes.isEmpty }
 
     mutating func replace(with approved: [String: Route]) {
       cancelRepeat()
       routes.removeAll()
+      prefixKeys.removeAll()
+      pressedPrefixes.removeAll()
       for route in approved.values where route.replacement != nil && route.keys.count == 1 {
+        if let keys = route.guardedPrecedingKeys { prefixKeys.formUnion(keys.map(\.signature)) }
         if let source = route.keys.first { routes[source.signature, default: []].append(route) }
       }
     }
@@ -29,11 +34,15 @@ extension KeyboardActivation {
     mutating func lostStream() {
       cancelRepeat()
       held.removeAll()
+      pressedPrefixes.removeAll()
     }
 
     mutating func discardPair(for input: MachPortSystem.InterceptedEvent) {
       cancelRepeat()
-      if let key = PeekKey(input) { held.removeValue(forKey: key) }
+      if let key = PeekKey(input) {
+        held.removeValue(forKey: key)
+        pressedPrefixes.removeValue(forKey: key)
+      }
     }
 
     @MainActor mutating func receive(
@@ -48,6 +57,7 @@ extension KeyboardActivation {
       let event = input.event
       guard let physical = PeekKey(input) else { return .unhandled }
 
+      if input.type == .keyUp { pressedPrefixes.removeValue(forKey: physical) }
       if input.type == .keyUp, let replacement = held.removeValue(forKey: physical)?.replacement {
         guard event.type == .keyUp else { return .unhandled }
 
@@ -73,9 +83,16 @@ extension KeyboardActivation {
       if held[physical]?.dispatchesRepeat == true { return .suppress }
       held.removeValue(forKey: physical)
       guard event.type == .keyDown, let bundle, !bundle.isEmpty,
-            let signature = KeyboardTriggers.Signature(eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue),
-            let matches = matchingRoutes(signature, bundle: bundle),
+            let signature = KeyboardTriggers.Signature(eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue) else { return .unhandled }
+
+      // A timed leader can stay down longer than the ordinary sequence timeout.
+      if prefixKeys.contains(signature) { pressedPrefixes[physical] = (signature, bundle) }
+      guard let matches = matchingRoutes(signature, bundle: bundle),
             matches.count == 1, let route = matches.first, let replacement = route.replacement, mayBegin() else { return .unhandled }
+
+      if let keys = route.guardedPrecedingKeys, pressedPrefixes.values.contains(where: { prefix in
+        prefix.bundle == bundle && keys.contains { $0.signature == prefix.signature }
+      }) { return .unhandled }
 
       if route.dispatchesRepeat == true { repeating = (physical, bundle) }
       held[physical] = route
