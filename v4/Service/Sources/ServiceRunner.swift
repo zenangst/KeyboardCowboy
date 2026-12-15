@@ -403,6 +403,16 @@ final class ServiceRunner {
         failurePolicy: { _, _, _ in .abort },
         dispatchingNested: Self.notifying(using: presentNotification) { step, request, context, runChild in
           var state = context.snapshot
+          if case let .literalInlineShell(approval) = request.steps.first?.payload,
+             let handoff = approval.review.copyHandoff
+          {
+            try Task.checkCancellation()
+            guard state.handoffIsCurrent?() == true, handoff.layout.isCurrent else { throw RunFailure.staleConfiguration }
+            guard canPost(), step.metadata.id == handoff.start.meta.id || state.lastStepChanged else { throw RunFailure.keyboardTargetChanged }
+
+            // The helper launches recheck consent in the dispatcher. Check it before Copy too.
+            if step.metadata.id == handoff.copy.meta.id { _ = try approval.approvedSource() }
+          }
           if let isCurrent = state.handoffIsCurrent, case .keyboardSequence = request.steps.last?.payload {
             if step.metadata.id == request.steps.last?.metadata.id {
               guard state.lastStepChanged else { return .init(context: context, output: "") }
@@ -620,10 +630,23 @@ final class ServiceRunner {
             default: throw ServiceIPC.Failure.unsupportedWorkflow
             }
 
-            let result = try await makeScriptDispatcher().executeApprovedInlineShell(
-              approval,
-              environment: ServiceWorkflowContext.shellEnvironment(state.contextVariables, source: approval.review.source),
-            )
+            let result: String?
+            if let handoff = approval.review.copyHandoff, let name = handoff.start.meta.variableName {
+              var arguments = handoff.arguments
+              let first = step.metadata.id == handoff.start.meta.id
+              if !first {
+                guard step.metadata.id == handoff.finish.meta.id, let count = context.variables[name] else { throw ServiceIPC.Failure.workflowFailed }
+
+                arguments[arguments.count - 1] = count
+              }
+              result = try await makeScriptDispatcher().executeApprovedInlineShell(approval, environment: [:], arguments: arguments)
+              if first, result?.wholeMatch(of: /[0-9]{1,20}/) == nil { throw ServiceIPC.Failure.workflowFailed }
+            } else {
+              result = try await makeScriptDispatcher().executeApprovedInlineShell(
+                approval,
+                environment: ServiceWorkflowContext.shellEnvironment(state.contextVariables, source: approval.review.source),
+              )
+            }
             output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(step.metadata, output: result)
             changed = true
           case let .mouseClick(command):
@@ -822,6 +845,22 @@ final class ServiceRunner {
       isReplay = true
     } else {
       isReplay = false
+    }
+    if let (location, review) = keyboardShell, let handoff = review.copyHandoff {
+      guard case let .keyboardTrigger(pid) = origin, !fromOriginalBinding, !fromEditor, !isReplay,
+            review.authorizesKeyboardCommand(handoff.start.meta.id, workflow: id, in: configuration),
+            let app = frontmostApplication(), app.processIdentifier == pid,
+            let bundle = app.bundleIdentifier, review.binding?.matchesScope(bundle) == true else { throw .unsupportedWorkflow }
+
+      let approval = ApprovedInlineShell(review: review, location: location, revision: configuration.source)
+      return try await execute(
+        [.init(metadata: handoff.start.meta, payload: .literalInlineShell(approval)),
+         .init(metadata: handoff.copy.meta, payload: .keyboardSequence(handoff.copy)),
+         .init(metadata: handoff.finish.meta, payload: .literalInlineShell(approval))],
+        id: id, lane: .serial, origin: origin,
+        savedRun: (workflowSession, configurationRevision, true, false),
+        inlineShellApprovals: [approval], matchedApplication: app,
+      ).outcome
     }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
@@ -1234,7 +1273,7 @@ final class ServiceRunner {
     var state = RunState(originalFrontmostApplication: originalFrontmostApplication, keystrokeDelivery: keystrokeDelivery())
     if let savedRun {
       let launchesForMenu = if case .launchForMenu = steps.first?.payload { true } else { false }
-      if launchesForMenu || keyboardPair {
+      if launchesForMenu || keyboardPair || inlineShellApprovals.first?.review.copyHandoff != nil {
         state.handoffIsCurrent = { [weak self, revision = savedRun.revision, session = savedRun.session] in
           guard let self else { return false }
 
@@ -1397,9 +1436,9 @@ private enum InlineShellLaunchFailure: Error {
 }
 
 private extension ScriptCommandDispatcher {
-  func executeApprovedInlineShell(_ approval: ApprovedInlineShell, environment: [String: String]) throws -> String? {
+  func executeApprovedInlineShell(_ approval: ApprovedInlineShell, environment: [String: String], arguments: [String]? = nil) throws -> String? {
     do {
-      return try executeReviewedInlineShell(usesLegacyDirectShell: approval.review.usesLegacyDirectShell, executableShellArguments: approval.review.executableShellArguments, environment: environment) {
+      return try executeReviewedInlineShell(usesLegacyDirectShell: approval.review.usesLegacyDirectShell, executableShellArguments: arguments ?? approval.review.executableShellArguments, environment: environment) {
         do throws(ServiceIPC.Failure) { return try approval.approvedSource() }
         catch { throw InlineShellLaunchFailure.authorization(error) }
       }

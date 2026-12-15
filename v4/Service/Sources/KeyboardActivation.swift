@@ -697,6 +697,11 @@ final class KeyboardActivation {
 
               await runShell(id, pid, review)
             }
+          } else if review.copyHandoff != nil {
+            enqueue(id, pid: pid) { [weak self] id, pid in
+              guard let self, frontmost() == app, !app.isTerminated, canPost() else { return }
+              await runShell(id, pid, review)
+            }
           } else if review.usesLegacyDirectShell, review.binding?.keys.count == 1 {
             directPresses = (id, app, 0)
             enqueue(id, pid: pid) { [weak self] id, pid in
@@ -766,6 +771,7 @@ final class KeyboardActivation {
       return .run(id, app, review)
     }
     guard let (id, review) = matches.first, let route = review.binding else { return nil }
+    if review.copyHandoff != nil, !canPost() { return nil }
 
     if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return nil }
     if pending != nil, matches.count == 1, directPresses?.id == id, directPresses?.app == app {

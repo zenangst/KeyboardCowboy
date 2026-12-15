@@ -6,6 +6,15 @@ import KeyCodeSystem
 import ScriptingFeature
 
 public enum InlineShellApproval {
+  public struct CopyHandoff: Sendable {
+    public let start: Command.Script
+    public let copy: Command.KeyboardSequence
+    public let finish: Command.Script
+    public let arguments: [String]
+    public let finalSource: String
+    public let layout: KeyCodeSystem.Layout.LegacyShortcutLookup
+  }
+
   public enum Failure: Error {
     case wrongLocation, invalidStore
   }
@@ -17,6 +26,7 @@ public enum InlineShellApproval {
     public let executableShellArguments: [String]?
     public fileprivate(set) var compiledAppleScript: AppleScript.CompiledFileSnapshot?
     public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
+    public fileprivate(set) var copyHandoff: CopyHandoff?
     public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
     fileprivate let revision: Data
     fileprivate var grant: Grant
@@ -72,6 +82,15 @@ public enum InlineShellApproval {
 
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
+    if workflow.commands.count != 1 {
+      guard workflow.commands.first?.id == row.id, manual.usesLegacyDirectShell,
+            let policy = keyboardPolicy(language: "copy-handoff/decimal-argv/v1", keys: route.keys),
+            let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
+            let handoff = workflow.originalCopyHandoff(layout: layout), route.keys.count == 1, !route.allowedBundles.isEmpty else { return nil }
+
+      review.copyHandoff = handoff
+      review.grant.policy = policy
+    }
     if route.keys.count == 2 {
       review.reservedLeaves = routes.values
         .compactMap { sibling in
@@ -83,13 +102,14 @@ public enum InlineShellApproval {
       let execution: String?
       let trigger: LegacyJSON?
       let row: ConfigurationDocument.CommandRow
+      let handoff: [ConfigurationDocument.CommandRow]?
       let route: ConfigurationFile.ImportedKeyboardRoute
       let groupRule: LegacyJSON?
       let groupEnabled: Bool
       let reserved: [ConfigurationFile.ImportedKeyboardRoute.Key]
     }
     guard let fingerprintInput = try? encoder.encode(Fingerprint(
-      execution: workflow.execution, trigger: workflow.trigger, row: row, route: route,
+      execution: workflow.execution, trigger: workflow.trigger, row: row, handoff: review.copyHandoff == nil ? nil : workflow.commands, route: route,
       groupRule: group.rule, groupEnabled: group.isEnabled, reserved: review.reservedLeaves,
     )) else { return nil }
 

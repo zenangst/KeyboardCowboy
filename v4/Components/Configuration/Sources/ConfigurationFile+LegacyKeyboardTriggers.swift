@@ -381,10 +381,11 @@ extension ConfigurationFile {
              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
              workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
              workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
-             workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-             ((workflow.execution == "serial" || (raw.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
+             let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
+             (raw.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: layout) != nil) ||
+             (workflow.commands.count == 1 && (workflow.execution == "serial" || (raw.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row.editableLiteralInlineShell != nil &&
                workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
-             (["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
+             (workflow.commands.count == 1 && ["serial", "concurrent"].contains(workflow.execution) && row.originalInlineAppleScript != nil &&
                workflow.executionSupport.isRunnable) {
             route = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
               .init(display: (shortcut.modifiers.map(\.rawValue) + [shortcut.key]).joined(separator: " "),
@@ -1133,6 +1134,36 @@ public extension ConfigurationDocument.Workflow {
           original == tiling else { return nil }
 
     return (key, tiling.kind)
+  }
+
+  /// One reviewed helper, first with a literal argument, then with its decimal output as a single argument.
+  internal func originalCopyHandoff(layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> InlineShellApproval.CopyHandoff? {
+    guard execution == "serial", commands.count == 3, commands.allSatisfy(\.isEffectivelyEnabled),
+          Set(commands.map(\.id)).count == 3 else { return nil }
+
+    func script(_ row: ConfigurationDocument.CommandRow) -> Command.Script? {
+      guard row.inlineShellRevision != nil, let payload = row.legacyPayload,
+            let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
+            case let .script(command) = row.content, command == archived, command.meta.id == row.id,
+            command.meta.delay == nil, command.meta.notification == nil else { return nil }
+
+      return command
+    }
+    var middle = self
+    middle.commands = [commands[1]]
+    guard let start = script(commands[0]), case let .inline(source) = start.source,
+          let name = start.meta.variableName, name.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil,
+          let calls = Command.Script.legacyDirectInlineArguments(source), calls.count == 1, let args = calls.first,
+          (2 ... 3).contains(args.count), args.dropLast().allSatisfy(Command.Script.isAbsoluteExecutablePath),
+          source == args.joined(separator: " "),
+          let finish = script(commands[2]), finish.meta.variableName == nil, case let .inline(finalSource) = finish.source,
+          finalSource == args.dropLast().joined(separator: " ") + " $" + name,
+          case let .keyboardSequence(copy) = commands[1].content, copy.meta.id == commands[1].id,
+          copy.meta.notification == nil, copy.meta.variableName == nil, let delay = copy.meta.delay, (1 ... 1000).contains(delay),
+          copy.layoutPlayback?.keys == [.init(label: "c", modifiers: [.command])],
+          middle.originalReplacement(layout: layout, allowFixed: false, allowDelay: true) != nil else { return nil }
+
+    return .init(start: start, copy: copy, finish: finish, arguments: args, finalSource: finalSource, layout: layout)
   }
 
   fileprivate func originalKeyboardPairDigest(layout: KeyCodeSystem.Layout.LegacyShortcutLookup, allowText: Bool) -> Data? {

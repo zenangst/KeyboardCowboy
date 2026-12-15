@@ -64,9 +64,16 @@ private struct ShellReviewSheet: View {
           .textSelection(.enabled)
           .padding(8)
       }
-      .frame(height: 240)
+      .frame(height: draft.keyboardReview?.copyHandoff == nil ? 240 : 100)
       .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
       if let binding = draft.keyboardReview?.binding, !binding.keys.isEmpty {
+        if let handoff = draft.keyboardReview?.copyHandoff {
+          Text("Keyboard approval covers both commands. After ⌘C copies the selection, the shortcut waits \(handoff.copy.meta.delay ?? 0) ms and passes the first command’s number to the command below. The helper can read your clipboard.")
+          ScrollView([.horizontal, .vertical]) {
+            Text(verbatim: handoff.finalSource).font(.body.monospaced()).textSelection(.enabled)
+          }
+          .frame(height: 50)
+        }
         Text(draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved")
           .font(.subheadline.weight(.medium))
         Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
