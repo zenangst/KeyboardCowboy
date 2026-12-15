@@ -561,9 +561,15 @@ final class KeyboardActivation {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
-          } else if event.isRepeat, Self.signature(for: event)?.flags == repeatBinding.flags,
-                    let run = binding?.run {
+          } else if event.isRepeat, let run = binding?.run {
             let pair = repeatablePairIDs.contains(repeatBinding.id)
+            // Owned repeats arrive before the normal remap pass. Recheck the current modifier layer.
+            if pair {
+              guard remap(event), Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
+                    !forwardsContinuation(), !requiresRemapping || isRemapping else { return false }
+            }
+            guard Self.signature(for: event)?.flags == repeatBinding.flags else { return false }
+
             if pair || sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
               // Busy repeats are dropped, not queued past key-up.
               let available = pair ? pending == nil && canPost() : canRunSharedDestination(repeatBinding.id)
@@ -713,7 +719,7 @@ final class KeyboardActivation {
           matchesForward = finishMatch(event, false)
           return
         }
-        let forwards = match(event, rawSignature: rawSignature, isContinuation: isContinuation)
+        let forwards = match(event, rawSignature: rawSignature, physicalFlags: physicalFlags, isContinuation: isContinuation)
         matchesForward = finishMatch(event, forwards)
         if event.type == .keyUp {
           importedSession?.keyUp()
@@ -780,7 +786,9 @@ final class KeyboardActivation {
     return .run(id, app, review)
   }
 
-  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?, isContinuation: Bool) -> Bool {
+  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?,
+                     physicalFlags: CGEventFlags, isContinuation: Bool) -> Bool
+  {
     guard let signature = Self.signature(for: event),
           let app = frontmost()
     else {
@@ -843,7 +851,7 @@ final class KeyboardActivation {
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
     if pending == nil || continuingImportedHold,
        matchImported(event, app: app, physical: rawSignature == signature,
-                     tabDecorated: tabDecorated, isContinuation: isContinuation) == .suppress
+                     tabDecorated: tabDecorated, physicalFlags: physicalFlags, isContinuation: isContinuation) == .suppress
     { return false }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
@@ -911,7 +919,8 @@ final class KeyboardActivation {
   }
 
   private func matchImported(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication?, physical: Bool = false,
-                             tabDecorated: Bool = false, isContinuation: Bool = false) -> KeyboardTriggers.Decision.Disposition? {
+                             tabDecorated: Bool = false, physicalFlags: CGEventFlags? = nil, isContinuation: Bool = false) -> KeyboardTriggers.Decision.Disposition?
+  {
     guard importedSession != nil, binding?.matcher.pendingChordCount == 0,
           let app, originalLayout?.isCurrent == true,
           let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
@@ -932,7 +941,8 @@ final class KeyboardActivation {
     if case let .exact(id) = decision?.match, let run = binding?.run {
       if isContinuation, guardedStandaloneIDs.contains(id) { return .passThrough }
       if guardedInputIDs.contains(id) {
-        guard let run = binding?.runMatchedMenu, physical || tabDecorated, isPhysicalHoldEvent(event, app: app) else { return .passThrough }
+        guard let run = binding?.runMatchedMenu, let physicalFlags,
+              Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalHoldEvent(event, app: app) else { return .passThrough }
 
         if repeatablePairIDs.contains(id), let key = PeekKey(event) {
           leader.own(keyCode: signature.keyCode, keyboardType: key.keyboardType, sourcePID: 0)

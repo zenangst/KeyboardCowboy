@@ -409,18 +409,18 @@ struct LegacyKeyboardMigrationTests {
     #expect(routes["replacement"]?.matchesScope("org.example.Other") == true)
   }
 
-  @Test(arguments: [1, 2, 3])
-  func `reviewed pairs repeat only the held terminal and reserve unavailable siblings`(length: Int) async throws {
+  @Test(arguments: [1, 2, 3], [false, true])
+  func `reviewed pairs repeat only the held terminal and reserve unavailable siblings`(length: Int, remappedControl: Bool) async throws {
     let app = try #require(NSWorkspace.shared.frontmostApplication)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let menu = #"{"menuBarCommand":{"meta":{"id":"start","name":"Menu","enabled":true,"delay":10},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Select All"}}]}}"#
     let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"l","modifiers":["@"]},{"key":"→"}]}}},"meta":{"id":"end","name":"Keys","enabled":true}}}"#
-    let keys = ["g", "a", "b"].prefix(length).map { #"{"key":"\#($0)","modifiers":["@"]}"# }
+    let keys = ["g", "a", "b"].prefix(length).map { #"{"key":"\#($0)","modifiers":["^"]}"# }
     func pair(_ id: String, _ path: [String], _ command: String) -> String {
       row(id, path.joined(separator: ","), command: menu + "," + command)
         .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"serial""#)
     }
-    let terminal = #"{"key":"d","modifiers":["@"]}"#
+    let terminal = #"{"key":"d","modifiers":["^"]}"#
     let blocked = Array(keys.dropLast()) + [terminal]
     var rows = [pair("pair", keys, output), pair("submit", blocked, output.replacingOccurrences(of: "→", with: "↩"))]
     if length > 1 { rows.append(pair("standalone", [terminal], output)) }
@@ -440,7 +440,12 @@ struct LegacyKeyboardMigrationTests {
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
-    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    try keyboard.startRemapping(remap: { event in
+      if remappedControl, let flags = ModifierRemapInput.control.replacingPressedState(in: event.event.flags, with: true) {
+        event.event.flags = flags
+      }
+      return true
+    }, onDisruption: { _ in })
     defer { keyboard.stop(); keyboard.stopRemapping() }
     var actions: [String] = []
     var completed = 0
@@ -466,6 +471,9 @@ struct LegacyKeyboardMigrationTests {
     func send(_ code: UInt16, _ flags: UInt64, up: Bool = false, repeating: Bool = false) throws {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: !up))
       event.flags = CGEventFlags(rawValue: flags)
+      if remappedControl {
+        event.flags = try #require(ModifierRemapInput.control.replacingPressedState(in: event.flags, with: false))
+      }
       event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
       event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
       #expect(context.deliver(type: event.type, event: event) == nil, "code \(code), up \(up)")
