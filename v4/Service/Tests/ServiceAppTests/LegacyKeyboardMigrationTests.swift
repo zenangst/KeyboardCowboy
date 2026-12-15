@@ -680,8 +680,16 @@ struct LegacyKeyboardMigrationTests {
     var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: path).document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["held"] == nil)
-    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     try file.importOriginalKeyboardTriggers(in: "s", layout: layout)
+    let before = file
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    // Reviewing the owner must not silently opt in a previously blocked sibling group.
+    #expect(file.configurations[0].groups[1].workflows[0].importedKeyboardRoute == nil)
+    let groups = await file.newlyAvailableKeyboardGroups(since: before, layout: layout)
+    #expect(groups.triggers == (generated && !keepPartial ? [] : ["Scoped"]))
+    #expect(groups.scripts.isEmpty)
+    try file.importOriginalKeyboardTriggers(in: "s", layout: layout)
+    #expect(await file.newlyAvailableKeyboardGroups(since: before, layout: layout).triggers.isEmpty)
     let approval = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file)))
     file = try #require(approval.document.file)
     var rules: [KeyboardTriggers.Rule] = []
@@ -712,7 +720,7 @@ struct LegacyKeyboardMigrationTests {
       _ = standalone.keyUp(leaf, at: .milliseconds(delay + 3))
       #expect(standalone.keyDown(leaf, isRepeat: false, bundle: scope, at: .milliseconds(delay + 4)).match == .exact("held"))
       var calls = 0
-      let runner = ServiceRunner(frontmostApplication: { app }, recordAction: { action in
+      let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
         guard case let .keyboardSequence(sequence) = action else { Issue.record("Unexpected action"); return }
 
         #expect(sequence == route.generatedKeyboardSequence)

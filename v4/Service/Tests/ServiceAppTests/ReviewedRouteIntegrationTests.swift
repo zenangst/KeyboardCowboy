@@ -70,6 +70,13 @@ struct ReviewedRouteIntegrationTests {
     let pending = try await ConfigurationWriter.prepareEdit(in: imported) {
       try $0.importOriginalKeyboardTriggers(in: "global", layout: layout)
     }.document
+    let before = try #require(imported.file)
+    let after = try #require(pending.file)
+    let groups = await after.newlyAvailableKeyboardGroups(since: before, layout: layout)
+    #expect(groups.scripts == ["Global"])
+    #expect(await after.newlyAvailableKeyboardGroups(since: after, layout: layout).scripts.isEmpty)
+    #expect(after.requiresActivationReview)
+    #expect(!FileManager.default.fileExists(atPath: InlineShellApproval.keyboardApprovalURL(at: location).path))
     let document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     try document.source.write(to: location.url, options: .atomic)
     let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")

@@ -9,6 +9,7 @@ extension SidebarSplit {
     @Environment(EditorConfiguration.self) private var configuration
     let renameGroup: () -> Void
     @State private var importError: String?
+    @State private var reviewMessage: String?
 
     var content: some View {
       VStack {
@@ -34,6 +35,12 @@ extension SidebarSplit {
       ) {
         Button("OK") { importError = nil }
       } message: { Text(importError ?? "") }
+      .alert("More shortcuts are available for review", isPresented: Binding(
+        get: { reviewMessage != nil },
+        set: { if !$0 { reviewMessage = nil } },
+      )) {
+        Button("OK") { reviewMessage = nil }
+      } message: { Text(reviewMessage ?? "") }
     }
 
     private func groupRow(_ group: ConfigurationDocument.Group) -> some View {
@@ -74,6 +81,20 @@ extension SidebarSplit {
                     try await configuration.saveRevision(draft.snapshot, while: { configuration.matches(draft) }) { file in
                       try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
                     }
+                    guard let before = draft.snapshot.file, let saved = configuration.groupEditingSnapshot,
+                          saved.source != draft.snapshot.source, let after = saved.file else { return }
+
+                    let groups = await after.newlyAvailableKeyboardGroups(since: before, layout: layout)
+                    guard configuration.groupEditingSnapshot?.source == saved.source, layout.isCurrent else { return }
+
+                    var sections: [String] = []
+                    if !groups.triggers.isEmpty {
+                      sections.append(String(localized: "Choose “Import Original Keyboard Triggers” in these groups:\n\(groups.triggers.joined(separator: "\n"))"))
+                    }
+                    if !groups.scripts.isEmpty {
+                      sections.append(String(localized: "After configuration approval, use “Review Shell Script” to review keyboard access separately in these groups:\n\(groups.scripts.joined(separator: "\n"))"))
+                    }
+                    if !sections.isEmpty { reviewMessage = sections.joined(separator: "\n\n") }
                   } catch { importError = error.localizedDescription }
                 }
               }

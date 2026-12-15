@@ -79,6 +79,33 @@ public extension ConfigurationFile {
     return legacyKeyboardRoutes(layout: layout, requireMarker: true, sharedRule: sharedRule)
   }
 
+  /// A newly imported prefix can make another group's saved shortcuts eligible for review.
+  @concurrent func newlyAvailableKeyboardGroups(
+    since previous: ConfigurationFile, layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
+  ) async -> (triggers: [String], scripts: [String]) {
+    guard configurations.count == 1 else { return ([], []) }
+
+    let before = previous.legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    let after = legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    func sharedScripts(_ file: ConfigurationFile) -> Set<String> {
+      // Compare post-review eligibility on copies only. This neither reads nor creates grants.
+      var preview = file
+      preview.requiresActivationReview = false
+      let routes = preview.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+      return Set(routes.compactMap { $0.value.claimsSharedPrefix == true ? $0.key : nil })
+    }
+    let addedScripts = sharedScripts(self).subtracting(sharedScripts(previous))
+    var triggers: [String] = []
+    var scripts: [String] = []
+    for group in configurations[0].groups {
+      if group.workflows.contains(where: { $0.importedKeyboardRoute == nil && before[$0.id] == nil && after[$0.id] != nil }) {
+        triggers.append(group.name)
+      }
+      if group.workflows.contains(where: { addedScripts.contains($0.id) }) { scripts.append(group.name) }
+    }
+    return (triggers, scripts)
+  }
+
   mutating func importOriginalKeyboardTriggers(in groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws {
     guard configurations.count == 1, let g = Self.uniqueIndex(groupID, in: configurations[0].groups) else {
       throw ConfigurationWriter.SaveError.groupNotFound
