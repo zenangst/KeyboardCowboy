@@ -9,6 +9,22 @@ import Testing
 
 @MainActor
 struct ReviewedRouteIntegrationTests {
+  @Test func `shell bindings survive metadata updates but not writes or replacements`() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let files = ["workflows.json", "approvals.json"].map { home.appending(path: $0) }
+    for file in files { try Data("{}".utf8).write(to: file) }
+    let revision = try #require(ShellBindingRevision(files: files))
+    try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: files[0].path)
+    #expect(revision.isCurrent)
+    try Data("[]".utf8).write(to: files[0])
+    #expect(!revision.isCurrent)
+    let refreshed = try #require(ShellBindingRevision(files: files))
+    try Data("[]".utf8).write(to: files[1], options: .atomic)
+    #expect(!refreshed.isCurrent)
+  }
+
   @Test func `keyboard shell requires exact current independent consent before consuming`() async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)

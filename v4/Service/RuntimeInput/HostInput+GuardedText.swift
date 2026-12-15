@@ -9,7 +9,7 @@ public extension HostInput {
   @MainActor
   static func insertText(
     _ insertion: Command.Text.Insertion, to app: NSRunningApplication?,
-    using poster: MachPortSystem.KeyboardEventPoster, layouts: KeyboardLayoutSession,
+    using poster: MachPortSystem.KeyboardEventPoster, layouts: KeyboardLayoutSession, requireTextFocus: Bool = false,
   ) async throws -> Bool {
     guard !insertion.input.isEmpty, let app, app.processIdentifier != getpid(),
           let launch = app.launchDate else { return false }
@@ -20,10 +20,13 @@ public extension HostInput {
       let frontmost = NSWorkspace.shared.frontmostApplication
       return frontmost?.processIdentifier == pid && frontmost?.launchDate == launch
     }
-    guard isFrontmost(), let windowID = try await ax.withApplication(processIdentifier: pid, { session -> CGWindowID? in
-      guard let window = try session.focusedWindow() else { return nil }
+    guard isFrontmost(), let (windowID, focus) = try await ax.withApplication(processIdentifier: pid, { session -> (CGWindowID, AccessibilitySystem.Session.TextFocus?)? in
+      guard let window = try session.focusedWindow(), let id = try session.windowIDCandidate(for: window) else { return nil }
 
-      return try session.windowIDCandidate(for: window)
+      if !requireTextFocus { return (id, nil) }
+      guard !IsSecureEventInputEnabled(), let focus = try session.textFocus(in: window) else { return nil }
+
+      return (id, focus)
     }) else { return false }
 
     let verify: @Sendable (AccessibilitySystem.Session) throws -> Void = { session in
@@ -31,7 +34,9 @@ public extension HostInput {
       guard isFrontmost(), let window = try session.focusedWindow(),
             try session.windowIDCandidate(for: window) == windowID else { throw GuardedTextFailure.focusChanged }
 
-      if let field = try session.focusedElementInApplication(),
+      if let focus {
+        guard try session.matchesTextFocus(focus, in: window) else { throw GuardedTextFailure.focusChanged }
+      } else if let field = try session.focusedElementInApplication(),
          (try? session.read(.subrole, of: field)) == kAXSecureTextFieldSubrole as String {
         throw GuardedTextFailure.secureInput
       }
@@ -76,8 +81,15 @@ public extension HostInput {
     case .instant:
       let inserted = try await ax.withApplication(processIdentifier: pid) { session in
         try verify(session)
-        guard let field = try session.focusedElementInApplication(),
-              (try? session.read(.selectedText, of: field)) != nil else { return false }
+        guard let field = try session.focusedElementInApplication() else { return false }
+
+        if requireTextFocus {
+          do {
+            guard try session.isSettable(.selectedText, of: field) else { return false }
+          } catch let error as AccessibilitySystem.Failure where error.kind == .attributeUnsupported {
+            return false
+          }
+        } else if (try? session.read(.selectedText, of: field)) == nil { return false }
 
         try verify(session)
         guard try session.focusedElementInApplication() == field else { throw GuardedTextFailure.focusChanged }

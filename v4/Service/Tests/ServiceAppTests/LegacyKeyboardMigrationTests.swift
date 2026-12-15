@@ -251,6 +251,61 @@ struct LegacyKeyboardMigrationTests {
     }
   }
 
+  @Test(arguments: [#"{"key":"o","modifiers":["r~"]}"#, #"{"key":"⎋","modifiers":["fn"]},{"key":"v","modifiers":["fn"]}"#])
+  func `literal text shortcuts target the captured app and never submit`(keys: String) async throws {
+    let text = #"{"textCommand":{"kind":{"insertText":{"_0":{"input":"ø","mode":"Typing","actions":[],"meta":{"id":"t","name":"Letter","enabled":true}}}}}}"#
+    let submit = text.replacingOccurrences(of: #""actions":[]"#, with: #""actions":["insertEnter"]"#)
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let draft = try await imported([row("letter", keys, command: text), row("submit", #"{"key":"f","modifiers":["@"]}"#, command: submit)],
+                                   bundle: #require(app.bundleIdentifier))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var candidate = try #require(draft.document.file)
+    try candidate.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    let document = try ConfigurationReader.parse(JSONEncoder().encode(candidate))
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+    let file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["submit"] == nil)
+    let route = try #require(routes["letter"])
+    #expect(route.textDigest != nil)
+    var delivered: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+      guard case let .text(insertion) = action else { Issue.record("Unexpected action"); return }
+
+      delivered.append(insertion.input)
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("letter", origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+    }
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing application target") }, runMatchedMenu: { id, target in
+                       do {
+                         _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier), matchedApplication: target)
+                       } catch { Issue.record(error) }
+                     })
+    let context = try #require(tap)
+    for key in route.keys {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = CGEventFlags(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect(context.deliver(type: .keyDown, event: event) == nil)
+      event.type = .keyUp
+      _ = context.deliver(type: .keyUp, event: event)
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while delivered.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(delivered == ["ø"])
+  }
+
   @Test(arguments: [false, true])
   func `scoped menu notifies only after a successful selection`(picked: Bool) async throws {
     let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Done","enabled":true,"notification":"capsule"},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Copy Link"}}]}}"#

@@ -166,6 +166,29 @@ public extension AccessibilitySystem {
       try relatedElement(kAXFocusedUIElementAttribute, of: application)
     }
 
+    /// Opaque across transactions. Only the originating client's serial worker can compare the handle.
+    public struct TextFocus: @unchecked Sendable {
+      fileprivate let queue: DispatchQueue
+      fileprivate let field: Handle
+    }
+
+    public func textFocus(in window: Element) throws -> TextFocus? {
+      guard let field = try focusedElementInApplication(), try self.window(containing: field) == window,
+            try [.textField, .textArea].contains(read(.role, of: field)),
+            try read(.enabled, of: field) else { return nil }
+
+      let subrole = try toleratingMissing(.skipNoValueOrUnsupported) { try read(.subrole, of: field) }
+      guard subrole != kAXSecureTextFieldSubrole else { return nil }
+
+      return try TextFocus(queue: queue, field: handle(for: field))
+    }
+
+    public func matchesTextFocus(_ focus: TextFocus, in window: Element) throws -> Bool {
+      guard focus.queue === queue, let current = try textFocus(in: window) else { return false }
+
+      return current.field == focus.field
+    }
+
     /// Only inspect the focused selection, never other rows or the window's sidebar.
     public func selectedFileURL(in window: Element) throws -> URL? {
       guard let focus = try focusedElementInApplication(), try self.window(containing: focus) == window else { return nil }

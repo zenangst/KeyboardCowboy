@@ -39,6 +39,8 @@ private final class Fixture: AX.Transport {
   var hitPoint: CGPoint?
   var hitIsWindow = false
   var hitHasWindow = false
+  var textField: AX.Handle?
+  var secureField = false
   var selectBothDirectChildren = false
   var secondHasReadableChildren = false
   var nestedHasReadableChildren = false
@@ -74,6 +76,15 @@ private final class Fixture: AX.Transport {
       return .bool(handle == first || handle == nested || (selectBothDirectChildren && handle == second))
     }
     if name == "AXFocusedWindow", handle == app { return .element(second) }
+    if let textField {
+      if name == kAXFocusedUIElementAttribute, handle == app { return .element(textField) }
+      if handle == textField {
+        if name == kAXWindowAttribute { return .element(second) }
+        if name == kAXRoleAttribute { return .string(kAXTextFieldRole) }
+        if name == kAXEnabledAttribute { return .bool(true) }
+        if name == kAXSubroleAttribute, secureField { return .string(kAXSecureTextFieldSubrole) }
+      }
+    }
     if name == kAXFocusedUIElementAttribute, handle == app, selectedFiles != nil { return .element(first) }
     if name == kAXSelectedRowsAttribute, handle == first, let selectedFiles { return .elements(selectedFiles) }
     if name == kAXURLAttribute, handle == nested, selectedFiles != nil { return .url(URL(fileURLWithPath: "/tmp/a file.png")) }
@@ -279,6 +290,20 @@ private func withGeometryFixture(_ test: (Fixture, AX.Session, AX.Element) throw
     defer { session.invalidate() }
     let window = try #require(try session.focusedWindow())
     try test(fixture, session, window)
+  }
+}
+
+@Test func textFocusRejectsAnotherFieldInTheSameWindowAndSecureInput() throws {
+  try withGeometryFixture { fixture, session, window in
+    fixture.textField = fixture.first
+    let focus = try #require(try session.textFocus(in: window))
+    #expect(try session.matchesTextFocus(focus, in: window))
+    fixture.textField = fixture.nested
+    #expect(try !session.matchesTextFocus(focus, in: window))
+    fixture.textField = fixture.first
+    fixture.secureField = true
+    #expect(try session.textFocus(in: window) == nil)
+    #expect(try !session.matchesTextFocus(focus, in: window))
   }
 }
 

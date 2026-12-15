@@ -32,6 +32,7 @@ final class KeyboardActivation {
   private var reviewedAppleScriptTasks: [UUID: Task<Void, Never>] = [:]
   private var desktopIDs: Set<String> = []
   private var menuIDs: Set<String> = []
+  private var textIDs: Set<String> = []
   private var menuContinuations: [String: [String]] = [:]
   private var heldFocusIDs: Set<String> = []
   private var desktopPending = false
@@ -141,6 +142,7 @@ final class KeyboardActivation {
       originalLayout = layout
       var sharedRules: [KeyboardTriggers.Rule] = []
       let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
+      textIDs = Set(approved.compactMap { $0.value.textDigest != nil ? $0.key : nil })
       menuIDs = Set(file.configurations
         .flatMap(\.groups)
         .flatMap(\.workflows)
@@ -497,7 +499,8 @@ final class KeyboardActivation {
           guard sameTarget, let runShell, let bundle = app.bundleIdentifier, review.binding?.matchesScope(bundle) == true else { return true }
 
           enqueue(id, pid: app.processIdentifier) { id, pid in await runShell(id, pid, review) }
-        } else if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
+        } else if menuIDs.contains(id) || textIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
+          if textIDs.contains(id), !sameTarget { return true }
           enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
         } else if let route = sharedDestinations[id]?.importedKeyboardRoute, route.generatedKeyboardSequence != nil {
           if route.dispatchesRepeat == true, let key = PeekKey(event) {
@@ -920,7 +923,11 @@ final class KeyboardActivation {
     if let decision { replay(decision.replayTaps, to: app) }
     if case let .exact(id) = decision?.match, let run = binding?.run {
       if isContinuation, guardedStandaloneIDs.contains(id) { return .passThrough }
-      if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
+      if textIDs.contains(id) {
+        guard let run = binding?.runMatchedMenu, physical || tabDecorated, isPhysicalHoldEvent(event, app: app) else { return .passThrough }
+
+        enqueue(id, pid: app.processIdentifier) { id, _ in await run(id, app) }
+      } else if menuIDs.contains(id), let runMatchedMenu = binding?.runMatchedMenu {
         // A shared prefix with no runnable destination can pass through instead of owning the leaf.
         if let owners = menuContinuations[id],
            !isPhysicalPrefixEvent(event, app: app) || !owners.allSatisfy(canRunSharedDestination) { return .suppress }
@@ -941,6 +948,7 @@ final class KeyboardActivation {
     }
     guard let workflow = sharedDestinations[id] else { return false }
 
+    if textIDs.contains(id) { return pending == nil && canPost() && binding?.runMatchedMenu != nil }
     if menuIDs.contains(id) { return pending == nil && binding?.runMatchedMenu != nil }
     if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return canPost() && pending == nil }
     if workflow.importedKeyboardRoute?.application != nil { return true }
@@ -1034,6 +1042,7 @@ final class KeyboardActivation {
     cancelDesktopDispatch()
     desktopIDs.removeAll()
     menuIDs.removeAll()
+    textIDs.removeAll()
     menuContinuations.removeAll()
     guardedHoldRoots.removeAll()
     heldFocusIDs.removeAll()

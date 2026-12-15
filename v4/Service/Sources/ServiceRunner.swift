@@ -563,7 +563,8 @@ final class ServiceRunner {
           case let .text(insertion):
             let variables = ServiceWorkflowValues.inputVariables(context.variables, snapshot: state.contextVariables)
             let resolved = try ServiceWorkflowValues.resolve(insertion, variables: variables)
-            changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts)
+            let keyboard = if case .keyboardTrigger = request.origin { true } else { false }
+            changed = try await HostInput.insertText(resolved, to: frontmost, using: poster, layouts: layouts, requireTextFocus: keyboard)
           case let .shortcut(id, captureOutput):
             if captureOutput {
               state.commandOutput = try await shortcuts.runCapturingStdout(id.uuidString, cancellation: .checkBeforeLaunch)
@@ -688,7 +689,7 @@ final class ServiceRunner {
         let result = try await dispatch(step, request, context, runChild)
         try Task.checkCancellation()
         switch step.payload {
-        case .menuBar, .originalMenuBar:
+        case .menuBar, .originalMenuBar, .text:
           guard result.snapshot.lastStepChanged else {
             if showedRunning { _ = present(metadata.id, .dismiss) }
             return result
@@ -807,8 +808,9 @@ final class ServiceRunner {
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
        route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
-       route.systemAction != nil || route.applicationMenu != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil {
-      let routeMatches = if route.generatedKeyboardSequence != nil {
+       route.systemAction != nil || route.applicationMenu != nil || route.textDigest != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
+    {
+      let routeMatches = if route.generatedKeyboardSequence != nil || route.textDigest != nil {
         cachedOriginalRoute(id, in: file) == route
       } else {
         (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
@@ -880,6 +882,10 @@ final class ServiceRunner {
 
       steps = [.init(metadata: pair.open.meta, payload: .launchForMenu(pair.open)),
                .init(metadata: pair.menu.meta, payload: .originalMenuBar(pair.menu))]
+    } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute?.textDigest != nil {
+      guard matchedApplication != nil, supported.count == 1, case let .text(text) = supported[0] else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: text.meta, payload: .text(text))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let menu = workflow.originalMenuBar {
       steps = [.init(metadata: menu.meta, payload: .originalMenuBar(menu))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let command = workflow.originalOpenDestination {
