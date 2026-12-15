@@ -13,13 +13,14 @@ public extension HostInput {
 
   static func postKeyboardSequence(
     _ sequence: Command.KeyboardSequence, delivery: KeystrokeDelivery, to application: NSRunningApplication?,
-    using poster: MachPortSystem.KeyboardEventPoster,
+    using poster: MachPortSystem.KeyboardEventPoster, requireOriginalFocus: Bool = false,
   ) async throws -> Bool {
     guard sequence.isValid else { throw SequenceFailure.invalidSequence }
 
     let target = KeyboardProcess(application)
     func stillFocused() -> Bool {
-      delivery.destination(original: target, frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)) != nil
+      let focusPolicy: KeystrokeDelivery = requireOriginalFocus ? .originalApp : delivery
+      return focusPolicy.destination(original: target, frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)) != nil
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
       try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)

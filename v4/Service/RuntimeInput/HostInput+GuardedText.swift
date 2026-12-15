@@ -10,6 +10,7 @@ public extension HostInput {
   static func insertText(
     _ insertion: Command.Text.Insertion, to app: NSRunningApplication?,
     using poster: MachPortSystem.KeyboardEventPoster, layouts: KeyboardLayoutSession, requireTextFocus: Bool = false,
+    retainFocusCheck: (@escaping @MainActor @Sendable () async throws -> Void) -> Void = { _ in },
   ) async throws -> Bool {
     guard !insertion.input.isEmpty, let app, app.processIdentifier != getpid(),
           let launch = app.launchDate else { return false }
@@ -118,6 +119,9 @@ public extension HostInput {
       try await Task.sleep(for: .milliseconds(50))
       try await verifyTarget()
       try postPair(CGKeyCode(kVK_Return))
+    }
+    if requireTextFocus {
+      retainFocusCheck { try await ax.withApplication(processIdentifier: pid, verify) }
     }
     return true
   }
