@@ -652,7 +652,7 @@ final class KeyboardActivation {
       if rebinding.isInstalled || rebinding.isDraining {
         let disposition = rebinding.receive(event, bundle: frontmost()?.bundleIdentifier,
                                             secure: secureInput(),
-                                            mayBegin: !forwardsContinuation() && (!requiresRemapping || isRemapping) && pending == nil && peek == nil && binding?.matcher.pendingChordCount == 0
+                                            mayBegin: !isContinuation && !forwardsContinuation() && (!requiresRemapping || isRemapping) && pending == nil && peek == nil && binding?.matcher.pendingChordCount == 0
                                               && importedSession?.hasPendingPrefix != true && originalLayout?.isCurrent == true)
         switch disposition {
         case let .dispatchRepeat(down):

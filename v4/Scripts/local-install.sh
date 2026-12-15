@@ -88,6 +88,8 @@ fi
 mv "$candidate" "$destination"
 installed=1
 if (( launch )); then
+  # A terminal pane's context would pin later workflow helpers to the installer's Rex session.
+  unset -m 'REX_*' || true
   open "$destination" || fail "Installed $destination, but could not launch it."
 fi
 print -r -- "$destination"

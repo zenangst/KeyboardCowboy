@@ -154,7 +154,8 @@ extension ConfigurationFile {
     guard let layout = try? await KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return }
 
     let routes = legacyKeyboardRoutes(layout: layout, requireMarker: false).filter {
-      $0.value.claimsSharedPrefix != true && $0.value.keyboardPairDigest == nil
+      $0.value.claimsSharedPrefix != true && $0.value.keyboardPairDigest == nil &&
+        !($0.value.replacement != nil && $0.value.guardedIncomingPaths != nil)
     }
     let held = legacyKeyboardRoutes(layout: layout, requireMarker: false, heldOnly: true)
     guard !routes.isEmpty || !held.isEmpty else { return }
@@ -262,7 +263,7 @@ extension ConfigurationFile {
            !signatures.dropFirst().contains(root),
            raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
            signatures.allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }) ||
-           (scope.bundle != nil && scope.claims.count == 1 && !preferred.contains(group.id) &&
+           ((scope.bundle != nil || signatures.count == 2) && scope.claims.count == 1 && !preferred.contains(group.id) &&
              root.workflowSignature.flags != 0 && signatures.allSatisfy { $0.workflowSignature.flags == root.workflowSignature.flags } &&
              Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]))
         {
@@ -771,10 +772,15 @@ extension ConfigurationFile {
       // A standalone action can share a key with a continuation only when every incoming global path is known.
       var blockedScopes = continuationScopes[root, default: []]
       var guards: [[ImportedKeyboardRoute.Key]]?
+      var replacementGuard: [ImportedKeyboardRoute.Key]?
       if blockedScopes.contains(nil), wildcardContinuationScopes.isEmpty, let incoming = incomingPaths[root] {
         let global = incoming.filter { $0.bundle == nil }
         let paths = global.compactMap(\.path)
-        if !paths.isEmpty, paths.count == global.count {
+        // Duplicate global claims still describe one physical path. Never rewrite its second stroke.
+        if let path = paths.first, path.count == 2, incoming.allSatisfy({ $0.bundle == nil && $0.path == path }) {
+          replacementGuard = path
+        }
+        if root.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue, !paths.isEmpty, paths.count == global.count {
           guards = paths.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
           // Scoped copies of the same physical sequence are covered by the same guard.
           blockedScopes = Set(incoming.filter { !paths.contains($0.path ?? []) }.map(\.bundle))
@@ -930,6 +936,17 @@ extension ConfigurationFile {
       for overlapping in scopes.values {
         guard !overlapping.contains(where: { $0.route?.switchSpaceBundleIdentifier != nil }) else { continue }
 
+        if !mixedScopes, !heldOnly, let winner = overlapping.last, var route = winner.route,
+           route.replacement != nil, !route.allowedBundles.isEmpty, let path = replacementGuard,
+           winner.fixedOutput || route.additionalBundleIdentifiers != nil || overlapping.count > 1,
+           workspaceRootFlags[root.keyCode] == nil, !family.contains(where: \.preferred),
+           family.allSatisfy({ $0.unconditional && $0.hasExactScope && $0.path == [root] }),
+           route.allowedBundles.allSatisfy({ scopes[$0]?.last?.id == winner.id })
+        {
+          route.guardedIncomingPaths = [path]
+          if !requireMarker || winner.marker == route { result[winner.id] = route }
+          continue
+        }
         // For exact app entries v3 overwrites earlier rows in saved order, even for unsupported actions.
         if let winner = overlapping.last, let route = winner.route, !route.allowedBundles.isEmpty,
            (!mixedScopes && winner.fixedOutput) || (route.replacement != nil && !family.contains(where: \.preferred) && (mixedScopes || overlapping.count > 1)) {

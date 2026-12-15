@@ -1,8 +1,9 @@
+import AppKit
 import Carbon
-import Configuration
+@testable import Configuration
 import Foundation
 import KeyCodeSystem
-import MachPortSystem
+@testable import MachPortSystem
 @testable import ServiceApp
 import Testing
 
@@ -206,6 +207,55 @@ struct OriginalRebindingTests {
     let group = #",{"id":"other","name":"Global","workflows":[{"id":"sequence","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a"},\#(continuation)]}}}]}"#
     let draft = try await fixture(competingGroup: group, output: #"{"key":"⇞"}"#)
     #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
+  }
+
+  @Test(arguments: [true, false])
+  func `a scoped rewrite leaves the second stroke of a global chord untouched`(fixed: Bool) async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let sequence = #"{"id":"sequence","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"⇥","modifiers":["^"]},{"key":"g","modifiers":["^"]}]}}}"#
+    let duplicate = sequence.replacingOccurrences(of: "sequence", with: "duplicate")
+    let group = #",{"id":"other","name":"Global","workflows":[\#(sequence),\#(duplicate)]}"#
+    let draft = try await fixture(competingGroup: group, repeatField: fixed ? "" : #""allowRepeat":false,"#,
+                                  output: fixed ? #"{"key":"⇞"}"# : #"{"key":"d","modifiers":["@"]}"#,
+                                  rule: #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#, modifiers: #"["^"]"#)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    file = try #require(approved.file)
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["w"])
+    let path = try #require(route.guardedIncomingPaths?.first)
+    try #require(path.count == 2)
+    #expect((route.dispatchesRepeat == true) == fixed)
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected workflow dispatch") })
+    let context = try #require(tap)
+    func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key, expecting code: UInt16) throws {
+      for down in [true, false] {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: down))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        let forwarded = try #require(context.deliver(type: event.type, event: event))
+        #expect(forwarded.getIntegerValueField(.keyboardEventKeycode) == Int64(code))
+      }
+    }
+    try press(path[0], expecting: path[0].code)
+    try press(path[1], expecting: path[1].code)
+    try press(path[1], expecting: #require(route.replacement?.code))
+    file.configurations[0].groups[1].workflows.removeLast()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == route)
+    file.configurations[0].groups.removeLast()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
 
   @Test(arguments: [false, true])
