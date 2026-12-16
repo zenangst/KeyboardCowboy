@@ -17,6 +17,17 @@ struct ServiceApp: App {
       Button(preferences.workflowsEnabled ? "Disable Workflows" : "Enable Workflows") {
         delegate.toggleWorkflows()
       }
+      let modes = delegate.sessionModes
+      if !modes.isEmpty {
+        Menu("Session Modes") {
+          Text("Changes mode state only. No scripts run.")
+          ForEach(modes) { mode in
+            Button(mode.enabled ? "Disable \(mode.name)" : "Enable \(mode.name)") {
+              delegate.toggleSessionMode(mode)
+            }
+          }
+        }
+      }
       Divider()
       Button("Edit Modifier Remaps…") {
         openEditor(arguments: ["--edit-modifier-remaps"])

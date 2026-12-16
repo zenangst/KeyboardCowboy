@@ -49,6 +49,7 @@ public struct ConfigurationDocument: Sendable {
     public var reviewedQuoteLayerTap: ConfigurationFile.ImportedKeyboardRoute?
     public var reviewedOriginalKeyCode: UInt16?
     public internal(set) var importedKeyboardRoute: ConfigurationFile.ImportedKeyboardRoute?
+    public internal(set) var reviewedLayoutConversion: ConfigurationFile.LayoutConversion?
     /// Kept separate so builds without mode support ignore it instead of installing an ordinary chord.
     public var keyboardModeActivation: KeyboardActivation?
     /// Separate from single chords so older Services cannot install the prefix alone.

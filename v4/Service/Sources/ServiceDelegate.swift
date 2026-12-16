@@ -58,6 +58,14 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
   private var configuration: ConfigurationDocument? { runner.configuration }
 
+  var sessionModes: [SessionModeMenu.Item] { runner.sessionModeMenu.items }
+
+  func toggleSessionMode(_ item: SessionModeMenu.Item) {
+    guard !isQuitting, preferences.workflowsEnabled else { return }
+
+    if !runner.toggleSessionMode(item) { NSSound.beep() }
+  }
+
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION

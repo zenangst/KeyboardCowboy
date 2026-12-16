@@ -294,6 +294,29 @@ public extension AccessibilitySystem {
       return menu
     }
 
+    /// The caller must independently verify the original document revision and authorization for this single effect.
+    public func pressRowMenuText(_ value: String, in menu: Element, after source: RowMenuSource,
+                                 owns: (Element) throws -> Bool, isCurrent: () throws -> Bool) throws -> Bool
+    {
+      func target() throws -> Element? {
+        guard try isCurrent(), try shownRowMenu(after: source, owns: owns) == menu else { return nil }
+
+        let matches = try children(of: menu).filter {
+          try read(.role, of: $0).rawValue == kAXStaticTextRole && read(.textValue, of: $0).utf8.elementsEqual(value.utf8)
+        }
+        guard matches.count == 1, let item = matches.first, try owns(item), try parent(of: item) == menu,
+              let window = try window(containing: item), try matchesWindow(source.focus.window, window), try read(.enabled, of: item),
+              try actionNames(on: item).contains(kAXPressAction) else { return nil }
+
+        return item
+      }
+      guard !value.isEmpty, let item = try target(), try target() == item,
+            try shownRowMenu(after: source, owns: owns) == menu, try isCurrent() else { return false }
+
+      try perform(.press, on: item)
+      return true
+    }
+
     /// Verifies the window's own close control, not the purpose of the window or permission to close it.
     public func verifiedCloseButton(for identity: WindowIdentity, owns: (Element) throws -> Bool) throws -> Element? {
       guard let window = try focusedWindow(), try matchesWindow(identity, window), try owns(window),
@@ -306,6 +329,74 @@ public extension AccessibilitySystem {
             try attachedSheets(of: window).isEmpty, try focusedWindow() == window else { return nil }
 
       return button
+    }
+
+    /// The independent provider must throw on uncertainty; nil means confirmed absence. Never retry a partial change.
+    func selectSettingsChoice(_ description: String, pane title: String, open: () throws -> Bool,
+                              settingsWindow: () throws -> Element?, owns: (Element) throws -> Bool,
+                              isCurrent: () -> Bool) throws -> Bool
+    {
+      guard !title.isEmpty, !description.isEmpty, isCurrent(), let original = try focusedWindow(), try owns(original),
+            try attachedSheets(of: original).isEmpty, let before = try uniqueWindowHandles(),
+            try before.contains(handle(for: original)), try settingsWindow() == nil,
+            try uniqueWindowHandles() == before, try focusedWindow() == original, isCurrent(), try open(),
+            isCurrent(), let window = try settingsWindow(), try !before.contains(handle(for: window)) else { return false }
+
+      let expected = try before.union([handle(for: window)])
+      let identity = try windowIdentity(window)
+      guard let close = try verifiedCloseButton(for: identity, owns: owns) else { return false }
+
+      func current() throws -> Bool {
+        try isCurrent() && settingsWindow() == window && uniqueWindowHandles() == expected &&
+          verifiedCloseButton(for: identity, owns: owns) == close && isCurrent()
+      }
+      func pressable(_ item: Element, under parent: Element) throws -> Bool {
+        try owns(item) && self.parent(of: item) == parent && self.window(containing: item) == window &&
+          read(.enabled, of: item) && actionNames(on: item).contains(kAXPressAction)
+      }
+      func pane(selected: Bool) throws -> (selector: Element, contents: Element)? {
+        guard try current() else { return nil }
+
+        let children = try children(of: window)
+        let selectors = try children.filter {
+          try read(.role, of: $0).rawValue == kAXStaticTextRole && read(.textValue, of: $0) == title
+        }
+        let contents = try elements(kAXContentsAttribute, of: window)
+        guard selectors.count == 1, let selector = selectors.first, try pressable(selector, under: window),
+              try read(.selected, of: selector) == selected, contents.count == 1, let group = contents.first,
+              children.filter({ $0 == group }).count == 1, try owns(group), try read(.role, of: group).rawValue == kAXGroupRole,
+              try parent(of: group) == window, try self.window(containing: group) == window else { return nil }
+
+        return (selector, group)
+      }
+      guard let initial = try pane(selected: false), let confirmed = try pane(selected: false),
+            initial == confirmed, try current() else { return false }
+
+      try perform(.press, on: initial.selector)
+      func choice(selected: Bool) throws -> (group: Element, button: Element, active: Element)? {
+        guard let (selector, group) = try pane(selected: true), selector == initial.selector,
+              group != initial.contents else { return nil }
+
+        let buttons = try children(of: group).filter { try read(.role, of: $0) == .button }
+        let matches = try buttons.filter { try read(.accessibilityDescription, of: $0) == description }
+        let active = try buttons.filter { try read(.selected, of: $0) }
+        guard matches.count == 1, let button = matches.first, button != close, try pressable(button, under: group),
+              active.count == 1, let currentChoice = active.first, (currentChoice == button) == selected,
+              currentChoice != close, try owns(currentChoice), try parent(of: currentChoice) == group,
+              try self.window(containing: currentChoice) == window else { return nil }
+
+        return (group, button, currentChoice)
+      }
+      guard let target = try choice(selected: false), let verified = try choice(selected: false),
+            target == verified, try current() else { return false }
+
+      try perform(.press, on: target.button)
+      guard let result = try choice(selected: true), result.group == target.group, result.button == target.button,
+            let final = try choice(selected: true), final == result, try current() else { return false }
+
+      try perform(.press, on: close)
+      return try isCurrent() && settingsWindow() == nil && uniqueWindowHandles() == before &&
+        focusedWindow() == original && owns(original) && attachedSheets(of: original).isEmpty && isCurrent()
     }
 
     public struct TabTransition: @unchecked Sendable {
@@ -417,13 +508,68 @@ public extension AccessibilitySystem {
       return focus
     }
 
+    public struct AddressTransition: @unchecked Sendable {
+      fileprivate let source: WindowIdentity
+      fileprivate let field: Handle
+      fileprivate let windows: Set<Handle>
+    }
+
+    private func uniqueWindowHandles() throws -> Set<Handle>? {
+      let handles = try windows(limit: 128).map { try handle(for: $0) }
+      let unique = Set(handles)
+      return unique.count == handles.count ? unique : nil
+    }
+
+    public func pendingAddressTransition(from source: TextFocus) throws -> AddressTransition? {
+      guard try matchesSelectionSearch(after: source, menuSucceeded: false),
+            let window = try focusedWindow(), try handle(for: window) == source.window,
+            try handle(for: focusedElement()) == source.field, try attachedSheets(of: window).isEmpty,
+            let before = try uniqueWindowHandles(), before.contains(source.window),
+            try uniqueWindowHandles() == before, try matchesSelectionSearch(after: source, menuSucceeded: false),
+            try handle(for: focusedElement()) == source.field else { return nil }
+
+      return try AddressTransition(source: windowIdentity(window), field: source.field, windows: before)
+    }
+
+    /// Read-only. The provider must independently identify the requested profile's window and address field.
+    public func matchesNewAddressField(after transition: AddressTransition, owns: (Element) throws -> Bool,
+                                       destination: () throws -> (window: Element, field: Element)?) throws -> Bool
+    {
+      guard transition.source.queue === queue, try handle(for: application) == transition.source.application,
+            let expected = try destination(), let toolbar = try parent(of: expected.field) else { return false }
+
+      func matches() throws -> Bool {
+        let window = expected.window, field = expected.field
+        let id = try handle(for: window)
+        guard try owns(window), try owns(toolbar), try owns(field),
+              !transition.windows.contains(id), try uniqueWindowHandles() == transition.windows.union([id]),
+              try focusedWindow() == window, try read(.role, of: window) == .window,
+              try attachedSheets(of: window).isEmpty, try handle(for: field) != transition.field,
+              try focusedElementInApplication() == field, try focusedElement() == field,
+              try isEmptySearchField(field, in: window),
+              try parent(of: field) == toolbar, try read(.role, of: toolbar).rawValue == kAXToolbarRole,
+              try parent(of: toolbar) == window, try self.window(containing: toolbar) == window,
+              try children(of: window).filter({ $0 == toolbar }).count == 1,
+              try children(of: toolbar).filter({ $0 == field }).count == 1 else { return false }
+
+        return try focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
+      }
+      guard try matches(), let current = try destination(), current == expected else { return false }
+
+      return try matches()
+    }
+
+    private func isEmptySearchField(_ field: Element, in window: Element) throws -> Bool {
+      try self.window(containing: field) == window && read(.role, of: field) == .textField &&
+        read(.subrole, of: field) == kAXSearchFieldSubrole && read(.enabled, of: field) &&
+        isSettable(.selectedText, of: field) && read(.textValue, of: field).isEmpty
+    }
+
     public func newEmptySearchField(after previous: TextFocus) throws -> (field: Element, focus: TextFocus)? {
       guard previous.queue === queue, try handle(for: application) == previous.application,
             let window = try focusedWindow(), try handle(for: window) == previous.window,
             let field = try focusedElementInApplication(), try handle(for: field) != previous.field,
-            try self.window(containing: field) == window, try read(.role, of: field) == .textField,
-            try read(.subrole, of: field) == kAXSearchFieldSubrole, try read(.enabled, of: field),
-            try isSettable(.selectedText, of: field), try read(.textValue, of: field).isEmpty,
+            try isEmptySearchField(field, in: window),
             try focusedWindow() == window, try focusedElementInApplication() == field else { return nil }
 
       return try (field, TextFocus(queue: queue, application: previous.application, field: handle(for: field), window: previous.window))

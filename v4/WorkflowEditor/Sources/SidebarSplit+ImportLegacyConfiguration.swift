@@ -1,4 +1,6 @@
+import AppKit
 import Configuration
+import KeyCodeSystem
 import ShortcutsFeature
 import SwiftUI
 import UniformTypeIdentifiers
@@ -59,7 +61,7 @@ extension SidebarSplit {
       let runnableWorkflows: [ConfigurationFile.ActivationReview.Workflow]
       let issues: [Issue]
 
-      init(_ draft: ConfigurationWriter.LegacyImport) throws {
+      @MainActor init(_ draft: ConfigurationWriter.LegacyImport) throws {
         guard let file = draft.document.file else { throw ConfigurationWriter.SaveError.importRequired }
 
         self.draft = draft
@@ -69,7 +71,19 @@ extension SidebarSplit {
         var groupCount = 0
         var workflowCount = 0
         var issues: [Issue] = []
+        var cache: [String: [GuardedApplicationLaunch.Registration]] = [:]
+        func registrations(_ id: String) -> [GuardedApplicationLaunch.Registration] {
+          if let cached = cache[id] { return cached }
+          let apps = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(GuardedApplicationLaunch.Registration.init(url:))
+          cache[id] = apps
+          return apps
+        }
+        let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
         for configuration in file.configurations {
+          configuration.reviewLegacyKeyboardClaims(layout: layout, registrations: registrations) { group, workflow, reason in
+            let location = "\(configuration.name) › \(group.name)"
+            issues.append(Issue(name: workflow?.name ?? "Keyboard scope", location: location, reason: reason))
+          }
           groupCount += configuration.groups.count
           for group in configuration.groups {
             workflowCount += group.workflows.count
@@ -85,6 +99,11 @@ extension SidebarSplit {
                   reason = "Legacy Workspace commands cannot run in v4."
                 case let .shortcut(shortcut) where UUID(uuidString: shortcut.shortcutIdentifier) == nil:
                   reason = "Choose an installed Shortcut to replace this unresolved legacy name."
+                case .application, .open:
+                  guard group.isEnabled, workflow.isEnabled,
+                        let issue = command.applicationDestinationIssue(registrations: registrations) else { continue }
+
+                  reason = issue
                 default:
                   continue
                 }
@@ -119,7 +138,7 @@ extension SidebarSplit {
           Divider()
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-              Text("Unsupported or invalid commands (\(preview.issues.count))")
+              Text("Items to review (\(preview.issues.count))")
                 .font(.subheadline.bold())
                 .accessibilityAddTraits(.isHeader)
               ForEach(preview.issues) { issue in

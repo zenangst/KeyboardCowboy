@@ -1,5 +1,6 @@
 import Carbon
 import CoreGraphics
+import CryptoKit
 import Foundation
 
 public extension KeyCodeSystem {
@@ -33,12 +34,23 @@ public extension KeyCodeSystem {
       return Self(data: data, keyboardType: UInt32(LMGetKbdType()))
     }
 
+    @MainActor public static var availableLayoutIDs: [String] {
+      guard let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else { return [] }
+
+      return sources.compactMap { source -> String? in
+        guard layoutData(source) != nil, let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+
+        return Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String
+      }
+      .sorted()
+    }
+
     /// Loads a named installed source without enabling or selecting it.
     @MainActor
     public init(inputSourceID: String) throws {
       let filter = [kTISPropertyInputSourceID: inputSourceID] as CFDictionary
       guard let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-            let source = sources.first else { throw LookupError.inputSourceUnavailable(inputSourceID) }
+            sources.count == 1, let source = sources.first else { throw LookupError.inputSourceUnavailable(inputSourceID) }
       guard let data = Self.layoutData(source) else { throw LookupError.layoutUnavailable }
 
       self.init(data: data, keyboardType: UInt32(LMGetKbdType()))
@@ -78,6 +90,20 @@ public extension KeyCodeSystem {
       private let keyboardType: UInt32
       private let displayCodes: [String: Int]
       private let rawCodes: [String: Int]
+
+      public var fingerprint: Data {
+        var hash = SHA256()
+        hash.update(data: data)
+        hash.update(data: Data(String(keyboardType).utf8))
+        return Data(hash.finalize())
+      }
+
+      public func printableLabel(at code: Int) -> String? {
+        guard let label = displayCodes.first(where: { $0.value == code })?.key,
+              label.count == 1, keyCode(for: label) == code else { return nil }
+
+        return label
+      }
 
       fileprivate init(data: Data, keyboardType: UInt32) throws {
         self.data = data

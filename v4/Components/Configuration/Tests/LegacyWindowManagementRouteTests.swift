@@ -4,6 +4,47 @@ import KeyCodeSystem
 import Testing
 
 struct LegacyWindowManagementRouteTests {
+  @Test func `single shortcut import stages only the selected workflow and never replaces a marker`() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    func row(_ id: String, key: String) -> String {
+      """
+      {"id":"\(id)","name":"Window","execution":"concurrent","commands":[{"windowManagementCommand":{
+        "animationDuration":0,"kind":{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}},
+        "meta":{"id":"command-\(id)","name":"Window","enabled":true}
+      }}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"\(key)","modifiers":["$","fn"]}]}}}
+      """
+    }
+    let rows = [row("first", key: "u"), row("second", key: "i"), row("unsupported", key: "any")]
+    let json = """
+    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[\(rows.joined(separator: ","))]}]}]
+    """
+    try Data(json.utf8).write(to: url)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document)
+    var file = try #require(approved.document.file)
+    let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    func address(_ id: String) -> ConfigurationWriter.WorkflowAddress {
+      .init(configurationID: "c", groupID: "g", workflowID: id)
+    }
+    let proposals = file.legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    #expect(Set(proposals.keys) == ["first", "second"])
+    try file.importOriginalKeyboardTrigger(at: address("second"), layout: layout)
+    #expect(file.requiresActivationReview && file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    #expect(try file.workflow(at: address("first")).importedKeyboardRoute == nil)
+    #expect(try file.workflow(at: address("second")).importedKeyboardRoute == proposals["second"])
+    let before = try file.encoded()
+    for id in ["second", "unsupported", "absent"] {
+      #expect(throws: ConfigurationWriter.SaveError.self) {
+        try file.importOriginalKeyboardTrigger(at: address(id), layout: layout)
+      }
+      #expect(try file.encoded() == before)
+    }
+    try file.importOriginalKeyboardTrigger(at: address("first"), layout: layout)
+    let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded()))
+    #expect(reviewed.document.file?.approvedImportedKeyboardRoutes(layout: layout) == proposals)
+  }
+
   @Test(arguments: [
     (#"{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}}"#, true),
     (#"{"decreaseSize":{"by":100,"direction":"bottom","constrainedToScreen":true}}"#, true),

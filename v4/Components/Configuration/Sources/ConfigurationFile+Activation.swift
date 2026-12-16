@@ -11,6 +11,7 @@ public extension ConfigurationFile {
       public let groupName: String
       public let configurationName: String
       public let importedKeyboardRoute: ImportedKeyboardRoute?
+      public let reviewedLayoutConversion: LayoutConversion?
     }
 
     public let runnableWorkflows: [Workflow]
@@ -158,12 +159,13 @@ public extension ConfigurationFile {
           let row = ActivationReview.Workflow(
             id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
             importedKeyboardRoute: workflow.importedKeyboardRoute,
+            reviewedLayoutConversion: workflow.reviewedLayoutConversion,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1 {
             let support = executionSupport(for: workflow)
             if workflow.importedKeyboardRoute?.modeLaunch != nil {
               keyboardOnly.append(row)
-            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil {
+            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil || workflow.importedKeyboardRoute?.focusBridge != nil {
               keyboardOnly.append(row)
               if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty { requiresShellApproval.append(row) }
             } else if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {

@@ -4,6 +4,87 @@ import Foundation
 import KeyCodeSystem
 import Testing
 
+@MainActor @Test(arguments: ["same", "disabled", "differentScope", "broader", "mode", "right", "partial", "noLayout", "unresolved"])
+func `keyboard import preview compares complete physical claims and preserves missing scopes`(_ scenario: String) throws {
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let first = LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["@"]}]}}"#)
+  let second = switch scenario {
+  case "right": LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["r@"]}]}}"#)
+  case "partial": LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["@"]},{"key":"any"}]}}"#)
+  case "unresolved": LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["@"]},{"key":"unknown fixture key"}]}}"#)
+  default: first
+  }
+  func group(_ id: String, _ trigger: LegacyJSON, _ ids: String) -> ConfigurationDocument.Group {
+    .init(id: id, name: id, symbol: "", color: "", isEnabled: true,
+          workflows: [.init(id: id, name: id, isEnabled: id != "last" || scenario != "disabled", commands: [], trigger: trigger)],
+          rule: LegacyJSON(#"{"allowedBundleIdentifiers":[\#(ids)]}"#))
+  }
+  let earlier = group("first", first, scenario == "broader" ? #""example.app""# : #""example.app","example.missing""#)
+  var later = group("last", second, scenario == "differentScope" ? #""example.app""# : #""example.missing","example.app""#)
+  if scenario == "mode" { later.userModes = LegacyJSON(#"["mode"]"#) }
+  let config = ConfigurationDocument.Configuration(id: "config", name: "Fixture", groups: [earlier, later])
+  let encoder = JSONEncoder()
+  encoder.outputFormatting = .sortedKeys
+  let before = try encoder.encode(config)
+  var warnings = [String](), conflicts = [String]()
+  config.reviewLegacyKeyboardClaims(layout: scenario == "noLayout" ? nil : layout, registrations: { id in
+    guard id == "example.app" else { return [] }
+
+    let url = URL(filePath: "/Applications/Fixture.app", directoryHint: .isDirectory)
+    return [.init(url: url, info: ["CFBundleIdentifier": id], executable: url.appendingPathComponent("Contents/MacOS/Fixture"))]
+  }) { group, workflow, reason in
+    if let workflow {
+      #expect(reason.contains(scenario == "unresolved" ? "unknown fixture key" : "last › last"))
+      conflicts.append(workflow.id)
+    } else {
+      #expect(reason.contains("1 of 2") && reason.contains("example.missing"))
+      warnings.append(group.id)
+    }
+  }
+  #expect(conflicts == (scenario == "unresolved" ? ["last"] : ["same", "broader"].contains(scenario) ? ["first"] : []))
+  #expect(warnings == (scenario == "broader" ? ["last"] : ["disabled", "differentScope"].contains(scenario) ? ["first"] : ["last", "first"]))
+  #expect(try encoder.encode(config) == before)
+}
+
+@Test(arguments: ["exact", "moved", "missing", "duplicate", "wrongID", "metadata", "disabled", "openURL", "hide", "webApp", "missingHost"])
+func `import preview reports only verified alternative destinations without changing the command`(_ scenario: String) throws {
+  typealias Registration = GuardedApplicationLaunch.Registration
+  let host = "com.apple.Safari.WebApp"
+  let uuid = UUID().uuidString
+  let web = ["webApp", "missingHost"].contains(scenario)
+  let id = web ? "\(host).\(uuid)" : "example.fixture"
+  let saved = "/Applications/Original.app"
+  let url = URL(filePath: scenario == "exact" ? saved : "/Applications/Moved.app", directoryHint: .isDirectory)
+  let command = Command.Application(action: scenario == "hide" ? .hide : .open, application: .init(bundleIdentifier: id, bundleName: "Fixture", path: saved))
+  let row = ConfigurationDocument.CommandRow(id: "app", name: "Fixture", isEnabled: scenario != "disabled", kind: nil,
+                                             content: scenario == "openURL" ? .open(.init(application: command.application, path: "https://example.invalid")) : .application(command))
+  let encoder = JSONEncoder()
+  encoder.outputFormatting = .sortedKeys
+  let before = try encoder.encode(row)
+  let issue = row.applicationDestinationIssue { identifier in
+    #expect(scenario != "disabled")
+    if identifier == host {
+      let template = URL(filePath: "/System/Applications/Host.app", directoryHint: .isDirectory)
+      return scenario == "missingHost" ? [] : [Registration(url: template, info: ["CFBundleIdentifier": host], executable: template.appendingPathComponent("Contents/MacOS/Host"))]
+    }
+    var info: [String: Any] = ["CFBundleIdentifier": scenario == "wrongID" ? "example.other" : id]
+    if web {
+      info["LSTemplateApplication"] = true
+      info["LSTemplateApplicationParameters"] = ["CFBundleIdentifier": host, "TemplateAppUUID": uuid]
+    }
+    let executable = web || scenario == "metadata" ? nil : url.appendingPathComponent("Contents/MacOS/Fixture")
+    return Array(repeating: Registration(url: url, info: info, executable: executable), count: scenario == "missing" ? 0 : scenario == "duplicate" ? 2 : 1)
+  }
+  #expect(try encoder.encode(row) == before)
+  if scenario == "exact" || scenario == "disabled" {
+    #expect(issue == nil)
+  } else {
+    let reason = try #require(issue)
+    #expect(reason.contains(saved) && reason.contains(id))
+    #expect(reason.contains(url.path) == ["moved", "openURL", "hide", "webApp"].contains(scenario))
+  }
+}
+
 @Test(arguments: ["metadata", "directory", "notExecutable", "executable"])
 @MainActor func `saved web destinations cannot use a metadata-only native bundle`(_ scenario: String) async throws {
   let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

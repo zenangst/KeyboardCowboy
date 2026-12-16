@@ -93,6 +93,24 @@ struct LegacyUserModeDefinition: Decodable {
 }
 
 public extension ConfigurationFile {
+  /// A manual entry must not activate a mode override, suppress a fallback or bypass a paired switch.
+  static func sessionModeExits(in approved: [String: ImportedKeyboardRoute]) -> [String: String] {
+    var reserved = Set<String>()
+    for route in approved.values {
+      if let mode = route.requiredModeID { reserved.insert(mode) }
+      if let mode = route.desktopFallback?.inactiveModeID { reserved.insert(mode) }
+      if let pair = route.modeSwitch {
+        reserved.insert(pair.toggleID)
+        reserved.insert(pair.disableID)
+      }
+    }
+    return approved.compactMapValues { route in
+      guard let mode = route.disableModeID, !reserved.contains(mode) else { return nil }
+
+      return mode
+    }
+  }
+
   /// Validated v3 definitions by owning configuration. Their archived flags are not session state.
   var legacyUserModeIDs: [String: Set<String>] {
     Dictionary(grouping: configurations, by: \.id).compactMapValues { matches in

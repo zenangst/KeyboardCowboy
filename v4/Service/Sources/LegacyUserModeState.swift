@@ -1,4 +1,20 @@
 import Foundation
+import Observation
+
+@MainActor @Observable
+final class SessionModeMenu {
+  struct Item: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let key: LegacyUserModeState.Key
+    let enabled: Bool
+    let generation: UUID
+    let session: UUID
+    let revision: Int
+  }
+
+  var items: [Item] = []
+}
 
 struct LegacyUserModeState {
   struct Key: Hashable, Sendable {
@@ -15,6 +31,7 @@ struct LegacyUserModeState {
   }
 
   private var generations: [Key: UUID] = [:]
+  private var menuEntries: Set<Key> = []
   private(set) var enabledModes: Set<Key> = []
 
   func generation(_ key: Key, enabled: Bool) -> UUID? {
@@ -24,8 +41,21 @@ struct LegacyUserModeState {
   /// Pass nil when approval is pending or the configuration is unavailable or stale.
   mutating func update(approvedModes: Set<Key>?) {
     let available = approvedModes ?? []
+    menuEntries.formIntersection(available)
     enabledModes.formIntersection(available)
     generations = Dictionary(uniqueKeysWithValues: available.map { ($0, generations[$0] ?? UUID()) })
+  }
+
+  mutating func enterFromMenu(_ key: Key) throws(Failure) {
+    if try apply(.enable, to: key) { menuEntries.insert(key) }
+  }
+
+  mutating func endMenuSession() {
+    for key in menuEntries {
+      enabledModes.remove(key)
+      generations[key] = UUID()
+    }
+    menuEntries.removeAll()
   }
 
   /// Returns whether the command changed this session's state.
@@ -42,6 +72,7 @@ struct LegacyUserModeState {
     case .toggle:
       if enabledModes.remove(key) == nil { enabledModes.insert(key) }
     }
+    menuEntries.remove(key)
     generations[key] = UUID()
     return true
   }

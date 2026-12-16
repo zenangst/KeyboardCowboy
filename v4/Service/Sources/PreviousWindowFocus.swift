@@ -1,6 +1,7 @@
 import AccessibilitySystem
 import AppKit
 import ApplicationServices
+import ScriptingFeature
 import Spaces
 
 @MainActor
@@ -41,10 +42,50 @@ final class PreviousWindowFocus {
 
     private var current: Entry?
     private(set) var previous: Entry?
+    private var generation = UUID()
+    private var predecessorGeneration: UUID?
 
     mutating func record(_ entry: Entry) {
+      guard current != entry else { return }
+
+      predecessorGeneration = generation
+      generation = UUID()
       if current?.bundleID != entry.bundleID { previous = current }
       current = entry
+    }
+
+    /// Only observed transitions count. The host must independently verify launch identity and the entire chain grant.
+    @MainActor func runCompiledHandoff(
+      from source: Entry, to bundleID: String,
+      history: () -> Self, frontmost: () -> Entry?, running: (Entry) -> Bool,
+      chainGeneration: UUID, authorizedChain: () throws -> (generation: UUID, script: AppleScript.CompiledFileSnapshot)?,
+      launch: () async throws -> Entry?,
+      execute: (AppleScript.CompiledFileSnapshot) async throws -> Bool,
+      restore: (Entry, Entry) async throws -> Bool,
+    ) async throws -> Bool {
+      guard source == current, source.pid > 0, source.launchDate != nil, !source.bundleID.isEmpty,
+            !bundleID.isEmpty, bundleID != source.bundleID, !Task.isCancelled,
+            let receipt = try authorizedChain(), receipt.generation == chainGeneration,
+            running(source), frontmost() == source,
+            history().generation == generation, !Task.isCancelled,
+            let target = try await launch(), target.bundleID == bundleID, target.launchDate != nil,
+            target.pid > 0, target.pid != source.pid else { return false }
+
+      let opened = history()
+      guard opened.current == target, opened.previous == source, opened.predecessorGeneration == generation else { return false }
+
+      func stillOwned() throws -> Bool {
+        guard !Task.isCancelled, let grant = try authorizedChain(), grant.generation == chainGeneration,
+              grant.script.path.utf8.elementsEqual(receipt.script.path.utf8), grant.script.bytes == receipt.script.bytes,
+              running(source), running(target), frontmost() == target else { return false }
+
+        return history().generation == opened.generation && !Task.isCancelled
+      }
+      guard try stillOwned(), try await execute(receipt.script), try stillOwned(),
+            try await restore(target, source), !Task.isCancelled, running(source), frontmost() == source else { return false }
+
+      let returned = history()
+      return returned.current == source && returned.predecessorGeneration == opened.generation
     }
   }
 

@@ -1,8 +1,37 @@
+import ApplicationCatalog
 import Carbon
 import Commands
 import CryptoKit
 import Foundation
 import KeyCodeSystem
+
+public extension ConfigurationDocument.CommandRow {
+  /// Import preview only. A matching bundle ID at a new path is not permission to retarget.
+  func applicationDestinationIssue(registrations: (String) -> [GuardedApplicationLaunch.Registration]) -> String? {
+    guard isEffectivelyEnabled else { return nil }
+
+    let destination: ApplicationCatalog.Application? = switch content {
+    case let .application(command): command.application
+    case let .open(command): command.application
+    default: nil
+    }
+    guard let destination, !destination.bundleIdentifier.isEmpty, destination.path.hasPrefix("/"),
+          destination.path.hasSuffix(".app") else { return nil }
+
+    let id = destination.bundleIdentifier
+    let matches = registrations(id)
+    guard matches.count == 1, let candidate = matches.first,
+          GuardedApplicationLaunch(identifier: id, savedURL: candidate.url, registrations: {
+            $0 == id ? matches : registrations($0)
+          }) != nil
+    else {
+      return "Could not verify a unique registered app for \(id) at \(destination.path). Check the destination before activation."
+    }
+    guard candidate.url.path != destination.path else { return nil }
+
+    return "Saved app: \(destination.path). Registered app with the same identifier (\(id)): \(candidate.url.path). The saved path will not change."
+  }
+}
 
 extension ConfigurationDocument.Configuration {
   func modeLaunchRoute(_ id: String, mode: String, ownerID: String, owner: ConfigurationFile.ImportedKeyboardRoute,

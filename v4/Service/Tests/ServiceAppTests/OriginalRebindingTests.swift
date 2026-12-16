@@ -163,6 +163,56 @@ struct OriginalRebindingTests {
     #expect(input.ordinaryDowns == 1 && !input.modifier.awaitsRelease && !input.rebind.isDraining)
   }
 
+  @Test func `reviewed converted menu owns one app without editing the global replacement`() async throws {
+    let scoped = """
+    ,{"id":"local","name":"Local","rule":{"allowedBundleIdentifiers":["\(bundle)"]},"workflows":[
+      {"id":"menu","name":"Show","execution":"serial","commands":[{"menuBarCommand":{
+        "meta":{"enabled":true,"id":"show","name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]
+      }}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"<","modifiers":["$","@"]}]}}}
+    ]}
+    """
+    let draft = try await fixture(competingGroup: scoped, repeatField: "", output: #"{"key":"⇥","modifiers":["r$","r@"]}"#,
+                                  rule: nil, modifiers: #"["$","@"]"#, key: "`")
+    let target = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+    let sourceID = "com.apple.keylayout.Swedish"
+    let source = try KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
+    var file = try #require(draft.document.file)
+    let global = try #require(file.legacyKeyboardRoutes(layout: target, requireMarker: false)["w"])
+    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = global
+    file.configurations[0].groups[1].workflows[0].importedKeyboardRoute = nil
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "local", workflowID: "menu")
+    let preview = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+    #expect(preview.staged == nil && preview.conversion.globalFallback?.bundle == bundle)
+    let staged = try #require(preview.scopedAlternative)
+    #expect(staged.approvedImportedKeyboardRoutes(layout: target).isEmpty)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
+    var reviewed = try #require(approved.document.file)
+    #expect(reviewed.configurations[0].groups[0].workflows[0].importedKeyboardRoute == global)
+    let routes = reviewed.approvedImportedKeyboardRoutes(layout: target)
+    let key = try #require(global.keys.first)
+    let flags = CGEventFlags(rawValue: key.flags)
+    let other = "org.example.Other"
+    var input = Input()
+    input.rebind.replace(with: routes)
+    var session = try #require(KeyboardActivation.importedSession(file: reviewed, layout: target))
+    #expect(session.keyDown(key.signature, isRepeat: false, bundle: other).match == .noMatch)
+    let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: other)
+    #expect(down?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
+    _ = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: other, repeatKey: true)
+    #expect(input.repeats.count == 1)
+    let up = try input.edge(.keyUp, physical: key.code, flags: [], bundle: bundle)
+    #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
+    let local = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle)
+    #expect(local?.getIntegerValueField(.keyboardEventKeycode) == Int64(key.code))
+    #expect(session.keyDown(key.signature, isRepeat: false, bundle: bundle).match == .exact("menu"))
+    #expect(session.keyDown(key.signature, isRepeat: true, bundle: bundle).match != .exact("menu"))
+    try reviewed.editWorkflow(at: address) { $0.isEnabled = false }
+    #expect(reviewed.approvedImportedKeyboardRoutes(layout: target) == ["w": global])
+    try reviewed.editWorkflow(at: address) { $0.isEnabled = true }
+    reviewed.configurations[0].groups[0].workflows[0].importedKeyboardRoute = nil
+    #expect(reviewed.approvedImportedKeyboardRoutes(layout: target).isEmpty)
+  }
+
   @Test func `interrupted composed pair releases the actual replacement rather than its intermediate code`() async throws {
     let draft = try await fixture()
     let file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)

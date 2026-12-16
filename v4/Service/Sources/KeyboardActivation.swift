@@ -215,7 +215,7 @@ final class KeyboardActivation {
       macroIDs = Set(approved.compactMap { $0.value.navigationMacro != nil ? $0.key : nil })
       pinnedWindowIDs.formUnion(macroIDs)
       guardedInputIDs = Set(approved.compactMap { id, route in
-        route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
+        route.focusBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
           route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
           ((route.systemAction != nil || route.prefixHoldMilliseconds != nil) && route.claimsSharedPrefix == true) ? id : nil
       })
@@ -235,7 +235,11 @@ final class KeyboardActivation {
       for (index, rule) in sharedRules.enumerated() {
         guard let review = sharedShellReviews[rule.workflowID], let route = review.binding else { continue }
 
-        sharedRules[index] = Self.sharedShellRule(rule, binding: route, requiresOwner: review.requiresPinnedKeyboardTarget)
+        if route.isolatedShellContinuations != nil {
+          sharedRules.append(contentsOf: route.isolatedShellRules(for: rule))
+        } else {
+          sharedRules[index] = Self.sharedShellRule(rule, binding: route, requiresOwner: review.requiresPinnedKeyboardTarget)
+        }
       }
       let sharedIDs = Set(sharedRules.filter(\.isAvailable).map(\.workflowID))
       let timed = approved.filter { $0.value.claimsSharedPrefix != true && ($0.value.prefixHoldMilliseconds != nil || $0.value.leaderKey == true) }
@@ -281,6 +285,13 @@ final class KeyboardActivation {
         newWindowIncomingSession = .init(matcher: .init(rules: protectedPaths), timeout: Self.sequenceTimeout)
       }
       let incoming = approved.flatMap { id, route -> [KeyboardTriggers.Rule] in
+        if let bridge = route.focusBridge, !bridge.incoming.isEmpty, let key = route.keys.first {
+          guardedStandaloneIDs.insert(id)
+          return bridge.incoming.map { edge in
+            .init(workflowID: id, signature: edge.prefix.signature, allowedBundleIdentifiers: Set([edge.bundle].compactMap(\.self)),
+                  continuation: [key.signature], passthrough: true, allowRepeat: false)
+          }
+        }
         guard let paths = route.guardedIncomingPaths else { return [] }
 
         guardedStandaloneIDs.insert(id)

@@ -311,13 +311,18 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
 }
 
 @MainActor
-@Test func `mode-gated passthrough Escape is not promoted to an unconditional disable`() async throws {
+@Test(arguments: ["direct", "manualScript", "failedScript", "pauseResume", "menu"])
+func `mode-gated passthrough Escape is not promoted to an unconditional disable`(_ scenario: String) async throws {
   let app = try injectedKeyboardTarget()
   let bundle = try #require(app.bundleIdentifier)
   let mode = #"{"id":"m","name":"Mode","isEnabled":false}"#
+  let entry = scenario == "direct" ? "" : #"""
+  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"never execute"}},"meta":{"id":"inactive","name":"Disabled","enabled":false}}},
+  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"inert fixture"}},"meta":{"id":"manual","name":"Manual","enabled":true}}},
+  """#
   let source = """
   [{"id":"c","name":"Config","userModes":[\(mode)],"groups":[
-    {"id":"global","name":"Global","workflows":[{"id":"enable","name":"Enable","commands":[
+    {"id":"global","name":"Global","workflows":[{"id":"enable","name":"Enable","execution":"concurrent","commands":[\(entry)
       {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}]},
     {"id":"conditional","name":"Conditional","userModes":[\(mode)],"rule":{"allowedBundleIdentifiers":["\(bundle)"]},
      "workflows":[{"id":"disable","name":"Disable","trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"⎋"}]}},
@@ -331,17 +336,49 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   var file = try #require(approved.file)
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
   #expect(KeyboardActivation.importedSession(file: file, layout: layout) == nil)
-  let runner = ServiceRunner(frontmostApplication: { app }, openEditor: { Issue.record("Unexpected editor launch") })
+  var pause: (() -> Void)?
+  var dispatches = 0
+  let runner = ServiceRunner(frontmostApplication: { app }, makeScriptDispatcher: {
+    dispatches += 1
+    pause?()
+    return makeDispatcher { source, id in
+      #expect(source == "inert fixture" && id == "manual")
+      if scenario == "failedScript" { throw ServiceIPC.Failure.workflowFailed }
+      return nil
+    }
+  }, openEditor: { Issue.record("Unexpected editor launch") })
   defer { runner.stop() }
+  runner.loadConfiguration(imported.document)
+  await #expect(throws: ServiceIPC.Failure.activationReviewRequired) { try await runner.run("enable") }
   runner.loadConfiguration(approved)
-  #expect(try await runner.run("enable") == .succeeded)
+  #expect(runner.sessionModeMenu.items.isEmpty)
+  await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+    try await runner.run("enable", origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+  }
+  #expect(dispatches == 0 && runner.legacyUserModes.enabledModes.isEmpty)
+  if scenario == "pauseResume" || scenario == "failedScript" {
+    if scenario == "pauseResume" {
+      pause = { [weak runner] in
+        runner?.setWorkflowsEnabled(false)
+        runner?.setWorkflowsEnabled(true)
+      }
+    }
+    let failure = scenario == "pauseResume" ? ServiceIPC.Failure.workflowsPaused : .workflowFailed
+    await #expect(throws: failure) { try await runner.run("enable") }
+    #expect(dispatches == 1 && runner.legacyUserModes.enabledModes.isEmpty)
+    return
+  }
+  if scenario != "menu" {
+    #expect(try await runner.run("enable") == .succeeded)
+    #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "m")])
+  }
   await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
     try await runner.run("disable", origin: .keyboardTrigger(processIdentifier: 1))
   }
-  #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "m")])
   try file.importOriginalKeyboardTriggers(in: "conditional", layout: layout)
   #expect(file.requiresActivationReview)
-  let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+  let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
+  let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
   file = try #require(reviewed.file)
   let exit = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["disable"])
   #expect(exit.disableModeID == "m")
@@ -350,7 +387,43 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   #expect(session.keyDown(key.signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
   let decision = session.keyDown(key.signature, isRepeat: false, bundle: bundle)
   #expect(decision.match == .exact("disable") && decision.disposition == .passThrough)
+  if scenario == "menu" {
+    runner.loadConfiguration(pending)
+    #expect(runner.sessionModeMenu.items.isEmpty)
+  }
   runner.loadConfiguration(reviewed)
+  if scenario == "menu" {
+    let item = try #require(runner.sessionModeMenu.items.first)
+    #expect(!item.enabled && item.name.contains(bundle))
+    #expect(runner.toggleSessionMode(item))
+    #expect(!runner.toggleSessionMode(item))
+    let enabled = try #require(runner.sessionModeMenu.items.first)
+    #expect(enabled.enabled && runner.toggleSessionMode(enabled))
+    #expect(!runner.toggleSessionMode(item))
+    let beforePause = try #require(runner.sessionModeMenu.items.first)
+    #expect(runner.toggleSessionMode(beforePause))
+    runner.setWorkflowsEnabled(false)
+    #expect(runner.sessionModeMenu.items.isEmpty && runner.legacyUserModes.enabledModes.isEmpty)
+    runner.setWorkflowsEnabled(true)
+    #expect(!runner.toggleSessionMode(beforePause))
+    let beforeReload = try #require(runner.sessionModeMenu.items.first)
+    #expect(runner.toggleSessionMode(beforeReload))
+    runner.loadConfiguration(approved)
+    #expect(runner.legacyUserModes.enabledModes.isEmpty && runner.sessionModeMenu.items.isEmpty)
+    runner.loadConfiguration(reviewed)
+    #expect(!runner.toggleSessionMode(beforeReload))
+    let beforeFailure = try #require(runner.sessionModeMenu.items.first)
+    runner.configurationReloadFailed = true
+    #expect(runner.sessionModeMenu.items.isEmpty)
+    runner.configurationReloadFailed = false
+    #expect(!runner.toggleSessionMode(beforeFailure))
+    let current = try #require(runner.sessionModeMenu.items.first)
+    #expect(runner.toggleSessionMode(current))
+    #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "m")])
+    var dependent = exit
+    dependent.requiredModeID = "m"
+    #expect(ConfigurationFile.sessionModeExits(in: ["exit": exit, "dependent": dependent]).isEmpty)
+  }
   let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
   let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
   defer { keyboard.stop(); keyboard.stopRemapping() }
@@ -378,6 +451,8 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   #expect(calls == 1)
   #expect(try await runner.run("disable", origin: origin, matchedApplication: app) == .noOp)
   #expect(runner.legacyUserModes.enabledModes.isEmpty)
+  #expect(dispatches == (scenario == "manualScript" ? 1 : 0))
+  #expect(runner.sessionModeMenu.items.first?.enabled == false)
   file.configurations[0].groups[1].userModes = nil
   #expect(file.approvedImportedKeyboardRoutes(layout: layout)["disable"] == nil)
 }

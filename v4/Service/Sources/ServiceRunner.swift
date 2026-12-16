@@ -209,7 +209,45 @@ final class ServiceRunner {
   // A fresh token prevents a pending run from surviving pause and resume.
   private var workflowSession: UUID? = UUID()
   private var lastWorkflowID: String?
-  private(set) var legacyUserModes = LegacyUserModeState()
+  let sessionModeMenu = SessionModeMenu()
+  private(set) var legacyUserModes = LegacyUserModeState() {
+    didSet { sessionModeMenu.items = sessionModeItems() }
+  }
+
+  private func sessionModeItems() -> [SessionModeMenu.Item] {
+    guard let session = workflowSession, !configurationReloadFailed, !runGate.isStopped,
+          let file = configuration?.file, !file.requiresActivationReview, let config = file.configurations.first,
+          config.groups.contains(where: { $0.workflows.contains { $0.importedKeyboardRoute?.disableModeID != nil } }),
+          let routes = cachedOriginalRoutes(in: file) else { return [] }
+
+    let exits = ConfigurationFile.sessionModeExits(in: routes)
+    var items: [SessionModeMenu.Item] = []
+    for group in config.groups {
+      for workflow in group.workflows {
+        guard let mode = exits[workflow.id], let bundle = routes[workflow.id]?.bundleIdentifier else { continue }
+
+        let key = LegacyUserModeState.Key(configurationID: config.id, modeID: mode)
+        let enabled = legacyUserModes.enabledModes.contains(key)
+        guard let generation = legacyUserModes.generation(key, enabled: enabled) else { continue }
+
+        items.append(.init(id: workflow.id, name: "\(group.name) — Esc in \(bundle)", key: key, enabled: enabled,
+                           generation: generation, session: session, revision: configurationRevision))
+      }
+    }
+    return items
+  }
+
+  @discardableResult
+  func toggleSessionMode(_ item: SessionModeMenu.Item) -> Bool {
+    guard runGate.canAcquireImmediately, sessionModeItems().contains(item) else { return false }
+
+    do {
+      if item.enabled { return try legacyUserModes.apply(.disable, to: item.key) }
+      try legacyUserModes.enterFromMenu(item.key)
+      return true
+    } catch { return false }
+  }
+
   var configurationReloadFailed = false {
     didSet {
       if configurationReloadFailed, !oldValue {
@@ -236,6 +274,7 @@ final class ServiceRunner {
 
   func loadConfiguration(_ document: ConfigurationDocument) {
     if configuration?.source != document.source {
+      legacyUserModes.endMenuSession()
       resetMacros()
       windowSwitcher?.dismiss()
       originalRoutes = nil
@@ -248,18 +287,23 @@ final class ServiceRunner {
   }
 
   private func cachedOriginalRoute(_ id: String, in file: ConfigurationFile) -> ConfigurationFile.ImportedKeyboardRoute? {
+    cachedOriginalRoutes(in: file)?[id]
+  }
+
+  private func cachedOriginalRoutes(in file: ConfigurationFile) -> [String: ConfigurationFile.ImportedKeyboardRoute]? {
     if originalRoutes?.layout.isCurrent != true {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return nil }
 
       originalRoutes = (layout, file.approvedImportedKeyboardRoutes(layout: layout))
     }
-    return originalRoutes?.routes[id]
+    return originalRoutes?.routes
   }
 
   func setWorkflowsEnabled(_ enabled: Bool) {
     guard enabled != (workflowSession != nil) else { return }
 
     workflowSession = enabled ? UUID() : nil
+    legacyUserModes.endMenuSession()
     resetMacros()
     windowSwitcher?.dismiss()
     if !enabled { lastWorkflowID = nil }
@@ -1462,6 +1506,11 @@ final class ServiceRunner {
       } else {
         steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
       }
+    } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, route.focusBridge != nil {
+      guard !fromEditor, !isReplay, keyboardShell == nil, matchedApplication?.launchDate != nil,
+            cachedOriginalRoute(id, in: file) == route, let kind = route.windowFocusKind, let row = workflow.commands.first else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: .init(id: row.id), payload: .focus(kind))]
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let meta = route.sharedDismissal {
       guard !isReplay, matchedApplication?.launchDate != nil, let bundle = matchedApplication?.bundleIdentifier, route.matchesScope(bundle),
             cachedOriginalRoute(id, in: file) == route else { throw .unsupportedWorkflow }
@@ -1870,9 +1919,10 @@ final class ServiceRunner {
             (!guardedPlayback || originalRoutes?.layout.isCurrent == true)
         }
       }
-      state.applyLegacyUserMode = { [weak self, revision = savedRun.revision] action, key in
+      state.applyLegacyUserMode = { [weak self, revision = savedRun.revision, session = savedRun.session] action, key in
         try Task.checkCancellation()
         guard let self, !runGate.isStopped else { throw RunFailure.serviceStopped }
+        guard workflowSession == session else { throw ServiceIPC.Failure.workflowsPaused }
         guard configurationRevision == revision, !configurationReloadFailed else { throw RunFailure.staleConfiguration }
 
         let changed = try legacyUserModes.apply(action, to: key)

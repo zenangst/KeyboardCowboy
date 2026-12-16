@@ -34,14 +34,14 @@ struct LegacyTextSubmitRouteTests {
     #expect(text.input == "λ → π")
   }
 
-  @Test(arguments: ["serial", "concurrent"])
-  func `text followed by an untargeted Return cannot migrate as a text-only action`(_ execution: String) async throws {
+  @MainActor @Test(arguments: ["serial", "concurrent"], ["Instant", "Typing"])
+  func `text followed by an untargeted Return cannot migrate as a text-only action`(_ execution: String, mode: String) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let json = """
     [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[{
       "id":"w","name":"Submit","execution":"\(execution)","commands":[
-        {"textCommand":{"kind":{"insertText":{"_0":{"input":"fixture","mode":"Instant","actions":[],
+        {"textCommand":{"kind":{"insertText":{"_0":{"input":"fixture","mode":"\(mode)","actions":[],
           "meta":{"id":"text","name":"Text","enabled":true}}}}}},
         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"id":"key","key":"↩"}]}}},
           "meta":{"id":"return","name":"Return","enabled":true}}}
@@ -58,6 +58,43 @@ struct LegacyTextSubmitRouteTests {
       #expect(row.commands.filter(\.isEffectivelyEnabled).map(\.kind) == ["textCommand", "keyboardCommand"])
       #expect(row.importedKeyboardRoute == nil)
       #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)[row.id] == nil)
+      guard execution == "concurrent" else {
+        #expect(row.literalSubmission(layout: layout) == nil)
+        continue
+      }
+
+      typealias Submission = ConfigurationDocument.Workflow.LiteralSubmission
+      let plan = try #require(row.literalSubmission(layout: layout))
+      let request = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: UUID())
+      let moved = Submission.Request(plan: plan, keyboardRevision: request.keyboardRevision, prompt: UUID())
+      let revised = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: request.prompt)
+      let otherPlan = Submission(digest: Data("other".utf8), text: plan.text)
+      for scenario in ["accepted", "wrongPrompt", "revoked", "changedKeyboard", "changedPrompt", "otherWorkflow", "race", "unknownResult"] {
+        let receipt = Submission.Receipt(approved: scenario == "wrongPrompt" ? moved : request)
+        var writes = [String]()
+        func attempt() -> Bool {
+          receipt.submit(request, current: {
+            switch scenario {
+            case "revoked": nil
+            case "changedKeyboard": revised
+            case "changedPrompt": moved
+            case "otherWorkflow": .init(plan: otherPlan, keyboardRevision: request.keyboardRevision, prompt: request.prompt)
+            default: request
+            }
+          }, compareAndSubmit: { candidate in
+            guard candidate.prompt == (scenario == "race" ? moved.prompt : request.prompt) else { return false }
+
+            writes.append(candidate.plan.text.input)
+            return scenario != "unknownResult"
+          })
+        }
+        #expect(attempt() == (scenario == "accepted"))
+        #expect(!receipt.submit(request, current: { request }, compareAndSubmit: { _ in true }))
+        #expect(writes == (["accepted", "unknownResult"].contains(scenario) ? ["fixture"] : []))
+      }
+      var changed = row
+      changed.commands[1].legacyPayload = nil
+      #expect(changed.literalSubmission(layout: layout) == nil)
     }
   }
 }

@@ -36,7 +36,7 @@ public enum InlineShellApproval {
     fileprivate var keyboardStoreRevision: Data?
 
     public var isKeyboardAppleScript: Bool { binding != nil && grant.nonce == nil && shortcutID == nil }
-    public var requiresPinnedKeyboardTarget: Bool { binding != nil && (shortcutID != nil || compiledAppleScript != nil || binding?.prefixHoldMilliseconds != nil) }
+    public var requiresPinnedKeyboardTarget: Bool { binding != nil && (shortcutID != nil || compiledAppleScript != nil || binding?.prefixHoldMilliseconds != nil || binding?.isolatedShellContinuations != nil) }
 
     public func authorizesKeyboardCommand(_ command: String, workflow: String, in document: ConfigurationDocument) -> Bool {
       keyboardStoreRevision != nil && binding != nil && grant.key.command == command && grant.key.workflow == workflow && revision == document.source

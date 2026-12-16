@@ -478,11 +478,16 @@ func `editor mode and document generation can change without changing AX selecti
 }
 
 @Test(arguments: ["owned", "unsupported", "already", "existingChild", "otherLine", "otherEditor", "twoRows", "selection",
-                  "movedCaret", "reusedCoordinates", "noLink", "wrongParent", "wrongWindow", "foreignMenu", "twoMenus", "replacement", "sheet"])
+                  "movedCaret", "reusedCoordinates", "noLink", "wrongParent", "wrongWindow", "foreignMenu", "twoMenus", "replacement", "sheet",
+                  "press", "duplicate", "otherRole", "otherText", "itemParent", "itemWindow", "disabled", "noPress", "foreignItem",
+                  "changedItem", "changedMenu", "staleRevision", "revoked"])
 func `editor row menu requires reciprocal identity from caret and gutter through opening`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let editor = fixture.first, host = fixture.second, row = AX.Handle(), other = AX.Handle()
     let menu = AX.Handle(), replacement = AX.Handle(), gutter = CGPoint(x: -200, y: 45)
+    let item = AX.Handle(), second = AX.Handle()
+    var reads = 0
+    fixture.advertisedActions = scenario == "noPress" ? [] : [kAXPressAction]
     fixture.textField = editor
     if scenario == "selection" { fixture.selectedRange.length = 1 }
     var opened = false, links = 0
@@ -491,22 +496,34 @@ func `editor row menu requires reciprocal identity from caret and gutter through
       return opened && scenario == "reusedCoordinates" ? other : row
     }
     fixture.attributeOverride = { name, element in
-      let active = scenario == "replacement" && links > 1 ? replacement : menu
+      let active = (scenario == "replacement" && links > 1) || (scenario == "changedMenu" && reads > 0) ? replacement : menu
+      let isItem = element == item || element == second
       switch name {
+      case kAXEnabledAttribute: return .bool(scenario != "disabled")
+      case kAXValueAttribute: return .string(scenario == "otherText" ? "Another" : "Example")
       case kAXRoleAttribute:
+        if isItem { return .string(scenario == "otherRole" ? kAXButtonRole : kAXStaticTextRole) }
         if element == editor { return .string(kAXTextAreaRole) }
         if element == other, scenario == "sheet" { return .string(kAXSheetRole) }
         if element == row || element == other { return .string(kAXRowRole) }
         if element == host { return .string(kAXWindowRole) }
         return .string(kAXMenuRole)
-      case kAXWindowAttribute: return .element(element == menu && scenario == "wrongWindow" ? other : host)
+      case kAXWindowAttribute:
+        if isItem, scenario == "itemWindow" { return .element(other) }
+        return .element(element == menu && scenario == "wrongWindow" ? other : host)
       case kAXParentAttribute:
+        if isItem { return .element(scenario == "itemParent" ? row : menu) }
         if element == row || element == other { return .element(scenario == "otherEditor" ? host : editor) }
         return .element(scenario == "wrongParent" ? other : row)
       case kAXSelectedRowsAttribute:
         if scenario == "twoRows" { return .elements([row, other]) }
         return .elements([opened && scenario == "reusedCoordinates" ? other : row])
       case kAXChildrenAttribute:
+        if element == menu {
+          reads += 1
+          if scenario == "duplicate" { return .elements([item, second]) }
+          return .elements([scenario == "changedItem" && reads > 1 ? second : item])
+        }
         if element == host { return .elements(opened && scenario == "sheet" ? [other] : []) }
         if !opened { return .elements(scenario == "existingChild" ? [menu] : []) }
         return .elements(scenario == "twoMenus" ? [menu, replacement] : [active])
@@ -516,7 +533,7 @@ func `editor row menu requires reciprocal identity from caret and gutter through
         guard opened, scenario != "noLink" else { throw AX.Failure(.noValue, operation: name) }
 
         links += 1
-        return .element(scenario == "replacement" && links > 1 ? replacement : menu)
+        return .element(scenario == "replacement" && links > 1 ? replacement : active)
       default: return nil
       }
     }
@@ -529,8 +546,19 @@ func `editor row menu requires reciprocal identity from caret and gutter through
     opened = true
     if scenario == "movedCaret" { fixture.selectedRange.location += 1 }
     let result = try session.shownRowMenu(after: source) { _ in scenario != "foreignMenu" || links == 0 }
-    #expect((result != nil) == (scenario == "owned"))
+    let invalid = ["movedCaret", "reusedCoordinates", "noLink", "wrongParent", "wrongWindow", "foreignMenu", "twoMenus", "replacement", "sheet"]
+    #expect((result == nil) == invalid.contains(scenario))
     #expect(fixture.pressedHandles.isEmpty)
+    guard let result, scenario != "owned" else { return }
+
+    let pressed = try session.pressRowMenuText("Example", in: result, after: source, owns: { candidate in
+      if scenario == "foreignItem" { return try session.read(.role, of: candidate).rawValue != kAXStaticTextRole }
+      return true
+    }, isCurrent: {
+      scenario != "revoked" && (scenario != "staleRevision" || reads < 2)
+    })
+    #expect(pressed == (scenario == "press"))
+    #expect(fixture.pressedHandles == (pressed ? [item] : []))
   }
 }
 
@@ -703,6 +731,87 @@ func `insertion readback cannot authorize a Return or identify a prompt`(_ scena
     } else {
       #expect(recorded == chunks + (scenario == "owned" ? ["Return"] : []))
     }
+    #expect(fixture.searchWrites.isEmpty && fixture.pressedHandles.isEmpty)
+  }
+}
+
+@Test(arguments: ["owned", "unknown", "wrongProfile", "ordinarySearch", "staleProfile", "selectionChanged", "sourceFocus",
+                  "duplicateSource", "reused", "extra", "closed", "duplicate", "sheet", "secure", "occupied", "readonly",
+                  "foreignWindow", "detached", "otherToolbar", "lateFocus", "lateWindow", "lateValue",
+                  "foreignPanel", "foreignToolbar", "foreignField", "lateOwner"])
+func `profile handoff requires one new window and independent address identity without writing`(_ scenario: String) throws {
+  try withGeometryFixture { fixture, session, window in
+    let old = fixture.second, other = AX.Handle(), opened = AX.Handle(), toolbar = AX.Handle(), field = fixture.first
+    let address = scenario == "ordinarySearch" ? AX.Handle() : field
+    var windows = [old, other]
+    var checks = 0
+    fixture.textField = fixture.nested
+    fixture.systemFocus = fixture.nested
+    fixture.sourceSelection = "fixture"
+    fixture.attributeOverride = { name, element in
+      switch name {
+      case kAXWindowsAttribute: return .elements(windows)
+      case kAXRoleAttribute:
+        if element == opened { return .string(kAXWindowRole) }
+        if element == toolbar { return .string(kAXToolbarRole) }
+        if element == other { return .string(kAXSheetRole) }
+      case kAXChildrenAttribute:
+        if element == old { return .elements([]) }
+        if element == opened { return .elements(scenario == "sheet" ? [toolbar, other] : [toolbar]) }
+        if element == toolbar { return .elements(scenario == "detached" ? [] : address == field ? [field] : [field, address]) }
+      case kAXParentAttribute:
+        if element == field || element == address { return .element(toolbar) }
+        if element == toolbar { return .element(scenario == "otherToolbar" ? old : opened) }
+      case kAXWindowAttribute where element == toolbar: return .element(opened)
+      default: break
+      }
+      return nil
+    }
+    let focus = try #require(try session.textFocus(in: window, capturingSelection: true))
+    if scenario == "selectionChanged" { fixture.sourceSelection = "different" }
+    if scenario == "sourceFocus" { fixture.systemFocus = field }
+    if scenario == "duplicateSource" { windows.append(old) }
+    let pending = try session.pendingAddressTransition(from: focus)
+    guard let pending else {
+      #expect(["selectionChanged", "sourceFocus", "duplicateSource"].contains(scenario))
+      return
+    }
+
+    windows = [opened, other, old]
+    // Inject the provider's handles independently of window ordering and keyboard focus.
+    fixture.hitOverride = { $0 == .zero ? opened : address }
+    let target = try session.element(at: .zero)
+    let expectedField = try session.element(at: CGPoint(x: 1, y: 1))
+    fixture.focusedWindow = opened
+    fixture.fieldWindow = scenario == "foreignWindow" ? old : opened
+    fixture.textField = field
+    fixture.systemFocus = field
+    fixture.searchValue = scenario == "occupied" ? "existing" : ""
+    fixture.secureField = scenario == "secure"
+    fixture.settableAttributes[kAXSelectedTextAttribute] = scenario != "readonly"
+    if scenario == "extra" { windows.append(AX.Handle()) }
+    if scenario == "closed" { windows.removeLast() }
+    if scenario == "duplicate" { windows.append(opened) }
+    if scenario == "reused" { windows = [old, other]; fixture.focusedWindow = old }
+    let matched = try session.matchesNewAddressField(after: pending, owns: { element in
+      switch scenario {
+      case "foreignPanel": element != target
+      case "foreignToolbar": try session.read(.role, of: element).rawValue != kAXToolbarRole
+      case "foreignField": element != expectedField
+      case "lateOwner": checks < 2
+      default: true
+      }
+    }) {
+      checks += 1
+      if scenario == "unknown" || (checks == 2 && scenario == "staleProfile") { return nil }
+      if checks == 2 {
+        if scenario == "lateFocus" { fixture.systemFocus = old }
+        if scenario == "lateWindow" { windows.append(AX.Handle()) }
+        if scenario == "lateValue" { fixture.searchValue = "edited" }
+      }
+      return (["wrongProfile", "reused"].contains(scenario) ? window : target, expectedField)
+    }
+    #expect(matched == (scenario == "owned"))
     #expect(fixture.searchWrites.isEmpty && fixture.pressedHandles.isEmpty)
   }
 }
@@ -911,6 +1020,100 @@ func `close control ownership does not establish Settings identity`(_ scenario: 
     let candidate = try session.verifiedCloseButton(for: identity) { _ in scenario != "foreign" }
     #expect((candidate != nil) == ["settings", "unrelated"].contains(scenario))
     #expect(fixture.pressedHandles.isEmpty)
+  }
+}
+
+@Test(arguments: ["success", "existing", "miss", "unrelated", "extra", "wrongPane", "duplicatePane", "disabledPane",
+                  "sameContents", "detachedPane", "notSelected", "otherParent", "duplicateChoice", "wrongChoice", "foreign", "stale", "noSelection",
+                  "unconfirmed", "twoSelected", "replacedButton", "replacedPane", "replacedClose", "sheet", "lostFocus",
+                  "lostOwner", "stillOpen", "lostOriginal", "wrongReturn", "foreignActive", "detachedActive", "changedActive"], ["Day", "Night"])
+func `settings transition pins the pane choice and close control through restoration`(_ scenario: String, label: String) throws {
+  try withGeometryFixture { fixture, session, original in
+    let host = fixture.second, panel = AX.Handle(), close = AX.Handle(), selector = AX.Handle()
+    let old = AX.Handle(), pane = AX.Handle(), button = AX.Handle(), other = AX.Handle(), replacement = AX.Handle()
+    let sheet = AX.Handle(), sibling = AX.Handle()
+    var opened = false
+    var choiceReads = 0
+    fixture.advertisedActions = [kAXPressAction]
+    fixture.hitOverride = { _ in panel }
+    let owner = try session.element(at: .zero)
+    fixture.attributeOverride = { [unowned fixture] name, element in
+      let count = fixture.pressedHandles.count
+      let visible = opened && (count < 3 || scenario == "stillOpen")
+      let active = count >= 2 && scenario == "replacedPane" ? replacement : pane
+      switch name {
+      case kAXWindowsAttribute:
+        if visible { return .elements(scenario == "extra" ? [host, sibling, panel, other] : [host, sibling, panel]) }
+        return .elements(count == 3 && scenario == "lostOriginal" ? [host] : [host, sibling])
+      case kAXFocusedWindowAttribute:
+        if count == 3, scenario == "wrongReturn" { return .element(sibling) }
+        return .element(visible && !(count == 2 && scenario == "lostFocus") ? panel : host)
+      case kAXCloseButtonAttribute: return .element(count == 2 && scenario == "replacedClose" ? replacement : close)
+      case kAXRoleAttribute:
+        if element == panel || element == host { return .string(kAXWindowRole) }
+        if element == selector { return .string(kAXStaticTextRole) }
+        if element == old || element == active { return .string(kAXGroupRole) }
+        if element == sheet { return .string(kAXSheetRole) }
+        return .string(kAXButtonRole)
+      case kAXChildrenAttribute:
+        if element == panel {
+          if count == 2, scenario == "sheet" { return .elements([selector, sheet]) }
+          if scenario == "duplicatePane" { return .elements([selector, selector, old]) }
+          if count > 0, scenario == "detachedPane" { return .elements([selector]) }
+          return .elements([selector, count == 0 || scenario == "sameContents" ? old : active])
+        }
+        if element == active {
+          choiceReads += 1
+          return .elements([count == 2 && scenario == "replacedButton" ? replacement : button,
+                            scenario == "changedActive" && choiceReads > 1 ? replacement : other])
+        }
+        return .elements([])
+      case kAXContentsAttribute: return .elements([count == 0 || scenario == "sameContents" ? old : active])
+      case kAXParentAttribute:
+        if element == button, scenario == "otherParent" { return .element(old) }
+        if element == other, scenario == "detachedActive" { return .element(old) }
+        return .element(element == selector || element == old || element == active ? panel : active)
+      case kAXWindowAttribute: return .element(panel)
+      case kAXSubroleAttribute: return .string(kAXCloseButtonSubrole)
+      case kAXValueAttribute: return .string(scenario == "wrongPane" ? "Other" : "Options")
+      case kAXDescriptionAttribute:
+        return .string(scenario == "wrongChoice" || (element == other && scenario != "duplicateChoice") ||
+          (element == replacement && scenario == "changedActive") ? "Other" : label)
+      case kAXSelectedAttribute:
+        if element == selector { return .bool(count > 0 && scenario != "notSelected") }
+        if element == other || (element == replacement && scenario == "changedActive") {
+          return .bool((count < 2 && scenario != "noSelection") || scenario == "twoSelected")
+        }
+        return .bool(count == 2 && scenario != "unconfirmed")
+      case kAXEnabledAttribute: return .bool(element != selector || scenario != "disabledPane")
+      default: return nil
+      }
+    }
+    let result = try session.selectSettingsChoice(label, pane: "Options", open: {
+      opened = true
+      return scenario != "miss"
+    }, settingsWindow: {
+      if !opened { return scenario == "existing" ? owner : nil }
+      if scenario == "unrelated" { return original }
+      if scenario == "lostOwner", fixture.pressedHandles.count == 2 { return nil }
+      return fixture.pressedHandles.count < 3 ? owner : nil
+    }, owns: { element in
+      if scenario == "foreign" { return try session.read(.role, of: element).rawValue != kAXGroupRole }
+      if scenario == "foreignActive", try session.read(.role, of: element) == .button {
+        return try session.read(.accessibilityDescription, of: element) != "Other"
+      }
+      return true
+    }, isCurrent: { scenario != "stale" || fixture.pressedHandles.isEmpty })
+    let expected: [AX.Handle] = switch scenario {
+    case "success", "stillOpen", "lostOriginal", "wrongReturn": [selector, button, close]
+    case "unconfirmed", "twoSelected", "replacedButton", "replacedPane", "replacedClose", "sheet", "lostFocus", "lostOwner": [selector, button]
+    case "sameContents", "detachedPane", "notSelected", "otherParent", "duplicateChoice", "wrongChoice", "stale", "noSelection",
+         "foreignActive", "detachedActive", "changedActive": [selector]
+    default: []
+    }
+    #expect(result == (scenario == "success"))
+    #expect(fixture.pressedHandles == expected)
+    #expect(scenario != "existing" || !opened)
   }
 }
 

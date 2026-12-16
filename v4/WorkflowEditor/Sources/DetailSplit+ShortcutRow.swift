@@ -3,6 +3,7 @@ import Commands
 import Configuration
 import KeyCodeSystem
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension DetailSplit {
   struct ShortcutRow: View {
@@ -15,6 +16,25 @@ extension DetailSplit {
     @State private var keyCode: UInt16?
     @State private var modifiers: Set<Modifier> = []
     @State private var confirmingRemoval = false
+    @State private var importDraft: ShortcutImport?
+    @State private var webPreview: String?
+
+    private struct ShortcutImport {
+      let revision: EditorConfiguration.RenameDraft
+      let layout: KeyCodeSystem.Layout.ShortcutLookup
+      let file: ConfigurationFile
+      let shortcuts: [String]
+    }
+
+    @State private var conversion: ConversionDraft?
+    @State private var sources: [String] = []
+
+    private struct ConversionDraft {
+      let revision: EditorConfiguration.RenameDraft
+      let target: KeyCodeSystem.Layout.ShortcutLookup
+      let preview: ConfigurationFile.LayoutPreview
+    }
+
     @State private var isSaving = false
     @State private var error: String?
 
@@ -65,7 +85,11 @@ extension DetailSplit {
         if let legacy = LegacyShortcutSummary(workflow: workflow) {
           VStack(alignment: .leading) {
             if let route = workflow.importedKeyboardRoute {
-              Text("Original v3 shortcut in \(route.scopeDescription).")
+              if let mapping = workflow.reviewedLayoutConversion {
+                Text("\(mapping.sourceID): \(mapping.original) → \(mapping.destination) (code \(mapping.code)) in \(route.scopeDescription).")
+              } else {
+                Text("Original v3 shortcut in \(route.scopeDescription).")
+              }
               Text(configuration.document?.file?.requiresActivationReview == true
                 ? "Pending activation review." : "Saved in configuration. Live activation is not verified here.")
             } else if workflow.reviewedOriginalKeyCode != nil {
@@ -76,6 +100,27 @@ extension DetailSplit {
             switch legacy {
             case let .chords(summary):
               Text(verbatim: summary)
+              if draft == nil, workflow.isEnabled, workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
+                 workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
+                 let revision = configuration.renameDraft(), revision.address.workflowID == workflow.id
+              {
+                Button("Import This Shortcut…") { previewImport(revision) }
+                  .disabled(isSaving)
+                if workflow.missingWebHandler != nil {
+                  Button("Preview Replacement Web App…") { previewWebApp(revision) }
+                    .disabled(isSaving)
+                }
+                if let lookup = try? layout?.legacyShortcutLookup(), workflow.needsLayoutReview(on: lookup) {
+                  Menu("Preview From Original Layout…") {
+                    ForEach(sources, id: \.self) { id in
+                      Button(id) { preview(revision, sourceID: id) }
+                    }
+                  }
+                  .onAppear { sources = KeyCodeSystem.Layout.availableLayoutIDs }
+                  .disabled(isSaving)
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+              }
             case .unavailable:
               Text("Could not display the saved shortcut.")
             }
@@ -106,8 +151,122 @@ extension DetailSplit {
         }
       }
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
+      .alert("Web App Comparison", isPresented: Binding(get: { webPreview != nil }, set: { if !$0 { webPreview = nil } }), presenting: webPreview) { _ in
+        Button("Done", role: .cancel) {}
+      } message: { Text(verbatim: $0) }
+      .alert("Review Physical Key Conversion", isPresented: Binding(get: { conversion != nil }, set: { if !$0 { conversion = nil } }), presenting: conversion) { draft in
+        Button("Cancel", role: .cancel) {}
+        if let staged = draft.preview.staged ?? draft.preview.scopedAlternative {
+          Button(draft.preview.scopedAlternative == nil ? "Stage Conversion" : "Stage App-Only Override") {
+            save {
+              try await configuration.saveRevision(draft.revision.snapshot, while: {
+                configuration.matches(draft.revision) && draft.target.isCurrent
+              }) { $0 = staged }
+            }
+          }
+        }
+      } message: { draft in
+        let mapping = draft.preview.conversion
+        let status = draft.preview.staged == nil ? draft.preview.blockers.joined(separator: "\n") :
+          "No other reviewed shortcuts or proposals change."
+        Text("\(draft.revision.name) · \(mapping.output ? "Output" : "Trigger")\n\(mapping.sourceID): \(mapping.original) → current layout: \(mapping.destination) (code \(mapping.code)). Modifiers stay unchanged.\n\(status)\nStaging preserves the original and pauses automatic triggers until activation review.")
+      }
+      .alert("Review Shortcut Import", isPresented: Binding(get: { importDraft != nil }, set: { if !$0 { importDraft = nil } }), presenting: importDraft) { review in
+        Button("Cancel", role: .cancel) {}
+        Button(review.shortcuts.count == 1 ? "Import Shortcut" : "Import \(review.shortcuts.count) Shortcuts") {
+          save {
+            let staged = review.file
+            try await configuration.saveRevision(review.revision.snapshot, while: {
+              configuration.matches(review.revision) && review.layout.isCurrent
+            }) { $0 = staged }
+          }
+        }
+      } message: { review in
+        let description = review.shortcuts.count == 1 ? "Import only the original shortcut for \(review.revision.name)." :
+          "This held prefix requires joint review. Import all of these shortcuts together?\n\(review.shortcuts.joined(separator: "\n"))"
+        Text("\(description)\nAutomatic triggers will pause until you review the configuration again.")
+      }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
+      }
+    }
+
+    private func previewWebApp(_ revision: EditorConfiguration.RenameDraft) {
+      let panel = NSOpenPanel()
+      panel.allowedContentTypes = [.applicationBundle]
+      panel.prompt = "Preview Together"
+      panel.message = "Compare the destination, app scope and shortcut together for this workflow only. Nothing will be saved."
+      guard panel.runModal() == .OK, let wrapper = panel.url, let file = revision.snapshot.file else { return }
+
+      save {
+        let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+        let address = revision.address
+        let result = try await Task.detached {
+          try file.previewWebDestination(at: address, wrapper: wrapper, layout: layout) { id in
+            NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(GuardedApplicationLaunch.Registration.init(url:))
+          }
+        }
+        .value
+        guard configuration.matches(revision), layout.isCurrent else { throw ConfigurationWriter.SaveError.conflict }
+
+        let scope = result.matchesManifest ? "URL matches the declared web scope." : "URL is outside the declared scope or could not be verified."
+        let claims = result.exactClaims.joined(separator: "\n")
+        let joint = result.jointReview.map { review in
+          let outcome = review.preservesRoutes
+            ? "Reviewing all three together would add one shortcut and preserve existing routes."
+            : "A joint replacement could not be verified. Check prerequisite shortcuts first."
+          return "Changing destination and scope without the shortcut would affect \(review.atRisk) existing routes. \(outcome)"
+        } ?? "No joint replacement verified."
+        webPreview = """
+        \(revision.name)
+        Missing handler and shortcut scope: \(result.savedHandler)
+        Registered candidate: \(wrapper.path)
+        \(result.candidate)
+        \(scope)
+        Exact shortcut claims: \(result.exactClaims.count) (\(result.sameURLClaims.count) with the same URL and candidate handler)
+        \(claims)
+        Other shared-prefix claims: \(result.prefixClaims.count). Incoming sequences: \(result.incomingClaims.count). Unresolved: \(result.unresolved).
+        \(joint)
+        Account identity is not verified. Nothing was changed or authorized.
+        """
+      }
+    }
+
+    private func previewImport(_ revision: EditorConfiguration.RenameDraft) {
+      guard let file = revision.snapshot.file else { return }
+
+      save {
+        let lookup = try KeyCodeSystem.Layout.ShortcutLookup.current()
+        let address = revision.address
+        let (staged, shortcuts) = try await Task.detached {
+          var copy = file
+          do {
+            try copy.importOriginalKeyboardTrigger(at: address, layout: lookup)
+            return (copy, [revision.name])
+          } catch ConfigurationWriter.SaveError.keyboardShortcutConflict {
+            return try file.previewHeldShortcutFamily(at: address, layout: lookup)
+          }
+        }
+        .value
+        guard configuration.matches(revision), lookup.isCurrent else { throw ConfigurationWriter.SaveError.conflict }
+
+        importDraft = .init(revision: revision, layout: lookup, file: staged, shortcuts: shortcuts)
+      }
+    }
+
+    private func preview(_ revision: EditorConfiguration.RenameDraft, sourceID: String) {
+      guard let file = revision.snapshot.file else { return }
+
+      save {
+        let source = try KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
+        let target = try KeyCodeSystem.Layout.ShortcutLookup.current()
+        let result = try await Task.detached {
+          try file.previewLayoutConversion(at: revision.address, sourceID: sourceID, source: source, target: target)
+        }
+        .value
+        guard configuration.matches(revision), target.isCurrent else { throw ConfigurationWriter.SaveError.conflict }
+
+        conversion = .init(revision: revision, target: target, preview: result)
       }
     }
 

@@ -93,6 +93,9 @@ private struct ShellReviewSheet: View {
         if let delay = binding.prefixHoldMilliseconds {
           Text("Hold the first key for at least \(delay) ms and keep it down through the second key. Runs once under an independently approved prefix.")
             .font(.caption)
+        } else if binding.isolatedShellContinuations != nil {
+          Text("Consumes the first key combination in this app even if you stop there. Only this script can complete the sequence. Other mapped endings are suppressed. Runs once.")
+            .font(.caption)
         } else if binding.claimsSharedPrefix == true {
           Text("Runs once when you complete the sequence. Holding the final key won’t repeat the action. The prefix must already be active.")
             .font(.caption)
