@@ -9,8 +9,9 @@ import Testing
 
 @MainActor
 struct ReviewedAppleScriptIntegrationTests {
-  @Test
-  func `keyboard script requires exact current independent consent before consuming`() async throws {
+  @Test(arguments: ["scoped", "excluded", "guarded"])
+  func `keyboard script requires exact current independent consent before consuming`(scope: String) async throws {
+    let global = scope != "scoped"
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     try location.prepareForObservation()
@@ -18,12 +19,17 @@ struct ReviewedAppleScriptIntegrationTests {
     let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
     var app = try #require(apps.first)
     let bundle = try #require(app.bundleIdentifier)
+    let other = try #require(apps.first { $0.bundleIdentifier != bundle })
+    let excluded = try #require(other.bundleIdentifier)
+    let rule = global ? "" : #""rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"#
+    let extra = scope == "excluded" ? #"{"key":"z","modifiers":["fn"]},"# : ""
+    let continuation = global ? #",{"id":"other","name":"Other","rule":{"allowedBundleIdentifiers":["\#(excluded)"]},"workflows":[{"id":"reserved","name":"Reserved","commands":[],"trigger":{"keyboardShortcuts":{"holdDuration":0.075,"shortcuts":[{"key":"x","modifiers":["^"]},\#(extra){"key":"q","modifiers":["fn"]}]}}}]}"# : ""
     let legacy = home.appending(path: "legacy.json")
     let bytes = #"""
-    [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
+    [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Group",\#(rule)"workflows":[
       {"id":"w","name":"Workflow","execution":"concurrent","commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"  fixture only\n"}},"meta":{"id":"s","enabled":true,"name":"Script"}}}],
        "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"q","modifiers":["fn"]}]}}}
-    ]}]}]
+    ]}\#(continuation)]}]
     """#
     try Data(bytes.utf8).write(to: legacy)
     let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
@@ -34,7 +40,9 @@ struct ReviewedAppleScriptIntegrationTests {
     let review = try #require(InlineShellApproval.keyboardReview(in: document, at: location, workflow: address, commandID: "s"))
     let key = try #require(review.binding?.keys.first)
     #expect(review.isKeyboardAppleScript)
-    #expect(review.binding?.bundleIdentifier == bundle)
+    #expect(review.binding?.bundleIdentifier == (global ? nil : bundle))
+    #expect(review.binding?.excludedBundleIdentifiers == (scope == "excluded" ? [excluded] : nil))
+    #expect((review.binding?.scopedScriptPrefixes?[excluded] != nil) == (scope == "guarded"))
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(Int(key.code) == layout.keyCode(for: "q"))
     #expect(key.flags == CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
@@ -89,9 +97,16 @@ struct ReviewedAppleScriptIntegrationTests {
     bind()
     #expect(try !press(pid: 123))
     let target = app
-    app = try #require(apps.first { $0.bundleIdentifier != bundle })
+    app = other
+    if scope == "guarded" {
+      let prefix = try #require(review.binding?.scopedScriptPrefixes?[excluded])
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: prefix.code, keyDown: true))
+      event.flags = .init(rawValue: prefix.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect(tap.deliver(type: .keyDown, event: event) != nil)
+    }
     #expect(try !press())
-    app = target
+    if scope != "guarded" { app = target }
     #expect(try await runner.run("w") == .succeeded)
     #expect(dispatches == 1)
     dispatches = 0

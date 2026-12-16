@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon
 import Commands
 import Configuration
+import HostInput
 import KeyboardTriggers
 import KeyCodeSystem
 import MachPortSystem
@@ -26,6 +27,7 @@ final class KeyboardActivation {
     peeks: [String: Command.Application], pressPeek: Peek.Press, releasePeek: Peek.Release,
     run: @MainActor (String, pid_t) async -> Void,
     runMatchedMenu: (@MainActor (String, NSRunningApplication) async -> Void)?,
+    runButton: (@MainActor (String, NSRunningApplication, CGWindowID) async -> Void)?,
   )?
   private var peek: Peek?
   private var pending: Task<Void, Never>?
@@ -33,6 +35,7 @@ final class KeyboardActivation {
   private var desktopIDs: Set<String> = []
   private var menuIDs: Set<String> = []
   private var guardedInputIDs: Set<String> = []
+  private var buttonIDs: Set<String> = []
   private var repeatableInputIDs: Set<String> = []
   private var menuContinuations: [String: [String]] = [:]
   private var heldFocusIDs: Set<String> = []
@@ -47,11 +50,12 @@ final class KeyboardActivation {
   private var incomingSession: KeyboardTriggers.SequenceSession?
   private var guardedStandaloneIDs: Set<String> = []
   private var sharedDestinations: [String: ConfigurationDocument.Workflow] = [:]
+  private var playbackRoutes: [String: ConfigurationFile.ImportedKeyboardRoute] = [:]
   private var importedHoldTarget: (app: NSRunningApplication, keyboardType: Int64)?
   private var importedHoldRoots: Set<KeyboardTriggers.Signature> = []
   private var guardedHoldRoots: [KeyboardTriggers.Signature: [ConfigurationFile.ImportedKeyboardRoute]] = [:]
   private var importedHoldIDs: Set<String> = []
-  private var originalLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
+  var originalLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
   private var shellBindingRevision: ShellBindingRevision?
   private var shellReviews: [KeyboardTriggers.Signature: [(String, InlineShellApproval.Review)]] = [:]
   private var sharedShellReviews: [String: InlineShellApproval.Review] = [:]
@@ -69,6 +73,8 @@ final class KeyboardActivation {
   private var shellPress: PeekKey?
   private var directPresses: (id: String, app: NSRunningApplication, queued: Int)?
   private var previousShellKey: KeyboardTriggers.Signature?
+  private var scopedScriptRoots: Set<KeyboardTriggers.Signature> = []
+  private var previousShellTarget: (app: NSRunningApplication, time: ContinuousClock.Instant)?
   private var leader = LeaderInput()
   private var leaderTarget: NSRunningApplication?
   private var pressedLeader: PeekKey?
@@ -77,17 +83,21 @@ final class KeyboardActivation {
   private var runningHeldWorkflow = false
   private var repeatableLeaders: Set<String> = []
   private var heldRepeats: [PeekKey: (id: String, target: NSRunningApplication, flags: UInt64)] = [:]
+  var playbackEdges: [PeekKey: PlaybackEdges.Held] = [:]
   private var leaderTimeout: Task<Void, Never>?
   private let replayPoster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: syntheticSignature)
 
   typealias RemapTapFactory = (Int64, @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
                                @escaping (MachPortSystem.EventTap.Disruption) -> Void) -> MachPortSystem.EventTap
   private let makeRemapTap: RemapTapFactory
+  let playbackDelivery: () -> HostInput.KeystrokeDelivery
+  let postPlaybackEvent: (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery) -> Void
 
-  private let frontmost: () -> NSRunningApplication?
-  private let canPost: () -> Bool
+  let frontmost: () -> NSRunningApplication?
+  let canPost: () -> Bool
   private let hasAccess: () -> Bool
-  private let secureInput: () -> Bool
+  private let buttonWindow: (pid_t) -> CGWindowID?
+  let secureInput: () -> Bool
   private let postReplay: (CGEvent, pid_t) -> Void
 
   init(makeRemapTap: @escaping RemapTapFactory = {
@@ -96,13 +106,30 @@ final class KeyboardActivation {
   canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
   hasAccess: @escaping () -> Bool = { CGPreflightListenEventAccess() && AXIsProcessTrusted() },
   secureInput: @escaping () -> Bool = { IsSecureEventInputEnabled() },
-  postReplay: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) }) {
+  buttonWindow: @escaping (pid_t) -> CGWindowID? = { pid in
+    // Snapshot stacking order without asking the target app for AX data inside the tap.
+    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    return rows?.first {
+      $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+    }?[kCGWindowNumber as String] as? CGWindowID
+  },
+  postReplay: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) },
+  playbackDelivery: @escaping () -> HostInput.KeystrokeDelivery = { .systemWide },
+  postPlaybackEvent: @escaping (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery) -> Void = { event, target, delivery in
+    switch delivery {
+    case .systemWide: event.post(tap: .cghidEventTap)
+    case .originalApp: event.postToPid(target.processIdentifier)
+    }
+  }) {
     self.frontmost = frontmost
     self.makeRemapTap = makeRemapTap
     self.canPost = canPost
     self.hasAccess = hasAccess
+    self.buttonWindow = buttonWindow
     self.secureInput = secureInput
     self.postReplay = postReplay
+    self.playbackDelivery = playbackDelivery
+    self.postPlaybackEvent = postPlaybackEvent
   }
 
   var isRemappingTapEnabled: Bool { isRemapping && tap?.isEnabled == true }
@@ -115,6 +142,7 @@ final class KeyboardActivation {
     pressPeek: @escaping Peek.Press, releasePeek: @escaping Peek.Release,
     run: @escaping @MainActor (String, pid_t) async -> Void,
     runMatchedMenu: (@MainActor (String, NSRunningApplication) async -> Void)? = nil,
+    runButton: (@MainActor (String, NSRunningApplication, CGWindowID) async -> Void)? = nil,
   ) {
     clearBinding(replayLeader: true)
     defer { refreshTap() }
@@ -125,6 +153,9 @@ final class KeyboardActivation {
        let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
        let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
       for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
+        if let prefixes = review.binding?.scopedScriptPrefixes {
+          scopedScriptRoots.formUnion(prefixes.values.map(\.signature))
+        }
         if review.binding?.claimsSharedPrefix == true { sharedShellReviews[id] = review }
         else if let key = review.binding?.keys.first { shellReviews[key.signature, default: []].append((id, review)) }
       }
@@ -143,8 +174,11 @@ final class KeyboardActivation {
       originalLayout = layout
       var sharedRules: [KeyboardTriggers.Rule] = []
       let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
+      playbackRoutes = approved.filter(\.value.usesPlaybackEdges)
+      buttonIDs = Set(approved.compactMap { $0.value.reviewedButton == nil ? nil : $0.key })
       guardedInputIDs = Set(approved.compactMap { id, route in
-        route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ? id : nil
+        route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
+          route.isStandalonePlayback || route.guardedSharedPlayback == true ? id : nil
       })
       repeatableInputIDs = Set(approved.compactMap { id, route in
         route.dispatchesRepeat == true && (guardedInputIDs.contains(id) || route.menuHoldDuration != nil) ? id : nil
@@ -268,7 +302,7 @@ final class KeyboardActivation {
     }
     let allRules = rules + sequenceRules + importedLeaders
     let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in route.peek.map { (route.workflowID, $0) } })
-    binding = (MatchingSession(rules: allRules), !shellReviews.isEmpty || rebinding.isInstalled || importedSession != nil || sharedSession != nil || !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run, runMatchedMenu)
+    binding = (MatchingSession(rules: allRules), !shellReviews.isEmpty || rebinding.isInstalled || importedSession != nil || sharedSession != nil || !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run, runMatchedMenu, runButton)
     if !sequences.isEmpty || !peeks.isEmpty || importedSession != nil || sharedSession != nil || rebinding.isInstalled || !shellReviews.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
@@ -282,6 +316,7 @@ final class KeyboardActivation {
           else { self?.abandonSequence(replay: false) }
           self?.heldQueue.removeAll()
           self?.heldRepeats.removeAll()
+          self?.releasePlaybackEdges()
           self?.rebinding.cancelRepeat()
           self?.peek?.applicationActivated(app)
         }
@@ -459,6 +494,9 @@ final class KeyboardActivation {
     defer {
       if physicalDown, !shellReviews.isEmpty || !guardedHoldRoots.isEmpty {
         previousShellKey = precedingSignature
+        if let precedingSignature, scopedScriptRoots.contains(precedingSignature) {
+          previousShellTarget = frontmost().map { ($0, .now) }
+        } else { previousShellTarget = nil }
       }
     }
     let matchShared: (MachPortSystem.InterceptedEvent, Bool) -> Bool = { [self] event, commitMiss in
@@ -500,8 +538,12 @@ final class KeyboardActivation {
       if decision.match == .partial, session.pendingChordCount == 1 || sameTarget {
         sharedShellTarget = (app, keyboardType)
       }
+      if case let .exact(id) = decision.match, let route = playbackRoutes[id], sameTarget,
+         beginPlaybackEdges(route: route, event: event, target: app, physicalFlags: physicalFlags) { return true }
+
       leader.own(keyCode: signature.keyCode, keyboardType: keyboardType, sourcePID: 0)
       if case let .exact(id) = decision.match, let run = binding?.run {
+        if playbackRoutes[id] != nil { return true }
         if let review = sharedShellReviews[id] {
           guard sameTarget, let runShell, let bundle = app.bundleIdentifier, review.binding?.matchesScope(bundle) == true else { return true }
 
@@ -528,6 +570,7 @@ final class KeyboardActivation {
     }
     var isContinuation = false
     let forwards = Self.route(event, remap: { event in
+      if receivePlaybackEdges(event, remap: remap, physicalFlags: physicalFlags) { return false }
       if pressedLeader != nil, secureInput() {
         abandonSequence(replay: false)
         heldQueue.removeAll()
@@ -749,7 +792,7 @@ final class KeyboardActivation {
     case run(String, NSRunningApplication, InlineShellApproval.Review)
   }
 
-  private static func trustedModifiers(_ physical: CGEventFlags, mapped: CGEventFlags) -> Bool {
+  static func trustedModifiers(_ physical: CGEventFlags, mapped: CGEventFlags) -> Bool {
     if mapped == physical || mapped == physical.union(.maskSecondaryFn) { return true }
     guard let control = ModifierRemapInput.control.replacingPressedState(in: physical, with: true) else { return false }
 
@@ -783,6 +826,9 @@ final class KeyboardActivation {
     if review.copyHandoff != nil, !canPost() { return nil }
 
     if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return nil }
+    if let prefix = route.scopedScriptPrefixes?[bundle], previousShellKey == prefix.signature,
+       let previousShellTarget, previousShellTarget.app == app,
+       previousShellTarget.time.duration(to: .now) < Self.sequenceTimeout { return nil }
     if pending != nil, matches.count == 1, directPresses?.id == id, directPresses?.app == app {
       // Distinct taps may arrive before the previous serial process has exited.
       if let queued = directPresses?.queued, queued < 16 { directPresses?.queued += 1 }
@@ -955,7 +1001,19 @@ final class KeyboardActivation {
     if let decision { replay(decision.replayTaps, to: app) }
     if case let .exact(id) = decision?.match, let run = binding?.run {
       if isContinuation, guardedStandaloneIDs.contains(id) { return .passThrough }
-      if guardedInputIDs.contains(id) {
+      if let route = playbackRoutes[id] {
+        guard let physicalFlags, beginPlaybackEdges(route: route, event: event, target: app, physicalFlags: physicalFlags) else { return .passThrough }
+
+        return .suppress
+      }
+      if buttonIDs.contains(id) {
+        guard !event.isRepeat, pending == nil, let run = binding?.runButton, let physicalFlags,
+              Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app),
+              hasAccess(), app.launchDate != nil, let window = buttonWindow(app.processIdentifier), window != 0,
+              frontmost() == app else { return .passThrough }
+
+        enqueue(id, pid: app.processIdentifier) { id, _ in await run(id, app, window) }
+      } else if guardedInputIDs.contains(id) {
         guard let run = binding?.runMatchedMenu, let physicalFlags,
               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalHoldEvent(event, app: app) else { return .passThrough }
 
@@ -989,6 +1047,7 @@ final class KeyboardActivation {
     }
     guard let workflow = sharedDestinations[id] else { return false }
 
+    if playbackRoutes[id] != nil { return pending == nil && canPost() }
     if guardedInputIDs.contains(id) { return pending == nil && canPost() && binding?.runMatchedMenu != nil }
     if menuIDs.contains(id) { return pending == nil && binding?.runMatchedMenu != nil }
     if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return canPost() && pending == nil }
@@ -1012,7 +1071,7 @@ final class KeyboardActivation {
     canPost() && isPhysicalPrefixEvent(event, app: app)
   }
 
-  private func isPhysicalPrefixEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
+  func isPhysicalPrefixEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
     guard let key = PeekKey(event), key.code == event.logicalKeyCode, event.event.type == event.type, !secureInput(),
           originalLayout?.isCurrent == true, !app.isTerminated else { return false }
 
@@ -1079,11 +1138,13 @@ final class KeyboardActivation {
   }
 
   private func clearBinding(replayLeader: Bool) {
+    releasePlaybackEdges()
     invalidateHold?()
     cancelDesktopDispatch()
     desktopIDs.removeAll()
     menuIDs.removeAll()
     guardedInputIDs.removeAll()
+    buttonIDs.removeAll()
     repeatableInputIDs.removeAll()
     menuContinuations.removeAll()
     guardedHoldRoots.removeAll()
@@ -1096,6 +1157,7 @@ final class KeyboardActivation {
     incomingSession = nil
     guardedStandaloneIDs.removeAll()
     sharedDestinations.removeAll()
+    playbackRoutes.removeAll()
     importedHoldRoots.removeAll()
     importedHoldIDs.removeAll()
     originalLayout = nil
@@ -1110,6 +1172,8 @@ final class KeyboardActivation {
     shellPress = nil
     directPresses = nil
     previousShellKey = nil
+    previousShellTarget = nil
+    scopedScriptRoots.removeAll()
     heldRoots.removeAll()
     heldQueue.removeAll()
     heldRepeats.removeAll()
@@ -1129,6 +1193,7 @@ final class KeyboardActivation {
   }
 
   private func stopTap() {
+    releasePlaybackEdges()
     rebinding.lostStream()
     abandonSequence(replay: true)
     cancelPeek()

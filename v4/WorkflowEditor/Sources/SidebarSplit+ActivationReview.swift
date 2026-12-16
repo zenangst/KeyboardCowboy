@@ -111,6 +111,20 @@ extension SidebarSplit {
               .font(.caption)
           } else if let tap = route.keyTap {
             Text("Sends \(tap.display) once in \(route.scopeDescription).").font(.caption)
+          } else if let button = route.reviewedButton {
+            Text("Presses one uniquely matching button (\(button.property.rawValue): \(button.value)) once in the original focused window of \(route.scopeDescription).").font(.caption)
+            Text("The shortcut is consumed even if the button is missing, disabled or ambiguous.").font(.caption)
+          } else if route.isStandalonePlayback || route.guardedSharedPlayback == true, let keys = route.generatedKeyboardSequence?.layoutPlayback?.keys {
+            let output = keys.map { ($0.modifiers.map(\.rawValue) + [$0.label]).joined(separator: " ") }.joined(separator: ", then ")
+            let cadence = route.dispatchesRepeat == true ? "on press and repeat, releasing the keys on key-up" : "once on press"
+            Text("Sends \(output) \(cadence) in \(route.scopeDescription) while the original app stays focused.").font(.caption)
+            if route.guardedSharedPlayback == true, let first = route.keys.first {
+              if route.usesPlaybackEdges {
+                Text("Only runs after another reviewed shortcut claims \(first.display).").font(.caption)
+              } else {
+                Text("Consumes \(first.display) as a prefix. Unavailable mapped continuations stay blocked.").font(.caption)
+              }
+            }
           } else if route.sharedMenuLeaf == true {
             let cadence = route.dispatchesRepeat == true ? "repeats while held" : "runs once"
             Text("Selects the menu item in \(route.scopeDescription) only after another shortcut has claimed the prefix. The final key \(cadence).").font(.caption)

@@ -26,8 +26,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   let modifierRemaps: ModifierRemapRuntime
 
   override convenience init() {
-    let keyboard = KeyboardActivation()
-    self.init(preferences: ServicePreferences(), keyboard: keyboard, modifierRemaps: ModifierRemapRuntime(keyboard: keyboard))
+    let preferences = ServicePreferences()
+    let keyboard = KeyboardActivation(playbackDelivery: { preferences.keystrokeDelivery })
+    self.init(preferences: preferences, keyboard: keyboard, modifierRemaps: ModifierRemapRuntime(keyboard: keyboard))
   }
 
   init(preferences: ServicePreferences, keyboard: KeyboardActivation, modifierRemaps: ModifierRemapRuntime) {
@@ -345,6 +346,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
           log.info("Keyboard menu activation finished: \(outcome.rawValue, privacy: .public)")
         } catch {
           log.info("Keyboard menu activation did not run: \(error.rawValue, privacy: .public)")
+        }
+      },
+      runButton: { [weak self] id, application, window in
+        guard let self else { return }
+
+        do throws(ServiceIPC.Failure) {
+          _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
+                                   matchedApplication: application, matchedWindowID: window)
+        } catch {
+          log.info("Keyboard button activation did not run: \(error.rawValue, privacy: .public)")
         }
       },
     )

@@ -71,7 +71,7 @@ extension ConfigurationReader {
     return updated
   }
 
-  private static func retainedUIElement(_ row: ConfigurationDocument.CommandRow) -> Command.UIElement? {
+  static func retainedUIElement(_ row: ConfigurationDocument.CommandRow, role: Command.UIElement.Role = .wildcard) -> Command.UIElement? {
     guard row.kind == "uiElementCommand", let payload = row.legacyPayload else { return nil }
 
     let bytes = Data(payload.source.utf8)
@@ -82,7 +82,7 @@ extension ConfigurationReader {
           let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
           Set(predicates[0].keys) == ["id", "kind", "compare", "properties", "value"],
           case let .uiElement(command) = parseCommandContent(kind: "uiElementCommand", payload: fields),
-          command.role == .wildcard, command.meta.id == row.id, command.meta.isEnabled == (row.isEnabled ?? true)
+          command.role == role, command.meta.id == row.id, command.meta.isEnabled == (row.isEnabled ?? true)
     else { return nil }
 
     return command

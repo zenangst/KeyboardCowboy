@@ -74,13 +74,19 @@ private struct ShellReviewSheet: View {
           }
           .frame(height: 50)
         }
-        Text(draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved")
+        Text(draft.hasNarrowerKeyboardApproval ? "Already approved outside the guarded apps below. Approval expands access to them." :
+          (draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved"))
           .font(.subheadline.weight(.medium))
         Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
         ScrollView {
           Text(verbatim: binding.allowedBundles.isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))")
           if let excluded = binding.excludedBundleIdentifiers {
             Text(verbatim: "Except: \(excluded.joined(separator: ", "))")
+          }
+          if let prefixes = binding.scopedScriptPrefixes {
+            ForEach(prefixes.keys.sorted(), id: \.self) { bundle in
+              Text(verbatim: "\(bundle): standalone only, not after \(prefixes[bundle]?.display ?? "")")
+            }
           }
         }
         .frame(maxHeight: 84)

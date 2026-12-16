@@ -60,9 +60,6 @@ public enum InlineShellApproval {
 
     var review = manual
     review.binding = route
-    // A scoped continuation only owns this chord after its prefix, not throughout the application.
-    guard !review.isKeyboardAppleScript || route.excludedBundleIdentifiers == nil else { return nil }
-
     let hasContextVariables = !review.usesLegacyDirectShell && review.executableShellArguments == nil &&
       !Command.ContextVariable.referenced(in: review.source).isEmpty
     let language = if review.isKeyboardAppleScript { "regular-inline-applescript" }
@@ -148,6 +145,12 @@ public enum InlineShellApproval {
       guard var route = routes[key.workflow], let manual = makeReview(in: document, at: location, workflow: address, commandID: key.command, keyboard: true) else { continue }
 
       // A newly guardable continuation may expand eligibility, never an existing grant.
+      if let prefixes = route.scopedScriptPrefixes, let excluded = entry.excludedBundles,
+         Set(excluded) == Set(route.excludedBundleIdentifiers ?? []).union(prefixes.keys)
+      {
+        route.scopedScriptPrefixes = nil
+        route.excludedBundleIdentifiers = excluded
+      }
       if entry.fingerprint != nil, route.allowedBundles.isEmpty, route.guardedPrecedingKeys != nil,
          let excluded = entry.excludedBundles, Set(excluded).isStrictSuperset(of: route.excludedBundleIdentifiers ?? [])
       {

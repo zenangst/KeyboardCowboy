@@ -89,6 +89,32 @@ extension HostInput {
     case invalidSequence, postingUnavailable, focusChanged, layoutChanged, unresolvedKey(String)
   }
 
+  package static func resolveLayoutKeys(
+    _ playback: Command.KeyboardSequence.LayoutPlayback, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
+  ) throws -> [(code: UInt16, flags: CGEventFlags)] {
+    try playback.keys.map { key in
+      guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
+        throw SequenceFailure.unresolvedKey(key.label)
+      }
+
+      let modifiers: [Keyboard.Modifier] = key.modifiers.map {
+        switch $0 {
+        case .command: .leftCommand
+        case .control: .leftControl
+        case .option: .leftOption
+        case .shift: .leftShift
+        case .rightCommand: .rightCommand
+        case .rightControl: .rightControl
+        case .rightOption: .rightOption
+        case .rightShift: .rightShift
+        case .function: .function
+        case .capsLock: .capsLock
+        }
+      }
+      return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
+    }
+  }
+
   @MainActor
   static func playKeyboardSequence(
     _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?, layoutIsCurrent: () -> Bool,
@@ -100,27 +126,7 @@ extension HostInput {
     let pairs: [(UInt16, CGEventFlags)]
     let playback = sequence.layoutPlayback
     if let playback {
-      let resolved = try playback.keys.map { key -> (UInt16, CGEventFlags) in
-        guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
-          throw SequenceFailure.unresolvedKey(key.label)
-        }
-
-        let modifiers: [Keyboard.Modifier] = key.modifiers.map {
-          switch $0 {
-          case .command: .leftCommand
-          case .control: .leftControl
-          case .option: .leftOption
-          case .shift: .leftShift
-          case .rightCommand: .rightCommand
-          case .rightControl: .rightControl
-          case .rightOption: .rightOption
-          case .rightShift: .rightShift
-          case .function: .function
-          case .capsLock: .capsLock
-          }
-        }
-        return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
-      }
+      let resolved = try resolveLayoutKeys(playback, lookup: lookup)
       pairs = Array(repeating: resolved, count: playback.iterations).flatMap(\.self)
     } else {
       pairs = sequence.keys.map { key in
