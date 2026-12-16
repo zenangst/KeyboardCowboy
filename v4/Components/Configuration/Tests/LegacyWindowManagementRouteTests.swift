@@ -5,11 +5,12 @@ import Testing
 
 struct LegacyWindowManagementRouteTests {
   @Test(arguments: [
-    (#"{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}}"#, false),
-    (#"{"decreaseSize":{"by":100,"direction":"bottom","constrainedToScreen":true}}"#, false),
+    (#"{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}}"#, true),
+    (#"{"decreaseSize":{"by":100,"direction":"bottom","constrainedToScreen":true}}"#, true),
+    (#"{"decreaseSize":{"by":100,"direction":"bottomLeading","constrainedToScreen":true}}"#, false),
     (#"{"fullscreen":{"padding":8}}"#, true),
   ])
-  func `only native fullscreen has a safe imported keyboard action`(_ kind: String, _ canImport: Bool) async throws {
+  func `native fullscreen and reviewed edge resizing preserve their keyboard action`(_ kind: String, _ canImport: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let json = """
@@ -32,5 +33,16 @@ struct LegacyWindowManagementRouteTests {
 
     let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect((file.legacyKeyboardRoutes(layout: layout, requireMarker: false)[workflow.id] != nil) == canImport)
+    if !kind.contains("fullscreen") {
+      #expect(workflow.importedKeyboardRoute == nil)
+      if canImport {
+        var copy = file
+        try copy.importOriginalKeyboardTriggers(in: "g", layout: layout)
+        copy.requiresActivationReview = false
+        #expect(copy.approvedImportedKeyboardRoutes(layout: layout)["w"]?.dispatchesRepeat == true)
+        copy.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+        #expect(copy.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+      }
+    }
   }
 }

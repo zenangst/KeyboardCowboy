@@ -12,7 +12,8 @@ struct ShellReviewButton: View {
   let command: ConfigurationDocument.CommandRow
 
   var body: some View {
-    let language = command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil ? "AppleScript" : "Shell Script"
+    let language = command.editableRunShortcut != nil ? "Shortcut Keyboard Access" :
+      (command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil ? "AppleScript" : "Shell Script")
     Button("Review \(language)…") {
       draft = configuration.shellReviewDraft(revision, commandID: command.id)
       reviewUnavailable = draft == nil
@@ -21,8 +22,8 @@ struct ShellReviewButton: View {
     .sheet(item: $draft) { draft in
       ShellReviewSheet(draft: draft)
     }
-    .alert("Script Review Unavailable", isPresented: $reviewUnavailable) {} message: {
-      Text("This saved command does not have an eligible script review.")
+    .alert("Review Unavailable", isPresented: $reviewUnavailable) {} message: {
+      Text("This saved command does not have an eligible review.")
     }
   }
 }
@@ -40,12 +41,15 @@ private struct ShellReviewSheet: View {
     let isCurrent = configuration.matches(draft.revision)
     let isStale = becameStale || !isCurrent
     VStack(alignment: .leading, spacing: 12) {
-      Text(draft.review.compiledAppleScript != nil ? "Review Compiled AppleScript" : draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script")
+      Text(draft.review.shortcutID != nil ? "Review Shortcut Keyboard Access" :
+        (draft.review.compiledAppleScript != nil ? "Review Compiled AppleScript" : draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script"))
         .font(.headline)
         .accessibilityHeading(.h1)
       Text(draft.name).font(.subheadline)
-      if let snapshot = draft.review.compiledAppleScript {
-        Text("Compiled script. Source is not shown. Verify the file and SHA-256 before approving. Manual runs use these exact bytes without a script location.")
+      if draft.review.shortcutID != nil {
+        Text("Allows automatic execution of the Apple Shortcut with this UUID. Check its actions in Shortcuts first. Changes to its contents under the same UUID do not require a new review.")
+      } else if let snapshot = draft.review.compiledAppleScript {
+        Text("Compiled script. Source is not shown. Verify the file and SHA-256 before approving. Runs use these exact bytes without a script location.")
         Text(verbatim: SHA256.hash(data: snapshot.bytes).map { String(format: "%02x", $0) }.joined())
           .font(.caption.monospaced())
           .textSelection(.enabled)
@@ -78,6 +82,27 @@ private struct ShellReviewSheet: View {
           (draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved"))
           .font(.subheadline.weight(.medium))
         Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
+        if draft.keyboardReview?.compiledAppleScript != nil {
+          Text("Keyboard approval allows automatic execution once per press, independently of manual approval. Changing the file invalidates approval.")
+            .font(.caption)
+          if let leaves = draft.keyboardReview?.reservedLeaves, !leaves.isEmpty {
+            Text("Each ending (\(leaves.map(\.display).joined(separator: ", "))) requires separate approval. Revoking or changing any file blocks all these endings.")
+              .font(.caption)
+          }
+        }
+        if let delay = binding.prefixHoldMilliseconds {
+          Text("Hold the first key for at least \(delay) ms and keep it down through the second key. Runs once under an independently approved prefix.")
+            .font(.caption)
+        } else if binding.claimsSharedPrefix == true {
+          Text("Runs once when you complete the sequence. Holding the final key won’t repeat the action. The prefix must already be active.")
+            .font(.caption)
+        } else if draft.review.shortcutID != nil, binding.keys.count == 2 {
+          Text("Approving all \(draft.review.reservedLeaves.count) Shortcuts in this sequence consumes the first key combination in every app, even if you stop there. Release Shift before the next key. Runs once. Revoking any branch disables the whole sequence.")
+            .font(.caption)
+        } else if draft.review.shortcutID != nil {
+          Text("Consumes this function key in all applications and runs once per press. Media controls are not remapped.")
+            .font(.caption)
+        }
         ScrollView {
           Text(verbatim: binding.allowedBundles.isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))")
           if let excluded = binding.excludedBundleIdentifiers {
@@ -97,12 +122,12 @@ private struct ShellReviewSheet: View {
         }
         .disabled(isStale || updateFailed)
       }
-      if !draft.review.isKeyboardAppleScript {
+      if draft.review.binding == nil {
         Text(draft.isManuallyApproved ? "Manual approval: Approved" : "Manual approval: Not approved")
           .font(.subheadline.weight(.medium))
       }
       if isStale {
-        Text("The configuration changed. Close and reopen this review to see the current saved script.")
+        Text("The configuration changed. Close and reopen this review to see the current saved command.")
           .foregroundStyle(.secondary)
       } else if updateFailed {
         Text("The approval change could not be confirmed. Close and reopen this review before trying again.")

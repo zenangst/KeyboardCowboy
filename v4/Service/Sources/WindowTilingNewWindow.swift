@@ -1,8 +1,5 @@
 import AccessibilitySystem
 import AppKit
-import Commands
-import HostInput
-import MachPortSystem
 import WindowFeature
 
 @MainActor
@@ -15,33 +12,31 @@ enum WindowTilingNewWindow {
   }
 
   static func openAndTile(
-    _ sequence: Command.KeyboardSequence, _ action: WindowTiling.Action, in app: NSRunningApplication,
-    delivery: HostInput.KeystrokeDelivery, accessibility: AccessibilitySystem.Client, poster: MachPortSystem.KeyboardEventPoster,
+    _ action: WindowTiling.Action, in app: NSRunningApplication, accessibility: AccessibilitySystem.Client,
+    isCurrent: () -> Bool = { true }, dispatch: () async throws -> Bool,
   ) async throws -> Bool {
     guard let before = try await snapshot(of: app, using: accessibility) else { return false }
 
-    return try await openAndTile(before: before, dispatch: {
-      try await HostInput.postKeyboardSequence(sequence, delivery: delivery, to: app, using: poster)
-    }, read: {
+    return try await openAndTile(before: before, isCurrent: isCurrent, dispatch: dispatch, read: {
       try await snapshot(of: app, using: accessibility)
     }, tile: { id in
       guard app.launchDate == before.launchDate, !app.isTerminated,
             let focused = try await WindowFocusTarget.focused(in: app, using: accessibility),
-            focused.id == id, focused.launchDate == before.launchDate else { return false }
+            focused.id == id, focused.launchDate == before.launchDate, isCurrent() else { return false }
 
       return try await WindowTiling.execute(action, onFocusedWindow: id, of: app, using: accessibility)
     })
   }
 
   static func openAndTile(
-    before: Snapshot, dispatch: () async throws -> Bool, read: () async throws -> Snapshot?,
+    before: Snapshot, isCurrent: () -> Bool = { true }, dispatch: () async throws -> Bool, read: () async throws -> Snapshot?,
     interval: Duration = .milliseconds(50), attempts: Int = 40, tile: (CGWindowID) async throws -> Bool,
   ) async throws -> Bool {
     guard attempts > 0, let launchDate = before.launchDate, before.windows.contains(before.focused),
-          !Task.isCancelled, try await dispatch() else { return false }
+          !Task.isCancelled, isCurrent(), try await dispatch() else { return false }
 
     for attempt in 0 ..< attempts {
-      guard !Task.isCancelled, let current = try await read(),
+      guard !Task.isCancelled, isCurrent(), let current = try await read(),
             current.pid == before.pid, current.launchDate == launchDate else { return false }
 
       let new = current.windows.subtracting(before.windows)
@@ -50,7 +45,7 @@ enum WindowTilingNewWindow {
       if let id = new.first {
         guard current.focused == id, !Task.isCancelled, let recheck = try await read(),
               recheck.pid == before.pid, recheck.launchDate == launchDate, recheck.focused == id,
-              recheck.windows.subtracting(before.windows) == [id], !Task.isCancelled else { return false }
+              recheck.windows.subtracting(before.windows) == [id], !Task.isCancelled, isCurrent() else { return false }
 
         return try await tile(id)
       }

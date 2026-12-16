@@ -55,6 +55,15 @@ struct GitHubSlashOwnershipTests {
     #expect(standalone.prefixHoldMilliseconds == nil)
     #expect(standalone.requiredSharedPrecedingKey == shared.keys.first)
 
+    // A newly available destination in one app must not disarm a reviewed leader in another.
+    var pending = file
+    pending.configurations[0].groups[2].workflows[0].importedKeyboardRoute = nil
+    let partial = pending.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(partial["standalone"] == nil)
+    #expect(partial["base"] == routes["base"])
+    #expect(partial["base"]?.matchesScope(bundle) == false)
+    #expect(partial["dashboard"] == shared)
+
     var tap: MachPortSystem.EventTap.Context?
     var replay: [CGEventType] = []
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in

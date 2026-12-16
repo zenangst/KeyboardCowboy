@@ -17,17 +17,20 @@ public extension AccessibilitySystem {
     public let application: Element
 
     convenience init(pid: Int32, transport: any Transport, timeout: Float,
-                     queue: DispatchQueue, request: Request) throws {
+                     queue: DispatchQueue, request: Request) throws
+    {
       try self.init(
         root: transport.application(pid),
         transport: transport,
         timeout: timeout,
         queue: queue,
-        request: request)
+        request: request,
+      )
     }
 
     init(root handle: Handle, transport: any Transport, timeout: Float,
-         queue: DispatchQueue, request: Request) throws {
+         queue: DispatchQueue, request: Request) throws
+    {
       self.transport = transport
       self.timeout = timeout
       self.queue = queue
@@ -122,31 +125,35 @@ public extension AccessibilitySystem {
     }
 
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-    /// Diagnostic candidates only, not verified CG associations. A nil array
-    /// means the bridge is unavailable; nil entries mean individual lookups failed.
-    public func debugWindowIDCandidates() throws -> [CGWindowID?]? {
-      try debugWindowIDCandidates(resolving: windows)
-    }
+      /// Diagnostic candidates only, not verified CG associations. A nil array
+      /// means the bridge is unavailable; nil entries mean individual lookups failed.
+      public func debugWindowIDCandidates() throws -> [CGWindowID?]? {
+        try debugWindowIDCandidates(resolving: windows)
+      }
 
-    /// Returns unverified candidates in the supplied elements' order.
-    public func debugWindowIDCandidates(for windows: [Element]) throws -> [CGWindowID?]? {
-      try debugWindowIDCandidates(resolving: { windows })
-    }
+      /// Returns unverified candidates in the supplied elements' order.
+      public func debugWindowIDCandidates(for windows: [Element]) throws -> [CGWindowID?]? {
+        try debugWindowIDCandidates(resolving: { windows })
+      }
 
-    private func debugWindowIDCandidates(resolving windows: () throws -> [Element]) throws -> [CGWindowID?]? {
-      try checkpoint()
-      return try WindowID.withLookup { lookup in
-        try windows().map { window in
-          let id = try handle(for: window).native.flatMap(lookup)
-          try checkpoint()
-          return id
+      private func debugWindowIDCandidates(resolving windows: () throws -> [Element]) throws -> [CGWindowID?]? {
+        try checkpoint()
+        return try WindowID.withLookup { lookup in
+          try windows().map { window in
+            let id = try handle(for: window).native.flatMap(lookup)
+            try checkpoint()
+            return id
+          }
         }
       }
-    }
     #endif
 
     public func children(of element: Element) throws -> [Element] {
       try elements(kAXChildrenAttribute, of: element)
+    }
+
+    public func attachedSheets(of window: Element) throws -> [Element] {
+      try children(of: window).filter { try read(.role, of: $0).rawValue == kAXSheetRole }
     }
 
     public func focusedElement() throws -> Element {
@@ -166,13 +173,228 @@ public extension AccessibilitySystem {
       try relatedElement(kAXFocusedUIElementAttribute, of: application)
     }
 
+    /// Only compare native handles on their originating client's worker.
+    public struct WindowIdentity: @unchecked Sendable {
+      fileprivate let queue: DispatchQueue
+      fileprivate let application: Handle
+      fileprivate let window: Handle
+    }
+
+    public func windowIdentity(_ window: Element) throws -> WindowIdentity {
+      try WindowIdentity(queue: queue, application: handle(for: application), window: handle(for: window))
+    }
+
+    public func matchesWindow(_ identity: WindowIdentity, _ window: Element) throws -> Bool {
+      guard identity.queue === queue, try handle(for: application) == identity.application else { return false }
+
+      return try handle(for: window) == identity.window
+    }
+
+    public struct PointerFocus: @unchecked Sendable {
+      fileprivate let window: WindowIdentity
+      fileprivate let element: Handle
+      fileprivate let range: NSRange?
+      fileprivate let bounds: CGRect?
+      fileprivate let editorFrame: CGRect?
+
+      func matches(_ root: Handle, on worker: DispatchQueue) -> Bool {
+        window.queue === worker && element == root
+      }
+    }
+
+    /// Pin the source of a relative click without reading the editor's text.
+    public func pointerFocus(in window: Element) throws -> PointerFocus? {
+      guard let field = try focusedElementInApplication(), try self.window(containing: field) == window,
+            try focusedElement() == field,
+            try toleratingMissing(.skipNoValueOrUnsupported, { try read(.subrole, of: field) }) != kAXSecureTextFieldSubrole else { return nil }
+
+      let range = try read(.role, of: field) == .textArea ? try read(.selectedTextRange, of: field) : nil
+      let rect = try range.map { try bounds(for: $0, of: field) }
+      // A split resize can move the trailing anchor without moving the caret.
+      let frame = try range.map { _ in try CGRect(origin: read(.position, of: field), size: read(.size, of: field)) }
+      guard try focusedWindow() == window, try focusedElementInApplication() == field, try focusedElement() == field else { return nil }
+
+      return try PointerFocus(window: windowIdentity(window), element: handle(for: field), range: range, bounds: rect, editorFrame: frame)
+    }
+
+    public func matchesPointerFocus(_ source: PointerFocus, in window: Element, at point: CGPoint, owns: (Element) throws -> Bool) throws -> Bool {
+      guard try matchesWindow(source.window, window) else { return false }
+
+      let hit = try element(at: point)
+      guard try owns(hit), try self.window(containing: hit) == window,
+            try toleratingMissing(.skipNoValueOrUnsupported, { try read(.subrole, of: hit) }) != kAXSecureTextFieldSubrole,
+            let current = try pointerFocus(in: window), try element(at: point) == hit else { return false }
+
+      return current.element == source.element && current.range == source.range && current.bounds == source.bounds &&
+        current.editorFrame == source.editorFrame
+    }
+
+    public struct RowMenuSource: @unchecked Sendable {
+      fileprivate let focus: PointerFocus
+      fileprivate let row: Handle
+      fileprivate let point: CGPoint
+    }
+
+    /// Only a selected row hit at both the caret and gutter can supply row-specific menu evidence.
+    private func editorRow(at point: CGPoint, in window: Element, owns: (Element) throws -> Bool) throws -> (PointerFocus, Element)? {
+      guard try owns(window), try attachedSheets(of: window).isEmpty,
+            let focus = try pointerFocus(in: window), focus.range?.length == 0, let rect = focus.bounds,
+            rect.minY < point.y, point.y < rect.maxY else { return nil }
+
+      let editor = try element(focus.element)
+      let row = try element(at: point)
+      guard try owns(editor), try owns(row), try read(.role, of: row).rawValue == kAXRowRole,
+            try element(at: CGPoint(x: rect.midX, y: rect.midY)) == row,
+            try parent(of: row) == editor, try self.window(containing: row) == window,
+            try elements(kAXSelectedRowsAttribute, of: editor) == [row] else { return nil }
+
+      return (focus, row)
+    }
+
+    public func pendingRowMenu(at point: CGPoint, in window: Element, owns: (Element) throws -> Bool) throws -> RowMenuSource? {
+      guard let (focus, row) = try editorRow(at: point, in: window, owns: owns),
+            try !children(of: row).contains(where: { try read(.role, of: $0).rawValue == kAXMenuRole }) else { return nil }
+
+      // An unsupported attribute is not evidence that no menu was showing.
+      do {
+        _ = try transport.read(kAXShownMenuUIElementAttribute, from: handle(for: row))
+        return nil
+      } catch let failure as Failure where failure.kind == .noValue {
+        try checkpoint()
+        return try RowMenuSource(focus: focus, row: handle(for: row), point: point)
+      } catch let failure as Failure where failure.kind == .attributeUnsupported {
+        return nil
+      }
+    }
+
+    /// A shown menu must link back to its owner; a matching title is not sufficient.
+    func ownedMenu(of owner: Element, in window: Element, owns: (Element) throws -> Bool) throws -> Element? {
+      guard try owns(owner), try self.window(containing: owner) == window,
+            let menu = try relatedElement(kAXShownMenuUIElementAttribute, of: owner),
+            try owns(menu), try parent(of: menu) == owner, try self.window(containing: menu) == window,
+            try children(of: owner).filter({ try read(.role, of: $0).rawValue == kAXMenuRole }) == [menu],
+            try focusedWindow() == window else { return nil }
+
+      return menu
+    }
+
+    /// Read-only: a row/menu relationship does not authorize an action or prove document revision.
+    public func shownRowMenu(after source: RowMenuSource, owns: (Element) throws -> Bool) throws -> Element? {
+      guard let window = try focusedWindow(), try matchesWindow(source.focus.window, window) else { return nil }
+
+      func candidate() throws -> Element? {
+        guard let (focus, row) = try editorRow(at: source.point, in: window, owns: owns),
+              focus.element == source.focus.element, focus.range == source.focus.range, focus.bounds == source.focus.bounds,
+              focus.editorFrame == source.focus.editorFrame, try handle(for: row) == source.row else { return nil }
+
+        return try ownedMenu(of: row, in: window, owns: owns)
+      }
+      guard let menu = try candidate(), try candidate() == menu else { return nil }
+
+      return menu
+    }
+
+    /// Verifies the window's own close control, not the purpose of the window or permission to close it.
+    public func verifiedCloseButton(for identity: WindowIdentity, owns: (Element) throws -> Bool) throws -> Element? {
+      guard let window = try focusedWindow(), try matchesWindow(identity, window), try owns(window),
+            try read(.role, of: window) == .window, try attachedSheets(of: window).isEmpty,
+            let button = try relatedElement(kAXCloseButtonAttribute, of: window), try owns(button),
+            try read(.role, of: button) == .button, try read(.subrole, of: button) == kAXCloseButtonSubrole,
+            try self.window(containing: button) == window, try read(.enabled, of: button),
+            try actionNames(on: button).contains(kAXPressAction),
+            try relatedElement(kAXCloseButtonAttribute, of: window) == button,
+            try attachedSheets(of: window).isEmpty, try focusedWindow() == window else { return nil }
+
+      return button
+    }
+
+    public struct TabTransition: @unchecked Sendable {
+      fileprivate let window: WindowIdentity
+      fileprivate let group: Handle
+      fileprivate let tab: Handle
+      fileprivate let previousPane: Handle
+      fileprivate let title: String
+    }
+
+    /// A menu title alone cannot establish which pane owns a button.
+    private func namedTab(_ title: String, in window: Element, selected: Bool, owns: (Element) throws -> Bool) throws -> (Element, Element)? {
+      guard try focusedWindow() == window, try owns(window), try attachedSheets(of: window).isEmpty else { return nil }
+
+      var matches: [(Element, Element)] = []
+      _ = try firstElement(under: window, includingRoot: false, missingChildren: .skipNoValueOrUnsupported) { group in
+        guard try read(.role, of: group).rawValue == kAXTabGroupRole else { return .descend }
+
+        let tabs = try elements(kAXTabsAttribute, of: group)
+        for tab in tabs where try read(.title, of: tab) == title {
+          matches.append((group, tab))
+        }
+        return .descend
+      }
+      guard matches.count == 1, let (group, tab) = matches.first,
+            try owns(group), try owns(tab), try self.window(containing: group) == window,
+            try parent(of: tab) == group, try self.window(containing: tab) == window,
+            try read(.enabled, of: tab), try read(.selected, of: tab) == selected else { return nil }
+
+      let active = try elements(kAXTabsAttribute, of: group).filter { try read(.selected, of: $0) }
+      guard active.count == 1, (active.first == tab) == selected else { return nil }
+
+      return (group, tab)
+    }
+
+    public func pendingTab(_ title: String, in window: Element, owns: (Element) throws -> Bool) throws -> TabTransition? {
+      guard let (group, tab) = try namedTab(title, in: window, selected: false, owns: owns) else { return nil }
+
+      let contents = try elements(kAXContentsAttribute, of: group)
+      guard contents.count == 1, let pane = contents.first, try owns(pane), try parent(of: pane) == group else { return nil }
+
+      return try TabTransition(window: windowIdentity(window), group: handle(for: group), tab: handle(for: tab), previousPane: handle(for: pane), title: title)
+    }
+
+    public func pressTabButton(_ title: String, after transition: TabTransition, owns: (Element) throws -> Bool, isCurrent: () -> Bool) throws -> Bool {
+      func target() throws -> (pane: Element, button: Element)? {
+        guard isCurrent(), let window = try focusedWindow(), try matchesWindow(transition.window, window),
+              let (group, tab) = try namedTab(transition.title, in: window, selected: true, owns: owns),
+              try handle(for: group) == transition.group, try handle(for: tab) == transition.tab else { return nil }
+
+        let contents = try elements(kAXContentsAttribute, of: group)
+        guard contents.count == 1, let pane = contents.first, try owns(pane), try parent(of: pane) == group,
+              try handle(for: pane) != transition.previousPane,
+              try read(.role, of: pane).rawValue == kAXGroupRole, try self.window(containing: pane) == window else { return nil }
+
+        let buttons = try children(of: pane).filter {
+          try read(.role, of: $0) == .button && read(.title, of: $0) == title
+        }
+        guard buttons.count == 1, let button = buttons.first, try owns(button), try parent(of: button) == pane,
+              try self.window(containing: button) == window, try read(.enabled, of: button),
+              try actionNames(on: button).contains(kAXPressAction) else { return nil }
+
+        return (pane, button)
+      }
+      guard let first = try target(), let second = try target(), second == first, isCurrent() else { return false }
+
+      try perform(.press, on: first.button)
+      return true
+    }
+
+    public func raiseWindow(_ identity: WindowIdentity, matching: (Element) throws -> Bool, isCurrent: () -> Bool) throws -> Bool {
+      let candidates = try windows(limit: 128).filter(matching)
+      guard candidates.count == 1, let window = candidates.first,
+            try matchesWindow(identity, window), isCurrent() else { return false }
+
+      try perform(.raise, on: window)
+      return true
+    }
+
     /// Opaque across transactions. Only the originating client's serial worker can compare the handle.
     public struct TextFocus: @unchecked Sendable {
       fileprivate let queue: DispatchQueue
+      fileprivate let application: Handle
       fileprivate let field: Handle
+      fileprivate let window: Handle
+      fileprivate var selection: String?
     }
 
-    public func textFocus(in window: Element) throws -> TextFocus? {
+    public func textFocus(in window: Element, capturingSelection: Bool = false) throws -> TextFocus? {
       guard let field = try focusedElementInApplication(), try self.window(containing: field) == window,
             try [.textField, .textArea].contains(read(.role, of: field)),
             try read(.enabled, of: field) else { return nil }
@@ -180,13 +402,81 @@ public extension AccessibilitySystem {
       let subrole = try toleratingMissing(.skipNoValueOrUnsupported) { try read(.subrole, of: field) }
       guard subrole != kAXSecureTextFieldSubrole else { return nil }
 
-      return try TextFocus(queue: queue, field: handle(for: field))
+      var focus = try TextFocus(queue: queue, application: handle(for: application), field: handle(for: field), window: handle(for: window))
+      if capturingSelection {
+        guard try focusedWindow() == window, try focusedElementInApplication() == field else { return nil }
+
+        let value = try read(.selectedText, of: field)
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
+              try matchesTextFocus(focus, in: window), try focusedWindow() == window,
+              try read(.selectedText, of: field).utf8.elementsEqual(value.utf8) else { return nil }
+
+        focus.selection = value
+      }
+      return focus
+    }
+
+    public func newEmptySearchField(after previous: TextFocus) throws -> (field: Element, focus: TextFocus)? {
+      guard previous.queue === queue, try handle(for: application) == previous.application,
+            let window = try focusedWindow(), try handle(for: window) == previous.window,
+            let field = try focusedElementInApplication(), try handle(for: field) != previous.field,
+            try self.window(containing: field) == window, try read(.role, of: field) == .textField,
+            try read(.subrole, of: field) == kAXSearchFieldSubrole, try read(.enabled, of: field),
+            try isSettable(.selectedText, of: field), try read(.textValue, of: field).isEmpty,
+            try focusedWindow() == window, try focusedElementInApplication() == field else { return nil }
+
+      return try (field, TextFocus(queue: queue, application: previous.application, field: handle(for: field), window: previous.window))
+    }
+
+    public func matchesSearchValue(_ value: String, focus: TextFocus) throws -> Bool {
+      guard let window = try focusedWindow(), try matchesTextFocus(focus, in: window),
+            let field = try focusedElementInApplication(), try handle(for: field) == focus.field,
+            try read(.subrole, of: field) == kAXSearchFieldSubrole,
+            try read(.textValue, of: field).utf8.elementsEqual(value.utf8) else { return false }
+
+      return try focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
+    }
+
+    public func matchesSelectionSearch(after source: TextFocus, menuSucceeded: Bool) throws -> Bool {
+      guard source.queue === queue, try handle(for: application) == source.application,
+            let selection = source.selection, let window = try focusedWindow(),
+            try handle(for: window) == source.window,
+            let current = try textFocus(in: window, capturingSelection: !menuSucceeded) else { return false }
+
+      if !menuSucceeded {
+        return current.field == source.field && current.selection?.utf8.elementsEqual(selection.utf8) == true
+      }
+      return try current.field != source.field && matchesSearchValue(selection, focus: current)
+    }
+
+    /// Keep the selection out of workflow variables, notifications and pasteboard fallback.
+    public func transferSelectionToSearch(after previous: TextFocus, isCurrent: () -> Bool) throws -> TextFocus? {
+      guard let selection = previous.selection else { return nil }
+
+      return try writeSearchText(selection, after: previous, isCurrent: isCurrent)
+    }
+
+    public func writeSearchText(_ text: String, after previous: TextFocus, isCurrent: () -> Bool) throws -> TextFocus? {
+      guard !text.isEmpty, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
+            let field = try focusedElementInApplication(), isCurrent(),
+            try newEmptySearchField(after: previous)?.field == field, isCurrent(),
+            let (verified, focus) = try newEmptySearchField(after: previous), verified == field,
+            try focusedElement() == field, isCurrent() else { return nil }
+
+      try Task.checkCancellation()
+      try write(.selectedText, value: text, to: field)
+      guard isCurrent(), try matchesSearchValue(text, focus: focus), isCurrent() else { return nil }
+
+      try Task.checkCancellation()
+      return focus
     }
 
     public func matchesTextFocus(_ focus: TextFocus, in window: Element) throws -> Bool {
-      guard focus.queue === queue, let current = try textFocus(in: window) else { return false }
+      guard focus.queue === queue, try handle(for: application) == focus.application,
+            let current = try textFocus(in: window) else { return false }
 
-      return current.field == focus.field
+      return current.field == focus.field && current.window == focus.window
     }
 
     /// Only inspect the focused selection, never other rows or the window's sidebar.
@@ -238,7 +528,7 @@ public extension AccessibilitySystem {
       let value = try toleratingMissing(.skipNoValueOrUnsupported) { try transport.read(name, from: handle) }
       try checkpoint()
       guard let value else { return nil }
-      guard case .element(let related) = value else {
+      guard case let .element(related) = value else {
         throw Failure(.malformedValue, operation: name)
       }
 
@@ -290,8 +580,8 @@ public extension AccessibilitySystem {
       try checkpoint()
     }
 
-    // Report the AX acknowledgment before testing cancellation at the next
-    // operation, so frame writes can distinguish which steps completed.
+    /// Report the AX acknowledgment before testing cancellation at the next
+    /// operation, so frame writes can distinguish which steps completed.
     func transportWrite(_ name: String, position: CGPoint, to element: Element) throws {
       try transport.write(name, value: position, to: handle(for: element))
     }
@@ -345,14 +635,16 @@ public extension AccessibilitySystem {
       under root: Element, budget: TraversalBudget, matches: (Element) throws -> Bool,
     ) throws -> Element? {
       try traverse(under: root, includingRoot: true, missingValue: .fail, budget: budget,
-                   readChildrenBeforeVisit: .skipUnreadable) { node, _ in
+                   readChildrenBeforeVisit: .skipUnreadable)
+      { node, _ in
         try matches(node) ? .match(node) : .descend
       }
     }
 
     func firstLeaf(under root: Element, budget: TraversalBudget, matches: (Element) throws -> Bool) throws -> Element? {
       try traverse(under: root, includingRoot: true, missingValue: .fail, budget: budget,
-                   readChildrenBeforeVisit: .fail) { node, isLeaf in
+                   readChildrenBeforeVisit: .fail)
+      { node, isLeaf in
         try isLeaf && matches(node) ? .match(node) : .descend
       }
     }
@@ -400,7 +692,8 @@ public extension AccessibilitySystem {
             prefetched = try elementHandles(kAXChildrenAttribute, of: node)
           } catch let failure as Failure
             where readChildrenBeforeVisit == .skipUnreadable
-            && failure.kind != .traversalLimitReached && failure.kind != .expiredScope {
+            && failure.kind != .traversalLimitReached && failure.kind != .expiredScope
+          {
             try checkpoint()
             continue
           }
@@ -411,7 +704,7 @@ public extension AccessibilitySystem {
           let decision = try visit(node, prefetched?.isEmpty == true)
           try checkpoint()
           switch decision {
-          case .match(let value): return value
+          case let .match(value): return value
           case .prune: continue
           case .descend: break
           }
@@ -468,7 +761,7 @@ public extension AccessibilitySystem {
 
       try checkpoint()
 
-      guard case .elements(let handles) = value else {
+      guard case let .elements(handles) = value else {
         throw Failure(.malformedValue, operation: name)
       }
 

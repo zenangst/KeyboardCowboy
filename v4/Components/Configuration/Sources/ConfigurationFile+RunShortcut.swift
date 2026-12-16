@@ -65,6 +65,17 @@ public extension ConfigurationFile {
 }
 
 extension ConfigurationDocument.CommandRow {
+  var keyboardShortcutTarget: UUID? {
+    guard isEffectivelyEnabled, kind == "runShortcut", let payload = legacyPayload,
+          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
+          let command = editableRunShortcut, let target = UUID(uuidString: command.shortcutIdentifier),
+          command.meta.id == id, command.meta.variableName == nil,
+          let archived = try? JSONDecoder().decode([String: Command.Shortcut].self, from: Data(payload.source.utf8))["runShortcut"],
+          archived.meta == command.meta, archived.isValid else { return nil }
+
+    return target
+  }
+
   var legacyShortcutName: String? {
     guard legacyPayload != nil, let command = editableRunShortcut, UUID(uuidString: command.shortcutIdentifier) == nil else { return nil }
 

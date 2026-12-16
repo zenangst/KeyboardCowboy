@@ -252,8 +252,12 @@ extension DetailSplit {
               if let action = editAction(command) {
                 editButton(for: command, action: action)
               }
-              if case let .script(script) = command.content,
-                 (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil {
+              if let shortcut = command.editableRunShortcut, UUID(uuidString: shortcut.shortcutIdentifier) != nil, command.legacyPayload != nil {
+                ShellReviewButton(revision: revision, command: command)
+                  .disabled(draft != nil || isSaving)
+              } else if case let .script(script) = command.content,
+                        (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil
+              {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               }

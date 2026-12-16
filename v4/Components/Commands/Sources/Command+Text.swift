@@ -1,3 +1,5 @@
+import Foundation
+
 public extension Command {
   struct Text: Codable, Hashable, Sendable {
     public enum Kind: Codable, Hashable, Sendable { case insertText(Insertion) }
@@ -33,6 +35,11 @@ public extension Command {
 
       public var isValid: Bool {
         input.utf8.count <= 16384 && !input.utf8.contains(0) && (mode != .typing || input.count <= 256)
+      }
+
+      /// TextTyping emits Return for Unicode line and paragraph separators as well as CR/LF.
+      public var permitsKeyboardInsertion: Bool {
+        actions.isEmpty && (mode != .typing || !input.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains))
       }
     }
   }

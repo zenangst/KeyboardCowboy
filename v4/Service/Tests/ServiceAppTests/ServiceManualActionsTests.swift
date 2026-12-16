@@ -28,8 +28,8 @@ private func importManualActions(uiElementRole: Command.UIElement.Role? = nil) a
 private enum MenuBarRoute: Equatable { case named, original }
 
 @MainActor
-@Test(arguments: ["success", "missing", "changedWindow", "unknownWindow"])
-func `manual button chains pin one window and stop at the first missed press`(scenario: String) async throws {
+@Test(arguments: ["success", "missing", "changedWindow", "unknownWindow"], ["serial", "concurrent"])
+func `manual button chains pin one window and stop at the first missed press`(scenario: String, lane: String) async throws {
   let app = try #require(NSWorkspace.shared.runningApplications.first { $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
   let launch = try #require(app.launchDate)
   let commands = (1 ... 3)
@@ -37,7 +37,7 @@ func `manual button chains pin one window and stop at the first missed press`(sc
       #"{"uiElementCommand":{"meta":{"id":"b\#(index)","name":"Press","enabled":true,"delay":1},"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["title"],"value":"Button \#(index)"}]}}"#
     }
     .joined(separator: ",")
-  let source = #"[{"id":"c","name":"C","groups":[{"id":"g","name":"G","workflows":[{"id":"chain","name":"Chain","execution":"serial","commands":[\#(commands)]}]}]}]"#
+  let source = #"[{"id":"c","name":"C","groups":[{"id":"g","name":"G","workflows":[{"id":"chain","name":"Chain","execution":"\#(lane)","commands":[\#(commands)]}]}]}]"#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }

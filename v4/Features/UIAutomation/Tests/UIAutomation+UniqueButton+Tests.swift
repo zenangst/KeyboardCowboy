@@ -111,7 +111,38 @@ private func `unique button press`(scenario: ButtonScenario) throws {
 }
 
 private enum WildcardScenario: CaseIterable {
-  case uniqueButton, staticText, cell, link, crossRoleDuplicate, rootDuplicate, changedRole, wrongWindow
+  case uniqueButton, staticText, cell, link, menuItem, crossRoleDuplicate, rootDuplicate, changedRole, wrongWindow
+}
+
+@Test(arguments: [true, false], ["unique", "duplicate", "changed", "partial", "disabled", "wrongRole"])
+@MainActor func `button alternatives and suffix require one stable label`(suffix: Bool, scenario: String) throws {
+  var passes = 0
+  var pressed: [Int] = []
+  let menu = AccessibilitySystem.Role(rawValue: "AXMenuButton")
+  func run() throws -> Bool {
+    try UIAutomation.pressUniqueButton(
+      matchingRole: suffix ? menu : nil, value: suffix ? "Options" : "One",
+      descriptionSuffix: suffix, alternativeTitles: suffix ? [] : ["Two"],
+      isFrontmost: { true }, focusedWindow: { 1 },
+      traverse: { _, _, visit in
+        passes += 1
+        try visit(2)
+        if scenario == "duplicate" { try visit(3) }
+      },
+      role: { _ in scenario == "wrongRole" ? .staticText : menu },
+      text: { id in
+        if scenario == "partial" { return suffix ? "Options here" : "Two items" }
+        if id == 3 || (passes > 1 && scenario == "changed") { return suffix ? "Other Options" : "One" }
+        return suffix ? "More Options" : "Two"
+      },
+      windowContaining: { _ in 1 }, enabled: { _ in scenario != "disabled" }, supportsPress: { _ in true },
+      checkpoint: {}, press: { pressed.append($0) },
+    )
+  }
+  if scenario == "unique" { #expect(try run()) }
+  else if scenario == "partial" || (scenario == "wrongRole" && suffix) { #expect(try !run()) }
+  else { #expect(throws: UIAutomation.ButtonFailure.self) { try run() } }
+  #expect(pressed == (scenario == "unique" ? [2] : []))
 }
 
 @Test(arguments: WildcardScenario.allCases)
@@ -141,6 +172,7 @@ private func `wildcard counts every role before choosing a button effect`(scenar
         case .staticText: .staticText
         case .cell: .cell
         case .link: .link
+        case .menuItem: .init(rawValue: "AXMenuItem")
         case .changedRole where searches == 2: .init(rawValue: "AXMenuButton")
         default: .button
         }
@@ -164,7 +196,7 @@ private func `wildcard counts every role before choosing a button effect`(scenar
   case .uniqueButton:
     #expect(try run())
     #expect(searches == 2)
-  case .staticText, .cell, .link, .wrongWindow:
+  case .staticText, .cell, .link, .menuItem, .wrongWindow:
     #expect(throws: UIAutomation.ButtonFailure.unverifiedButton) { try run() }
   case .crossRoleDuplicate, .rootDuplicate:
     #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }

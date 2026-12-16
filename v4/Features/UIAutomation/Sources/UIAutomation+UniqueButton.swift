@@ -18,13 +18,17 @@ public extension UIAutomation {
   static func pressUniqueButton(
     role: AccessibilitySystem.Role, property: Property, value: String, in application: NSRunningApplication?,
     expectedWindowID: CGWindowID? = nil,
+    inAttachedSheet: Bool = false,
+    descriptionSuffix: Bool = false,
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
-    guard pressableButtonRoles.contains(role) else { throw ButtonFailure.invalidPredicate }
+    guard pressableButtonRoles.contains(role),
+          !descriptionSuffix || (role.rawValue == kAXMenuButtonRole && property == .description && expectedWindowID != nil) else { throw ButtonFailure.invalidPredicate }
 
     return try await pressUniqueButton(matchingRole: role, property: property, value: value, in: application,
-                                       expectedWindowID: expectedWindowID, using: accessibility, budget: budget)
+                                       expectedWindowID: expectedWindowID, inAttachedSheet: inAttachedSheet, descriptionSuffix: descriptionSuffix,
+                                       using: accessibility, budget: budget)
   }
 
   /// Matches one exact property across all roles. A unique match must still be
@@ -32,16 +36,21 @@ public extension UIAutomation {
   static func pressUniqueButton(
     matchingAnyRoleBy property: Property, value: String, in application: NSRunningApplication?,
     expectedWindowID: CGWindowID? = nil,
+    alternativeTitles: [String] = [],
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
-    try await pressUniqueButton(matchingRole: nil, property: property, value: value, in: application,
-                                expectedWindowID: expectedWindowID, using: accessibility, budget: budget)
+    guard alternativeTitles.isEmpty || (property == .title && expectedWindowID != nil &&
+      alternativeTitles.allSatisfy { !$0.utf8.contains(0) && !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw ButtonFailure.invalidPredicate }
+
+    return try await pressUniqueButton(matchingRole: nil, property: property, value: value, in: application,
+                                       expectedWindowID: expectedWindowID, alternativeTitles: alternativeTitles, using: accessibility, budget: budget)
   }
 
   private static func pressUniqueButton(
     matchingRole: AccessibilitySystem.Role?, property: Property, value: String, in application: NSRunningApplication?,
-    expectedWindowID: CGWindowID?,
+    expectedWindowID: CGWindowID?, inAttachedSheet: Bool = false,
+    descriptionSuffix: Bool = false, alternativeTitles: [String] = [],
     using accessibility: AccessibilitySystem.Client, budget: AccessibilitySystem.TraversalBudget,
   ) async throws -> Bool {
     guard property == .title || property == .identifier || property == .description,
@@ -59,8 +68,9 @@ public extension UIAutomation {
 
     let pid = application.processIdentifier
     return try await accessibility.withApplication(processIdentifier: pid) { session in
-      try pressUniqueButton(
-        matchingRole: matchingRole, value: value,
+      var sheet: AccessibilitySystem.Element?
+      return try pressUniqueButton(
+        matchingRole: matchingRole, value: value, descriptionSuffix: descriptionSuffix, alternativeTitles: alternativeTitles,
         isFrontmost: {
           guard let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
 
@@ -71,13 +81,21 @@ public extension UIAutomation {
                 try session.processIdentifier(of: window) == pid else { return nil }
 
           if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
+          if inAttachedSheet {
+            let sheets = try session.attachedSheets(of: window)
+            guard expectedWindowID != nil, sheets.count == 1, let current = sheets.first,
+                  sheet == nil || sheet == current, try session.parent(of: current) == window,
+                  try session.processIdentifier(of: current) == pid else { return nil }
+
+            sheet = current
+          }
 
           return window
         },
         traverse: { window, includingRoot, visit in
           // AXChildren may be absent on a leaf. Other read errors and budget exhaustion abort the search.
           _ = try session.firstElement(
-            under: window, includingRoot: includingRoot, missingChildren: .skipNoValueOrUnsupported, budget: budget,
+            under: sheet ?? window, includingRoot: includingRoot, missingChildren: .skipNoValueOrUnsupported, budget: budget,
           ) { element in
             try visit(element)
             return .descend
@@ -110,6 +128,7 @@ extension UIAutomation {
 
   static func pressUniqueButton<Element: Equatable>(
     matchingRole: AccessibilitySystem.Role?, value: String,
+    descriptionSuffix: Bool = false, alternativeTitles: [String] = [],
     isFrontmost: () -> Bool,
     focusedWindow: () throws -> Element?,
     traverse: (Element, Bool, (Element) throws -> Void) throws -> Void,
@@ -121,14 +140,15 @@ extension UIAutomation {
     try checkpoint()
     guard isFrontmost(), let window = try focusedWindow() else { throw ButtonFailure.targetChanged }
 
-    func uniqueMatch() throws -> (element: Element, role: AccessibilitySystem.Role)? {
-      var match: (element: Element, role: AccessibilitySystem.Role)?
+    func uniqueMatch() throws -> (element: Element, role: AccessibilitySystem.Role, label: String)? {
+      var match: (element: Element, role: AccessibilitySystem.Role, label: String)?
       try traverse(window, matchingRole == nil) { candidate in
         if let matchingRole, try role(candidate) != matchingRole { return }
-        guard try text(candidate) == value else { return }
+        guard let label = try text(candidate),
+              descriptionSuffix ? label.hasSuffix(value) : label == value || alternativeTitles.contains(label) else { return }
         guard match == nil else { throw ButtonFailure.ambiguousMatch }
 
-        match = try (candidate, matchingRole ?? role(candidate))
+        match = try (candidate, matchingRole ?? role(candidate), label)
       }
       return match
     }
@@ -142,7 +162,7 @@ extension UIAutomation {
 
     let target = match.element
     guard pressableButtonRoles.contains(match.role), try windowContaining(target) == window,
-          try text(target) == value, try enabled(target), try supportsPress(target),
+          try text(target) == match.label, try enabled(target), try supportsPress(target),
           try role(target) == match.role else { throw ButtonFailure.unverifiedButton }
     guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
 

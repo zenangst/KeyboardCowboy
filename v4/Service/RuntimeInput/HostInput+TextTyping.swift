@@ -1,11 +1,12 @@
+import Carbon
 import KeyCodeSystem
 import MachPortSystem
 import TextFeature
 
+@MainActor
 public extension HostInput {
   /// Uses the latest available in-memory layout at the start of each typing
   /// command. A missing poster remains a no-op.
-  @MainActor
   static func textTyping(
     using poster: MachPortSystem.KeyboardEventPoster?, layouts: KeyboardLayoutSession,
   ) -> TextExecutor.Insertion {
@@ -16,7 +17,6 @@ public extension HostInput {
     }
   }
 
-  @MainActor
   internal static func textTyping(
     layouts: KeyboardLayoutSession, post: @escaping TextTyping.Post,
     postUnmapped: (@MainActor (String) throws -> Void)? = nil,
@@ -31,7 +31,10 @@ public extension HostInput {
         if postUnmapped != nil, modifiers.contains(.option), !text.utf8.allSatisfy({ $0 < 128 }) {
           return nil
         }
-        return layout.keyCode(for: text, modifiers: textFlags(modifiers), matchDisplayValue: matchDisplay)
+        let code = layout.keyCode(for: text, modifiers: textFlags(modifiers), matchDisplayValue: matchDisplay)
+        // Return key labels in literal text are glyphs, not submission instructions.
+        if code == kVK_Return || code == kVK_ANSI_KeypadEnter { return nil }
+        return code
       }, post: post, postUnmapped: postUnmapped ?? { _ in }).run(execution)
     }
   }

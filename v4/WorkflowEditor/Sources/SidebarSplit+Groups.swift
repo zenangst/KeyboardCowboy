@@ -92,7 +92,7 @@ extension SidebarSplit {
                       sections.append(String(localized: "Choose “Import Original Keyboard Triggers” in these groups:\n\(groups.triggers.joined(separator: "\n"))"))
                     }
                     if !groups.scripts.isEmpty {
-                      sections.append(String(localized: "After configuration approval, use “Review Shell Script” to review keyboard access separately in these groups:\n\(groups.scripts.joined(separator: "\n"))"))
+                      sections.append(String(localized: "After configuration approval, review keyboard access separately for scripts or Shortcuts in these groups:\n\(groups.scripts.joined(separator: "\n"))"))
                     }
                     if !sections.isEmpty { reviewMessage = sections.joined(separator: "\n\n") }
                   } catch { importError = error.localizedDescription }

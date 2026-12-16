@@ -35,6 +35,26 @@ import Testing
   #expect(history.previous?.bundleID == browser.bundleID)
 }
 
+@Test func `a matching predecessor does not prove uninterrupted application ownership`() {
+  typealias History = PreviousWindowFocus.ApplicationHistory
+  let origin = History.Entry(bundleID: "example.source", pid: 1, launchDate: .distantPast)
+  let editor = History.Entry(bundleID: "example.editor", pid: 2, launchDate: .distantPast)
+  let other = History.Entry(bundleID: "example.other", pid: 3, launchDate: .distantPast)
+  var history = History()
+  history.record(origin)
+  history.record(editor)
+  #expect(history.previous == origin)
+  history.record(other)
+  history.record(editor)
+  #expect(history.previous == other)
+  history.record(origin)
+  history.record(editor)
+  #expect(history.previous == origin)
+  history.record(.init(bundleID: origin.bundleID, pid: origin.pid, launchDate: .distantFuture))
+  history.record(editor)
+  #expect(history.previous != origin)
+}
+
 @Test func previousWindowHistoryTogglesBetweenDistinctWindowsInTheSameApp() {
   let launch = Date()
   let a = PreviousWindowFocus.Window(id: 10, pid: 42, launchDate: launch)

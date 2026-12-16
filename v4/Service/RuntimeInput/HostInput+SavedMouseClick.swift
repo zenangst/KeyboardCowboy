@@ -22,6 +22,7 @@ public extension HostInput {
 
       return current.processIdentifier == pid && current.launchDate == launchDate && !current.isTerminated
     }
+    var source: AccessibilitySystem.Session.PointerFocus?
     return try await postSavedMouseClick(
       command,
       isFrontmost: isFrontmost,
@@ -30,32 +31,34 @@ public extension HostInput {
           throw Mouse.PostingError.eventPostingUnavailable
         }
 
-        return try await accessibility.withApplication(processIdentifier: pid) { session in
+        let snapshot = try await accessibility.withApplication(processIdentifier: pid) { session -> (CGWindowID, AccessibilitySystem.Session.PointerFocus)? in
           guard let window = try session.focusedWindow(),
                 try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
-                try session.processIdentifier(of: window) == pid else { return nil }
+                try session.processIdentifier(of: window) == pid,
+                let id = try session.windowIDCandidate(for: window), let focus = try session.pointerFocus(in: window) else { return nil }
 
-          return try session.windowIDCandidate(for: window)
+          return (id, focus)
         }
+        source = snapshot?.1
+        return snapshot?.0
       },
       resolve: { anchor in
         try await Mouse.focusedTarget(
           at: anchor,
           applicationBundleIdentifier: application.bundleIdentifier,
+          matching: source,
           using: accessibility,
         )
       },
       matchesFocusedHit: { point, id in
-        try await accessibility.withApplication(processIdentifier: pid) { session in
+        guard let source else { return false }
+
+        return try await accessibility.withApplication(processIdentifier: pid) { session in
           guard let focused = try session.focusedWindow(), try session.windowIDCandidate(for: focused) == id,
-                try session.window(at: point) == focused, try session.processIdentifier(of: focused) == pid
+                try session.processIdentifier(of: focused) == pid
           else { return false }
 
-          let element = try session.focusedElementInApplication()
-          let subrole = element.flatMap { try? session.read(.subrole, of: $0) }
-          guard subrole != kAXSecureTextFieldSubrole as String else { return false }
-
-          return try session.focusedWindow() == focused
+          return try session.matchesPointerFocus(source, in: focused, at: point) { try session.processIdentifier(of: $0) == pid }
         }
       },
       post: { kind, point, id, stillFrontmost in
@@ -71,7 +74,7 @@ public extension HostInput {
                 [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
                 frame.contains(point) else { return false }
 
-          return stillFrontmost()
+          return stillFrontmost() && AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
         }
       },
       postAbsolute: { kind, x, y in

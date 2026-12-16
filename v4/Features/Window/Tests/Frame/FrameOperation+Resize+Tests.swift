@@ -4,6 +4,23 @@ import Testing
 
 private let original = CGRect(x: -400, y: 100, width: 200, height: 100)
 
+@Test func `resize chain preflights every edge before moving`() throws {
+  let bounds = CGRect(x: 0, y: 0, width: 1600, height: 1200)
+  let displays = [WindowManagement.Display(bounds: bounds, visibleBounds: bounds)]
+  let start = CGRect(x: 120, y: 120, width: 1100, height: 900)
+  let grow: [WindowManagement.ResizeStep] = [(.grow, .top, 40, 8), (.grow, .bottom, 40, 8), (.grow, .trailing, 20, 8), (.grow, .leading, 20, 8)]
+  let shrink: [WindowManagement.ResizeStep] = [(.shrink, .bottom, 400, 0), (.shrink, .leading, 300, 0), (.shrink, .trailing, 300, 0), (.shrink, .top, 400, 0)]
+  for (steps, expected) in [(grow, start.insetBy(dx: -20, dy: -40)), (shrink, start.insetBy(dx: 300, dy: 400))] {
+    var frame = start
+    for index in steps.indices {
+      frame = try #require(WindowManagement.nextResizeFrame(from: frame, remaining: Array(steps[index...]), displays: displays))
+    }
+    #expect(frame == expected)
+  }
+  #expect(WindowManagement.nextResizeFrame(from: start.offsetBy(dx: -100, dy: 0), remaining: grow, displays: displays) == nil)
+  #expect(WindowManagement.nextResizeFrame(from: start.insetBy(dx: 0, dy: 50), remaining: shrink, displays: displays) == nil)
+}
+
 @Test(arguments: [
   (WindowManagement.Direction.topLeading, -1, -1), (.top, 0, -1), (.topTrailing, 1, -1),
   (.leading, -1, 0), (.trailing, 1, 0),

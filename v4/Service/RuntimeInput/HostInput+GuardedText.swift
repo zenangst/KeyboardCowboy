@@ -12,7 +12,8 @@ public extension HostInput {
     using poster: MachPortSystem.KeyboardEventPoster, layouts: KeyboardLayoutSession, requireTextFocus: Bool = false,
     retainFocusCheck: (@escaping @MainActor @Sendable () async throws -> Void) -> Void = { _ in },
   ) async throws -> Bool {
-    guard !insertion.input.isEmpty, let app, app.processIdentifier != getpid(),
+    guard !insertion.input.isEmpty, !requireTextFocus || insertion.permitsKeyboardInsertion,
+          let app, app.processIdentifier != getpid(),
           let launch = app.launchDate else { return false }
 
     let pid = app.processIdentifier

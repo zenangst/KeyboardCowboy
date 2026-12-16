@@ -62,6 +62,38 @@ func peekReleaseUsesTheOriginalEventTimeAndWaitsForSuccessfulPress(releaseTime: 
   #expect(effects == (releaseTime == 511 ? ["press", "release"] : ["press"]))
 }
 
+@Test(arguments: ["hold", "tap", "lost", "mismatch", "cancel"])
+@MainActor func `last application return requires the original process pair`(scenario: String) async throws {
+  let source = NSRunningApplication.current
+  let target = try injectedKeyboardTarget()
+  var calls: [String] = []
+  var pending: KeyboardActivation.Peek?
+  try peekEvent(.keyDown, at: 10) { event in
+    guard let key = KeyboardActivation.PeekKey(event) else { return }
+
+    pending = .init(key: key, at: event.event.timestamp, source: source, workflowID: "last") { id, from, expected in
+      #expect(id == "last")
+      if let expected {
+        #expect(from == target && expected == source)
+        calls.append("return")
+        return nil
+      }
+      #expect(from == source)
+      calls.append("press")
+      return .init(target: scenario == "mismatch" ? source : target, previous: source)
+    }
+  }
+  let peek = try #require(pending)
+  let deadline = ContinuousClock.now + .seconds(1)
+  while calls.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+  peek.applicationActivated(target)
+  if scenario == "lost" { peek.applicationActivated(nil) }
+  if scenario == "cancel" { peek.cancel() }
+  try peekEvent(.keyUp, at: scenario == "tap" ? 510 : 511) { #expect(peek.receive($0, release: nil) == .released) }
+  await peek.finish()
+  #expect(calls == (scenario == "hold" ? ["press", "return"] : ["press"]))
+}
+
 @Test(arguments: ["pressFailure", "reload", "ambiguousDown", "unknownFocus"])
 @MainActor
 func peekDrainsTheOwnedKeyUpWithoutActingAfterFailureOrCancellation(interruption: String) async throws {

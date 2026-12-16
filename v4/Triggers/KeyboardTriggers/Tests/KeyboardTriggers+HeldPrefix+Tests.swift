@@ -1,3 +1,4 @@
+import Carbon
 import KeyboardTriggers
 import Testing
 
@@ -5,6 +6,111 @@ private typealias Triggers = KeyboardTriggers
 private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
+
+@Test(arguments: [false, true])
+func `timed modifier transitions distinguish every scoped sibling from global fallback`(control: Bool) {
+  func key(_ code: Int, _ flags: CGEventFlags = []) -> Triggers.Signature {
+    .init(keyCode: UInt16(code), flags: flags.union(.maskNonCoalesced).rawValue)
+  }
+  let root = key(kVK_Space, control ? .maskControl : .maskSecondaryFn)
+  let paths = control ? [
+    [key(kVK_ANSI_U, .maskControl)], [key(kVK_ANSI_S, .maskControl)], [key(kVK_ANSI_A, .maskControl)],
+    [key(kVK_ANSI_N, .maskControl)], [key(kVK_ANSI_D), key(kVK_ANSI_D)], [key(kVK_ANSI_C), key(kVK_ANSI_D)],
+    [key(kVK_ANSI_S)], [key(kVK_ANSI_U)], [key(kVK_ANSI_A)], [key(kVK_ANSI_L, .maskControl)],
+    [key(kVK_ANSI_KeypadPlus, .maskNumericPad)], [key(kVK_ANSI_Comma), key(kVK_ANSI_R)],
+  ] : [
+    [key(kVK_ANSI_P, .maskShift)], [key(kVK_ANSI_W)], [key(kVK_ANSI_E)],
+    [key(kVK_ANSI_Slash, .maskSecondaryFn), key(kVK_ANSI_W, .maskSecondaryFn)], [key(kVK_ANSI_Slash), key(kVK_ANSI_G)],
+  ]
+  let selected = control ? 10 : 0
+  let rules = paths.enumerated().flatMap { index, path in
+    [Triggers.Rule(workflowID: "fallback", signature: root, continuation: path),
+     Triggers.Rule(workflowID: "selected", signature: root, allowedBundleIdentifiers: ["app"], continuation: path,
+                   holdDuration: control && index == 4 ? nil : .milliseconds(57),
+                   keepLastPartialMatch: control && index < 3, isAvailable: index == selected)]
+  }
+  let matcher = Triggers.Matcher(rules: rules)
+  for (index, path) in paths.enumerated() {
+    var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1), replayEarlyRollover: true)
+    #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: "app") == .partial)
+    session.modifiersChanged(flags: path[0].flags, at: .milliseconds(57))
+    for (offset, stroke) in path.enumerated() {
+      let decision = session.receiveDecision(stroke, at: .milliseconds(57 * (offset + 1)), frontmostBundleIdentifier: "app")
+      #expect(decision.disposition == .suppress && decision.replayTaps.isEmpty)
+      if offset + 1 < path.count { #expect(decision.match == .partial) }
+      else { #expect(decision.match == (index == selected ? .exact("selected") : .unavailable)) }
+    }
+    if control, let terminal = path.last {
+      _ = session.releaseDecision(keyCode: terminal.keyCode, at: .milliseconds(115))
+      #expect(session.pendingChordCount == (index < 3 ? 1 : 0))
+    }
+    #expect(session.releaseDecision(keyCode: root.keyCode, at: .milliseconds(120)).replayTaps.isEmpty)
+    #expect(session.pendingChordCount == 0)
+  }
+  var interrupted = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(interrupted.receive(root, at: .zero, frontmostBundleIdentifier: "app") == .partial)
+  interrupted.modifiersChanged(flags: 0, at: .milliseconds(56))
+  #expect(interrupted.receive(paths[selected][0], at: .milliseconds(57), frontmostBundleIdentifier: "app") == .noMatch)
+}
+
+@Test(arguments: ["held", "released", "focus", "expired", "second"], [true, false])
+func `retained control leaves require the original hold`(scenario: String, available: Bool) {
+  let root = Triggers.Signature(keyCode: a.keyCode, flags: CGEventFlags.maskControl.rawValue)
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "reserved", signature: root, allowedBundleIdentifiers: ["app"], continuation: [b],
+          allowRepeat: false, holdDuration: .milliseconds(57), keepLastPartialMatch: true, isAvailable: available),
+    .init(workflowID: "text", signature: root, allowedBundleIdentifiers: ["app"], continuation: [c], holdDuration: .milliseconds(57)),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: "app") == .partial)
+  #expect(session.receive(b, at: .milliseconds(57), frontmostBundleIdentifier: "app") == (available ? .exact("reserved") : .unavailable))
+  #expect(session.receiveRepeat(b, frontmostBundleIdentifier: "app").match == .noMatch)
+  #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(58)).disposition == .suppress)
+  if scenario == "released" { #expect(session.release(keyCode: a.keyCode) == .suppress) }
+  if scenario == "second" {
+    #expect(session.receive(b, at: .milliseconds(58), frontmostBundleIdentifier: "app") == (available ? .exact("reserved") : .unavailable))
+    session.modifiersChanged(flags: 0, at: .milliseconds(59))
+  }
+  if scenario == "focus" { session.invalidateMatchingContext() }
+  let result = session.receive(c, at: scenario == "expired" ? .seconds(2) : .milliseconds(59), frontmostBundleIdentifier: "app")
+  #expect(result == (scenario == "held" ? .exact("text") : .noMatch))
+}
+
+@Test(arguments: [56, 57])
+func `timed release replays only an early tap once`(milliseconds: Int) {
+  let root = Triggers.Signature(keyCode: 0, flags: 0x800000)
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "leaf", signature: root, continuation: [b]),
+    .init(workflowID: "owner", signature: root, continuation: [c], holdDuration: .milliseconds(57), isAvailable: false),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  let release = session.releaseDecision(keyCode: root.keyCode, at: .milliseconds(milliseconds))
+  #expect(release.disposition == .suppress)
+  #expect(release.replayTaps == (milliseconds < 57 ? [root] : []))
+  #expect(session.releaseDecision(keyCode: root.keyCode, at: .milliseconds(milliseconds)).replayTaps.isEmpty)
+  #expect(session.receive(b, at: .seconds(1), frontmostBundleIdentifier: nil) == .noMatch)
+}
+
+@Test(arguments: ["early", "ready", "release", "cancel", "focus"])
+func `nested timed partial transfers ownership and restarts the deadline`(scenario: String) {
+  let matcher = Triggers.Matcher(rules: [
+    .init(workflowID: "nested", signature: a, continuation: [b, c], holdDuration: .milliseconds(57)),
+  ])
+  var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+  #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  let next = session.receiveDecision(b, at: .milliseconds(57), frontmostBundleIdentifier: nil)
+  #expect(next.match == .partial && next.replayTaps == [a])
+  #expect(session.releaseDecision(keyCode: a.keyCode, at: .milliseconds(58)).replayTaps.isEmpty)
+  if scenario == "release" {
+    #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(113)).replayTaps == [b])
+  }
+  if scenario == "cancel" { session.cancelHold() }
+  let result = session.receive(c, at: .milliseconds(scenario == "early" ? 113 : 114),
+                               frontmostBundleIdentifier: scenario == "focus" ? "other" : nil)
+  #expect(result == (scenario == "ready" ? .exact("nested") : .noMatch))
+  #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(115)).replayTaps.isEmpty)
+}
 
 @Test func earlyContinuationRetriesAtTheRootAndHeldContinuationMatchesAtThreshold() {
   let matcher = Triggers.Matcher(rules: [
@@ -42,9 +148,9 @@ func heldPrefixCannotFinishAfterInvalidation(reason: String) {
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   #expect(session.receiveRepeat(a, frontmostBundleIdentifier: nil).disposition == .suppress)
   #expect(session.receive(b, at: .seconds(1), frontmostBundleIdentifier: nil) == .partial)
-  let time: Duration = reason == "timeout" ? .seconds(2) : .milliseconds(1100)
+  let time: Duration = reason == "timeout" ? .seconds(3) : .seconds(2)
   switch reason {
-  case "release": #expect(session.release(keyCode: a.keyCode) == .suppress)
+  case "release": #expect(session.release(keyCode: b.keyCode) == .suppress)
   case "modifier": session.cancelHold()
   case "reset": session.reset()
   default: break

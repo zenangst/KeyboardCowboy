@@ -27,11 +27,13 @@ extension KeyboardActivation {
 
     typealias Press = @MainActor (Command.Application, NSRunningApplication) async -> Pressed?
     typealias Release = @MainActor (Command.Application, Pressed) async -> Void
+    typealias LastApplication = @MainActor (String, NSRunningApplication, NSRunningApplication?) async -> Pressed?
 
     enum InputDisposition { case unrelated, suppress, released }
 
     private let key: PeekKey
-    private let command: Command.Application
+    private let command: Command.Application?
+    private let returnToSource: (@MainActor (Pressed) async -> Void)?
     private let source: NSRunningApplication
     private let id = UUID()
     private let session = Application.PeekSession()
@@ -40,14 +42,29 @@ extension KeyboardActivation {
     private var observedTarget: NSRunningApplication?
     private(set) var receivedUp = false
 
-    init(
+    convenience init(
       key: PeekKey, at timestamp: UInt64, command: Command.Application,
       source: NSRunningApplication, perform: @escaping Press,
     ) {
+      self.init(key: key, at: timestamp, source: source, command: command, perform: { await perform(command, source) })
+    }
+
+    convenience init(key: PeekKey, at timestamp: UInt64, source: NSRunningApplication, workflowID: String, switchApp: @escaping LastApplication) {
+      self.init(key: key, at: timestamp, source: source, command: nil, perform: {
+        await switchApp(workflowID, source, nil)
+      }, returnToSource: { pressed in
+        _ = await switchApp(workflowID, pressed.target, source)
+      })
+    }
+
+    private init(key: PeekKey, at timestamp: UInt64, source: NSRunningApplication, command: Command.Application?,
+                 perform: @escaping @MainActor () async -> Pressed?, returnToSource: (@MainActor (Pressed) async -> Void)? = nil)
+    {
       self.key = key
       self.command = command
+      self.returnToSource = returnToSource
       self.source = source
-      if source.bundleIdentifier == command.application.bundleIdentifier { observedTarget = source }
+      if let command, source.bundleIdentifier == command.application.bundleIdentifier { observedTarget = source }
       press = Task { [id, session] in
         guard !Task.isCancelled, await session.begin(id: id, at: Self.time(timestamp)) else { return nil }
         guard !Task.isCancelled else {
@@ -55,7 +72,7 @@ extension KeyboardActivation {
           return nil
         }
 
-        let result = await perform(command, source)
+        let result = await perform()
         if result == nil || Task.isCancelled {
           await session.cancel(id: id)
           return nil
@@ -72,7 +89,9 @@ extension KeyboardActivation {
 
       if let observedTarget {
         if !Self.sameApplication(observedTarget, app) { cancel() }
-      } else if app.bundleIdentifier == command.application.bundleIdentifier {
+      } else if command == nil {
+        if !Self.sameApplication(source, app) { observedTarget = app }
+      } else if app.bundleIdentifier == command?.application.bundleIdentifier {
         observedTarget = app
       } else if !Self.sameApplication(source, app) {
         cancel()
@@ -96,7 +115,7 @@ extension KeyboardActivation {
 
     private func keyUp(at timestamp: UInt64, perform: Release?) {
       receivedUp = true
-      guard let press, let perform else { return }
+      guard let press, perform != nil || returnToSource != nil else { return }
 
       release = Task { [weak self, id, session, command] in
         guard let result = await press.value, !Task.isCancelled,
@@ -104,7 +123,8 @@ extension KeyboardActivation {
               !Task.isCancelled, let self,
               observedTarget.map({ Self.sameApplication($0, result.target) }) ?? true else { return }
 
-        await perform(command, result)
+        if let command { await perform?(command, result) }
+        else { await returnToSource?(result) }
       }
     }
 

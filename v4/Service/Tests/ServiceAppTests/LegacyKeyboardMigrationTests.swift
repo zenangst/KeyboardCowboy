@@ -11,6 +11,14 @@ import Testing
 @testable import WindowFeature
 import WorkflowRuntime
 
+/// The locked session's frontmost process can be loginwindow, which has no launch date.
+@MainActor
+func injectedKeyboardTarget(excluding bundle: String? = nil) throws -> NSRunningApplication {
+  try #require(NSWorkspace.shared.runningApplications.first {
+    $0.launchDate != nil && $0.bundleIdentifier != nil && $0.bundleIdentifier != bundle && !$0.isTerminated && $0.processIdentifier != getpid()
+  })
+}
+
 @MainActor
 struct LegacyKeyboardMigrationTests {
   private let open = #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"},"meta":{"id":"cmd","enabled":true,"name":"Open"}}}"#
@@ -27,6 +35,80 @@ struct LegacyKeyboardMigrationTests {
     try Data(json.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
     return try await ConfigurationWriter.prepareLegacyImport(from: url)
+  }
+
+  @Test(arguments: ["record", "remove"])
+  func navigationMacroNeedsExactSideAndReviewedWindow(_ action: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let command = #"{"builtInCommand":{"kind":{"macro":{"action":{"id":"slot","kind":{"\#(action)":{}}}}},"meta":{"id":"step","name":"Macro","enabled":true}}}"#
+    let stroke = #"{"key":"j","modifiers":["r~","r@"]}"#
+    let draft = try await imported([row("macro", stroke, command: command)
+        .replacingOccurrences(of: #""id":"macro""#, with: #""id":"macro","execution":"concurrent""#)])
+    var file = try #require(draft.document.file)
+    file.configurations[0].groups[0].rule = nil
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    #expect(file.requiresActivationReview && file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    file.requiresActivationReview = false
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["macro"])
+    #expect(route.navigationMacro?.remove == (action == "remove"))
+    let approved = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    var secure = false
+    var calls = 0
+    var valid: (() -> Bool)?
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true },
+                               secureInput: { secure }, presentMacros: { _, remove, target, window, check in
+                                 #expect(remove == (action == "remove") && target == app && window == 7 && check())
+                                 calls += 1
+                                 valid = check
+                                 return nil
+                               }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("macro") }
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("macro", origin: origin, matchedApplication: app)
+    }
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { secure }, frontWindow: { _ in 7 },
+    postReplay: { _, _ in Issue.record("Unexpected replay") })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected fallback") }, runWindow: { id, target, window in
+                       do { _ = try await runner.run(id, origin: origin, matchedApplication: target, matchedWindowID: window) }
+                       catch { Issue.record(error) }
+                     })
+    let context = try #require(tap)
+    let key = route.keys[0]
+    func press(_ flags: CGEventFlags, pid: Int64 = 0) throws -> Bool {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = flags
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+      let consumed = context.deliver(type: .keyDown, event: event) == nil
+      event.type = .keyUp
+      _ = context.deliver(type: .keyUp, event: event)
+      return consumed
+    }
+    let right = CGEventFlags(rawValue: key.flags)
+    #expect(try !press([.maskNonCoalesced, KeyboardTriggers.Modifier.leftOption.flags, KeyboardTriggers.Modifier.leftCommand.flags]))
+    #expect(try !press(right, pid: 42))
+    secure = true
+    #expect(try !press(right))
+    secure = false
+    #expect(try press(right))
+    let end = ContinuousClock.now + .seconds(1)
+    while calls == 0, ContinuousClock.now < end { await Task.yield() }
+    #expect(calls == 1 && valid?() == true)
+    runner.setWorkflowsEnabled(false)
+    runner.setWorkflowsEnabled(true)
+    #expect(valid?() == false)
+    file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(command.replacingOccurrences(of: "slot", with: "other"))
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["macro"] == nil)
   }
 
   @Test func `unsupported built-ins do not acquire a trigger or expose a shadowed repeat action`() async throws {
@@ -256,7 +338,9 @@ struct LegacyKeyboardMigrationTests {
     let text = #"{"textCommand":{"kind":{"insertText":{"_0":{"input":"ø","mode":"Typing","actions":[],"meta":{"id":"t","name":"Letter","enabled":true}}}}}}"#
     let submit = text.replacingOccurrences(of: #""actions":[]"#, with: #""actions":["insertEnter"]"#)
     let app = try #require(NSWorkspace.shared.frontmostApplication)
-    let draft = try await imported([row("letter", keys, command: text), row("submit", #"{"key":"f","modifiers":["@"]}"#, command: submit)],
+    let newline = text.replacingOccurrences(of: "ø", with: #"first\u2028second"#)
+    let draft = try await imported([row("letter", keys, command: text), row("submit", #"{"key":"f","modifiers":["@"]}"#, command: submit),
+                                    row("newline", #"{"key":"j","modifiers":["@"]}"#, command: newline)],
                                    bundle: #require(app.bundleIdentifier))
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var candidate = try #require(draft.document.file)
@@ -266,6 +350,7 @@ struct LegacyKeyboardMigrationTests {
     let file = try #require(approved.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
     #expect(routes["submit"] == nil)
+    #expect(routes["newline"] == nil)
     let route = try #require(routes["letter"])
     #expect(route.textDigest != nil)
     var delivered: [String] = []
@@ -306,9 +391,216 @@ struct LegacyKeyboardMigrationTests {
     #expect(delivered == ["ø"])
   }
 
+  @Test(arguments: ["held", "submit", "untimedOwner", "duplicate", "differentDelay"])
+  func `timed keypad text follows a reserved Control leaf only while Space stays down`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let root = #"{"key":"Space","modifiers":["^"]},"#
+    let plus = #"{"key":"+"}"#
+    let actions = scenario == "submit" ? #"["insertEnter"]"# : "[]"
+    let text = #"{"textCommand":{"kind":{"insertText":{"_0":{"input":"sample ","mode":"Instant","actions":\#(actions),"meta":{"id":"t","name":"","enabled":true}}}}}}"#
+    let delay = #""holdDuration":0.05,"#
+    let blocked = #"{"futureCommand":{}}"#
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
+    let terminal = #"{"key":"u","modifiers":["^"]}"#
+    let draft = try await imported([
+      row("standalone", terminal, command: menu),
+      row("incoming", #"{"key":"w","modifiers":["^"]},"# + terminal, command: blocked),
+      row("retained", root + terminal, command: blocked, options: delay + #""allowRepeat":false,"keepLastPartialMatch":true,"#),
+      row("plain", root + #"{"key":"d"},{"key":"d"}"#, command: blocked),
+      row("insert", root + plus, command: text, options: delay),
+      row("owner", root + (scenario == "duplicate" ? plus : #"{"key":","},{"key":"r"}"#), command: scenario == "held" ? menu : blocked,
+          options: scenario == "untimedOwner" ? "" : scenario == "differentDelay" ? #""holdDuration":0.1,"# : delay),
+    ], bundle: #require(app.bundleIdentifier))
+    var file = try #require(draft.document.file)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    guard scenario == "held", layout.triggerKeyCode(for: "+", matchDisplayValue: true) == kVK_ANSI_KeypadPlus else {
+      #expect(!file.hasImportedKeyboardRoutes)
+      return
+    }
+
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout)
+    #expect(Set(routes.keys) == ["insert", "standalone", "owner"])
+    let nested = try #require(routes["owner"])
+    #expect(nested.sharedMenuLeaf == true && nested.dispatchesRepeat == true)
+    #expect(routes["standalone"]?.guardedIncomingPaths?.count == 2)
+    var unowned = try #require(approved.file)
+    let index = try #require(unowned.configurations[0].groups[0].workflows.firstIndex { $0.id == "insert" })
+    unowned.configurations[0].groups[0].workflows[index].importedKeyboardRoute = nil
+    var rules: [KeyboardTriggers.Rule] = []
+    let isolated = unowned.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    #expect(isolated.isEmpty)
+    var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+    #expect(session.receive(nested.keys[0].signature, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .noMatch)
+    let route = try #require(routes["insert"])
+    #expect(route.textDigest != nil && route.prefixHoldMilliseconds == 57 && route.dispatchesRepeat == nil)
+    var delivered: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+      guard case let .text(value) = action else { Issue.record("Unexpected action"); return }
+
+      delivered.append(value.input)
+    }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    var tap: MachPortSystem.EventTap.Context?
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false },
+    postReplay: { _, _ in Issue.record("Unexpected replay") })
+    try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var menus = 0
+    var nestedMenus = 0
+    var insertionFinished = false
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected fallback") }, runMatchedMenu: { id, target in
+                       if id == "standalone" { menus += 1; return }
+                       if id == "owner" { nestedMenus += 1; return }
+                       do {
+                         _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier), matchedApplication: target)
+                         insertionFinished = true
+                       } catch { Issue.record(error) }
+                     })
+    let context = try #require(tap)
+    func send(_ code: Int, _ type: CGEventType, flags: UInt64, repeated: Bool = false) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: UInt16(code), keyDown: type == .keyDown))
+      event.type = type
+      event.flags = CGEventFlags(rawValue: flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+      let result = context.deliver(type: type, event: event)
+      if type != .flagsChanged { #expect(result == nil) }
+    }
+    let control = route.keys[0].flags, keypad = route.keys[1].flags
+    try send(kVK_Space, .keyDown, flags: control)
+    try await Task.sleep(for: .milliseconds(80))
+    try send(kVK_ANSI_U, .keyDown, flags: control)
+    try send(kVK_ANSI_U, .keyUp, flags: control)
+    try send(kVK_Control, .flagsChanged, flags: CGEventFlags.maskNonCoalesced.rawValue)
+    try send(kVK_ANSI_KeypadPlus, .keyDown, flags: keypad)
+    try send(kVK_ANSI_KeypadPlus, .keyDown, flags: keypad, repeated: true)
+    try send(kVK_ANSI_KeypadPlus, .keyUp, flags: keypad)
+    try send(kVK_Space, .keyUp, flags: CGEventFlags.maskNonCoalesced.rawValue)
+    let deadline = ContinuousClock.now + .seconds(1)
+    while !insertionFinished, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(delivered == ["sample "])
+    #expect(menus == 0)
+    try send(kVK_ANSI_U, .keyDown, flags: control)
+    while menus == 0, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(menus == 1)
+    try send(kVK_ANSI_U, .keyDown, flags: control, repeated: true)
+    while menus == 1, ContinuousClock.now < deadline { await Task.yield() }
+    try send(kVK_ANSI_U, .keyUp, flags: control)
+    #expect(menus == 2)
+    try send(kVK_Space, .keyDown, flags: control)
+    try await Task.sleep(for: .milliseconds(80))
+    try send(kVK_Control, .flagsChanged, flags: CGEventFlags.maskNonCoalesced.rawValue)
+    let middle = nested.keys[1], last = nested.keys[2]
+    try send(Int(middle.code), .keyDown, flags: middle.flags)
+    try send(Int(middle.code), .keyUp, flags: middle.flags)
+    for index in 0 ... 1 {
+      try send(Int(last.code), .keyDown, flags: last.flags, repeated: index == 1)
+      let end = ContinuousClock.now + .seconds(1)
+      while nestedMenus <= index, ContinuousClock.now < end { await Task.yield() }
+    }
+    try send(Int(last.code), .keyUp, flags: last.flags)
+    try send(kVK_Space, .keyUp, flags: last.flags)
+    #expect(nestedMenus == 2)
+  }
+
+  @Test(arguments: [false, true], ["success", "noop", "focus"])
+  func `concurrent key rows dispatch complete sequences and stop on lost focus`(shared: Bool, scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    func chain(_ id: String, _ key: String, last: String) -> String {
+      let trigger = shared ? #"{"key":"⎋","modifiers":["fn"]},{"key":"\#(key)","modifiers":["fn"]}"# : #"{"key":"\#(key)","modifiers":["@"]}"#
+      let outputs = shared ? [["a", "b"], ["c", "d"], [last]] : [["a"], [last]]
+      let commands = outputs.enumerated().map { index, labels in
+        let keys = labels.map { #"{"key":"\#($0)","modifiers":["@"]}"# }.joined(separator: ",")
+        return #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(keys)]}}},"meta":{"id":"step\#(index)","name":"Key","enabled":true}}}"#
+      }
+      return row(id, trigger, command: commands.joined(separator: ","))
+        .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"concurrent""#)
+    }
+    let draft = try await imported([chain("ok", "e", last: "f"), chain("submit", "j", last: "↩")], bundle: app.bundleIdentifier)
+    #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
+    let pending = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }.document
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    var file = try #require(approved.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    let route = try #require(routes["ok"])
+    #expect(routes["submit"] == nil && route.concurrentKeys == true && route.concurrentMenus == nil)
+    #expect(route.dispatchesRepeat == true && !route.usesPlaybackEdges && (route.claimsSharedPrefix == true) == shared)
+    file.configurations[0].groups[0].workflows[0].execution = "serial"
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["ok"] == nil)
+    var calls: [[String]] = []
+    let runner = ServiceRunner(frontmostApplication: { scenario == "focus" && !calls.isEmpty ? nil : app }, hasAccessibility: { true }, canPost: { true }, postKeyboardSequence: { sequence, _, target in
+      #expect(target == app)
+      calls.append(sequence.layoutPlayback?.keys.map(\.label) ?? [])
+      return scenario != "noop"
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    do {
+      _ = try await runner.run("ok", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    } catch { #expect(scenario == "focus") }
+    let expected = shared ? [["a", "b"], ["c", "d"], ["f"]] : [["a"], ["f"]]
+    #expect(calls == (scenario == "success" ? expected : [expected[0]]))
+  }
+
+  @Test(arguments: [0, 1, 2, 3], [false, true])
+  func `serial keyboard triples stop at the first unchanged step`(successes: Int, shared: Bool) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    func triple(_ id: String, _ key: String, _ last: String, lane: String = "serial") -> String {
+      let commands = ["⎋", "g", last]
+        .enumerated()
+        .map { index, label in
+          #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(label)"}]}}},"meta":{"id":"step\#(index)","name":"Key","enabled":true,"delay":5}}}"#
+        }
+        .joined(separator: ",")
+      let trigger = shared ? #"{"key":"⎋","modifiers":["fn"]},{"key":"\#(key)"}"# : #"{"key":"\#(key)","modifiers":["@"]}"#
+      return row(id, trigger, command: commands)
+        .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"\#(lane)""#)
+    }
+    let draft = try await imported([triple("ok", "e", "⇥"), triple("submit", "j", "↩"), triple("parallel", "u", "⇥", lane: "concurrent")], bundle: app.bundleIdentifier)
+    #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
+    let pending = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }.document
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) })
+    try #require(Set(routes.keys) == ["ok"] && routes["ok"]?.dispatchesRepeat == true)
+    if shared {
+      let keys = try #require(routes["ok"]?.keys)
+      var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+      #expect(session.receive(keys[0].signature, at: .zero, frontmostBundleIdentifier: "org.example.Other") == .noMatch)
+      #expect(session.receive(keys[0].signature, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .partial)
+      #expect(session.receive(keys[1].signature, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .exact("ok"))
+      let blocked = try #require(rules.first { $0.workflowID == "submit" }?.continuation.first)
+      #expect(session.receive(keys[0].signature, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .partial)
+      #expect(session.receive(blocked, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .unavailable)
+    }
+    var calls: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, postKeyboardSequence: { sequence, _, target in
+      #expect(target == app && sequence.meta.delay == 5)
+      calls.append(sequence.meta.id)
+      return calls.count <= successes
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    _ = try await runner.run("ok", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    #expect(calls == Array(["step0", "step1", "step2"].prefix(successes + 1)))
+  }
+
   @Test(arguments: ["menu", "text", "key"])
   func `serial keyboard pairs require explicit review and a successful first step`(kind: String) async throws {
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = try injectedKeyboardTarget()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     func key(_ id: String, _ label: String) -> String {
       #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(label)"}]}}},"meta":{"id":"\#(id)","name":"Key","enabled":true}}}"#
@@ -333,7 +625,9 @@ struct LegacyKeyboardMigrationTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     let file = try #require(approved.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
-    try #require(Set(routes.keys) == ["pair"] && routes["pair"]?.keyboardPairDigest != nil)
+    let expected: Set<String> = kind == "key" ? ["pair", "parallel"] : ["pair"]
+    try #require(Set(routes.keys) == expected && routes["pair"]?.keyboardPairDigest != nil)
+    if kind == "key" { #expect(routes["parallel"]?.concurrentKeys == true && routes["parallel"]?.dispatchesRepeat == nil) }
     let signature = try #require(routes["pair"]?.keys.first?.signature)
     var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
     #expect(session.keyDown(signature, isRepeat: false, bundle: "org.example.Other", at: .zero).match == .noMatch)
@@ -411,7 +705,7 @@ struct LegacyKeyboardMigrationTests {
 
   @Test(arguments: [1, 2, 3], [false, true])
   func `reviewed pairs repeat only the held terminal and reserve unavailable siblings`(length: Int, remappedControl: Bool) async throws {
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = try injectedKeyboardTarget()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let menu = #"{"menuBarCommand":{"meta":{"id":"start","name":"Menu","enabled":true,"delay":10},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Select All"}}]}}"#
     let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"l","modifiers":["@"]},{"key":"→"}]}}},"meta":{"id":"end","name":"Keys","enabled":true}}}"#
@@ -1058,13 +1352,15 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.keyDown(chord, isRepeat: true, bundle: scope).match != .exact("later"))
   }
 
-  @Test(arguments: [false, true])
-  func `a workspace chord only reserves menu chords with its required modifiers`(includesFn: Bool) async throws {
+  @Test(arguments: [false, true], [false, true])
+  func `a workspace chord only reserves exact actions with its required modifiers`(includesFn: Bool, staticText: Bool) async throws {
     let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Continue"},"tokens":[{"menuItem":{"name":"Debug"}},{"menuItem":{"name":"Continue"}}]}}"#
+    let text = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"staticText","compare":{"equals":{}},"properties":["value"],"value":"Fixture"}],"meta":{"id":"click","enabled":true,"name":"Click"}}}"#
     let workspace = #"{"bundledCommand":{"kind":{"workspace":{"command":{"id":"workspace","applications":[],"appToggleModifiers":["r$"],"hideOtherApps":false}}},"meta":{"id":"workspace-command","name":"Workspace","enabled":true}}}"#
     let workspaceKeys = #"{"key":"4","modifiers":["fn"]}"#
     let menuKeys = includesFn ? #"{"key":"4","modifiers":["r$","fn"]}"# : #"{"key":"4","modifiers":["r$","r@"]}"#
-    let draft = try await imported([row("workspace", workspaceKeys, command: workspace), row("menu", menuKeys, command: menu)])
+    let draft = try await imported([row("workspace", workspaceKeys, command: workspace), row("earlier", menuKeys, command: menu),
+                                    row("winner", menuKeys, command: staticText ? text : menu)])
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let edit = try await ConfigurationWriter.prepareEdit(in: draft.document) {
       try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
@@ -1072,13 +1368,13 @@ struct LegacyKeyboardMigrationTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: edit.document).document
     let file = try #require(approved.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
-    try #require(Set(routes.keys) == (includesFn ? [] : ["menu"]))
+    try #require(Set(routes.keys) == (includesFn ? [] : ["winner"]))
     if includesFn { return }
 
-    let signature = try #require(routes["menu"]?.keys.first?.signature)
+    let signature = try #require(routes["winner"]?.keys.first?.signature)
     var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
     #expect(session.keyDown(signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
-    #expect(session.keyDown(signature, isRepeat: false, bundle: scope).match == .exact("menu"))
+    #expect(session.keyDown(signature, isRepeat: false, bundle: scope).match == .exact("winner"))
   }
 
   @Test func `menu chord is withheld when it also completes a global sequence`() async throws {
@@ -1202,7 +1498,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(picks == ["leaf", "leaf"])
   }
 
-  private func playbackKeyboard(
+  func playbackKeyboard(
     _ app: NSRunningApplication, post: @escaping (CGEvent) -> Void = { _ in Issue.record("Unexpected keyboard output") },
     buttonWindow: @escaping (pid_t) -> CGWindowID? = { _ in nil },
   ) throws -> (KeyboardActivation, MachPortSystem.EventTap.Context) {
@@ -1211,19 +1507,351 @@ struct LegacyKeyboardMigrationTests {
       .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
             operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false },
-    buttonWindow: buttonWindow, postReplay: { _, _ in Issue.record("Unexpected replay") }, postPlaybackEvent: { event, _, _ in post(event) })
+    frontWindow: buttonWindow, postReplay: { _, _ in Issue.record("Unexpected replay") }, postPlaybackEvent: { event, _, _ in post(event) })
     try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
     return try (keyboard, #require(tap))
   }
 
+  @Test(arguments: ["success", "incoming", "timed", "submit", "noRepeat"])
+  func `double modified chord plays edges only inside the global replacement exclusion`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let bundle = try #require(app.bundleIdentifier)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let key = #"{"key":"f","modifiers":["~"]}"#
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(scenario == "submit" ? "↩" : "a")","modifiers":["$","@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let replacement = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"b"}]}}},"meta":{"id":"replace","enabled":true,"name":"Global"}}}"#
+    let once = #""allowRepeat":false,"#
+    let options = scenario == "timed" ? #""holdDuration":0.05,"# : scenario == "noRepeat" ? once : ""
+    var rows = [row("double", key + "," + key, command: output, options: options)]
+    if scenario == "incoming" { rows.append(row("incoming", space + "," + key, command: #"{"futureCommand":{}}"#)) }
+    rows.append(row("single", key, command: replacement, options: once))
+    let draft = try await imported(rows, bundle: bundle)
+    var file = try #require(draft.document.file)
+    var single = file.configurations[0].groups[0].workflows.removeLast()
+    single.importedKeyboardRoute = nil
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: [single]))
+    try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["single"]?.excludedBundleIdentifiers == [bundle])
+    guard scenario == "success" else {
+      #expect(routes["double"] == nil)
+      return
+    }
+
+    let route = try #require(routes["double"])
+    #expect(route.usesPlaybackEdges && route.claimsSharedPrefix == true && route.allowedBundles == [bundle])
+    var posted: [CGEvent] = []
+    let (keyboard, tap) = try playbackKeyboard(app) { posted.append($0) }
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    try keyboard.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                         pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected queued action") })
+    for (index, stroke) in route.keys.enumerated() {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: true))
+      event.flags = .init(rawValue: stroke.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+      #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      event.type = .keyUp
+      #expect(tap.deliver(type: .keyUp, event: event) == nil)
+      if index == 0 { #expect(posted.isEmpty) }
+    }
+    #expect(posted.map(\.type) == [.keyDown, .keyDown, .keyUp])
+    #expect(posted.allSatisfy { $0.flags.contains([.maskShift, .maskCommand]) })
+    file.configurations[0].groups[1].workflows[0].importedKeyboardRoute = nil
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["double"] == nil)
+  }
+
+  @Test(arguments: [false, true], ["success", "changed", "missing", "reserved", "keyboard", "duplicate", "timed", "repeat", "static"])
+  func `scoped Fn button sequences pin the first window and never repeat`(double: Bool, scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let root = double ? #"{"key":"⇥","modifiers":["fn"]}"# : space
+    let leaf = double ? root : #"{"key":"c"}"#
+    let reserved = #"{"key":"p"}"#
+    let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"\#(scenario == "static" ? "staticText" : "button")","compare":{"equals":{}},"properties":["title"],"value":"Fixture"}],"meta":{"id":"press","name":"","enabled":true}}}"#
+    let web = #"{"openCommand":{"path":"https://example.invalid","meta":{"id":"url","name":"Open","enabled":true}}}"#
+    var rows = [
+      row("button", root + "," + leaf, command: button, options: scenario == "repeat" ? #""allowRepeat":true,"# : ""),
+      row("blocked", root + "," + (scenario == "duplicate" ? leaf : reserved + (double ? #",{"key":"r"}"# : "")), command: #"{"futureCommand":{}}"#,
+          options: scenario == "timed" ? #""holdDuration":0.05,"# : ""),
+    ]
+    if double {
+      for id in ["web", "bridge"] { rows.append(row(id, root + #",{"key":"j"}"#, command: web)) }
+    }
+    let draft = try await imported(rows, bundle: app.bundleIdentifier)
+    var file = try #require(draft.document.file)
+    if double {
+      let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+      file.configurations[0].groups[0].workflows.removeLast(2)
+      file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    }
+    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    if ["duplicate", "timed", "repeat", "static"].contains(scenario) {
+      #expect(!file.hasImportedKeyboardRoutes)
+      return
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    let route = try #require(routes["button"])
+    #expect(routes.count == 1 && route.reviewedButton != nil && route.claimsSharedPrefix == true && route.dispatchesRepeat == nil)
+    let blocked = try #require(rules.first { $0.workflowID == "blocked" }?.continuation)
+    var window: CGWindowID? = scenario == "missing" ? nil : 42
+    let (keyboard, tap) = try playbackKeyboard(app, buttonWindow: { _ in window })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var delivered: [String] = []
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected fallback") }, runWindow: { id, target, captured in
+                       #expect(target == app && captured == 42)
+                       delivered.append(id)
+                     })
+    func stroke(_ key: KeyboardTriggers.Signature, second: Bool) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.keyCode, keyDown: true))
+      event.flags = .init(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      if second, scenario == "keyboard" { event.setIntegerValueField(.keyboardEventKeyboardType, value: 99) }
+      let consumed = scenario != "missing"
+      #expect((tap.deliver(type: .keyDown, event: event) == nil) == consumed)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+      #expect((tap.deliver(type: .keyDown, event: event) == nil) == consumed)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      event.type = .keyUp
+      #expect((tap.deliver(type: .keyUp, event: event) == nil) == consumed)
+    }
+    try stroke(route.keys[0].signature, second: false)
+    if scenario == "changed" { window = 43 }
+    for key in scenario == "reserved" ? blocked : [route.keys[1].signature] { try stroke(key, second: true) }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while scenario == "success", delivered.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    await Task.yield()
+    #expect(delivered == (scenario == "success" ? ["button"] : []))
+  }
+
+  @Test(arguments: ["grow", "shrink", "clamp", "focus", "stale", "duplicate", "serial", "mixed", "animated", "unknown"])
+  func `concurrent resize requires four reviewed edges and exact intermediate frames`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let edges = ["top", "bottom", "trailing", scenario == "duplicate" ? "top" : "leading"]
+    let rows = edges.enumerated().map { index, edge in
+      let shrink = scenario == "shrink" || (scenario == "mixed" && index == 3)
+      let kind = shrink ? "decreaseSize" : "increaseSize"
+      let padding = shrink ? "" : scenario == "unknown" ? #""padding":8,"future":true,"# : #""padding":8,"#
+      return #"{"windowManagementCommand":{"animationDuration":\#(scenario == "animated" ? 1 : 0),"kind":{"\#(kind)":{\#(padding)"by":\#(10 + index),"direction":"\#(edge)","constrainedToScreen":true}},"meta":{"id":"r\#(index)","enabled":true,"name":"Resize"}}}"#
+    }
+    let source = row("resize", #"{"key":"u","modifiers":["@","fn"]}"#, command: rows.joined(separator: ","),
+                     options: scenario == "shrink" ? #""allowRepeat":false,"# : "")
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"\#(scenario == "serial" ? "serial" : "concurrent")""#)
+    let draft = try await imported([source], bundle: app.bundleIdentifier)
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    if ["duplicate", "serial", "animated", "mixed", "unknown"].contains(scenario) {
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+      return
+    }
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["resize"])
+    #expect((route.dispatchesRepeat == true) == (scenario != "shrink"))
+    let commands = try [#require(route.reviewedResize)] + (route.remainingResizes ?? [])
+    #expect(commands.map(\.meta.id) == ["r0", "r1", "r2", "r3"])
+    if scenario == "stale" {
+      file.configurations[0].groups[0].workflows[0].commands.swapAt(2, 3)
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+      return
+    }
+    var calls = 0
+    var focused = true
+    var expected: CGRect?
+    let runner = ServiceRunner(frontmostApplication: { focused ? app : nil }, hasAccessibility: { true },
+                               resizeNextEdge: { remaining, target, id, previous in
+                                 #expect(target == app && id == 42 && previous == expected)
+                                 #expect(remaining == commands.dropFirst(calls).map(\.kind))
+                                 calls += 1
+                                 if scenario == "clamp", calls == 2 { return nil }
+                                 if scenario == "focus" { focused = false }
+                                 expected = CGRect(x: calls, y: 0, width: 500, height: 400)
+                                 return expected
+                               }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("resize", origin: origin, matchedApplication: app)
+    }
+    if scenario == "clamp" || scenario == "focus" {
+      await #expect(throws: ServiceIPC.Failure.workflowFailed) {
+        try await runner.run("resize", origin: origin, matchedApplication: app, matchedWindowID: 42)
+      }
+      #expect(calls == (scenario == "focus" ? 1 : 2))
+    } else {
+      #expect(try await runner.run("resize", origin: origin, matchedApplication: app, matchedWindowID: 42) == .succeeded)
+      #expect(calls == 4)
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func `held edge resizing pins the window and stops on release`(repeats: Bool) async throws {
+    #expect(ServiceWindowCommands.originalShrinkEdge(.bottom) == .top)
+    #expect(ServiceWindowCommands.originalShrinkEdge(.top) == .bottom)
+    #expect(ServiceWindowCommands.originalShrinkEdge(.leading) == .leading)
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let command = #"{"windowManagementCommand":{"animationDuration":0,"kind":{"increaseSize":{"by":20,"direction":"leading","padding":4,"constrainedToScreen":true}},"meta":{"id":"grow","enabled":true,"name":"Grow"}}}"#
+    let options = repeats ? "" : #""allowRepeat":false,"#
+    let draft = try await imported([row("grow", #"{"key":"u","modifiers":["$","fn"]}"#, command: command, options: options)], bundle: app.bundleIdentifier)
+    let pending = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }.document
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    let key = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["grow"]?.keys.first)
+    var window: CGWindowID = 42
+    let (keyboard, tap) = try playbackKeyboard(app, buttonWindow: { _ in window })
+    var sent: [Command.WindowManagement.Kind] = []
+    var completed = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, recordAction: { action in
+      guard case let .management(kind) = action else { Issue.record("Unexpected action"); return }
+
+      sent.append(kind)
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { keyboard.stop(); keyboard.stopRemapping(); runner.stop() }
+    runner.loadConfiguration(approved)
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("grow", origin: origin, matchedApplication: app)
+    }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing window") }, runWindow: { id, target, value in
+                       #expect(value == 42)
+                       defer { completed += 1 }
+                       do { _ = try await runner.run(id, origin: origin, matchedApplication: target, matchedWindowID: value) }
+                       catch { Issue.record(error) }
+                     })
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+    event.flags = .init(rawValue: key.flags)
+    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    for index in 0 ... 1 {
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: Int64(index))
+      #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      window = 43
+      if index == 1, !repeats { break }
+      let deadline = ContinuousClock.now + .seconds(1)
+      while completed <= index, ContinuousClock.now < deadline { await Task.yield() }
+      await Task.yield()
+    }
+    event.type = .keyUp
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+    #expect(tap.deliver(type: .keyUp, event: event) == nil)
+    event.type = .keyDown
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    _ = tap.deliver(type: .keyDown, event: event)
+    await Task.yield()
+    #expect(sent == Array(repeating: .increaseSize(by: 20, direction: .leading, padding: 4, constrainedToScreen: true), count: repeats ? 2 : 1))
+  }
+
+  @Test(arguments: ["reserved", "timed", "repeat", "duplicate", "disabled"])
+  func `scoped shell review requires an independently reviewed untimed owner`(scenario: String) async throws {
+    let root = #"{"key":"⇥","modifiers":["fn"]}"#
+    let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["title"],"value":"Fixture"}],"meta":{"id":"press","name":"","enabled":true}}}"#
+    let shell = #"{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture only"}},"meta":{"id":"s","enabled":true,"name":"Shell"}}}"#
+    let branch = scenario == "duplicate" ? root : #"{"key":"p"}"#
+    let options = scenario == "timed" ? #""holdDuration":0.05,"# : scenario == "repeat" ? #""allowRepeat":true,"# : ""
+    let draft = try await imported([
+      row("owner", root + "," + root, command: button),
+      row("script", root + "," + branch + #",{"key":"r"}"#, command: shell, options: options)
+        .replacingOccurrences(of: #""commands":"#, with: #""execution":"concurrent","commands":"#),
+    ])
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    func candidate() -> ConfigurationFile.ImportedKeyboardRoute? {
+      file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)["script"]
+    }
+    #expect(candidate() == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file = try #require(try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document.file)
+    if scenario == "disabled" { file.configurations[0].groups[0].workflows[0].isEnabled = false }
+    if scenario == "reserved" {
+      let route = try #require(candidate())
+      #expect(route.allowedBundles == [scope] && route.claimsSharedPrefix == true && route.dispatchesRepeat == nil)
+      var rules: [KeyboardTriggers.Rule] = []
+      let ordinary = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+      #expect(ordinary["script"] == nil)
+      let index = try #require(rules.firstIndex { $0.workflowID == "script" })
+      #expect(!rules[index].isAvailable)
+      rules[index] = KeyboardActivation.sharedShellRule(rules[index], binding: route)
+      #expect(!rules[index].allowRepeat && rules[index].requiresOwnedPrefix)
+      for (bundle, owner, script) in [(scope, true, true), (scope, false, true), (scope, true, false), ("other", true, true)] {
+        var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+        let matches = route.keys.map { key in
+          session.receiveDecision(key.signature, at: .zero, frontmostBundleIdentifier: bundle) { $0 == "owner" ? owner : script }.match
+        }
+        if !owner || bundle != scope { #expect(matches == [.noMatch, .noMatch, .noMatch]) }
+        else { #expect(matches == [.partial, .partial, script ? .exact("script") : .unavailable]) }
+      }
+    } else { #expect(candidate() == nil) }
+  }
+
+  @Test(arguments: ["duplicate", "different", "timed"])
+  func `scoped button does not fire on a global continuation`(_ scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["description"],"value":"Fixture"}],"meta":{"id":"press","enabled":true,"name":"Press"}}}"#
+    let stroke = #"{"key":"g","modifiers":["^"]}"#
+    let path = #"{"key":"⇥","modifiers":["^"]},"# + stroke
+    let draft = try await imported([
+      row("button", stroke, command: button),
+      row("first", path),
+      row("second", scenario == "different" ? path.replacingOccurrences(of: "⇥", with: "j") : path,
+          options: scenario == "timed" ? #""holdDuration":0.1,"# : ""),
+    ], bundle: #require(app.bundleIdentifier))
+    var file = try #require(draft.document.file)
+    let global = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: global))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["button"] == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let route = file.approvedImportedKeyboardRoutes(layout: layout)["button"]
+    guard scenario == "duplicate" else {
+      #expect(route == nil)
+      return
+    }
+
+    let keys = try #require(route?.guardedIncomingPaths?.first)
+    try #require(keys.count == 2)
+    let (keyboard, tap) = try playbackKeyboard(app, buttonWindow: { _ in 42 })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var captured: [String] = []
+    try keyboard.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                         pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected dispatch") },
+                         runWindow: { id, _, _ in captured.append(id) })
+    for (index, key) in (keys + [keys[1]]).enumerated() {
+      for down in [true, false] {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: down))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        #expect((tap.deliver(type: event.type, event: event) == nil) == (index == 2))
+      }
+    }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while captured.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(captured == ["button"])
+  }
+
   @Test func `scoped button captures the original window once and requires explicit review`() async throws {
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = try injectedKeyboardTarget()
     let bundle = try #require(app.bundleIdentifier)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["description"],"value":"Fixture"}],"meta":{"id":"press","enabled":true,"name":"Press"}}}"#
     let draft = try await imported([
       row("button", #"{"key":"o","modifiers":["r@"]}"#, command: button),
       row("wildcard", #"{"key":"b","modifiers":["r@"]}"#, command: button.replacingOccurrences(of: "button", with: "*")),
+      row("radio", #"{"key":"r","modifiers":["r@"]}"#, command: button.replacingOccurrences(of: "button", with: "radioButton")),
+      row("static", #"{"key":"t","modifiers":["r@"]}"#, command: button.replacingOccurrences(of: "button", with: "staticText").replacingOccurrences(of: "description", with: "value")),
       row("bare", #"{"key":"c"}"#, command: button),
     ], bundle: bundle)
     #expect(draft.document.file?.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
@@ -1233,7 +1861,10 @@ struct LegacyKeyboardMigrationTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     var file = try #require(approved.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
-    #expect(Set(routes.keys) == ["button"])
+    #expect(Set(routes.keys) == ["button", "wildcard", "radio", "static"])
+    #expect(routes["static"]?.reviewedButton?.role == .staticText)
+    #expect(routes["wildcard"]?.reviewedButton?.role == .wildcard)
+    #expect(routes["radio"]?.reviewedButton?.role == .radioButton)
     let key = try #require(routes["button"]?.keys.first)
     file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(button.replacingOccurrences(of: "Fixture", with: "Changed"))
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["button"] == nil)
@@ -1242,7 +1873,7 @@ struct LegacyKeyboardMigrationTests {
     defer { keyboard.stop(); keyboard.stopRemapping() }
     var captured: [CGWindowID] = []
     keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { _, _ in Issue.record("Missing window") }, runButton: { id, target, value in
+                     run: { _, _ in Issue.record("Missing window") }, runWindow: { id, target, value in
                        #expect(id == "button" && target == app)
                        captured.append(value)
                      })
@@ -1261,6 +1892,66 @@ struct LegacyKeyboardMigrationTests {
     _ = tap.deliver(type: .keyUp, event: event)
     event.type = .keyDown
     #expect(tap.deliver(type: .keyDown, event: event) != nil)
+  }
+
+  @Test(arguments: [false, true], ["capsule", "bezel", "commandPanel", "unknown", "repeat", "submit", "later", "disabled", "stale", "zero", "reviewed"])
+  func `notified playback requires the last scoped claim and one reviewed press`(opaque: Bool, scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let notification = ["capsule", "bezel", "commandPanel", "unknown"].contains(scenario) ? scenario : "capsule"
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["^"]},{"key":"\#(scenario == "submit" ? "↩" : "b")"}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback","notification":"\#(notification)"}}}"#
+    let key = #"{"key":"g","modifiers":["@"]}"#
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","enabled":true,"name":"Choose"},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
+    let savedOutput = scenario == "zero" ? output.replacingOccurrences(of: "iterations\":1", with: "iterations\":0") : output
+    let play = row("play", key, command: savedOutput, options: scenario == "repeat" ? "" : #""allowRepeat":false,"#)
+    let other = row("other", key, command: menu)
+    let draft = try await imported(scenario == "later" ? [play, other] : [other, play], bundle: app.bundleIdentifier)
+    var file = try #require(draft.document.file)
+    let index = scenario == "later" ? 0 : 1
+    #expect(file.configurations[0].groups[0].workflows[index].importedKeyboardRoute == nil)
+    if opaque {
+      let saved = #"{"id":"keys","kind":"keyboardCommand","name":"Playback","isEnabled":true,"content":{"unsupported":{}}}"#
+      var archived = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(saved.utf8))
+      archived.legacyPayload = .init(savedOutput)
+      file.configurations[0].groups[0].workflows[index].commands = [archived]
+    }
+    if scenario == "reviewed" {
+      let earlier = try await imported([other], bundle: app.bundleIdentifier)
+      let marker = try #require(earlier.document.file?.configurations[0].groups[0].workflows[0].importedKeyboardRoute)
+      file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = marker
+    }
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    if scenario == "disabled" {
+      try file.setCommandEnabled(false, commandID: "keys", at: .init(configurationID: "c", groupID: "g", workflowID: "play"))
+    } else if scenario == "stale" {
+      file.configurations[0].groups[0].workflows[index].commands[0].legacyPayload = .init(output.replacingOccurrences(of: "Playback", with: "Changed"))
+    }
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    guard ["capsule", "bezel", "commandPanel"].contains(scenario) else {
+      #expect(routes["play"] == nil)
+      return
+    }
+
+    let sequence = try #require(routes["play"]?.generatedKeyboardSequence)
+    #expect(routes["other"] == nil && sequence.meta.notification?.rawValue == notification)
+    #expect(file.activationReview().keyboardOnlyWorkflows.contains { $0.id == "play" } == opaque)
+    var events: [SavedCommandNotification.Event] = []
+    var posts = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true },
+                               presentNotification: { _, event in events.append(event); return true },
+                               postKeyboardSequence: { sent, _, target in
+                                 #expect(sent == sequence && target == app)
+                                 posts += 1
+                                 return true
+                               }, openEditor: {})
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    if opaque { await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("play") } }
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("play", origin: origin) }
+    #expect(try await runner.run("play", origin: origin, matchedApplication: app) == .succeeded)
+    #expect(posts == 1 && events == [.success("Playback")])
   }
 
   @Test func `standalone playback distinguishes exact press from inherited edges and requires review`() async throws {
@@ -1344,7 +2035,7 @@ struct LegacyKeyboardMigrationTests {
   }
 
   @Test func `held standalone playback releases every saved arrow on reload and never queues a tap`() async throws {
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = try injectedKeyboardTarget()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"↓"},{"key":"↓"}]}}},"meta":{"id":"keys","enabled":true,"name":"Page"}}}"#
     let draft = try await imported([row("page", #"{"key":"j","modifiers":["^"]}"#, command: output)], bundle: app.bundleIdentifier)
@@ -1375,6 +2066,201 @@ struct LegacyKeyboardMigrationTests {
     #expect(posted.allSatisfy { $0.getIntegerValueField(.keyboardEventAutorepeat) == 0 })
     _ = context.deliver(type: .keyDown, event: event)
     #expect(posted.count == 6)
+  }
+
+  @Test(arguments: [false, true], ["success", "stale", "unknown", "disabled", "mixed", "miss"])
+  func `archived button predicates require separate window bound keyboard review`(suffix: Bool, scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let first = #"{"id":"a","kind":"*","compare":{"equals":{}},"properties":["title"],"value":"One"}"#
+    let second = #"{"id":"b","kind":"*","compare":{"equals":{}},"properties":["title"],"value":"Two"}"#
+    let menu = #"{"id":"m","kind":"menuButton","compare":{"hasSuffix":{}},"properties":["description"],"value":"Options"}"#
+    let predicates = scenario == "mixed" ? first + "," + menu : suffix ? menu : first + "," + second
+    let extra = scenario == "unknown" ? #""extra":1,"# : ""
+    let command = #"{"uiElementCommand":{\#(extra)"meta":{"id":"p","enabled":\#(scenario != "disabled"),"name":""},"predicates":[\#(predicates)]}}"#
+    let draft = try await imported([row("predicate", #"{"key":"k","modifiers":["@"]}"#, command: command)
+        .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"concurrent""#)], bundle: app.bundleIdentifier)
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    if ["unknown", "disabled", "mixed"].contains(scenario) {
+      #expect(routes.isEmpty)
+      return
+    }
+    let predicate = try #require(routes["predicate"]?.buttonPredicate)
+    #expect(predicate == (suffix ? .menuDescriptionSuffix("Options") : .anyTitle(["One", "Two"])))
+    #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["predicate"])
+    if scenario == "stale" {
+      file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+      return
+    }
+    var attempts = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, pressPredicate: { match, target, window in
+      #expect(match == predicate && target == app && window == 42)
+      attempts += 1
+      return scenario != "miss"
+    }, openEditor: {})
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("predicate") }
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("predicate", origin: origin, matchedApplication: app) }
+    if scenario == "miss" {
+      await #expect(throws: ServiceIPC.Failure.workflowFailed) { try await runner.run("predicate", origin: origin, matchedApplication: app, matchedWindowID: 42) }
+    } else {
+      #expect(try await runner.run("predicate", origin: origin, matchedApplication: app, matchedWindowID: 42) == .succeeded)
+    }
+    #expect(attempts == 1)
+  }
+
+  @Test(arguments: [false, true], ["tap", "hold", "failure", "cancel", "incoming"])
+  func `last application owns the terminal release only after a successful press`(double: Bool, scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let key = #"{"key":"a","modifiers":["fn"]}"#
+    let system = #"{"systemCommand":{"kind":"activateLastApplication","meta":{"id":"effect","name":"Effect","enabled":true}}}"#
+    var rows = [row("last", double ? key + "," + key : key, command: system, options: double ? "" : #""allowRepeat":false,"#)]
+    if scenario == "incoming" { rows.append(row("incoming", space + "," + key, command: #"{"futureCommand":{}}"#)) }
+    if double { rows += [row("one", key + #",{"key":"b"}"#), row("two", key + #",{"key":"c"}"#)] }
+    let draft = try await imported(rows, bundle: double ? app.bundleIdentifier : nil)
+    var file = try #require(draft.document.file)
+    if double {
+      let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+      file.configurations[0].groups[0].workflows.removeLast(2)
+      file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    } else { file.configurations[0].groups[0].rule = nil }
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    if scenario == "incoming" {
+      #expect(routes["last"] == nil)
+      return
+    }
+    let route = try #require(routes["last"])
+    #expect(route.peeksLastApplication && route.dispatchesRepeat == nil)
+    let (input, sink) = try playbackKeyboard(app)
+    defer { input.stop(); input.stopRemapping() }
+    var calls: [String] = []
+    try input.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                      pressPeek: { _, _ in nil }, releasePeek: { _, _ in Issue.record("Ordinary peek release") },
+                      switchLastApp: { id, source, expected in
+                        #expect(id == "last")
+                        calls.append(expected == nil ? "press" : "return")
+                        return scenario == "failure" ? nil : .init(target: source, previous: source)
+                      }, run: { _, _ in Issue.record("Manual fallback") })
+    func send(_ type: CGEventType, _ time: UInt64, repeated: Bool = false) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: route.keys[0].code, keyDown: type == .keyDown))
+      event.flags = .init(rawValue: route.keys[0].flags)
+      event.timestamp = time * 1_000_000
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+      #expect(sink.deliver(type: type, event: event) == nil)
+    }
+    if double { try send(.keyDown, 1); try send(.keyUp, 5) }
+    try send(.keyDown, 10)
+    try send(.keyDown, 110, repeated: true)
+    if scenario == "cancel" { input.cancelPeek() }
+    try send(.keyUp, scenario == "tap" ? 510 : 511)
+    let deadline = ContinuousClock.now + .seconds(1)
+    let expected = scenario == "cancel" ? [] : scenario == "hold" ? ["press", "return"] : ["press"]
+    while calls.count < expected.count, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(calls == expected)
+  }
+
+  @Test(arguments: ["exact", "sibling", "incoming", "peek"])
+  func `scoped system presses respect global Fn exclusions`(scenario: String) async throws {
+    let action = scenario == "peek" ? "activateLastApplication" : "missionControl"
+    let system = #"{"systemCommand":{"kind":"\#(action)","meta":{"id":"effect","name":"Effect","enabled":true}}}"#
+    let first = space + #",{"key":"a"}"#
+    var rows = [row("system", space, command: system)]
+    if scenario == "sibling" { rows.append(row("other", first, command: #"{"futureCommand":{}}"#)) }
+    if scenario == "incoming" { rows.append(row("incoming", #"{"key":"t","modifiers":["fn"]},"# + space, command: #"{"futureCommand":{}}"#)) }
+    rows += [row("one", first), row("two", space + #",{"key":"b"}"#)]
+    let draft = try await imported(rows)
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    file.requiresActivationReview = false
+    let before = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(before["system"] == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    guard scenario == "exact" else {
+      #expect(routes["system"] == nil)
+      return
+    }
+
+    let route = try #require(routes["system"])
+    #expect(route.overridesFunctionPrefix == true && route.dispatchesRepeat == nil && route.allowedBundles == [scope])
+    #expect(routes.filter { $0.key != "system" } == before)
+    #expect(before.count == 2 && before.values.allSatisfy { !$0.matchesScope(scope) })
+    var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
+    let root = route.keys[0].signature
+    #expect(session.keyDown(root, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
+    #expect(session.keyDown(root, isRepeat: false, bundle: scope).match == .exact("system"))
+    #expect(session.keyDown(root, isRepeat: true, bundle: scope).disposition == .suppress)
+  }
+
+  @Test(arguments: ["script", "menu", "exactHold"])
+  func `standalone menu passes through a reserved continuation and its repeats`(scenario: String) async throws {
+    let globalScript = scenario == "script"
+    let app = try injectedKeyboardTarget()
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":"Continue"},"tokens":[{"menuItem":{"name":"Debug"}},{"menuItem":{"name":"Continue"}}]}}"#
+    let chord = #"{"key":"v","modifiers":["^"]}"#
+    let sequence = #"{"key":"w","modifiers":["^"]},"# + chord
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    for timed in [true, false] {
+      let other = globalScript ? #"{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"fixture"}},"meta":{"id":"other","name":"Script","enabled":true}}}"# :
+        #"{"unknownCommand":{"meta":{"id":"other","enabled":true,"name":"Other"}}}"#
+      let draft = try await imported([row("menu", chord, command: menu, options: scenario == "exactHold" ? #""holdDuration":0.1,"# : ""),
+                                      row("sequence", sequence, command: other,
+                                          options: timed ? #""holdDuration":0.05,"# : #""allowRepeat":false,"#)],
+                                     bundle: app.bundleIdentifier)
+      var file = try #require(draft.document.file)
+      #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
+      if globalScript {
+        let reserved = file.configurations[0].groups[0].workflows.removeLast()
+        file.configurations[0].groups.append(.init(id: "scripts", name: "Scripts", symbol: "", color: "", isEnabled: true, workflows: [reserved]))
+      }
+      try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+      file.requiresActivationReview = false
+      let route = file.approvedImportedKeyboardRoutes(layout: layout)["menu"]
+      if timed {
+        #expect(route == nil)
+        continue
+      }
+      let path = try #require(route?.guardedIncomingPaths?.first)
+      if scenario == "exactHold" { #expect(route?.menuHoldDuration == 0.1 && route?.dispatchesRepeat == true) }
+      let (keyboard, tap) = try playbackKeyboard(app)
+      defer { keyboard.stop(); keyboard.stopRemapping() }
+      var delivered: [String] = []
+      try keyboard.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                           pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected dispatch") },
+                           runMatchedMenu: { id, _ in delivered.append(id) })
+      for (index, key) in (path + [path[1]]).enumerated() {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        #expect((tap.deliver(type: .keyDown, event: event) == nil) == (index == 2))
+        if index == 1 {
+          event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+          #expect(tap.deliver(type: .keyDown, event: event) != nil)
+        }
+        event.type = .keyUp
+        _ = tap.deliver(type: .keyUp, event: event)
+      }
+      let deadline = ContinuousClock.now + .seconds(1)
+      while delivered.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(delivered == ["menu"])
+    }
   }
 
   @Test func `playback guards one global incoming path across duplicate claims and modifier changes`() async throws {
@@ -1423,6 +2309,867 @@ struct LegacyKeyboardMigrationTests {
     #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["play"] == nil)
   }
 
+  @Test(arguments: [false, true])
+  func `global Fn focus observes a plain incoming pair and excludes scoped continuations`(timed: Bool) async throws {
+    let app = try injectedKeyboardTarget()
+    let key = #"{"key":"i","modifiers":["fn"]}"#
+    let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowLowerLeftQuarter","meta":{"id":"step","enabled":true,"name":"Focus"}}}"#
+    let blocked = #"{"futureCommand":{}}"#
+    let draft = try await imported([
+      row("focus", key, command: focus),
+      row("globalPath", space + "," + key, command: blocked, options: timed ? #""holdDuration":0.05,"# : ""),
+      row("localPath", #"{"key":"j","modifiers":["fn"]},"# + key, command: blocked),
+    ])
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.prefix(2))
+    file.configurations[0].groups[0].workflows.removeFirst(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    await file.migrateLegacyKeyboardTriggers()
+    #expect(file.configurations[0].groups[1].workflows[0].importedKeyboardRoute == nil)
+    try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    file.requiresActivationReview = false
+    let route = file.approvedImportedKeyboardRoutes(layout: layout)["focus"]
+    if timed {
+      #expect(route == nil)
+      return
+    }
+    #expect(route?.excludedBundleIdentifiers == [scope])
+    let path = try #require(route?.guardedIncomingPaths?.first)
+    let (keyboard, tap) = try playbackKeyboard(app)
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var delivered: [String] = []
+    try keyboard.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                         pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, _ in delivered.append(id) })
+    for (index, stroke) in (path + [path[1]]).enumerated() {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: true))
+      event.flags = .init(rawValue: stroke.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect((tap.deliver(type: .keyDown, event: event) == nil) == (index == 2))
+      event.type = .keyUp
+      _ = tap.deliver(type: .keyUp, event: event)
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while delivered.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(delivered == ["focus"])
+  }
+
+  @Test(arguments: ["review", "switcher", "duplicate", "timed", "return", "repeat", "incoming"])
+  func `global Fn menu and key pairs reserve siblings without overriding scoped roots`(scenario: String) async throws {
+    let root = #"{"key":"j","modifiers":["fn"]}"#
+    let menuKey = #"{"key":"k","modifiers":["fn"]}"#
+    let outputKey = #"{"key":"l","modifiers":["fn"]}"#
+    let menu = #"{"menuBarCommand":{"meta":{"id":"pick","name":"","enabled":true},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]}}"#
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(scenario == "return" ? "↩" : "a")","modifiers":["@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let blocked = #"{"futureCommand":{}}"#
+    let switcher = #"{"builtInCommand":{"kind":{"windowSwitcher":{}},"meta":{"id":"pickWindow","enabled":true,"name":"Choose"}}}"#
+    let draft = try await imported([
+      row("menu", root + "," + menuKey, command: menu),
+      row("key", root + "," + outputKey, command: output, options: scenario == "repeat" ? "" : #""allowRepeat":false,"#),
+      row("reserved", root + "," + (scenario == "duplicate" ? menuKey : root), command: scenario == "review" ? blocked : switcher,
+          options: scenario == "timed" ? #""holdDuration":0.1,"# : #""allowRepeat":false,"#)
+        .replacingOccurrences(of: #""id":"reserved""#, with: #""id":"reserved","execution":"serial""#),
+      row("incoming", space + "," + root, command: blocked),
+    ])
+    var file = try #require(draft.document.file)
+    let count = scenario == "incoming" ? 4 : 3
+    let globals = Array(file.configurations[0].groups[0].workflows.prefix(count))
+    file.configurations[0].groups[0].workflows.removeFirst(count)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    file.requiresActivationReview = false
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    guard scenario == "review" || scenario == "switcher" else {
+      #expect(routes["menu"] == nil && routes["key"] == nil && routes["reserved"] == nil)
+      return
+    }
+
+    if scenario == "switcher" {
+      let route = try #require(routes["reserved"])
+      #expect(route.windowSwitcherDigest != nil && route.dispatchesRepeat == nil)
+      #expect(rules.contains { $0.workflowID == "reserved" && $0.requiresOwnedPrefix && !$0.allowRepeat })
+      var unowned = file
+      unowned.configurations[0].groups[1].workflows[0].importedKeyboardRoute = nil
+      #expect(unowned.approvedImportedKeyboardRoutes(layout: layout)["reserved"] == nil)
+      var changed = file
+      changed.configurations[0].groups[1].workflows[2].trigger = .init(#"{"keyboardShortcuts":{"allowRepeat":true,"shortcuts":[\#(root),\#(root)]}}"#)
+      #expect(changed.legacyKeyboardRoutes(layout: layout, requireMarker: false)["reserved"] == nil)
+      changed = file
+      changed.configurations[0].groups[1].workflows[2].commands[0].legacyPayload = .init(switcher.replacingOccurrences(of: "Choose", with: "Changed"))
+      #expect(changed.approvedImportedKeyboardRoutes(layout: layout)["reserved"] == nil)
+      let app = try injectedKeyboardTarget()
+      var presentations = 0
+      var current: (() -> Bool)?
+      var secure = true
+      let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, secureInput: { secure },
+                                 presentSwitcher: { source, check in
+                                   #expect(source == app && check())
+                                   presentations += 1
+                                   current = check
+                                   return nil
+                                 }, openEditor: {})
+      defer { runner.stop() }
+      try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("reserved") }
+      let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+      #expect(try await runner.run("reserved", origin: origin, matchedApplication: app) == .noOp)
+      secure = false
+      #expect(try await runner.run("reserved", origin: origin, matchedApplication: app) == .succeeded)
+      try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(changed)))
+      #expect(current?() == false)
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+        try await runner.run("reserved", origin: origin, matchedApplication: app)
+      }
+      #expect(presentations == 1)
+    }
+
+    let pick = try #require(routes["menu"])
+    let key = try #require(routes["key"])
+    #expect(pick.dispatchesRepeat == true && key.dispatchesRepeat == nil && key.guardedSharedPlayback == true)
+    let first = pick.keys[0].signature
+    for terminal in [first, pick.keys[1].signature, key.keys[1].signature] {
+      var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+      #expect(session.receive(first, at: .zero, frontmostBundleIdentifier: scope) == .noMatch)
+      #expect(session.receive(first, at: .milliseconds(1), frontmostBundleIdentifier: "other") == .partial)
+      _ = session.release(keyCode: first.keyCode)
+      let match = session.receive(terminal, at: .milliseconds(2), frontmostBundleIdentifier: "other")
+      #expect(match == (terminal == first ? (scenario == "switcher" ? .exact("reserved") : .unavailable) : .exact(terminal == pick.keys[1].signature ? "menu" : "key")))
+    }
+  }
+
+  @Test(arguments: ["ö", "ä"])
+  func `disabled menu preserves scoped playback only on a resolving layout`(label: String) async throws {
+    let commands = #"{"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":false},"tokens":[{"menuItem":{"name":"View"}}]}},{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(label)","modifiers":["r@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let chord = #"{"key":"8","modifiers":["~","@"]}"#
+    let draft = try await imported([row("play", chord, command: commands)])
+    var file = try #require(draft.document.file)
+    let saved = file.configurations[0].groups[0].workflows[0]
+    let swedish = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.Swedish").legacyShortcutLookup()
+    let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+    #expect(saved.importedKeyboardRoute == nil)
+    #expect(file.legacyKeyboardRoutes(layout: us, requireMarker: false)["play"] == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: swedish)
+    #expect(file.requiresActivationReview)
+    file.requiresActivationReview = false
+    let route = try #require(file.approvedImportedKeyboardRoutes(layout: swedish)["play"])
+    #expect(route.usesPlaybackEdges && route.replacement == nil && route.allowedBundles == [scope])
+    #expect(route.generatedKeyboardSequence?.layoutPlayback?.keys.first?.label == label)
+    #expect(file.approvedImportedKeyboardRoutes(layout: us)["play"] == nil)
+    let reviewed = file.configurations[0].groups[0].workflows[0]
+    #expect(reviewed.commands.map { $0.legacyPayload?.source } == saved.commands.map { $0.legacyPayload?.source })
+    #expect(reviewed.trigger?.source == saved.trigger?.source)
+  }
+
+  @Test(arguments: [false, true])
+  func `playback with a disabled sibling requires an isolated modified chord`(scoped: Bool) async throws {
+    let app = try injectedKeyboardTarget()
+    let disabled = #"{"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":false},"tokens":[{"menuItem":{"name":"View"}}]}},"#
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let chord = #"{"key":"j","modifiers":["^"]}"#
+    let draft = try await imported([
+      row("play", chord, command: disabled + output),
+      row("submit", #"{"key":"k","modifiers":["^"]}"#, command: disabled + output.replacingOccurrences(of: #""a""#, with: #""↩""#)),
+      row("bare", #"{"key":"b"}"#, command: disabled + output),
+      row("other", space + "," + chord),
+    ], bundle: app.bundleIdentifier)
+    var file = try #require(draft.document.file)
+    if !scoped { file.configurations[0].groups[0].rule = nil }
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["play"] == nil)
+    file.configurations[0].groups[0].workflows.removeLast()
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["play"]?.usesPlaybackEdges == true && routes["play"]?.replacement == nil)
+    #expect(routes["submit"] == nil && routes["bare"] == nil)
+    var posted: [CGEvent] = []
+    let (keyboard, tap) = try playbackKeyboard(app) { posted.append($0) }
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    let approved = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected queued playback") })
+    let key = try #require(routes["play"]?.keys.first)
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+    event.flags = .init(rawValue: key.flags)
+    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    #expect(tap.deliver(type: .keyDown, event: event) == nil)
+    event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    #expect(tap.deliver(type: .keyDown, event: event) == nil)
+    event.type = .keyUp
+    #expect(tap.deliver(type: .keyUp, event: event) == nil)
+    #expect(posted.map(\.type) == [.keyDown, .keyDown, .keyUp])
+    #expect(posted.map { $0.getIntegerValueField(.keyboardEventAutorepeat) } == [0, 1, 0])
+    #expect(posted.allSatisfy { $0.flags.contains(.maskCommand) && $0.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_A })
+    try file.setCommandEnabled(true, commandID: "menu", at: .init(configurationID: "c", groupID: "g", workflowID: "play"))
+    file.requiresActivationReview = false
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["play"] == nil)
+  }
+
+  @Test(arguments: ["fresh", "opaque", "repeat", "same", "missing", "duplicate", "enabled", "last", "serial", "unknown"])
+  func `reviewed mode switch uses session IDs and later untimed owners`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let branch = space + #",{"key":"p"},"#
+    let action = #"{"builtInCommand":{"kind":{"userMode":{"action":"toggle","mode":{"id":"a","name":"Old","isEnabled":true}}},"meta":{"id":"toggle","enabled":true,"notification":"\#(scenario == "unknown" ? "other" : "capsule")","name":"First"}}}"#
+    let disable = #"{"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":{"id":"\#(scenario == "same" ? "a" : "b")","name":"Second","isEnabled":false}}},"meta":{"id":"off","enabled":true,"name":"Off"}}}"#
+    let disabled = #"{"futureCommand":{"meta":{"id":"extra","name":"Other","enabled":\#(scenario == "enabled")}}}"#
+    let change = row("switch", branch + #"{"key":"s"}"#, command: [action, disable, disabled].joined(separator: ","),
+                     options: #""holdDuration":0.1,"allowRepeat":\#(scenario == "repeat"),"#)
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"\#(scenario == "serial" ? "serial" : "concurrent")""#)
+    let other = row("owner", branch + #"{"key":"g"}"#, options: #""allowRepeat":false,"#)
+    let a = #"{"id":"a","name":"Renamed","isEnabled":true}"#
+    let b = #"{"id":"b","name":"Second","isEnabled":true}"#
+    let definitions = scenario == "missing" ? [a] : scenario == "duplicate" ? [a, b, b] : [a, b]
+    let enable = #"{"id":"enable","name":"Enable","commands":[{"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\#(b)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}"#
+    let rows = [row("root", space + #",{"key":"n"}"#)] + (scenario == "last" ? [other, change] : [change, other]) + [enable]
+    let pair = """
+    ,{"id":"conditional","name":"Conditional","userModes":[\(a)],"workflows":[
+      {"id":"pair","name":"Keys","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"7","modifiers":["fn"]}]}},
+       "commands":[
+         {"futureCommand":{"meta":{"id":"before","name":"Before","enabled":false}}},
+         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["$","^","~","@"]}]}}},"meta":{"id":"first","name":"First","enabled":true}}},
+         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["$","^","~","@"]}]}}},"meta":{"id":"second","name":"Second","enabled":true}}},
+         {"futureCommand":{"meta":{"id":"after","name":"After","enabled":false}}}
+       ]} ]}
+    """
+    let source = #"[{"id":"c","name":"Config","userModes":[\#(definitions.joined(separator: ","))],"groups":[{"id":"g","name":"Group","workflows":[\#(rows.joined(separator: ","))]}\#(scenario == "fresh" ? pair : "")]}]"#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    if scenario == "opaque" {
+      let saved = file.configurations[0].groups[0].workflows[1].commands[0]
+      file.configurations[0].groups[0].workflows[1].commands[0] = .init(id: saved.id, name: saved.name, isEnabled: true, kind: saved.kind, content: .unsupported, legacyPayload: saved.legacyPayload)
+    }
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    if scenario == "fresh" { try file.importOriginalKeyboardTriggers(in: "conditional", layout: layout) }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    file = try #require(approved.file)
+    let route = file.approvedImportedKeyboardRoutes(layout: layout)["switch"]
+    guard ["fresh", "opaque"].contains(scenario) else {
+      #expect(route == nil)
+      return
+    }
+
+    let keys = try #require(route?.keys)
+    #expect(route?.modeSwitch?.toggleID == "a" && route?.modeSwitch?.disableID == "b")
+    var events: [SavedCommandNotification.Event] = []
+    var posted: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, presentNotification: { id, event in
+      #expect(id == "toggle")
+      events.append(event)
+      return true
+    }, postKeyboardSequence: { command, _, target in
+      #expect(target == app)
+      posted.append(command.meta.id)
+      return true
+    }, openEditor: { Issue.record("Unexpected editor") })
+    let (keyboard, tap) = try playbackKeyboard(app)
+    defer { keyboard.stop(); keyboard.stopRemapping(); runner.stop() }
+    runner.loadConfiguration(approved)
+    #expect(runner.legacyUserModes.enabledModes.isEmpty)
+    if scenario == "opaque" {
+      #expect(file.activationReview().keyboardOnlyWorkflows.contains { $0.id == "switch" })
+      await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("switch") }
+    }
+    #expect(try await runner.run("enable") == .succeeded)
+    #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "b")])
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    if scenario == "fresh" { #expect(try await runner.run("pair", origin: origin, matchedApplication: app) == .noOp) }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing captured target") }, runMatchedMenu: { id, target in
+                       do { _ = try await runner.run(id, origin: origin, matchedApplication: target) }
+                       catch { Issue.record(error) }
+                     })
+    for key in keys {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = .init(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      for (type, repeating) in [(CGEventType.keyDown, 0), (.keyDown, 1), (.keyUp, 0)] {
+        event.type = type
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: Int64(repeating))
+        #expect(tap.deliver(type: type, event: event) == nil)
+      }
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while events.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "a")])
+    #expect(events == [.success("First: ✅")])
+    if scenario == "fresh" {
+      #expect(try await runner.run("pair", origin: origin, matchedApplication: app) == .succeeded)
+      #expect(posted == ["first", "second"])
+    }
+    #expect(try await runner.run("switch", origin: origin, matchedApplication: app) == .succeeded)
+    #expect(runner.legacyUserModes.enabledModes.isEmpty)
+    if scenario == "fresh" {
+      #expect(try await runner.run("pair", origin: origin, matchedApplication: app) == .noOp)
+      #expect(posted == ["first", "second"])
+    }
+    #expect(events == [.success("First: ✅"), .success("First: ⏸️")])
+    file.configurations[0].groups[0].workflows[1].commands[0].legacyPayload = nil
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["switch"] == nil)
+  }
+
+  @Test(arguments: ["success", "unowned", "repeat", "wrongProperty", "missing", "menuMiss", "focus", "secure", "changed"])
+  func `timed menu presses only a newly selected tab button`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"","enabled":true},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Panels"}},{"menuItem":{"name":"Sample"}}]}}"#
+    let button = #"{"uiElementCommand":{"meta":{"id":"b","name":"","enabled":true},"predicates":[{"id":"p","kind":"*","compare":{"equals":{}},"properties":["\#(scenario == "wrongProperty" ? "identifier" : "title")"],"value":"Filter"}]}}"#
+    let delay = #""holdDuration":0.05,"#
+    let tab = row("tab", space + #",{"key":"e"}"#, command: menu + "," + button,
+                  options: delay + (scenario == "repeat" ? #""allowRepeat":true,"# : ""))
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"serial""#)
+    let draft = try await imported([
+      row("owner", space + #",{"key":"p","modifiers":["r$"]}"#, command: menu, options: delay), tab,
+      row("one", space + #",{"key":"g"}"#), row("two", space + #",{"key":"k"}"#),
+    ], bundle: app.bundleIdentifier)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    if scenario == "unowned" { file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = nil }
+    file.requiresActivationReview = false
+    let route = file.approvedImportedKeyboardRoutes(layout: layout)["tab"]
+    if ["unowned", "repeat", "wrongProperty"].contains(scenario) {
+      #expect(route == nil)
+      return
+    }
+    #expect(route?.sheetHandoff?.tabTitle == "Sample" && route?.prefixHoldMilliseconds == 57 && route?.dispatchesRepeat == nil)
+    var events: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { scenario == "focus" && events.last == "menu" ? nil : app },
+                               hasAccessibility: { true }, captureTab: { target, window, title in
+                                 #expect(target == app && window == 42 && title == "Sample")
+                                 events.append("capture")
+                                 if scenario == "missing" { return nil }
+                                 return { value in events.append(value); return scenario != "changed" }
+                               }, pressSheetButton: { _, _, _ in Issue.record("Sheet fallback"); return false },
+                               pickOriginalMenuBar: { _, _ in events.append("menu"); return scenario != "menuMiss" },
+                               secureInput: { scenario == "secure" && events.last == "menu" }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    let document = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    runner.loadConfiguration(document)
+    if scenario == "success" {
+      let (input, sink) = try playbackKeyboard(app, buttonWindow: { _ in 42 })
+      defer { input.stop(); input.stopRemapping() }
+      input.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                    run: { _, _ in Issue.record("Unexpected fallback") }, runMatchedMenu: { _, _ in Issue.record("Unexpected menu") },
+                    runWindow: { id, target, window in
+                      let result = try? await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier), matchedApplication: target, matchedWindowID: window)
+                      #expect(result == .succeeded)
+                    })
+      let keys = try #require(route?.keys)
+      for (index, key) in keys.enumerated() {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        #expect(sink.deliver(type: .keyDown, event: event) == nil)
+        if index == 0 { try await Task.sleep(for: .milliseconds(80)) }
+      }
+      let deadline = ContinuousClock.now + .seconds(1)
+      while events.last != "Filter", ContinuousClock.now < deadline { await Task.yield() }
+      #expect(events == ["capture", "menu", "Filter"])
+      return
+    }
+    let result = try? await runner.run("tab", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app, matchedWindowID: 42)
+    #expect(result != .succeeded)
+    #expect(events == (scenario == "missing" ? ["capture"] : scenario == "changed" ? ["capture", "menu", "Filter"] : ["capture", "menu"]))
+  }
+
+  @Test(arguments: Array(0 ... 16))
+  func `serial search tries every menu and requires verified selection before posting`(scenario: Int) async throws {
+    let app = try injectedKeyboardTarget()
+    let menus = (0 ..< 3).map { i in
+      #"{"menuBarCommand":{"meta":{"id":"m\#(i)","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Find"}},{"menuItem":{"name":"Path \#(i)"}}]}}"#
+    }
+    let key = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(scenario == 13 ? "↩" : "d")","modifiers":["$","@"]}]}}},"meta":{"id":"key","name":"","enabled":true}}}"#
+    let search = row("search", space + #",{"key":"w"}"#, command: (menus + [key]).joined(separator: ","),
+                     options: #""holdDuration":0.05,"allowRepeat":\#(scenario == 12),"#)
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"serial""#)
+    let draft = try await imported([search, row("one", space + #",{"key":"g"}"#), row("two", space + #",{"key":"k"}"#)], bundle: app.bundleIdentifier)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    if [12, 13].contains(scenario) {
+      #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
+      return
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let route = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["search"])
+    #expect(route.serialSelectionSearch == true && route.prefixHoldMilliseconds == 57 && route.dispatchesRepeat == nil)
+    var calls: [String] = []
+    var picked = false
+    let runner = ServiceRunner(frontmostApplication: { scenario == 11 && !calls.isEmpty ? nil : app },
+                               hasAccessibility: { true }, canPost: { true },
+                               pickOriginalMenuBar: { menu, _ in
+                                 let index = calls.count
+                                 calls.append(menu.meta.id)
+                                 if scenario == 9, index == 1 { throw CancellationError() }
+                                 let hit = scenario >= 8 || scenario & (1 << index) != 0
+                                 picked = picked || hit
+                                 return hit
+                               }, captureSelectionSearch: { _ in
+                                 if scenario == 8 { return nil }
+                                 return { success in
+                                   #expect(success == picked)
+                                   return !(scenario == 10 && calls.count == 3 || scenario == 14 && calls.count == 1)
+                                 }
+                               }, secureInput: { scenario == 15 || scenario == 16 && calls.count == 3 },
+                               postKeyboardSequence: { sequence, _, target in
+                                 #expect(target == app)
+                                 calls.append(sequence.meta.id)
+                                 return true
+                               }, openEditor: {})
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    do {
+      _ = try await runner.run("search", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    } catch { #expect(scenario >= 8, "\(error), calls: \(calls)") }
+    let expected = [8: [], 9: ["m0", "m1"], 11: ["m0"], 14: ["m0"], 15: []][scenario] ?? ["m0", "m1", "m2"]
+    let trace = expected + ((1 ... 7).contains(scenario) ? ["key"] : [])
+    #expect(calls == trace)
+  }
+
+  @Test(arguments: ["uniform", "mixed", "duplicate", "retained"])
+  func `timed function menu changes modifiers only after the scoped family hold`(scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let bundle = try #require(app.bundleIdentifier)
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
+    let delay = #""holdDuration":0.05,"#
+    let shifted = #",{"key":"p","modifiers":["r$"]}"#
+    let blocked = #"{"futureCommand":{}}"#
+    let draft = try await imported([
+      row("menu", space + shifted, command: menu, options: delay),
+      row("reserved", space + (scenario == "duplicate" ? shifted : #",{"key":"w"}"#), command: blocked, options: delay),
+      row("other", space + #",{"key":"e"}"#, command: blocked, options: delay),
+      row("modified", space + #",{"key":"/","modifiers":["fn"]},{"key":"w","modifiers":["fn"]}"#, command: blocked, options: delay),
+      row("nested", space + #",{"key":"/"},{"key":"g"}"#, command: menu,
+          options: scenario == "mixed" ? "" : delay + (scenario == "retained" ? #""keepLastPartialMatch":true,"# : #""allowRepeat":false,"#)),
+      row("one", space + #",{"key":"g"}"#), row("two", space + #",{"key":"k"}"#),
+    ], bundle: bundle)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    guard scenario == "uniform" else {
+      #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
+      return
+    }
+
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    let route = try #require(routes["menu"])
+    #expect(route.dispatchesRepeat == true && route.prefixHoldMilliseconds == 57 && route.claimsSharedPrefix == true)
+    let scoped = rules.filter { $0.allowedBundleIdentifiers.contains(bundle) && $0.workflowID != "one" && $0.workflowID != "two" }
+    #expect(scoped.count == 5)
+    let nested = try #require(routes["nested"])
+    #expect(nested.sharedMenuLeaf == true && nested.prefixHoldMilliseconds == 57 && nested.dispatchesRepeat == nil)
+    let path = nested.keys.map(\.signature)
+    let matcher = KeyboardTriggers.Matcher(rules: rules)
+    var unowned = KeyboardTriggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+    #expect(unowned.receiveDecision(path[0], at: .zero, frontmostBundleIdentifier: bundle) { $0 == "nested" }.match == .noMatch)
+    for interval in [1, 49, 57] {
+      var session = KeyboardTriggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
+      #expect(session.receive(path[0], at: .zero, frontmostBundleIdentifier: bundle) == .partial)
+      let middle = session.receiveDecision(path[1], at: .milliseconds(57), frontmostBundleIdentifier: bundle)
+      #expect(middle.match == .partial && middle.replayTaps.isEmpty && session.heldPrefixSignature == path[0])
+      #expect(session.releaseDecision(keyCode: path[1].keyCode, at: .milliseconds(58)).replayTaps.isEmpty)
+      var cancelled = session
+      _ = cancelled.release(keyCode: path[0].keyCode)
+      #expect(cancelled.receive(path[2], at: .milliseconds(59), frontmostBundleIdentifier: bundle) == .noMatch)
+      let leaf = session.receiveDecision(path[2], at: .milliseconds(57 + interval), frontmostBundleIdentifier: bundle)
+      #expect(leaf.match == .exact("nested") && leaf.replayTaps.isEmpty)
+    }
+    for rule in scoped where rule.workflowID != "menu" && rule.workflowID != "nested" {
+      #expect(!rule.isAvailable)
+      var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+      #expect(session.receive(rule.signature, at: .zero, frontmostBundleIdentifier: bundle) == .partial)
+      for (index, key) in rule.continuation.enumerated() {
+        let match = session.receive(key, at: .milliseconds(57 * (index + 1)), frontmostBundleIdentifier: bundle)
+        #expect(match == (index + 1 == rule.continuation.count ? .unavailable : .partial))
+      }
+    }
+    var tap: MachPortSystem.EventTap.Context?
+    var picks: [String] = []
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false },
+    postReplay: { _, _ in Issue.record("Unexpected tap replay") })
+    try keyboard.startRemapping(remap: { event in
+      if event.keyCode == kVK_Space { event.event.flags.insert(.maskSecondaryFn) }
+      return true
+    }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected fallback") }, runMatchedMenu: { id, target in
+                       #expect(target == app)
+                       picks.append(id)
+                     })
+    let context = try #require(tap)
+    func send(_ key: UInt16, _ type: CGEventType, repeatDown: Bool = false, flags: CGEventFlags? = nil) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: type == .keyDown))
+      event.type = type
+      event.flags = flags ?? (key == kVK_Space ? .maskNonCoalesced : .init(rawValue: route.keys[1].flags))
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatDown ? 1 : 0)
+      let result = context.deliver(type: type, event: event)
+      if type != .flagsChanged { #expect(result == nil) }
+    }
+    try send(route.keys[0].code, .keyDown)
+    try await Task.sleep(for: .milliseconds(80))
+    try send(UInt16(kVK_RightShift), .flagsChanged)
+    for index in 0 ... 1 {
+      try send(route.keys[1].code, .keyDown, repeatDown: index == 1)
+      let deadline = ContinuousClock.now + .seconds(1)
+      while picks.count <= index, ContinuousClock.now < deadline { await Task.yield() }
+    }
+    try send(route.keys[1].code, .keyDown, repeatDown: true, flags: [.maskShift, .maskNonCoalesced])
+    await Task.yield()
+    try send(route.keys[1].code, .keyUp)
+    try send(route.keys[0].code, .keyUp)
+    #expect(picks == ["menu", "menu"])
+    try send(path[0].keyCode, .keyDown)
+    try await Task.sleep(for: .milliseconds(80))
+    for key in path.dropFirst() {
+      try send(key.keyCode, .keyDown, flags: .init(rawValue: key.flags))
+      if key == path.last { try send(key.keyCode, .keyDown, repeatDown: true, flags: .init(rawValue: key.flags)) }
+      try send(key.keyCode, .keyUp, flags: .init(rawValue: key.flags))
+    }
+    try send(path[0].keyCode, .keyUp)
+    let deadline = ContinuousClock.now + .seconds(1)
+    while picks.count < 3, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(picks == ["menu", "menu", "nested"])
+  }
+
+  @Test func `shared timed app cycle replays early remapped taps and dispatches only after the hold`() async throws {
+    let app = try injectedKeyboardTarget()
+    let bundle = try #require(app.bundleIdentifier)
+    let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowFront","meta":{"id":"step","name":"Cycle","enabled":true}}}"#
+    let cycle = row("cycle", space + #",{"key":"x","modifiers":["fn"]}"#, command: focus, options: #""allowRepeat":false,"holdDuration":0.1,"#)
+    let draft = try await imported([cycle, row("one", space + #",{"key":"g"}"#), row("two", space + #",{"key":"k"}"#)], bundle: bundle)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let updated = try await ConfigurationWriter.prepareEdit(in: draft.document) { file in
+      let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+      file.configurations[0].groups[0].workflows.removeLast(2)
+      file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+      try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    }
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: updated.document).document
+    let route = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["cycle"])
+    #expect(route.prefixHoldMilliseconds == 114 && route.claimsSharedPrefix == true && route.dispatchesRepeat == nil)
+    var tap: MachPortSystem.EventTap.Context?
+    var replay: [UInt16] = []
+    var delivered: [String] = []
+    var focused = true
+    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
+            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    }, frontmost: { focused ? app : nil }, canPost: { true }, hasAccess: { true }, secureInput: { false }, postReplay: { event, pid in
+      #expect(pid == app.processIdentifier && event.flags.contains(.maskSecondaryFn))
+      #expect(event.type == (replay.count.isMultiple(of: 2) ? .keyDown : .keyUp))
+      replay.append(UInt16(event.getIntegerValueField(.keyboardEventKeycode)))
+    })
+    try keyboard.startRemapping(remap: { event in event.event.flags.insert(.maskSecondaryFn); return true }, onDisruption: { _ in })
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Missing captured target") }, runMatchedMenu: { id, target in
+                       #expect(target == app)
+                       delivered.append(id)
+                     })
+    let context = try #require(tap)
+    func send(_ code: UInt16, _ type: CGEventType) throws {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type == .keyDown))
+      event.flags = .maskNonCoalesced
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+      #expect(context.deliver(type: type, event: event) == nil)
+    }
+    let root = route.keys[0].code, leaf = route.keys[1].code
+    try send(root, .keyDown)
+    try send(root, .keyUp)
+    #expect(replay == [root, root])
+    try send(root, .keyDown)
+    focused = false
+    try send(root, .keyUp)
+    focused = true
+    try send(root, .keyDown)
+    let modifier = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Shift), keyDown: true))
+    modifier.type = .flagsChanged
+    modifier.flags = [.maskShift, .maskNonCoalesced]
+    modifier.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    _ = context.deliver(type: .flagsChanged, event: modifier)
+    try send(root, .keyUp)
+    #expect(replay == [root, root])
+    try send(root, .keyDown)
+    try send(leaf, .keyDown)
+    try send(root, .keyUp)
+    try send(leaf, .keyUp)
+    #expect(replay == [root, root, root, root, leaf, leaf] && delivered.isEmpty)
+    try send(root, .keyDown)
+    try await Task.sleep(for: .milliseconds(130))
+    try send(leaf, .keyDown)
+    try send(leaf, .keyUp)
+    try send(root, .keyUp)
+    let deadline = ContinuousClock.now + .seconds(1)
+    while delivered.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(delivered == ["cycle"] && replay.count == 6)
+  }
+
+  @Test(arguments: ["plainLast", "timedLast", "leader", "submit", "duplicate"])
+  func `a timed function tap follows the saved scoped partial owner`(scenario: String) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = #"{"openCommand":{"path":"\#(directory.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
+    let label = scenario == "submit" ? "↩" : "a"
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(label)","modifiers":["@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Tap"}}}"#
+    let tap = row("tap", space + #",{"key":"d"}"#, command: output, options: #""allowRepeat":false,"holdDuration":0.1,"#)
+    let sibling = row("blocked", space + (scenario == "duplicate" ? #",{"key":"d"}"# : #",{"key":"r"}"#),
+                      command: #"{"futureCommand":{}}"#, options: scenario == "leader" ? #""leaderKey":true,"# : "")
+    let draft = try await imported((scenario == "timedLast" ? [sibling, tap] : [tap, sibling]) + [
+      row("held", #"{"key":"/"},{"key":"t"}"#, command: output, options: #""allowRepeat":false,"holdDuration":0.1,"keepLastPartialMatch":true,"#),
+      row("one", space + #",{"key":"f"},{"key":"a"}"#, command: folder),
+      row("two", space + #",{"key":"/"},{"key":"b"}"#, command: #"{"futureCommand":{}}"#),
+    ])
+    var file = try #require(draft.document.file)
+    let globals = Array(file.configurations[0].groups[0].workflows.suffix(2))
+    file.configurations[0].groups[0].workflows.removeLast(2)
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: globals))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    guard scenario == "plainLast" else {
+      #expect(routes["tap"] == nil)
+      return
+    }
+
+    let route = try #require(routes["tap"])
+    let passive = try #require(routes["held"])
+    #expect(passive.guardedPrecedingKeys == [route.keys[0]])
+    #expect(route.guardedSharedPlayback == true && route.playbackHoldDuration == 0.1 && route.prefixHoldMilliseconds == nil)
+    var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+    let root = route.keys[0].signature
+    #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: scope) == .partial)
+    #expect(session.receive(route.keys[1].signature, at: .milliseconds(1), frontmostBundleIdentifier: scope) == .exact("tap"))
+    let blocked = try #require(rules.first { $0.workflowID == "blocked" }?.continuation.first)
+    #expect(session.receive(root, at: .milliseconds(2), frontmostBundleIdentifier: scope) == .partial)
+    #expect(session.receive(blocked, at: .milliseconds(3), frontmostBundleIdentifier: scope) == .unavailable)
+    file.configurations[0].groups[0].workflows.reverse()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["tap"] == nil)
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["held"] == passive)
+  }
+
+  @Test(arguments: ["exact", "suffix", "path", "repeat", "timed", "conflict", "concurrent", "sibling"])
+  func `archived dismissal bridge only dispatches native dismissal as a reviewed leaf`(_ scenario: String) async throws {
+    let keys = space + #",{"key":"n","modifiers":["fn"]},{"key":"d","modifiers":["fn"]}"#
+    let source = #"#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run system.notifications.dismiss"#
+    let script = scenario == "path" ? source.replacingOccurrences(of: "/Applications", with: "/Other") : source + (scenario == "suffix" ? "; true" : "")
+    let command = #"{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"\#(script)"}},"meta":{"id":"bridge","name":"Dismiss","enabled":true}}}"#
+    let options = scenario == "repeat" ? "" : scenario == "timed" ? #""allowRepeat":false,"holdDuration":0.1,"# : #""allowRepeat":false,"#
+    let execution = scenario == "concurrent" ? "concurrent" : "serial"
+    let bridge = row("dismiss", keys, command: command + (scenario == "sibling" ? "," + open : ""), options: options)
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"\#(execution)""#)
+    let folder = #"{"openCommand":{"path":"/","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
+    var rows = [row("owner", space + #",{"key":"f"},{"key":"a"}"#, command: folder), bridge]
+    if scenario == "conflict" { rows.append(row("later", keys, command: #"{"futureCommand":{}}"#)) }
+    let draft = try await imported(rows)
+    var file = try #require(draft.document.file)
+    file.configurations[0].groups[0].rule = nil
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let archive = file.configurations[0].groups[0].workflows[1].commands.first?.legacyPayload
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["dismiss"] == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    let review = file.activationReview()
+    file.requiresActivationReview = false
+    var rules: [KeyboardTriggers.Rule] = []
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    guard scenario == "exact" else {
+      #expect(routes["dismiss"] == nil)
+      return
+    }
+
+    let route = try #require(routes["dismiss"])
+    #expect(route.dismissalBridgeDigest != nil && route.sharedDismissal?.id == "bridge")
+    #expect(review.keyboardOnlyWorkflows.map(\.id).contains("dismiss"))
+    #expect(review.workflowsRequiringInlineShellApproval.map(\.id).contains("dismiss"))
+    #expect(archive != nil && file.configurations[0].groups[0].workflows[1].commands.first?.legacyPayload?.source == archive?.source)
+    var active = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+    for key in route.keys.dropLast() {
+      #expect(active.receive(key.signature, at: .zero, frontmostBundleIdentifier: scope) == .partial)
+    }
+    #expect(active.receive(route.keys[2].signature, at: .zero, frontmostBundleIdentifier: scope) == .exact("dismiss"))
+    let app = try injectedKeyboardTarget()
+    var effects = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+      if case .dismissNotification = action { effects += 1 } else { Issue.record("Unexpected action") }
+    }, openEditor: {})
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    _ = try await runner.run("dismiss", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    #expect(effects == 1)
+    file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = nil
+    rules.removeAll()
+    _ = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+    var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+    #expect(session.receive(route.keys[0].signature, at: .zero, frontmostBundleIdentifier: scope) == .noMatch)
+  }
+
+  @Test func `global function leaves cannot arm an unowned prefix`() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = #"{"openCommand":{"path":"\#(directory.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
+    let branch = space + #",{"key":"n","modifiers":["fn"]},"#
+    let plain = space + #",{"key":"p"},"#
+    let bulk = #"{"systemCommand":{"kind":"fillAllOpenWindows","meta":{"id":"fill","name":"Fill","enabled":true}}}"#
+    let tidy = #"{"bundledCommand":{"kind":{"tidy":{"command":{"id":"plan","rules":[{"bundleIdentifier":"org.example.One","tiling":"left"},{"bundleIdentifier":"org.example.One","tiling":"right"}]}}},"meta":{"id":"tidy","enabled":true,"name":"Tidy"}}}"#
+    let output = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["fn"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}"#
+    let options = #""allowRepeat":false,"#
+    let draft = try await imported([
+      row("folder", space + #",{"key":"f"},{"key":"a"}"#, command: folder),
+      row("leaf", branch + #"{"key":"n","modifiers":["fn"]}"#, command: output, options: options),
+      row("dismiss", branch + #"{"key":"d","modifiers":["fn"]}"#, command: #"{"futureCommand":{}}"#, options: options),
+      row("submit", branch + #"{"key":"s","modifiers":["fn"]}"#, command: output.replacingOccurrences(of: #""a""#, with: #""↩""#), options: options),
+      row("fill", plain + #"{"key":"f"}"#, command: bulk, options: options),
+      row("repeatBulk", plain + #"{"key":"b"}"#, command: bulk),
+      row("tidy", plain + #"{"key":"z"}"#, command: tidy, options: options).replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"serial""#),
+      row("repeatTidy", plain + #"{"key":"t"}"#, command: tidy).replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"serial""#),
+      row("concurrentTidy", plain + #"{"key":"c"}"#, command: tidy, options: options),
+      row("earlier", plain + #"{"key":"d"},{"key":"d"}"#, command: output, options: options),
+      row("edges", plain + #"{"key":"d"},{"key":"d"}"#, command: #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.Other","bundleName":"Other","displayName":"Other","path":"/Applications/Other.app"},"meta":{"id":"disabled","name":"Other","enabled":false}}},"# + output),
+      row("plainSubmit", plain + #"{"key":"s"}"#, command: output.replacingOccurrences(of: #""a""#, with: #""↩""#)),
+    ])
+    var file = try #require(draft.document.file)
+    file.configurations[0].groups[0].rule = nil
+    let owner = file.configurations[0].groups[0].workflows.removeFirst()
+    file.configurations[0].groups.append(.init(id: "owner", name: "Owner", symbol: "", color: "", isEnabled: true, workflows: [owner]))
+    file.configurations[0].preferredImportedKeyboardGroupIDs = ["g"]
+    file.configurations[0].groups[0].workflows[1].commands = [.init(id: "dismiss", name: "Dismiss", isEnabled: true, kind: "systemCommand",
+                                                                    content: .dismissNotification(.init(id: "dismiss", name: "Dismiss")))]
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    for owned in [false, true] {
+      if owned { try file.importOriginalKeyboardTriggers(in: "owner", layout: layout) }
+      file.requiresActivationReview = false
+      var rules: [KeyboardTriggers.Rule] = []
+      let routes = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
+      #expect(routes["submit"] == nil)
+      #expect(routes["plainSubmit"] == nil && routes["repeatBulk"] == nil)
+      #expect(routes["earlier"] == nil)
+      #expect(routes["edges"]?.usesPlaybackEdges == true)
+      #expect(routes["fill"]?.systemAction == "fillAllOpenWindows")
+      #expect(routes["tidy"]?.reviewedTidy?.rules.map(\.tiling) == [.left, .right])
+      #expect(routes["repeatTidy"] == nil && routes["concurrentTidy"] == nil)
+      #expect(routes["dismiss"]?.sharedDismissal?.id == "dismiss")
+      #expect(routes["leaf"]?.guardedSharedPlayback == true)
+      for id in ["leaf", "dismiss", "edges", "fill", "tidy"] {
+        let keys = try #require(routes[id]?.keys)
+        var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
+        let first = session.receive(keys[0].signature, at: .zero, frontmostBundleIdentifier: scope)
+        #expect(first == (owned ? .partial : .noMatch))
+        if owned {
+          for key in keys.dropFirst().dropLast() {
+            #expect(session.receive(key.signature, at: .zero, frontmostBundleIdentifier: scope) == .partial)
+          }
+          #expect(session.receive(keys[keys.count - 1].signature, at: .zero, frontmostBundleIdentifier: scope) == .exact(id))
+        }
+      }
+    }
+    let app = try injectedKeyboardTarget()
+    var effects: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
+      switch action {
+      case .keyboardSequence: effects.append("leaf")
+      case .dismissNotification: effects.append("dismiss")
+      case .originalSystem(.fillAllOpenWindows): effects.append("fill")
+      case let .tidy(command):
+        #expect(command.rules.map(\.tiling) == [.left, .right])
+        effects.append("tidy")
+      default: Issue.record("Unexpected action")
+      }
+    }, openEditor: {})
+    defer { runner.stop() }
+    let approved = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    runner.loadConfiguration(approved)
+    for id in ["leaf", "dismiss", "fill"] {
+      _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    }
+    #expect(effects == ["leaf", "dismiss", "fill"])
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("tidy", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    }
+    let tidyKeys = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["tidy"]?.keys)
+    for window: CGWindowID in [0, 42] {
+      let (input, sink) = try playbackKeyboard(app, buttonWindow: { _ in window })
+      defer { input.stop(); input.stopRemapping() }
+      input.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                    run: { _, _ in Issue.record("Unpinned action") }, runWindow: { id, target, captured in
+                      #expect(captured == 42 && target == app && id == "tidy")
+                      do {
+                        _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                                 matchedApplication: target, matchedWindowID: captured)
+                      } catch { Issue.record(error) }
+                    })
+      for key in tidyKeys {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        #expect(sink.deliver(type: .keyDown, event: event) == nil)
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        #expect(sink.deliver(type: .keyDown, event: event) == nil)
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+        event.type = .keyUp
+        #expect(sink.deliver(type: .keyUp, event: event) == nil)
+      }
+      let deadline = ContinuousClock.now + .seconds(1)
+      while window != 0, effects.count == 3, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(effects.filter { $0 == "tidy" }.count == (window == 0 ? 0 : 1))
+    }
+    var stale = file
+    try stale.setWindowTidy(at: .init(configurationID: "c", groupID: "g", workflowID: "tidy"), commandID: "tidy",
+                            rules: [.init(bundleIdentifier: "org.example.One", tiling: .right)])
+    stale.requiresActivationReview = false
+    #expect(stale.approvedImportedKeyboardRoutes(layout: layout)["tidy"] == nil)
+    var posted: [CGEvent] = []
+    let (keyboard, tap) = try playbackKeyboard(app) { posted.append($0) }
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected queued playback") })
+    let keys = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["edges"]?.keys)
+    for (index, key) in keys.enumerated() {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+      event.flags = .init(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      if index == keys.count - 1 {
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        #expect(tap.deliver(type: .keyDown, event: event) == nil)
+      }
+      event.type = .keyUp
+      #expect(tap.deliver(type: .keyUp, event: event) == nil)
+    }
+    #expect(posted.map(\.type) == [.keyDown, .keyDown, .keyUp])
+    let index = try #require(file.configurations[0].groups[0].workflows.firstIndex { $0.id == "edges" })
+    try file.setCommandEnabled(true, commandID: "disabled", at: .init(configurationID: "c", groupID: "g", workflowID: "edges"))
+    file.requiresActivationReview = false
+    #expect(file.configurations[0].groups[0].workflows[index].commands.count == 2)
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["edges"] == nil)
+    #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["earlier"] == nil)
+  }
+
   @Test func `scoped playback overrides a shared global leaf without releasing unavailable siblings`() async throws {
     let root = #"{"key":"m","modifiers":["fn"]}"#
     let chord = root + #",{"key":"j","modifiers":["fn"]}"#
@@ -1463,7 +3210,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.receive(first, at: .zero, frontmostBundleIdentifier: scope) == .partial)
     #expect(session.receive(blocked, at: .zero, frontmostBundleIdentifier: scope) == .unavailable)
 
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = try injectedKeyboardTarget()
     var posted: [CGEvent] = []
     let (keyboard, context) = try playbackKeyboard(app) { posted.append($0) }
     defer { keyboard.stop(); keyboard.stopRemapping() }
@@ -1566,6 +3313,139 @@ struct LegacyKeyboardMigrationTests {
     runner.loadConfiguration(edited.document)
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("generated", origin: origin) }
     #expect(deliveries.count == 2)
+  }
+
+  @Test(arguments: ["success", "miss", "expansion", "suffix", "option", "escape", "silent", "delay", "repeat", "concurrent", "stale"])
+  func `menu with a literal notification preserves the shell without authorizing it`(_ scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Example"}}]}}"#
+    let literal = ["expansion": "$HOME", "option": "-n", "escape": #"\\n"#][scenario] ?? "sample text"
+    let extra = scenario == "suffix" ? "; true" : ""
+    let meta = scenario == "silent" ? "" : scenario == "delay" ? #","notification":"capsule","delay":1"# : #","notification":"capsule""#
+    let script = #"{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"echo \"\#(literal)\"\#(extra)"}},"meta":{"id":"s","name":"Done","enabled":true\#(meta)}}}"#
+    let commands = #"{"futureCommand":{"meta":{"id":"disabled","enabled":false}}},"# + menu + "," + script
+    let execution = scenario == "concurrent" ? "concurrent" : "serial"
+    let source = row("w", #"{"key":"s","modifiers":["r@"]}"#, command: commands, options: scenario == "repeat" ? #""allowRepeat":true,"# : "")
+      .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"\#(execution)""#)
+    let draft = try await imported([source], bundle: #require(app.bundleIdentifier))
+    var file = try #require(draft.document.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let original = file.configurations[0].groups[0].workflows[0]
+    #expect(original.importedKeyboardRoute == nil)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let route = file.approvedImportedKeyboardRoutes(layout: layout)["w"]
+    guard ["success", "miss", "stale"].contains(scenario) else {
+      #expect(route == nil)
+      return
+    }
+
+    try #require(route?.menuNoticeDigest != nil)
+    #expect(route?.dispatchesRepeat == nil)
+    #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["w"])
+    #expect(file.activationReview().workflowsRequiringInlineShellApproval.map(\.id) == ["w"])
+    #expect(file.configurations[0].groups[0].workflows[0].commands.map { $0.legacyPayload?.source } == original.commands.map { $0.legacyPayload?.source })
+    if scenario == "stale" {
+      file.configurations[0].groups[0].workflows[0].commands[2].legacyPayload = nil
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+      return
+    }
+    var events: [SavedCommandNotification.Event] = []
+    var picks = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true },
+                               presentNotification: { _, event in events.append(event); return true },
+                               pickOriginalMenuBar: { command, target in
+                                 #expect(command.namedPath == ["Edit", "Example"] && target == app)
+                                 picks += 1
+                                 return scenario == "success"
+                               }, openEditor: {})
+    defer { runner.stop() }
+    let document = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    runner.loadConfiguration(document)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("w") }
+    let (keyboard, tap) = try playbackKeyboard(app)
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var captured: [String] = []
+    keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unexpected generic execution") },
+                     runMatchedMenu: { id, target in
+                       #expect(target == app)
+                       captured.append(id)
+                     })
+    let key = try #require(route?.keys.first)
+    for index in 0 ... 2 {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: index != 2))
+      event.flags = .init(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: index == 1 ? 1 : 0)
+      // Like an ordinary scoped menu, consume down and repeat but forward release.
+      #expect((tap.deliver(type: event.type, event: event) != nil) == (index == 2))
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while captured.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    try #require(captured == ["w"])
+    let result = try await runner.run(captured[0], origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    #expect(picks == 1 && result == (scenario == "success" ? .succeeded : .noOp))
+    #expect(events == (scenario == "success" ? [.success("Done sample text")] : []))
+  }
+
+  @Test(arguments: ["pass", "owned", "different", "timed", "scoped", "repeat", "control", "controlTimed", "controlRetained", "controlLateDelay"])
+  func `duplicate global continuations never dispatch a standalone scoped menu`(_ scenario: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let bundle = try #require(app.bundleIdentifier)
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Close","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Close"}}]}}"#
+    let control = scenario.hasPrefix("control")
+    let prefix = control ? #"{"key":"⇥","modifiers":["^"]},"# : #"{"key":"a","modifiers":["fn"]},"#
+    let leaf = control ? #"{"key":"i","modifiers":["^"]}"# : #"{"key":"x","modifiers":["@"]}"#
+    let unavailable = #"{"futureCommand":{}}"#
+    let draft = try await imported([
+      row("menu", leaf, command: menu, options: scenario == "repeat" ? "" : #""allowRepeat":false,"#),
+      row("first", prefix + leaf),
+      row("last", (scenario == "different" ? space + "," : prefix) + leaf, command: unavailable,
+          options: ["timed", "controlTimed"].contains(scenario) ? #""holdDuration":0.1,"# : #""allowRepeat":false,"#),
+      row("sibling", prefix + #"{"key":"z","modifiers":["fn"]}"#,
+          options: scenario == "controlRetained" ? #""keepLastPartialMatch":true,"# : control ? #""holdDuration":0.1,"# : ""),
+    ], bundle: bundle)
+    var file = try #require(draft.document.file)
+    var global = Array(file.configurations[0].groups[0].workflows.dropFirst())
+    file.configurations[0].groups[0].workflows.removeLast(3)
+    if control, scenario != "controlLateDelay" { global.insert(global.removeLast(), at: 1) }
+    if scenario == "scoped" { file.configurations[0].groups[0].workflows.append(global.removeLast()) }
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: global))
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    if scenario == "owned" { try file.importOriginalKeyboardTriggers(in: "global", layout: layout) }
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    #expect(file.requiresActivationReview)
+    file.requiresActivationReview = false
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    guard scenario == "pass" || scenario == "owned" || scenario == "control" else {
+      #expect(routes["menu"] == nil)
+      return
+    }
+
+    let route = try #require(routes["menu"])
+    #expect(route.allowedBundles == [bundle] && !route.matchesScope("org.example.Outside"))
+    #expect(routes["first"] == nil && routes["last"] == nil)
+    #expect((routes["sibling"] != nil) == (scenario == "owned"))
+    let keys = try #require(route.guardedIncomingPaths?.first)
+    let (keyboard, tap) = try playbackKeyboard(app)
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var captured: [String] = []
+    try keyboard.replace(from: ConfigurationReader.parse(JSONEncoder().encode(file)), activeModeID: nil,
+                         pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected dispatch") },
+                         runMatchedMenu: { id, _ in captured.append(id) })
+    for (index, key) in (keys + [keys[1]]).enumerated() {
+      for down in [true, false] {
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: down))
+        event.flags = .init(rawValue: key.flags)
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+        #expect((tap.deliver(type: event.type, event: event) == nil) == (index == 2 || scenario == "owned"))
+      }
+    }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while captured.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(captured == ["menu"])
   }
 
   @Test(arguments: [1, 2, 3])

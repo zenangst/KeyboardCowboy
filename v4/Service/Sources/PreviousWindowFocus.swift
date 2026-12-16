@@ -110,7 +110,7 @@ final class PreviousWindowFocus {
     return running
   }
 
-  func activateLastApplication(from source: NSRunningApplication?) async throws -> Bool {
+  func activateLastApplication(from source: NSRunningApplication?, expected: NSRunningApplication? = nil) async throws -> Bool {
     guard let source, source.processIdentifier != getpid(),
           source.bundleIdentifier != Bundle.main.bundleIdentifier else { return false }
 
@@ -124,7 +124,11 @@ final class PreviousWindowFocus {
 
         return .init(bundleID: bundleID, pid: app.processIdentifier, launchDate: launchDate)
       },
-      previous: previousRunningApplication(relativeTo:),
+      previous: { source in
+        let target = self.previousRunningApplication(relativeTo: source)
+        if let expected, !KeyboardActivation.Peek.sameApplication(expected, target) { return nil }
+        return target
+      },
       activate: { target, source in target.activate(from: source, options: []) },
     )
   }

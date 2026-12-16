@@ -70,7 +70,8 @@ extension KeyboardActivation {
     guard let downs = try? held.outputs.map({ try poster.createEvent(keyCode: $0.code, action: .down, flags: $0.flags) }) else { return true }
 
     for down in downs {
-      down.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      // v3 preserves the repeat bit for one output, but clears it for a sequence.
+      down.setIntegerValueField(.keyboardEventAutorepeat, value: downs.count == 1 ? 1 : 0)
       postPlaybackEvent(down, held.target, held.delivery)
     }
     return true

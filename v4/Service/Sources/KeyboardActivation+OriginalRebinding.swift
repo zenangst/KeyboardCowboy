@@ -1,3 +1,4 @@
+import Commands
 import Configuration
 import CoreGraphics
 import KeyboardTriggers
@@ -8,28 +9,43 @@ extension KeyboardActivation {
   /// before modifier remapping; lookup uses the code and flags on the shared event afterward.
   struct OriginalRebinding {
     typealias Route = ConfigurationFile.ImportedKeyboardRoute
-    enum Disposition { case unhandled, forward, suppress, dispatchRepeat(CGEvent) }
+    enum Disposition { case unhandled, forward(Command.Metadata?), suppress, dispatchRepeat(CGEvent) }
 
     private var routes: [KeyboardTriggers.Signature: [Route]] = [:]
+    private var forwarded: [KeyboardTriggers.Signature: Route] = [:]
     private var held: [PeekKey: Route] = [:]
     private var prefixKeys: Set<KeyboardTriggers.Signature> = []
     private var pressedPrefixes: [PeekKey: (signature: KeyboardTriggers.Signature, bundle: String)] = [:]
     private var repeating: (physical: PeekKey, bundle: String)?
     var isDraining: Bool { !held.isEmpty || !pressedPrefixes.isEmpty }
-    var isInstalled: Bool { !routes.isEmpty }
+    var isInstalled: Bool { !routes.isEmpty || !forwarded.isEmpty }
+    var observesForwardedPresses: Bool { !forwarded.isEmpty }
 
     mutating func replace(with approved: [String: Route]) {
       cancelRepeat()
       routes.removeAll()
+      forwarded.removeAll()
       prefixKeys.removeAll()
       pressedPrefixes.removeAll()
       for route in approved.values where route.replacement != nil && route.keys.count == 1 {
+        if route.suppressForwardedRepeats == true {
+          forwarded[route.keys[0].signature] = route
+          continue
+        }
         if let keys = route.guardedPrecedingKeys { prefixKeys.formUnion(keys.map(\.signature)) }
         if let source = route.keys.first { routes[source.signature, default: []].append(route) }
       }
     }
 
     mutating func cancelRepeat() { repeating = nil }
+
+    mutating func observeForwardedPress(_ input: MachPortSystem.InterceptedEvent, bundle: String?, eligible: @autoclosure () -> Bool) {
+      guard let physical = PeekKey(input), let bundle,
+            let signature = KeyboardTriggers.Signature(eventKeyCode: input.logicalKeyCode, flags: input.event.flags.rawValue),
+            let route = forwarded[signature], route.matchesScope(bundle), eligible() else { return }
+
+      held[physical] = route
+    }
 
     mutating func lostStream() {
       cancelRepeat()
@@ -58,11 +74,13 @@ extension KeyboardActivation {
       guard let physical = PeekKey(input) else { return .unhandled }
 
       if input.type == .keyUp { pressedPrefixes.removeValue(forKey: physical) }
-      if input.type == .keyUp, let replacement = held.removeValue(forKey: physical)?.replacement {
+      if input.type == .keyUp, let route = held.removeValue(forKey: physical), let replacement = route.replacement {
         guard event.type == .keyUp else { return .unhandled }
 
+        if route.suppressForwardedRepeats == true { return .unhandled }
+
         write(replacement, to: event)
-        return .forward
+        return .forward(nil)
       }
       guard input.type == .keyDown else { return .unhandled }
 
@@ -97,7 +115,7 @@ extension KeyboardActivation {
       if route.dispatchesRepeat == true { repeating = (physical, bundle) }
       held[physical] = route
       write(replacement, to: event)
-      return .forward
+      return .forward(route.replacementNotification)
     }
 
     private func matchingRoutes(_ signature: KeyboardTriggers.Signature, bundle: String) -> [Route]? {

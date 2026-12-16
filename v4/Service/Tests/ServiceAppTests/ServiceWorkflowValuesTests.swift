@@ -127,6 +127,13 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
     "selected $result\n/tmp/a file.txt\nfrom earlier step")
 }
 
+@Test func repeatedSelectionInAnInstantTemplateIsLiteralAndDoesNotSubmit() throws {
+  let template = Command.Text.Insertion(input: "$SELECTED_TEXT_Suffix\n$SELECTED_TEXT()")
+  let resolved = try ServiceWorkflowValues.resolve(template, variables: ["SELECTED_TEXT": "A$other", "other": "expanded"])
+  #expect(resolved.input == "A$other_Suffix\nA$other()")
+  #expect(resolved.mode == .instant && resolved.actions.isEmpty)
+}
+
 @Test func `folder document uses selected file or omits file variables`() {
   let references: Set<Command.ContextVariable> = [.filePath, .filename, .currentWorkingDirectory]
   let folder = "file:///tmp/folder/"

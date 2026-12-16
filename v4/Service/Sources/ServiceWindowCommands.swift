@@ -149,7 +149,27 @@ final class ServiceWindowCommands {
     return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
   }
 
-  func runManagement(_ kind: Command.WindowManagement.Kind, in app: NSRunningApplication?) async throws -> Bool {
+  func resizeNextEdge(_ remaining: [Command.WindowManagement.Kind], in app: NSRunningApplication,
+                      windowID: CGWindowID, previous: CGRect?) async throws -> CGRect?
+  {
+    guard Self.isFrontmost(app) else { return nil }
+
+    let steps: [WindowManagement.ResizeStep] = remaining.compactMap { kind in
+      switch kind {
+      case let .increaseSize(distance, direction, padding, true):
+        (.grow, Self.direction(direction), CGFloat(distance), CGFloat(padding))
+      case let .decreaseSize(distance, direction, true):
+        (.shrink, Self.direction(Self.originalShrinkEdge(direction)), CGFloat(distance), 0)
+      default: nil
+      }
+    }
+    guard steps.count == remaining.count else { return nil }
+
+    return try await WindowManagement.resizeNextEdge(in: app.processIdentifier, windowID: windowID, previous: previous,
+                                                     remaining: steps, displays: Self.displays(), using: accessibility)
+  }
+
+  func runManagement(_ kind: Command.WindowManagement.Kind, in app: NSRunningApplication?, expectedWindowID: CGWindowID? = nil) async throws -> Bool {
     guard let app, Self.isFrontmost(app) else { return false }
 
     let pid = app.processIdentifier
@@ -176,12 +196,15 @@ final class ServiceWindowCommands {
       frame = try await WindowManagement.resizeFocusedWindow(
         in: pid, change: .grow, direction: Self.direction(direction), distance: CGFloat(distance),
         constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
-        using: accessibility,
+        expectedWindowID: expectedWindowID, using: accessibility,
       )
     case let .decreaseSize(distance, direction, constrained):
+      // v3 names a vertical shrink by the direction the edge moves, not the edge itself.
+      let edge = expectedWindowID == nil ? direction : Self.originalShrinkEdge(direction)
       frame = try await WindowManagement.resizeFocusedWindow(
-        in: pid, change: .shrink, direction: Self.direction(direction), distance: CGFloat(distance),
-        constraint: constrained ? .visibleArea(displays: displays) : .unconstrained, using: accessibility,
+        in: pid, change: .shrink, direction: Self.direction(edge), distance: CGFloat(distance),
+        constraint: constrained ? .visibleArea(displays: displays) : .unconstrained,
+        expectedWindowID: expectedWindowID, using: accessibility,
       )
     case let .anchor(direction, padding):
       frame = try await WindowManagement.anchorFocusedWindow(
@@ -197,8 +220,9 @@ final class ServiceWindowCommands {
     return frame.original != frame.observed
   }
 
-  func runTidy(_ command: Command.WindowTidy, in app: NSRunningApplication?) async throws -> Bool {
+  func runTidy(_ command: Command.WindowTidy, in app: NSRunningApplication?, expectedWindowID: CGWindowID?) async throws -> Bool {
     guard let app, let anchor = try await focusedWindow(in: app),
+          expectedWindowID == nil || anchor.id == expectedWindowID,
           let display = Self.display(for: anchor.frame, in: Self.displays()) else { return false }
 
     let rules = command.rules.compactMap { rule in
@@ -307,6 +331,14 @@ final class ServiceWindowCommands {
     guard let display = displays.max(by: { overlap($0) < overlap($1) }), overlap(display) > 0 else { return nil }
 
     return display
+  }
+
+  static func originalShrinkEdge(_ direction: Command.WindowManagement.Direction) -> Command.WindowManagement.Direction {
+    switch direction {
+    case .top: .bottom
+    case .bottom: .top
+    default: direction
+    }
   }
 
   private static func direction(_ value: Command.WindowManagement.Direction) -> WindowManagement.Direction {

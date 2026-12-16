@@ -1,9 +1,10 @@
 import AccessibilitySystem
 import CoreGraphics
+import Foundation
 
 public enum Mouse {
   public enum TargetError: Error {
-    case noSelectedChild
+    case noSelectedChild, outsideControl, unverifiedLine
   }
 
   /// Resolves direct-frame roles, groups, tables, outlines, lists, collections,
@@ -12,9 +13,10 @@ public enum Mouse {
     at anchor: Anchor,
     selectedText: String = "",
     applicationBundleIdentifier: String? = nil,
+    matching source: AccessibilitySystem.Session.PointerFocus? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> CGPoint? {
-    try await accessibility.withFocusedElement { element -> CGPoint? in
+    try await accessibility.withFocusedElement(matching: source) { element -> CGPoint? in
       guard let kind = try targetKind(role: element.read(.role), legacyDescription: { try element.read(.roleDescription) })
       else { return nil }
 
@@ -33,7 +35,8 @@ public enum Mouse {
             child = try selectedItem(
               in: element.children(), collection: kind == .collection,
               children: { try $0.children() }, focused: { try $0.read(.focused) },
-              selected: { try $0.read(.selected) }, checkpoint: element.checkpoint)
+              selected: { try $0.read(.selected) }, checkpoint: element.checkpoint,
+            )
           } else if kind == .scrollArea {
             child = try element.firstInSubtreeWithReadableChildren { node in
               isGroupTarget(focused: { try node.read(.focused) }, selected: { try node.read(.selected) })
@@ -45,22 +48,23 @@ public enum Mouse {
                 text: { try? leaf.read(.textValue) },
                 isFocusedOrSelected: {
                   isGroupTarget(focused: { try leaf.read(.focused) }, selected: { try leaf.read(.selected) })
-                })
+                },
+              )
             }
           } else {
             child = try element.firstChild { (try? $0.read(.selected)) == true }
           }
           return try child.map { try CGRect(origin: $0.read(.position), size: $0.read(.size)) }
         }, textBounds: {
-          let bounds = try element.bounds(for: element.read(.selectedTextRange))
-          guard kind == .textRange else { return bounds }
-
-          return try textTargetFrame(bounds, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier) {
+          try textRangeFrame(at: anchor, applicationBundleIdentifier: kind == .textRange ? applicationBundleIdentifier : nil,
+                             selection: { try element.read(.selectedTextRange) }, bounds: element.bounds)
+          {
             try CGRect(origin: element.read(.position), size: element.read(.size))
           }
         }, frame: {
           try CGRect(origin: element.read(.position), size: element.read(.size))
-        })
+        },
+      )
     }
   }
 
@@ -113,13 +117,47 @@ public enum Mouse {
     (try? focused()) == true || (try? selected()) == true
   }
 
+  static func textRangeFrame(
+    at anchor: Anchor, applicationBundleIdentifier: String?, selection: () throws -> NSRange,
+    bounds: (NSRange) throws -> CGRect, controlFrame: () throws -> CGRect,
+  ) throws -> CGRect {
+    let range = try selection()
+    guard range.location >= 0, range.location != NSNotFound, range.length >= 0,
+          range.length <= Int.max - range.location else { throw TargetError.unverifiedLine }
+
+    let rect = try bounds(range)
+    guard applicationBundleIdentifier == "com.apple.dt.Xcode", [.leading, .topLeading, .trailing].contains(anchor) else {
+      return try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier, controlFrame: controlFrame)
+    }
+
+    let control = try controlFrame()
+    let frame = try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier) { control }
+    // The legacy +5 offset can cross a row even when it stays inside the editor.
+    let y = anchor.point(in: frame).y
+    guard rect.size.height > 0, rect.size.width >= 0, rect.minY < y, y < rect.maxY else { throw TargetError.unverifiedLine }
+
+    if range.length > 0 {
+      for index in [range.location, range.upperBound] {
+        let caret = try bounds(NSRange(location: index, length: 0))
+        guard caret.origin.y == rect.origin.y, caret.size.height == rect.size.height else { throw TargetError.unverifiedLine }
+      }
+    }
+    guard try selection() == range, try bounds(range) == rect, try controlFrame() == control else { throw TargetError.unverifiedLine }
+
+    return frame
+  }
+
   static func textTargetFrame(
     _ bounds: CGRect, at anchor: Anchor, applicationBundleIdentifier: String?, controlFrame: () throws -> CGRect,
-  ) rethrows -> CGRect {
+  ) throws -> CGRect {
     guard applicationBundleIdentifier == "com.apple.dt.Xcode", anchor != .center else { return bounds }
 
     let control = try controlFrame()
     let x = anchor == .trailing ? control.maxX - 16 : control.minX + 8
-    return CGRect(origin: CGPoint(x: x, y: bounds.minY), size: bounds.size)
+    let frame = CGRect(origin: CGPoint(x: x, y: bounds.minY), size: bounds.size)
+    // The trailing anchor adds the selection width and legacy offset, potentially hitting another pane.
+    guard control.contains(anchor.point(in: frame)) else { throw TargetError.outsideControl }
+
+    return frame
   }
 }

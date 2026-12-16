@@ -14,6 +14,7 @@ public extension ConfigurationFile {
     }
 
     public let runnableWorkflows: [Workflow]
+    public let keyboardOnlyWorkflows: [Workflow]
     public let workflowsRequiringInlineShellApproval: [Workflow]
     public let legacyTriggerWorkflows: [Workflow]
     public let applicationActivation: ApplicationActivation?
@@ -146,6 +147,7 @@ public extension ConfigurationFile {
   /// Describe effects the current Service supports after approval, without changing any settings.
   func activationReview() -> ActivationReview {
     var runnable: [ActivationReview.Workflow] = []
+    var keyboardOnly: [ActivationReview.Workflow] = []
     var requiresShellApproval: [ActivationReview.Workflow] = []
     var legacy: [ActivationReview.Workflow] = []
     let counts = workflowIDCounts
@@ -159,10 +161,19 @@ public extension ConfigurationFile {
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1 {
             let support = executionSupport(for: workflow)
-            if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {
+            if workflow.importedKeyboardRoute?.modeLaunch != nil {
+              keyboardOnly.append(row)
+            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil {
+              keyboardOnly.append(row)
+              if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty { requiresShellApproval.append(row) }
+            } else if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {
               requiresShellApproval.append(row)
+            } else if workflow.importedKeyboardRoute?.sheetHandoff != nil || workflow.importedKeyboardRoute?.buttonPredicate != nil || workflow.importedKeyboardRoute?.windowSwitcherDigest != nil || workflow.importedKeyboardRoute?.navigationMacro != nil {
+              keyboardOnly.append(row)
             } else if support.isRunnable {
               runnable.append(row)
+            } else if workflow.importedKeyboardRoute?.generatedKeyboardSequence?.meta.notification != nil || workflow.importedKeyboardRoute?.modeSwitch != nil || workflow.importedKeyboardRoute?.replacementNotification != nil {
+              keyboardOnly.append(row)
             }
           }
           let migratedApplicationTrigger = activation.map {
@@ -176,7 +187,7 @@ public extension ConfigurationFile {
       }
     }
     return ActivationReview(
-      runnableWorkflows: runnable, workflowsRequiringInlineShellApproval: requiresShellApproval,
+      runnableWorkflows: runnable, keyboardOnlyWorkflows: keyboardOnly, workflowsRequiringInlineShellApproval: requiresShellApproval,
       legacyTriggerWorkflows: legacy,
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
@@ -824,6 +835,8 @@ public extension ConfigurationDocument.Workflow {
     legacyUserModeOwner: (id: String, modeIDs: Set<String>)? = nil,
     resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
+    guard importedKeyboardRoute?.modeLaunch == nil else { return .unsupported }
+
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
       steps.append(step)

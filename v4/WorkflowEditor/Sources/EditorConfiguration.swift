@@ -258,7 +258,9 @@ final class EditorConfiguration {
     let keyboard = InlineShellApproval.keyboardReview(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID)
     guard let review = InlineShellApproval.review(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID) ?? keyboard else { return nil }
 
-    let approved = keyboard.flatMap { InlineShellApproval.approvedSource(for: $0, at: location) } != nil
+    if let keyboard, keyboard.compiledAppleScript?.bytes != review.compiledAppleScript?.bytes { return nil }
+
+    let approved = keyboard.map { InlineShellApproval.isApproved($0, at: location) } ?? false
     let narrower = !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
       InlineShellApproval.approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
     return ShellReviewDraft(
@@ -281,7 +283,7 @@ final class EditorConfiguration {
     } catch FileSystem.RevisionedFile.Failure.conflict {
       throw ConfigurationWriter.SaveError.conflict
     }
-    let isApproved = InlineShellApproval.approvedSource(for: review, at: location) != nil
+    let isApproved = InlineShellApproval.isApproved(review, at: location)
     guard isApproved == approve else { throw ShellReviewError.unconfirmedChange }
   }
 

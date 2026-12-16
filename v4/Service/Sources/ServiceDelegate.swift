@@ -14,7 +14,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var watch: Task<Void, Never>?
   private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var runner = ServiceRunner(keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery }) { [weak self] in
+  private lazy var runner = ServiceRunner(keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery }, presentNotification: keyboard.presentNotification) { [weak self] in
     let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
     try await EditorLauncher.open(arguments: arguments)
   }
@@ -321,6 +321,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       },
       pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },
       releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
+      switchLastApp: { [weak self] id, source, expected in await self?.runner.switchLastApp(id, from: source, expected: expected) },
       run: { [weak self] id, pid in
         guard let self else { return }
 
@@ -348,16 +349,17 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
           log.info("Keyboard menu activation did not run: \(error.rawValue, privacy: .public)")
         }
       },
-      runButton: { [weak self] id, application, window in
+      runWindow: { [weak self] id, application, window in
         guard let self else { return }
 
         do throws(ServiceIPC.Failure) {
           _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
                                    matchedApplication: application, matchedWindowID: window)
         } catch {
-          log.info("Keyboard button activation did not run: \(error.rawValue, privacy: .public)")
+          log.info("Window-bound keyboard activation did not run: \(error.rawValue, privacy: .public)")
         }
       },
+      modeActivation: { [weak self] key, enabled in self?.runner.legacyUserModes.generation(key, enabled: enabled) },
     )
   }
 

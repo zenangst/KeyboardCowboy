@@ -7,7 +7,7 @@ import ServiceIPC
 import Testing
 
 private enum NewWindowScenario: CaseIterable {
-  case unique, noNew, multipleNew, existingFocus, lostFocus, disappeared, relaunched, unknownIdentity, dispatchFailed, tileRejected
+  case unique, noNew, multipleNew, existingFocus, lostFocus, disappeared, relaunched, unknownIdentity, dispatchFailed, tileRejected, staleRevision
 }
 
 @Test(arguments: NewWindowScenario.allCases)
@@ -19,7 +19,7 @@ private enum NewWindowScenario: CaseIterable {
   let before = snapshot([10, 11], 10, launchDate: scenario == .unknownIdentity ? nil : launch)
   let old = snapshot([10, 11], 10), new = snapshot([10, 11, 12], 12)
   let snapshots: [WindowTilingNewWindow.Snapshot] = switch scenario {
-  case .unique, .tileRejected: [old, new, new]
+  case .unique, .tileRejected, .staleRevision: [old, new, new]
   case .noNew: [old, old, old]
   case .multipleNew: [snapshot([10, 11, 12, 13], 12), new, new]
   case .existingFocus: [snapshot([10, 11], 11), old, old]
@@ -30,11 +30,13 @@ private enum NewWindowScenario: CaseIterable {
   }
   var reads = snapshots.makeIterator()
   var effects: [String] = []
-  let result = try await WindowTilingNewWindow.openAndTile(before: before, dispatch: {
+  var current = true
+  let result = try await WindowTilingNewWindow.openAndTile(before: before, isCurrent: { current }, dispatch: {
     effects.append("open")
     return scenario != .dispatchFailed
   }, read: {
-    reads.next()
+    if scenario == .staleRevision { current = false }
+    return reads.next()
   }, interval: .zero, attempts: 3, tile: { id in
     effects.append("tile \(id)")
     return scenario != .tileRejected
@@ -46,6 +48,64 @@ private enum NewWindowScenario: CaseIterable {
   default: ["open"]
   }
   #expect(effects == expected)
+}
+
+private enum SettingsScenario: CaseIterable {
+  case success, menuMiss, existing, multiple, relaunched, unrelatedPanel, reusedID, wrongPane
+  case duplicateChoice, unconfirmed, otherChoice, lostFocus, sheet, stale, wrongCloseOwner, closeRejected, stillOpen
+}
+
+/// The owner token is fixture truth. A CG window delta and matching labels cannot supply it.
+@Test(arguments: SettingsScenario.allCases, ["light", "dark"])
+@MainActor private func `Settings handoff requires independent ownership and confirmed selection`(_ scenario: SettingsScenario, choice: String) async throws {
+  let launch = Date(timeIntervalSince1970: 1)
+  let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
+  let opened = WindowTilingNewWindow.Snapshot(
+    pid: 1, launchDate: scenario == .relaunched ? launch + 1 : launch,
+    windows: scenario == .existing ? [10] : scenario == .multiple ? [10, 11, 12] : [10, 11],
+    focused: scenario == .existing ? 10 : 11,
+  )
+  var effects: [String] = []
+  var reachedNewWindow = false
+  let settingsOwner: CGWindowID = scenario == .unrelatedPanel ? 12 : 11
+  let pane = scenario == .wrongPane ? "Other" : "General"
+  let choices = scenario == .duplicateChoice ? [choice, choice] : ["light", "dark"]
+  let selected = scenario == .unconfirmed ? [] : scenario == .otherChoice ? ["other"] : [choice]
+  let focused = scenario == .lostFocus ? before.focused : opened.focused
+  let closeOwner = scenario == .wrongCloseOwner ? before.focused : opened.focused
+  let initialElement = UUID()
+  let finalElement = scenario == .reusedID ? UUID() : initialElement
+  let sheets = scenario == .sheet ? [13] : []
+  let revision = 1
+  let finalRevision = scenario == .stale ? 2 : revision
+  let remaining = scenario == .stillOpen ? opened.windows : before.windows
+  let completed = try await WindowTilingNewWindow.openAndTile(
+    before: before, dispatch: { scenario != .menuMiss }, read: { opened }, interval: .zero, attempts: 1,
+  ) { id in
+    reachedNewWindow = true
+    guard id == settingsOwner else { return false }
+
+    effects.append("General")
+    guard pane == "General", choices.filter({ $0 == choice }).count == 1 else { return false }
+
+    effects.append(choice)
+    guard selected == [choice], focused == id, closeOwner == id, sheets.isEmpty,
+          finalRevision == revision, finalElement == initialElement else { return false }
+
+    effects.append("close \(id)")
+    guard scenario != .closeRejected else { return false }
+
+    return remaining == before.windows
+  }
+  let expected: [String] = switch scenario {
+  case .menuMiss, .existing, .multiple, .relaunched, .unrelatedPanel: []
+  case .wrongPane, .duplicateChoice: ["General"]
+  case .success, .closeRejected, .stillOpen: ["General", choice, "close 11"]
+  default: ["General", choice]
+  }
+  #expect(effects == expected)
+  #expect(completed == (scenario == .success))
+  if scenario == .unrelatedPanel { #expect(reachedNewWindow) }
 }
 
 @Test(arguments: ["none", "protected", "unsupported"])

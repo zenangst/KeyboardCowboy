@@ -1,9 +1,42 @@
 import Carbon
+import Commands
 import Foundation
 @testable import HostInput
 import KeyCodeSystem
 import Testing
 import TextFeature
+
+@MainActor
+@Test(arguments: ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"])
+func `keyboard text rejects every newline that typing records as Return before any output`(_ separator: String) async throws {
+  var edges: [TextTyping.KeyEvent] = []
+  let typing = TextTyping(lookup: { _, _, _ in nil }, post: { code, event, _ in
+    #expect(code == kVK_Return)
+    edges.append(event)
+  })
+  let input = "before" + separator + "after"
+  try await typing.run(.init(input: input, mode: .typing))
+  #expect(edges == [.down, .up])
+  #expect(!Command.Text.Insertion(input: input, mode: .typing).permitsKeyboardInsertion)
+}
+
+@Test(arguments: Command.Text.Insertion.Mode.allCases)
+func `insertion alone never authorizes a saved Enter action`(_ mode: Command.Text.Insertion.Mode) {
+  #expect(Command.Text.Insertion(input: "sample", mode: mode).permitsKeyboardInsertion)
+  #expect(!Command.Text.Insertion(input: "sample", mode: mode, actions: [.insertEnter]).permitsKeyboardInsertion)
+}
+
+@MainActor
+@Test func hostTypingKeepsReturnLabelsLiteral() async throws {
+  let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
+  let layouts = HostInput.KeyboardLayoutSession(center: NotificationCenter()) { layout }
+  var literal = ""
+  let typing = HostInput.textTyping(layouts: layouts, post: { _, _, _ in
+    Issue.record("Literal glyphs must not post a key")
+  }, postUnmapped: { literal += $0 })
+  try await typing(.init(input: "↩⌅", mode: .typing))
+  #expect(literal == "↩⌅")
+}
 
 @MainActor
 @Test func hostTypingAvoidsOptionBindingsForNordicLettersOnUSLayout() async throws {

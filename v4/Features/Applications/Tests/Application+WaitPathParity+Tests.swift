@@ -27,8 +27,8 @@ private struct WaitPathTrace: Sendable {
 
 private enum WaitPathError: Error { case reopenFailed }
 
-private func waitPathCommand(identifier: String = "example.target") throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"\#(identifier)","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-parity","name":"Open","enabled":true}}"#
+private func waitPathCommand(identifier: String = "example.target", name: String = "Target") throws -> Command.Application {
+  let fixture = #"{"application":{"bundleIdentifier":"\#(identifier)","bundleName":"\#(name)","path":"/Applications/\#(name).app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-parity","name":"Open","enabled":true}}"#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -82,6 +82,90 @@ private func waitPathCommand(identifier: String = "example.target") throws -> Co
   if route == "reopen" || route == "failed-reopen" { expected.append("reopen") }
   if route != "reopen" { expected.append("fallback") }
   expected += ["lookup", "finished false", "lookup", "finished false", "poll sleep", "lookup", "finished false", "poll sleep"]
+  #expect(await trace.finish() == expected)
+}
+
+@Test(arguments: ["foreground", "background", "backgroundPeek"], [false, true])
+@MainActor func guardedPressSkipsRunningTargets(route: String, running: Bool) async throws {
+  var command = try waitPathCommand()
+  command.action = route == "backgroundPeek" ? .peek : .open
+  command.modifiers = [.onlyIfNotRunning]
+  if route != "foreground" { command.modifiers.insert(.background) }
+  let target = ApplicationSystem.RunningApplication(.testing(.init("example.target")))
+  let trace = WaitPathTrace()
+  let wait = Operation.Wait(.testing, retries: 1, finalSleepDuration: .zero, sleep: { _ in })
+  let executor = Application.Executor(.testing, wait: wait, peekRelease: { _ in
+    Issue.record("A mixed workflow must not synthesize a peek release")
+    return .none
+  })
+  try await Application.Workspace.Testing.$mock.withValue(.init(openApplication: { _, configuration in
+    #expect(configuration.activates == (route == "foreground"))
+    trace.record("launch")
+    return target
+  })) {
+    try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
+      isFinishedLaunching: { true },
+      runningApplicationsLookup: { _ in running ? [target] : [] },
+    )) {
+      _ = try await executor.execute(command, cgEventType: .keyDown, snapshot: .init(apps: .init()))
+    }
+  }
+  #expect(await trace.finish() == (running ? [] : ["launch"]))
+}
+
+@Test(arguments: 0 ..< 8)
+@MainActor func `mixed launch order skips each running target`(_ mask: Int) async throws {
+  let trace = WaitPathTrace()
+  let executor = Application.Executor(.testing, wait: Operation.Wait(.testing, retries: 1, sleep: { _ in }))
+  let names = ["first", "second", "background"]
+  let running = Set(names.enumerated().compactMap { mask & (1 << $0.offset) != 0 ? $0.element : nil })
+  try await Application.Workspace.Testing.$mock.withValue(.init(openApplication: { url, configuration in
+    let name = url.deletingPathExtension().lastPathComponent
+    #expect(configuration.activates == (name != "background"))
+    trace.record(name)
+    return .init(.testing(.init(name)))
+  })) {
+    try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
+      runningApplicationsLookup: { id in running.contains(id.value) ? [.init(.testing(id))] : [] },
+    )) {
+      var snapshot = UserSpace.Snapshot(apps: .init())
+      for name in names {
+        var command = try waitPathCommand(identifier: name, name: name)
+        command.modifiers = [.onlyIfNotRunning]
+        if name == "background" { command.modifiers.insert(.background) }
+        snapshot = try await executor.execute(command, cgEventType: .keyDown, snapshot: snapshot)
+      }
+    }
+  }
+  #expect(await trace.finish() == names.filter { !running.contains($0) })
+}
+
+@Test(arguments: ["wrongTarget", "timeout", "failed", "cancelled"])
+@MainActor func `background peek press evidence`(_ scenario: String) async throws {
+  var command = try waitPathCommand()
+  command.action = .peek
+  command.modifiers = [.onlyIfNotRunning, .background]
+  let trace = WaitPathTrace()
+  let executor = Application.Executor(.testing, wait: Operation.Wait(.testing, retries: 1, sleep: { _ in trace.record("wait") }),
+                                      peekRelease: { _ in Issue.record("Unexpected release"); return .none })
+  await Application.Workspace.Testing.$mock.withValue(.init(openApplication: { _, configuration in
+    #expect(!configuration.activates)
+    trace.record("launch")
+    if scenario == "failed" { throw WaitPathError.reopenFailed }
+    if scenario == "cancelled" { throw CancellationError() }
+    return .init(.testing(.init(scenario == "wrongTarget" ? "example.other" : "example.target")))
+  })) {
+    await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(runningApplicationsLookup: { _ in [] })) {
+      do {
+        _ = try await executor.execute(command, cgEventType: .keyDown, snapshot: .init(apps: .init()))
+        // Legacy completion is not proof that the requested process launched.
+        trace.record("returned")
+      } catch is CancellationError { trace.record("cancelled") }
+      catch WaitPathError.reopenFailed { trace.record("failed") }
+      catch { Issue.record(error) }
+    }
+  }
+  let expected = ["failed", "cancelled"].contains(scenario) ? ["launch", scenario] : ["launch", "wait", "returned"]
   #expect(await trace.finish() == expected)
 }
 

@@ -27,12 +27,16 @@ public enum InlineShellApproval {
     public fileprivate(set) var compiledAppleScript: AppleScript.CompiledFileSnapshot?
     public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
     public fileprivate(set) var copyHandoff: CopyHandoff?
+    public fileprivate(set) var shortcutID: UUID?
+    public fileprivate(set) var shortcutLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
     public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
+    fileprivate var siblingFiles: [AppleScript.CompiledFileSnapshot] = []
     fileprivate let revision: Data
     fileprivate var grant: Grant
     fileprivate var keyboardStoreRevision: Data?
 
-    public var isKeyboardAppleScript: Bool { binding != nil && grant.nonce == nil }
+    public var isKeyboardAppleScript: Bool { binding != nil && grant.nonce == nil && shortcutID == nil }
+    public var requiresPinnedKeyboardTarget: Bool { binding != nil && (shortcutID != nil || compiledAppleScript != nil || binding?.prefixHoldMilliseconds != nil) }
 
     public func authorizesKeyboardCommand(_ command: String, workflow: String, in document: ConfigurationDocument) -> Bool {
       keyboardStoreRevision != nil && binding != nil && grant.key.command == command && grant.key.workflow == workflow && revision == document.source
@@ -56,13 +60,18 @@ public enum InlineShellApproval {
     _ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute, routes: [String: ConfigurationFile.ImportedKeyboardRoute], document: ConfigurationDocument,
     address: ConfigurationWriter.WorkflowAddress,
   ) -> Review? {
-    guard route.keys.count == 1 || (manual.grant.nonce != nil && (route.keys.count == 2 || route.claimsSharedPrefix == true)) else { return nil }
+    guard route.keys.count == 1 || (manual.grant.nonce != nil && (route.keys.count == 2 || route.claimsSharedPrefix == true)) ||
+      (manual.shortcutID != nil && route.keys.count == 2) ||
+      ((manual.shortcutID != nil || manual.compiledAppleScript != nil) && route.claimsSharedPrefix == true && route.keys.count == 3) ||
+      (manual.compiledAppleScript != nil && route.claimsSharedPrefix == true && route.keys.count == 4) else { return nil }
 
     var review = manual
     review.binding = route
     let hasContextVariables = !review.usesLegacyDirectShell && review.executableShellArguments == nil &&
       !Command.ContextVariable.referenced(in: review.source).isEmpty
-    let language = if review.isKeyboardAppleScript { "regular-inline-applescript" }
+    let language = if review.shortcutID != nil { "shortcut-uuid/once" }
+    else if review.compiledAppleScript != nil { "compiled-applescript/no-origin/once" }
+    else if review.isKeyboardAppleScript { "regular-inline-applescript" }
     else if review.executableShellArguments != nil { "executable-shell-path" }
     else if review.usesLegacyDirectShell { "legacy-direct-inline-shell" }
     else if hasContextVariables { "literal-inline-shell/context-environment" }
@@ -88,7 +97,12 @@ public enum InlineShellApproval {
       review.copyHandoff = handoff
       review.grant.policy = policy
     }
-    if route.keys.count == 2 {
+    if route.keys.count == 4, review.compiledAppleScript != nil {
+      let siblings = routes.values.filter { $0.keys.count == 4 && $0.keys.dropLast() == route.keys.dropLast() }
+      guard siblings.count > 1, siblings.allSatisfy({ $0.excludedBundleIdentifiers == route.excludedBundleIdentifiers }) else { return nil }
+
+      review.reservedLeaves = siblings.compactMap(\.keys.last).sorted { $0.code < $1.code }
+    } else if route.keys.count == 2, route.claimsSharedPrefix != true {
       review.reservedLeaves = routes.values
         .compactMap { sibling in
           sibling.keys.first?.signature == route.keys.first?.signature ? sibling.keys.last : nil
@@ -158,7 +172,11 @@ public enum InlineShellApproval {
       }
       guard var review = keyboardReview(manual, route: route, routes: routes, document: document, address: address) else { continue }
 
-      if entry.fingerprint == nil {
+      if review.requiresPinnedKeyboardTarget {
+        guard entry.fingerprint != nil else { continue }
+
+        review.shortcutLayout = layout
+      } else if entry.fingerprint == nil {
         review.grant.fingerprint = nil
         review.grant.documentDigest = digest
       }
@@ -167,7 +185,19 @@ public enum InlineShellApproval {
       review.keyboardStoreRevision = bytes
       result[key.workflow] = review
     }
-    return result
+    // Keep partial grants individually revocable in the editor, but never arm a partial family.
+    return result.compactMapValues { review in
+      guard review.requiresPinnedKeyboardTarget, let keys = review.binding?.keys, !review.reservedLeaves.isEmpty else { return review }
+
+      var receipt = review
+      for leaf in review.reservedLeaves where leaf != keys.last {
+        guard let sibling = result.values.first(where: { $0.binding?.keys == Array(keys.dropLast()) + [leaf] }),
+              sibling.requiresPinnedKeyboardTarget, sibling.reservedLeaves == review.reservedLeaves else { return nil }
+
+        if let file = sibling.compiledAppleScript { receipt.siblingFiles.append(file) }
+      }
+      return receipt
+    }
   }
 
   public static func review(
@@ -190,6 +220,7 @@ public enum InlineShellApproval {
     else { return nil }
 
     let row = workflow.commands[index]
+    let shortcutID = keyboard ? row.keyboardShortcutTarget : nil
     let source: String
     var compiled: AppleScript.CompiledFileSnapshot?
     let nonce: UUID?
@@ -202,15 +233,21 @@ public enum InlineShellApproval {
         usesLegacyDirectShell = false
         executableShellArguments = [path]
       } else if let payload = row.legacyPayload, let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
-                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8) {
+                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8)
+      {
         usesLegacyDirectShell = Command.Script.legacyDirectInlineArguments(source) != nil
       } else {
         usesLegacyDirectShell = false
       }
-    } else if !keyboard, workflow.commands.count == 1, let script = row.reviewedAppleScriptFile,
-              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path) {
+    } else if workflow.commands.count == 1, let script = row.reviewedAppleScriptFile,
+              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path)
+    {
       compiled = snapshot
       source = snapshot.path
+      nonce = nil
+      usesLegacyDirectShell = false
+    } else if let shortcutID {
+      source = shortcutID.uuidString
       nonce = nil
       usesLegacyDirectShell = false
     } else if keyboard, let script = row.originalInlineAppleScript, case let .inline(original) = script.source {
@@ -235,7 +272,7 @@ public enum InlineShellApproval {
       hasContextVariables ? "literal-inline-shell/context-environment/v1" :
       usesLegacyDirectShell ? "legacy-direct-inline-shell/inherited-environment/v1" : "literal-inline-shell/no-host-interpolation/v1"
     let digestInput = usesLegacyDirectShell || executableShellArguments != nil ? Data((policy + "\0" + source).utf8) : Data(source.utf8)
-    return Review(source: source, usesLegacyDirectShell: usesLegacyDirectShell, executableShellArguments: executableShellArguments, revision: document.source, grant: Grant(
+    return Review(source: source, usesLegacyDirectShell: usesLegacyDirectShell, executableShellArguments: executableShellArguments, shortcutID: shortcutID, revision: document.source, grant: Grant(
       key: key, nonce: nonce, sourceDigest: Data(SHA256.hash(data: digestInput)), policy: policy,
     ))
   }
@@ -250,25 +287,34 @@ public enum InlineShellApproval {
 
   /// Resolve from the current document and check again at use time. Execute only the returned source as literal inline shell.
   public static func approvedSource(for review: Review, at location: ConfigurationLocation) -> String? {
+    guard review.shortcutID == nil, isApproved(review, at: location) else { return nil }
+
+    return review.source
+  }
+
+  public static func isApproved(_ review: Review, at location: ConfigurationLocation) -> Bool {
     guard matches(review, location),
           let bytes = try? FileSystem.RevisionedFile.read(at: sidecar(for: location, review: review)),
           review.keyboardStoreRevision.map({ $0 == bytes }) ?? true,
           let grants = try? grants(from: bytes),
           let current = try? FileSystem.RevisionedFile.read(at: location.url), current == review.revision
-    else { return nil }
+    else { return false }
 
     if !grants.contains(review.grant) {
       // The editor reconstructs a fresh review even for a document-bound legacy grant.
-      guard review.binding != nil, review.keyboardStoreRevision == nil else { return nil }
+      guard !review.requiresPinnedKeyboardTarget, review.binding != nil, review.keyboardStoreRevision == nil else { return false }
 
       var legacy = review.grant
       legacy.fingerprint = nil
       legacy.documentDigest = Data(SHA256.hash(data: current))
-      guard grants.contains(legacy) else { return nil }
+      guard grants.contains(legacy) else { return false }
     }
     if let snapshot = review.compiledAppleScript,
-       (try? AppleScript.CompiledFileSnapshot(at: snapshot.path).bytes) != snapshot.bytes { return nil }
-    return review.source
+       (try? AppleScript.CompiledFileSnapshot(at: snapshot.path).bytes) != snapshot.bytes { return false }
+    for sibling in review.siblingFiles {
+      guard (try? AppleScript.CompiledFileSnapshot(at: sibling.path).bytes) == sibling.bytes else { return false }
+    }
+    return true
   }
 
   private static func update(_ review: Review, at location: ConfigurationLocation, approve: Bool) throws {

@@ -6,6 +6,7 @@ private enum StaticTextScenario: CaseIterable {
   case unique, noExactMatch, duplicate, newDuplicate, incomplete, replacedTarget
   case staleApp, staleWindow, movedTarget, changedValue, differentHit, noHit, invalidPoint, outsideWindow, cancelled
   case changedBeforeSend, cancelledBeforeSend
+  case missingParent, reparented, replacedMenuBeforeSend, duplicateBeforeSend
 }
 
 private enum StaticTextFixtureError: Error { case traversalLimit, noHit }
@@ -36,7 +37,7 @@ private func `only the verified unique static text reaches the effect`(scenario:
         }
         try visit(4) // Exact value on the wrong role.
         try visit(5) // Case mismatch.
-        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) {
+        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) || (scenario == .duplicateBeforeSend && preparingEffect) {
           try visit(6)
         }
         if scenario == .incomplete {
@@ -51,6 +52,11 @@ private func `only the verified unique static text reaches the effect`(scenario:
         case target where scenario == .changedValue && hitChecked: nil
         default: value
         }
+      },
+      parent: { _ in
+        if scenario == .missingParent { return nil }
+        if scenario == .reparented && searches > 1 || scenario == .replacedMenuBeforeSend && preparingEffect { return 8 }
+        return 7
       },
       windowContaining: { _ in scenario == .movedTarget ? 9 : window },
       frame: { element in
@@ -89,17 +95,17 @@ private func `only the verified unique static text reaches the effect`(scenario:
   switch scenario {
   case .unique:
     #expect(try run())
-    #expect(searches == 2)
+    #expect(searches == 3)
   case .noExactMatch:
     #expect(try !run())
     #expect(!hitChecked)
-  case .duplicate, .newDuplicate:
+  case .duplicate, .newDuplicate, .duplicateBeforeSend:
     #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try run() }
   case .incomplete:
     #expect(throws: StaticTextFixtureError.traversalLimit) { try run() }
   case .noHit:
     #expect(throws: StaticTextFixtureError.noHit) { try run() }
-  case .staleApp, .staleWindow, .movedTarget, .changedValue, .replacedTarget:
+  case .staleApp, .staleWindow, .movedTarget, .changedValue, .replacedTarget, .missingParent, .reparented, .replacedMenuBeforeSend:
     #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try run() }
   case .differentHit, .changedBeforeSend:
     #expect(throws: UIAutomation.StaticTextFailure.unverifiedHit) { try run() }

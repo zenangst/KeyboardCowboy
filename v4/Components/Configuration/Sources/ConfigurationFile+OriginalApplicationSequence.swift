@@ -2,9 +2,19 @@ import Commands
 import Foundation
 
 public extension ConfigurationFile.ImportedKeyboardRoute {
-  struct ApplicationMenu: Codable, Equatable, Sendable {
+  /// Keep both commands off the route compiler's worker stack, as for SheetHandoff.
+  final class ApplicationMenu: Codable, Equatable, Sendable {
     public let open: Command.Application
     public let menu: Command.MenuBar
+
+    init(open: Command.Application, menu: Command.MenuBar) {
+      self.open = open
+      self.menu = menu
+    }
+
+    public static func == (lhs: ApplicationMenu, rhs: ApplicationMenu) -> Bool {
+      lhs.open == rhs.open && lhs.menu == rhs.menu
+    }
   }
 }
 

@@ -34,13 +34,21 @@ public extension AccessibilitySystem {
     /// Captures system-wide focus once. The closure cannot suspend, and the
     /// focused element's operations are valid only during this transaction.
     public func withFocusedElement<Value: Sendable>(
+      matching source: Session.PointerFocus? = nil,
       _ operation: @escaping @Sendable (FocusedElement) throws -> Value,
     ) async throws -> Value {
       try await withSession(
-        root: { try $0.focusedElement() },
+        root: { [queue] transport in
+          let root = try transport.focusedElement()
+          if let source, !source.matches(root, on: queue) {
+            throw Failure(.invalidElement, operation: "pointerFocus")
+          }
+          return root
+        },
         operation: { session in
           try operation(FocusedElement(in: session))
-        })
+        },
+      )
     }
 
     /// The point is in AX global screen coordinates (origin at the top left
