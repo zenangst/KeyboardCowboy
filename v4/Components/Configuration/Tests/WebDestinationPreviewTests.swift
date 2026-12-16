@@ -53,8 +53,9 @@ import Testing
   let file = try #require(draft.document.file)
   let before = try file.encoded()
   let target = try await KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
-  func preview(_ scenario: String, in profile: ConfigurationFile) throws -> ConfigurationFile.WebDestinationPreview {
-    try profile.previewWebDestination(at: .init(configurationID: "c", groupID: "g", workflowID: "source"), wrapper: wrapper, layout: target) { identifier in
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "source")
+  func registrations(_ scenario: String) -> (String) -> [GuardedApplicationLaunch.Registration] {
+    { identifier in
       if identifier == host {
         let app = URL(filePath: "/System/Applications/Host.app", directoryHint: .isDirectory)
         return scenario == "missingHost" ? [] : [.init(url: app, info: ["CFBundleIdentifier": host], executable: app.appending(path: "Contents/MacOS/Host"))]
@@ -63,7 +64,14 @@ import Testing
       return Array(repeating: .init(url: candidate, info: info, executable: nil), count: scenario == "duplicate" ? 2 : 1)
     }
   }
+  func preview(_ scenario: String, in profile: ConfigurationFile) throws -> ConfigurationFile.WebDestinationPreview {
+    try profile.previewWebDestination(at: address, wrapper: wrapper, layout: target, registrations: registrations(scenario))
+  }
+  func stage(_ profile: ConfigurationFile, handler: String? = nil, scenario: String = "valid") throws -> ConfigurationFile {
+    try profile.stagingWebShortcutCopy(at: address, wrapper: wrapper, expectedHandler: handler ?? id, layout: target, registrations: registrations(scenario))
+  }
   let result = try preview("valid", in: file)
+  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(file) }
   #expect(result.jointReview == nil)
   #expect(result.matchesManifest && result.candidate == id && result.savedHandler == saved)
   #expect(result.exactClaims == ["New › exact"] && result.prefixClaims == ["New › prefix"])
@@ -98,6 +106,7 @@ import Testing
   let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
   var profile = try #require(imported.document.file)
   let unavailable = try #require(preview("valid", in: profile).jointReview)
+  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(profile) }
   #expect(!unavailable.preservesRoutes && unavailable.atRisk == 0)
   try profile.importOriginalKeyboardTriggers(in: "local", layout: target)
   try profile.importOriginalKeyboardTriggers(in: "owner", layout: target)
@@ -108,5 +117,22 @@ import Testing
   #expect(joint.atRisk == 14)
   #expect(joint.preservesRoutes)
   #expect(profile.legacyKeyboardRoutes(layout: target, requireMarker: true).values.filter { $0.leaderKey == true }.count == 14)
+  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(profile, handler: "changed") }
+  #expect(throws: ConfigurationWriter.SaveError.invalidOpenApplication) { try stage(profile, scenario: "duplicate") }
+  let staged = try stage(profile)
+  #expect(staged.requiresActivationReview && staged.approvedImportedKeyboardRoutes(layout: target).isEmpty)
+  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(staged) }
+  let original = try profile.workflow(at: address)
+  let copy = try #require(staged.configurations[0].groups.last?.workflows.first)
+  #expect(copy.id != original.id && copy.commands[0].id != original.commands[0].id)
+  #expect(copy.trigger?.source == original.trigger?.source && copy.originalOpenDestination?.path == result.destination)
+  #expect(copy.originalOpenDestination?.application?.bundleIdentifier == id)
+  let activated = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded())).document
+  var routes = try #require(activated.file).approvedImportedKeyboardRoutes(layout: target)
+  #expect(routes.removeValue(forKey: copy.id)?.allowedBundles == [id])
+  #expect(routes == profile.legacyKeyboardRoutes(layout: target, requireMarker: true))
+  var restored = staged
+  restored.configurations[0].groups.removeLast()
+  #expect(try restored.encoded() == snapshot)
   #expect(try profile.encoded() == snapshot)
 }

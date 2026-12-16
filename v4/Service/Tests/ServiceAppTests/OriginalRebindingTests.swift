@@ -24,7 +24,8 @@ struct OriginalRebindingTests {
     var modifier = SystemFunctionInput()
 
     mutating func edge(_ type: CGEventType, physical: UInt16, flags: CGEventFlags, bundle: String?, repeatKey: Bool = false,
-                       secure: Bool = false, mayBegin: Bool = true, pid: Int64 = 0, transform: (CGEvent) -> Void = { _ in }) throws -> CGEvent? {
+                       secure: Bool = false, mayBegin: Bool = true, pid: Int64 = 0, transform: (CGEvent) -> Void = { _ in }) throws -> CGEvent?
+    {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: physical, keyDown: type == .keyDown))
       event.flags = flags
       event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
@@ -323,6 +324,102 @@ struct OriginalRebindingTests {
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
   }
 
+  @Test(arguments: ["identity", "menu", "system"], ["valid", "unknown", "queued", "repeat", "release"])
+  func `inactive ownership pins a generation through dispatch and forwarded edges`(_ kind: String, _ invalidation: String) async throws {
+    let app = try injectedKeyboardTarget()
+    let bundle = try #require(app.bundleIdentifier)
+    let incoming = #",{"id":"incoming","name":"Other","workflows":[{"id":"path","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"g"}]}}}]}"#
+    let menu = #"{"id":"menu","name":"Choose","trigger":{"keyboardShortcuts":{"allowRepeat":false,"passthrough":true,"shortcuts":[{"key":"⎋"}]}},"commands":[{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}]},"#
+    let system = #"{"id":"system","name":"System","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"s","modifiers":["~","@"]}]}},"commands":[{"systemCommand":{"kind":"missionControl","meta":{"id":"s","name":"System","enabled":true}}}]},"#
+    let draft = try await fixture(competingGroup: incoming, output: #"{"key":"g"}"#, preceding: menu + system,
+                                  rule: #"{"allowedBundleIdentifiers":["\#(bundle)"]}"#, modifiers: "[]")
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let id = kind == "identity" ? "w" : kind
+    let original = try #require(file.approvedImportedKeyboardRoutes(layout: layout)[id])
+    let key = original.keys[0]
+    let definition = LegacyJSON(#"[{"id":"layer","name":"Layer","isEnabled":false}]"#)
+    file.configurations[0].userModes = definition
+    let trigger = try #require(file.configurations[0].groups[0].workflows.first { $0.id == id }?.trigger)
+    let claim = ConfigurationDocument.Workflow(id: "reserved", name: "Reserved", isEnabled: true, commands: [], trigger: trigger)
+    file.configurations[0].groups.append(.init(id: "layer-group", name: "Layer", symbol: "", color: "", isEnabled: true, workflows: [claim], userModes: definition))
+    let blocked = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(blocked[id] == nil)
+    #expect(file.inactiveModeFallbacks(layout: layout, approved: blocked)[id]?.route == original)
+    if invalidation == "valid" {
+      var unknown = file
+      unknown.configurations[0].userModes = nil
+      #expect(unknown.inactiveModeFallbacks(layout: layout, approved: blocked).isEmpty)
+      var ambiguous = file
+      ambiguous.configurations[0].groups[2].workflows.append(.init(id: "duplicate", name: "Other", isEnabled: true, commands: [], trigger: trigger))
+      #expect(ambiguous.inactiveModeFallbacks(layout: layout, approved: blocked).isEmpty)
+      var pending = file
+      pending.requiresActivationReview = true
+      #expect(pending.inactiveModeFallbacks(layout: layout, approved: blocked).isEmpty)
+    }
+    let document = try ConfigurationReader.parse(file.encoded())
+    let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
+    defer { keyboard.stop(); keyboard.stopRemapping() }
+    var calls = [UUID]()
+    let mode = LegacyUserModeState.Key(configurationID: "c", modeID: "layer")
+    var state = LegacyUserModeState()
+    if invalidation != "unknown" { state.update(approvedModes: [mode]) }
+    let token = state.generation(mode, enabled: false)
+    func invalidate() {
+      state.update(approvedModes: nil)
+      state.update(approvedModes: [mode])
+    }
+    keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { _, _ in Issue.record("Unconditional dispatch") },
+                     modeActivation: { state.generation($0, enabled: $1) },
+                     runInactive: { selected, target, generation in
+                       #expect(selected == id && target == app)
+                       calls.append(generation)
+                     })
+    func forwards(_ type: CGEventType, repeating: Bool = false) throws -> Bool {
+      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: type == .keyDown))
+      event.flags = .init(rawValue: key.flags)
+      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
+      return tap.deliver(type: type, event: event) != nil
+    }
+    let consumes = kind == "system" && token != nil
+    #expect(try forwards(.keyDown) == !consumes)
+    if invalidation == "queued" { invalidate() }
+    let dispatched = kind != "identity" && token != nil && invalidation != "queued"
+    if dispatched {
+      let deadline = ContinuousClock.now + .seconds(1)
+      while calls.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    } else { await Task.yield() }
+    if invalidation == "repeat" { invalidate() }
+    let stale = ["unknown", "queued", "repeat"].contains(invalidation)
+    #expect(try forwards(.keyDown, repeating: true) == (!consumes && stale))
+    #expect(try forwards(.keyDown, repeating: true) == (!consumes && stale))
+    if invalidation == "release" { invalidate() }
+    #expect(try forwards(.keyUp) == !consumes)
+    #expect(try forwards(.keyDown, repeating: true))
+    await Task.yield()
+    #expect(try calls == (dispatched ? [#require(token)] : []))
+    #expect(state.enabledModes.isEmpty)
+    if kind == "system", invalidation == "valid" {
+      var effects = 0
+      let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true },
+                                 runSavedSystemAction: { _ in effects += 1; return .invoked },
+                                 secureInput: { false }, openEditor: {})
+      defer { runner.stop() }
+      runner.loadConfiguration(document)
+      let saved = try #require(runner.legacyUserModes.generation(mode, enabled: false))
+      let pid = app.processIdentifier
+      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), matchedApplication: app, inactiveGeneration: saved) == .succeeded)
+      runner.configurationReloadFailed = true
+      runner.configurationReloadFailed = false
+      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), matchedApplication: app, inactiveGeneration: saved) == .noOp)
+      #expect(effects == 1 && runner.legacyUserModes.enabledModes.isEmpty)
+    }
+  }
+
   @Test(arguments: ["standalone", "outside", "synthetic", "modified", "otherKeyboard", "repeat", "different", "wildcard", "conflict", "continuation"])
   func `reviewed identity suppresses only repeats of a forwarded physical press`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
@@ -616,7 +713,8 @@ struct OriginalRebindingTests {
     var input = Input()
     input.rebind.replace(with: routes)
     for (app, flags, wins) in [(bundle, noFn, true), (bundle, canonical.union(extra), true),
-                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)] {
+                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)]
+    {
       let expected = wins ? Int64(kVK_ANSI_D) : Int64(key.code)
       let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: app)
       #expect(down?.getIntegerValueField(.keyboardEventKeycode) == expected && input.rebind.isDraining == wins)
@@ -719,7 +817,8 @@ struct OriginalRebindingTests {
     #expect(!input.rebind.isDraining && KeyboardActivation.importedSession(file: file, layout: layout) == nil)
     input.rebind.replace(with: routes)
     for (scope, secure, eligible, pid) in [(bundle, true, true, 0), (bundle, false, false, 0), (bundle, false, true, 99),
-                                           ("org.example.Other", false, true, 0)] {
+                                           ("org.example.Other", false, true, 0)]
+    {
       let miss = try input.edge(.keyDown, physical: source, flags: sourceFlags, bundle: scope, secure: secure, mayBegin: eligible, pid: Int64(pid))
       #expect(miss?.getIntegerValueField(.keyboardEventKeycode) == Int64(source) && !input.rebind.isDraining)
       #expect(try input.edge(.keyDown, physical: source, flags: [], bundle: scope, repeatKey: true) != nil)

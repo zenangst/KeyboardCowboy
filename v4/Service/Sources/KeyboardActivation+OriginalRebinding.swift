@@ -1,6 +1,7 @@
 import Commands
 import Configuration
 import CoreGraphics
+import Foundation
 import KeyboardTriggers
 import MachPortSystem
 
@@ -13,23 +14,28 @@ extension KeyboardActivation {
 
     private var routes: [KeyboardTriggers.Signature: [Route]] = [:]
     private var forwarded: [KeyboardTriggers.Signature: Route] = [:]
+    private var inactive: [KeyboardTriggers.Signature: LegacyUserModeState.Key] = [:]
+    private var observed: [PeekKey: (mode: LegacyUserModeState.Key, generation: UUID, bundle: String)] = [:]
     private var held: [PeekKey: Route] = [:]
     private var prefixKeys: Set<KeyboardTriggers.Signature> = []
     private var pressedPrefixes: [PeekKey: (signature: KeyboardTriggers.Signature, bundle: String)] = [:]
     private var repeating: (physical: PeekKey, bundle: String)?
-    var isDraining: Bool { !held.isEmpty || !pressedPrefixes.isEmpty }
+    var isDraining: Bool { !held.isEmpty || !pressedPrefixes.isEmpty || !observed.isEmpty }
     var isInstalled: Bool { !routes.isEmpty || !forwarded.isEmpty }
     var observesForwardedPresses: Bool { !forwarded.isEmpty }
 
-    mutating func replace(with approved: [String: Route]) {
+    mutating func replace(with approved: [String: Route], inactiveModes: [String: LegacyUserModeState.Key] = [:]) {
       cancelRepeat()
+      observed.removeAll()
+      inactive.removeAll()
       routes.removeAll()
       forwarded.removeAll()
       prefixKeys.removeAll()
       pressedPrefixes.removeAll()
-      for route in approved.values where route.replacement != nil && route.keys.count == 1 {
+      for (id, route) in approved where route.replacement != nil && route.keys.count == 1 {
         if route.suppressForwardedRepeats == true {
           forwarded[route.keys[0].signature] = route
+          inactive[route.keys[0].signature] = inactiveModes[id]
           continue
         }
         if let keys = route.guardedPrecedingKeys { prefixKeys.formUnion(keys.map(\.signature)) }
@@ -39,17 +45,28 @@ extension KeyboardActivation {
 
     mutating func cancelRepeat() { repeating = nil }
 
-    mutating func observeForwardedPress(_ input: MachPortSystem.InterceptedEvent, bundle: String?, eligible: @autoclosure () -> Bool) {
+    mutating func observeInactivePress(_ key: PeekKey, mode: LegacyUserModeState.Key, generation: UUID, bundle: String) {
+      observed[key] = (mode, generation, bundle)
+    }
+
+    mutating func observeForwardedPress(_ input: MachPortSystem.InterceptedEvent, bundle: String?, modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil, eligible: @autoclosure () -> Bool) {
       guard let physical = PeekKey(input), let bundle,
             let signature = KeyboardTriggers.Signature(eventKeyCode: input.logicalKeyCode, flags: input.event.flags.rawValue),
             let route = forwarded[signature], route.matchesScope(bundle), eligible() else { return }
 
-      held[physical] = route
+      if let mode = inactive[signature] {
+        guard let generation = modeActivation?(mode, false) else { return }
+
+        observeInactivePress(physical, mode: mode, generation: generation, bundle: bundle)
+      } else {
+        held[physical] = route
+      }
     }
 
     mutating func lostStream() {
       cancelRepeat()
       held.removeAll()
+      observed.removeAll()
       pressedPrefixes.removeAll()
     }
 
@@ -57,12 +74,13 @@ extension KeyboardActivation {
       cancelRepeat()
       if let key = PeekKey(input) {
         held.removeValue(forKey: key)
+        observed.removeValue(forKey: key)
         pressedPrefixes.removeValue(forKey: key)
       }
     }
 
     @MainActor mutating func receive(
-      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, mayBegin: @autoclosure () -> Bool,
+      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil, mayBegin: @autoclosure () -> Bool,
     ) -> Disposition {
       guard !secure else {
         lostStream()
@@ -73,6 +91,11 @@ extension KeyboardActivation {
       let event = input.event
       guard let physical = PeekKey(input) else { return .unhandled }
 
+      if let owner = observed[physical], input.type == .keyUp || input.type == .keyDown {
+        if input.type == .keyDown, input.isRepeat, event.type == .keyDown, owner.bundle == bundle,
+           modeActivation?(owner.mode, false) == owner.generation { return .suppress }
+        observed.removeValue(forKey: physical)
+      }
       if input.type == .keyUp { pressedPrefixes.removeValue(forKey: physical) }
       if input.type == .keyUp, let route = held.removeValue(forKey: physical), let replacement = route.replacement {
         guard event.type == .keyUp else { return .unhandled }

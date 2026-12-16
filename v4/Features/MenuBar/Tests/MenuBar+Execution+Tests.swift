@@ -14,6 +14,19 @@ import Testing
   #expect(fixture.childReads == [0, 3, 5])
 }
 
+@Test(arguments: [true, false])
+func `imported share picks only the first enabled prefix in the original branch`(available: Bool) throws {
+  let fixture = Fixture(
+    children: [0: [1], 1: [2, 3], 2: [4, 5, 6], 3: [7], 5: [8]],
+    titles: [1: "File", 4: "Share", 5: "Share…", 6: "Share", 7: "Share", 8: "Recipient"],
+    disabled: available ? [4] : [4, 5, 6],
+  )
+  let picked = try fixture.execute([.menuItem(name: "File"), .menuItem(name: "Share")], firstChildFallbackOnly: true)
+  #expect(picked == available)
+  #expect(fixture.picks == (available ? [5] : []))
+  #expect(!fixture.childReads.contains(3) && !fixture.childReads.contains(5))
+}
+
 @Test func searchesLaterSiblingSubtreeAfterMissAndSkipsCycles() throws {
   let fixture = Fixture(
     children: [0: [1, 2], 1: [0, 1], 2: [3], 3: [2, 4]],
@@ -132,8 +145,8 @@ private final class Fixture {
     self.disabled = disabled
   }
 
-  func execute(_ tokens: [MenuBar.Token], nodes: Int = 1000, depth: Int = 64) throws -> Bool {
-    try MenuBar.execute(tokens, budget: .init(maximumNodes: nodes, maximumDepth: depth), root: {
+  func execute(_ tokens: [MenuBar.Token], nodes: Int = 1000, depth: Int = 64, firstChildFallbackOnly: Bool = false) throws -> Bool {
+    try MenuBar.execute(tokens, budget: .init(maximumNodes: nodes, maximumDepth: depth), firstChildFallbackOnly: firstChildFallbackOnly, root: {
       rootReads += 1
       return hasRoot ? 0 : nil
     }, children: {

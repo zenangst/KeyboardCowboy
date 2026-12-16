@@ -4,6 +4,43 @@ import Foundation
 import KeyCodeSystem
 import Testing
 
+@MainActor @Test(arguments: ["global", "otherApp", "otherMode", "later", "earlier", "otherPrefix", "disabled", "noLayout"])
+func `workspace preview preserves physical sides scope mode and exact write order`(_ scenario: String) throws {
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let mode = LegacyJSON(#"[{"id":"work","name":"Work","isEnabled":false}]"#)
+  let rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.app"]}"#)
+  func workspace(_ id: String, _ modifiers: String) -> ConfigurationDocument.CommandRow {
+    .init(id: id, name: id, isEnabled: false, kind: "bundledCommand", content: .unsupported,
+          legacyPayload: LegacyJSON(#"{"bundledCommand":{"kind":{"workspace":{"command":{"appToggleModifiers":[\#(modifiers)]}}}}}"#))
+  }
+  let trigger = LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"a"},{"key":"p","modifiers":["fn"]}]}}"#)
+  var source = ConfigurationDocument.Group(id: "source", name: "Source", symbol: "", color: "", isEnabled: true,
+                                           workflows: [.init(id: "toggle", name: "Toggle", isEnabled: scenario != "disabled",
+                                                             commands: [workspace("first", #""@","r@""#), workspace("second", #""~""#)], trigger: trigger)], rule: rule)
+  source.userModes = mode
+  let prefix = scenario == "otherPrefix" ? "b" : "a"
+  let saved = LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[{"key":"\#(prefix)"},{"key":"p","modifiers":["fn","@"]}]}}"#)
+  var peer = ConfigurationDocument.Group(id: "peer", name: "Peer", symbol: "", color: "", isEnabled: true,
+                                         workflows: [.init(id: "saved", name: "Saved", isEnabled: true, commands: [], trigger: saved)], rule: rule)
+  peer.userModes = mode
+  if scenario == "global" { peer.rule = nil; peer.userModes = nil }
+  if scenario == "otherApp" { peer.rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.other"]}"#) }
+  if scenario == "otherMode" { peer.userModes = LegacyJSON(#"[{"id":"other","name":"Work","isEnabled":false}]"#) }
+  let config = ConfigurationDocument.Configuration(id: "config", name: "Fixture", groups: scenario == "earlier" ? [peer, source] : [source, peer])
+  var warnings = [String]()
+  config.reviewLegacyKeyboardClaims(layout: scenario == "noLayout" ? nil : layout, registrations: { _ in [] }) { _, workflow, reason in
+    if workflow != nil { warnings.append(reason) }
+  }
+  if ["disabled", "noLayout"].contains(scenario) {
+    #expect(warnings.isEmpty)
+    return
+  }
+  #expect(warnings.count == (scenario == "later" ? 1 : 2))
+  #expect(warnings.allSatisfy { $0.contains("a → Fn + ") && $0.contains("example.app") && $0.contains("Work (work)") })
+  #expect(warnings.contains { $0.contains("Right Command + p") && !$0.contains("Peer") })
+  #expect(warnings.contains { $0.contains("Left Command + p") && $0.contains("Peer › Saved") } == ["global", "earlier"].contains(scenario))
+}
+
 @MainActor @Test(arguments: ["same", "disabled", "differentScope", "broader", "mode", "right", "partial", "noLayout", "unresolved"])
 func `keyboard import preview compares complete physical claims and preserves missing scopes`(_ scenario: String) throws {
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -165,6 +202,42 @@ func `import preview reports only verified alternative destinations without chan
   default: []
   }
   #expect(events == expected)
+}
+
+@Test(arguments: [false, true])
+func `executable identity resolves the base URL without accepting another path or process`(web: Bool) throws {
+  typealias App = GuardedApplicationLaunch
+  let host = "com.apple.Safari.WebApp"
+  let uuid = UUID().uuidString
+  let id = web ? "\(host).\(uuid)" : "example.fixture"
+  let wrapper = URL(filePath: "/Applications/Fixture.app", directoryHint: .isDirectory)
+  let template = URL(filePath: "/Applications/Host.app", directoryHint: .isDirectory)
+  let directory = (web ? template : wrapper).appendingPathComponent("Contents/MacOS", isDirectory: true)
+  let relative = try #require(URL(string: "Fixture", relativeTo: directory))
+  let absolute = directory.appendingPathComponent("Fixture")
+  func identity(_ executable: URL) -> App? {
+    App(identifier: id, savedURL: wrapper) { identifier in
+      if web, identifier == id {
+        return [.init(url: wrapper, info: ["CFBundleIdentifier": id, "LSTemplateApplication": true,
+                                           "LSTemplateApplicationParameters": ["CFBundleIdentifier": host, "TemplateAppUUID": uuid]], executable: nil)]
+      }
+      return [.init(url: web ? template : wrapper, info: ["CFBundleIdentifier": identifier], executable: executable)]
+    }
+  }
+  let target = try #require(identity(relative))
+  #expect(target == identity(absolute))
+  let date = Date()
+  func process(_ executable: URL, launched: Date) -> App.Process {
+    .init(pid: 10, launched: launched, identifier: id, wrapper: wrapper, executable: executable)
+  }
+  let returned = process(absolute, launched: date)
+  #expect(target.matches(returned, running: [returned]))
+  #expect(target.matches(returned, running: [process(relative, launched: date)]))
+  #expect(!target.matches(returned, running: [process(relative, launched: date.addingTimeInterval(1))]))
+  let other = try #require(URL(string: "Fixture", relativeTo: directory.appendingPathComponent("Other", isDirectory: true)))
+  #expect(identity(other) == nil)
+  let wrong = process(other, launched: date)
+  #expect(!target.matches(wrong, running: [wrong]))
 }
 
 @Test(arguments: ["valid", "host", "sibling", "moved", "otherExecutable", "reusedPID", "missing", "duplicate",

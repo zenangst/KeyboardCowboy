@@ -2,43 +2,43 @@ import Commands
 
 public extension ConfigurationDocument.CommandRow {
   var isEffectivelyEnabled: Bool {
-    isEnabled != false && content.isMetadataEnabled
+    isEnabled != false && content.commandMetadata?.isEnabled != false
   }
 }
 
 extension ConfigurationDocument.CommandRow.Content {
-  fileprivate var isMetadataEnabled: Bool {
+  var commandMetadata: Command.Metadata? {
     switch self {
-    case let .windowFocus(command): command.meta.isEnabled
-    case let .windowTiling(command): command.meta.isEnabled
-    case let .windowManagement(command): command.meta.isEnabled
-    case let .windowTidy(command): command.meta.isEnabled
-    case let .windowSystem(command): command.meta.isEnabled
-    case let .inputSource(command): command.meta.isEnabled
-    case let .keyboardSequence(command): command.meta.isEnabled
-    case let .open(command): command.meta.isEnabled
-    case let .application(command): command.meta.isEnabled
-    case let .appFocus(command): command.meta.isEnabled
+    case let .windowFocus(command): command.meta
+    case let .windowTiling(command): command.meta
+    case let .windowManagement(command): command.meta
+    case let .windowTidy(command): command.meta
+    case let .windowSystem(command): command.meta
+    case let .inputSource(command): command.meta
+    case let .keyboardSequence(command): command.meta
+    case let .open(command): command.meta
+    case let .application(command): command.meta
+    case let .appFocus(command): command.meta
     case let .text(command):
       switch command.kind {
-      case let .insertText(insertion): insertion.meta.isEnabled
+      case let .insertText(insertion): insertion.meta
       }
-    case let .shortcut(command): command.meta.isEnabled
-    case let .script(command): command.meta.isEnabled
-    case let .mouse(command): command.meta.isEnabled
-    case let .menuBar(command): command.meta.isEnabled
-    case let .uiElement(command): command.meta.isEnabled
-    case let .runWorkflow(command): command.meta.isEnabled
+    case let .shortcut(command): command.meta
+    case let .script(command): command.meta
+    case let .mouse(command): command.meta
+    case let .menuBar(command): command.meta
+    case let .uiElement(command): command.meta
+    case let .runWorkflow(command): command.meta
     case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata), let .dismissNotification(metadata),
          let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
-      metadata.isEnabled
+      metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
-      true
+      nil
     }
   }
 
   func enablingMetadata() -> Self {
-    guard !isMetadataEnabled else { return self }
+    guard commandMetadata?.isEnabled == false else { return self }
 
     func enable(_ metadata: Command.Metadata) -> Command.Metadata {
       var metadata = metadata

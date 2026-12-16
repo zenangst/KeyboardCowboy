@@ -39,6 +39,8 @@ final class KeyboardActivation {
   private var guardedInputIDs: Set<String> = []
   private var requiredModes: [String: LegacyUserModeState.Key] = [:]
   private var inactiveModeIDs: Set<String> = []
+  private var inactiveFallbacks: [String: (mode: LegacyUserModeState.Key, route: ConfigurationFile.ImportedKeyboardRoute)] = [:]
+  private var runInactive: (@MainActor (String, NSRunningApplication, UUID) async -> Void)?
   private var modeOverrides: [String: String] = [:]
   private var modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)?
   private var pinnedWindowIDs: Set<String> = []
@@ -165,6 +167,7 @@ final class KeyboardActivation {
     runMatchedMenu: (@MainActor (String, NSRunningApplication) async -> Void)? = nil,
     runWindow: (@MainActor (String, NSRunningApplication, CGWindowID) async -> Void)? = nil,
     modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil,
+    runInactive: (@MainActor (String, NSRunningApplication, UUID) async -> Void)? = nil,
   ) {
     clearBinding(replayLeader: true)
     defer { refreshTap() }
@@ -173,7 +176,8 @@ final class KeyboardActivation {
     let routes = file.keyboardActivations(activeModeID: activeModeID)
     if let document, let location = shellLocation, location.isDefault, let runShell,
        let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
-       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    {
       for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
         if let prefixes = review.binding?.scopedScriptPrefixes {
           scopedScriptRoots.formUnion(prefixes.values.map(\.signature))
@@ -192,10 +196,19 @@ final class KeyboardActivation {
     guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes || !shellReviews.isEmpty, checkPermissions() else { return }
 
     if routes.contains(where: { $0.originalKey != nil }) || file.hasImportedKeyboardRoutes,
-       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
+       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    {
       originalLayout = layout
       var sharedRules: [KeyboardTriggers.Rule] = []
-      let approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
+      var approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
+      if let configuration = file.configurations.first, modeActivation != nil {
+        let fallbacks = file.inactiveModeFallbacks(layout: layout, approved: approved)
+        for (id, fallback) in fallbacks where fallback.route.suppressForwardedRepeats == true || runInactive != nil {
+          inactiveFallbacks[id] = (.init(configurationID: configuration.id, modeID: fallback.mode), fallback.route)
+          approved[id] = fallback.route
+        }
+        self.runInactive = runInactive
+      }
       self.switchLastApp = switchLastApp
       lastAppIDs = Set(approved.compactMap { $0.value.peeksLastApplication ? $0.key : nil })
       playbackRoutes = approved.filter(\.value.usesPlaybackEdges)
@@ -206,6 +219,7 @@ final class KeyboardActivation {
         inactiveModeIDs = Set(approved.compactMap { $0.value.desktopFallback != nil ? $0.key : nil })
         for (id, route) in approved {
           guard let owner = route.modeLaunch?.ownerID, let mode = requiredModes[id] else { continue }
+
           modeOverrides[owner] = id
           requiredModes[owner] = mode
         }
@@ -215,7 +229,7 @@ final class KeyboardActivation {
       macroIDs = Set(approved.compactMap { $0.value.navigationMacro != nil ? $0.key : nil })
       pinnedWindowIDs.formUnion(macroIDs)
       guardedInputIDs = Set(approved.compactMap { id, route in
-        route.focusBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
+        route.wrapperOpen != nil || route.relocatedOpen != nil || route.focusBridge != nil || route.spaceBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
           route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
           ((route.systemAction != nil || route.prefixHoldMilliseconds != nil) && route.claimsSharedPrefix == true) ? id : nil
       })
@@ -262,7 +276,8 @@ final class KeyboardActivation {
            workflow.commands.count == 1,
            case let .windowFocus(command) = workflow.commands[0].content,
            [.moveFocusToNextWindowOnLeft, .moveFocusToNextWindowOnRight,
-            .moveFocusToNextWindowUpwards, .moveFocusToNextWindowDownwards].contains(command.kind) {
+            .moveFocusToNextWindowUpwards, .moveFocusToNextWindowDownwards].contains(command.kind)
+        {
           heldFocusIDs.insert(workflow.id)
         }
         guard let route = approved[workflow.id], route.keys.count == 1, route.allowedBundles.isEmpty,
@@ -306,7 +321,7 @@ final class KeyboardActivation {
       if !incoming.isEmpty {
         incomingSession = .init(matcher: .init(rules: incoming), timeout: Self.sequenceTimeout)
       }
-      rebinding.replace(with: approved.filter { canReplay || $0.value.dispatchesRepeat != true })
+      rebinding.replace(with: approved.filter { canReplay || $0.value.dispatchesRepeat != true }, inactiveModes: inactiveFallbacks.mapValues(\.mode))
       importedSession = Self.importedSession(routes: approved)
       original.routes = routes.compactMap { route in
         guard let key = route.originalKey, layout.keyCode(for: key) == Int(route.chord.keyCode) else { return nil }
@@ -700,6 +715,7 @@ final class KeyboardActivation {
                     !forwardsContinuation(), !requiresRemapping || isRemapping else { return false }
             }
             guard Self.signature(for: event)?.flags == repeatBinding.flags else { return false }
+
             if let route = sharedDestinations[repeatBinding.id]?.importedKeyboardRoute, route.menuHoldDuration != nil,
                route.keys.last?.flags != event.event.flags.rawValue { return false }
 
@@ -752,7 +768,8 @@ final class KeyboardActivation {
       if event.type == .keyUp, let key = PeekKey(event) { heldRepeats.removeValue(forKey: key) }
       if physicalDown, event.logicalKeyCode == kVK_Tab,
          event.event.flags.contains(.maskControl), !secureInput(),
-         matchShared(event, false) {
+         matchShared(event, false)
+      {
         ownedTabDown()
         return false
       }
@@ -803,7 +820,7 @@ final class KeyboardActivation {
       if matchShared(event, true) { return finishMatch(event, false) }
       if rebinding.isInstalled || rebinding.isDraining {
         let disposition = rebinding.receive(event, bundle: frontmost()?.bundleIdentifier,
-                                            secure: secureInput(),
+                                            secure: secureInput(), modeActivation: modeActivation,
                                             mayBegin: !isContinuation && !forwardsContinuation() && (!requiresRemapping || isRemapping) && pending == nil && peek == nil && binding?.matcher.pendingChordCount == 0
                                               && importedSession?.hasPendingPrefix != true && originalLayout?.isCurrent == true)
         switch disposition {
@@ -892,7 +909,7 @@ final class KeyboardActivation {
         let forwards = match(event, rawSignature: rawSignature, physicalFlags: physicalFlags, isContinuation: isContinuation)
         matchesForward = finishMatch(event, forwards)
         if rebinding.observesForwardedPresses, forwards, matchesForward, physicalDown, !isContinuation, let app = frontmost() {
-          rebinding.observeForwardedPress(event, bundle: app.bundleIdentifier,
+          rebinding.observeForwardedPress(event, bundle: app.bundleIdentifier, modeActivation: modeActivation,
                                           eligible: physicalFlags == event.event.flags && isPhysicalPrefixEvent(event, app: app))
         }
         if event.type == .keyUp {
@@ -989,7 +1006,8 @@ final class KeyboardActivation {
     let heldCandidate = pressedLeader != nil || heldRoots.contains(signature)
     if let bundle = app.bundleIdentifier,
        let route = guardedHoldRoots[binding?.matcher.pressedLeader ?? signature]?.first(where: { $0.leaderKey == true && $0.matchesScope(bundle) }),
-       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(route.keys[0].signature, bundle: bundle) {
+       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(route.keys[0].signature, bundle: bundle)
+    {
       abandonSequence(replay: false)
       return true
     }
@@ -1013,7 +1031,8 @@ final class KeyboardActivation {
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
          var session = importedSession,
          case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier).match,
-         desktopIDs.contains(id) || heldFocusPending && tabDecorated && heldFocusIDs.contains(id) {
+         desktopIDs.contains(id) || heldFocusPending && tabDecorated && heldFocusIDs.contains(id)
+      {
         importedSession = session
         nextDesktops.append(id)
         if let code = UInt16(exactly: event.keyCode) {
@@ -1026,7 +1045,8 @@ final class KeyboardActivation {
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
          var session = importedSession,
          case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier).match,
-         heldFocusIDs.contains(id) {
+         heldFocusIDs.contains(id)
+      {
         importedSession = session
         if let code = UInt16(exactly: event.keyCode) {
           leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
@@ -1044,7 +1064,8 @@ final class KeyboardActivation {
     { return disposition == .passThrough }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
-                               layoutIsCurrent: originalLayout?.isCurrent == true) {
+                               layoutIsCurrent: originalLayout?.isCurrent == true)
+    {
       enqueue(id, pid: app.processIdentifier, run: run)
       return false
     }
@@ -1058,7 +1079,8 @@ final class KeyboardActivation {
     }
 
     if decision.disposition == .suppress, decision.match != .unavailable, decision.match == .partial || !leader.prefix.isEmpty,
-       !canPost() {
+       !canPost()
+    {
       abandonSequence(replay: false)
       return true
     }
@@ -1119,6 +1141,12 @@ final class KeyboardActivation {
     }
 
     let wasHeld = importedSession?.hasHeldPrefix == true
+    // Owned repeats were consumed upstream. A stray repeat must not seed previousExact.
+    if event.isRepeat, importedSession?.hasPendingPrefix != true, let bundle = app.bundleIdentifier,
+       inactiveFallbacks.values.contains(where: { $0.route.keys.first?.signature == signature && $0.route.matchesScope(bundle) })
+    {
+      return .passThrough
+    }
     let mayHold = physical && event.type == .keyDown && importedHoldRoots.contains(signature) && isPhysicalHoldEvent(event, app: app) &&
       canBeginGuardedHold(signature, bundle: app.bundleIdentifier)
     let decision = importedSession?.keyDown(signature, isRepeat: event.isRepeat, bundle: app.bundleIdentifier,
@@ -1133,6 +1161,26 @@ final class KeyboardActivation {
               beginLastApplication(id, event: event, app: app) else { return .passThrough }
 
         return .suppress
+      }
+      if let mode = inactiveFallbacks[id]?.mode {
+        importedSession?.reset()
+        guard !event.isRepeat, !isContinuation, pending == nil, let runInactive,
+              let physicalFlags, Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
+              isPhysicalPrefixEvent(event, app: app), let key = PeekKey(event), let bundle = app.bundleIdentifier,
+              let generation = modeActivation?(mode, false) else { return .passThrough }
+
+        if decision?.disposition == .suppress {
+          leader.own(keyCode: signature.keyCode, keyboardType: key.keyboardType, sourcePID: 0)
+        } else {
+          rebinding.observeInactivePress(key, mode: mode, generation: generation, bundle: bundle)
+        }
+        enqueue(id, pid: app.processIdentifier) { [weak self] id, _ in
+          guard let self, modeActivation?(mode, false) == generation, frontmost() == app,
+                originalLayout?.isCurrent == true else { return }
+
+          await runInactive(id, app, generation)
+        }
+        return decision?.disposition
       }
       if let mode = requiredModes[id] {
         // Resolve the owner once. A mode change cancels this press instead of rerouting it.
@@ -1326,6 +1374,8 @@ final class KeyboardActivation {
     guardedInputIDs.removeAll()
     requiredModes.removeAll()
     inactiveModeIDs.removeAll()
+    inactiveFallbacks.removeAll()
+    runInactive = nil
     modeOverrides.removeAll()
     modeActivation = nil
     pinnedWindowIDs.removeAll()
@@ -1476,7 +1526,8 @@ final class KeyboardActivation {
         await run(next.id, next.target.processIdentifier)
       }
       while !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(), checkPermissions(),
-            let app = frontmost() {
+            let app = frontmost()
+      {
         await run(nextDesktops.removeFirst(), app.processIdentifier)
       }
     }

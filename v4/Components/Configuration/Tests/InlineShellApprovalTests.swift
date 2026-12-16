@@ -2,9 +2,42 @@ import Commands
 @testable import Configuration
 import CryptoKit
 import Foundation
+import KeyCodeSystem
 import Testing
 
 struct InlineShellApprovalTests {
+  @MainActor @Test func `reviewing new script eligibility preserves only the prior keyboard grant`() async throws {
+    let fixture = try Fixture()
+    let legacy = fixture.home.appending(path: "legacy.json")
+    let source = #"""
+    [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
+      {"id":"workflow","name":"Prior","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"p","modifiers":["fn"]}]}},"commands":[\#(Fixture.legacyPayload)]},
+      {"id":"owner","name":"Folder","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}},
+       "commands":[{"openCommand":{"path":"/","meta":{"id":"folder","name":"Folder","enabled":true}}}]},
+      {"id":"leaf","name":"New","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"g"},{"key":"b"}]}},
+       "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"printf fixture"}},"meta":{"id":"second","name":"New","enabled":true}}}]}
+    ]}]}]
+    """#
+    try Data(source.utf8).write(to: legacy)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
+    let document = try ConfigurationWriter.saveImport(draft, at: fixture.location, approveAll: true)
+    let grant = try #require(InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: Fixture.address, commandID: "first"))
+    try InlineShellApproval.approve(grant, at: fixture.location)
+    let store = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    let before = try Data(contentsOf: store)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let file = try #require(document.file)
+    let preview = try file.previewOriginalKeyboardTrigger(at: .init(configurationID: "config", groupID: "group", workflowID: "owner"), layout: layout)
+    #expect(preview.newShellProposals.map(\.workflowID) == ["leaf"])
+    let edit = try await ConfigurationWriter.prepareEdit(in: document) { $0 = preview.file }
+    try ConfigurationWriter.save(edit, at: fixture.location)
+    let approval = try await ConfigurationWriter.prepareActivationApproval(in: edit.document)
+    try ConfigurationWriter.save(approval, at: fixture.location)
+    #expect(try Data(contentsOf: store) == before)
+    #expect(!FileManager.default.fileExists(atPath: fixture.sidecar.path))
+    #expect(Set(InlineShellApproval.approvedKeyboardReviews(in: approval.document, at: fixture.location).keys) == ["workflow"])
+  }
+
   @Test(arguments: [true, false])
   func `review follows the executable path across file edits`(pathSource: Bool) async throws {
     let fixture = try Fixture()

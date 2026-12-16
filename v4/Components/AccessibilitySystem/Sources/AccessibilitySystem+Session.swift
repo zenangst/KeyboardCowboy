@@ -109,18 +109,8 @@ public extension AccessibilitySystem {
     }
 
     public func processIdentifier(of element: Element) throws -> pid_t {
-      let operation = "AXUIElementGetPid"
-      guard let native = try handle(for: element).native else {
-        throw Failure(.invalidElement, operation: operation)
-      }
-
-      var pid: pid_t = 0
-      let status = AXUIElementGetPid(native, &pid)
+      let pid = try transport.processIdentifier(of: handle(for: element))
       try checkpoint()
-      guard status == .success, pid > 0 else {
-        throw Failure(.invalidElement, operation: operation, rawAXStatus: status.rawValue)
-      }
-
       return pid
     }
 
@@ -483,6 +473,13 @@ public extension AccessibilitySystem {
       fileprivate let field: Handle
       fileprivate let window: Handle
       fileprivate var selection: String?
+      fileprivate var selectionRange: NSRange?
+    }
+
+    private func ownsTextFocus(_ field: Element, in window: Element) throws -> Bool {
+      let pid = try processIdentifier(of: application)
+      return try processIdentifier(of: window) == pid && processIdentifier(of: field) == pid &&
+        focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
     }
 
     public func textFocus(in window: Element, capturingSelection: Bool = false) throws -> TextFocus? {
@@ -495,20 +492,26 @@ public extension AccessibilitySystem {
 
       var focus = try TextFocus(queue: queue, application: handle(for: application), field: handle(for: field), window: handle(for: window))
       if capturingSelection {
-        guard try focusedWindow() == window, try focusedElementInApplication() == field else { return nil }
+        guard try ownsTextFocus(field, in: window) else { return nil }
 
+        let range = try read(.selectedTextRange, of: field)
         let value = try read(.selectedText, of: field)
-        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard range.location >= 0, range.location != NSNotFound, range.length == value.utf16.count,
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
               try matchesTextFocus(focus, in: window), try focusedWindow() == window,
-              try read(.selectedText, of: field).utf8.elementsEqual(value.utf8) else { return nil }
+              try read(.selectedText, of: field).utf8.elementsEqual(value.utf8),
+              try read(.selectedTextRange, of: field) == range, try ownsTextFocus(field, in: window) else { return nil }
 
         focus.selection = value
+        focus.selectionRange = range
       }
       return focus
     }
 
     public struct AddressTransition: @unchecked Sendable {
+      public let id = UUID()
+      fileprivate let profile: UUID
       fileprivate let source: WindowIdentity
       fileprivate let field: Handle
       fileprivate let windows: Set<Handle>
@@ -520,7 +523,8 @@ public extension AccessibilitySystem {
       return unique.count == handles.count ? unique : nil
     }
 
-    public func pendingAddressTransition(from source: TextFocus) throws -> AddressTransition? {
+    /// The profile identity must come from an independent mapping, never the menu title.
+    public func pendingAddressTransition(from source: TextFocus, profile: UUID) throws -> AddressTransition? {
       guard try matchesSelectionSearch(after: source, menuSucceeded: false),
             let window = try focusedWindow(), try handle(for: window) == source.window,
             try handle(for: focusedElement()) == source.field, try attachedSheets(of: window).isEmpty,
@@ -528,31 +532,32 @@ public extension AccessibilitySystem {
             try uniqueWindowHandles() == before, try matchesSelectionSearch(after: source, menuSucceeded: false),
             try handle(for: focusedElement()) == source.field else { return nil }
 
-      return try AddressTransition(source: windowIdentity(window), field: source.field, windows: before)
+      return try AddressTransition(profile: profile, source: windowIdentity(window), field: source.field, windows: before)
     }
 
     /// Read-only. The provider must independently identify the requested profile's window and address field.
     public func matchesNewAddressField(after transition: AddressTransition, owns: (Element) throws -> Bool,
-                                       destination: () throws -> (window: Element, field: Element)?) throws -> Bool
+                                       destination: () throws -> (transition: UUID, profile: UUID, window: Element, field: Element)?) throws -> Bool
     {
       guard transition.source.queue === queue, try handle(for: application) == transition.source.application,
-            let expected = try destination(), let toolbar = try parent(of: expected.field) else { return false }
+            let expected = try destination(), expected.transition == transition.id, expected.profile == transition.profile,
+            let toolbar = try parent(of: expected.field) else { return false }
 
       func matches() throws -> Bool {
         let window = expected.window, field = expected.field
         let id = try handle(for: window)
-        guard try owns(window), try owns(toolbar), try owns(field),
+        guard try owns(window), try owns(toolbar), try owns(field), try ownsTextFocus(field, in: window),
+              try processIdentifier(of: toolbar) == processIdentifier(of: application),
               !transition.windows.contains(id), try uniqueWindowHandles() == transition.windows.union([id]),
               try focusedWindow() == window, try read(.role, of: window) == .window,
               try attachedSheets(of: window).isEmpty, try handle(for: field) != transition.field,
-              try focusedElementInApplication() == field, try focusedElement() == field,
               try isEmptySearchField(field, in: window),
               try parent(of: field) == toolbar, try read(.role, of: toolbar).rawValue == kAXToolbarRole,
               try parent(of: toolbar) == window, try self.window(containing: toolbar) == window,
               try children(of: window).filter({ $0 == toolbar }).count == 1,
               try children(of: toolbar).filter({ $0 == field }).count == 1 else { return false }
 
-        return try focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
+        return try ownsTextFocus(field, in: window) && processIdentifier(of: toolbar) == processIdentifier(of: application)
       }
       guard try matches(), let current = try destination(), current == expected else { return false }
 
@@ -570,7 +575,7 @@ public extension AccessibilitySystem {
             let window = try focusedWindow(), try handle(for: window) == previous.window,
             let field = try focusedElementInApplication(), try handle(for: field) != previous.field,
             try isEmptySearchField(field, in: window),
-            try focusedWindow() == window, try focusedElementInApplication() == field else { return nil }
+            try ownsTextFocus(field, in: window) else { return nil }
 
       return try (field, TextFocus(queue: queue, application: previous.application, field: handle(for: field), window: previous.window))
     }
@@ -581,7 +586,7 @@ public extension AccessibilitySystem {
             try read(.subrole, of: field) == kAXSearchFieldSubrole,
             try read(.textValue, of: field).utf8.elementsEqual(value.utf8) else { return false }
 
-      return try focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
+      return try ownsTextFocus(field, in: window)
     }
 
     public func matchesSelectionSearch(after source: TextFocus, menuSucceeded: Bool) throws -> Bool {
@@ -591,7 +596,7 @@ public extension AccessibilitySystem {
             let current = try textFocus(in: window, capturingSelection: !menuSucceeded) else { return false }
 
       if !menuSucceeded {
-        return current.field == source.field && current.selection?.utf8.elementsEqual(selection.utf8) == true
+        return current.field == source.field && current.selectionRange == source.selectionRange && current.selection?.utf8.elementsEqual(selection.utf8) == true
       }
       return try current.field != source.field && matchesSearchValue(selection, focus: current)
     }

@@ -7,6 +7,19 @@ extension AccessibilitySystem {
       Handle(native: AXUIElementCreateApplication(pid))
     }
 
+    func processIdentifier(of handle: Handle) throws -> pid_t {
+      let operation = "AXUIElementGetPid"
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: operation) }
+
+      var pid: pid_t = 0
+      let status = AXUIElementGetPid(native, &pid)
+      guard status == .success, pid > 0 else {
+        throw Failure(.invalidElement, operation: operation, rawAXStatus: status.rawValue)
+      }
+
+      return pid
+    }
+
     func focusedElement() throws -> Handle {
       let name = kAXFocusedUIElementAttribute
       let system = AXUIElementCreateSystemWide()

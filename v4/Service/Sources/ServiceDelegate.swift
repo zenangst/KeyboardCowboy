@@ -69,7 +69,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-    if runSmokeIfRequested(arguments) { return }
+      if runSmokeIfRequested(arguments) { return }
     #endif
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
@@ -368,6 +368,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         }
       },
       modeActivation: { [weak self] key, enabled in self?.runner.legacyUserModes.generation(key, enabled: enabled) },
+      runInactive: { [weak self] id, app, generation in
+        guard let self else { return }
+
+        do throws(ServiceIPC.Failure) {
+          _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                   matchedApplication: app, inactiveGeneration: generation)
+        } catch {
+          log.info("Inactive fallback did not run: \(error.rawValue, privacy: .public)")
+        }
+      },
     )
   }
 

@@ -94,7 +94,10 @@ extension SidebarSplit {
                 case let .invalid(message):
                   reason = message
                 case .unsupported:
-                  reason = "Unsupported command: \(command.kind ?? "Unknown")"
+                  let alternative = command.kind == "scriptCommand" && command.isEffectivelyEnabled ? layout.flatMap {
+                    file.selectionSearchAlternative(at: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id), layout: $0)
+                  } : nil
+                  reason = "Unsupported command: \(command.kind ?? "Unknown")" + (alternative.map { ". \($0)" } ?? "")
                 case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
                   reason = "Legacy Workspace commands cannot run in v4."
                 case let .shortcut(shortcut) where UUID(uuidString: shortcut.shortcutIdentifier) == nil:

@@ -46,6 +46,8 @@ final class ServiceRunner {
     case originalSystem(SystemCommand.Action)
     case originalHide(Command.Application)
     case originalApplication(URL, bundleID: String)
+    case relocatedOpen(ConfigurationFile.RelocatedOpen)
+    case wrapperOpen(ConfigurationFile.WrapperOpen)
     case originalMenuBar(Command.MenuBar)
     case launchForHandoff(Command.Application)
     case originalApplicationOpen(Command.Application, requiresRegisteredURL: Bool = false)
@@ -134,7 +136,7 @@ final class ServiceRunner {
 
     var switchesSpace: Bool {
       switch self {
-      case .space, .lastFocusedWindow(acrossSpaces: true): true
+      case .space, .wrapperOpen, .lastFocusedWindow(acrossSpaces: true): true
       case let .runWorkflow(_, steps): steps.contains { $0.payload.switchesSpace }
       default: false
       }
@@ -204,7 +206,8 @@ final class ServiceRunner {
   private let presentSwitcher: @MainActor (NSRunningApplication, @escaping () -> Bool) -> WindowSwitcherPicker?
   private(set) var configuration: ConfigurationDocument?
   private var configurationRevision = 0
-  private var originalRoutes: (layout: KeyCodeSystem.Layout.LegacyShortcutLookup, routes: [String: ConfigurationFile.ImportedKeyboardRoute])?
+  private var originalRoutes: (layout: KeyCodeSystem.Layout.LegacyShortcutLookup, routes: [String: ConfigurationFile.ImportedKeyboardRoute],
+                               inactive: [String: (route: ConfigurationFile.ImportedKeyboardRoute, mode: String)])?
   private var heldWorkflowIDs: Set<String> = []
   // A fresh token prevents a pending run from surviving pause and resume.
   private var workflowSession: UUID? = UUID()
@@ -294,7 +297,8 @@ final class ServiceRunner {
     if originalRoutes?.layout.isCurrent != true {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return nil }
 
-      originalRoutes = (layout, file.approvedImportedKeyboardRoutes(layout: layout))
+      let approved = file.approvedImportedKeyboardRoutes(layout: layout)
+      originalRoutes = (layout, approved, file.inactiveModeFallbacks(layout: layout, approved: approved))
     }
     return originalRoutes?.routes
   }
@@ -345,7 +349,8 @@ final class ServiceRunner {
   }
 
   func pressPeek(_ command: Command.Application,
-                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed? {
+                 from source: NSRunningApplication) async -> KeyboardActivation.Peek.Pressed?
+  {
     guard let workflowSession else { return nil }
 
     let workspace = NSWorkspace.shared
@@ -593,9 +598,9 @@ final class ServiceRunner {
             if step.metadata.id == handoff.copy.meta.id { _ = try approval.approvedSource() }
           }
           if let isCurrent = state.handoffIsCurrent {
-            if step.metadata.id != request.steps.first?.metadata.id, case .keyboardSequence = step.payload
-            {
+            if step.metadata.id != request.steps.first?.metadata.id, case .keyboardSequence = step.payload {
               guard state.lastStepChanged else { return .init(context: context, output: "") }
+
               if let check = state.checkSelectionSearch {
                 guard !secureInput(), try await check(true), hasAccessibility(), canPost(), !secureInput() else { throw RunFailure.keyboardTargetChanged }
               }
@@ -744,6 +749,23 @@ final class ServiceRunner {
             changed = try await openDestination(url, bundleID)
           case let .originalApplication(url, bundleID):
             changed = try await openOriginalApplication(url, bundleID)
+          case let .wrapperOpen(review):
+            guard let current = state.handoffIsCurrent, let source = state.keyboardTarget else { throw RunFailure.keyboardTargetChanged }
+
+            changed = try await review.perform(registrations: modeHost.registrations, running: modeHost.running, current: {
+              current() && hasAccessibility() && canPost() && !secureInput()
+            }, sourceFocused: { source.matches(frontmostApplication()) }, focus: { process in
+              try await ApplicationSpaceOpen.focusExistingWindow(
+                bundleID: review.identifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+                validate: { ModeLaunchHost.process($0) == process && current() && hasAccessibility() && canPost() && !secureInput() },
+              )
+            }, open: modeHost.open)
+          case let .relocatedOpen(review):
+            guard review.isCurrent(registrations: modeHost.registrations, running: modeHost.running),
+                  state.handoffIsCurrent?() == true, state.keyboardTarget?.matches(frontmostApplication()) == true,
+                  hasAccessibility(), canPost(), !secureInput() else { throw RunFailure.keyboardTargetChanged }
+
+            changed = try await openOriginalApplication(URL(filePath: review.command.application.path), review.command.application.bundleIdentifier)
           case let .launchForHandoff(command):
             let id = command.application.bundleIdentifier
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
@@ -802,7 +824,8 @@ final class ServiceRunner {
             if command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning]),
                let focused = try await ApplicationSpaceOpen.focusExistingWindow(
                  bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               ) {
+               )
+            {
               changed = focused
             } else if command.modifiers == [.switchSpace] {
               changed = try await openOriginalApplication(url, target.bundleIdentifier)
@@ -814,7 +837,8 @@ final class ServiceRunner {
                modifiers.isDisjoint(with: [.background, .hidden]),
                let focused = try await ApplicationSpaceOpen.focusExistingWindow(
                  bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               ) {
+               )
+            {
               changed = focused
             } else {
               changed = try await runApplication(action, bundleID, modifiers)
@@ -1117,6 +1141,7 @@ final class ServiceRunner {
     keyboardShell: (ConfigurationLocation, InlineShellApproval.Review)? = nil,
     matchedApplication: NSRunningApplication? = nil,
     matchedWindowID: CGWindowID? = nil,
+    inactiveGeneration: UUID? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let workflowSession else { throw .workflowsPaused }
@@ -1373,6 +1398,15 @@ final class ServiceRunner {
       // Older imports retained notified playback as opaque data. Keep manual execution unavailable.
       support = .steps([.keyboardSequence(sequence)])
     }
+    if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let review = route.wrapperOpen {
+      guard !fromEditor, !isReplay, keyboardShell == nil, let matchedApplication, matchedApplication.launchDate != nil,
+            let bundle = matchedApplication.bundleIdentifier, route.matchesScope(bundle), route.claimsSharedPrefix == true,
+            cachedOriginalRoute(id, in: file) == route, let row = workflow.commands.first(where: \.isEffectivelyEnabled) else { throw .unsupportedWorkflow }
+
+      return try await execute([.init(metadata: .init(id: row.id), payload: .wrapperOpen(review))],
+                               id: id, lane: .serial, origin: origin, savedRun: (workflowSession, configurationRevision, true, false),
+                               matchedApplication: matchedApplication, guardedPlayback: true).outcome
+    }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
 
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let mode = route.disableModeID {
@@ -1427,18 +1461,31 @@ final class ServiceRunner {
 
     let keyboardPair = fromOriginalBinding && !isReplay && workflow.importedKeyboardRoute?.keyboardPairDigest != nil
     var requiredMode: LegacyUserModeState.Key?
+    if let inactiveGeneration {
+      guard fromOriginalBinding, !fromEditor, !isReplay, keyboardShell == nil, matchedApplication?.launchDate != nil,
+            let config = file.configurations.first, cachedOriginalRoutes(in: file) != nil,
+            let fallback = originalRoutes?.inactive[id],
+            fallback.route == workflow.importedKeyboardRoute, fallback.route.replacement == nil else { throw .unsupportedWorkflow }
+
+      let key = LegacyUserModeState.Key(configurationID: config.id, modeID: fallback.mode)
+      guard legacyUserModes.generation(key, enabled: false) == inactiveGeneration else { return .noOp }
+
+      requiredMode = key
+    }
     if keyboardPair, let mode = workflow.importedKeyboardRoute?.requiredModeID {
       guard let configurationID = file.configurations.first?.id else { throw .unsupportedWorkflow }
 
       requiredMode = .init(configurationID: configurationID, modeID: mode)
     }
     let guardedPlayback = fromOriginalBinding && !isReplay &&
-      (workflow.importedKeyboardRoute?.isStandalonePlayback == true || workflow.importedKeyboardRoute?.guardedSharedPlayback == true)
+      (workflow.importedKeyboardRoute?.isStandalonePlayback == true || workflow.importedKeyboardRoute?.guardedSharedPlayback == true || workflow.importedKeyboardRoute?.relocatedOpen != nil)
     if fromOriginalBinding, let route = workflow.importedKeyboardRoute,
        keyboardPair || route.keyTap != nil || route.generatedKeyboardSequence != nil || route.application != nil || route.switchSpaceBundleIdentifier != nil ||
        route.systemAction != nil || route.applicationMenu != nil || route.textDigest != nil || workflow.originalOpenDestination != nil || workflow.originalMenuBar != nil
     {
-      let routeMatches = if keyboardPair || route.generatedKeyboardSequence != nil || route.textDigest != nil {
+      let routeMatches = if inactiveGeneration != nil {
+        originalRoutes?.inactive[id]?.route == route
+      } else if keyboardPair || route.generatedKeyboardSequence != nil || route.textDigest != nil {
         cachedOriginalRoute(id, in: file) == route
       } else {
         (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
@@ -1492,6 +1539,11 @@ final class ServiceRunner {
       var meta = sequence.meta
       meta.delay = nil
       steps = [.init(metadata: meta, payload: .originalKeyTap(key))]
+    } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let review = route.relocatedOpen {
+      guard !fromEditor, !isReplay, matchedApplication?.launchDate != nil, let bundle = matchedApplication?.bundleIdentifier,
+            route.matchesScope(bundle), cachedOriginalRoute(id, in: file) == route else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: review.command.meta, payload: .relocatedOpen(review))]
     } else if fromOriginalBinding, let command = workflow.importedKeyboardRoute?.application {
       guard !isReplay, command == workflow.originalHideApplication else { throw .unsupportedWorkflow }
 
@@ -1506,6 +1558,11 @@ final class ServiceRunner {
       } else {
         steps = [.init(metadata: command.meta, payload: .application(.open, bundleID: target, modifiers: [.switchSpace]))]
       }
+    } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let bridge = route.spaceBridge {
+      guard !fromEditor, !isReplay, keyboardShell == nil, matchedApplication?.launchDate != nil,
+            cachedOriginalRoute(id, in: file) == route, let row = workflow.commands.first else { throw .unsupportedWorkflow }
+
+      steps = [.init(metadata: .init(id: row.id), payload: Self.navigationAction(bridge.action))]
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, route.focusBridge != nil {
       guard !fromEditor, !isReplay, keyboardShell == nil, matchedApplication?.launchDate != nil,
             cachedOriginalRoute(id, in: file) == route, let kind = route.windowFocusKind, let row = workflow.commands.first else { throw .unsupportedWorkflow }
@@ -1519,6 +1576,7 @@ final class ServiceRunner {
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let action = route.systemAction {
       guard !route.peeksLastApplication, !isReplay, let original = workflow.originalSystemAction, action == original.kind,
             let effect = SystemCommand.Action(rawValue: action) else { throw .unsupportedWorkflow }
+
       if route.claimsSharedPrefix == true, matchedApplication?.launchDate == nil { throw .unsupportedWorkflow }
 
       steps = [.init(metadata: original.meta, payload: .originalSystem(effect))]
@@ -1570,7 +1628,8 @@ final class ServiceRunner {
       let action = workflow.importedKeyboardRoute?.newWindowTiling.map { Action.openAndTileNewWindow(sequence, $0) } ?? .keyboardSequence(sequence)
       steps = [.init(metadata: sequence.meta, payload: action)]
     } else if fromOriginalBinding, !isReplay, let route = workflow.importedKeyboardRoute, route.keys.count > 1,
-              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
+              let command = workflow.originalApplicationSequenceOpen, route.claimsSharedPrefix == true || !command.modifiers.isEmpty
+    {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
             file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
             let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),
@@ -1593,7 +1652,8 @@ final class ServiceRunner {
     }
     let approvedKeyboardPlayback = if case .keyboardTrigger = origin, !isReplay,
                                       heldWorkflowIDs.contains(id) || (fromOriginalBinding && workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil),
-                                      steps.count == 1, case .keyboardSequence = steps[0].payload {
+                                      steps.count == 1, case .keyboardSequence = steps[0].payload
+    {
       true
     } else { false }
     guard origin == .manual || windowSteps != nil || approvedKeyboardPlayback || keyboardPair || keyboardShell != nil || !steps.contains(where: \.payload.requiresManualOrigin) else {
@@ -1603,7 +1663,7 @@ final class ServiceRunner {
     let approvals = steps.flatMap(\.payload.inlineShellApprovals)
     let changesLegacyUserModes = steps.contains { $0.payload.changesLegacyUserModes }
     let shouldRecord: Bool = switch origin {
-    case .manual, .keyboardTrigger: windowSteps == nil && !keyboardPair && !guardedPlayback && !isReplay && approvals.isEmpty && workflow.hasOnlyRepeatableCommands
+    case .manual, .keyboardTrigger: inactiveGeneration == nil && windowSteps == nil && !keyboardPair && !guardedPlayback && !isReplay && approvals.isEmpty && workflow.hasOnlyRepeatableCommands
     case .applicationTrigger: false
     }
     return try await execute(
@@ -1617,6 +1677,7 @@ final class ServiceRunner {
       inlineShellApprovals: approvals,
       matchedApplication: matchedApplication, matchedWindowID: windowSteps == nil ? nil : matchedWindowID,
       guardedPlayback: keyboardPair || guardedPlayback, requiredMode: requiredMode,
+      modeEnabled: inactiveGeneration == nil,
     ).outcome
   }
 
@@ -1904,7 +1965,7 @@ final class ServiceRunner {
           pinnedWebApp = process
         }
       }
-      if pinnedWebApp != nil || reviewedShortcut || launchesForHandoff || matchedWindowID != nil || guardedPlayback || inlineShellApprovals.first?.review.copyHandoff != nil ||
+      if requiredMode != nil || pinnedWebApp != nil || reviewedShortcut || launchesForHandoff || matchedWindowID != nil || guardedPlayback || inlineShellApprovals.first?.review.copyHandoff != nil ||
         inlineShellApprovals.first?.review.requiresPinnedKeyboardTarget == true
       {
         state.handoffIsCurrent = { [weak self, webApp = pinnedWebApp, revision = savedRun.revision, session = savedRun.session] in

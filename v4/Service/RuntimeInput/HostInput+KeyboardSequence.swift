@@ -115,12 +115,9 @@ extension HostInput {
     }
   }
 
-  @MainActor
-  static func playKeyboardSequence(
-    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?, layoutIsCurrent: () -> Bool,
-    stillFocused: () async throws -> Bool, postPair: (UInt16, CGEventFlags) throws -> Void,
-  ) async throws -> Bool {
-    try Task.checkCancellation()
+  package static func resolveKeyboardSequence(
+    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
+  ) throws -> [(code: UInt16, flags: CGEventFlags)] {
     guard sequence.isValid else { throw SequenceFailure.invalidSequence }
 
     let pairs: [(UInt16, CGEventFlags)]
@@ -141,6 +138,17 @@ extension HostInput {
         return (key.keyCode, KeyCodeSystem.keypad.contains(Int(key.keyCode)) ? flags.union(.maskNumericPad) : flags)
       }
     }
+    return pairs
+  }
+
+  @MainActor
+  static func playKeyboardSequence(
+    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?, layoutIsCurrent: () -> Bool,
+    stillFocused: () async throws -> Bool, postPair: (UInt16, CGEventFlags) throws -> Void,
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    let pairs = try resolveKeyboardSequence(sequence, lookup: lookup)
+    let playback = sequence.layoutPlayback
     let submitted = try await postSequence(pairs, sleep: {
       if playback == nil { try await Task.sleep(for: .milliseconds(150)) }
     }, stillFocused: stillFocused) { code, flags in

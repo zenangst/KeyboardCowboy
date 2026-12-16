@@ -165,7 +165,7 @@ public extension ConfigurationFile {
             let support = executionSupport(for: workflow)
             if workflow.importedKeyboardRoute?.modeLaunch != nil {
               keyboardOnly.append(row)
-            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil || workflow.importedKeyboardRoute?.focusBridge != nil {
+            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil || workflow.importedKeyboardRoute?.focusBridge != nil || workflow.importedKeyboardRoute?.spaceBridge != nil || workflow.importedKeyboardRoute?.wrapperOpen?.usesBridge == true {
               keyboardOnly.append(row)
               if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty { requiresShellApproval.append(row) }
             } else if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {

@@ -122,7 +122,17 @@ extension SidebarSplit {
             Text("Original keyboard trigger: \(route.keys.map(\.display).joined(separator: ", then ")).")
               .font(.caption)
           }
-          if let launch = route.modeLaunch, let mode = route.requiredModeID {
+          if let review = route.wrapperOpen {
+            if route.isApplicationBridgeLeaf {
+              Text("Requires an independently active prefix. Replaces only this shortcut’s automatic script proposal.").font(.caption)
+            } else {
+              Text("Consumes the first key as a prefix.").font(.caption)
+            }
+            Text("Opens \(review.wrapper.path) with Switch Space once per press in \(route.scopeDescription). No repeat, release action or shell approval.").font(.caption)
+            if let path = review.original { Text("Replaces \(path) for this shortcut only.").font(.caption) }
+          } else if let review = route.relocatedOpen {
+            Text("Keyboard only in \(route.scopeDescription): opens \(review.command.application.bundleIdentifier) at \(review.command.application.path) instead of \(review.original). The manual command stays unchanged.").font(.caption)
+          } else if let launch = route.modeLaunch, let mode = route.requiredModeID {
             Text("Only while session mode \(mode) is active: replaces the Desktop shortcut, sends \(launch.output.display) twice, then opens these apps in order unless already running. No repeat or release action.").font(.caption)
             Text(launch.applications.joined(separator: "\n")).font(.caption)
             Text("Requires the reviewed Desktop owner. When the mode is off, its shortcut is unchanged.").font(.caption)
@@ -231,6 +241,16 @@ extension SidebarSplit {
             Text("The shortcut is consumed even if the button is missing, disabled or ambiguous.").font(.caption)
           } else if route.menuNoticeDigest != nil {
             Text("Selects the menu item once in \(route.scopeDescription). Shows the saved literal message as a Notification only on success. The script is preserved, not run or approved.").font(.caption)
+          } else if let bridge = route.spaceBridge {
+            switch bridge.action {
+            case .nextSpace: Text("Switches to the next Space, wrapping at the end.").font(.caption)
+            case .previousSpace: Text("Switches to the previous Space, wrapping at the start.").font(.caption)
+            case .backSpace: Text("Returns to the last visited Space.").font(.caption)
+            case let .desktop(number): Text("Switches to Desktop \(number).").font(.caption)
+            case let .moveWindowToDesktop(number): Text("Moves the focused window to Desktop \(number) and follows it.").font(.caption)
+            default: EmptyView()
+            }
+            Text("Uses native navigation once per press. The saved script is preserved, not run or approved.").font(.caption)
           } else if route.focusBridge != nil, let kind = route.windowFocusKind {
             Text("\(String(localized: kind.focusLabel)) once per press in \(route.scopeDescription). Uses native window focus. The saved script is preserved, not run or approved.").font(.caption)
           } else if route.sharedDismissal != nil {

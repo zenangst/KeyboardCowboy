@@ -117,7 +117,7 @@ public enum Mouse {
     (try? focused()) == true || (try? selected()) == true
   }
 
-  static func textRangeFrame(
+  public static func textRangeFrame(
     at anchor: Anchor, applicationBundleIdentifier: String?, selection: () throws -> NSRange,
     bounds: (NSRange) throws -> CGRect, controlFrame: () throws -> CGRect,
   ) throws -> CGRect {

@@ -12,16 +12,18 @@ enum ApplicationSpaceOpen {
   static func focusExistingWindow(
     bundleID: String, from source: NSRunningApplication?, using spaces: Spaces.Navigator,
     history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
+    validate: (NSRunningApplication) -> Bool = { _ in true },
   ) async throws -> Bool? {
     guard Spaces.canPostSwipe else { return nil }
 
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
     guard apps.count == 1, let app = apps.first, !app.isHidden else { return nil }
+    guard validate(app) else { return false }
 
     var target = history.lastWindow(in: app)
     if target == nil { target = try? await WindowFocusTarget.preferred(in: app, using: accessibility) }
     try Task.checkCancellation()
-    guard NSWorkspace.shared.frontmostApplication == source, !app.isTerminated, !app.isHidden else { return false }
+    guard NSWorkspace.shared.frontmostApplication == source, !app.isTerminated, !app.isHidden, validate(app) else { return false }
 
     if let target, target.exists(onScreenOnly: true) {
       return try await target.focus(using: accessibility) ? true : nil
@@ -34,7 +36,7 @@ enum ApplicationSpaceOpen {
       singleWindowSpace(of: app.processIdentifier, on: start)
     }
     guard let destination, destination != start.currentID else { return nil }
-    guard try await spaces.reveal(destination, from: start) else { return false }
+    guard validate(app), try await spaces.reveal(destination, from: start), validate(app) else { return false }
 
     log.info("Reached application window's Space before activation.")
 

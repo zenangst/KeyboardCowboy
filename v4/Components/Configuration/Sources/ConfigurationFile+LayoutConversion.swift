@@ -196,6 +196,15 @@ extension ConfigurationFile {
 }
 
 extension ConfigurationDocument.Workflow {
+  func conversionDigest() throws -> Data {
+    var copy = self
+    copy.importedKeyboardRoute = nil
+    copy.reviewedLayoutConversion = nil
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return try Data(SHA256.hash(data: encoder.encode(copy)))
+  }
+
   public func needsLayoutReview(on layout: KeyCodeSystem.Layout.ShortcutLookup) -> Bool {
     guard reviewedLayoutConversion == nil, importedKeyboardRoute == nil, let input = singleInput else { return false }
 
@@ -223,15 +232,6 @@ private extension ConfigurationDocument.Workflow {
           let keys = sequence.layoutPlayback?.keys, keys.count == 1 else { return nil }
 
     return keys[0]
-  }
-
-  func conversionDigest() throws -> Data {
-    var copy = self
-    copy.importedKeyboardRoute = nil
-    copy.reviewedLayoutConversion = nil
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    return try Data(SHA256.hash(data: encoder.encode(copy)))
   }
 
   func translated(_ conversion: ConfigurationFile.LayoutConversion, layout: KeyCodeSystem.Layout.ShortcutLookup) -> Self? {

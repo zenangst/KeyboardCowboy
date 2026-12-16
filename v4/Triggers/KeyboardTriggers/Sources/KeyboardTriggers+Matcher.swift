@@ -27,6 +27,18 @@ public extension KeyboardTriggers {
       return rule?.isAvailable == true ? rule?.workflowID : nil
     }
 
+    /// Structural reachability for review, without simulating key timing or executing a destination.
+    public func canReach(_ workflowID: String, path: [Signature], frontmostBundleIdentifier: String?) -> Bool {
+      var prefix: [Signature] = []
+      for key in path {
+        prefix.append(key)
+        let decision = matchSequence(prefix, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: [], ownsPrefix: prefix.count > 1).decision
+        if prefix.count == path.count { return decision.match == .exact(workflowID) }
+        guard decision.match == .partial, decision.disposition == .suppress else { return false }
+      }
+      return false
+    }
+
     func matchSequence(
       _ signatures: [Signature], frontmostBundleIdentifier: String?, enabledModeIDs: [String], ownsPrefix: Bool = false,
       canRunWorkflow: ((String) -> Bool)? = nil,

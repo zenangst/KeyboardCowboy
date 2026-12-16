@@ -32,6 +32,7 @@ extension ConfigurationDocument.Workflow {
 extension ConfigurationFile {
   public struct WebDestinationPreview: Sendable {
     public let savedHandler: String
+    public let destination: String
     public let candidate: String
     public let matchesManifest: Bool
     public let exactClaims: [String]
@@ -47,14 +48,33 @@ extension ConfigurationFile {
     }
   }
 
-  /// Only return diagnostics. Neither the provisional nor the joint copy can be saved.
+  /// Preview never returns a savable configuration.
   public func previewWebDestination(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL,
                                     layout: KeyCodeSystem.Layout.ShortcutLookup,
                                     registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> WebDestinationPreview
   {
+    try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations).preview
+  }
+
+  /// Recheck the selected wrapper and all owners on confirmation. Keep the original workflow intact.
+  public func stagingWebShortcutCopy(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL, expectedHandler: String,
+                                     layout: KeyCodeSystem.Layout.ShortcutLookup,
+                                     registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self
+  {
+    let review = try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
+    guard review.preview.candidate == expectedHandler, let staged = review.staged else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+
+    return staged
+  }
+
+  private func webCopyReview(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL,
+                             layout: KeyCodeSystem.Layout.ShortcutLookup,
+                             registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> (preview: WebDestinationPreview, staged: Self?)
+  {
     var result = try webClaims(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
     guard result.matchesManifest, result.exactClaims.isEmpty, result.unresolved == 0,
-          var probe = try replacementCopy(at: address, wrapper: wrapper, id: result.candidate) else { return result }
+          var probe = try replacementCopy(at: address, wrapper: wrapper, id: result.candidate),
+          let copyID = probe.configurations[0].groups.last?.workflows.first?.id else { return (result, nil) }
 
     var baseline = self
     baseline.requiresActivationReview = false
@@ -63,11 +83,12 @@ extension ConfigurationFile {
     let pending = probe.approvedImportedKeyboardRoutes(layout: layout)
     let atRisk = expected.filter { pending[$0.key] != $0.value }.count
     let proposals = probe.legacyKeyboardRoutes(layout: layout, requireMarker: false)
-    let preserves = probe.stageJointRoute(address.workflowID, id: result.candidate, proposals: proposals, expected: &expected) &&
+    let preserves = probe.stageJointRoute(copyID, id: result.candidate, proposals: proposals, expected: &expected) &&
       probe.approvedImportedKeyboardRoutes(layout: layout) == expected &&
       probe.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true) == baseline.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
     result.jointReview = .init(atRisk: atRisk, preservesRoutes: preserves)
-    return result
+    probe.requiresActivationReview = true
+    return (result, preserves ? probe : nil)
   }
 
   /// Release the large workflow and route temporaries before entering the compiler on a worker stack.
@@ -110,7 +131,8 @@ extension ConfigurationFile {
         if let sequence = peer.keyboardSequenceActivation, sequence.bundleIdentifier == nil || sequence.bundleIdentifier == id {
           paths.append(sequence.chords.map { .init(keyCode: $0.keyCode, workflowModifiers: $0.modifiers) })
         }
-        if paths.contains(path) {
+        // Leader matching ignores side and transport bits. A longer path also needs this prefix.
+        if paths.contains(where: { $0.map(\.workflowSignature).starts(with: path.map(\.workflowSignature)) }) {
           exact.append(name)
           if let other = peer.archivedLiteralOpen, other.application?.bundleIdentifier == id,
              other.application?.path == wrapper.path, other.path.utf8.elementsEqual(command.path.utf8) { sameURL.append(name) }
@@ -120,7 +142,7 @@ extension ConfigurationFile {
         if paths.contains(where: { $0.dropFirst().contains(root) }) { incoming.append(name) }
       }
     }
-    return .init(savedHandler: saved, candidate: id, matchesManifest: app.coversHTTPS(command.path),
+    return .init(savedHandler: saved, destination: command.path, candidate: id, matchesManifest: app.coversHTTPS(command.path),
                  exactClaims: exact, sameURLClaims: sameURL, prefixClaims: shared, incomingClaims: incoming, unresolved: unresolved)
   }
 
@@ -130,30 +152,34 @@ extension ConfigurationFile {
           let w = configurations[0].groups[g].workflows.firstIndex(where: { $0.id == address.workflowID }) else { return nil }
 
     let group = configurations[0].groups[g]
-    var leaf = group.workflows[w]
-    guard !leaf.hasExplicitActivation, leaf.reviewedLayoutConversion == nil, leaf.commands.count == 1,
-          let row = leaf.commands.first, let command = leaf.archivedLiteralOpen else { return nil }
+    let source = group.workflows[w]
+    guard !source.hasExplicitActivation, source.reviewedQuoteLayerTap == nil, source.reviewedLayoutConversion == nil, source.commands.count == 1,
+          let row = source.commands.first, let command = source.archivedLiteralOpen else { return nil }
 
     let application = Command.Open(application: .init(bundleIdentifier: id, bundleName: wrapper.deletingPathExtension().lastPathComponent, path: wrapper.path),
-                                   path: command.path, meta: command.meta)
+                                   path: command.path, meta: command.meta.copy())
     let payload = try JSONEncoder().encode(["openCommand": application])
-    leaf.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-                             content: .open(application), legacyPayload: .init(String(decoding: payload, as: UTF8.self)))
+    let copy = ConfigurationDocument.CommandRow(id: application.meta.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+                                                content: .open(application), legacyPayload: .init(String(decoding: payload, as: UTF8.self)))
+    let leaf = ConfigurationDocument.Workflow(id: UUID().uuidString, name: source.name, isEnabled: true,
+                                              commands: [copy], execution: source.execution, trigger: source.trigger)
     guard leaf.originalOpenDestination == application else { return nil }
 
-    // A scope belongs to a group. Model only the selected workflow, never its siblings.
+    // A scope belongs to a group. Append a new one without moving the source or changing its siblings.
     let rule = try JSONEncoder().encode(["allowedBundleIdentifiers": [id]])
     var probe = self
-    probe.configurations[0].groups[g].workflows.remove(at: w)
-    probe.configurations[0].groups.insert(.init(id: UUID().uuidString, name: group.name, symbol: group.symbol, color: group.color,
-                                                isEnabled: true, workflows: [leaf], rule: .init(String(decoding: rule, as: UTF8.self))), at: g + 1)
+    probe.configurations[0].groups.append(.init(id: UUID().uuidString, name: "\(group.name) — \(wrapper.lastPathComponent)", symbol: group.symbol, color: group.color,
+                                                isEnabled: true, workflows: [leaf], rule: .init(String(decoding: rule, as: UTF8.self))))
     return probe
   }
 
   @inline(never) private mutating func stageJointRoute(_ workflowID: String, id: String, proposals: [String: ImportedKeyboardRoute],
                                                        expected: inout [String: ImportedKeyboardRoute]) -> Bool
   {
-    guard let route = proposals[workflowID],
+    guard let route = proposals[workflowID], route.leaderKey == true, route.keys.count == 2,
+          expected.values.contains(where: { $0.leaderKey == true && $0.allowedBundles.contains(id) && $0.matchesScope(id) &&
+              $0.keys.first?.signature == route.keys[0].signature && $0.requiredSharedPrecedingKey == route.requiredSharedPrecedingKey
+          }),
           route.allowedBundles == [id], expected.updateValue(route, forKey: workflowID) == nil,
           let g = configurations[0].groups.firstIndex(where: { $0.workflows.first?.id == workflowID }) else { return false }
 

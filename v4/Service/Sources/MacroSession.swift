@@ -19,7 +19,7 @@ final class MacroSession {
     case workflow(String)
   }
 
-  private struct Key: Hashable {
+  struct Key: Hashable {
     let bundleID: String
     let stroke: Stroke
   }

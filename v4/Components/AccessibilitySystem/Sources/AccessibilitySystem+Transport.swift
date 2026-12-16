@@ -4,6 +4,7 @@ import Foundation
 extension AccessibilitySystem {
   protocol Transport {
     func application(_ pid: Int32) -> Handle
+    func processIdentifier(of handle: Handle) throws -> pid_t
     func focusedElement() throws -> Handle
     func element(at point: CGPoint) throws -> Handle
     func setTimeout(_ seconds: Float, on handle: Handle) throws

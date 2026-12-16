@@ -35,5 +35,9 @@ v4/WorkflowEditor/.build
 /v4/CLI/.build/
 v4/*/*/.build
 v4/.build
+/v4/*.abi.json
+/v4/*.swiftdoc
+/v4/*.swiftmodule
+/v4/*.swiftsourceinfo
 v4/**/tmp/
 *.profraw

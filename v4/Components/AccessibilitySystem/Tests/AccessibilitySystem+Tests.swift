@@ -28,7 +28,10 @@ private final class Fixture: AX.Transport {
   var advertisedActions: [String] = []
   var mainHandle: AX.Handle?
   var selectedText = ""
-  var sourceSelection: String?
+  var sourceSelection: String? {
+    didSet { selectedRange.length = sourceSelection?.utf16.count ?? 0 }
+  }
+
   var nextSelection: String?
   var searchWrites: [String] = []
   var selectedRange = NSRange(location: 0, length: 0)
@@ -57,9 +60,11 @@ private final class Fixture: AX.Transport {
   var nestedHasReadableChildren = false
 
   func application(_ pid: Int32) -> AX.Handle { pid == 43 ? otherApp : app }
+  var owners: [AX.Handle: Int32] = [:]
+  func processIdentifier(of handle: AX.Handle) throws -> Int32 { owners[handle] ?? (handle == otherApp ? 43 : 42) }
   var focusOnApp = false
   var systemFocus: AX.Handle?
-  func focusedElement() throws -> AX.Handle { systemFocus ?? (focusOnApp ? app : first) }
+  func focusedElement() throws -> AX.Handle { systemFocus ?? (focusOnApp ? app : textField ?? first) }
   func element(at point: CGPoint) throws -> AX.Handle {
     if let hitOverride { return hitOverride(point) }
     guard point == hitPoint else {
@@ -738,7 +743,8 @@ func `insertion readback cannot authorize a Return or identify a prompt`(_ scena
 @Test(arguments: ["owned", "unknown", "wrongProfile", "ordinarySearch", "staleProfile", "selectionChanged", "sourceFocus",
                   "duplicateSource", "reused", "extra", "closed", "duplicate", "sheet", "secure", "occupied", "readonly",
                   "foreignWindow", "detached", "otherToolbar", "lateFocus", "lateWindow", "lateValue",
-                  "foreignPanel", "foreignToolbar", "foreignField", "lateOwner"])
+                  "foreignPanel", "foreignToolbar", "foreignField", "lateOwner", "wrongProfileID", "lateProfileID",
+                  "priorTransition", "lateTransition", "panelPID", "toolbarPID", "fieldPID", "lateFieldPID", "movedRange", "sameLength"])
 func `profile handoff requires one new window and independent address identity without writing`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let old = fixture.second, other = AX.Handle(), opened = AX.Handle(), toolbar = AX.Handle(), field = fixture.first
@@ -769,11 +775,14 @@ func `profile handoff requires one new window and independent address identity w
     }
     let focus = try #require(try session.textFocus(in: window, capturingSelection: true))
     if scenario == "selectionChanged" { fixture.sourceSelection = "different" }
+    if scenario == "sameLength" { fixture.sourceSelection = "Fixture" }
+    if scenario == "movedRange" { fixture.selectedRange.location += 1 }
     if scenario == "sourceFocus" { fixture.systemFocus = field }
     if scenario == "duplicateSource" { windows.append(old) }
-    let pending = try session.pendingAddressTransition(from: focus)
+    let profile = UUID()
+    let pending = try session.pendingAddressTransition(from: focus, profile: profile)
     guard let pending else {
-      #expect(["selectionChanged", "sourceFocus", "duplicateSource"].contains(scenario))
+      #expect(["selectionChanged", "sameLength", "movedRange", "sourceFocus", "duplicateSource"].contains(scenario))
       return
     }
 
@@ -793,6 +802,9 @@ func `profile handoff requires one new window and independent address identity w
     if scenario == "closed" { windows.removeLast() }
     if scenario == "duplicate" { windows.append(opened) }
     if scenario == "reused" { windows = [old, other]; fixture.focusedWindow = old }
+    if scenario == "panelPID" { fixture.owners[opened] = 43 }
+    if scenario == "toolbarPID" { fixture.owners[toolbar] = 43 }
+    if scenario == "fieldPID" { fixture.owners[field] = 43 }
     let matched = try session.matchesNewAddressField(after: pending, owns: { element in
       switch scenario {
       case "foreignPanel": element != target
@@ -808,8 +820,11 @@ func `profile handoff requires one new window and independent address identity w
         if scenario == "lateFocus" { fixture.systemFocus = old }
         if scenario == "lateWindow" { windows.append(AX.Handle()) }
         if scenario == "lateValue" { fixture.searchValue = "edited" }
+        if scenario == "lateFieldPID" { fixture.owners[field] = 43 }
       }
-      return (["wrongProfile", "reused"].contains(scenario) ? window : target, expectedField)
+      let request = scenario == "priorTransition" || (checks == 2 && scenario == "lateTransition") ? UUID() : pending.id
+      let observed = scenario == "wrongProfileID" || (checks == 2 && scenario == "lateProfileID") ? UUID() : profile
+      return (request, observed, ["wrongProfile", "reused"].contains(scenario) ? window : target, expectedField)
     }
     #expect(matched == (scenario == "owned"))
     #expect(fixture.searchWrites.isEmpty && fixture.pressedHandles.isEmpty)
@@ -882,7 +897,38 @@ func `selection transfer writes once only in A new empty search field`(_ scenari
   }
 }
 
+@Test(arguments: ["foreignWindow", "foreignField", "systemFocus", "moved", "invalidLength", "lateFocus", "lateOwner"])
+func `selection provenance requires process focus and the original UTF16 range`(_ scenario: String) throws {
+  try withGeometryFixture { fixture, session, window in
+    fixture.textField = fixture.nested
+    fixture.sourceSelection = "a😀"
+    let original = try #require(try session.textFocus(in: window, capturingSelection: true))
+    switch scenario {
+    case "foreignWindow": fixture.owners[fixture.second] = 77
+    case "foreignField": fixture.owners[fixture.nested] = 77
+    case "systemFocus": fixture.systemFocus = fixture.first
+    case "moved": fixture.selectedRange.location += 1
+    case "invalidLength": fixture.selectedRange.length = 2
+    default:
+      var reads = 0
+      fixture.attributeOverride = { [unowned fixture] name, _ in
+        if name == kAXSelectedTextAttribute {
+          reads += 1
+          if reads == 2 {
+            if scenario == "lateFocus" { fixture.systemFocus = fixture.first }
+            else { fixture.owners[fixture.nested] = 77 }
+          }
+        }
+        return nil
+      }
+    }
+    #expect(try !session.matchesSelectionSearch(after: original, menuSucceeded: false))
+    #expect(fixture.searchWrites.isEmpty)
+  }
+}
+
 @Test(arguments: ["owned", "sourceChanged", "sourceRelaunch", "destinationRelaunch", "wrongPID", "noConsent",
+                  "foreignFieldPID", "foreignWindowPID", "readbackPID",
                   "unownedSearch", "foreignSnapshot", "wrongWindow", "systemFocus", "occupied", "normalized",
                   "readbackRelaunch", "readbackFocus", "revoked", "missingReadback"])
 func `cross application search requires independent destination evidence through readback`(_ scenario: String) throws {
@@ -900,6 +946,9 @@ func `cross application search requires independent destination evidence through
     let selection = try #require(try source.textFocus(in: window, capturingSelection: true))
     if scenario == "sourceChanged" { fixture.sourceSelection = "other" }
     let stable = try source.matchesSelectionSearch(after: selection, menuSucceeded: false)
+    fixture.owners[fixture.second] = scenario == "foreignWindowPID" ? 42 : 43
+    fixture.owners[fixture.first] = scenario == "foreignFieldPID" ? 42 : 43
+    fixture.owners[fixture.nested] = 43
     let destinationWindow = try #require(try destination.focusedWindow())
     let before = try #require(try destination.textFocus(in: destinationWindow))
     fixture.textField = fixture.first
@@ -918,6 +967,7 @@ func `cross application search requires independent destination evidence through
       case "normalized": return .string("é")
       case "readbackRelaunch": front = (43, 2)
       case "readbackFocus": fixture.systemFocus = fixture.nested
+      case "readbackPID": fixture.owners[fixture.first] = 42
       case "revoked": consent = false
       case "missingReadback": throw AX.Failure(.noValue, operation: name)
       default: break
@@ -931,7 +981,7 @@ func `cross application search requires independent destination evidence through
       stable && consent && owned && currentOrigin == origin && front == target
     }
     #expect((result != nil) == (scenario == "owned"))
-    let attempted = ["owned", "normalized", "readbackRelaunch", "readbackFocus", "revoked", "missingReadback"].contains(scenario)
+    let attempted = ["owned", "normalized", "readbackRelaunch", "readbackFocus", "readbackPID", "revoked", "missingReadback"].contains(scenario)
     #expect(fixture.searchWrites.map { Array($0.utf8) } == (attempted ? [Array(literal.utf8)] : []))
   }
 }

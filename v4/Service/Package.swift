@@ -59,6 +59,7 @@ let package = Package(
         "MachPortSystem",
         .product(name: "MenuBarFeature", package: "MenuBar"),
         .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
+        .product(name: "MouseFeature", package: "Mouse"),
         .product(name: "ScriptingFeature", package: "Scripting"),
         "ServiceIPC",
         "Spaces",

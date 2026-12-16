@@ -48,6 +48,34 @@ struct MacroSessionTests {
     #expect(controls.steps.isEmpty)
   }
 
+  @Test func `deleting a navigation slot preserves every other app and slot`() {
+    let controls = NavigationMacros()
+    for app in ["example.a", "example.b"] {
+      controls.open(bundleID: app, remove: false)
+      for slot in 1 ... 9 {
+        controls.select(slot)
+        controls.begin()
+        for _ in 0 ..< slot {
+          controls.receive(code: UInt16(kVK_LeftArrow), flags: app == "example.a" ? [] : .maskShift, sourcePID: 0, repeated: false)
+        }
+        #expect(controls.confirm())
+      }
+    }
+    controls.open(bundleID: "example.a", remove: true)
+    controls.select(5)
+    controls.begin()
+    #expect(controls.confirm())
+    for app in ["example.a", "example.b"] {
+      controls.open(bundleID: app, remove: false)
+      for slot in 1 ... 9 {
+        controls.select(slot)
+        let count = app == "example.a" && slot == 5 ? 0 : slot
+        let stroke = MacroSession.Stroke(keyCode: UInt16(kVK_LeftArrow), flags: app == "example.a" ? 0 : CGEventFlags.maskShift.rawValue)
+        #expect(controls.steps == Array(repeating: stroke, count: count))
+      }
+    }
+  }
+
   @Test(arguments: ["allowed", "denied", "revoked", "lost", "closed", "second"])
   func `navigation playback rechecks every tap`(_ scenario: String) async throws {
     let controls = NavigationMacros()
