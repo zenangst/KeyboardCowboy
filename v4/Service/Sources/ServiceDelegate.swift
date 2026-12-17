@@ -36,6 +36,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     self.keyboard = keyboard
     self.modifierRemaps = modifierRemaps
     super.init()
+    modifierRemaps.restoreKeyboardBindings = { [weak self] in
+      guard let self, !self.isQuitting, !self.runner.configurationReloadFailed else { return }
+
+      refreshKeyboardActivation()
+    }
   }
 
   private var isQuitting = false
@@ -360,11 +365,13 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       runWindow: { [weak self] id, application, window in
         guard let self else { return }
 
+        log.notice("Window-bound keyboard activation dispatched")
         do throws(ServiceIPC.Failure) {
-          _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
-                                   matchedApplication: application, matchedWindowID: window)
+          let outcome = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
+                                             matchedApplication: application, matchedWindowID: window)
+          log.notice("Window-bound keyboard activation finished: \(outcome.rawValue, privacy: .public)")
         } catch {
-          log.info("Window-bound keyboard activation did not run: \(error.rawValue, privacy: .public)")
+          log.notice("Window-bound keyboard activation did not run: \(error.rawValue, privacy: .public)")
         }
       },
       modeActivation: { [weak self] key, enabled in self?.runner.legacyUserModes.generation(key, enabled: enabled) },

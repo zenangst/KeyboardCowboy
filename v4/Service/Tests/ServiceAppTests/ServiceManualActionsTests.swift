@@ -49,7 +49,7 @@ func `manual button chains pin one window and stop at the first missed press`(sc
   let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, focusedButtonWindow: { target in
     captures += 1
     return scenario == "unknownWindow" ? nil : .init(id: focused, pid: target.processIdentifier, launchDate: launch)
-  }, pressButton: { button, target, expected in
+  }, pressButton: { button, target, expected, _ in
     #expect(target == app && expected == 11)
     guard focused == expected, scenario != "missing" else { return false }
 

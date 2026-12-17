@@ -175,6 +175,7 @@ final class ServiceRunner {
     var checkSelectionSearch: SearchCheck?
     var pressTab: TabPress?
     var buttonWindow: WindowFocusTarget?
+    var textSearch: ServiceRunGate.Search?
     var matchedWindowID: CGWindowID?
     var resizeFrame: CGRect?
     var originalFrontmostApplication: NSRunningApplication?
@@ -447,12 +448,13 @@ final class ServiceRunner {
     pressSheetButton: @escaping @MainActor (Command.UIElement, NSRunningApplication, CGWindowID) async throws -> Bool = {
       try await HostInput.pressSavedUIElement($0, in: $1, expectedWindowID: $2, inAttachedSheet: true)
     },
-    pressButton: @escaping @MainActor (Command.UIElement, NSRunningApplication, CGWindowID) async throws -> Bool = {
-      try await HostInput.pressSavedUIElement($0, in: $1, expectedWindowID: $2)
+    pressButton: @escaping @MainActor (Command.UIElement, NSRunningApplication, CGWindowID, ServiceRunGate.Search?) async throws -> Bool = { command, app, window, search in
+      try await HostInput.pressSavedUIElement(command, in: app, expectedWindowID: window, claimEffect: { search?.claim() ?? true })
     },
     runNewWindowTiling: (@MainActor (Command.KeyboardSequence, Command.WindowTiling.Kind, NSRunningApplication, HostInput.KeystrokeDelivery) async throws -> Bool)? = nil,
     runApplication: (@MainActor (Command.Application.Action, String, Set<Command.Application.Modifier>) async throws -> Bool)? = nil,
     pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)? = nil,
+    toolbarVisible: (@MainActor (pid_t) async throws -> Bool)? = nil,
     captureSelectionSearch: (@MainActor (pid_t) async throws -> SearchCheck?)? = nil,
     secureInput: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() },
     modeHost: ModeLaunchHost = .native(),
@@ -501,6 +503,19 @@ final class ServiceRunner {
     let shortcuts = Shortcuts.Executor()
     let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
     let accessibility = AccessibilitySystem.Client()
+    let toolbarVisible = toolbarVisible ?? { pid in
+      try await accessibility.withApplication(processIdentifier: pid) { session in
+        guard let window = try session.focusedWindow(), try session.processIdentifier(of: window) == pid else { return false }
+
+        for child in try session.children(of: window) where try session.read(.role, of: child).rawValue == kAXToolbarRole {
+          guard try session.processIdentifier(of: child) == pid, try session.parent(of: child) == window,
+                try session.frame(of: child).intersects(session.frame(of: window)) else { return false }
+
+          return try session.focusedWindow() == window
+        }
+        return false
+      }
+    }
     let captureSelectionSearch = captureSelectionSearch ?? { pid -> SearchCheck? in
       let source = try await accessibility.withApplication(processIdentifier: pid) { session in
         guard let window = try session.focusedWindow() else { return nil as AccessibilitySystem.Session.TextFocus? }
@@ -961,8 +976,17 @@ final class ServiceRunner {
           case let .originalMenuBar(command):
             let first = step.metadata.id == request.steps.first?.metadata.id
             if !first, !state.lastStepChanged, !state.concurrentHandoff, state.checkSelectionSearch == nil {
-              // A launch changes the pinned target rather than reporting a changed step.
-              guard case .launchForHandoff = request.steps.first?.payload else { return .init(context: context, output: "") }
+              switch request.steps.first?.payload {
+              case .launchForHandoff: break
+
+              case let .originalMenuBar(lead) where request.steps.count == 2 && lead.namedPath == ["View", "Show Toolbar"]:
+                // An already-visible toolbar satisfies the prerequisite without a menu pick.
+                guard let target = state.keyboardTarget, hasAccessibility(),
+                      try await toolbarVisible(target.application.processIdentifier),
+                      !Task.isCancelled, hasAccessibility(), state.handoffIsCurrent?() == true else { return .init(context: context, output: "") }
+
+              default: return .init(context: context, output: "")
+              }
             }
             guard let target = state.keyboardTarget, target.matches(frontmostApplication()) else {
               changed = false
@@ -1058,7 +1082,7 @@ final class ServiceRunner {
                 guard state.buttonWindow?.id == expected else { throw RunFailure.buttonUnavailable }
               }
               guard let window = state.buttonWindow, window.launchDate != nil, window.matches(app), app == frontmostApplication(),
-                    try await pressButton(command, app, window.id) else { throw RunFailure.buttonUnavailable }
+                    try await pressButton(command, app, window.id, state.textSearch) else { throw RunFailure.buttonUnavailable }
 
               changed = true
             }
@@ -1305,6 +1329,7 @@ final class ServiceRunner {
         windowSwitcher.dismiss()
         return .noOp
       }
+      if !Task.isCancelled { runGate.interruptSearch() }
       let revision = configurationRevision
       let current = { [weak self] in
         guard let self else { return false }
@@ -1343,7 +1368,10 @@ final class ServiceRunner {
             frontmostApplication()?.launchDate == date, let bundle = matchedApplication.bundleIdentifier,
             route.matchesScope(bundle), cachedOriginalRoute(id, in: file) == route,
             let configurationID = file.configurations.first?.id else { throw .unsupportedWorkflow }
-      guard !Task.isCancelled, runGate.canAcquireImmediately else { return .noOp }
+      guard !Task.isCancelled else { return .noOp }
+
+      runGate.interruptSearch()
+      guard runGate.canAcquireImmediately else { return .noOp }
 
       // Publish the two ordered session edits together, never a half-switched state.
       var next = legacyUserModes
@@ -1416,7 +1444,10 @@ final class ServiceRunner {
             case let .legacyUserMode(.disable, configurationID, modeID, _) = supported[0], modeID == mode else { throw .unsupportedWorkflow }
 
       let key = LegacyUserModeState.Key(configurationID: configurationID, modeID: modeID)
-      guard legacyUserModes.enabledModes.contains(key), runGate.canAcquireImmediately else { return .noOp }
+      guard !Task.isCancelled, legacyUserModes.enabledModes.contains(key) else { return .noOp }
+
+      runGate.interruptSearch()
+      guard runGate.canAcquireImmediately else { return .noOp }
 
       do {
         return try legacyUserModes.apply(.disable, to: key) ? .succeeded : .noOp
@@ -1430,14 +1461,18 @@ final class ServiceRunner {
             !fromEditor, !isReplay, supported.count == (route.followUpButton == nil ? 1 : 2) + (route.remainingResizes?.count ?? 0),
             cachedOriginalRoute(id, in: file) == route,
             let bundle = matchedApplication.bundleIdentifier, route.matchesScope(bundle),
-            let launchDate = matchedApplication.launchDate,
-            frontmostApplication() == matchedApplication,
-            frontmostApplication()?.launchDate == launchDate,
+            let current = frontmostApplication(), current == matchedApplication,
+            WindowFocusTarget(id: matchedWindowID, pid: matchedApplication.processIdentifier,
+                              launchDate: matchedApplication.launchDate,
+                              undatedApplication: route.reviewedResize != nil || route.reviewedTidy != nil ? matchedApplication : nil).matches(current),
             isApplicationRunning(matchedApplication)
       else { throw .unsupportedWorkflow }
 
       switch supported[0] {
-      case let .uiElement(button) where button == route.reviewedButton:
+      case var .uiElement(button):
+        button.searchScope = route.reviewedButton?.searchScope
+        guard button.isValid, button == route.reviewedButton else { throw .unsupportedWorkflow }
+
         var presses = [WorkflowRuntime.Step<Action>(metadata: button.meta, payload: .uiElement(button))]
         if let next = route.followUpButton {
           guard case let .uiElement(second) = supported[1], second == next else { throw .unsupportedWorkflow }
@@ -1577,7 +1612,11 @@ final class ServiceRunner {
       guard !route.peeksLastApplication, !isReplay, let original = workflow.originalSystemAction, action == original.kind,
             let effect = SystemCommand.Action(rawValue: action) else { throw .unsupportedWorkflow }
 
-      if route.claimsSharedPrefix == true, matchedApplication?.launchDate == nil { throw .unsupportedWorkflow }
+      if route.claimsSharedPrefix == true {
+        // Window actions can pin the live application even when macOS omits its launch date.
+        guard let matchedApplication, matchedApplication.launchDate != nil || effect == .fillAllOpenWindows || effect == .minimizeAllOpenWindows,
+              RunState.Target(application: matchedApplication).matches(frontmostApplication()) else { throw .unsupportedWorkflow }
+      }
 
       steps = [.init(metadata: original.meta, payload: .originalSystem(effect))]
     } else if fromOriginalBinding, !isReplay, workflow.importedKeyboardRoute != nil, let focus = workflow.importedOriginalWindowFocus {
@@ -1924,7 +1963,8 @@ final class ServiceRunner {
     let activation = requiredMode.flatMap { legacyUserModes.generation($0, enabled: modeEnabled) }
     guard try await runGate.acquire(policy) else { return .init(.noOp) }
 
-    defer { runGate.release() }
+    var search: ServiceRunGate.Search?
+    defer { runGate.release(search) }
     if let savedRun, savedRun.session != workflowSession { throw .workflowsPaused }
     if let requiredMode, activation == nil || legacyUserModes.generation(requiredMode, enabled: modeEnabled) != activation { return .init(.noOp) }
     if !modeEnabled, secureInput() || !hasAccessibility() || !canPost() || originalRoutes?.layout.isCurrent != true ||
@@ -2041,7 +2081,14 @@ final class ServiceRunner {
 
         if savedRun.shouldRecord, savedRun.revision == configurationRevision { lastWorkflowID = id }
       }
+      if case .keyboardTrigger = origin, matchedWindowID != nil, steps.count == 1,
+         case let .uiElement(command) = steps[0].payload, command.role == .staticText
+      {
+        search = ServiceRunGate.Search()
+        state.textSearch = search
+      }
       let run = scheduler.start(request, from: .init(snapshot: state), lane: lane)
+      if let search { runGate.allowInterruption(of: search) { run.cancel() } }
       let result = try await withTaskCancellationHandler {
         try await run.value
       } onCancel: {
@@ -2079,7 +2126,7 @@ final class ServiceRunner {
   }
 
   var canRunKeyboardShell: Bool {
-    workflowSession != nil && !configurationReloadFailed && runGate.canAcquireImmediately
+    workflowSession != nil && !configurationReloadFailed && (runGate.canAcquireImmediately || runGate.canInterruptSearch)
   }
 
   func stop() {

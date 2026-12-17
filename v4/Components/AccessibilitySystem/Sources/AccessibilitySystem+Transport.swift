@@ -9,11 +9,13 @@ extension AccessibilitySystem {
     func element(at point: CGPoint) throws -> Handle
     func setTimeout(_ seconds: Float, on handle: Handle) throws
     func read(_ name: String, from handle: Handle) throws -> ReadValue
+    func readWithChildren(_ name: String, from handle: Handle) throws -> (ReadValue?, [Handle])?
     func isSettable(_ name: String, on handle: Handle) throws -> Bool
     func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle]
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect
     func actionNames(on handle: Handle) throws -> [String]
     func perform(_ action: Action, on handle: Handle) throws
+    func selectRow(_ row: Handle, in outline: Handle) throws
     func write(_ name: String, value: Bool, to handle: Handle) throws
     func write(_ name: String, value: String, to handle: Handle) throws
     func write(_ name: String, value: CGPoint, to handle: Handle) throws
@@ -22,6 +24,10 @@ extension AccessibilitySystem {
 }
 
 extension AccessibilitySystem.Transport {
+  func readWithChildren(_: String, from _: AccessibilitySystem.Handle) throws -> (AccessibilitySystem.ReadValue?, [AccessibilitySystem.Handle])? {
+    nil
+  }
+
   func readElements(
     _ name: String, from handle: AccessibilitySystem.Handle, limit: Int,
   ) throws -> [AccessibilitySystem.Handle] {

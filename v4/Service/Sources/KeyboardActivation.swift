@@ -33,6 +33,8 @@ final class KeyboardActivation {
   private var lastAppIDs: Set<String> = []
   private var switchLastApp: Peek.LastApplication?
   private var pending: Task<Void, Never>?
+  private var staticTextIDs: Set<String> = []
+  private var textSearch: Task<Void, Never>?
   private var reviewedAppleScriptTasks: [UUID: Task<Void, Never>] = [:]
   private var desktopIDs: Set<String> = []
   private var menuIDs: Set<String> = []
@@ -44,6 +46,7 @@ final class KeyboardActivation {
   private var modeOverrides: [String: String] = [:]
   private var modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)?
   private var pinnedWindowIDs: Set<String> = []
+  private var resizeIDs: Set<String> = []
   private var macroIDs: Set<String> = []
   private var repeatableInputIDs: Set<String> = []
   private var menuContinuations: [String: [String]] = [:]
@@ -225,9 +228,12 @@ final class KeyboardActivation {
         }
         self.modeActivation = modeActivation
       }
-      pinnedWindowIDs = Set(approved.compactMap { $0.value.reviewedButton != nil || $0.value.buttonPredicate != nil || $0.value.reviewedResize != nil || $0.value.reviewedTidy != nil || $0.value.sheetHandoff != nil ? $0.key : nil })
+      resizeIDs = Set(approved.compactMap { $0.value.reviewedResize != nil ? $0.key : nil })
+      pinnedWindowIDs = Set(approved.compactMap { $0.value.reviewedButton != nil || $0.value.buttonPredicate != nil || $0.value.reviewedTidy != nil || $0.value.sheetHandoff != nil ? $0.key : nil })
+      pinnedWindowIDs.formUnion(resizeIDs)
       macroIDs = Set(approved.compactMap { $0.value.navigationMacro != nil ? $0.key : nil })
       pinnedWindowIDs.formUnion(macroIDs)
+      staticTextIDs = Set(approved.compactMap { $0.value.reviewedButton?.role == .staticText ? $0.key : nil })
       guardedInputIDs = Set(approved.compactMap { id, route in
         route.wrapperOpen != nil || route.relocatedOpen != nil || route.focusBridge != nil || route.spaceBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
           route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
@@ -579,7 +585,7 @@ final class KeyboardActivation {
 
       let now = startedAt.duration(to: .now)
       let keyboardType = event.event.getIntegerValueField(.keyboardEventKeyboardType)
-      let sameTarget = incomingTarget?.app == app && incomingTarget?.keyboardType == keyboardType
+      let sameTarget = incomingTarget?.app == app && incomingTarget?.app.isTerminated == false && incomingTarget?.keyboardType == keyboardType
       if session.heldPrefixSignature != nil, !sameTarget || !canPost() { session.reset() }
       var isIncomingWindowKey = false
       if commitMiss, case .exact = newWindowIncomingSession?.receive(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) {
@@ -588,8 +594,9 @@ final class KeyboardActivation {
       var buttonWindow: CGWindowID?
       let decision = session.receiveDecision(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) { [self] id in
         guard pinnedWindowIDs.contains(id) else { return canRunSharedDestination(id) }
-        guard pending == nil, binding?.runWindow != nil, app.launchDate != nil,
-              let bundle = app.bundleIdentifier, sharedDestinations[id]?.importedKeyboardRoute?.matchesScope(bundle) == true else { return false }
+        guard pending == nil, binding?.runWindow != nil, let route = sharedDestinations[id]?.importedKeyboardRoute,
+              app.launchDate != nil || route.reviewedTidy != nil,
+              let bundle = app.bundleIdentifier, route.matchesScope(bundle) else { return false }
 
         if buttonWindow == nil { buttonWindow = frontWindow(app.processIdentifier) ?? 0 }
         return buttonWindow != 0 && frontmost() == app
@@ -1024,6 +1031,18 @@ final class KeyboardActivation {
       rawSignature.map { $0.flags | CGEventFlags.maskSecondaryFn.rawValue } == signature.flags &&
       event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0 && isPhysicalPrefixEvent(event, app: app)
     if pending != nil, !(runningHeldWorkflow && heldCandidate), !continuingImportedHold {
+      // A busy window action must not turn another mapped press into the app's native shortcut.
+      if !isContinuation, let physical, binding?.matcher.pendingChordCount == 0,
+         var session = importedSession, !session.hasPendingPrefix,
+         let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
+         case let decision = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier),
+         decision.disposition == .suppress, case let .exact(id) = decision.match,
+         pinnedWindowIDs.contains(id), binding?.runWindow != nil,
+         Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app), hasAccess()
+      {
+        leader.own(keyCode: key.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
+        return false
+      }
       // Only global desktop/focus destinations can wait for the in-flight held action.
       if desktopPending || heldFocusPending && tabDecorated,
          nextDesktops.count < 16, originalLayout?.isCurrent == true, !secureInput(),
@@ -1215,9 +1234,13 @@ final class KeyboardActivation {
       }
       if pinnedWindowIDs.contains(id) {
         if macroIDs.contains(id), isContinuation || physicalFlags != event.event.flags || !canPost() { return .passThrough }
+        if !event.isRepeat {
+          if staticTextIDs.contains(id) { log.notice("Static text shortcut matched") }
+          if resizeIDs.contains(id) { log.notice("Resize shortcut matched") }
+        }
         guard !event.isRepeat, pending == nil, let run = binding?.runWindow, let physicalFlags,
               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app),
-              hasAccess(), app.launchDate != nil, let window = frontWindow(app.processIdentifier), window != 0,
+              hasAccess(), app.launchDate != nil || resizeIDs.contains(id), let window = frontWindow(app.processIdentifier), window != 0,
               frontmost() == app else { return .passThrough }
 
         if let key = PeekKey(event) {
@@ -1379,6 +1402,9 @@ final class KeyboardActivation {
     modeOverrides.removeAll()
     modeActivation = nil
     pinnedWindowIDs.removeAll()
+    resizeIDs.removeAll()
+    staticTextIDs.removeAll()
+    cancelTextSearch()
     macroIDs.removeAll()
     repeatableInputIDs.removeAll()
     menuContinuations.removeAll()
@@ -1501,7 +1527,23 @@ final class KeyboardActivation {
     }
   }
 
+  func cancelTextSearch() {
+    textSearch?.cancel()
+    textSearch = nil
+  }
+
   private func enqueue(_ id: String, pid: pid_t, run: @escaping @MainActor (String, pid_t) async -> Void) {
+    cancelTextSearch()
+    // AX IPC can outlive cancellation. It must not own the keyboard's pending slot.
+    if staticTextIDs.contains(id) {
+      textSearch = Task { [weak self] in
+        guard let self, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
+
+        await run(id, pid)
+        if !Task.isCancelled { textSearch = nil }
+      }
+      return
+    }
     desktopPending = desktopIDs.contains(id)
     heldFocusPending = heldFocusPending && heldFocusIDs.contains(id)
     pending = Task { [weak self] in

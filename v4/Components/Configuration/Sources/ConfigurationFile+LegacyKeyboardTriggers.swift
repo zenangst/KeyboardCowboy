@@ -1213,6 +1213,9 @@ extension ConfigurationFile {
           route?.menuNoticeDigest = noticeDigest
           route?.navigationMacro = macro
           route?.reviewedButton = button
+          if button?.role == .staticText, buttonPair == nil {
+            route?.reviewedButton?.searchScope = workflow.importedKeyboardRoute?.reviewedButton?.searchScope
+          }
           route?.buttonPredicate = predicate
           route?.sheetHandoff = sheet
           route?.followUpButton = buttonPair?.1

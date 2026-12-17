@@ -1,6 +1,7 @@
 import ApplicationServices
 import Dispatch
 import Foundation
+import OSLog
 
 public extension AccessibilitySystem {
   /// Worker-confined. Never retain a session beyond its transaction closure.
@@ -140,6 +141,46 @@ public extension AccessibilitySystem {
 
     public func children(of element: Element) throws -> [Element] {
       try elements(kAXChildrenAttribute, of: element)
+    }
+
+    /// nil means selection isn't supported and no write was attempted.
+    public func selectSidebarRow(containing label: Element, in outline: Element, verify: () throws -> Void,
+                                 canSubmit: () throws -> Bool) throws -> Bool?
+    {
+      let list = try handle(for: outline)
+      let name = kAXSelectedRowsAttribute
+      guard try toleratingMissing(.skipNoValueOrUnsupported, { try transport.isSettable(name, on: list) }) == true else { return nil }
+
+      let pid = try processIdentifier(of: outline)
+      func resolve() throws -> Handle {
+        guard try read(.role, of: outline) == .outline, try read(.enabled, of: outline),
+              try read(.role, of: label) == .staticText, try processIdentifier(of: label) == pid,
+              let cell = try parent(of: label), try read(.role, of: cell) == .cell, try processIdentifier(of: cell) == pid,
+              let row = try parent(of: cell), try read(.role, of: row).rawValue == kAXRowRole,
+              try processIdentifier(of: row) == pid, try parent(of: row) == outline else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+        let candidate = try handle(for: row)
+        let rows = try transport.readElements(kAXRowsAttribute, from: list, limit: TraversalBudget.controlSearch.maximumNodes)
+        guard rows.contains(candidate) else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+        return candidate
+      }
+      let row = try resolve()
+      let selection = try transport.readElements(name, from: list, limit: 1)
+      guard selection != [row] else { return false }
+
+      try verify()
+      guard try resolve() == row, try transport.readElements(name, from: list, limit: 1) == selection,
+            try canSubmit() else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+      try checkpoint()
+      try transport.selectRow(row, in: list)
+      try checkpoint()
+      guard try transport.readElements(name, from: list, limit: 1) == [row] else {
+        throw Failure(.cannotComplete, operation: "sidebarSelection")
+      }
+
+      return true
     }
 
     public func attachedSheets(of window: Element) throws -> [Element] {
@@ -804,8 +845,53 @@ public extension AccessibilitySystem {
       case skipUnreadable, fail
     }
 
+    /// Batch the first required attribute with children. Never request AXValue on unrelated roles.
+    public func scanLabels(under root: Element, includingRoot: Bool, role: Role?, attribute: Attribute<String>,
+                           budget: TraversalBudget, visit: (Element, String) throws -> Void) throws
+    {
+      let started = ContinuousClock.now
+      var count = 0
+      let name = role == nil ? attribute.name : kAXRoleAttribute
+      defer {
+        let elapsed = started.duration(to: .now)
+        let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
+        log.info("AX scan: \(count) candidates in \(String(describing: elapsed), privacy: .public)")
+      }
+      let _: Void? = try traverse(under: root, includingRoot: includingRoot, missingValue: .skipNoValueOrUnsupported, budget: budget) { node, _ in
+        count += 1
+        let pair: (ReadValue?, [Handle])?
+        do {
+          pair = try transport.readWithChildren(name, from: handle(for: node))
+        } catch let failure as Failure where failure.operation == "scanAttributes" && failure.rawAXStatus == AXError.illegalArgument.rawValue {
+          // Some elements reject the batch. Read both attributes separately rather than skipping a subtree.
+          pair = nil
+        }
+        try checkpoint()
+        let next: Visit<Void> = pair.map { .children($0.1) } ?? .descend
+        if let role {
+          let actual: Role
+          if let pair {
+            guard let raw = pair.0 else { throw Failure(.noValue, operation: name) }
+
+            actual = try Attribute<Role>.role.decode(raw)
+          } else {
+            actual = try read(.role, of: node)
+          }
+          guard actual == role else { return next }
+        }
+        let label: String? = if role == nil, let pair {
+          try pair.0.map(attribute.decode)
+        } else {
+          try toleratingMissing(.skipNoValueOrUnsupported) { try read(attribute, of: node) }
+        }
+        if let label { try visit(node, label) }
+        return next
+      }
+    }
+
     private enum Visit<Value> {
       case match(Value), descend, prune
+      case children([Handle])
     }
 
     private func traverse<Value>(
@@ -832,12 +918,11 @@ public extension AccessibilitySystem {
 
         if !remaining.isEmpty { stack.append((remaining, depth)) }
         guard visited.insert(handle).inserted else { continue }
-        guard visited.count <= budget.maximumNodes, depth <= budget.maximumDepth else {
-          throw Failure(.traversalLimitReached, operation: "traversal")
-        }
+        guard visited.count <= budget.maximumNodes else { throw Failure(.traversalLimitReached, operation: "traversalNodes") }
+        guard depth <= budget.maximumDepth else { throw Failure(.traversalLimitReached, operation: "traversalDepth") }
 
         let node = try element(handle)
-        let prefetched: [Handle]?
+        var prefetched: [Handle]?
         if let readChildrenBeforeVisit {
           do {
             prefetched = try elementHandles(kAXChildrenAttribute, of: node)
@@ -858,6 +943,7 @@ public extension AccessibilitySystem {
           case let .match(value): return value
           case .prune: continue
           case .descend: break
+          case let .children(handles): prefetched = handles
           }
         }
         let children = try prefetched ?? toleratingMissing(missingValue) { try elementHandles(kAXChildrenAttribute, of: node) } ?? []

@@ -10,7 +10,7 @@ import Testing
 
 @MainActor
 struct HeldDesktopTests {
-  enum Transition: CaseIterable { case sameApp, otherApp, reload, disable, secure, lostTab, disruption, configuredApp }
+  enum Transition: CaseIterable { case sameApp, otherApp, reload, disable, secure, lostTab, disruption, configuredApp, timeout, userInput }
 
   @Test(arguments: Transition.allCases)
   func desktops(transition: Transition) async throws {
@@ -48,13 +48,11 @@ struct HeldDesktopTests {
     var system: [CGEventType] = []
     var launches: [String] = []
     let host = ModifierRemapRuntime.Host(
-      hasAccess: { true }, secureInput: { secure }, keyHeld: { held.contains($0) },
+      hasAccess: { true }, secureInput: { secure }, sessionActive: { true }, keyHeld: { held.contains($0) },
       frontmost: { ModifierRemapRuntime.target(for: app) }, notifications: notifications,
       postSystem: { event, _ in system.append(event.type) },
     )
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
-    runtime.applyWorkflowHold(rule)
-    let tap = try #require(context)
     defer { keyboard.stop(); runtime.stop() }
     var effects: [Int] = []
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
@@ -63,30 +61,47 @@ struct HeldDesktopTests {
       else { Issue.record("Unexpected workflow") }
     }, openEditor: { Issue.record("Unexpected editor") })
     defer { runner.stop() }
-    runner.loadConfiguration(document)
-    var firstCompletion: CheckedContinuation<Void, Never>?
-    func bind() {
-      keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
-        do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
-        catch { Issue.record(error) }
-        if effects == [1] { await withCheckedContinuation { firstCompletion = $0 } }
-      })
-    }
-    bind()
-    defer { firstCompletion?.resume() }
-    func edge(_ code: Int, _ down: Bool, repeat repeating: Bool = false, pid: pid_t? = nil) throws -> CGEvent? {
-      let key = UInt16(code)
-      if down { held.insert(key) } else { held.remove(key) }
-      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
-      event.flags = .maskNonCoalesced
-      event.timestamp = DispatchTime.now().uptimeNanoseconds
-      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid ?? app.processIdentifier))
-      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
-      return tap.deliver(type: event.type, event: event)
+      runner.loadConfiguration(document)
+      var firstCompletion: CheckedContinuation<Void, Never>?
+      func bind() {
+        keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
+          do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
+          catch { Issue.record(error) }
+          if effects == [1] { await withCheckedContinuation { firstCompletion = $0 } }
+        })
+      }
+      if transition == .timeout || transition == .userInput {
+        runtime.restoreKeyboardBindings = bind
+        try JSONEncoder().encode(ModifierRemapping.Document(workflowHold: rule)).write(to: url)
+        runtime.enable(from: url)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while context == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let initial = try #require(context)
+        bind()
+        initial.onDisruption(transition == .timeout ? .timeout : .userInput)
+        #expect(!keyboard.isRemappingTapEnabled)
+        while context === initial, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(context !== initial && runtime.isWorkflowHoldActive && keyboard.isRemappingTapEnabled)
+      } else {
+        runtime.applyWorkflowHold(rule)
+        bind()
+      }
+      let tap = try #require(context)
+      defer { firstCompletion?.resume() }
+      func edge(_ code: Int, _ down: Bool, repeat repeating: Bool = false, pid: pid_t? = nil) throws -> CGEvent?
+      {
+        let key = UInt16(code)
+        if down { held.insert(key) } else { held.remove(key) }
+        let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
+        event.flags = .maskNonCoalesced
+        event.timestamp = DispatchTime.now().uptimeNanoseconds
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid ?? app.processIdentifier))
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
+        return tap.deliver(type: event.type, event: event)
     }
     #expect(try edge(kVK_Tab, true) == nil)
-    if transition == .configuredApp {
+    if transition == .configuredApp || transition == .timeout || transition == .userInput {
       for down in [true, false] {
         #expect(try edge(kVK_ANSI_D, down)?.flags.contains(.maskSecondaryFn) == true)
       }

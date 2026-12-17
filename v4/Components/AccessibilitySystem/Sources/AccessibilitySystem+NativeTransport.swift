@@ -66,6 +66,40 @@ extension AccessibilitySystem {
       return try Self.decode(value, operation: name)
     }
 
+    func readWithChildren(_ name: String, from handle: Handle) throws -> (ReadValue?, [Handle])? {
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
+
+      var values: CFArray?
+      let status = AXUIElementCopyMultipleAttributeValues(native, [name, kAXChildrenAttribute] as CFArray, [], &values)
+      if status == .notImplemented { return nil }
+      try check(status, operation: "scanAttributes")
+      guard let pair = values as? [CFTypeRef], pair.count == 2 else { throw Failure(.malformedValue, operation: "scanAttributes") }
+
+      return try decodePair(pair[0], pair[1], name: name)
+    }
+
+    func decodePair(_ attribute: CFTypeRef, _ children: CFTypeRef, name: String) throws -> (ReadValue?, [Handle]) {
+      func optional(_ value: CFTypeRef, _ key: String) throws -> ReadValue? {
+        if CFGetTypeID(value) == CFNullGetTypeID() { return nil }
+        if CFGetTypeID(value) == AXValueGetTypeID() {
+          let boxed = value as! AXValue // swiftlint:disable:this force_cast
+          if AXValueGetType(boxed) == .axError {
+            var error = AXError.failure
+            guard AXValueGetValue(boxed, .axError, &error), error != .success else { throw Failure(.malformedValue, operation: key) }
+
+            if error == .noValue || error == .attributeUnsupported { return nil }
+            try check(error, operation: key)
+          }
+        }
+        return try Self.decode(value, operation: key)
+      }
+      let label = try optional(attribute, name)
+      guard let list = try optional(children, kAXChildrenAttribute) else { return (label, []) }
+      guard case let .elements(handles) = list else { throw Failure(.malformedValue, operation: kAXChildrenAttribute) }
+
+      return (label, handles)
+    }
+
     func isSettable(_ name: String, on handle: Handle) throws -> Bool {
       guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
 
@@ -139,6 +173,12 @@ extension AccessibilitySystem {
       }
 
       try check(AXUIElementPerformAction(native, name as CFString), operation: operation)
+    }
+
+    func selectRow(_ row: Handle, in outline: Handle) throws {
+      guard let native = row.native else { throw Failure(.invalidElement, operation: kAXSelectedRowsAttribute) }
+
+      try setAttribute(kAXSelectedRowsAttribute, value: [native] as CFArray, on: outline)
     }
 
     func write(_ name: String, value: Bool, to handle: Handle) throws {

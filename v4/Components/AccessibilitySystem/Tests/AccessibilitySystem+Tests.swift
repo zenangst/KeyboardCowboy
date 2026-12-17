@@ -13,6 +13,12 @@ private final class Fixture: AX.Transport {
   var frameSize = CGSize(width: 30, height: 10)
   var geometryReadError = false
   var settableAttributes: [String: Bool] = [:]
+  var selectedRowWrites: [AX.Handle] = []
+  func selectRow(_ row: AX.Handle, in outline: AX.Handle) throws {
+    #expect(outline == second)
+    selectedRowWrites.append(row)
+  }
+
   var settableError: AX.Failure?
   let app = AX.Handle()
   let otherApp = AX.Handle()
@@ -43,6 +49,12 @@ private final class Fixture: AX.Transport {
   var malformedRole = false
   var onRead: (() -> Void)?
   var attributeOverride: ((String, AX.Handle) throws -> AX.ReadValue?)?
+  var batch: ((String, AX.Handle) throws -> (AX.ReadValue?, [AX.Handle]))?
+
+  func readWithChildren(_ name: String, from handle: AX.Handle) throws -> (AX.ReadValue?, [AX.Handle])? {
+    try batch?(name, handle)
+  }
+
   var hitOverride: ((CGPoint) -> AX.Handle)?
   var hitPoint: CGPoint?
   var hitIsWindow = false
@@ -315,6 +327,44 @@ private func `frame write reports failed step without rollback`(step: AX.FrameWr
       try session.write(.position, value: CGPoint(x: CGFloat.infinity, y: 0), to: window)
     }
     #expect(fixture.frameWrites.isEmpty)
+  }
+}
+
+@Test(arguments: ["selected", "ignored", "unsupported", "foreign", "replaced", "cancelled", "multiple", "already", "focusLost"])
+func `sidebar selection requires one verified row and checks the result`(_ scenario: String) throws {
+  try withGeometryFixture { fixture, session, outline in
+    let root = fixture.second, row = fixture.first, cell = fixture.nested, label = AX.Handle()
+    fixture.settableAttributes[kAXSelectedRowsAttribute] = scenario != "unsupported"
+    if scenario == "foreign" { fixture.owners[row] = 43 }
+    fixture.attributeOverride = { [weak fixture] name, node in
+      let wrote = fixture?.selectedRowWrites.isEmpty == false
+      switch name {
+      case kAXRoleAttribute:
+        return .string(node == root ? kAXOutlineRole : node == row ? kAXRowRole : node == cell ? kAXCellRole : kAXStaticTextRole)
+      case kAXChildrenAttribute: return .elements([label])
+      case kAXParentAttribute: return .element(node == label ? cell : node == cell ? row : root)
+      case kAXRowsAttribute: return .elements(scenario == "replaced" ? [] : [row])
+      case kAXSelectedRowsAttribute:
+        if scenario == "multiple" { return .elements([row, cell]) }
+        return .elements(scenario == "already" || (wrote && scenario != "ignored") ? [row] : [])
+      case kAXEnabledAttribute: return .bool(true)
+      default: return nil
+      }
+    }
+    let target = try #require(session.children(of: outline).first)
+    func select() throws -> Bool? {
+      try session.selectSidebarRow(containing: target, in: outline, verify: {
+        if scenario == "cancelled" { throw CancellationError() }
+      }, canSubmit: { scenario != "focusLost" })
+    }
+    switch scenario {
+    case "selected": #expect(try select() == true)
+    case "already": #expect(try select() == false)
+    case "unsupported": #expect(try select() == nil)
+    case "cancelled": #expect(throws: CancellationError.self) { try select() }
+    default: #expect(throws: AX.Failure.self) { try select() }
+    }
+    #expect(fixture.selectedRowWrites == (["selected", "ignored"].contains(scenario) ? [row] : []))
   }
 }
 
@@ -1813,9 +1863,111 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   }
 }
 
+@Test func `large control scans batch each node and never skip a late duplicate`() throws {
+  try withGeometryFixture { fixture, session, window in
+    let nodes = (0 ..< 1500).map { _ in AX.Handle() }
+    var requests = 0
+    fixture.batch = { name, handle in
+      requests += 1
+      guard name == kAXDescriptionAttribute else { throw AX.Failure(.invalidConfiguration, operation: name) }
+
+      if handle == fixture.second { return (nil, nodes) }
+      return (handle == nodes.first || handle == nodes.last ? .string("Match") : nil, [])
+    }
+    defer { fixture.batch = nil }
+    fixture.attributeOverride = { name, _ in throw AX.Failure(.invalidConfiguration, operation: name) }
+    var matches = 0
+    func scan(_ budget: AX.TraversalBudget) throws {
+      try session.scanLabels(under: window, includingRoot: true, role: nil, attribute: .accessibilityDescription, budget: budget) { _, _ in
+        matches += 1
+      }
+    }
+    #expect(throws: AX.Failure.self) { try scan(.init()) }
+    #expect(matches == 1)
+    #expect(AX.TraversalBudget.controlSearch.elapsedLimit == .seconds(2))
+    #expect(AX.TraversalBudget.sidebarSearch.elapsedLimit == .seconds(4))
+    for budget in [AX.TraversalBudget.controlSearch, .sidebarSearch] {
+      requests = 0
+      matches = 0
+      try scan(budget)
+      #expect(matches == 2)
+      #expect(requests == nodes.count + 1)
+    }
+  }
+}
+
+@Test(arguments: [false, true])
+func `role-filtered scans read values only on matching roles and descend through other roles`(_ batched: Bool) throws {
+  try withGeometryFixture { fixture, session, window in
+    let root = fixture.second, child = fixture.first
+    if batched {
+      fixture.batch = { name, handle in
+        guard name == kAXRoleAttribute else { throw AX.Failure(.invalidConfiguration, operation: name) }
+
+        return handle == root ? (.string(kAXWindowRole), [child]) : (.string(kAXStaticTextRole), [])
+      }
+    }
+    fixture.attributeOverride = { name, handle in
+      if name == kAXValueAttribute, handle == child { return .string("Target") }
+      if !batched, name == kAXRoleAttribute { return .string(handle == root ? kAXWindowRole : kAXStaticTextRole) }
+      if !batched, name == kAXChildrenAttribute { return .elements(handle == root ? [child] : []) }
+      throw AX.Failure(.invalidConfiguration, operation: name)
+    }
+    var labels = [String]()
+    try session.scanLabels(under: window, includingRoot: true, role: .staticText, attribute: .textValue, budget: .controlSearch) { _, text in
+      labels.append(text)
+    }
+    #expect(labels == ["Target"])
+  }
+}
+
+@Test(arguments: [false, true])
+func `rejected attribute batch requires separate label and children reads`(unreadable: Bool) throws {
+  try withGeometryFixture { fixture, session, window in
+    let root = fixture.second, child = fixture.first
+    fixture.batch = { _, handle in
+      if handle == root { throw AX.Failure(.other, operation: "scanAttributes", rawAXStatus: AXError.illegalArgument.rawValue) }
+      return (.string("Target"), [])
+    }
+    fixture.attributeOverride = { name, handle in
+      if handle == root, name == kAXDescriptionAttribute { return .string("Target") }
+      if handle == root, name == kAXChildrenAttribute, !unreadable { return .elements([child]) }
+      throw AX.Failure(.cannotComplete, operation: name)
+    }
+    var matches = 0
+    do {
+      try session.scanLabels(under: window, includingRoot: true, role: nil, attribute: .accessibilityDescription, budget: .controlSearch) { _, label in
+        if label == "Target" { matches += 1 }
+      }
+      #expect(!unreadable && matches == 2)
+    } catch let failure as AX.Failure {
+      #expect(unreadable && failure.kind == .cannotComplete && failure.operation == kAXChildrenAttribute)
+    }
+  }
+}
+
+@Test func `batched AX errors cannot hide unreadable children or labels`() throws {
+  let transport = AX.NativeTransport()
+  var missing = AXError.attributeUnsupported, failed = AXError.cannotComplete
+  let absent = try #require(AXValueCreate(.axError, &missing))
+  let error = try #require(AXValueCreate(.axError, &failed))
+  let pair = try transport.decodePair(kCFNull, absent, name: kAXDescriptionAttribute)
+  #expect(pair.0 == nil && pair.1.isEmpty)
+  for (label, children) in [(error as CFTypeRef, kCFNull as CFTypeRef), (absent, error)] {
+    do {
+      _ = try transport.decodePair(label, children, name: kAXDescriptionAttribute)
+      Issue.record("Unreadable subtree treated as empty")
+    } catch let failure as AX.Failure {
+      #expect(failure.kind == .cannotComplete)
+    }
+  }
+  #expect(throws: AX.Failure.self) { try transport.decodePair(absent, "bad" as CFString, name: kAXDescriptionAttribute) }
+}
+
 @Test func `depth and elapsed budgets throw`() async throws {
-  for budget in [AX.TraversalBudget(maximumDepth: 0),
-                 AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1))]
+  for (budget, operation) in [(AX.TraversalBudget(maximumDepth: 0), "traversalDepth"),
+                              (AX.TraversalBudget(maximumNodes: 1), "traversalNodes"),
+                              (AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1)), "traversalDeadline")]
   {
     let client = AX.Client(makeTransport: { Fixture() })
     do {
@@ -1827,6 +1979,7 @@ func `focused selection requires one file in the focused window`(count: Int) asy
       Issue.record("Expected budget exhaustion")
     } catch let failure as AX.Failure {
       #expect(failure.kind == .traversalLimitReached)
+      #expect(failure.operation == operation)
     }
   }
 }

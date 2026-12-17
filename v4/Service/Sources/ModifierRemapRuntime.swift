@@ -44,7 +44,7 @@ final class ModifierRemapRuntime {
   private let keyboard: KeyboardActivation
   @MainActor
   struct Host {
-    var hasAccess = { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() }
+    var hasAccess = { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() && AXIsProcessTrusted() }
     var secureInput = { IsSecureEventInputEnabled() }
     var sessionActive = {
       guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
@@ -78,6 +78,8 @@ final class ModifierRemapRuntime {
   private var watch: Task<Void, Never>?
   private var watchedURL: URL?
   private var recovery: Task<Void, Never>?
+  private var needsBindingRefresh = false
+  var restoreKeyboardBindings: (() -> Void)?
   private var sleeping = false
   private var inactive = false
   private var timer: Task<Void, Never>?
@@ -350,6 +352,14 @@ final class ModifierRemapRuntime {
         escapeSuspended = false
         snapshot = nil
         await reload(from: url)
+        guard !Task.isCancelled, needsBindingRefresh, isOptedIn, let snapshot else { return }
+
+        if !keyboard.isRemappingTapEnabled,
+           snapshot.document.workflowHold?.isEnabled == true || ModifierRemapInput.supportedRule(in: snapshot.document) != nil
+        {
+          escapeSuspended = true
+          continue
+        }
         return
       }
     }
@@ -393,6 +403,12 @@ final class ModifierRemapRuntime {
       }
     } catch {
       pauseAndDrain("Could not apply the saved modifier remap")
+    }
+    if needsBindingRefresh, sessionReady, activationBlocker == nil,
+       keyboard.isRemappingTapEnabled || (rule == nil && latest.document.workflowHold?.isEnabled != true)
+    {
+      needsBindingRefresh = false
+      restoreKeyboardBindings?()
     }
   }
 
@@ -812,12 +828,15 @@ final class ModifierRemapRuntime {
     recoverAndStopTap(message, code: code)
   }
 
-  private func disrupted(_: MachPortSystem.EventTap.Disruption) {
+  private func disrupted(_ reason: MachPortSystem.EventTap.Disruption) {
     functionInput = .init()
     if quitReply != nil {
       Task { [weak self] in self?.finishQuit() }
     } else {
-      suspendForDiscontinuity("Modifier remap tap was interrupted; disable and re-enable to resume", code: .interrupted)
+      needsBindingRefresh = true
+      log.info("Modifier remap tap interrupted: \(String(describing: reason), privacy: .public)")
+      suspendForDiscontinuity("Remapping interrupted; waiting to reconnect", code: .interrupted)
+      scheduleRecovery()
     }
   }
 }

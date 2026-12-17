@@ -15,6 +15,11 @@ public extension Command {
       case title, identifier, description, value
     }
 
+    public enum SearchScope: String, Codable, Sendable {
+      case sidebar
+    }
+
+    public var searchScope: SearchScope?
     private let savedRole: Role?
     public var role: Role { savedRole ?? .button }
     public let property: Property
@@ -23,7 +28,7 @@ public extension Command {
 
     enum CodingKeys: String, CodingKey {
       case savedRole = "role"
-      case property, value, meta
+      case property, value, meta, searchScope
     }
 
     public init(role: Role = .button, property: Property, value: String, meta: Metadata) {
@@ -34,7 +39,7 @@ public extension Command {
     }
 
     public var isValid: Bool {
-      (role == .staticText ? property == .value : property != .value) && Self.isValidMatchValue(value)
+      (role == .staticText ? property == .value : property != .value && searchScope == nil) && Self.isValidMatchValue(value)
     }
 
     public static func isValidMatchValue(_ value: String) -> Bool {

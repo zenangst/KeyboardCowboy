@@ -19,6 +19,7 @@ private let original = CGRect(x: -400, y: 100, width: 200, height: 100)
   }
   #expect(WindowManagement.nextResizeFrame(from: start.offsetBy(dx: -100, dy: 0), remaining: grow, displays: displays) == nil)
   #expect(WindowManagement.nextResizeFrame(from: start.insetBy(dx: 0, dy: 50), remaining: shrink, displays: displays) == nil)
+  #expect(WindowManagement.nextResizeFrame(from: start.insetBy(dx: 250, dy: 0), remaining: shrink, displays: displays) == nil)
 }
 
 @Test(arguments: [

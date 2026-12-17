@@ -58,7 +58,7 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
       #expect(target == app && window == 42 && command.role.rawValue == role)
       events.append("sheet")
       return scenario != "missing"
-    }, pressButton: { _, _, _ in Issue.record("Window fallback"); return false },
+    }, pressButton: { _, _, _, _ in Issue.record("Window fallback"); return false },
     pickOriginalMenuBar: { menu, target in
       #expect(target == app && menu.meta.delay == (radio ? nil : 10))
       events.append("menu")
@@ -144,7 +144,7 @@ func `reviewed serial buttons require both archives and the original window`(sce
     focusedButtonWindow: { target in
       .init(id: scenario == "changed" && !presses.isEmpty ? 43 : 42, pid: target.processIdentifier, launchDate: launch)
     },
-    pressButton: { command, target, window in
+    pressButton: { command, target, window, _ in
       #expect(target == app && window == 42)
       presses.append(command.value)
       return scenario != "failed" && !(scenario == "missing" && presses.count == 2)
@@ -165,8 +165,9 @@ func `reviewed serial buttons require both archives and the original window`(sce
 }
 
 @MainActor
-@Test(arguments: [false, true])
-func `reviewed scoped button shortcut presses only its captured window`(staticText: Bool) async throws {
+@Test(arguments: ["button", "staticText", "sidebar"])
+func `reviewed scoped button shortcut presses only its captured window`(kind: String) async throws {
+  let staticText = kind != "button"
   let app = try #require(NSWorkspace.shared.runningApplications.first {
     $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() && $0.bundleIdentifier != nil
   })
@@ -182,11 +183,19 @@ func `reviewed scoped button shortcut presses only its captured window`(staticTe
   let pending = try await ConfigurationWriter.prepareEdit(in: draft) {
     try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
   }.document
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+  var approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+  if kind == "sidebar" {
+    let json = try String(decoding: JSONEncoder().encode(approved.file), as: UTF8.self)
+      .replacingOccurrences(of: #""reviewedButton":{"#, with: #""reviewedButton":{"searchScope":"sidebar","#)
+    approved = try ConfigurationReader.parse(Data(json.utf8))
+  }
   let windowID: CGWindowID = 42
   let launchDate = try #require(app.launchDate)
   var presses = 0
   var postingAllowed = false
+  var stall = kind == "sidebar"
+  var blocked: CheckedContinuation<Void, Never>?
+  defer { blocked?.resume() }
   let runner = ServiceRunner(
     frontmostApplication: { app },
     hasAccessibility: { true },
@@ -194,8 +203,16 @@ func `reviewed scoped button shortcut presses only its captured window`(staticTe
     focusedButtonWindow: { target in
       .init(id: windowID, pid: target.processIdentifier, launchDate: launchDate)
     },
-    pressButton: { command, target, expected in
+    pressButton: { command, target, expected, search in
       #expect((command.role == .staticText) == staticText)
+      #expect((command.searchScope == .sidebar) == (kind == "sidebar"))
+      if stall {
+        stall = false
+        await withCheckedContinuation { blocked = $0 }
+        #expect(search?.claim() == false)
+        try Task.checkCancellation()
+      }
+      #expect((search?.claim() == true) == staticText)
       #expect(target == app)
       #expect(expected == windowID)
       presses += 1
@@ -218,10 +235,25 @@ func `reviewed scoped button shortcut presses only its captured window`(staticTe
     )
   }
   #expect(presses == 0)
+  let lookup = Task {
+    if kind == "sidebar" {
+      _ = try? await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                matchedApplication: app, matchedWindowID: windowID)
+    }
+  }
+  if kind == "sidebar" {
+    let deadline = ContinuousClock.now + .seconds(1)
+    while blocked == nil, ContinuousClock.now < deadline { await Task.yield() }
+    try #require(blocked != nil)
+    #expect(runner.canRunKeyboardShell)
+  }
   #expect(try await runner.run(
     "w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
     matchedApplication: app, matchedWindowID: windowID,
   ) == .succeeded)
+  blocked?.resume()
+  blocked = nil
+  await lookup.value
   #expect(presses == 1)
   await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
     try await runner.run(

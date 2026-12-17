@@ -213,6 +213,41 @@
       #expect(effects == ["open:arrangeRightLeft"])
     }
 
+    @Test(arguments: ["visible", "hidden", "missing", "focus", "error", "chooserMissing"])
+    func `serial menu pair accepts an already visible toolbar without picking Hide`(scenario: String) async throws {
+      let app = try injectedKeyboardTarget()
+      let bundle = try #require(app.bundleIdentifier)
+      let source = #"""
+      [{"id":"c","name":"Test","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
+        {"id":"pair","name":"Menus","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["^"]}]}},
+         "commands":[
+          {"menuBarCommand":{"meta":{"id":"show","name":"","enabled":true},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show Toolbar"}}]}},
+          {"menuBarCommand":{"meta":{"id":"choose","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Tools"}},{"menuItem":{"name":"Choose"}}]}}
+         ]}
+      ]}]}]
+      """#
+      let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+      var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+      try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+      let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+      var calls: [String] = []
+      let runner = ServiceRunner(frontmostApplication: { scenario == "focus" && !calls.isEmpty ? nil : app }, hasAccessibility: { true }, pickOriginalMenuBar: { menu, _ in
+        calls.append(menu.meta.id)
+        if scenario == "error" { throw CocoaError(.fileReadUnknown) }
+        return menu.meta.id == "show" ? scenario == "hidden" : scenario != "chooserMissing"
+      }, toolbarVisible: { _ in scenario != "missing" }, openEditor: {})
+      defer { runner.stop() }
+      runner.loadConfiguration(approved)
+      do {
+        let outcome = try await runner.run("pair", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+        #expect(outcome == (["visible", "hidden"].contains(scenario) ? .succeeded : .noOp))
+      } catch { #expect(["error", "focus"].contains(scenario)) }
+      #expect(calls == (["visible", "hidden", "chooserMissing"].contains(scenario) ? ["show", "choose"] : ["show"]))
+    }
+
     @Test(arguments: ["menu", "timed", "escape", "multi"], [true, false])
     func `reviewed serial menu handoffs require a successful first step`(lead: String, succeeds: Bool) async throws {
       let app = try injectedKeyboardTarget()

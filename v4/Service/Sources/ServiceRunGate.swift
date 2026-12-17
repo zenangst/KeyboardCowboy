@@ -1,3 +1,4 @@
+import os
 import ServiceIPC
 
 @MainActor
@@ -18,6 +19,33 @@ final class ServiceRunGate {
   private let clock = ContinuousClock()
   private let queueTimeout: Duration
   private var occupied = false
+  /// Either the AX worker commits its effect or the next command supersedes the lookup.
+  final class Search: Sendable {
+    private let available = OSAllocatedUnfairLock(initialState: true)
+    var isSearching: Bool { available.withLock { $0 } }
+    func claim() -> Bool {
+      available.withLock { open in
+        defer { open = false }
+        return open
+      }
+    }
+  }
+
+  private var lookup: (search: Search, cancel: () -> Void)?
+  var canInterruptSearch: Bool { !isStopped && waiters.isEmpty && lookup?.search.isSearching == true }
+
+  func allowInterruption(of search: Search, cancel: @escaping () -> Void) {
+    lookup = (search, cancel)
+  }
+
+  func interruptSearch() {
+    guard !isStopped, waiters.isEmpty, let lookup, lookup.search.claim() else { return }
+
+    self.lookup = nil
+    occupied = false
+    lookup.cancel()
+  }
+
   var canAcquireImmediately: Bool { !isStopped && !occupied }
   private(set) var isStopped = false
   private var nextID = 0
@@ -34,6 +62,8 @@ final class ServiceRunGate {
   func acquire(_ policy: Policy) async throws(ServiceIPC.Failure) -> Bool {
     guard !isStopped else { throw .unavailable }
     guard !Task.isCancelled else { throw .runCancelled }
+
+    interruptSearch()
     guard occupied else {
       occupied = true
       return true
@@ -41,7 +71,8 @@ final class ServiceRunGate {
     guard policy != .rejectIfBusy else { throw .workflowBusy }
 
     if policy == .latestNavigation,
-       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation }) {
+       let index = waiters.firstIndex(where: { $0.policy == .latestNavigation })
+    {
       let replaced = waiters.remove(at: index)
       let admission: Admission = clock.now < replaced.deadline ? .success(false) : .failure(.commandQueueTimedOut)
       replaced.continuation.resume(returning: admission)
@@ -74,7 +105,10 @@ final class ServiceRunGate {
     return acquired
   }
 
-  func release() {
+  func release(_ search: Search? = nil) {
+    guard search === lookup?.search else { return }
+
+    lookup = nil
     while !waiters.isEmpty {
       let waiter = waiters.removeFirst()
       if clock.now < waiter.deadline {
@@ -88,6 +122,7 @@ final class ServiceRunGate {
   }
 
   func stop() {
+    interruptSearch()
     isStopped = true
     for waiter in waiters { waiter.continuation.resume(returning: .failure(.unavailable)) }
     waiters.removeAll()

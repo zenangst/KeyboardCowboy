@@ -69,8 +69,8 @@ private func `unique button press`(scenario: ButtonScenario) throws {
         #expect(window == 1)
         #expect(!includingRoot)
         searches += 1
-        try visit(scenario == .replacedButton && searches == 2 ? 12 : 11)
-        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) { try visit(12) }
+        try visit(scenario == .replacedButton && searches == 2 ? 12 : 11, scenario == .missing ? "open" : "Open")
+        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) { try visit(12, "Open") }
         if scenario == .incomplete { throw FakeFailure.incomplete }
       },
       role: { _ in .button },
@@ -100,8 +100,10 @@ private func `unique button press`(scenario: ButtonScenario) throws {
     #expect(throws: FakeFailure.incomplete) { try run() }
   case .staleApplication, .staleWindow, .replacedButton:
     #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
-  case .disabled, .actionUnsupported:
-    #expect(throws: UIAutomation.ButtonFailure.unverifiedButton) { try run() }
+  case .disabled:
+    #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
+  case .actionUnsupported:
+    #expect(throws: UIAutomation.ButtonFailure.missingPress) { try run() }
   case .cancelled:
     #expect(throws: CancellationError.self) { try run() }
   case .pressError:
@@ -111,7 +113,8 @@ private func `unique button press`(scenario: ButtonScenario) throws {
 }
 
 private enum WildcardScenario: CaseIterable {
-  case uniqueButton, staticText, cell, link, menuItem, crossRoleDuplicate, rootDuplicate, changedRole, wrongWindow
+  case uniqueButton, checkBox, disabledCheckBox, missingPress, titleCheckBox
+  case staticText, cell, link, menuItem, crossRoleDuplicate, rootDuplicate, changedRole, wrongWindow
 }
 
 @Test(arguments: [true, false], ["unique", "duplicate", "changed", "partial", "disabled", "wrongRole"])
@@ -119,6 +122,11 @@ private enum WildcardScenario: CaseIterable {
   var passes = 0
   var pressed: [Int] = []
   let menu = AccessibilitySystem.Role(rawValue: "AXMenuButton")
+  func label(_ id: Int) -> String {
+    if scenario == "partial" { return suffix ? "Options here" : "Two items" }
+    if id == 3 || (passes > 1 && scenario == "changed") { return suffix ? "Other Options" : "One" }
+    return suffix ? "More Options" : "Two"
+  }
   func run() throws -> Bool {
     try UIAutomation.pressUniqueButton(
       matchingRole: suffix ? menu : nil, value: suffix ? "Options" : "One",
@@ -126,15 +134,12 @@ private enum WildcardScenario: CaseIterable {
       isFrontmost: { true }, focusedWindow: { 1 },
       traverse: { _, _, visit in
         passes += 1
-        try visit(2)
-        if scenario == "duplicate" { try visit(3) }
+        if suffix, scenario == "wrongRole" { return }
+        try visit(2, label(2))
+        if scenario == "duplicate" { try visit(3, label(3)) }
       },
       role: { _ in scenario == "wrongRole" ? .staticText : menu },
-      text: { id in
-        if scenario == "partial" { return suffix ? "Options here" : "Two items" }
-        if id == 3 || (passes > 1 && scenario == "changed") { return suffix ? "Other Options" : "One" }
-        return suffix ? "More Options" : "Two"
-      },
+      text: label,
       windowContaining: { _ in 1 }, enabled: { _ in scenario != "disabled" }, supportsPress: { _ in true },
       checkpoint: {}, press: { pressed.append($0) },
     )
@@ -155,15 +160,15 @@ private func `wildcard counts every role before choosing a button effect`(scenar
 
   func run() throws -> Bool {
     try UIAutomation.pressUniqueButton(
-      matchingRole: nil, value: "Open",
+      matchingRole: nil, value: "Open", property: scenario == .titleCheckBox ? .title : .description,
       isFrontmost: { true },
       focusedWindow: { originalWindow },
       traverse: { window, includingRoot, visit in
         #expect(includingRoot)
         searches += 1
-        if includingRoot { try visit(window) }
-        try visit(label)
-        try visit(candidate)
+        if includingRoot { try visit(window, scenario == .rootDuplicate ? "Open" : "Window") }
+        try visit(label, scenario == .crossRoleDuplicate ? "Open" : "Open now")
+        try visit(candidate, "Open")
       },
       role: { element in
         if element == originalWindow { return .window }
@@ -173,6 +178,7 @@ private func `wildcard counts every role before choosing a button effect`(scenar
         case .cell: .cell
         case .link: .link
         case .menuItem: .init(rawValue: "AXMenuItem")
+        case .checkBox, .disabledCheckBox, .missingPress, .titleCheckBox: .init(rawValue: "AXCheckBox")
         case .changedRole where searches == 2: .init(rawValue: "AXMenuButton")
         default: .button
         }
@@ -185,23 +191,27 @@ private func `wildcard counts every role before choosing a button effect`(scenar
         }
       },
       windowContaining: { _ in scenario == .wrongWindow ? 9 : originalWindow },
-      enabled: { _ in true },
-      supportsPress: { _ in true },
+      enabled: { _ in scenario != .disabledCheckBox },
+      supportsPress: { _ in scenario != .missingPress },
       checkpoint: {},
       press: { presses.append($0) },
     )
   }
 
   switch scenario {
-  case .uniqueButton:
+  case .uniqueButton, .checkBox:
     #expect(try run())
     #expect(searches == 2)
-  case .staticText, .cell, .link, .menuItem, .wrongWindow:
-    #expect(throws: UIAutomation.ButtonFailure.unverifiedButton) { try run() }
+  case .disabledCheckBox:
+    #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
+  case .missingPress:
+    #expect(throws: UIAutomation.ButtonFailure.missingPress) { try run() }
+  case .staticText, .cell, .link, .menuItem, .titleCheckBox:
+    #expect(throws: UIAutomation.ButtonFailure.unsupportedRole) { try run() }
   case .crossRoleDuplicate, .rootDuplicate:
     #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }
-  case .changedRole:
+  case .changedRole, .wrongWindow:
     #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
   }
-  #expect(presses == (scenario == .uniqueButton ? [candidate] : []))
+  #expect(presses == (scenario == .uniqueButton || scenario == .checkBox ? [candidate] : []))
 }

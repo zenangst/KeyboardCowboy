@@ -1,6 +1,29 @@
+import AccessibilitySystem
 import CoreGraphics
 import Testing
 @testable import UIAutomationFeature
+
+@Test(arguments: ["unique", "missing", "twoSplits", "twoOutlines", "foreign", "replaced", "collapsed"])
+func `sidebar search stays in the original leading outline`(scenario: String) throws {
+  func find() throws -> Int {
+    try UIAutomation.sidebarOutline(in: 0, previous: scenario == "replaced" ? 9 : 3, children: { node in
+      switch node {
+      case 0: return scenario == "twoSplits" ? [1, 5] : [1]
+      case 1: return scenario == "collapsed" ? [2] : [2, 4]
+      case 2: return scenario == "missing" ? [] : scenario == "twoOutlines" ? [3, 6] : [3]
+      default: Issue.record("Searched content pane"); return []
+      }
+    }, role: { node in
+      switch node {
+      case 1, 5: .init(rawValue: "AXSplitGroup")
+      case 2, 4: .scrollArea
+      default: .outline
+      }
+    }, owns: { child, parent in child == parent + 1 && scenario != "foreign" })
+  }
+  if scenario == "unique" { #expect(try find() == 3) }
+  else { #expect(throws: UIAutomation.StaticTextFailure.sidebarUnavailable) { try find() } }
+}
 
 private enum StaticTextScenario: CaseIterable {
   case unique, noExactMatch, duplicate, newDuplicate, incomplete, replacedTarget
@@ -31,14 +54,13 @@ private func `only the verified unique static text reaches the effect`(scenario:
       traverse: { root, visit in
         #expect(root == window)
         searches += 1
-        try visit(decoy)
+        try visit(decoy, "\(value) now")
         if scenario != .noExactMatch {
-          try visit(scenario == .replacedTarget && searches == 2 ? 6 : target)
+          try visit(scenario == .replacedTarget && searches == 2 ? 6 : target, value)
         }
-        try visit(4) // Exact value on the wrong role.
-        try visit(5) // Case mismatch.
+        try visit(5, value.lowercased())
         if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) || (scenario == .duplicateBeforeSend && preparingEffect) {
-          try visit(6)
+          try visit(6, value)
         }
         if scenario == .incomplete {
           throw StaticTextFixtureError.traversalLimit
@@ -83,7 +105,8 @@ private func `only the verified unique static text reaches the effect`(scenario:
           throw CancellationError()
         }
       },
-      effect: { point, verify in
+      effect: { match, point, verify, _ in
+        #expect(match == target)
         preparingEffect = true
         try verify()
         effects.append(point)
@@ -95,7 +118,7 @@ private func `only the verified unique static text reaches the effect`(scenario:
   switch scenario {
   case .unique:
     #expect(try run())
-    #expect(searches == 3)
+    #expect(searches == 2)
   case .noExactMatch:
     #expect(try !run())
     #expect(!hitChecked)

@@ -39,6 +39,7 @@ extension KeyboardActivation {
     let delivery = playbackDelivery()
     guard let edges = try? PlaybackEdges.prepare(outputs, poster: poster), frontmost() == target else { return false }
 
+    cancelTextSearch()
     playbackEdges[key] = .init(target: target, launchDate: launchDate, flags: flags, delivery: delivery, outputs: outputs, ups: edges.ups)
     edges.downs.forEach { postPlaybackEvent($0, target, delivery) }
     return true

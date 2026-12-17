@@ -1,6 +1,7 @@
 import AccessibilitySystem
 import AppKit
 import ApplicationServices
+import OSLog
 
 @MainActor
 public extension UIAutomation {
@@ -8,7 +9,7 @@ public extension UIAutomation {
   static func pressUniqueButton(
     property: Property, value: String, in application: NSRunningApplication?,
     using accessibility: AccessibilitySystem.Client = .init(),
-    budget: AccessibilitySystem.TraversalBudget = .init(),
+    budget: AccessibilitySystem.TraversalBudget = .controlSearch,
   ) async throws -> Bool {
     try await pressUniqueButton(role: .button, property: property, value: value, in: application,
                                 using: accessibility, budget: budget)
@@ -21,7 +22,7 @@ public extension UIAutomation {
     inAttachedSheet: Bool = false,
     descriptionSuffix: Bool = false,
     using accessibility: AccessibilitySystem.Client = .init(),
-    budget: AccessibilitySystem.TraversalBudget = .init(),
+    budget: AccessibilitySystem.TraversalBudget = .controlSearch,
   ) async throws -> Bool {
     guard pressableButtonRoles.contains(role),
           !descriptionSuffix || (role.rawValue == kAXMenuButtonRole && property == .description && expectedWindowID != nil) else { throw ButtonFailure.invalidPredicate }
@@ -32,13 +33,13 @@ public extension UIAutomation {
   }
 
   /// Matches one exact property across all roles. A unique match must still be
-  /// a verified button; matches on other roles block a press.
+  /// a verified button or, for descriptions, a pressable checkbox.
   static func pressUniqueButton(
     matchingAnyRoleBy property: Property, value: String, in application: NSRunningApplication?,
     expectedWindowID: CGWindowID? = nil,
     alternativeTitles: [String] = [],
     using accessibility: AccessibilitySystem.Client = .init(),
-    budget: AccessibilitySystem.TraversalBudget = .init(),
+    budget: AccessibilitySystem.TraversalBudget = .controlSearch,
   ) async throws -> Bool {
     guard alternativeTitles.isEmpty || (property == .title && expectedWindowID != nil &&
       alternativeTitles.allSatisfy { !$0.utf8.contains(0) && !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw ButtonFailure.invalidPredicate }
@@ -67,10 +68,10 @@ public extension UIAutomation {
     }
 
     let pid = application.processIdentifier
-    return try await accessibility.withApplication(processIdentifier: pid) { session in
+    return try await controlSearch(accessibility, pid: pid) { session in
       var sheet: AccessibilitySystem.Element?
       return try pressUniqueButton(
-        matchingRole: matchingRole, value: value, descriptionSuffix: descriptionSuffix, alternativeTitles: alternativeTitles,
+        matchingRole: matchingRole, value: value, property: property, descriptionSuffix: descriptionSuffix, alternativeTitles: alternativeTitles,
         isFrontmost: {
           guard let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
 
@@ -93,13 +94,8 @@ public extension UIAutomation {
           return window
         },
         traverse: { window, includingRoot, visit in
-          // AXChildren may be absent on a leaf. Other read errors and budget exhaustion abort the search.
-          _ = try session.firstElement(
-            under: sheet ?? window, includingRoot: includingRoot, missingChildren: .skipNoValueOrUnsupported, budget: budget,
-          ) { element in
-            try visit(element)
-            return .descend
-          }
+          try session.scanLabels(under: sheet ?? window, includingRoot: includingRoot, role: matchingRole,
+                                 attribute: property.attribute, budget: budget, visit: visit)
         },
         role: { try session.read(.role, of: $0) },
         text: { element in try optional { try session.read(property.attribute, of: element) } },
@@ -122,16 +118,32 @@ extension UIAutomation {
     .button, .init(rawValue: kAXRadioButtonRole), .init(rawValue: kAXPopUpButtonRole), .init(rawValue: kAXMenuButtonRole),
   ]
 
-  enum ButtonFailure: Error {
-    case invalidPredicate, targetChanged, ambiguousMatch, unverifiedButton
+  static let controlLog = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
+
+  static func controlSearch(_ client: AccessibilitySystem.Client, pid: pid_t,
+                            operation: @escaping @Sendable (AccessibilitySystem.Session) throws -> Bool) async throws -> Bool
+  {
+    do {
+      return try await client.withApplication(processIdentifier: pid, operation)
+    } catch let error as ButtonFailure {
+      controlLog.error("Button: \(error.rawValue, privacy: .public)")
+      throw error
+    } catch let error as StaticTextFailure {
+      controlLog.error("Static text: \(error.rawValue, privacy: .public)")
+      throw error
+    }
+  }
+
+  enum ButtonFailure: String, Error {
+    case invalidPredicate, targetChanged, ambiguousMatch, unsupportedRole, disabled, missingPress
   }
 
   static func pressUniqueButton<Element: Equatable>(
-    matchingRole: AccessibilitySystem.Role?, value: String,
+    matchingRole: AccessibilitySystem.Role?, value: String, property: Property = .title,
     descriptionSuffix: Bool = false, alternativeTitles: [String] = [],
     isFrontmost: () -> Bool,
     focusedWindow: () throws -> Element?,
-    traverse: (Element, Bool, (Element) throws -> Void) throws -> Void,
+    traverse: (Element, Bool, (Element, String) throws -> Void) throws -> Void,
     role: @escaping (Element) throws -> AccessibilitySystem.Role, text: @escaping (Element) throws -> String?,
     windowContaining: (Element) throws -> Element?, enabled: (Element) throws -> Bool,
     supportsPress: (Element) throws -> Bool, checkpoint: () throws -> Void,
@@ -142,10 +154,8 @@ extension UIAutomation {
 
     func uniqueMatch() throws -> (element: Element, role: AccessibilitySystem.Role, label: String)? {
       var match: (element: Element, role: AccessibilitySystem.Role, label: String)?
-      try traverse(window, matchingRole == nil) { candidate in
-        if let matchingRole, try role(candidate) != matchingRole { return }
-        guard let label = try text(candidate),
-              descriptionSuffix ? label.hasSuffix(value) : label == value || alternativeTitles.contains(label) else { return }
+      try traverse(window, matchingRole == nil) { candidate, label in
+        guard descriptionSuffix ? label.hasSuffix(value) : label == value || alternativeTitles.contains(label) else { return }
         guard match == nil else { throw ButtonFailure.ambiguousMatch }
 
         match = try (candidate, matchingRole ?? role(candidate), label)
@@ -157,13 +167,19 @@ extension UIAutomation {
     guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
 
     try checkpoint()
-    guard let match else { return false }
+    guard let match else {
+      controlLog.info("Button: no match")
+      return false
+    }
     guard let current = try uniqueMatch(), current == match else { throw ButtonFailure.targetChanged }
 
     let target = match.element
-    guard pressableButtonRoles.contains(match.role), try windowContaining(target) == window,
-          try text(target) == match.label, try enabled(target), try supportsPress(target),
-          try role(target) == match.role else { throw ButtonFailure.unverifiedButton }
+    let wildcardCheckBox = matchingRole == nil && property == .description && match.role.rawValue == kAXCheckBoxRole
+    guard pressableButtonRoles.contains(match.role) || wildcardCheckBox else { throw ButtonFailure.unsupportedRole }
+    guard try windowContaining(target) == window, try text(target) == match.label,
+          try role(target) == match.role else { throw ButtonFailure.targetChanged }
+    guard try enabled(target) else { throw ButtonFailure.disabled }
+    guard try supportsPress(target) else { throw ButtonFailure.missingPress }
     guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
 
     try checkpoint()

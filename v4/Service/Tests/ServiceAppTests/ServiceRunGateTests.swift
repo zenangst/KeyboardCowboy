@@ -3,6 +3,30 @@ import ServiceIPC
 import Testing
 
 @MainActor
+@Test(arguments: [false, true])
+func `only an uncommitted search can give up its slot`(committed: Bool) async throws {
+  let gate = ServiceRunGate()
+  try await gate.acquire(.rejectIfBusy)
+  let search = ServiceRunGate.Search()
+  var cancelled = false
+  gate.allowInterruption(of: search) { cancelled = true }
+  if committed {
+    #expect(search.claim())
+    await #expect(throws: ServiceIPC.Failure.workflowBusy) { try await gate.acquire(.rejectIfBusy) }
+    #expect(!cancelled)
+    gate.release(search)
+  } else {
+    try await gate.acquire(.rejectIfBusy)
+    #expect(cancelled)
+    #expect(!search.claim())
+    gate.release(search)
+    #expect(!gate.canAcquireImmediately)
+    gate.release()
+  }
+  #expect(gate.canAcquireImmediately)
+}
+
+@MainActor
 @Test func directCommandsWaitInOrderWithoutOvertaking() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)

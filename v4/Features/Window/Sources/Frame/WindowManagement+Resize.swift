@@ -1,5 +1,6 @@
 import AccessibilitySystem
 import CoreGraphics
+import OSLog
 
 public extension WindowManagement {
   enum ResizeChange: Sendable {
@@ -22,20 +23,45 @@ public extension WindowManagement {
     in pid: pid_t, windowID: CGWindowID, previous: CGRect?, remaining: [ResizeStep],
     displays: [Display], using accessibility: AccessibilitySystem.Client,
   ) async throws -> CGRect? {
+    let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Resize")
+    log.notice("Resize chain: starting edge, remaining \(remaining.count, privacy: .public)")
     let placement = try await placeIdentifiedFocusedWindow(in: pid, using: accessibility) { id, original, onScreen in
-      guard id == windowID, original == onScreen, previous == nil || previous == original else { return nil }
+      guard id == windowID else {
+        log.notice("Resize chain: focused window changed")
+        return nil
+      }
+      guard original == onScreen, previous == nil || previous == original else {
+        log.notice("Resize chain: frame mismatch, AX agrees with compositor: \(original == onScreen, privacy: .public)")
+        return nil
+      }
+      guard let next = nextResizeFrame(from: original, remaining: remaining, displays: displays) else {
+        log.notice("Resize chain: geometry preflight rejected")
+        return nil
+      }
 
-      return nextResizeFrame(from: original, remaining: remaining, displays: displays).map(PlacementRequest.place)
+      return .place(next)
     }
-    guard let frame = placement?.frame, frame.observed == frame.requested else { return nil }
+    guard let frame = placement?.frame else {
+      log.notice("Resize chain: placement unavailable")
+      return nil
+    }
+    guard frame.observed == frame.requested else {
+      log.notice("Resize chain: requested frame not observed")
+      return nil
+    }
 
     return try await FrameOperation.FrameSettling(origin: frame.requested.origin, size: frame.requested.size).whenSettled(
       sample: { compositorFrame(id: windowID, owner: pid) },
       apply: {
         try await accessibility.withApplication(processIdentifier: pid) { session in
           guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == windowID,
-                try session.frame(of: window) == frame.requested, compositorFrame(id: windowID, owner: pid) == frame.requested else { return nil }
+                try session.frame(of: window) == frame.requested, compositorFrame(id: windowID, owner: pid) == frame.requested
+          else {
+            log.notice("Resize chain: final window or frame verification failed")
+            return nil
+          }
 
+          log.notice("Resize chain: edge verified")
           return frame.requested
         }
       },

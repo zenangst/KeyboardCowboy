@@ -9,61 +9,72 @@ import Testing
 struct TabHoldRuntimeTests {
   #if DEBUG
   @MainActor
-  @Test func `saved remaps recover after secure input and overlapping sleep and session changes`() async throws {
-    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    var rule = ModifierRemapping.Document.WorkflowHold()
-    rule.isEnabled = true
-    try JSONEncoder().encode(ModifierRemapping.Document(workflowHold: rule)).write(to: url)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let notifications = NotificationCenter()
-    var secure = true
-    var unlocked = true
-    var access = true
-    var starts = 0
-    let keyboard = KeyboardActivation { signature, handler, disruption in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-            operations: .init(start: { _, _, context in starts += 1; return context }, stop: { _, _, _ in }))
+    @Test func `saved remaps recover after secure input and overlapping sleep and session changes`() async throws {
+      let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+      var rule = ModifierRemapping.Document.WorkflowHold()
+      rule.isEnabled = true
+      try JSONEncoder().encode(ModifierRemapping.Document(workflowHold: rule)).write(to: url)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let notifications = NotificationCenter()
+      var secure = true
+      var unlocked = true
+      var access = true
+      var starts = 0
+      var tap: MachPortSystem.EventTap.Context?
+      let keyboard = KeyboardActivation { signature, handler, disruption in
+        .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
+              operations: .init(start: { _, _, context in starts += 1; tap = context; return context }, stop: { _, _, _ in }))
+      }
+      let host = ModifierRemapRuntime.Host(hasAccess: { access }, secureInput: { secure }, sessionActive: { unlocked },
+                                           keyHeld: { _ in false }, notifications: notifications)
+      let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
+      defer { runtime.stop() }
+      func waitFor(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(condition())
+      }
+      runtime.enable(from: url)
+      try await waitFor { runtime.runtimeStatus(requested: true).tabInactiveReason == .secureInput }
+      secure = false
+      try await waitFor { runtime.isWorkflowHoldActive }
+      notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
+      notifications.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+      notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping)
+      unlocked = false
+      notifications.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping)
+      access = false
+      unlocked = true
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping)
+      access = true
+      try await waitFor { runtime.isWorkflowHoldActive }
+      secure = true
+      notifications.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+      #expect(!keyboard.isRemapping)
+      secure = false
+      try await waitFor { runtime.isWorkflowHoldActive }
+      #expect(starts == 3)
+      var refreshes = 0
+      runtime.restoreKeyboardBindings = { refreshes += 1 }
+      secure = true
+      try #require(tap).onDisruption(.timeout)
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping && refreshes == 0)
+      secure = false
+      try await waitFor { runtime.isWorkflowHoldActive }
+      #expect(starts == 4 && refreshes == 1)
+      try #require(tap).onDisruption(.userInput)
+      notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
+      runtime.disable()
+      notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping && starts == 4 && refreshes == 1)
     }
-    let host = ModifierRemapRuntime.Host(hasAccess: { access }, secureInput: { secure }, sessionActive: { unlocked },
-                                         keyHeld: { _ in false }, notifications: notifications)
-    let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
-    defer { runtime.stop() }
-    func waitFor(_ condition: () -> Bool) async throws {
-      let deadline = ContinuousClock.now + .seconds(2)
-      while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-      try #require(condition())
-    }
-    runtime.enable(from: url)
-    try await waitFor { runtime.runtimeStatus(requested: true).tabInactiveReason == .secureInput }
-    secure = false
-    try await waitFor { runtime.isWorkflowHoldActive }
-    notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
-    notifications.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
-    notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(!keyboard.isRemapping)
-    unlocked = false
-    notifications.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(!keyboard.isRemapping)
-    access = false
-    unlocked = true
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(!keyboard.isRemapping)
-    access = true
-    try await waitFor { runtime.isWorkflowHoldActive }
-    secure = true
-    notifications.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
-    #expect(!keyboard.isRemapping)
-    secure = false
-    try await waitFor { runtime.isWorkflowHoldActive }
-    #expect(starts == 3)
-    notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
-    runtime.disable()
-    notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
-    try await Task.sleep(for: .milliseconds(600))
-    #expect(!keyboard.isRemapping && starts == 3)
-  }
   #endif
 
   @MainActor
