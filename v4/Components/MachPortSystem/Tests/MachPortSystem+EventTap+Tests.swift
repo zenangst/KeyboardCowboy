@@ -5,6 +5,19 @@ import Foundation
 @testable import MachPortSystem
 import Testing
 
+  @Test func `late callback cannot access a stopped or reloaded tap`() {
+    typealias Callbacks = MachPortSystem.EventTap.Callbacks
+    let context = MachPortSystem.EventTap.Context(configuration: .init(), signature: 42,
+                                                  handler: { _ in .passThrough }, onDisruption: { _ in })
+    let old = Callbacks.register(context)
+    #expect(Callbacks.context(for: old) === context)
+    Callbacks.remove(old)
+    let current = Callbacks.register(context)
+    defer { Callbacks.remove(current) }
+    #expect(Callbacks.context(for: old) == nil)
+    #expect(Callbacks.context(for: current) === context)
+  }
+
 private final class FakeHandle {
   let context: MachPortSystem.EventTap.Context
   init(_ context: MachPortSystem.EventTap.Context) { self.context = context }

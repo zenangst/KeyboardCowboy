@@ -243,6 +243,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     guard !isQuitting else { return }
 
     isQuitting = true
+    Spaces.Navigator.endDockDrag()
     watch?.cancel()
     shellWatch?.cancel()
     ipcServer?.stop()

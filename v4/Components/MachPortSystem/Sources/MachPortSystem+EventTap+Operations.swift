@@ -1,7 +1,30 @@
 import CoreFoundation
 import CoreGraphics
+import os
 
 extension MachPortSystem.EventTap {
+  /// A queued callback can outlive its tap. Never dereference userInfo or reuse it on reload.
+  enum Callbacks {
+    private static let state = OSAllocatedUnfairLock(uncheckedState: (next: 1, live: [Int: Context]()))
+
+    static func register(_ context: Context) -> UnsafeMutableRawPointer {
+      state.withLockUnchecked {
+        let id = $0.next
+        $0.next += 1
+        $0.live[id] = context
+        return UnsafeMutableRawPointer(bitPattern: id)!
+      }
+    }
+
+    static func remove(_ token: UnsafeMutableRawPointer) {
+      _ = state.withLockUnchecked { $0.live.removeValue(forKey: Int(bitPattern: token)) }
+    }
+
+    static func context(for token: UnsafeMutableRawPointer) -> Context? {
+      state.withLockUnchecked { $0.live[Int(bitPattern: token)] }
+    }
+  }
+
   static func callbackResult(_ result: CGEvent?, original: CGEvent) -> Unmanaged<CGEvent>? {
     guard let result else { return nil }
 
@@ -29,27 +52,31 @@ extension MachPortSystem.EventTap {
 
     static var live: Self {
       .init(start: { configuration, loop, context -> LiveHandle? in
-        let pointer = Unmanaged.passUnretained(context).toOpaque()
+        let pointer = Callbacks.register(context)
         guard let port = CGEvent.tapCreate(
           tap: configuration.location, place: configuration.placement,
           options: configuration.options, eventsOfInterest: configuration.eventMask,
           callback: { proxy, type, event, info in
-            guard let info else { return Unmanaged.passUnretained(event) }
+            guard let info, let context = Callbacks.context(for: info) else { return Unmanaged.passUnretained(event) }
 
-            let context = Unmanaged<Context>.fromOpaque(info).takeUnretainedValue()
             return callbackResult(context.deliver(type: type, event: event, proxy: proxy), original: event)
           }, userInfo: pointer,
-        ) else { return nil }
+        ) else {
+          Callbacks.remove(pointer)
+          return nil
+        }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+          Callbacks.remove(pointer)
           CFMachPortInvalidate(port)
           return nil
         }
 
-        let handle = LiveHandle(port: port, source: source, context: context)
+        let handle = LiveHandle(port: port, source: source, token: pointer)
         CFRunLoopAddSource(loop, source, configuration.runLoopMode)
         CGEvent.tapEnable(tap: port, enable: true)
         return handle
       }, stop: { handle, loop, mode in
+        Callbacks.remove(handle.token)
         CGEvent.tapEnable(tap: handle.port, enable: false)
         CFRunLoopRemoveSource(loop, handle.source, mode)
         CFMachPortInvalidate(handle.port)
@@ -62,11 +89,11 @@ extension MachPortSystem.EventTap {
   private final class LiveHandle {
     let port: CFMachPort
     let source: CFRunLoopSource
-    let context: Context
-    init(port: CFMachPort, source: CFRunLoopSource, context: Context) {
+    let token: UnsafeMutableRawPointer
+    init(port: CFMachPort, source: CFRunLoopSource, token: UnsafeMutableRawPointer) {
       self.port = port
       self.source = source
-      self.context = context
+      self.token = token
     }
   }
 }

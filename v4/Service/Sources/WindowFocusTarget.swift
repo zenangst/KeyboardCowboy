@@ -88,7 +88,7 @@ struct WindowFocusTarget: Equatable, Sendable {
   }
 
   @MainActor
-  func dragPoint(in frame: CGRect, gesture: Bool, using accessibility: AccessibilitySystem.Client) async throws -> CGPoint? {
+  func dragPoint(in frame: CGRect, mode: Spaces.Navigator.DragMode, using accessibility: AccessibilitySystem.Client) async throws -> CGPoint? {
     typealias Failure = Spaces.Navigator.Failure
     guard let app = NSWorkspace.shared.frontmostApplication, matches(app) else { throw Failure.dragFocusChanged }
     guard frame.width >= 240, frame.height >= 48 else { throw Failure.dragWindowTooSmall }
@@ -99,6 +99,8 @@ struct WindowFocusTarget: Equatable, Sendable {
       guard try session.isSettable(.position, of: window) else { throw Failure.dragWindowNotMovable }
       guard try session.frame(of: window) == frame else { throw Failure.dragFrameMismatch }
 
+      if mode == .dock { return nil }
+      let gesture = mode == .gesture
       // Prefer the title bar. Only the system gesture can use a background inside the window.
       let top = frame.minY.rounded() + 12
       var rejected: [String] = []

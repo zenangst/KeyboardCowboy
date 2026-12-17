@@ -61,9 +61,11 @@ public extension Spaces {
       return try await jump(from: fresh, to: destination, recordsHistory: false)
     }
 
-    /// The second argument permits a verified background point for Control-Command dragging.
+    public enum DragMode: Sendable { case dock, titleBar, gesture }
+
+    /// Dock moves require target validation but no pointer hit test.
     public func moveWindow(_ window: CGWindowID, toDesktop number: Int,
-                           dragPoint: (@MainActor (CGRect, Bool) async throws -> CGPoint?)? = nil) async throws -> Bool
+                           dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil) async throws -> Bool
     {
       guard !moving else { throw Failure.busy }
       guard Spaces.compatibility.windowMove != .unsupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
@@ -121,7 +123,7 @@ public extension Spaces {
     }
 
     private func moveByDragging(_ window: CGWindowID, from start: Snapshot, to destination: UInt64,
-                                dragPoint: @MainActor (CGRect, Bool) async throws -> CGPoint?) async throws -> Bool
+                                dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?) async throws -> Bool
     {
       moving = true
       defer { moving = false }
@@ -134,17 +136,41 @@ public extension Spaces {
       guard !IsSecureEventInputEnabled() else { throw Failure.dragSecureInput }
 
       let frame = try await Self.settledDragFrame { Self.visibleFrame(window) }
-      let gesture = UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture")
-      guard let point = try await dragPoint(frame, gesture), frame.contains(point) else { throw Failure.dragPointUnavailable }
+      let dock = Self.dockMessage
+      let gesture = dock == nil && UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture")
+      let point = try await dragPoint(frame, dock != nil ? .dock : gesture ? .gesture : .titleBar)
+      try Task.checkCancellation()
       guard !gesture || UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture") else { throw Failure.dragSourceChanged }
       guard Self.visibleFrame(window) == frame else { throw Failure.dragFrameMismatch }
-      guard freshSnapshot(matching: start) != nil else { throw Failure.dragSourceChanged }
+
+      let fresh = Spaces.currentInventory()
+      guard fresh.spaceID == start.currentID, fresh.inventory.spaceGroups?.count == 1,
+            freshSnapshot(matching: start) != nil else { throw Failure.dragSourceChanged }
       guard Spaces.windowSpaceIDs(window) == [start.currentID] else { throw Failure.dragMembershipChanged }
       guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
       guard !IsSecureEventInputEnabled() else { throw Failure.dragSecureInput }
       guard !Self.isDragging, !CGEventSource.buttonState(.combinedSessionState, button: .right),
             !CGEventSource.buttonState(.combinedSessionState, button: .center) else { throw Failure.dragMouseBusy }
 
+      if let dock {
+        try await Self.withDockDrag(window, send: dock) {
+          _ = try await postDragShortcut(keys, on: start.displayID, to: destination)
+          try await waitForMembership(window, on: destination)
+        }
+      } else {
+        guard let point, frame.contains(point) else { throw Failure.dragPointUnavailable }
+
+        try await moveByPointer(window, at: point, frame: frame, gesture: gesture, keys: keys, from: start, to: destination)
+        try await waitForMembership(window, on: destination)
+      }
+      guard let end = Spaces.snapshot(), end.orderedIDs == start.orderedIDs else { throw Failure.dragDestinationNotReached }
+
+      return history.recordJump(from: start, to: end, expectedID: destination)
+    }
+
+    private func moveByPointer(_ window: CGWindowID, at point: CGPoint, frame: CGRect, gesture: Bool, keys: [CGEvent],
+                               from start: Snapshot, to destination: UInt64) async throws
+    {
       var display = CGDirectDisplayID()
       var count: UInt32 = 0
       guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count == 1 else { throw Failure.dragPointUnavailable }
@@ -176,10 +202,6 @@ public extension Spaces {
         log.error("Drag failed: gesture=\(gesture, privacy: .public) dx,dy,dw,dh=\(deltas.joined(separator: ";"), privacy: .public)")
         throw error
       }
-      try await waitForMembership(window, on: destination)
-      guard let end = Spaces.snapshot(), end.orderedIDs == start.orderedIDs else { throw Failure.dragDestinationNotReached }
-
-      return history.recordJump(from: start, to: end, expectedID: destination)
     }
 
     private func freshSnapshot(matching start: Snapshot) -> Snapshot? {

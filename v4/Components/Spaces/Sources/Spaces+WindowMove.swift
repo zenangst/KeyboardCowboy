@@ -5,6 +5,35 @@ import MachO
 import ObjectiveC
 
 extension Spaces.Navigator {
+  static let dockMessage: (@convention(c) (Int32, CGWindowID) -> Void)? = {
+    guard Spaces.compatibility.windowMove == .dragOnly, let handle = dlopen(nil, RTLD_LAZY) else { return nil }
+
+    defer { dlclose(handle) }
+    guard let symbol = dlsym(handle, "CoreDockSendDragWindowMessage") else { return nil }
+
+    return unsafeBitCast(symbol, to: (@convention(c) (Int32, CGWindowID) -> Void).self)
+  }()
+
+  /// Dock retains the drag across process exit and rejects subsequent swipes until released.
+  private static var releaseDockDrag: (() -> Void)?
+
+  public static func endDockDrag() {
+    releaseDockDrag?()
+    releaseDockDrag = nil
+  }
+
+  static func withDockDrag(_ window: CGWindowID, send: @escaping (Int32, CGWindowID) -> Void,
+                           jump: () async throws -> Void) async throws
+  {
+    try Task.checkCancellation()
+    guard releaseDockDrag == nil else { throw Failure.busy }
+
+    releaseDockDrag = { send(2, window) }
+    defer { endDockDrag() }
+    send(1, window)
+    try await jump()
+  }
+
   nonisolated static func dragOffset(for frame: CGRect, in display: CGRect) -> CGFloat {
     frame.minX - display.minX > display.maxX - frame.maxX ? -6 : 6
   }

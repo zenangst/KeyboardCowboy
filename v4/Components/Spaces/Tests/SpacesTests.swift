@@ -4,6 +4,38 @@ import Foundation
 import Testing
 
 @MainActor
+@Test func `Dock drag releases exactly once on success failure cancellation and quit`() async throws {
+  for scenario in ["success", "failure", "cancel", "quit"] {
+    var messages: [Int32] = []
+    let task = Task {
+      try await Spaces.Navigator.withDockDrag(42, send: { action, window in
+        #expect(window == 42)
+        messages.append(action)
+      }) {
+        #expect(messages == [1])
+        await #expect(throws: Spaces.Navigator.Failure.busy) {
+          try await Spaces.Navigator.withDockDrag(43, send: { _, _ in Issue.record("Overlapping drag") }) {}
+        }
+        switch scenario {
+        case "failure": throw Spaces.Navigator.Failure.dragDestinationNotReached
+        case "cancel":
+          withUnsafeCurrentTask { $0?.cancel() }
+          try Task.checkCancellation()
+        case "quit": Spaces.Navigator.endDockDrag()
+        default: break
+        }
+      }
+    }
+    switch scenario {
+    case "failure": await #expect(throws: Spaces.Navigator.Failure.dragDestinationNotReached) { try await task.value }
+    case "cancel": await #expect(throws: CancellationError.self) { try await task.value }
+    default: try await task.value
+    }
+    #expect(messages == [1, 2])
+  }
+}
+
+@MainActor
 @Test func `desktop drag waits for frame animation to settle`() async throws {
   let frame = CGRect(x: 10, y: 48, width: 2540, height: 1382)
   var samples = [frame.insetBy(dx: -9, dy: -5), frame.insetBy(dx: -3, dy: -2), frame, frame, frame]

@@ -693,8 +693,8 @@ final class ServiceRunner {
           case let .space(navigation): changed = try await spaces.move(navigation)
           case let .moveWindowToDesktop(number):
             if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
-               try await spaces.moveWindow(target.id, toDesktop: number, dragPoint: { frame, gesture in
-                 try await target.dragPoint(in: frame, gesture: gesture, using: accessibility)
+               try await spaces.moveWindow(target.id, toDesktop: number, dragPoint: { frame, mode in
+                 try await target.dragPoint(in: frame, mode: mode, using: accessibility)
                })
             {
               guard try await target.focus(using: accessibility) else { throw RunFailure.movedWindowNotFocused }
