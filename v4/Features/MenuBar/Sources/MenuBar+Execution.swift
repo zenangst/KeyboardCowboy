@@ -132,6 +132,7 @@ public enum MenuBar {
         let items = try read { try children(parent) }
         try check()
         var fallback: [Node] = []
+        var firstPrefix: Node?
         // Scan siblings before descending, so a direct match beats any fallback.
         for item in items where visited.insert(item).inserted {
           try check()
@@ -146,11 +147,19 @@ public enum MenuBar {
             let value = try read { try title(item) }
             try check()
             if let value, token.matches(value) {
+              // An app menu can start with the complete name of a later top-level menu.
+              if firstChildFallbackOnly, ancestors.isEmpty, tokens.count > 1,
+                 case let .menuItem(name) = token, value != name
+              {
+                if firstPrefix == nil { firstPrefix = item }
+                continue
+              }
               return (item, ancestors.union([parent]))
             }
           }
           if !firstChildFallbackOnly || fallback.isEmpty { fallback.append(item) }
         }
+        if let firstPrefix { return (firstPrefix, ancestors.union([parent])) }
         if !fallback.isEmpty { stack.append((fallback[...], ancestors.union([parent]))) }
       }
       return nil

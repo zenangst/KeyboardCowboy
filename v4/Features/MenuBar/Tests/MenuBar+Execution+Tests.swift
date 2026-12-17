@@ -14,6 +14,18 @@ import Testing
   #expect(fixture.childReads == [0, 3, 5])
 }
 
+@Test(arguments: ["enabled", "disabled", "absent"])
+func `imported menu paths prefer the exact top level title over an application prefix`(_ scenario: String) throws {
+  let fixture = Fixture(
+    children: [0: scenario == "absent" ? [1] : [1, 2], 1: [3], 2: [4], 3: [5], 4: [6]],
+    titles: [1: "Device Hub", 2: "Device", 5: "Enter Resize Mode", 6: "Enter Resize Mode"],
+    disabled: scenario == "disabled" ? [6] : [],
+  )
+  let picked = try fixture.execute([.menuItem(name: "Device"), .menuItem(name: "Enter Resize Mode")], firstChildFallbackOnly: true)
+  #expect(picked == (scenario != "disabled"))
+  #expect(fixture.picks == (scenario == "absent" ? [5] : scenario == "enabled" ? [6] : []))
+}
+
 @Test(arguments: [true, false])
 func `imported share picks only the first enabled prefix in the original branch`(available: Bool) throws {
   let fixture = Fixture(
