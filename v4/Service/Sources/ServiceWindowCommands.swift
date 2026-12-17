@@ -149,12 +149,12 @@ final class ServiceWindowCommands {
     return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
   }
 
-  func resizeNextEdge(_ remaining: [Command.WindowManagement.Kind], in app: NSRunningApplication,
-                      windowID: CGWindowID, previous: CGRect?) async throws -> CGRect?
+  func resizeChain(_ kinds: [Command.WindowManagement.Kind], in app: NSRunningApplication,
+                   windowID: CGWindowID) async throws -> Bool
   {
-    guard Self.isFrontmost(app) else { return nil }
+    guard Self.isFrontmost(app) else { return false }
 
-    let steps: [WindowManagement.ResizeStep] = remaining.compactMap { kind in
+    let steps: [WindowManagement.ResizeStep] = kinds.compactMap { kind in
       switch kind {
       case let .increaseSize(distance, direction, padding, true):
         (.grow, Self.direction(direction), CGFloat(distance), CGFloat(padding))
@@ -163,10 +163,10 @@ final class ServiceWindowCommands {
       default: nil
       }
     }
-    guard steps.count == remaining.count else { return nil }
+    guard steps.count == kinds.count else { return false }
 
-    return try await WindowManagement.resizeNextEdge(in: app.processIdentifier, windowID: windowID, previous: previous,
-                                                     remaining: steps, displays: Self.displays(), using: accessibility)
+    return try await WindowManagement.resizeChain(in: app.processIdentifier, windowID: windowID,
+                                                  steps: steps, displays: Self.displays(), using: accessibility) != nil
   }
 
   func runManagement(_ kind: Command.WindowManagement.Kind, in app: NSRunningApplication?, expectedWindowID: CGWindowID? = nil) async throws -> Bool {

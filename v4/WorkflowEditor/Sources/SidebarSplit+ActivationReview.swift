@@ -172,7 +172,7 @@ extension SidebarSplit {
             let cadence = route.dispatchesRepeat == true ? "repeats while held" : "runs once"
             Text("Resizes only the original focused window in \(route.scopeDescription); \(cadence).").font(.caption)
             if route.remainingResizes != nil {
-              Text("Runs four concurrent-lane commands in saved order. Stops on a frame mismatch; earlier changes may remain.").font(.caption)
+              Text("Checks all four edges in saved order and applies one final frame.").font(.caption)
             }
             ForEach([resize] + (route.remainingResizes ?? []), id: \.meta.id) { command in
               switch command.kind {

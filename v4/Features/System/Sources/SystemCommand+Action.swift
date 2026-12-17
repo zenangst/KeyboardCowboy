@@ -3,6 +3,8 @@ public extension SystemCommand {
     case activateLastApplication
     case applicationWindows
     case dismissNotification
+    case openNotification
+    case openNotificationDetails
     case fillAllOpenWindows
     case hideAllApps
     case minimizeAllOpenWindows

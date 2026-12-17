@@ -10,11 +10,12 @@ extension WindowManagement {
 
   enum PlacementRequest: Equatable, Sendable {
     case place(CGRect)
+    case combinedResize(CGRect)
     case restore(CGRect)
 
     var frame: CGRect {
       switch self {
-      case .place(let frame), .restore(let frame): frame
+      case let .place(frame), let .combinedResize(frame), let .restore(frame): frame
       }
     }
   }
@@ -47,6 +48,11 @@ extension WindowManagement {
             try session.focusedWindow() == window, isAppActive() else { return nil }
 
       let requested = request.frame
+      if case .combinedResize = request {
+        // Avoid a settling interval between position and size. Never retry a clamped resize.
+        let observed = try session.setFrame(requested, of: window)
+        return Placement(id: id, original: original, request: request, resized: observed)
+      }
       // AX may already report a pending destination.
       let needsMove = !FrameOperation.FrameSettling.matchesOrigin(onScreen, requested.origin)
       if case .restore = request, needsMove, requested.size != original.size,
@@ -63,6 +69,10 @@ extension WindowManagement {
       return Placement(id: id, original: original, request: request, resized: nil)
     }
     guard let placement else { return nil }
+    if case .combinedResize = placement.request, let observed = placement.resized {
+      let frame = FrameResult(original: placement.original, requested: placement.requested, observed: observed)
+      return (placement.id, placement.request, frame)
+    }
 
     let settling = FrameOperation.FrameSettling(origin: placement.resized?.origin ?? placement.requested.origin,
                                                 size: placement.resized?.size)

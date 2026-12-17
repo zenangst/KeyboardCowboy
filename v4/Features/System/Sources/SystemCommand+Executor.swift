@@ -99,6 +99,8 @@ public extension SystemCommand {
       case .missionControl: try dock(.missionControl)
       case .applicationWindows: try dock(.applicationWindows)
       case .dismissNotification: return try await SystemCommand.dismissNotification() ? .invoked : .noDismissibleNotification
+      case .openNotification: return try await SystemCommand.openNotification() ? .invoked : .noOpenableNotification
+      case .openNotificationDetails: return try await SystemCommand.openNotificationDetails() ? .invoked : .noOpenableNotification
       case .showDesktop: try dock(.showDesktop)
       case .hideAllApps: try await hideAllApps(workflowApplications)
       case .minimizeAllOpenWindows: try await minimizeAllOpenWindows(visibleWindowOwners)

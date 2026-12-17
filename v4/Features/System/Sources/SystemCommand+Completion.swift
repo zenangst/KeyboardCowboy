@@ -6,5 +6,6 @@ public extension SystemCommand {
     case applicationOpenCompleted
     case noPreviousApplication
     case noDismissibleNotification
+    case noOpenableNotification
   }
 }

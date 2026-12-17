@@ -71,7 +71,7 @@ extension DetailSplit {
     @State private var returnFocus: FocusTarget?
     @FocusState private var keyboardFocus: FocusTarget?
     @State private var removal: Removal?
-    @State private var dismissNotificationDraft: EditorConfiguration.RenameDraft?
+    @State private var notificationDraft: (revision: EditorConfiguration.RenameDraft, action: ConfigurationFile.NotificationAction)?
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
     @State private var tiling: Command.WindowTiling.Kind = .left
     @State private var tidyRules: [WindowTidyFields.Item] = []
@@ -154,9 +154,11 @@ extension DetailSplit {
                   ? "UI Element Button" : "UI Element Button (Empty Workflow Only)"
                 Button(buttonTitle) { editUIElementButton() }
                   .disabled(!commands.isEmpty)
-                Button("Dismiss Notification…") {
-                  dismissNotificationDraft = configuration.renameDraft()
-                  error = nil
+                ForEach(ConfigurationFile.NotificationAction.allCases, id: \.self) { action in
+                  Button("\(action.rawValue)…") {
+                    notificationDraft = configuration.renameDraft().map { ($0, action) }
+                    error = nil
+                  }
                 }
               }
               Menu("Workflow") {
@@ -172,14 +174,18 @@ extension DetailSplit {
             .disabled(draft != nil || isSaving || !canAddCommand)
           }
         }
-        .alert("Add Dismiss Notification?", isPresented: Binding(
-          get: { dismissNotificationDraft != nil },
-          set: { if !$0 { dismissNotificationDraft = nil } },
-        ), presenting: dismissNotificationDraft) { revision in
+        .alert("Add \(notificationDraft?.action.rawValue ?? "Notification")?", isPresented: Binding(
+          get: { notificationDraft != nil },
+          set: { if !$0 { notificationDraft = nil } },
+        ), presenting: notificationDraft) { draft in
           Button("Cancel", role: .cancel) {}
-          Button("Save") { addDismissNotification(revision) }
-        } message: { _ in
-          Text("When run manually, this command dismisses one notification or expands a collapsed notification stack.")
+          Button("Save") { addNotification(draft.revision, action: draft.action) }
+        } message: { draft in
+          switch draft.action {
+          case .open: Text("Opens the first visible notification directly.")
+          case .details: Text("Shows Options for the first visible notification, or opens it if there are no options.")
+          case .dismiss: Text("Dismisses one notification or expands a collapsed notification stack.")
+          }
         }
         if draft == nil, let error {
           Text(error).font(.caption).foregroundStyle(.red)
@@ -428,6 +434,8 @@ extension DetailSplit {
       case .navigation, .dock, .showNotificationCenter, .legacyUserMode:
         Text("Read-only in Editor")
       case .dismissNotification: dismissNotificationDetails()
+      case .openNotification: Text("Opens the first visible notification directly.")
+      case .openNotificationDetails: Text("Shows Options for the first visible notification, or opens it if there are no options.")
       case let .inputSource(value): commandDetails(value, inputSources: inputSources)
       case let .open(value): commandDetails(value)
       case let .application(value): commandDetails(value)
@@ -964,12 +972,12 @@ extension DetailSplit {
       }
     }
 
-    private func addDismissNotification(_ revision: EditorConfiguration.RenameDraft) {
+    private func addNotification(_ revision: EditorConfiguration.RenameDraft, action: ConfigurationFile.NotificationAction) {
       isSaving = true
       Task {
         defer { isSaving = false }
         do {
-          try await configuration.addDismissNotification(revision)
+          try await configuration.addNotification(revision, action: action)
         } catch {
           self.error = error.localizedDescription
         }

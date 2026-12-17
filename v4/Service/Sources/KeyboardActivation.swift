@@ -236,7 +236,8 @@ final class KeyboardActivation {
       staticTextIDs = Set(approved.compactMap { $0.value.reviewedButton?.role == .staticText ? $0.key : nil })
       guardedInputIDs = Set(approved.compactMap { id, route in
         route.wrapperOpen != nil || route.relocatedOpen != nil || route.focusBridge != nil || route.spaceBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
-          route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
+          route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.sharedOpenNotification != nil || route.sharedOpenNotificationDetails != nil ||
+          route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
           ((route.systemAction != nil || route.prefixHoldMilliseconds != nil) && route.claimsSharedPrefix == true) ? id : nil
       })
       menuIDs = Set(file.configurations
@@ -569,12 +570,16 @@ final class KeyboardActivation {
     }
     let matchShared: (MachPortSystem.InterceptedEvent, Bool) -> Bool = { [self] event, commitMiss in
       guard var session = sharedSession, event.event.type == .keyDown, !event.isRepeat else { return false }
+      // Tab-as-Fn decorates Return as keypad Enter. Match the physical continuation without changing forwarded events.
+      let translatedReturn = session.pendingChordCount > 0 && event.keyCode == kVK_Return &&
+        event.logicalKeyCode == kVK_ANSI_KeypadEnter && event.event.flags == physicalFlags.union([.maskSecondaryFn, .maskNumericPad])
+      let flags = translatedReturn ? physicalFlags.union(.maskSecondaryFn) : event.event.flags
       guard !forwardsContinuation(), !requiresRemapping || isRemapping,
-            let app = frontmost(), isPhysicalPrefixEvent(event, app: app), hasAccess(),
-            Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
+            let app = frontmost(), isPhysicalPrefixEvent(event, app: app, translatedReturn: translatedReturn), hasAccess(),
+            Self.trustedModifiers(physicalFlags, mapped: flags),
             pending == nil || session.retainsAcrossFocus, peek == nil, importedSession?.hasPendingPrefix != true,
             binding?.matcher.pendingChordCount == 0,
-            let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
+            let signature = KeyboardTriggers.Signature(eventKeyCode: event.keyCode, flags: flags.rawValue)
       else {
         if commitMiss {
           sharedSession?.reset()
@@ -600,6 +605,12 @@ final class KeyboardActivation {
 
         if buttonWindow == nil { buttonWindow = frontWindow(app.processIdentifier) ?? 0 }
         return buttonWindow != 0 && frontmost() == app
+      }
+      if translatedReturn {
+        guard case let .exact(id) = decision.match, sharedDestinations[id]?.importedKeyboardRoute?.sharedOpenNotification != nil else {
+          sharedSession?.reset()
+          return false
+        }
       }
       if isIncomingWindowKey, decision.match == .partial, session.pendingChordCount == 1 {
         // An unavailable incoming path must not restart at the new-window root.
@@ -1320,8 +1331,8 @@ final class KeyboardActivation {
     canPost() && isPhysicalPrefixEvent(event, app: app)
   }
 
-  func isPhysicalPrefixEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
-    guard let key = PeekKey(event), key.code == event.logicalKeyCode, event.event.type == event.type, !secureInput(),
+  func isPhysicalPrefixEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication, translatedReturn: Bool = false) -> Bool {
+    guard let key = PeekKey(event), key.code == event.logicalKeyCode || translatedReturn, event.event.type == event.type, !secureInput(),
           originalLayout?.isCurrent == true, !app.isTerminated else { return false }
 
     let pid = event.event.getIntegerValueField(.eventTargetUnixProcessID)

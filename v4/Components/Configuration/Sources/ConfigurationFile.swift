@@ -691,6 +691,8 @@ private extension ConfigurationDocument.CommandRow {
     case let .windowSystem(command): .windowSystem(rekey(command))
     case let .navigation(action, metadata): .navigation(action, metadata: rekey(metadata))
     case let .dismissNotification(metadata): .dismissNotification(rekey(metadata))
+    case let .openNotification(metadata): .openNotification(rekey(metadata))
+    case let .openNotificationDetails(metadata): .openNotificationDetails(rekey(metadata))
     case let .inputSource(command): .inputSource(rekey(command))
     case let .keyboardSequence(command): .keyboardSequence(rekey(command))
     case let .open(command): .open(rekey(command))

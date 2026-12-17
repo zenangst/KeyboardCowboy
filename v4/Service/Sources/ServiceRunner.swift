@@ -39,6 +39,7 @@ final class ServiceRunner {
   enum Action: Sendable {
     case focus(Command.WindowFocus.Kind), tiling(Command.WindowTiling.Kind), management(Command.WindowManagement.Kind)
     case originalWindowFocus(ServiceWindowCommands.SavedFocus)
+    case resizeChain([Command.WindowManagement.Kind])
     case tidy(Command.WindowTidy), bulk(Command.WindowSystem.Kind), keyboardSequence(Command.KeyboardSequence)
     case openAndTileNewWindow(Command.KeyboardSequence, Command.WindowTiling.Kind)
     case menuAndTileNewWindow(Command.MenuBar, Command.WindowTiling.Kind)
@@ -71,6 +72,8 @@ final class ServiceRunner {
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
     case dismissNotification
+    case openNotification
+    case openNotificationDetails
     case lastFocusedWindow(acrossSpaces: Bool)
     indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
@@ -177,7 +180,6 @@ final class ServiceRunner {
     var buttonWindow: WindowFocusTarget?
     var textSearch: ServiceRunGate.Search?
     var matchedWindowID: CGWindowID?
-    var resizeFrame: CGRect?
     var originalFrontmostApplication: NSRunningApplication?
     var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
@@ -444,7 +446,7 @@ final class ServiceRunner {
     sheetFree: (@MainActor (pid_t, CGWindowID) async throws -> Bool)? = nil,
     captureTab: (@MainActor (NSRunningApplication, CGWindowID, String) async throws -> TabPress?)? = nil,
     pressPredicate: @escaping @MainActor (Command.UIElement.ButtonPredicate, NSRunningApplication, CGWindowID) async throws -> Bool = HostInput.pressButtonPredicate,
-    resizeNextEdge: (@MainActor ([Command.WindowManagement.Kind], NSRunningApplication, CGWindowID, CGRect?) async throws -> CGRect?)? = nil,
+    resizeChain: (@MainActor ([Command.WindowManagement.Kind], NSRunningApplication, CGWindowID) async throws -> Bool)? = nil,
     pressSheetButton: @escaping @MainActor (Command.UIElement, NSRunningApplication, CGWindowID) async throws -> Bool = {
       try await HostInput.pressSavedUIElement($0, in: $1, expectedWindowID: $2, inAttachedSheet: true)
     },
@@ -493,7 +495,7 @@ final class ServiceRunner {
     self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
     let windows = ServiceWindowCommands()
-    let resizeNextEdge = resizeNextEdge ?? windows.resizeNextEdge
+    let resizeChain = resizeChain ?? windows.resizeChain
     let runOriginalWindowFocus = runOriginalWindowFocus ?? windows.runOriginalWindowFocus
     let runSavedSystemAction = runSavedSystemAction ?? windows.runSystem
     let runApplication = runApplication ?? { action, bundle, modifiers in
@@ -659,23 +661,13 @@ final class ServiceRunner {
             changed = try await runOriginalWindowFocus(kind, app)
           case let .tiling(kind): changed = try await windows.runTiling(kind, in: frontmost)
           case let .management(kind):
-            if let window = state.matchedWindowID, request.steps.count > 1 {
-              guard let app = frontmost, let index = request.steps.firstIndex(where: { $0.metadata.id == step.metadata.id }),
-                    (index == 0) == (state.resizeFrame == nil) else { throw RunFailure.keyboardTargetChanged }
+            changed = try await windows.runManagement(kind, in: frontmost, expectedWindowID: state.matchedWindowID)
+          case let .resizeChain(kinds):
+            guard let window = state.matchedWindowID, let app = frontmost,
+                  try await resizeChain(kinds, app, window),
+                  state.keyboardTarget?.matches(frontmostApplication()) == true else { throw RunFailure.keyboardTargetChanged }
 
-              let remaining = request.steps[index...].compactMap { step -> Command.WindowManagement.Kind? in
-                guard case let .management(edge) = step.payload else { return nil }
-
-                return edge
-              }
-              guard remaining.count == request.steps.count - index,
-                    let frame = try await resizeNextEdge(remaining, app, window, state.resizeFrame) else { throw RunFailure.keyboardTargetChanged }
-
-              state.resizeFrame = frame
-              changed = true
-            } else {
-              changed = try await windows.runManagement(kind, in: frontmost, expectedWindowID: state.matchedWindowID)
-            }
+            changed = true
           case let .tidy(command): changed = try await windows.runTidy(command, in: frontmost, expectedWindowID: state.matchedWindowID)
           case let .bulk(kind): changed = try await windows.runBulk(kind)
           case let .savedSystem(action), let .originalSystem(action):
@@ -690,6 +682,8 @@ final class ServiceRunner {
             changed = result.changed
             output = ServiceWorkflowValues.legacyUserModeOutput(action, name: step.metadata.name, isEnabled: result.isEnabled)
           case .dismissNotification: changed = try await SystemCommand.dismissNotification()
+          case .openNotification: changed = try await runSavedSystemAction(.openNotification) == .invoked
+          case .openNotificationDetails: changed = try await runSavedSystemAction(.openNotificationDetails) == .invoked
           case let .space(navigation): changed = try await spaces.move(navigation)
           case let .moveWindowToDesktop(number):
             if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
@@ -1488,7 +1482,8 @@ final class ServiceRunner {
         for (step, command) in zip(supported, commands) {
           guard case let .windowManagement(current) = step, current == command else { throw .unsupportedWorkflow }
         }
-        windowSteps = commands.map { .init(metadata: $0.meta, payload: .management($0.kind)) }
+        let action: Action = commands.count == 1 ? .management(resize.kind) : .resizeChain(commands.map(\.kind))
+        windowSteps = [.init(metadata: resize.meta, payload: action)]
       default: throw .unsupportedWorkflow
       }
     } else {
@@ -1604,11 +1599,12 @@ final class ServiceRunner {
             cachedOriginalRoute(id, in: file) == route, let kind = route.windowFocusKind, let row = workflow.commands.first else { throw .unsupportedWorkflow }
 
       steps = [.init(metadata: .init(id: row.id), payload: .focus(kind))]
-    } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let meta = route.sharedDismissal {
+    } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let meta = route.sharedDismissal ?? route.sharedOpenNotification ?? route.sharedOpenNotificationDetails {
       guard !isReplay, matchedApplication?.launchDate != nil, let bundle = matchedApplication?.bundleIdentifier, route.matchesScope(bundle),
             cachedOriginalRoute(id, in: file) == route else { throw .unsupportedWorkflow }
 
-      steps = [.init(metadata: meta, payload: .dismissNotification)]
+      let action: Action = route.sharedDismissal != nil ? .dismissNotification : (route.sharedOpenNotification != nil ? .openNotification : .openNotificationDetails)
+      steps = [.init(metadata: meta, payload: action)]
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let action = route.systemAction {
       guard !route.peeksLastApplication, !isReplay, let original = workflow.originalSystemAction, action == original.kind,
             let effect = SystemCommand.Action(rawValue: action) else { throw .unsupportedWorkflow }
@@ -1754,6 +1750,8 @@ final class ServiceRunner {
         return .init(metadata: metadata, payload: .savedSystem(.showNotificationCenter))
       case let .navigation(action, metadata): return .init(metadata: metadata, payload: Self.navigationAction(action))
       case let .dismissNotification(metadata): return .init(metadata: metadata, payload: .dismissNotification)
+      case let .openNotification(metadata): return .init(metadata: metadata, payload: .openNotification)
+      case let .openNotificationDetails(metadata): return .init(metadata: metadata, payload: .openNotificationDetails)
       case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
       case let .keyboardSequence(sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
       case let .open(command):
@@ -1919,6 +1917,8 @@ final class ServiceRunner {
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
     case .dismissNotification: .dismissNotification
+    case .openNotification: .openNotification
+    case .openNotificationDetails: .openNotificationDetails
     case .nextSpace: Self.navigationAction(.nextSpace(wrap: argument == "--wrap"))
     case .previousSpace: Self.navigationAction(.previousSpace(wrap: argument == "--wrap"))
     case .backSpace: Self.navigationAction(.backSpace)

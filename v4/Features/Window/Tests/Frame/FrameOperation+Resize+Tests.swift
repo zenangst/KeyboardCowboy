@@ -11,15 +11,12 @@ private let original = CGRect(x: -400, y: 100, width: 200, height: 100)
   let grow: [WindowManagement.ResizeStep] = [(.grow, .top, 40, 8), (.grow, .bottom, 40, 8), (.grow, .trailing, 20, 8), (.grow, .leading, 20, 8)]
   let shrink: [WindowManagement.ResizeStep] = [(.shrink, .bottom, 400, 0), (.shrink, .leading, 300, 0), (.shrink, .trailing, 300, 0), (.shrink, .top, 400, 0)]
   for (steps, expected) in [(grow, start.insetBy(dx: -20, dy: -40)), (shrink, start.insetBy(dx: 300, dy: 400))] {
-    var frame = start
-    for index in steps.indices {
-      frame = try #require(WindowManagement.nextResizeFrame(from: frame, remaining: Array(steps[index...]), displays: displays))
-    }
-    #expect(frame == expected)
+    #expect(WindowManagement.combinedResizeFrame(from: start, steps: steps, displays: displays) == expected)
   }
-  #expect(WindowManagement.nextResizeFrame(from: start.offsetBy(dx: -100, dy: 0), remaining: grow, displays: displays) == nil)
-  #expect(WindowManagement.nextResizeFrame(from: start.insetBy(dx: 0, dy: 50), remaining: shrink, displays: displays) == nil)
-  #expect(WindowManagement.nextResizeFrame(from: start.insetBy(dx: 250, dy: 0), remaining: shrink, displays: displays) == nil)
+  #expect(WindowManagement.combinedResizeFrame(from: start, steps: [], displays: displays) == nil)
+  #expect(WindowManagement.combinedResizeFrame(from: start.offsetBy(dx: -100, dy: 0), steps: grow, displays: displays) == nil)
+  #expect(WindowManagement.combinedResizeFrame(from: start.insetBy(dx: 0, dy: 50), steps: shrink, displays: displays) == nil)
+  #expect(WindowManagement.combinedResizeFrame(from: start.insetBy(dx: 250, dy: 0), steps: shrink, displays: displays) == nil)
 }
 
 @Test(arguments: [

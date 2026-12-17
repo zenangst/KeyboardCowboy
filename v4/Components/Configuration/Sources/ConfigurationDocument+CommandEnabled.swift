@@ -30,7 +30,7 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .uiElement(command): command.meta
     case let .runWorkflow(command): command.meta
     case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata), let .dismissNotification(metadata),
-         let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
+         let .openNotification(metadata), let .openNotificationDetails(metadata), let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
       metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       nil
@@ -62,6 +62,8 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .dock(action, metadata): .dock(action, metadata: enable(metadata))
     case let .showNotificationCenter(metadata): .showNotificationCenter(enable(metadata))
     case let .dismissNotification(metadata): .dismissNotification(enable(metadata))
+    case let .openNotification(metadata): .openNotification(enable(metadata))
+    case let .openNotificationDetails(metadata): .openNotificationDetails(enable(metadata))
     case let .inputSource(command): .inputSource(enable(command))
     case let .keyboardSequence(command): .keyboardSequence(enable(command))
     case let .open(command): .open(enable(command))

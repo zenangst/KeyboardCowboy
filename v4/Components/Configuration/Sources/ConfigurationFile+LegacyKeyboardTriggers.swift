@@ -210,6 +210,8 @@ public extension ConfigurationFile {
     }
 
     public internal(set) var sharedDismissal: Command.Metadata?
+    public internal(set) var sharedOpenNotification: Command.Metadata?
+    public internal(set) var sharedOpenNotificationDetails: Command.Metadata?
     public internal(set) var dismissalBridgeDigest: Data?
     public internal(set) var menuNoticeDigest: Data?
     public internal(set) var retainWhileModifierHeld: Bool?
@@ -1331,11 +1333,17 @@ extension ConfigurationFile {
               leaf.sharedDismissal = shell.command.meta
               leaf.dismissalBridgeDigest = dismissalBridge
               functionLeaves[workflow.id] = leaf
-            } else if !plainFunctionPath, workflow.hasNativeImportedKeyboardAction, case let .dismissNotification(meta) = workflow.commands.first?.content,
+            } else if !plainFunctionPath, workflow.hasNativeImportedKeyboardAction, let meta = workflow.sharedNotificationMetadata,
                       meta.id == workflow.commands[0].id,
                       meta.delay == nil, meta.notification == nil, meta.variableName == nil
             {
-              leaf.sharedDismissal = meta
+              if case .openNotification = workflow.commands[0].content {
+                leaf.sharedOpenNotification = meta
+              } else if case .openNotificationDetails = workflow.commands[0].content {
+                leaf.sharedOpenNotificationDetails = meta
+              } else {
+                leaf.sharedDismissal = meta
+              }
               functionLeaves[workflow.id] = leaf
             }
             route = nil
@@ -2258,7 +2266,9 @@ extension ConfigurationFile {
         if exactGlobals, let claim = globals.last, claim.scopedTerminal, claim.path == [root],
            globals.count == 1 || (claim.route?.reviewedResize != nil && globals.allSatisfy { $0.path == [root] }),
            var route = claim.route, !continuations.contains(nil),
-           guards == nil || (route.windowFocusKind != nil && guards?.allSatisfy { $0.count == 2 && $0.last?.signature == root } == true)
+           guards == nil || (route.windowFocusKind != nil && guards?.allSatisfy { path in
+             path.last?.signature == root && !path.dropLast().contains { $0.signature == root }
+           } == true)
         {
           route.guardedIncomingPaths = guards
           let excluded = Set(family.compactMap(\.bundle)).union(continuations.compactMap(\.self))
@@ -3419,6 +3429,13 @@ public extension ConfigurationDocument.Workflow {
     bundle.hasPrefix("com.apple.Safari.WebApp.") || bundle.hasPrefix("com.kagi.kagimacOS.WebApp.")
   }
 
+  var sharedNotificationMetadata: Command.Metadata? {
+    switch commands.first?.content {
+    case let .dismissNotification(meta), let .openNotification(meta), let .openNotificationDetails(meta): meta
+    default: nil
+    }
+  }
+
   var hasNativeImportedKeyboardAction: Bool {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
@@ -3429,7 +3446,7 @@ public extension ConfigurationDocument.Workflow {
     guard row.legacyPayload == nil else { return false }
 
     switch steps[0] {
-    case .navigation, .dismissNotification: return true
+    case .navigation, .dismissNotification, .openNotification, .openNotificationDetails: return true
     case let .windowFocus(kind, _): return !kind.isStageCycle
     default: return false
     }

@@ -132,6 +132,43 @@ struct SystemFunctionInputTests {
     #expect(stream.observed.count == 1)
   }
 
+  @Test func `Tab adds Fn in every order with Command and Shift`() throws {
+    let command = (kVK_Command, CGEventFlags.maskCommand.rawValue | UInt64(NX_DEVICELCMDKEYMASK))
+    let shift = (kVK_Shift, CGEventFlags.maskShift.rawValue | UInt64(NX_DEVICELSHIFTKEYMASK))
+    for modifiers in [[command, shift], [shift, command]] {
+      for position in 0 ... 2 {
+        let stream = Stream()
+        var order = modifiers
+        order.insert((kVK_Tab, 0), at: position)
+        var flags = CGEventFlags.maskNonCoalesced
+        for (code, mask) in order {
+          flags.formUnion(.init(rawValue: mask))
+          let result = try stream.deliver(stream.key(code, code == kVK_Tab ? .keyDown : .flagsChanged, flags: flags))
+          if code == kVK_Tab { #expect(result == nil) }
+        }
+        let equals = try stream.key(kVK_ANSI_Equal, .keyDown, flags: flags)
+        _ = stream.deliver(equals)
+        #expect(equals.flags == flags.union(.maskSecondaryFn))
+        _ = try stream.deliver(stream.key(kVK_ANSI_Equal, .keyUp, flags: flags))
+        _ = try stream.deliver(stream.key(kVK_Tab, .keyUp, flags: flags))
+        #expect(!stream.state.awaitsRelease)
+      }
+    }
+  }
+
+  @Test func `quick combined modifier Tab preserves the app switcher and respects restricted presets`() throws {
+    let stream = Stream()
+    let flags = CGEventFlags(rawValue: CGEventFlags([.maskNonCoalesced, .maskCommand, .maskShift]).rawValue |
+      UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELSHIFTKEYMASK))
+    #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown, flags: flags)) == nil)
+    let up = try stream.key(kVK_Tab, .keyUp, flags: flags, milliseconds: 50)
+    #expect(stream.deliver(up) === up)
+    #expect(stream.emitted.last?.0 == UInt16(kVK_Tab) && stream.emitted.last?.2 == flags && up.flags == flags)
+    stream.state.rule?.sourceFlags = [CGEventFlags.maskNonCoalesced.rawValue]
+    let down = try stream.key(kVK_Tab, .keyDown, flags: flags)
+    #expect(stream.deliver(down) === down)
+  }
+
   @Test func `standalone hold tap replay and physical Fn overlap balance modifier edges`() throws {
     let stream = Stream()
     for rawFlags in ModifierRemapping.Document.legacyTabFlags {

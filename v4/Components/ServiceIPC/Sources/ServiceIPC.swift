@@ -137,6 +137,8 @@ public enum ServiceIPC {
     case desktopSpace = "space.desktop"
     case moveWindowToDesktop = "window.move.to-desktop"
     case dismissNotification = "system.notifications.dismiss"
+    case openNotification = "system.notifications.open"
+    case openNotificationDetails = "system.notifications.openDetails"
     case backSpace = "space.back"
 
     public var requiresArgument: Bool {

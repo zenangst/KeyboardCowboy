@@ -415,9 +415,9 @@ final class EditorConfiguration {
     }
   }
 
-  func addDismissNotification(_ draft: RenameDraft) async throws {
+  func addNotification(_ draft: RenameDraft, action: ConfigurationFile.NotificationAction) async throws {
     try await saveWorkflow(draft) { file in
-      try file.appendDismissNotification(at: draft.address)
+      try file.appendNotification(at: draft.address, action: action)
     }
   }
 

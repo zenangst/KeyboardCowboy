@@ -205,6 +205,8 @@ public struct ConfigurationDocument: Sendable {
       case showNotificationCenter(Command.Metadata)
       case navigation(NavigationAction, metadata: Command.Metadata)
       case dismissNotification(Command.Metadata)
+      case openNotification(Command.Metadata)
+      case openNotificationDetails(Command.Metadata)
       case inputSource(Command.InputSource)
       case keyboardSequence(Command.KeyboardSequence)
       case open(Command.Open)

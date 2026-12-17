@@ -747,6 +747,8 @@ public extension ConfigurationDocument.Workflow {
       if steps.count == 1, case let .application(command) = steps[0] {
         return command.action == .open && command.modifiers.isDisjoint(with: [.background, .hidden])
       }
+      if steps.count == 1, case .openNotification = steps[0] { return true }
+      if steps.count == 1, case .openNotificationDetails = steps[0] { return true }
 
       return steps.allSatisfy { step in
         guard case let .windowFocus(kind, _) = step else { return false }
@@ -773,6 +775,8 @@ public extension ConfigurationDocument.Workflow {
     case showNotificationCenter(Command.Metadata)
     case navigation(ConfigurationDocument.CommandRow.NavigationAction, metadata: Command.Metadata)
     case dismissNotification(Command.Metadata)
+    case openNotification(Command.Metadata)
+    case openNotificationDetails(Command.Metadata)
     case inputSource(Command.InputSource)
     case keyboardSequence(Command.KeyboardSequence)
     case open(Command.Open)
@@ -825,7 +829,7 @@ public extension ConfigurationDocument.Workflow {
         if case .moveToNextDisplay = command.kind { return true }
         return false
       case .navigation, .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
-           .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
+           .openNotification, .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
            .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
       }
@@ -877,6 +881,10 @@ public extension ConfigurationDocument.Workflow {
         append(.navigation(action, metadata: metadata), metadata: metadata)
       case let .dismissNotification(metadata):
         append(.dismissNotification(metadata), metadata: metadata)
+      case let .openNotification(metadata):
+        append(.openNotification(metadata), metadata: metadata)
+      case let .openNotificationDetails(metadata):
+        append(.openNotificationDetails(metadata), metadata: metadata)
       case let .inputSource(command):
         guard command.isValid else { return .unsupported }
 

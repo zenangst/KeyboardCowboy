@@ -20,6 +20,7 @@ struct SystemFunctionInput {
   private var flags = CGEventFlags()
   private var tapLimit: UInt64 = 0
   private var tapAllowed = false
+  private var tapFlags = CGEventFlags.maskNonCoalesced
   private(set) var forwardingContinuation = false
   private(set) var deadline: UInt64?
   private var fresh: UInt16?
@@ -132,12 +133,24 @@ struct SystemFunctionInput {
           event.type = .keyDown
           event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
           event.setIntegerValueField(.keyboardEventKeycode, value: Int64(rule.tapKeyCode))
-          event.flags = .maskNonCoalesced
+          event.flags = tapFlags
           return true
         }
         return false
       }
-      guard newDown, eligible, let rule, rule.sourceFlags.contains(rawFlags.rawValue) else { return nil }
+      guard newDown, eligible, let rule else { return nil }
+
+      tapFlags = .maskNonCoalesced
+      if !rule.sourceFlags.contains(rawFlags.rawValue) {
+        // The stock preset stores individual sides, not combinations. Respect custom restrictions.
+        guard rule.tapKeyCode == kVK_Tab, Set(rule.sourceFlags) == Set(ModifierRemapping.Document.legacyTabFlags),
+              rawFlags.rawValue != 0 else { return nil }
+
+        let combined = rule.sourceFlags.filter { rawFlags.rawValue & $0 == $0 }.reduce(0, |)
+        guard combined == rawFlags.rawValue else { return nil }
+
+        tapFlags = rawFlags
+      }
 
       sourceOwned = true
       active = true

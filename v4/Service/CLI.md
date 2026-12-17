@@ -44,6 +44,8 @@ kc command run space.back [--json]
 kc command run space.desktop <number> [--json]
 kc command run window.move.to-desktop <number> [--json]
 kc command run system.notifications.dismiss [--json]
+kc command run system.notifications.open [--json]
+kc command run system.notifications.openDetails [--json]
 ```
 
 `kc --help` works without the Service. To run `kc` via SwiftPM, use these
@@ -639,6 +641,14 @@ or editing a workflow. All window commands require Accessibility.
 | `window.tidy` | Arrange windows on the focused window’s display with default rules |
 | `window.fill-all`, `window.minimize-all` | Request the window-only System bulk operations |
 | `system.notifications.dismiss` | Close one notification, or expand a collapsed notification group |
+| `system.notifications.open` | Open the first visible banner or alert directly |
+| `system.notifications.openDetails` | Show Options for the first visible banner or alert, otherwise open it |
+
+`system.notifications.openDetails` prefers Options or expands Show Details to reveal
+response buttons. It never chooses a response. If details are already visible,
+it leaves them open. Otherwise, notifications without options open normally.
+It checks visibility without moving the pointer and returns `noOp` if no
+visible notification is available.
 
 `system.notifications.dismiss` does not open Notification Center, move the
 pointer, or use **Clear All**. The first call on a collapsed group expands

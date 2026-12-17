@@ -47,6 +47,25 @@ func `appending Dismiss Notification creates a manual step and follows activatio
   #expect(approvedFile.keyboardActivations().isEmpty)
 }
 
+@Test func `Open Notification preserves the assigned shortcut through activation review`() async throws {
+  let edit = try await ConfigurationWriter.prepareEdit(in: snapshot(assigned: true)) {
+    try $0.appendNotification(at: address, action: .open)
+  }
+  let file = try #require(edit.document.file)
+  #expect(file.requiresActivationReview)
+  let workflow = try file.workflow(at: address)
+  guard case let .steps(steps) = file.executionSupport(for: workflow),
+        steps.count == 1, case let .openNotification(meta) = steps[0]
+  else {
+    Issue.record("Expected one Open Notification step")
+    return
+  }
+
+  #expect(meta.name == "Open Notification")
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: edit.document)
+  #expect(approved.document.file?.keyboardActivations().map(\.workflowID) == [address.workflowID])
+}
+
 @Test func `appending Dismiss Notification cannot overwrite a newer revision`() async throws {
   let original = try snapshot()
   let dismiss = try await ConfigurationWriter.prepareEdit(in: original) {

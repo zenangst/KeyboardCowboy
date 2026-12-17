@@ -11,6 +11,21 @@ private let showCenterFixture = URL(filePath: #filePath)
   .appending(path: "../../../Scripts/Fixtures/LegacyShowNotificationCenter.json")
   .standardizedFileURL
 
+@MainActor
+@Test(arguments: [false, true], [false, true])
+func `open notification dispatches once and reports a missing banner as noOp`(visible: Bool, details: Bool) async throws {
+  var calls = 0
+  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
+    #expect(action == (details ? .openNotificationDetails : .openNotification))
+    calls += 1
+    return visible ? .invoked : .noOpenableNotification
+  }, openEditor: { Issue.record("Unexpected editor launch") })
+  defer { runner.stop() }
+  let result = try await runner.run(details ? .openNotificationDetails : .openNotification, argument: nil, includeOutput: false)
+  #expect(result.outcome == (visible ? .succeeded : .noOp))
+  #expect(calls == 1)
+}
+
 @Test(arguments: [false, true])
 @MainActor
 func `saved Show Notification Center runs manually after approval and propagates Automation denial`(denied: Bool) async throws {
