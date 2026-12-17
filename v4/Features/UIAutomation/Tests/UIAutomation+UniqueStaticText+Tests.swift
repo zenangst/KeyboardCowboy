@@ -25,6 +25,20 @@ func `sidebar search stays in the original leading outline`(scenario: String) th
   else { #expect(throws: UIAutomation.StaticTextFailure.sidebarUnavailable) { try find() } }
 }
 
+@Test func `preferred sidebar row is a label hint not a substitute for verification`() throws {
+  func find(_ row: Int?, previous: Int?, labels: [String]) throws -> Int? {
+    try UIAutomation.matchingSidebarRow(row, previous: previous, value: "Target") { _, visit in
+      for (index, label) in labels.enumerated() { try visit(index, label) }
+    }
+  }
+  #expect(try find(nil, previous: nil, labels: []) == nil)
+  #expect(try find(1, previous: nil, labels: ["Other"]) == nil)
+  #expect(try find(1, previous: nil, labels: ["Other", "Target"]) == 1)
+  #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try find(1, previous: nil, labels: ["Target", "Other", "Target"]) }
+  #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try find(2, previous: 1, labels: ["Target"]) }
+  #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try find(1, previous: 1, labels: ["Other"]) }
+}
+
 private enum StaticTextScenario: CaseIterable {
   case unique, noExactMatch, duplicate, newDuplicate, incomplete, replacedTarget
   case staleApp, staleWindow, movedTarget, changedValue, differentHit, noHit, invalidPoint, outsideWindow, cancelled
@@ -51,7 +65,8 @@ private func `only the verified unique static text reaches the effect`(scenario:
       value: value,
       isFrontmost: { scenario != .staleApp || !hitChecked },
       focusedWindow: { scenario == .staleWindow && hitChecked ? 9 : window },
-      traverse: { root, visit in
+      traverse: { root, offscreen, visit in
+        #expect(!offscreen)
         #expect(root == window)
         searches += 1
         try visit(decoy, "\(value) now")
@@ -109,7 +124,7 @@ private func `only the verified unique static text reaches the effect`(scenario:
         #expect(match == target)
         preparingEffect = true
         try verify()
-        effects.append(point)
+        try effects.append(#require(point))
         return true
       },
     )
@@ -139,4 +154,47 @@ private func `only the verified unique static text reaches the effect`(scenario:
     #expect(throws: CancellationError.self) { try run() }
   }
   #expect(effects == (scenario == .unique ? [point] : []))
+}
+
+@Test(arguments: ["visible", "hidden", "duplicate", "changed", "failed", "visibleDuplicate"])
+func `visible first searches only fall back on a complete miss`(_ scenario: String) throws {
+  var passes = [Bool]()
+  var submitted = false
+  func run() throws -> Bool {
+    try UIAutomation.withVerifiedUniqueStaticText(
+      value: "Target", isFrontmost: { true }, focusedWindow: { 1 }, allowOffscreen: true,
+      traverse: { _, full, visit in
+        passes.append(full)
+        if scenario == "failed" { throw StaticTextFixtureError.traversalLimit }
+        if full || scenario == "visible" || scenario == "visibleDuplicate" {
+          try visit(scenario == "changed" && passes.count == 3 ? 4 : 2, "Target")
+          if scenario == "visibleDuplicate" || (scenario == "duplicate" && passes.count == 3) { try visit(5, "Target") }
+        }
+      },
+      role: { _ in .staticText }, textValue: { _ in "Target" }, parent: { _ in 3 }, windowContaining: { _ in 1 },
+      frame: { _ in
+        #expect(scenario == "visible")
+        return CGRect(x: 0, y: 0, width: 100, height: 100)
+      },
+      hit: { _ in
+        #expect(scenario == "visible")
+        return 2
+      }, checkpoint: {},
+      effect: { _, point, verify, recheck in
+        #expect((point != nil) == (scenario == "visible"))
+        try verify()
+        try recheck()
+        submitted = true
+        return true
+      },
+    )
+  }
+  switch scenario {
+  case "visible", "hidden": #expect(try run())
+  case "changed": #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try run() }
+  case "failed": #expect(throws: StaticTextFixtureError.traversalLimit) { try run() }
+  default: #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try run() }
+  }
+  #expect(submitted == (scenario == "visible" || scenario == "hidden"))
+  #expect(passes == (scenario == "visible" ? [false, false] : ["failed", "visibleDuplicate"].contains(scenario) ? [false] : [false, true, true]))
 }

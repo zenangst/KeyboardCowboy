@@ -5,13 +5,17 @@ import Carbon
 
 @MainActor
 public extension UIAutomation {
+  enum StaticTextScope: Sendable {
+    case window, sidebar, visibleSidebarRows, sidebarVisibleFirst
+  }
+
   /// Prefers native selection for writable sidebar outlines. Otherwise runs the
   /// supplied click on the AX worker. Verification and the effect are not atomic.
   /// Returns false for a complete search with no match, or if the effect declines submission.
   /// The effect can revalidate after preparing events and before submitting them.
   static func withVerifiedUniqueStaticText(
     value: String, in application: NSRunningApplication?, expectedWindowID: CGWindowID? = nil,
-    inSidebar: Bool = false,
+    scope: StaticTextScope = .window, preferredSidebarRow: Int? = nil,
     claimEffect: @escaping @Sendable () -> Bool = { true },
     using accessibility: AccessibilitySystem.Client = .init(),
     budget: AccessibilitySystem.TraversalBudget = .controlSearch,
@@ -25,6 +29,8 @@ public extension UIAutomation {
     let pid = application.processIdentifier
     return try await controlSearch(accessibility, pid: pid) { session in
       var sidebar: AccessibilitySystem.Element?
+      var preferred = preferredSidebarRow
+      var pinnedRow: AccessibilitySystem.Element?
       return try withVerifiedUniqueStaticText(
         value: value,
         isFrontmost: {
@@ -47,8 +53,9 @@ public extension UIAutomation {
 
           return window
         },
-        traverse: { window, visit in
-          if inSidebar {
+        allowOffscreen: scope == .sidebarVisibleFirst,
+        traverse: { window, offscreen, visit in
+          if scope != .window {
             controlLog.notice("Static text: resolving sidebar")
             sidebar = try sidebarOutline(in: window, previous: sidebar, children: session.children, role: { try session.read(.role, of: $0) },
                                          owns: { child, parent in
@@ -56,8 +63,22 @@ public extension UIAutomation {
                                          })
             controlLog.notice("Static text: sidebar resolved")
           }
+          let visibleOnly = scope == .visibleSidebarRows || (scope == .sidebarVisibleFirst && !offscreen)
+          if offscreen, let sidebar, let index = preferred {
+            let row = try session.sidebarRow(at: index, in: sidebar)
+            let candidate = try matchingSidebarRow(row, previous: pinnedRow, value: value) { row, receive in
+              try session.scanLabels(under: row, includingRoot: false, role: .staticText, attribute: .textValue,
+                                     budget: budget, visit: receive)
+            }
+            if let candidate {
+              pinnedRow = row
+              return try visit(candidate, value)
+            }
+            // A clean miss switches both verification passes to the whole outline.
+            preferred = nil
+          }
           try session.scanLabels(under: sidebar ?? window, includingRoot: false, role: .staticText,
-                                 attribute: .textValue, budget: budget, visit: visit)
+                                 attribute: .textValue, budget: offscreen ? .sidebarSearch : budget, visibleRowsOnly: visibleOnly, visit: visit)
         },
         role: { try session.read(.role, of: $0) },
         textValue: { element in try optional { try session.read(.textValue, of: element) } },
@@ -75,16 +96,19 @@ public extension UIAutomation {
         checkpoint: session.checkpoint,
         effect: { match, point, verify, recheck in
           if let sidebar {
-            controlLog.notice("Static text: verified hit, checking native selection")
-            let selected = try session.selectSidebarRow(containing: match, in: sidebar, verify: verify, canSubmit: {
-              try recheck()
-              return !IsSecureEventInputEnabled() && CGPreflightPostEventAccess() && AXIsProcessTrusted() && claimEffect()
-            })
+            controlLog.notice("Static text: checking native selection")
+            let selected = try session.selectSidebarRow(containing: match, in: sidebar, requireOffscreen: point == nil,
+                                                        expectedRowIndex: pinnedRow == nil ? nil : preferred, verify: verify, canSubmit: {
+                                                          try recheck()
+                                                          return !IsSecureEventInputEnabled() && CGPreflightPostEventAccess() && AXIsProcessTrusted() && claimEffect()
+                                                        })
             if let selected {
               controlLog.notice("Static text: native selection changed: \(selected, privacy: .public)")
               return selected
             }
           }
+          guard let point else { return false }
+
           controlLog.notice("Static text: checking click fallback")
           return try effect(pid, point) {
             try verify()
@@ -99,6 +123,24 @@ public extension UIAutomation {
 extension UIAutomation {
   enum StaticTextFailure: String, Error {
     case targetChanged, ambiguousMatch, unverifiedHit, sidebarUnavailable
+  }
+
+  static func matchingSidebarRow<Element: Equatable>(
+    _ row: Element?, previous: Element?, value: String,
+    scan: (Element, (Element, String) throws -> Void) throws -> Void,
+  ) throws -> Element? {
+    guard previous == nil || previous == row else { throw StaticTextFailure.targetChanged }
+    guard let row else { return nil }
+
+    var found: Element?
+    try scan(row) { candidate, label in
+      guard label == value else { return }
+      guard found == nil else { throw StaticTextFailure.ambiguousMatch }
+
+      found = candidate
+    }
+    if found == nil, previous != nil { throw StaticTextFailure.targetChanged }
+    return found
   }
 
   /// Only the leading scroll pane of a single split view qualifies. Never fall back to content.
@@ -122,12 +164,13 @@ extension UIAutomation {
 
   static func withVerifiedUniqueStaticText<Element: Equatable>(
     value: String, isFrontmost: @escaping () -> Bool, focusedWindow: @escaping () throws -> Element?,
-    traverse: @escaping (Element, (Element, String) throws -> Void) throws -> Void,
+    allowOffscreen: Bool = false,
+    traverse: @escaping (Element, Bool, (Element, String) throws -> Void) throws -> Void,
     role: @escaping (Element) throws -> AccessibilitySystem.Role, textValue: @escaping (Element) throws -> String?,
     parent: @escaping (Element) throws -> Element?, windowContaining: @escaping (Element) throws -> Element?,
     frame: @escaping (Element) throws -> CGRect,
     hit: @escaping (CGPoint) throws -> Element, checkpoint: @escaping () throws -> Void,
-    effect: (Element, CGPoint, () throws -> Void, () throws -> Void) throws -> Bool,
+    effect: (Element, CGPoint?, () throws -> Void, () throws -> Void) throws -> Bool,
   ) throws -> Bool {
     try checkpoint()
     guard isFrontmost(), let window = try focusedWindow() else { throw StaticTextFailure.targetChanged }
@@ -136,9 +179,9 @@ extension UIAutomation {
       try role(element) == .staticText && textValue(element) == value
     }
 
-    func uniqueMatch() throws -> Element? {
+    func uniqueMatch(offscreen: Bool) throws -> Element? {
       var match: Element?
-      try traverse(window) { candidate, label in
+      try traverse(window, offscreen) { candidate, label in
         guard label == value else { return }
         guard match == nil else { throw StaticTextFailure.ambiguousMatch }
 
@@ -147,7 +190,14 @@ extension UIAutomation {
       return match
     }
 
-    let match = try uniqueMatch()
+    var match = try uniqueMatch(offscreen: false)
+    let offscreen = allowOffscreen && match == nil
+    if offscreen {
+      try checkpoint()
+      guard try focusedWindow() == window, isFrontmost() else { throw StaticTextFailure.targetChanged }
+
+      match = try uniqueMatch(offscreen: true)
+    }
     guard try focusedWindow() == window, isFrontmost() else { throw StaticTextFailure.targetChanged }
 
     try checkpoint()
@@ -157,13 +207,15 @@ extension UIAutomation {
     }
     guard let container = try parent(match), container != match else { throw StaticTextFailure.targetChanged }
 
-    let targetFrame = try frame(match)
+    let targetFrame = offscreen ? nil : try frame(match)
     // AX hit testing takes Float coordinates; verify and submit the same point.
-    let point = CGPoint(x: CGFloat(Float(targetFrame.midX)), y: CGFloat(Float(targetFrame.midY)))
-    func verify(_ targetFrame: CGRect) throws {
+    let point = targetFrame.map { CGPoint(x: CGFloat(Float($0.midX)), y: CGFloat(Float($0.midY))) }
+    func verify(_ initialFrame: CGRect? = nil) throws {
       try checkpoint()
-      guard isInterior(point, to: targetFrame), try isInterior(point, to: frame(window)),
-            try hit(point) == match else { throw StaticTextFailure.unverifiedHit }
+      if let point {
+        guard try isInterior(point, to: initialFrame ?? frame(match)), try isInterior(point, to: frame(window)),
+              try hit(point) == match else { throw StaticTextFailure.unverifiedHit }
+      }
       guard try windowContaining(match) == window, try parent(match) == container, try matches(match),
             try focusedWindow() == window, isFrontmost() else { throw StaticTextFailure.targetChanged }
 
@@ -173,10 +225,10 @@ extension UIAutomation {
     try verify(targetFrame)
     return try effect(match, point, {
       try checkpoint()
-      guard try focusedWindow() == window, isFrontmost(), try uniqueMatch() == match else { throw StaticTextFailure.targetChanged }
+      guard try focusedWindow() == window, isFrontmost(), try uniqueMatch(offscreen: offscreen) == match else { throw StaticTextFailure.targetChanged }
 
-      try verify(frame(match))
-    }, { try verify(frame(match)) })
+      try verify()
+    }, { try verify() })
   }
 
   private static func isInterior(_ point: CGPoint, to frame: CGRect) -> Bool {

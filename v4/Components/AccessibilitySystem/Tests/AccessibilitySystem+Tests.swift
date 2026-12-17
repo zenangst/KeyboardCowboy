@@ -330,10 +330,13 @@ private func `frame write reports failed step without rollback`(step: AX.FrameWr
   }
 }
 
-@Test(arguments: ["selected", "ignored", "unsupported", "foreign", "replaced", "cancelled", "multiple", "already", "focusLost"])
+@Test(arguments: ["selected", "ignored", "unsupported", "foreign", "replaced", "cancelled", "multiple", "already", "focusLost", "offscreen", "scrolled", "reordered"])
 func `sidebar selection requires one verified row and checks the result`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, outline in
     let root = fixture.second, row = fixture.first, cell = fixture.nested, label = AX.Handle()
+    let other = AX.Handle()
+    let offscreen = ["offscreen", "scrolled", "reordered"].contains(scenario)
+    var verified = false
     fixture.settableAttributes[kAXSelectedRowsAttribute] = scenario != "unsupported"
     if scenario == "foreign" { fixture.owners[row] = 43 }
     fixture.attributeOverride = { [weak fixture] name, node in
@@ -343,7 +346,10 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
         return .string(node == root ? kAXOutlineRole : node == row ? kAXRowRole : node == cell ? kAXCellRole : kAXStaticTextRole)
       case kAXChildrenAttribute: return .elements([label])
       case kAXParentAttribute: return .element(node == label ? cell : node == cell ? row : root)
-      case kAXRowsAttribute: return .elements(scenario == "replaced" ? [] : [row])
+      case kAXRowsAttribute:
+        if scenario == "reordered", verified { return .elements([other, row]) }
+        return .elements(scenario == "replaced" ? [] : [row, other])
+      case kAXVisibleRowsAttribute: return .elements(scenario == "scrolled" && verified ? [row] : [other])
       case kAXSelectedRowsAttribute:
         if scenario == "multiple" { return .elements([row, cell]) }
         return .elements(scenario == "already" || (wrote && scenario != "ignored") ? [row] : [])
@@ -352,19 +358,24 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
       }
     }
     let target = try #require(session.children(of: outline).first)
+    if offscreen {
+      #expect(try session.sidebarRow(at: 0, in: outline) != nil)
+      #expect(try session.sidebarRow(at: 2, in: outline) == nil)
+    }
     func select() throws -> Bool? {
-      try session.selectSidebarRow(containing: target, in: outline, verify: {
+      try session.selectSidebarRow(containing: target, in: outline, requireOffscreen: offscreen, expectedRowIndex: offscreen ? 0 : nil, verify: {
+        verified = true
         if scenario == "cancelled" { throw CancellationError() }
       }, canSubmit: { scenario != "focusLost" })
     }
     switch scenario {
-    case "selected": #expect(try select() == true)
+    case "selected", "offscreen": #expect(try select() == true)
     case "already": #expect(try select() == false)
     case "unsupported": #expect(try select() == nil)
     case "cancelled": #expect(throws: CancellationError.self) { try select() }
     default: #expect(throws: AX.Failure.self) { try select() }
     }
-    #expect(fixture.selectedRowWrites == (["selected", "ignored"].contains(scenario) ? [row] : []))
+    #expect(fixture.selectedRowWrites == (["selected", "ignored", "offscreen"].contains(scenario) ? [row] : []))
   }
 }
 
@@ -1860,6 +1871,43 @@ func `focused selection requires one file in the focused window`(count: Int) asy
     #expect(throws: AX.Failure.self) { try session.read(.role, of: foreign) }
     session.invalidate()
     #expect(throws: AX.Failure.self) { try session.windows() }
+  }
+}
+
+@Test(arguments: ["visible", "all", "changed", "foreign", "unsupported"])
+func `visible row scans require a stable subset and preserve nested duplicates`(_ scenario: String) throws {
+  try withGeometryFixture { fixture, session, root in
+    let outline = fixture.second, first = AX.Handle(), last = AX.Handle(), hidden = AX.Handle(), nested = AX.Handle()
+    let rows = [first, hidden, last]
+    var reads = 0
+    fixture.attributeOverride = { name, node in
+      if node == outline, name == kAXChildrenAttribute { return .elements(rows) }
+      if node == outline, name == kAXVisibleRowsAttribute {
+        reads += 1
+        if scenario == "unsupported" { throw AX.Failure(.attributeUnsupported, operation: name) }
+        if scenario == "foreign" { return .elements([nested]) }
+        return .elements(scenario == "changed" && reads > 1 ? [first] : [first, last])
+      }
+      if name == kAXValueAttribute { return .string("Target") }
+      throw AX.Failure(.invalidConfiguration, operation: name)
+    }
+    fixture.batch = { _, node in
+      if node == last { return (.string(kAXRowRole), [nested]) }
+      if node == hidden { #expect(scenario == "all") }
+      return (.string(kAXStaticTextRole), [])
+    }
+    var matches = 0
+    func scan() throws {
+      try session.scanLabels(under: root, includingRoot: false, role: .staticText, attribute: .textValue,
+                             budget: .controlSearch, visibleRowsOnly: scenario != "all") { _, _ in matches += 1 }
+    }
+    if scenario == "visible" || scenario == "all" {
+      try scan()
+      #expect(matches == (scenario == "visible" ? 2 : 3))
+      #expect(reads == (scenario == "visible" ? 2 : 0))
+    } else {
+      #expect(throws: AX.Failure.self) { try scan() }
+    }
   }
 }
 

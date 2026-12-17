@@ -143,8 +143,22 @@ public extension AccessibilitySystem {
       try elements(kAXChildrenAttribute, of: element)
     }
 
+    public func sidebarRow(at index: Int, in outline: Element) throws -> Element? {
+      let list = try handle(for: outline)
+      let rows = try transport.readElements(kAXRowsAttribute, from: list, limit: TraversalBudget.controlSearch.maximumNodes)
+      try checkpoint()
+      guard rows.indices.contains(index) else { return nil }
+
+      let row = try element(rows[index])
+      guard try parent(of: row) == outline, try processIdentifier(of: row) == processIdentifier(of: outline),
+            try read(.role, of: row).rawValue == kAXRowRole else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+      return row
+    }
+
     /// nil means selection isn't supported and no write was attempted.
-    public func selectSidebarRow(containing label: Element, in outline: Element, verify: () throws -> Void,
+    public func selectSidebarRow(containing label: Element, in outline: Element, requireOffscreen: Bool = false,
+                                 expectedRowIndex: Int? = nil, verify: () throws -> Void,
                                  canSubmit: () throws -> Bool) throws -> Bool?
     {
       let list = try handle(for: outline)
@@ -163,6 +177,20 @@ public extension AccessibilitySystem {
         let rows = try transport.readElements(kAXRowsAttribute, from: list, limit: TraversalBudget.controlSearch.maximumNodes)
         guard rows.contains(candidate) else { throw Failure(.invalidElement, operation: "sidebarRow") }
 
+        if let expectedRowIndex {
+          guard rows.indices.contains(expectedRowIndex), rows[expectedRowIndex] == candidate else {
+            throw Failure(.invalidElement, operation: "sidebarRow")
+          }
+        }
+
+        if requireOffscreen {
+          try checkpoint()
+          let visible = try transport.readElements(kAXVisibleRowsAttribute, from: list, limit: TraversalBudget.controlSearch.maximumNodes)
+          guard !visible.isEmpty, !visible.contains(candidate), Set(visible).isSubset(of: Set(rows)) else {
+            throw Failure(.invalidElement, operation: kAXVisibleRowsAttribute)
+          }
+        }
+
         return candidate
       }
       let row = try resolve()
@@ -174,11 +202,17 @@ public extension AccessibilitySystem {
             try canSubmit() else { throw Failure(.invalidElement, operation: "sidebarRow") }
 
       try checkpoint()
+      let started = ContinuousClock.now
       try transport.selectRow(row, in: list)
+      let written = ContinuousClock.now
+      let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
+      log.info("Sidebar write returned in \(String(describing: started.duration(to: written)), privacy: .public)")
       try checkpoint()
       guard try transport.readElements(name, from: list, limit: 1) == [row] else {
         throw Failure(.cannotComplete, operation: "sidebarSelection")
       }
+
+      log.info("Sidebar readback in \(String(describing: written.duration(to: .now)), privacy: .public)")
 
       return true
     }
@@ -847,7 +881,7 @@ public extension AccessibilitySystem {
 
     /// Batch the first required attribute with children. Never request AXValue on unrelated roles.
     public func scanLabels(under root: Element, includingRoot: Bool, role: Role?, attribute: Attribute<String>,
-                           budget: TraversalBudget, visit: (Element, String) throws -> Void) throws
+                           budget: TraversalBudget, visibleRowsOnly: Bool = false, visit: (Element, String) throws -> Void) throws
     {
       let started = ContinuousClock.now
       var count = 0
@@ -857,7 +891,26 @@ public extension AccessibilitySystem {
         let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
         log.info("AX scan: \(count) candidates in \(String(describing: elapsed), privacy: .public)")
       }
-      let _: Void? = try traverse(under: root, includingRoot: includingRoot, missingValue: .skipNoValueOrUnsupported, budget: budget) { node, _ in
+      func visibleRows() throws -> [Handle] {
+        let handle = try handle(for: root)
+        let rows = try transport.readElements(kAXVisibleRowsAttribute, from: handle, limit: budget.maximumNodes)
+        try checkpoint()
+        let children = try transport.readElements(kAXChildrenAttribute, from: handle, limit: budget.maximumNodes)
+        guard Set(rows).isSubset(of: Set(children)), Set(rows).count == rows.count else {
+          throw Failure(.invalidElement, operation: kAXVisibleRowsAttribute)
+        }
+
+        return rows
+      }
+      var snapshot: [Handle]?
+      let _: Void? = try traverse(under: root, includingRoot: includingRoot || visibleRowsOnly, missingValue: .skipNoValueOrUnsupported, budget: budget) { node, _ in
+        if visibleRowsOnly, node == root {
+          guard !includingRoot else { throw Failure(.invalidConfiguration, operation: kAXVisibleRowsAttribute) }
+
+          let rows = try visibleRows()
+          snapshot = rows
+          return .children(rows)
+        }
         count += 1
         let pair: (ReadValue?, [Handle])?
         do {
@@ -886,6 +939,12 @@ public extension AccessibilitySystem {
         }
         if let label { try visit(node, label) }
         return next
+      }
+      if let snapshot {
+        guard try visibleRows() == snapshot else { throw Failure(.invalidElement, operation: kAXVisibleRowsAttribute) }
+
+        try checkpoint()
+        guard started.duration(to: .now) < budget.elapsedLimit else { throw Failure(.traversalLimitReached, operation: "traversalDeadline") }
       }
     }
 

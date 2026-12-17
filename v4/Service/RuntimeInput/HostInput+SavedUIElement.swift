@@ -26,9 +26,17 @@ public extension HostInput {
     guard !inAttachedSheet || (command.role == .button || command.role == .radioButton) else { return false }
 
     return try await runSavedUIElement(command, clickStaticText: { value in
-      try await UIAutomation.withVerifiedUniqueStaticText(value: value, in: application, expectedWindowID: expectedWindowID,
-                                                          inSidebar: command.searchScope == .sidebar, claimEffect: claimEffect,
-                                                          budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch)
+      let scope: UIAutomation.StaticTextScope = switch command.searchScope {
+      case nil: .window
+      case .sidebar: .sidebar
+      case .visibleSidebarRows: .visibleSidebarRows
+      case .sidebarVisibleFirst: .sidebarVisibleFirst
+      }
+      return try await UIAutomation.withVerifiedUniqueStaticText(value: value, in: application, expectedWindowID: expectedWindowID,
+                                                                 scope: scope,
+                                                                 preferredSidebarRow: command.preferredSidebarRow,
+                                                                 claimEffect: claimEffect,
+                                                                 budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch)
       { pid, point, verify in
         try Mouse.postClick(at: point, to: pid) {
           try verify()

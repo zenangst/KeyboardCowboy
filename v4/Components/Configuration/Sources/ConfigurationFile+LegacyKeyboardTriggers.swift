@@ -1215,6 +1215,7 @@ extension ConfigurationFile {
           route?.reviewedButton = button
           if button?.role == .staticText, buttonPair == nil {
             route?.reviewedButton?.searchScope = workflow.importedKeyboardRoute?.reviewedButton?.searchScope
+            route?.reviewedButton?.preferredSidebarRow = workflow.importedKeyboardRoute?.reviewedButton?.preferredSidebarRow
           }
           route?.buttonPredicate = predicate
           route?.sheetHandoff = sheet

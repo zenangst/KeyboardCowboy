@@ -165,7 +165,7 @@ func `reviewed serial buttons require both archives and the original window`(sce
 }
 
 @MainActor
-@Test(arguments: ["button", "staticText", "sidebar"])
+@Test(arguments: ["button", "staticText", "sidebar", "visibleSidebarRows", "sidebarVisibleFirst"])
 func `reviewed scoped button shortcut presses only its captured window`(kind: String) async throws {
   let staticText = kind != "button"
   let app = try #require(NSWorkspace.shared.runningApplications.first {
@@ -184,9 +184,10 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
     try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
   }.document
   var approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
-  if kind == "sidebar" {
+  if kind == "sidebar" || kind == "visibleSidebarRows" || kind == "sidebarVisibleFirst" {
+    let position = kind == "sidebarVisibleFirst" ? #""preferredSidebarRow":3,"# : ""
     let json = try String(decoding: JSONEncoder().encode(approved.file), as: UTF8.self)
-      .replacingOccurrences(of: #""reviewedButton":{"#, with: #""reviewedButton":{"searchScope":"sidebar","#)
+      .replacingOccurrences(of: #""reviewedButton":{"#, with: #""reviewedButton":{\#(position)"searchScope":"\#(kind)","#)
     approved = try ConfigurationReader.parse(Data(json.utf8))
   }
   let windowID: CGWindowID = 42
@@ -206,6 +207,9 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
     pressButton: { command, target, expected, search in
       #expect((command.role == .staticText) == staticText)
       #expect((command.searchScope == .sidebar) == (kind == "sidebar"))
+      #expect((command.searchScope == .visibleSidebarRows) == (kind == "visibleSidebarRows"))
+      #expect((command.searchScope == .sidebarVisibleFirst) == (kind == "sidebarVisibleFirst"))
+      #expect(command.preferredSidebarRow == (kind == "sidebarVisibleFirst" ? 3 : nil))
       if stall {
         stall = false
         await withCheckedContinuation { blocked = $0 }

@@ -1471,6 +1471,7 @@ final class ServiceRunner {
       switch supported[0] {
       case var .uiElement(button):
         button.searchScope = route.reviewedButton?.searchScope
+        button.preferredSidebarRow = route.reviewedButton?.preferredSidebarRow
         guard button.isValid, button == route.reviewedButton else { throw .unsupportedWorkflow }
 
         var presses = [WorkflowRuntime.Step<Action>(metadata: button.meta, payload: .uiElement(button))]

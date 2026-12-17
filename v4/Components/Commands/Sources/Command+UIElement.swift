@@ -16,10 +16,12 @@ public extension Command {
     }
 
     public enum SearchScope: String, Codable, Sendable {
-      case sidebar
+      case sidebar, visibleSidebarRows, sidebarVisibleFirst
     }
 
     public var searchScope: SearchScope?
+    /// Zero-based AXRows position, checked against the exact label on a visible miss.
+    public var preferredSidebarRow: Int?
     private let savedRole: Role?
     public var role: Role { savedRole ?? .button }
     public let property: Property
@@ -28,7 +30,7 @@ public extension Command {
 
     enum CodingKeys: String, CodingKey {
       case savedRole = "role"
-      case property, value, meta, searchScope
+      case property, value, meta, searchScope, preferredSidebarRow
     }
 
     public init(role: Role = .button, property: Property, value: String, meta: Metadata) {
@@ -39,7 +41,8 @@ public extension Command {
     }
 
     public var isValid: Bool {
-      (role == .staticText ? property == .value : property != .value && searchScope == nil) && Self.isValidMatchValue(value)
+      if let preferredSidebarRow, searchScope != .sidebarVisibleFirst || preferredSidebarRow < 0 { return false }
+      return (role == .staticText ? property == .value : property != .value && searchScope == nil) && Self.isValidMatchValue(value)
     }
 
     public static func isValidMatchValue(_ value: String) -> Bool {
