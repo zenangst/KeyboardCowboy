@@ -118,7 +118,7 @@ let package = Package(
     ),
     .testTarget(name: "HostOpenTests", dependencies: ["HostOpen", "AppleScriptRuntime", "Commands"]),
     .testTarget(name: "ServiceAppTests", dependencies: [
-      "ServiceApp", "Commands", "Configuration", "MachPortSystem", "WorkflowRuntime",
+      "ServiceApp", "AccessibilitySystem", "Commands", "Configuration", "MachPortSystem", "WorkflowRuntime",
       .product(name: "ApplicationTriggers", package: "ApplicationTriggers"),
       .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),
       .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),

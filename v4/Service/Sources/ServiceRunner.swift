@@ -22,6 +22,10 @@ import WorkflowRuntime
 @MainActor
 final class ServiceRunner {
   typealias SearchCheck = @MainActor @Sendable (Bool) async throws -> Bool
+  private nonisolated static func searchAccessIsCurrent() -> Bool {
+    AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
+  }
+
   typealias TabPress = @MainActor @Sendable (String) async throws -> Bool
   static func hasSavedApplication(_ command: Command.Application, requiresRegisteredURL: Bool = true) -> Bool {
     let target = command.application
@@ -421,6 +425,7 @@ final class ServiceRunner {
   }
 
   private let frontmostApplication: @MainActor @Sendable () -> NSRunningApplication?
+  private let focusedWindow: @MainActor (NSRunningApplication) async throws -> WindowFocusTarget?
   private let hasAccessibility: () -> Bool
   private let canPost: () -> Bool
   private let secureInput: @MainActor () -> Bool
@@ -522,17 +527,18 @@ final class ServiceRunner {
       let source = try await accessibility.withApplication(processIdentifier: pid) { session in
         guard let window = try session.focusedWindow() else { return nil as AccessibilitySystem.Session.TextFocus? }
 
-        return try session.textFocus(in: window, capturingSelection: true)
+        return try session.textFocus(in: window, capturingSelection: true, isCurrent: Self.searchAccessIsCurrent)
       }
       guard let source else { return nil }
 
       return { succeeded in
         try await accessibility.withApplication(processIdentifier: pid) { session in
-          try session.matchesSelectionSearch(after: source, menuSucceeded: succeeded)
+          try session.matchesSelectionSearch(after: source, menuSucceeded: succeeded, isCurrent: Self.searchAccessIsCurrent)
         }
       }
     }
     let focusedButtonWindow = focusedButtonWindow ?? { try await WindowFocusTarget.focused(in: $0, using: accessibility) }
+    focusedWindow = focusedButtonWindow
     let captureTab = captureTab ?? { app, expected, title -> TabPress? in
       let pid = app.processIdentifier
       guard let launch = app.launchDate,
@@ -859,7 +865,7 @@ final class ServiceRunner {
             let transferSelection = state.concurrentHandoff
             state.searchFocus = try await accessibility.withApplication(processIdentifier: target.application.processIdentifier) { session in
               func current() -> Bool {
-                target.matches(NSWorkspace.shared.frontmostApplication) && !IsSecureEventInputEnabled()
+                target.matches(NSWorkspace.shared.frontmostApplication) && Self.searchAccessIsCurrent()
               }
               guard current() else { return nil }
 
@@ -992,21 +998,25 @@ final class ServiceRunner {
             if request.steps.count == 4, case .keyboardSequence = request.steps.last?.payload {
               guard !secureInput(), hasAccessibility(), canPost() else { throw RunFailure.keyboardTargetChanged }
 
-              if first { state.checkSelectionSearch = try await captureSelectionSearch(target.application.processIdentifier) }
+              if first {
+                state.checkSelectionSearch = try await captureSelectionSearch(target.application.processIdentifier)
+                guard !Task.isCancelled, state.handoffIsCurrent?() == true, target.matches(frontmostApplication()),
+                      !secureInput(), hasAccessibility(), canPost() else { throw RunFailure.keyboardTargetChanged }
+              }
               guard let check = state.checkSelectionSearch, try await check(state.changed),
                     !Task.isCancelled, state.handoffIsCurrent?() == true, target.matches(frontmostApplication()),
                     !secureInput(), hasAccessibility(), canPost() else { throw RunFailure.keyboardTargetChanged }
             }
             if first, case let .uiElement(button) = request.steps.last?.payload {
-              guard let expected = state.matchedWindowID else { throw RunFailure.buttonUnavailable }
+              guard let expected = state.matchedWindowID, !secureInput() else { throw RunFailure.buttonUnavailable }
 
               if button.role == .wildcard {
-                guard let title = command.namedPath?.last, !secureInput(), hasAccessibility(),
-                      let press = try await captureTab(target.application, expected, title), !secureInput() else { throw RunFailure.buttonUnavailable }
+                guard let title = command.namedPath?.last, hasAccessibility(),
+                      let press = try await captureTab(target.application, expected, title) else { throw RunFailure.buttonUnavailable }
 
                 state.pressTab = press
               } else if try await !sheetFree(target.application.processIdentifier, expected) { throw RunFailure.buttonUnavailable }
-              guard !Task.isCancelled, hasAccessibility(), state.handoffIsCurrent?() == true,
+              guard !Task.isCancelled, !secureInput(), hasAccessibility(), state.handoffIsCurrent?() == true,
                     target.matches(frontmostApplication()) else { throw RunFailure.buttonUnavailable }
             }
             if first, state.concurrentHandoff, case .keyboardSequence = request.steps.last?.payload {
@@ -1023,10 +1033,10 @@ final class ServiceRunner {
               state.searchFocus = try await accessibility.withApplication(processIdentifier: target.application.processIdentifier) { session in
                 guard !IsSecureEventInputEnabled(), let window = try session.focusedWindow() else { return nil }
 
-                if first { return try session.textFocus(in: window, capturingSelection: captureSelection) }
+                if first { return try session.textFocus(in: window, capturingSelection: captureSelection, isCurrent: Self.searchAccessIsCurrent) }
                 guard let previous else { return nil }
 
-                if finishing { return try session.matchesSearchValue(value, focus: previous) ? previous : nil }
+                if finishing { return try session.matchesSearchValue(value, focus: previous, isCurrent: Self.searchAccessIsCurrent) ? previous : nil }
                 return try session.matchesTextFocus(previous, in: window) ? previous : nil
               }
               guard state.searchFocus != nil, canPost(), hasAccessibility(), state.handoffIsCurrent?() == true, target.matches(frontmostApplication()),
@@ -1051,10 +1061,10 @@ final class ServiceRunner {
           case let .uiElement(command):
             if case .originalMenuBar = request.steps.first?.payload {
               guard state.lastStepChanged, let target = state.keyboardTarget, let expected = state.matchedWindowID,
-                    target.matches(frontmostApplication()), hasAccessibility(), state.handoffIsCurrent?() == true else { throw RunFailure.buttonUnavailable }
+                    target.matches(frontmostApplication()), hasAccessibility(), state.handoffIsCurrent?() == true, !secureInput() else { throw RunFailure.buttonUnavailable }
 
               if command.role == .wildcard {
-                guard !secureInput(), let press = state.pressTab, try await press(command.value) else { throw RunFailure.buttonUnavailable }
+                guard let press = state.pressTab, try await press(command.value) else { throw RunFailure.buttonUnavailable }
               } else if try await !pressSheetButton(command, target.application, expected) { throw RunFailure.buttonUnavailable }
 
               changed = true
@@ -1223,24 +1233,34 @@ final class ServiceRunner {
 
       workflow = try savedWorkflow(lastWorkflowID)
       support = file.executionSupport(for: workflow)
-      guard workflow.hasOnlyRepeatableCommands else { throw .unsupportedWorkflow }
-
-      if case let .keyboardTrigger(pid) = origin, case let .steps(steps) = support, steps.count == 1,
-         let step = Self.keyboardReplayStep(steps[0], workflow: workflow) {
+      if case let .keyboardTrigger(pid) = origin, case let .steps(steps) = support,
+         let step = Self.keyboardReplayStep(steps, workflow: workflow) {
         guard let app = matchedApplication ?? frontmostApplication(), app.processIdentifier == pid,
-              app.launchDate != nil, let bundle = app.bundleIdentifier, !secureInput() else { return .noOp }
+              let bundle = app.bundleIdentifier, !secureInput() else { return .noOp }
 
         // Repeat and its target have independent approvals and application scopes.
         guard permitsKeyboardReplay(id, in: file, bundle: bundle),
-              let target = cachedOriginalRoute(workflow.id, in: file), target.requiredModeID == nil,
-              target.focusBridge == nil, target.matchesScope(bundle) else { throw .unsupportedWorkflow }
+              let target = cachedOriginalRoute(workflow.id, in: file), target == workflow.importedKeyboardRoute,
+              target.matchesScope(bundle) else { throw .unsupportedWorkflow }
+        guard app.launchDate != nil || target.reviewedResize != nil else { return .noOp }
 
+        let revision = configurationRevision
+        var windowID: CGWindowID?
+        if target.reviewedResize != nil {
+          guard hasAccessibility() else { throw .accessibilityRequired }
+          guard let window = try? await focusedWindow(app), window.id != 0, window.matches(app),
+                self.lastWorkflowID == workflow.id, !configurationReloadFailed, !secureInput(),
+                originalRoutes?.layout.isCurrent == true, !Task.isCancelled else { return .noOp }
+
+          windowID = window.id
+        }
         return try await execute(
           [step], id: workflow.id, lane: .serial, origin: origin,
-          savedRun: (workflowSession, configurationRevision, true, false), matchedApplication: app,
+          savedRun: (workflowSession, revision, true, false), matchedApplication: app,
+          matchedWindowID: windowID, guardedPlayback: step.payload.postsInput,
         ).outcome
       }
-      guard origin == .manual || support.supportsKeyboardActivation else { throw .unsupportedWorkflow }
+      guard workflow.hasOnlyRepeatableCommands, origin == .manual || support.supportsKeyboardActivation else { throw .unsupportedWorkflow }
 
       isReplay = true
     } else {
@@ -1492,13 +1512,10 @@ final class ServiceRunner {
         windowSteps = presses
       case let .windowTidy(tidy) where tidy == route.reviewedTidy:
         windowSteps = [.init(metadata: tidy.meta, payload: .tidy(tidy))]
-      case let .windowManagement(resize) where resize == route.reviewedResize:
-        let commands = [resize] + (route.remainingResizes ?? [])
-        for (step, command) in zip(supported, commands) {
-          guard case let .windowManagement(current) = step, current == command else { throw .unsupportedWorkflow }
-        }
-        let action: Action = commands.count == 1 ? .management(resize.kind) : .resizeChain(commands.map(\.kind))
-        windowSteps = [.init(metadata: resize.meta, payload: action)]
+      case .windowManagement:
+        guard let resize = Self.resizeStep(supported, route: route) else { throw .unsupportedWorkflow }
+
+        windowSteps = [resize]
       default: throw .unsupportedWorkflow
       }
     } else {
@@ -1592,6 +1609,11 @@ final class ServiceRunner {
       steps = [.init(metadata: review.command.meta, payload: .relocatedOpen(review))]
     } else if fromOriginalBinding, let command = workflow.importedKeyboardRoute?.application {
       guard !isReplay, command == workflow.originalHideApplication else { throw .unsupportedWorkflow }
+
+      if workflow.importedKeyboardRoute?.isStandaloneHide == true {
+        guard matchedApplication?.launchDate != nil, matchedApplication?.bundleIdentifier == command.application.bundleIdentifier,
+              !secureInput() else { return .noOp }
+      }
 
       steps = [.init(metadata: command.meta, payload: .originalHide(command))]
     } else if fromOriginalBinding, let target = workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier {
@@ -1714,7 +1736,10 @@ final class ServiceRunner {
     let approvals = steps.flatMap(\.payload.inlineShellApprovals)
     let changesLegacyUserModes = steps.contains { $0.payload.changesLegacyUserModes }
     let shouldRecord: Bool = switch origin {
-    case .manual, .keyboardTrigger: inactiveGeneration == nil && windowSteps == nil && !keyboardPair && !guardedPlayback && !isReplay && approvals.isEmpty && workflow.hasOnlyRepeatableCommands
+    case .manual, .keyboardTrigger:
+      inactiveGeneration == nil && !keyboardPair && !isReplay && approvals.isEmpty &&
+        ((windowSteps == nil && !guardedPlayback && workflow.hasOnlyRepeatableCommands) ||
+          (fromOriginalBinding && Self.keyboardReplayStep(supported, workflow: workflow) != nil))
     case .applicationTrigger: false
     }
     return try await execute(
@@ -1743,15 +1768,50 @@ final class ServiceRunner {
     }
   }
 
-  private static func keyboardReplayStep(
-    _ step: ConfigurationDocument.Workflow.ExecutionStep, workflow: ConfigurationDocument.Workflow,
+  private static func resizeStep(
+    _ steps: [ConfigurationDocument.Workflow.ExecutionStep], route: ConfigurationFile.ImportedKeyboardRoute,
   ) -> WorkflowRuntime.Step<Action>? {
-    switch step {
+    guard let resize = route.reviewedResize else { return nil }
+
+    let commands = [resize] + (route.remainingResizes ?? [])
+    guard steps.count == commands.count else { return nil }
+
+    for (step, command) in zip(steps, commands) {
+      guard case let .windowManagement(current) = step, current == command else { return nil }
+    }
+    let action: Action = commands.count == 1 ? .management(resize.kind) : .resizeChain(commands.map(\.kind))
+    return .init(metadata: resize.meta, payload: action)
+  }
+
+  private static func keyboardReplayStep(
+    _ steps: [ConfigurationDocument.Workflow.ExecutionStep], workflow: ConfigurationDocument.Workflow,
+  ) -> WorkflowRuntime.Step<Action>? {
+    guard let route = workflow.importedKeyboardRoute, route.requiredModeID == nil, route.focusBridge == nil else { return nil }
+
+    if route.reviewedResize != nil { return resizeStep(steps, route: route) }
+    guard workflow.commands.count == 1, steps.count == 1 else { return nil }
+
+    switch steps[0] {
+    case let .keyboardSequence(sequence):
+      guard route.isStandalonePlayback, !route.usesPlaybackEdges, route.playbackHoldDuration == nil,
+            route.newWindowTiling == nil, sequence == route.generatedKeyboardSequence else { return nil }
+
+      return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
+    case let .windowSystem(command):
+      guard let system = workflow.originalSystemAction, route.systemAction == system.kind,
+            let action = SystemCommand.Action(rawValue: system.kind),
+            action == .fillAllOpenWindows || action == .minimizeAllOpenWindows else { return nil }
+
+      return .init(metadata: command.meta, payload: .originalSystem(action))
+    default: break
+    }
+    guard workflow.hasOnlyRepeatableCommands else { return nil }
+
+    switch steps[0] {
     case let .openNotification(meta): return .init(metadata: meta, payload: .openNotification)
     case let .dismissNotification(meta): return .init(metadata: meta, payload: .dismissNotification)
     case .menuBar:
-      guard workflow.commands.count == 1, workflow.importedKeyboardRoute != nil,
-            let menu = workflow.originalMenuBar else { return nil }
+      guard let menu = workflow.originalMenuBar else { return nil }
 
       return .init(metadata: menu.meta, payload: .originalMenuBar(menu))
     case .windowFocus:

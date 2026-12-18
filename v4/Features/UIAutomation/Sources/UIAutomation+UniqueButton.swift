@@ -1,6 +1,7 @@
 import AccessibilitySystem
 import AppKit
 import ApplicationServices
+import Carbon
 import OSLog
 
 @MainActor
@@ -107,7 +108,11 @@ public extension UIAutomation {
         enabled: { try session.read(.enabled, of: $0) },
         supportsPress: { try session.actionNames(on: $0).contains(kAXPressAction) },
         checkpoint: session.checkpoint,
-        press: { try session.perform(.press, on: $0) },
+        press: {
+          guard !inAttachedSheet || !IsSecureEventInputEnabled() else { throw ButtonFailure.targetChanged }
+
+          try session.perform(.press, on: $0)
+        },
       )
     }
   }

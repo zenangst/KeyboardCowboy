@@ -1,5 +1,6 @@
 import AccessibilitySystem
 import AppKit
+import Carbon
 import Commands
 
 public enum MenuBar {
@@ -42,6 +43,8 @@ public enum MenuBar {
     return try await accessibility.withApplication(processIdentifier: target.processIdentifier) { session in
       try execute(tokens, in: session, budget: .init(), firstChildFallbackOnly: true) {
         try target.verify(frontmost: ManualTarget.frontmost())
+        guard !IsSecureEventInputEnabled() else { throw ManualSelectionError.frontmostTargetChanged }
+
         try session.perform(.pick, on: $0)
       }
     }

@@ -817,6 +817,7 @@ final class ModifierRemapRuntime {
   }
 
   private func suspendForSecureInput() {
+    keyboard.invalidateQueuedDispatch()
     reconcileAfterSecureInput = true
     escapeSuspended = isOptedIn
     pauseAndDrain("Remapping paused by Secure Event Input", code: .secureInput)
@@ -824,6 +825,7 @@ final class ModifierRemapRuntime {
   }
 
   private func suspendForDiscontinuity(_ message: String, code: TabReason) {
+    keyboard.invalidateQueuedDispatch()
     escapeSuspended = isOptedIn
     recoverAndStopTap(message, code: code)
   }

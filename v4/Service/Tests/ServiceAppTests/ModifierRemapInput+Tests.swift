@@ -165,6 +165,17 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
   #expect(oldRelease == .init(forwardsInput: false))
 }
 
+@Test func `service remap disruption leaves unrelated keys forwarded`() throws {
+  var input = try fixture()
+  _ = try input.receive(code: source, type: .keyDown, repeat: false, flags: [], at: .zero)
+  input.reset(held: [], flags: [])
+
+  let down = try input.receive(code: UInt16(kVK_ANSI_A), type: .keyDown, repeat: false, flags: [], at: .milliseconds(10))
+  let up = try input.receive(code: UInt16(kVK_ANSI_A), type: .keyUp, repeat: false, flags: [], at: .milliseconds(20))
+  #expect(down.forwardsInput)
+  #expect(up.forwardsInput)
+}
+
 @MainActor
 @Test func `shared keyboard route matches early control A exactly once`() throws {
   var input = try fixture()

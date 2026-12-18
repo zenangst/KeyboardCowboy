@@ -20,10 +20,10 @@ struct TabHoldRuntimeTests {
       var unlocked = true
       var access = true
       var starts = 0
-      var tap: MachPortSystem.EventTap.Context?
+      var taps: [MachPortSystem.EventTap.Context] = []
       let keyboard = KeyboardActivation { signature, handler, disruption in
         .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-              operations: .init(start: { _, _, context in starts += 1; tap = context; return context }, stop: { _, _, _ in }))
+              operations: .init(start: { _, _, context in starts += 1; taps.append(context); return context }, stop: { _, _, _ in }))
       }
       let host = ModifierRemapRuntime.Host(hasAccess: { access }, secureInput: { secure }, sessionActive: { unlocked },
                                            keyHeld: { _ in false }, notifications: notifications)
@@ -62,18 +62,32 @@ struct TabHoldRuntimeTests {
       var refreshes = 0
       runtime.restoreKeyboardBindings = { refreshes += 1 }
       secure = true
-      try #require(tap).onDisruption(.timeout)
+      try #require(taps.last).onDisruption(.timeout)
       try await Task.sleep(for: .milliseconds(600))
       #expect(!keyboard.isRemapping && refreshes == 0)
       secure = false
       try await waitFor { runtime.isWorkflowHoldActive }
       #expect(starts == 4 && refreshes == 1)
-      try #require(tap).onDisruption(.userInput)
+      let interruptedTap = try #require(taps.last)
+      interruptedTap.onDisruption(.userInput)
+      try await waitFor { !runtime.isWorkflowHoldActive }
+      secure = true
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(!keyboard.isRemapping)
+      secure = false
+      try await waitFor { runtime.isWorkflowHoldActive }
+      #expect(starts == 5 && refreshes == 2)
+      // A callback retained by a replaced tap must not tear down its successor.
+      interruptedTap.onDisruption(.timeout)
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(runtime.isWorkflowHoldActive && keyboard.isRemapping)
       notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
+      access = false
       runtime.disable()
       notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
+      access = true
       try await Task.sleep(for: .milliseconds(600))
-      #expect(!keyboard.isRemapping && starts == 4 && refreshes == 1)
+      #expect(!keyboard.isRemapping && starts == 5 && refreshes == 2)
     }
   #endif
 

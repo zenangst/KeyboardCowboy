@@ -4,7 +4,7 @@ import Commands
 import Testing
 
 struct XcodeChainSimulationTests {
-  private func workflow(_ values: [String]) -> ConfigurationDocument.Workflow {
+  func workflow(_ values: [String]) -> ConfigurationDocument.Workflow {
     let rows = values.enumerated().map { index, value -> ConfigurationDocument.CommandRow in
       let content: ConfigurationDocument.CommandRow.Content = switch value {
       case "Settings…": .menuBar(.init(tokens: [.menuItem(name: "Xcode"), .menuItem(name: value)]))
@@ -18,18 +18,29 @@ struct XcodeChainSimulationTests {
   }
 
   @Test(arguments: ["AppearanceLight", "AppearanceDark"], ["ok", "unrelated", "extraWindow", "focus", "sheet", "revision", "rejected",
-                                                           "samePane", "otherPane", "duplicate", "wrongChoice", "reusedWindow", "stillOpen"])
+                                                           "samePane", "otherPane", "duplicate", "wrongChoice", "reusedWindow", "stillOpen",
+                                                           "missingPane", "unrelatedPane", "lookalike", "replacedEvidence", "alias",
+                                                           "missingClose", "otherClose", "staleClose"])
   func `settings owner selection and restoration are independently checked`(_ choice: String, _ fault: String) {
     let values = ["Settings…", "General", choice, "close"]
     let (done, trace) = XcodeChainFixture.run(workflow(values), expected: values, fault: fault)
     let count = switch fault {
     case "ok", "stillOpen": 4
-    case "wrongChoice", "reusedWindow": 3
-    case "samePane", "otherPane", "duplicate": 2
+    case "wrongChoice", "reusedWindow", "missingClose", "otherClose", "staleClose": 3
+    case "samePane", "otherPane", "duplicate", "unrelatedPane", "lookalike", "replacedEvidence", "alias": 2
+    case "missingPane": 0
     default: 1
     }
     #expect(done == (fault == "ok"))
     #expect(trace == Array(values.prefix(count)))
+  }
+
+  @Test func `cancellation on the final General hit prevents the click`() async {
+    await Task {
+      let values = ["Settings…", "General", "AppearanceDark", "close"]
+      let (done, trace) = XcodeChainFixture.run(workflow(values), expected: values, fault: "cancelled")
+      #expect(!done && trace == ["Settings…"])
+    }.value
   }
 
   @Test(arguments: [["Commit", "Comment", "Amend"], ["Approve", "Amend"]],

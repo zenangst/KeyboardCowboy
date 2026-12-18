@@ -355,8 +355,16 @@ extension DetailSplit {
             {
               return (limited, [revision.name], [], route.scopeDescription)
             }
-            let family = try file.previewHeldShortcutFamily(at: address, layout: lookup)
-            return (family.file, family.shortcuts, [], nil)
+            do {
+              let family = try file.previewHeldShortcutFamily(at: address, layout: lookup)
+              return (family.file, family.shortcuts, [], nil)
+            } catch ConfigurationWriter.SaveError.keyboardShortcutConflict {
+              guard let hint = file.keyboardPrefixReviewHint(at: address, layout: lookup) else {
+                throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+              }
+
+              throw PrefixReviewRequired(errorDescription: hint)
+            }
           }
         }
         .value
@@ -366,6 +374,10 @@ extension DetailSplit {
         if proposals.isEmpty { importDraft = review }
         else { shellDraft = review }
       }
+    }
+
+    private struct PrefixReviewRequired: LocalizedError {
+      let errorDescription: String?
     }
 
     private func preview(_ revision: EditorConfiguration.RenameDraft, sourceID: String) {

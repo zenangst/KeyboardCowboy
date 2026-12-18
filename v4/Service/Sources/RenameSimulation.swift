@@ -54,7 +54,7 @@ final class RenameSimulation {
           let playback = sequence.layoutPlayback, playback.iterations == 1,
           playback.keys == [Key(label: "r", modifiers: [.control, .option])],
           let delay = sequence.meta.delay, delay == 1000, sequence.meta.notification == nil, sequence.meta.variableName == nil,
-          case let .uiElement(action) = rows[1].content, action.role == .wildcard,
+          case let .uiElement(action) = rows[1].content, action.isValid, action.role == .wildcard,
           action.property == .identifier, action.value == "_NS:35",
           (action.meta.delay ?? 0) == 0, action.meta.notification == nil, action.meta.variableName == nil,
           review.context.destination.valid else { return false }

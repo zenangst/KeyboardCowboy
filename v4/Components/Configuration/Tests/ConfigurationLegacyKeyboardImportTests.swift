@@ -73,6 +73,9 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
   #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) {
     try file.previewOriginalKeyboardTrigger(at: leaf, layout: layout)
   }
+  let hint = try #require(file.keyboardPrefixReviewHint(at: leaf, layout: layout))
+  #expect(hint.contains("Folder") && hint.contains("Owners"))
+  #expect(try file.encoded() == before)
   let preview = try file.previewOriginalKeyboardTrigger(at: owner, layout: layout)
   #expect(try file.encoded() == before)
   #expect(preview.newShellProposals.map(\.workflowID) == ["leaf"])
@@ -83,6 +86,7 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
   #expect(preview.file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
   file = preview.file
   file.requiresActivationReview = false
+  #expect(file.keyboardPrefixReviewHint(at: leaf, layout: layout) == nil)
   #expect(Set(file.approvedImportedKeyboardRoutes(layout: layout).keys) == ["owner"])
   #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)["leaf"] == preview.newShellProposals.first?.route)
   #expect(Set(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true).keys) == ["leaf"])

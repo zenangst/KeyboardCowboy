@@ -8,7 +8,7 @@ import Testing
 import WorkflowRuntime
 
 @MainActor
-@Test(arguments: [false, true], ["success", "existing", "menuMiss", "missing", "repeat", "stale", "wrongRole", "focus"])
+@Test(arguments: [false, true], ["success", "existing", "menuMiss", "missing", "repeat", "stale", "wrongRole", "focus", "secureBeforeMenu", "secureAfterMenu"])
 func `reviewed menu presses only a new attached sheet target`(radio: Bool, scenario: String) async throws {
   let app = try injectedKeyboardTarget()
   let bundle = try #require(app.bundleIdentifier)
@@ -48,11 +48,13 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
   }
   var events: [String] = []
   var focused = true
+  var secure = false
   let runner = ServiceRunner(
     frontmostApplication: { focused ? app : nil }, hasAccessibility: { true },
     sheetFree: { pid, window in
       #expect(pid == app.processIdentifier && window == 42)
       events.append("check")
+      secure = scenario == "secureBeforeMenu"
       return scenario != "existing"
     }, pressSheetButton: { command, target, window in
       #expect(target == app && window == 42 && command.role.rawValue == role)
@@ -62,9 +64,10 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
     pickOriginalMenuBar: { menu, target in
       #expect(target == app && menu.meta.delay == (radio ? nil : 10))
       events.append("menu")
+      secure = scenario == "secureAfterMenu"
       if scenario == "focus" { focused = false }
       return scenario != "menuMiss"
-    }, openEditor: { Issue.record("Unexpected editor") },
+    }, secureInput: { secure }, openEditor: { Issue.record("Unexpected editor") },
   )
   defer { runner.stop() }
   let document = try ConfigurationReader.parse(JSONEncoder().encode(file))
@@ -103,7 +106,11 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
       try await runner.run("w", origin: origin, matchedApplication: app, matchedWindowID: 42)
     }
   }
-  #expect(events == (scenario == "existing" ? ["check"] : ["menuMiss", "focus"].contains(scenario) ? ["check", "menu"] : ["check", "menu", "sheet"]))
+  switch scenario {
+  case "existing", "secureBeforeMenu": #expect(events == ["check"])
+  case "menuMiss", "focus", "secureAfterMenu": #expect(events == ["check", "menu"])
+  default: #expect(events == ["check", "menu", "sheet"])
+  }
 }
 
 @MainActor

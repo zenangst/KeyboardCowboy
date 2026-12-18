@@ -33,6 +33,14 @@ import Testing
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(preview.file.encoded()))
   let reviewed = try #require(approved.document.file)
   #expect(Set(reviewed.approvedImportedKeyboardRoutes(layout: layout).keys) == ["b", "c"])
+  for index in 0 ... 1 {
+    var partial = reviewed
+    partial.configurations[0].groups[0].workflows[index].importedKeyboardRoute = nil
+    #expect(partial.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    let sibling = reviewed.configurations[0].groups[0].workflows[1 - index]
+    partial.configurations[0].groups[0].workflows[index].importedKeyboardRoute = sibling.importedKeyboardRoute
+    #expect(partial.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+  }
   #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) {
     try reviewed.previewHeldShortcutFamily(at: address, layout: layout)
   }

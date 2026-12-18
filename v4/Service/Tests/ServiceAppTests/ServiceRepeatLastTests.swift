@@ -179,6 +179,65 @@ struct ServiceRepeatLastTests {
     #expect(opens == 4)
   }
 
+  @Test(arguments: ["cancel", "reload", "pause"])
+  func `late context cannot revive an interrupted repeat`(_ fault: String) async throws {
+    try await checkInterruptedContext(snapshot(), repeatID: "repeat", fault: fault)
+  }
+
+  func checkInterruptedContext(_ document: ConfigurationDocument, repeatID: String, fault: String) async throws {
+    let app = RepeatTestApplication()
+    let before = try #require(document.file).encoded()
+    var captures = 0
+    var opened = [String]()
+    var release: CheckedContinuation<Void, Never>?
+    let runner = ServiceRunner(frontmostApplication: { app }, captureContext: { references, _ in
+      #expect(references == [.pasteboard])
+      captures += 1
+      // A provider can finish successfully after cancellation or recovery.
+      if captures == 2 { await withCheckedContinuation { release = $0 } }
+      return ["PASTEBOARD": "https://example.invalid/\(captures)"]
+    }, openSavedDestination: { url, _ in
+      opened.append(url.lastPathComponent)
+      return true
+    }, openEditor: { Issue.record("Unexpected editor launch") })
+    defer { release?.resume(); runner.stop() }
+    runner.loadConfiguration(document)
+    #expect(try await runner.run("open") == .succeeded)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run(repeatID, origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+    }
+    try #require(captures == 1)
+    let replay = Task { try await runner.run(repeatID) }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while release == nil, ContinuousClock.now < deadline { await Task.yield() }
+    let continuation = try #require(release)
+    let failure: ServiceIPC.Failure
+    switch fault {
+    case "cancel":
+      replay.cancel()
+      failure = .runCancelled
+    case "reload":
+      runner.configurationReloadFailed = true
+      runner.loadConfiguration(document)
+      failure = .staleConfiguration
+    default:
+      runner.setWorkflowsEnabled(false)
+      runner.setWorkflowsEnabled(true)
+      failure = .workflowsPaused
+    }
+    release = nil
+    continuation.resume()
+    await #expect(throws: failure) { try await replay.value }
+    #expect(opened == ["1"])
+    if fault == "pause" {
+      #expect(try await runner.run(repeatID) == .noOp)
+      #expect(try await runner.run("open") == .succeeded)
+    }
+    #expect(try await runner.run(repeatID) == .succeeded)
+    #expect(opened == (fault == "pause" ? ["1", "3", "4"] : ["1", "3"]))
+    #expect(try runner.configuration?.file?.encoded() == before)
+  }
+
   @Test(arguments: [false, true], [false, true])
   func `pausing during context capture rejects the pending run`(replaying: Bool, resumeBeforeCaptureEnds: Bool) async throws {
     let (captureStarted, started) = AsyncStream<Void>.makeStream()

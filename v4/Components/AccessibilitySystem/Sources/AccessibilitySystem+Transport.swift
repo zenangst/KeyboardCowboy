@@ -10,6 +10,7 @@ extension AccessibilitySystem {
     func setTimeout(_ seconds: Float, on handle: Handle) throws
     func read(_ name: String, from handle: Handle) throws -> ReadValue
     func readWithChildren(_ name: String, from handle: Handle) throws -> (ReadValue?, [Handle])?
+    func roleAnd(_ name: String, of handle: Handle) throws -> (Role, ReadValue)?
     func isSettable(_ name: String, on handle: Handle) throws -> Bool
     func readElements(_ name: String, from handle: Handle, limit: Int) throws -> [Handle]
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect
@@ -24,6 +25,8 @@ extension AccessibilitySystem {
 }
 
 extension AccessibilitySystem.Transport {
+  func roleAnd(_: String, of _: AccessibilitySystem.Handle) throws -> (AccessibilitySystem.Role, AccessibilitySystem.ReadValue)? { nil }
+
   func readWithChildren(_: String, from _: AccessibilitySystem.Handle) throws -> (AccessibilitySystem.ReadValue?, [AccessibilitySystem.Handle])? {
     nil
   }

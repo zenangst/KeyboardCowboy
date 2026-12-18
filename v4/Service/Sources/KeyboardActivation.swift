@@ -16,6 +16,7 @@ final class KeyboardActivation {
   private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "KeyboardActivation")
   private let startedAt = ContinuousClock.now
   private var tap: MachPortSystem.EventTap?
+  private var tapGeneration: UInt64 = 0
   private var tapIntercepts = false
   private var applicationObserver: NSObjectProtocol?
   private var peekBoundaries: [NSObjectProtocol] = []
@@ -33,6 +34,9 @@ final class KeyboardActivation {
   private var lastAppIDs: Set<String> = []
   private var switchLastApp: Peek.LastApplication?
   private var pending: Task<Void, Never>?
+  private var repeatWorkflowIDs: Set<String> = []
+  private var pendingReplay = false
+  private var dispatchGeneration: UInt64 = 0
   private var staticTextIDs: Set<String> = []
   private var textSearch: Task<Void, Never>?
   private var reviewedAppleScriptTasks: [UUID: Task<Void, Never>] = [:]
@@ -102,6 +106,10 @@ final class KeyboardActivation {
   typealias RemapTapFactory = (Int64, @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
                                @escaping (MachPortSystem.EventTap.Disruption) -> Void) -> MachPortSystem.EventTap
   private let makeRemapTap: RemapTapFactory
+  var makeBindingTap: (MachPortSystem.TapConfiguration) -> RemapTapFactory = { configuration in
+    { .init(configuration: configuration, syntheticSignature: $0, handler: $1, onDisruption: $2) }
+  }
+
   let playbackDelivery: () -> HostInput.KeystrokeDelivery
   var presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool = SavedCommandNotification().present
   let postPlaybackEvent: (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery) -> Void
@@ -177,6 +185,9 @@ final class KeyboardActivation {
     guard let file = document?.file, !file.requiresActivationReview else { return }
 
     let routes = file.keyboardActivations(activeModeID: activeModeID)
+    for workflow in file.configurations.lazy.flatMap(\.groups).flatMap(\.workflows) where workflow.commands.count == 1 {
+      if case .repeatLastWorkflow = workflow.commands[0].content { repeatWorkflowIDs.insert(workflow.id) }
+    }
     if let document, let location = shellLocation, location.isDefault, let runShell,
        let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
        let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -243,7 +254,7 @@ final class KeyboardActivation {
       menuIDs = Set(file.configurations
         .flatMap(\.groups)
         .flatMap(\.workflows)
-        .filter { approved[$0.id]?.applicationMenu != nil || approved[$0.id]?.menuNoticeDigest != nil || (approved[$0.id] != nil && $0.originalMenuBar != nil) }
+        .filter { approved[$0.id]?.isStandaloneHide == true || approved[$0.id]?.applicationMenu != nil || approved[$0.id]?.menuNoticeDigest != nil || (approved[$0.id] != nil && $0.originalMenuBar != nil) }
         .map(\.id))
       repeatableInputIDs = Set(approved.compactMap { id, route in
         route.dispatchesRepeat == true && (guardedInputIDs.contains(id) || route.menuHoldDuration != nil || route.reviewedResize != nil ||
@@ -430,21 +441,26 @@ final class KeyboardActivation {
     guard !isRemapping else { return }
 
     stopTap()
+    let generation = tapGeneration
     let tap = makeRemapTap(
       Self.syntheticSignature,
       { [weak self] event in
         let forwards = MainActor.assumeIsolated {
-          self?.handle(event, remap: remap, forwardsContinuation: forwardsContinuation, finishMatch: finishMatch, ownedTabDown: ownedTabDown, requiresRemapping: true) ?? true
+          guard let self, self.tapGeneration == generation else { return true }
+
+          return self.handle(event, remap: remap, forwardsContinuation: forwardsContinuation, finishMatch: finishMatch, ownedTabDown: ownedTabDown, requiresRemapping: true)
         }
         return forwards ? .passThrough : .suppress
       },
       { [weak self] reason in
         MainActor.assumeIsolated {
-          self?.invalidateHold = nil
-          self?.clearBinding(replayLeader: false)
-          self?.leader = .init()
-          self?.rebinding.lostStream()
-          self?.resetPeek()
+          guard let self, self.tapGeneration == generation else { return }
+
+          self.invalidateHold = nil
+          self.clearBinding(replayLeader: false)
+          self.leader = .init()
+          self.rebinding.lostStream()
+          self.resetPeek()
           onDisruption(reason)
         }
       },
@@ -486,23 +502,28 @@ final class KeyboardActivation {
 
     stopTap()
 
-    let tap = MachPortSystem.EventTap(
-      configuration: .init(
-        placement: intercepts ? .headInsertEventTap : .tailAppendEventTap,
-        options: intercepts ? .defaultTap : .listenOnly,
-        eventMask: intercepts ? MachPortSystem.TapConfiguration.keyboardEventMask : 1 << CGEventType.keyDown.rawValue,
-      ),
-      syntheticSignature: Self.syntheticSignature,
-      handler: { [weak self] event in
+    let generation = tapGeneration
+    let configuration = MachPortSystem.TapConfiguration(
+      placement: intercepts ? .headInsertEventTap : .tailAppendEventTap,
+      options: intercepts ? .defaultTap : .listenOnly,
+      eventMask: intercepts ? MachPortSystem.TapConfiguration.keyboardEventMask : 1 << CGEventType.keyDown.rawValue,
+    )
+    let tap = makeBindingTap(configuration)(
+      Self.syntheticSignature,
+      { [weak self] event in
         let forwards = MainActor.assumeIsolated {
-          self?.handle(event, remap: { _ in true }) ?? true
+          guard let self, self.tapGeneration == generation else { return true }
+
+          return self.handle(event, remap: { _ in true })
         }
         return forwards ? .passThrough : .suppress
       },
-      onDisruption: { [weak self] _ in
+      { [weak self] _ in
         MainActor.assumeIsolated {
-          self?.stopAfterDisruption()
-          self?.log.info("Keyboard observation stopped after disruption.")
+          guard let self, self.tapGeneration == generation else { return }
+
+          self.stopAfterDisruption()
+          self.log.info("Keyboard observation stopped after disruption.")
         }
       },
     )
@@ -677,7 +698,7 @@ final class KeyboardActivation {
             await run(id, pid)
           }
         } else if pending != nil { heldQueue.append((id, app)) }
-        else { enqueue(id, pid: app.processIdentifier, run: run) }
+        else { enqueue(id, pid: app.processIdentifier, matching: app, run: run) }
       }
       return true
     }
@@ -1042,15 +1063,17 @@ final class KeyboardActivation {
       rawSignature.map { $0.flags | CGEventFlags.maskSecondaryFn.rawValue } == signature.flags &&
       event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0 && isPhysicalPrefixEvent(event, app: app)
     if pending != nil, !(runningHeldWorkflow && heldCandidate), !continuingImportedHold {
-      // A busy window action must not turn another mapped press into the app's native shortcut.
+      // Probe a copy: consume mapped presses without advancing a prefix or queuing another effect.
       if !isContinuation, let physical, binding?.matcher.pendingChordCount == 0,
          var session = importedSession, !session.hasPendingPrefix,
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue),
          case let decision = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier),
          decision.disposition == .suppress, case let .exact(id) = decision.match,
-         pinnedWindowIDs.contains(id), binding?.runWindow != nil,
-         Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app), hasAccess()
-      {
+         !desktopIDs.contains(id), !heldFocusIDs.contains(id), !lastAppIDs.contains(id),
+         requiredModes[id] == nil, inactiveFallbacks[id] == nil,
+         !pinnedWindowIDs.contains(id) || binding?.runWindow != nil,
+         !guardedInputIDs.contains(id) || pinnedWindowIDs.contains(id) || (binding?.runMatchedMenu != nil && canPost()),
+         Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app), hasAccess() {
         leader.own(keyCode: key.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
         return false
       }
@@ -1096,7 +1119,7 @@ final class KeyboardActivation {
        let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
                                layoutIsCurrent: originalLayout?.isCurrent == true)
     {
-      enqueue(id, pid: app.processIdentifier, run: run)
+      enqueue(id, pid: app.processIdentifier, matching: app, run: run)
       return false
     }
     guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: .now),
@@ -1154,7 +1177,7 @@ final class KeyboardActivation {
       if pressedLeader != nil {
         if let physical, repeatableLeaders.contains(id) { heldRepeats[physical] = (id, app, signature.flags, nil) }
         dispatchHeld(id, to: app, run: run)
-      } else if pending == nil { enqueue(id, pid: app.processIdentifier, run: run) }
+      } else if pending == nil { enqueue(id, pid: app.processIdentifier, matching: app, run: run) }
     }
     return decision.disposition == .passThrough
   }
@@ -1284,7 +1307,7 @@ final class KeyboardActivation {
       } else if wasHeld, importedHoldIDs.contains(id) { dispatchHeld(id, to: app, run: run) }
       else if pending == nil {
         heldFocusPending = tabDecorated && heldFocusIDs.contains(id)
-        enqueue(id, pid: app.processIdentifier, run: run)
+        enqueue(id, pid: app.processIdentifier, matching: app, run: run)
       }
     }
     // A passthrough match is final. Falling through resets its repeat state.
@@ -1398,6 +1421,8 @@ final class KeyboardActivation {
   }
 
   private func clearBinding(replayLeader: Bool) {
+    repeatWorkflowIDs.removeAll()
+    pendingReplay = false
     releasePlaybackEdges()
     invalidateHold?()
     cancelDesktopDispatch()
@@ -1465,6 +1490,7 @@ final class KeyboardActivation {
   }
 
   private func stopTap() {
+    tapGeneration &+= 1
     releasePlaybackEdges()
     rebinding.lostStream()
     abandonSequence(replay: true)
@@ -1534,7 +1560,7 @@ final class KeyboardActivation {
     if pending != nil { heldQueue.append((id, target)) }
     else {
       runningHeldWorkflow = true
-      enqueue(id, pid: target.processIdentifier, run: run)
+      enqueue(id, pid: target.processIdentifier, matching: target, run: run)
     }
   }
 
@@ -1543,12 +1569,24 @@ final class KeyboardActivation {
     textSearch = nil
   }
 
-  private func enqueue(_ id: String, pid: pid_t, run: @escaping @MainActor (String, pid_t) async -> Void) {
+  // An interruption may end before the main actor runs the task, even while the tap drains.
+  func invalidateQueuedDispatch() {
+    dispatchGeneration &+= 1
+    // A replay may already be awaiting fresh focus when the input session ends.
+    if pendingReplay {
+      pending?.cancel()
+      pending = nil
+      pendingReplay = false
+    }
+  }
+
+  private func enqueue(_ id: String, pid: pid_t, matching app: NSRunningApplication? = nil, run: @escaping @MainActor (String, pid_t) async -> Void) {
     cancelTextSearch()
+    let generation = dispatchGeneration
     // AX IPC can outlive cancellation. It must not own the keyboard's pending slot.
     if staticTextIDs.contains(id) {
       textSearch = Task { [weak self] in
-        guard let self, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
+        guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
 
         await run(id, pid)
         if !Task.isCancelled { textSearch = nil }
@@ -1556,11 +1594,13 @@ final class KeyboardActivation {
       return
     }
     desktopPending = desktopIDs.contains(id)
+    pendingReplay = repeatWorkflowIDs.contains(id)
     heldFocusPending = heldFocusPending && heldFocusIDs.contains(id)
-    pending = Task { [weak self] in
+    pending = Task { [weak self, launchDate = app?.launchDate] in
       defer {
         if !Task.isCancelled {
           self?.pending = nil
+          self?.pendingReplay = false
           self?.directPresses = nil
           self?.runningHeldWorkflow = false
           self?.heldQueue.removeAll()
@@ -1569,18 +1609,21 @@ final class KeyboardActivation {
           self?.nextDesktops.removeAll()
         }
       }
-      guard let self, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
+      guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
 
+      // PID-only callbacks must not retarget a replacement process while waiting for the main actor.
+      if let app {
+        guard !app.isTerminated, let current = frontmost(), current == app, current.launchDate == launchDate else { return }
+      }
       await run(id, pid)
-      while !Task.isCancelled, !heldQueue.isEmpty {
+      while generation == dispatchGeneration, !Task.isCancelled, !heldQueue.isEmpty {
         let next = heldQueue.removeFirst()
         guard frontmost() == next.target, !secureInput(), checkPermissions() else { continue }
 
         await run(next.id, next.target.processIdentifier)
       }
-      while !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(), checkPermissions(),
-            let app = frontmost()
-      {
+      while generation == dispatchGeneration, !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(), checkPermissions(),
+            let app = frontmost() {
         await run(nextDesktops.removeFirst(), app.processIdentifier)
       }
     }

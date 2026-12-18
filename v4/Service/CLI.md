@@ -320,10 +320,13 @@ Approve the import and run the saved workflow with `kc workflow run <workflow-id
 Previously imported opaque rows stay inert. An explicit ordinary single chord
 can also run the action; its target must satisfy the existing keyboard
 execution rules. Keyboard replay supports a single foreground Open App step
-and reviewed single-step Open Notification, Dismiss Notification, menu and
-window-focus workflows. These additional targets require their own approved
-binding and must still match the current application. Open Notification
-Details does not replace the remembered workflow.
+and reviewed Open Notification, Dismiss Notification, menu, window-focus,
+Fill All, Minimize All and edge-resize workflows. A resize targets the
+currently focused window, including when four edges form one resize.
+Standalone, untimed keyboard sequences can replay once per press; held
+key edges and keyboard submissions do not qualify. These additional targets
+require their own approved binding and must still match the current
+application. Open Notification Details does not replace the remembered workflow.
 
 The Service remembers one eligible saved workflow per process when it schedules
 the run, even if that run later fails, is cancelled, or has no effect. Direct
@@ -332,8 +335,10 @@ the slot. Unrunnable workflows and workflows containing disallowed rows (even
 disabled ones) do not replace it either.
 
 Repeat Last returns `noOp` if the slot is empty. It runs the current saved target
-with fresh focus, context, and variables. Any changed configuration clears the
-slot; a failed reload blocks replay until the configuration recovers.
+with fresh focus, context, and variables. A keyboard replay is dropped if the
+frontmost application changes between the Repeat press and dispatch, even
+if the new process reuses the same PID. Any changed configuration clears
+the slot; a failed reload blocks replay until the configuration recovers.
 
 ### Fixed keyboard sequences
 

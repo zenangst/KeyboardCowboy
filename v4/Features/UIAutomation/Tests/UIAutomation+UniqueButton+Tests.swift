@@ -4,7 +4,7 @@ import Testing
 
 private enum ButtonScenario: CaseIterable {
   case unique, missing, duplicate, incomplete, staleApplication, staleWindow, replacedButton, newDuplicate, disabled, pressError
-  case actionUnsupported, cancelled
+  case actionUnsupported, cancelled, incompleteVerification
 }
 
 private enum FakeFailure: Error { case incomplete, press }
@@ -71,7 +71,7 @@ private func `unique button press`(scenario: ButtonScenario) throws {
         searches += 1
         try visit(scenario == .replacedButton && searches == 2 ? 12 : 11, scenario == .missing ? "open" : "Open")
         if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) { try visit(12, "Open") }
-        if scenario == .incomplete { throw FakeFailure.incomplete }
+        if scenario == .incomplete || (scenario == .incompleteVerification && searches == 2) { throw FakeFailure.incomplete }
       },
       role: { _ in .button },
       text: { _ in scenario == .missing ? "open" : "Open" },
@@ -96,8 +96,9 @@ private func `unique button press`(scenario: ButtonScenario) throws {
     #expect(try !run())
   case .duplicate, .newDuplicate:
     #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }
-  case .incomplete:
+  case .incomplete, .incompleteVerification:
     #expect(throws: FakeFailure.incomplete) { try run() }
+    #expect(searches == (scenario == .incomplete ? 1 : 2))
   case .staleApplication, .staleWindow, .replacedButton:
     #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
   case .disabled:

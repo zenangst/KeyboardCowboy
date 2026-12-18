@@ -150,28 +150,70 @@ public extension AccessibilitySystem {
       guard rows.indices.contains(index) else { return nil }
 
       let row = try element(rows[index])
-      guard try parent(of: row) == outline, try processIdentifier(of: row) == processIdentifier(of: outline),
-            try read(.role, of: row).rawValue == kAXRowRole else { throw Failure(.invalidElement, operation: "sidebarRow") }
+      guard try verifiedParent(of: row, role: .init(rawValue: kAXRowRole), pid: processIdentifier(of: outline)) == outline else {
+        throw Failure(.invalidElement, operation: "sidebarRow")
+      }
 
       return row
+    }
+
+    public func verifiedParent(of child: Element, role: Role, pid: pid_t) throws -> Element {
+      guard try processIdentifier(of: child) == pid else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+      if let (actual, value) = try transport.roleAnd(kAXParentAttribute, of: handle(for: child)) {
+        try checkpoint()
+        guard case let .element(parent) = value else { throw Failure(.malformedValue, operation: "sidebarRow") }
+        guard actual == role else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+        return try element(parent)
+      }
+      guard try read(.role, of: child) == role, let parent = try parent(of: child) else {
+        throw Failure(.invalidElement, operation: "sidebarRow")
+      }
+
+      return parent
+    }
+
+    public func supportsSidebarSelection(in outline: Element) throws -> Bool {
+      let selection = try sidebarSelection(in: handle(for: outline))
+      try checkpoint()
+      return selection != nil
+    }
+
+    private func sidebarSelection(in list: Handle) throws -> [Handle]? {
+      let name = kAXSelectedRowsAttribute
+      guard try toleratingMissing(.skipNoValueOrUnsupported, { try transport.isSettable(name, on: list) }) == true else { return nil }
+
+      // Some outlines advertise writable selection but cannot expose its current value.
+      try checkpoint()
+      do {
+        return try transport.readElements(name, from: list, limit: 1)
+      } catch let failure as Failure where failure.kind == .attributeUnsupported {
+        return nil
+      }
     }
 
     /// nil means selection isn't supported and no write was attempted.
     public func selectSidebarRow(containing label: Element, in outline: Element, requireOffscreen: Bool = false,
                                  expectedRowIndex: Int? = nil, verify: () throws -> Void,
-                                 canSubmit: () throws -> Bool) throws -> Bool?
-    {
+                                 canSubmit: () throws -> Bool) throws -> Bool? {
       let list = try handle(for: outline)
       let name = kAXSelectedRowsAttribute
-      guard try toleratingMissing(.skipNoValueOrUnsupported, { try transport.isSettable(name, on: list) }) == true else { return nil }
+      guard let selection = try sidebarSelection(in: list) else { return nil }
 
       let pid = try processIdentifier(of: outline)
       func resolve() throws -> Handle {
-        guard try read(.role, of: outline) == .outline, try read(.enabled, of: outline),
-              try read(.role, of: label) == .staticText, try processIdentifier(of: label) == pid,
-              let cell = try parent(of: label), try read(.role, of: cell) == .cell, try processIdentifier(of: cell) == pid,
-              let row = try parent(of: cell), try read(.role, of: row).rawValue == kAXRowRole,
-              try processIdentifier(of: row) == pid, try parent(of: row) == outline else { throw Failure(.invalidElement, operation: "sidebarRow") }
+        try checkpoint()
+        if let (role, enabled) = try transport.roleAnd(kAXEnabledAttribute, of: list) {
+          try checkpoint()
+          guard role == .outline, try Attribute<Bool>.enabled.decode(enabled) else { throw Failure(.invalidElement, operation: "sidebarRow") }
+        } else {
+          guard try read(.role, of: outline) == .outline, try read(.enabled, of: outline) else { throw Failure(.invalidElement, operation: "sidebarRow") }
+        }
+
+        let cell = try verifiedParent(of: label, role: .staticText, pid: pid)
+        let row = try verifiedParent(of: cell, role: .cell, pid: pid)
+        guard try verifiedParent(of: row, role: .init(rawValue: kAXRowRole), pid: pid) == outline else { throw Failure(.invalidElement, operation: "sidebarRow") }
 
         let candidate = try handle(for: row)
         let rows = try transport.readElements(kAXRowsAttribute, from: list, limit: TraversalBudget.controlSearch.maximumNodes)
@@ -194,7 +236,6 @@ public extension AccessibilitySystem {
         return candidate
       }
       let row = try resolve()
-      let selection = try transport.readElements(name, from: list, limit: 1)
       guard selection != [row] else { return false }
 
       try verify()
@@ -318,17 +359,23 @@ public extension AccessibilitySystem {
 
     public func pendingRowMenu(at point: CGPoint, in window: Element, owns: (Element) throws -> Bool) throws -> RowMenuSource? {
       guard let (focus, row) = try editorRow(at: point, in: window, owns: owns),
-            try !children(of: row).contains(where: { try read(.role, of: $0).rawValue == kAXMenuRole }) else { return nil }
+            try hasNoShownMenu(row) else { return nil }
+
+      return try RowMenuSource(focus: focus, row: handle(for: row), point: point)
+    }
+
+    private func hasNoShownMenu(_ owner: Element) throws -> Bool {
+      guard try !children(of: owner).contains(where: { try read(.role, of: $0).rawValue == kAXMenuRole }) else { return false }
 
       // An unsupported attribute is not evidence that no menu was showing.
       do {
-        _ = try transport.read(kAXShownMenuUIElementAttribute, from: handle(for: row))
-        return nil
+        _ = try transport.read(kAXShownMenuUIElementAttribute, from: handle(for: owner))
+        return false
       } catch let failure as Failure where failure.kind == .noValue {
         try checkpoint()
-        return try RowMenuSource(focus: focus, row: handle(for: row), point: point)
+        return true
       } catch let failure as Failure where failure.kind == .attributeUnsupported {
-        return nil
+        return false
       }
     }
 
@@ -341,6 +388,90 @@ public extension AccessibilitySystem {
             try focusedWindow() == window else { return nil }
 
       return menu
+    }
+
+    /// Session-local AX observations, not evidence of click causality or permission to act.
+    public struct PlayerEvidence: Equatable {
+      fileprivate let window, player, parent: Element
+      fileprivate let pid: pid_t
+      fileprivate let document: Data
+      fileprivate let description: String
+      fileprivate let role: Role
+      public let frame: CGRect
+      fileprivate(set) var menu: Element?
+    }
+
+    public func focusedPlayer(description: String) throws -> PlayerEvidence? {
+      guard !description.isEmpty, let source = try playerSnapshot(description, showingMenu: false),
+            try playerSnapshot(description, showingMenu: false) == source else { return nil }
+
+      return source
+    }
+
+    public func matchesPlayerHit(_ source: PlayerEvidence, at point: CGPoint) throws -> Bool {
+      let rect = source.frame
+      guard rect.minX < point.x, point.x < rect.maxX, rect.minY < point.y, point.y < rect.maxY else { return false }
+
+      for _ in 0 ..< 2 {
+        guard try element(at: point) == source.player,
+              try playerSnapshot(source.description, showingMenu: source.menu != nil) == source else { return false }
+      }
+      // A complete uniqueness scan can outlive the hit that preceded it.
+      return try element(at: point) == source.player && focusedElement() == source.player &&
+        focusedElementInApplication() == source.player && focusedWindow() == source.window && frame(of: source.player) == rect
+    }
+
+    /// Require a different, reciprocally linked menu on the same player, never a title-only match.
+    public func newPlayerMenu(after source: PlayerEvidence) throws -> PlayerEvidence? {
+      guard let next = try playerSnapshot(source.description, showingMenu: true), next.menu != source.menu else { return nil }
+
+      var expected = source
+      expected.menu = next.menu
+      guard next == expected, try playerSnapshot(source.description, showingMenu: true) == expected else { return nil }
+
+      return next
+    }
+
+    private func playerSnapshot(_ description: String, showingMenu: Bool) throws -> PlayerEvidence? {
+      let pid = try processIdentifier(of: application)
+      func owns(_ node: Element) throws -> Bool { try processIdentifier(of: node) == pid }
+      guard pid > 0, let window = try focusedWindow(), try owns(window), try read(.role, of: window) == .window,
+            try attachedSheets(of: window).isEmpty, let player = try focusedElementInApplication(),
+            try focusedElement() == player, try owns(player), try self.window(containing: player) == window,
+            let parent = try parent(of: player), parent != player, try owns(parent),
+            try self.window(containing: parent) == window, try children(of: parent).filter({ $0 == player }).count == 1 else { return nil }
+
+      let document = try read(.document, of: window)
+      let role = try read(.role, of: player)
+      let frame = try frame(of: player)
+      guard !document.isEmpty, frame.size.width > 0, frame.size.height > 0,
+            [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy(\.isFinite) else { return nil }
+
+      var matches = [Element]()
+      try scanLabels(under: window, includingRoot: false, role: nil, attribute: .accessibilityDescription, budget: .controlSearch) { node, label in
+        if label.utf8.elementsEqual(description.utf8) { matches.append(node) }
+      }
+      guard matches == [player] else { return nil }
+
+      let menu: Element?
+      if showingMenu {
+        guard let shown = try ownedMenu(of: player, in: window, owns: owns) else { return nil }
+
+        menu = shown
+      } else {
+        guard try hasNoShownMenu(player) else { return nil }
+
+        menu = nil
+      }
+      guard try focusedWindow() == window, try owns(window), try attachedSheets(of: window).isEmpty,
+            try focusedElementInApplication() == player, try focusedElement() == player,
+            try owns(player), try read(.role, of: player) == role, try self.window(containing: player) == window,
+            try self.parent(of: player) == parent, try self.frame(of: player) == frame,
+            try read(.accessibilityDescription, of: player).utf8.elementsEqual(description.utf8),
+            try read(.document, of: window).utf8.elementsEqual(document.utf8) else { return nil }
+
+      return PlayerEvidence(window: window, player: player, parent: parent, pid: pid, document: Data(document.utf8),
+                            description: description, role: role, frame: frame, menu: menu)
     }
 
     /// Read-only: a row/menu relationship does not authorize an action or prove document revision.
@@ -557,7 +688,11 @@ public extension AccessibilitySystem {
         focusedWindow() == window && focusedElementInApplication() == field && focusedElement() == field
     }
 
-    public func textFocus(in window: Element, capturingSelection: Bool = false) throws -> TextFocus? {
+    public func textFocus(in window: Element, capturingSelection: Bool = false, isCurrent: () -> Bool = { true }) throws -> TextFocus? {
+      try textFocus(in: window, capturingSelection: capturingSelection, matching: nil, isCurrent: isCurrent)
+    }
+
+    private func textFocus(in window: Element, capturingSelection: Bool, matching source: TextFocus?, isCurrent: () -> Bool) throws -> TextFocus? {
       guard let field = try focusedElementInApplication(), try self.window(containing: field) == window,
             try [.textField, .textArea].contains(read(.role, of: field)),
             try read(.enabled, of: field) else { return nil }
@@ -567,16 +702,22 @@ public extension AccessibilitySystem {
 
       var focus = try TextFocus(queue: queue, application: handle(for: application), field: handle(for: field), window: handle(for: window))
       if capturingSelection {
-        guard try ownsTextFocus(field, in: window) else { return nil }
+        func stillOwned() throws -> Bool {
+          try matchesTextFocus(focus, in: window) && ownsTextFocus(field, in: window) && isCurrent()
+        }
+        guard source == nil || source?.field == focus.field, isCurrent(), try ownsTextFocus(field, in: window) else { return nil }
 
         let range = try read(.selectedTextRange, of: field)
+        guard range.location >= 0, range.length > 0, range.location <= Int.max - range.length,
+              source == nil || source?.selectionRange == range, try stillOwned() else { return nil }
+
         let value = try read(.selectedText, of: field)
-        guard range.location >= 0, range.location != NSNotFound, range.length == value.utf16.count,
+        guard range.length == value.utf16.count,
               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
-              try matchesTextFocus(focus, in: window), try focusedWindow() == window,
+              try stillOwned(),
               try read(.selectedText, of: field).utf8.elementsEqual(value.utf8),
-              try read(.selectedTextRange, of: field) == range, try ownsTextFocus(field, in: window) else { return nil }
+              try read(.selectedTextRange, of: field) == range, try stillOwned() else { return nil }
 
         focus.selection = value
         focus.selectionRange = range
@@ -596,6 +737,127 @@ public extension AccessibilitySystem {
       let handles = try windows(limit: 128).map { try handle(for: $0) }
       let unique = Set(handles)
       return unique.count == handles.count ? unique : nil
+    }
+
+    struct SearchTransition: @unchecked Sendable {
+      enum Command { case openQuickly, spotlight }
+      typealias Process = (pid: pid_t, launchDate: Date)
+      typealias Destination = (request: UUID, command: Command, process: Process, window: Element, field: Element)
+
+      let id = UUID()
+      fileprivate let command: Command
+      fileprivate let process: Process
+      fileprivate let queue: DispatchQueue
+      fileprivate let application: Handle
+      fileprivate let windows: Set<Handle>
+      fileprivate let field: Handle?
+    }
+
+    struct SpotlightCopy {
+      typealias Version = (board: UUID, changeCount: Int)
+      typealias Receipt = (request: UUID, writer: SearchTransition.Process, version: Version)
+
+      let id = UUID()
+      fileprivate let source: SearchTransition.Process
+      fileprivate let expected: Version
+      fileprivate let selection: String
+
+      // A change count and matching bytes alone cannot identify the writer.
+      func matches(currentProcess: () -> SearchTransition.Process?, isCurrent: () -> Bool,
+                   version: () -> Version?, receipt: () -> Receipt?, utf8Items: () -> [Data]?) -> Bool {
+        func owned() -> Bool {
+          guard isCurrent(), let process = currentProcess(), process == source,
+                let evidence = receipt(), evidence.request == id, evidence.writer == source, evidence.version == expected,
+                let current = version(), current == expected else { return false }
+
+          return isCurrent()
+        }
+        guard owned(), let items = utf8Items(), items.count == 1, items[0].elementsEqual(selection.utf8) else { return false }
+
+        return owned()
+      }
+    }
+
+    func pendingSpotlightCopy(from focus: TextFocus, currentProcess: () -> SearchTransition.Process?,
+                              isCurrent: () -> Bool, version: () -> SpotlightCopy.Version?) throws -> SpotlightCopy? {
+      guard isCurrent(), let source = currentProcess(), source.pid > 0, source.launchDate.timeIntervalSinceReferenceDate.isFinite,
+            try processIdentifier(of: application) == source.pid, let selection = focus.selection,
+            let before = version(), before.changeCount >= 0, before.changeCount < Int.max,
+            try matchesSelectionSearch(after: focus, menuSucceeded: false, isCurrent: isCurrent),
+            let after = version(), after == before, let current = currentProcess(), current == source, isCurrent() else { return nil }
+
+      return SpotlightCopy(source: source, expected: (before.board, before.changeCount + 1), selection: selection)
+    }
+
+    /// Observe the destination process before the command, including a windowless search helper.
+    func pendingSearchTransition(_ command: SearchTransition.Command,
+                                 currentProcess: () -> SearchTransition.Process?) throws -> SearchTransition? {
+      guard let process = currentProcess(), process.pid > 0, process.launchDate.timeIntervalSinceReferenceDate.isFinite,
+            try processIdentifier(of: application) == process.pid, let windows = try uniqueWindowHandles() else { return nil }
+
+      let field = try focusedElementInApplication()
+      guard try uniqueWindowHandles() == windows, try focusedElementInApplication() == field,
+            let current = currentProcess(), current == process else { return nil }
+
+      return try SearchTransition(command: command, process: process, queue: queue, application: handle(for: application),
+                                  windows: windows, field: field.map { try handle(for: $0) })
+    }
+
+    /// Read-only. Neither focus nor an empty search field identifies the command that opened it.
+    func matchesSearchDestination(after transition: SearchTransition, currentProcess: () -> SearchTransition.Process?, isCurrent: () -> Bool,
+                                  destination: () -> SearchTransition.Destination?) throws -> Bool {
+      guard isCurrent(), transition.queue === queue, try handle(for: application) == transition.application,
+            let expected = destination(), expected.request == transition.id, expected.command == transition.command,
+            expected.process == transition.process else { return false }
+
+      let window = expected.window, field = expected.field
+      let budget = TraversalBudget.controlSearch
+      let deadline = ContinuousClock.now + budget.elapsedLimit
+      func current() -> Bool {
+        guard let process = currentProcess(), process == transition.process, let evidence = destination() else { return false }
+
+        return evidence.request == expected.request && evidence.command == expected.command && evidence.process == process &&
+          evidence.window == window && evidence.field == field && isCurrent() && ContinuousClock.now < deadline
+      }
+      guard current() else { return false }
+
+      let id = try handle(for: window)
+      guard !transition.windows.contains(id), try handle(for: field) != transition.field else { return false }
+
+      let windows = transition.windows.union([id])
+      func ancestry() throws -> [Element]? {
+        guard current(), try processIdentifier(of: application) == transition.process.pid, try ownsTextFocus(field, in: window),
+              try uniqueWindowHandles() == windows, try read(.role, of: window) == .window else { return nil }
+
+        var path = [field]
+        var child = field
+        var remaining = budget.maximumNodes
+        while child != window {
+          guard remaining > 0, path.count <= budget.maximumDepth, current(), let parent = try parent(of: child),
+                !path.contains(parent), try processIdentifier(of: parent) == transition.process.pid,
+                try self.window(containing: parent) == window else { return nil }
+
+          let siblings = try transport.readElements(kAXChildrenAttribute, from: handle(for: parent), limit: remaining)
+          remaining -= siblings.count
+          let childHandle = try handle(for: child)
+          guard siblings.filter({ $0 == childHandle }).count == 1 else { return nil }
+
+          if parent == window {
+            for sibling in siblings {
+              guard ContinuousClock.now < deadline, try read(.role, of: element(sibling)).rawValue != kAXSheetRole else { return nil }
+            }
+          }
+          path.append(parent)
+          child = parent
+        }
+        return try ownsTextFocus(field, in: window) ? path : nil
+      }
+      guard let path = try ancestry(), try isEmptySearchField(field, in: window, isCurrent: current),
+            try ancestry() == path, try isEmptySearchField(field, in: window, isCurrent: current),
+            try ancestry() == path, current() else { return false }
+
+      try checkpoint()
+      return true
     }
 
     /// The profile identity must come from an independent mapping, never the menu title.
@@ -639,41 +901,47 @@ public extension AccessibilitySystem {
       return try matches()
     }
 
-    private func isEmptySearchField(_ field: Element, in window: Element) throws -> Bool {
-      try self.window(containing: field) == window && read(.role, of: field) == .textField &&
+    private func ownsSearchField(_ field: Element, in window: Element) throws -> Bool {
+      try focusedElementInApplication() == field && self.window(containing: field) == window && read(.role, of: field) == .textField &&
         read(.subrole, of: field) == kAXSearchFieldSubrole && read(.enabled, of: field) &&
-        isSettable(.selectedText, of: field) && read(.textValue, of: field).isEmpty
+        ownsTextFocus(field, in: window)
     }
 
-    public func newEmptySearchField(after previous: TextFocus) throws -> (field: Element, focus: TextFocus)? {
+    private func isEmptySearchField(_ field: Element, in window: Element, isCurrent: () -> Bool = { true }) throws -> Bool {
+      try isCurrent() && ownsSearchField(field, in: window) && isSettable(.selectedText, of: field) && isCurrent() &&
+        read(.textValue, of: field).isEmpty && ownsSearchField(field, in: window) && isSettable(.selectedText, of: field) && isCurrent()
+    }
+
+    public func newEmptySearchField(after previous: TextFocus, expectedField: Element? = nil,
+                                    isCurrent: () -> Bool = { true }) throws -> (field: Element, focus: TextFocus)? {
       guard previous.queue === queue, try handle(for: application) == previous.application,
             let window = try focusedWindow(), try handle(for: window) == previous.window,
-            let field = try focusedElementInApplication(), try handle(for: field) != previous.field,
-            try isEmptySearchField(field, in: window),
-            try ownsTextFocus(field, in: window) else { return nil }
+            let field = try focusedElementInApplication(), expectedField == nil || field == expectedField,
+            try handle(for: field) != previous.field,
+            try isEmptySearchField(field, in: window, isCurrent: isCurrent) else { return nil }
 
       return try (field, TextFocus(queue: queue, application: previous.application, field: handle(for: field), window: previous.window))
     }
 
-    public func matchesSearchValue(_ value: String, focus: TextFocus) throws -> Bool {
+    public func matchesSearchValue(_ value: String, focus: TextFocus, isCurrent: () -> Bool = { true }) throws -> Bool {
       guard let window = try focusedWindow(), try matchesTextFocus(focus, in: window),
             let field = try focusedElementInApplication(), try handle(for: field) == focus.field,
-            try read(.subrole, of: field) == kAXSearchFieldSubrole,
+            try ownsSearchField(field, in: window), isCurrent(),
             try read(.textValue, of: field).utf8.elementsEqual(value.utf8) else { return false }
 
-      return try ownsTextFocus(field, in: window)
+      return try ownsSearchField(field, in: window) && isCurrent()
     }
 
-    public func matchesSelectionSearch(after source: TextFocus, menuSucceeded: Bool) throws -> Bool {
+    public func matchesSelectionSearch(after source: TextFocus, menuSucceeded: Bool, isCurrent: () -> Bool = { true }) throws -> Bool {
       guard source.queue === queue, try handle(for: application) == source.application,
             let selection = source.selection, let window = try focusedWindow(),
             try handle(for: window) == source.window,
-            let current = try textFocus(in: window, capturingSelection: !menuSucceeded) else { return false }
+            let current = try textFocus(in: window, capturingSelection: !menuSucceeded, matching: source, isCurrent: isCurrent) else { return false }
 
       if !menuSucceeded {
         return current.field == source.field && current.selectionRange == source.selectionRange && current.selection?.utf8.elementsEqual(selection.utf8) == true
       }
-      return try current.field != source.field && matchesSearchValue(selection, focus: current)
+      return try current.field != source.field && matchesSearchValue(selection, focus: current, isCurrent: isCurrent)
     }
 
     /// Keep the selection out of workflow variables, notifications and pasteboard fallback.
@@ -686,13 +954,13 @@ public extension AccessibilitySystem {
     public func writeSearchText(_ text: String, after previous: TextFocus, isCurrent: () -> Bool) throws -> TextFocus? {
       guard !text.isEmpty, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
             let field = try focusedElementInApplication(), isCurrent(),
-            try newEmptySearchField(after: previous)?.field == field, isCurrent(),
-            let (verified, focus) = try newEmptySearchField(after: previous), verified == field,
+            try newEmptySearchField(after: previous, expectedField: field, isCurrent: isCurrent) != nil,
+            let (_, focus) = try newEmptySearchField(after: previous, expectedField: field, isCurrent: isCurrent),
             try focusedElement() == field, isCurrent() else { return nil }
 
       try Task.checkCancellation()
       try write(.selectedText, value: text, to: field)
-      guard isCurrent(), try matchesSearchValue(text, focus: focus), isCurrent() else { return nil }
+      guard isCurrent(), try matchesSearchValue(text, focus: focus, isCurrent: isCurrent) else { return nil }
 
       try Task.checkCancellation()
       return focus
@@ -903,6 +1171,7 @@ public extension AccessibilitySystem {
         return rows
       }
       var snapshot: [Handle]?
+      var batchSupported = true
       let _: Void? = try traverse(under: root, includingRoot: includingRoot || visibleRowsOnly, missingValue: .skipNoValueOrUnsupported, budget: budget) { node, _ in
         if visibleRowsOnly, node == root {
           guard !includingRoot else { throw Failure(.invalidConfiguration, operation: kAXVisibleRowsAttribute) }
@@ -914,9 +1183,11 @@ public extension AccessibilitySystem {
         count += 1
         let pair: (ReadValue?, [Handle])?
         do {
-          pair = try transport.readWithChildren(name, from: handle(for: node))
-        } catch let failure as Failure where failure.operation == "scanAttributes" && failure.rawAXStatus == AXError.illegalArgument.rawValue {
-          // Some elements reject the batch. Read both attributes separately rather than skipping a subtree.
+          pair = batchSupported ? try transport.readWithChildren(name, from: handle(for: node)) : nil
+          // A nil result means not implemented. An illegal argument is local to this node.
+          batchSupported = pair != nil
+        } catch let failure as Failure where failure.rawAXStatus == AXError.illegalArgument.rawValue {
+          // A batch can fail as a whole or return a boxed error for either attribute.
           pair = nil
         }
         try checkpoint()

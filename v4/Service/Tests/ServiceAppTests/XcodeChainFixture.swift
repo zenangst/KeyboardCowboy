@@ -12,13 +12,18 @@ enum XcodeChainFixture {
     var state = Sim.State(destination: origin, windows: [10])
     var trace = [String]()
     let commit = UUID(), comment = UUID()
+    let expectedPane = UUID(), expectedChoice = UUID()
+    let point = CGPoint(x: 120, y: 75)
     func control(_ value: String, container: UUID) -> Sim.Control {
       .init(id: UUID(), owner: state.destination, container: container,
             role: value == "General" ? .staticText : .button,
             property: value == "General" ? .value : value == "Comment" ? .title : .description,
-            value: value)
+            value: value, pressable: value != "General", position: value == "General" ? point : nil)
     }
-    if expected.first != "Settings…" {
+    if expected.first == "Settings…" {
+      if fault != "missingPane" { state.expectedResults[workflow.commands[1].id] = expectedPane }
+      state.expectedResults[workflow.commands[2].id] = expectedChoice
+    } else {
       let review = UUID()
       state.repository = .init(repository: UUID(), worktree: UUID(), branch: UUID(), review: review,
                                head: UUID(), comments: [UUID()], approved: false, amend: false)
@@ -32,7 +37,12 @@ enum XcodeChainFixture {
       }
     }
     let original = state
-    let completed = Sim.simulate(workflow, observe: { state }, perform: { effect in
+    var hits = 0
+    let completed = Sim.simulate(workflow, observe: { state }, hit: { location in
+      hits += 1
+      if hits == 2, fault == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
+      return location == point ? state.controls.first?.id : nil
+    }, perform: { effect in
       switch effect {
       case let .open(token, path):
         trace.append(path.last!)
@@ -42,17 +52,29 @@ enum XcodeChainFixture {
         state.settings = .init(openedBy: fault == "unrelated" ? UUID() : token, pane: UUID(), choice: UUID())
         state.controls = [control("General", container: state.destination.element)]
         if fault == "extraWindow" { state.windows.insert(12) }
+      case let .clickText(button, location):
+        guard location == point, hits == 2, button.value == "General" else { return false }
+
+        trace.append(button.value)
+        state.settings?.selector = button.id
+        if fault != "samePane" { state.settings?.pane = fault == "unrelatedPane" ? UUID() : expectedPane }
+        let pane = state.settings!.pane
+        state.controls = [control(expected[2], container: fault == "otherPane" ? UUID() : pane)]
+        if fault != "lookalike" { state.controls[0].id = expectedChoice }
+        if fault == "replacedEvidence" { state.expectedResults[workflow.commands[2].id] = UUID() }
+        if fault == "alias" {
+          var other = control("Other", container: pane)
+          other.id = expectedChoice
+          state.controls.append(other)
+        }
+        if fault == "duplicate" { state.controls.append(control(expected[2], container: pane)) }
       case let .press(button):
         trace.append(button.value)
         switch button.value {
-        case "General":
-          state.settings?.selector = button.id
-          if fault != "samePane" { state.settings?.pane = UUID() }
-          let pane = state.settings!.pane
-          state.controls = [control(expected[2], container: fault == "otherPane" ? UUID() : pane)]
-          if fault == "duplicate" { state.controls.append(control(expected[2], container: pane)) }
         case "AppearanceLight", "AppearanceDark":
           state.settings?.choice = fault == "wrongChoice" ? UUID() : button.id
+          if fault != "missingClose" { state.closeTarget = fault == "otherClose" ? origin : state.destination }
+          if fault == "staleClose" { state.closeTarget?.element = UUID() }
           if fault == "reusedWindow" { state.destination.element = UUID() }
         case "Commit": state.repository?.head = fault == "otherCommit" ? UUID() : commit
         case "Comment": state.repository?.comments.insert(fault == "otherComment" ? UUID() : comment)

@@ -3,25 +3,44 @@ import CoreGraphics
 import Testing
 @testable import UIAutomationFeature
 
-@Test(arguments: ["unique", "missing", "twoSplits", "twoOutlines", "foreign", "replaced", "collapsed"])
+@Test(arguments: ["unique", "siblings", "missing", "twoSplits", "twoOutlines", "foreign", "replaced", "collapsed",
+                  "wrongSplit", "wrongPane", "wrongOutline", "cancelled"])
 func `sidebar search stays in the original leading outline`(scenario: String) throws {
+  var paired = [Int](), separate = [Int]()
+  func role(_ node: Int) -> AccessibilitySystem.Role {
+    switch node {
+    case 1, 5: scenario == "wrongSplit" ? .group : .init(rawValue: "AXSplitGroup")
+    case 2, 4: scenario == "wrongPane" ? .group : .scrollArea
+    case 3, 6: scenario == "wrongOutline" ? .group : .outline
+    default: .button
+    }
+  }
   func find() throws -> Int {
     try UIAutomation.sidebarOutline(in: 0, previous: scenario == "replaced" ? 9 : 3, children: { node in
       switch node {
-      case 0: return scenario == "twoSplits" ? [1, 5] : [1]
+      case 0: return scenario == "siblings" ? [7, 1] : scenario == "twoSplits" ? [1, 5] : [1]
       case 1: return scenario == "collapsed" ? [2] : [2, 4]
-      case 2: return scenario == "missing" ? [] : scenario == "twoOutlines" ? [3, 6] : [3]
+      case 2: return scenario == "siblings" ? [3, 8] : scenario == "missing" ? [] : scenario == "twoOutlines" ? [3, 6] : [3]
       default: Issue.record("Searched content pane"); return []
       }
     }, role: { node in
-      switch node {
-      case 1, 5: .init(rawValue: "AXSplitGroup")
-      case 2, 4: .scrollArea
-      default: .outline
+      separate.append(node)
+      return role(node)
+    }, owns: { child, parent, requiredRole in
+      #expect(child < 4)
+      if let requiredRole {
+        paired.append(child)
+        if scenario == "cancelled", child == 2 { throw CancellationError() }
+        guard role(child) == requiredRole else { return false }
       }
-    }, owns: { child, parent in child == parent + 1 && scenario != "foreign" })
+      return child == parent + 1 && scenario != "foreign"
+    })
   }
-  if scenario == "unique" { #expect(try find() == 3) }
+  if scenario == "unique" || scenario == "siblings" {
+    #expect(try find() == 3)
+    #expect(paired == (scenario == "unique" ? [1, 2, 3] : [2]))
+    #expect(separate == (scenario == "unique" ? [] : [7, 1, 3, 8]))
+  } else if scenario == "cancelled" { #expect(throws: CancellationError.self) { try find() } }
   else { #expect(throws: UIAutomation.StaticTextFailure.sidebarUnavailable) { try find() } }
 }
 

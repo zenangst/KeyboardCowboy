@@ -64,8 +64,8 @@ struct OriginalApplicationSequenceTests {
       #expect(calls == (scenario == "changed" ? ["open"] : ["open", "key"]))
     }
 
-    @Test(arguments: ["switchSpace", "waitForAppToLaunch"])
-    func `shared open then menu requires a serial handoff to the saved application`(modifier: String) async throws
+    @Test(arguments: ["switchSpace", "waitForAppToLaunch"], ["fn", "^"])
+    func `shared open then menu requires a serial handoff to the saved application`(modifier: String, prefix: String) async throws
     {
       let apps = NSWorkspace.shared.runningApplications.filter { $0.launchDate != nil && $0.bundleURL?.pathExtension == "app" && $0.processIdentifier != getpid() }
       let target = try #require(apps.first { app in
@@ -79,11 +79,11 @@ struct OriginalApplicationSequenceTests {
     let encodedPath = try String(decoding: JSONEncoder().encode(path), as: UTF8.self)
     let json = #"""
     [{"id":"c","name":"Test","groups":[{"id":"apps","name":"Apps","workflows":[
-      {"id":"pair","name":"Open and fill","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"y","modifiers":["@"]}]}},
+      {"id":"pair","name":"Open and fill","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["\#(prefix)"]},{"key":"y","modifiers":["@"]}]}},
        "commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.disabled","bundleName":"Other","displayName":"Other","path":"/Applications/Other.app"},"meta":{"id":"disabled","name":"Other","enabled":false}}},
        {"applicationCommand":{"action":"open","modifiers":["\#(modifier)"],"application":{"bundleIdentifier":"\#(id)","bundleName":"Target","displayName":"Target","path":\#(encodedPath)},"meta":{"id":"open","name":"Open","enabled":true}}},
        {"menuBarCommand":{"meta":{"id":"pick","name":"Fill","enabled":true},"tokens":[{"menuItem":{"name":"Window"}},{"menuItem":{"name":"Fill"}}]}}]},
-      {"id":"reserved","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"z","modifiers":["fn"]}]}},"commands":[]}
+      {"id":"reserved","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["\#(prefix)"]},{"key":"z","modifiers":["fn"]}]}},"commands":[]}
     ]}]}]
     """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -91,10 +91,18 @@ struct OriginalApplicationSequenceTests {
     defer { try? FileManager.default.removeItem(at: url) }
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
     try file.importOriginalKeyboardTriggers(in: "apps", layout: layout)
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
     let doc = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
-    let routes = try #require(doc.file).approvedImportedKeyboardRoutes(layout: layout)
+    file = try #require(doc.file)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
     let route = try #require(routes["pair"])
+    #expect(route.claimsSharedPrefix == true && route.dispatchesRepeat == nil)
+    let saved = file.configurations[0].groups[0].workflows[1].trigger
+    file.configurations[0].groups[0].workflows[1].trigger = file.configurations[0].groups[0].workflows[0].trigger
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["pair"] == nil)
+    file.configurations[0].groups[0].workflows[1].trigger = saved
     file.configurations[0].groups[0].workflows[0].execution = "concurrent"
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["pair"] == nil)
     var front = source

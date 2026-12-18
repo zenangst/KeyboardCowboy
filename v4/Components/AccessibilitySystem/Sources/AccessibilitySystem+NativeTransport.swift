@@ -66,6 +66,20 @@ extension AccessibilitySystem {
       return try Self.decode(value, operation: name)
     }
 
+    func roleAnd(_ name: String, of handle: Handle) throws -> (Role, ReadValue)? {
+      guard let native = handle.native else { throw Failure(.invalidElement, operation: "sidebarRow") }
+
+      var values: CFArray?
+      let status = AXUIElementCopyMultipleAttributeValues(native, [kAXRoleAttribute, name] as CFArray, .stopOnError, &values)
+      if status == .notImplemented || status == .illegalArgument { return nil }
+      try check(status, operation: "sidebarRow")
+      guard let pair = values as? [CFTypeRef], pair.count == 2 else {
+        throw Failure(.malformedValue, operation: "sidebarRow")
+      }
+
+      return try (Attribute<Role>.role.decode(Self.decode(pair[0], operation: kAXRoleAttribute)), Self.decode(pair[1], operation: name))
+    }
+
     func readWithChildren(_ name: String, from handle: Handle) throws -> (ReadValue?, [Handle])? {
       guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
 

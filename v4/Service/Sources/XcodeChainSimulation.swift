@@ -26,6 +26,7 @@ enum XcodeChainSimulation {
     var value: String
     var enabled = true
     var pressable = true
+    var position: CGPoint?
   }
 
   struct Repository: Equatable {
@@ -51,15 +52,18 @@ enum XcodeChainSimulation {
     var expectedResults: [String: UUID] = [:]
     var repository: Repository?
     var settings: Settings?
+    var closeTarget: Destination?
   }
 
   enum Effect: Equatable {
     case open(UUID, [String])
+    case clickText(Control, CGPoint)
     case press(Control)
     case close(Destination, Command.KeyboardSequence.LayoutPlayback.Key)
   }
 
-  static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: () -> State?, perform: (Effect) -> Bool) -> Bool {
+  static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: () -> State?, hit: (CGPoint) -> UUID?,
+                       perform: (Effect) -> Bool) -> Bool {
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
     func plain(_ meta: Command.Metadata) -> Bool {
       meta.notification == nil && meta.variableName == nil && (meta.delay ?? 0) == 0
@@ -69,12 +73,13 @@ enum XcodeChainSimulation {
 
       return action
     }
-    guard workflow.isEnabled, let original = observe(), original.destination.valid, !original.sheet,
+    guard workflow.isEnabled, !Task.isCancelled, let original = observe(), original.destination.valid, !original.sheet,
           original.windows.contains(original.destination.window.id), original.settings == nil else { return false }
 
     func advance(_ effect: Effect, from before: State) -> State? {
       guard observe() == before, !Task.isCancelled, perform(effect), !Task.isCancelled,
-            let after = observe(), after.destination.valid, !after.sheet, after == observe() else { return nil }
+            let after = observe(), after.destination.valid, !after.sheet, after.expectedResults == original.expectedResults,
+            after == observe() else { return nil }
 
       return after
     }
@@ -83,7 +88,8 @@ enum XcodeChainSimulation {
         $0.role == action.role && $0.property == action.property && $0.value.utf8.elementsEqual(action.value.utf8)
       }
       guard matches.count == 1, let control = matches.first, control.owner == state.destination,
-            control.container == container, control.enabled, control.pressable else { return nil }
+            state.controls.count(where: { $0.id == control.id }) == 1,
+            control.container == container, control.enabled, control.role == .staticText || control.pressable else { return nil }
 
       return control
     }
@@ -116,8 +122,7 @@ enum XcodeChainSimulation {
       for (action, expected) in zip(actions, results) {
         guard let button = unique(action, in: state, container: expected.review),
               let next = advance(.press(button), from: state), next.destination == original.destination,
-              next.windows == original.windows, next.settings == nil, next.repository == expected,
-              next.expectedResults == original.expectedResults else { return false }
+              next.windows == original.windows, next.settings == nil, next.repository == expected else { return false }
 
         state = next
       }
@@ -127,9 +132,12 @@ enum XcodeChainSimulation {
     guard workflow.execution == "serial", rows.count == 4, actions.count == 2,
           case let .menuBar(menu) = rows[0].content, menu.application == nil, plain(menu.meta),
           let path = menu.namedPath, path == ["Xcode", "Settings…"],
-          actions[0].role == .staticText, actions[0].value == "General",
+          actions[0].role == .staticText, actions[0].value == "General", actions[0].searchScope == nil,
           actions[1].role == .button, actions[1].property == .description,
           ["AppearanceLight", "AppearanceDark"].contains(actions[1].value),
+          Set(rows.map(\.id)).count == rows.count,
+          let expectedPane = original.expectedResults[rows[1].id],
+          let expectedChoice = original.expectedResults[rows[2].id], expectedChoice != expectedPane,
           case let .keyboardSequence(close) = rows[3].content, plain(close.meta), close.isValid,
           let playback = close.layoutPlayback, playback.iterations == 1,
           playback.keys == [.init(label: "w", modifiers: [.command])] else { return false }
@@ -142,16 +150,19 @@ enum XcodeChainSimulation {
           opened.destination.window == original.destination.window.replacingWindow(with: opened.destination.window.id),
           opened.destination.generation == original.destination.generation, opened.destination.element != original.destination.element,
           let selector = unique(actions[0], in: opened, container: opened.destination.element),
-          let selected = advance(.press(selector), from: opened), selected.destination == opened.destination,
+          let point = selector.position, point.x.isFinite, point.y.isFinite,
+          !Task.isCancelled, hit(point) == selector.id, observe() == opened, !Task.isCancelled, hit(point) == selector.id,
+          let selected = advance(.clickText(selector, point), from: opened), selected.destination == opened.destination,
           selected.windows == opened.windows, selected.repository == original.repository, let pane = selected.settings, pane.openedBy == token,
-          pane.selector == selector.id, pane.pane != settings.pane,
-          let choice = unique(actions[1], in: selected, container: pane.pane), choice.id != pane.choice,
+          pane.selector == selector.id, pane.pane != settings.pane, pane.pane == expectedPane,
+          let choice = unique(actions[1], in: selected, container: pane.pane), choice.id == expectedChoice,
+          choice.id != selector.id, choice.id != pane.choice,
           let changed = advance(.press(choice), from: selected), changed.destination == opened.destination,
           changed.windows == opened.windows, changed.controls == selected.controls, changed.repository == original.repository else { return false }
 
     var expected = pane
     expected.choice = choice.id
-    guard changed.settings == expected,
+    guard changed.settings == expected, changed.closeTarget == opened.destination,
           let restored = advance(.close(opened.destination, playback.keys[0]), from: changed) else { return false }
 
     return restored == original

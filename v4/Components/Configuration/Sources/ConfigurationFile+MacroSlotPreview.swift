@@ -55,6 +55,11 @@ public extension ConfigurationFile {
             row.execution == nil || row.execution == "serial" || row.execution == "concurrent",
             let data = try? encoder.encode(row) else { return nil }
 
+      // Validate the whole call tree once; a macro grant cannot resolve a missing mode or opaque command.
+      if ancestors.isEmpty {
+        guard case .steps = executionSupport(for: row) else { return nil }
+      }
+
       var hash = SHA256()
       hash.update(data: data)
       // v3 applies its override at the macro boundary, not to calls inside the workflow.

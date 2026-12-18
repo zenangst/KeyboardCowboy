@@ -58,8 +58,9 @@ public extension UIAutomation {
           if scope != .window {
             controlLog.notice("Static text: resolving sidebar")
             sidebar = try sidebarOutline(in: window, previous: sidebar, children: session.children, role: { try session.read(.role, of: $0) },
-                                         owns: { child, parent in
-                                           try session.processIdentifier(of: child) == pid && session.parent(of: child) == parent
+                                         owns: { child, parent, requiredRole in
+                                           if let requiredRole { return try session.verifiedParent(of: child, role: requiredRole, pid: pid) == parent }
+                                           return try session.processIdentifier(of: child) == pid && session.parent(of: child) == parent
                                          })
             controlLog.notice("Static text: sidebar resolved")
           }
@@ -77,6 +78,8 @@ public extension UIAutomation {
             // A clean miss switches both verification passes to the whole outline.
             preferred = nil
           }
+          // Offscreen matches cannot fall back to a click.
+          if offscreen, let sidebar, try !session.supportsSidebarSelection(in: sidebar) { return }
           try session.scanLabels(under: sidebar ?? window, includingRoot: false, role: .staticText,
                                  attribute: .textValue, budget: offscreen ? .sidebarSearch : budget, visibleRowsOnly: visibleOnly, visit: visit)
         },
@@ -146,18 +149,25 @@ extension UIAutomation {
   /// Only the leading scroll pane of a single split view qualifies. Never fall back to content.
   static func sidebarOutline<Element: Equatable>(
     in window: Element, previous: Element?, children: (Element) throws -> [Element],
-    role: (Element) throws -> AccessibilitySystem.Role, owns: (Element, Element) throws -> Bool,
+    role: (Element) throws -> AccessibilitySystem.Role, owns: (Element, Element, AccessibilitySystem.Role?) throws -> Bool,
   ) throws -> Element {
-    let splits = try children(window).filter { try role($0).rawValue == kAXSplitGroupRole }
-    guard splits.count == 1, let split = splits.first, try owns(split, window) else { throw StaticTextFailure.sidebarUnavailable }
+    func uniqueChild(of parent: Element, matching expected: AccessibilitySystem.Role) throws -> Element {
+      let all = try children(parent)
+      // Only request a parent when the candidate is known, never for unrelated siblings.
+      let candidates = try all.count == 1 ? all : all.filter { try role($0) == expected }
+      guard candidates.count == 1, let child = candidates.first, try owns(child, parent, all.count == 1 ? expected : nil)
+      else { throw StaticTextFailure.sidebarUnavailable }
 
+      return child
+    }
+
+    let split = try uniqueChild(of: window, matching: .init(rawValue: kAXSplitGroupRole))
     let panes = try children(split)
-    guard panes.count > 1, let pane = panes.first, try role(pane) == .scrollArea, try owns(pane, split)
+    guard panes.count > 1, let pane = panes.first, try owns(pane, split, .scrollArea)
     else { throw StaticTextFailure.sidebarUnavailable }
 
-    let outlines = try children(pane).filter { try role($0) == .outline }
-    guard outlines.count == 1, let outline = outlines.first, try owns(outline, pane),
-          previous == nil || previous == outline else { throw StaticTextFailure.sidebarUnavailable }
+    let outline = try uniqueChild(of: pane, matching: .outline)
+    guard previous == nil || previous == outline else { throw StaticTextFailure.sidebarUnavailable }
 
     return outline
   }

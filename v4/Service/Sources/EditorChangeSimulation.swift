@@ -29,6 +29,7 @@ enum EditorChangeSimulation {
     var role: Command.UIElement.Role
     var value: String
     var enabled, pressable: Bool
+    var position: CGPoint?
   }
 
   struct Menu: Equatable {
@@ -39,12 +40,12 @@ enum EditorChangeSimulation {
 
   enum Effect: Equatable {
     case click(UUID, Hit)
-    case press(UUID, Item)
+    case clickText(UUID, Item, CGPoint)
   }
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, line: () -> Line?,
-                       hit: (CGPoint) -> Hit?, menu: () throws -> Menu?, perform: (Effect) -> Bool) rethrows -> Bool
-  {
+                       hit: (CGPoint) -> Hit?, menu: () throws -> Menu?, query: (String) throws -> [Item]?,
+                       perform: (Effect) -> Bool) rethrows -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial" || workflow.execution == "concurrent",
           (2 ... 3).contains(commands.count), case let .mouse(mouse) = commands[0].content,
@@ -58,7 +59,7 @@ enum EditorChangeSimulation {
 
     var values = [String]()
     for row in commands.dropFirst() {
-      guard case let .uiElement(action) = row.content, action.role == .staticText, action.isValid,
+      guard case let .uiElement(action) = row.content, action.role == .staticText, action.isValid, action.searchScope == nil,
             supported(action.meta) else { return false }
 
       values.append(action.value)
@@ -66,22 +67,44 @@ enum EditorChangeSimulation {
 
     let anchor: Mouse.Anchor = saved == .leading ? .leading : .topLeading
     let click = UUID()
-    guard let source = line(), let first = verifiedHit(source, anchor: anchor, hit: hit),
+    guard !Task.isCancelled, let source = line(), let first = verifiedHit(source, anchor: anchor, hit: hit),
           try menu() == nil, hit(first.point) == first, line() == source, !Task.isCancelled,
           perform(.click(click, first)) else { return false }
 
     var generation: UUID?
+    var clicked = false
     for value in values {
-      guard let context = try menu(), context.owner == first, context.click == click,
-            generation == nil || generation == context.generation else { return false }
+      guard !Task.isCancelled, line() == source else { return false }
 
-      generation = context.generation
-      let matches = context.items.filter { $0.role == .staticText && $0.value.utf8.elementsEqual(value.utf8) }
-      guard matches.count == 1, let item = matches.first, item.enabled, item.pressable,
-            try menu() == context, line() == source, !Task.isCancelled,
-            perform(.press(context.generation, item)) else { return false }
+      let context = try menu()
+      if let context {
+        guard context.owner == first, context.click == click,
+              generation == nil || generation == context.generation else { return false }
+
+        generation = context.generation
+      } else if !clicked { return false }
+
+      // v3 searches the focused window anew for each label. Only a complete miss can continue.
+      func current() throws -> Bool {
+        try !Task.isCancelled && menu() == context && line() == source && !Task.isCancelled
+      }
+      guard try current(), let matches = try query(value), matches.count <= 1, try current(),
+            let verified = try query(value), verified == matches, try current() else { return false }
+
+      let owned = (context?.items ?? []).filter { $0.role == .staticText && $0.value.utf8.elementsEqual(value.utf8) }
+      guard matches == owned else { return false }
+      guard let item = matches.first else { continue }
+      guard let context, item.enabled,
+            item.value.utf8.elementsEqual(value.utf8), verified[0].value.utf8.elementsEqual(value.utf8),
+            let point = item.position, point.x.isFinite, point.y.isFinite else { return false }
+
+      let target = Hit(line: source, element: item.element, point: point)
+      guard hit(point) == target, try current(), hit(point) == target, try current(),
+            perform(.clickText(context.generation, item, point)), !Task.isCancelled else { return false }
+
+      clicked = true
     }
-    return true
+    return clicked
   }
 
   private static func verifiedHit(_ source: Line, anchor: Mouse.Anchor, hit: (CGPoint) -> Hit?) -> Hit? {

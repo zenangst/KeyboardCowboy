@@ -104,6 +104,46 @@ struct PhysicalMacroDraftTests {
     return try #require(drafts.authorize(id) { _ in true })
   }
 
+  @Test(arguments: ["opaque", "invalid", "missingMode", "disabled"], [false, true])
+  func `macro references cannot turn unresolved commands into injectable effects`(_ kind: String, nested: Bool) throws {
+    let fixture = try Fixture()
+    fixture.reserve(#"{"key":"a"}"#)
+    if nested { fixture.nest() }
+    fixture.file.configurations[0].userModes = LegacyJSON(#"[{"id":"other","name":"Same","isEnabled":true}]"#)
+    let content: ConfigurationDocument.CommandRow.Content = switch kind {
+    case "missingMode": .legacyUserMode(.disable, modeID: "missing", metadata: .init(id: "control"))
+    case "invalid": .invalid("missing action")
+    default: .unsupported
+    }
+    fixture.file.configurations[0].groups[0].workflows[nested ? 2 : 0].commands.append(
+      .init(id: "control", name: "Same", isEnabled: kind != "disabled", kind: "builtInCommand", content: content),
+    )
+    let drafts = fixture.makeDrafts()
+    let id = try #require(drafts.stage(.record(.create), at: right))
+    #expect(drafts.inject(.workflow("owner"), into: id) == (kind == "disabled" ? .appended : .rejected))
+    drafts.cancel(id)
+    #expect((drafts.stage(.create([.workflow("owner")]), at: right) != nil) == (kind == "disabled"))
+  }
+
+  @Test func `a same-name mode cannot inherit an authorized nested macro step`() async throws {
+    let fixture = try Fixture()
+    fixture.reserve(#"{"key":"a"}"#)
+    fixture.nest()
+    fixture.file.configurations[0].userModes = LegacyJSON(#"[{"id":"first","name":"Work","isEnabled":false}]"#)
+    fixture.file.configurations[0].groups[0].workflows[2].commands = [
+      .init(id: "mode", name: "", isEnabled: true, kind: "builtInCommand",
+            content: .legacyUserMode(.disable, modeID: "first", metadata: .init(id: "mode"))),
+    ]
+    let drafts = fixture.makeDrafts()
+    let id = try #require(drafts.stage(.create(original + [.workflow("owner")]), at: right))
+    try #require(drafts.confirm(id))
+    let grant = try authorized(drafts, fixture)
+    fixture.file.configurations[0].userModes = LegacyJSON(#"[{"id":"second","name":"Work","isEnabled":false}]"#)
+    let played = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in Issue.record("Stale effect"); return true })
+    #expect(!played)
+    #expect(drafts.planPlayback(at: right) == nil)
+  }
+
   @Test(arguments: ["all", "owner", "middle", "leaf", "shared", "previous"])
   func `macro approval cannot supply missing nested command permissions`(_ reason: String) throws {
     let fixture = try Fixture()
