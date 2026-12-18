@@ -319,8 +319,11 @@ A fresh v3 import recognizes the standalone **Repeat Last Workflow** action.
 Approve the import and run the saved workflow with `kc workflow run <workflow-id>`.
 Previously imported opaque rows stay inert. An explicit ordinary single chord
 can also run the action; its target must satisfy the existing keyboard
-execution rules. In the repeatable slice, that means a single foreground
-Open App step.
+execution rules. Keyboard replay supports a single foreground Open App step
+and reviewed single-step Open Notification, Dismiss Notification, menu and
+window-focus workflows. These additional targets require their own approved
+binding and must still match the current application. Open Notification
+Details does not replace the remembered workflow.
 
 The Service remembers one eligible saved workflow per process when it schedules
 the run, even if that run later fails, is cancelled, or has no effect. Direct

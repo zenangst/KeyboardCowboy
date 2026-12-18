@@ -1,12 +1,51 @@
-import Configuration
+import AppKit
+import Commands
+@testable import Configuration
 import Foundation
 @testable import ServiceApp
 import ServiceIPC
 import Testing
 
+final class RepeatTestApplication: NSRunningApplication, @unchecked Sendable {
+  var bundle = "com.example.Source"
+  override var processIdentifier: pid_t { 42 }
+  override var bundleIdentifier: String? { bundle }
+  override var launchDate: Date? { .distantPast }
+  override var isTerminated: Bool { false }
+  override func isEqual(_ object: Any?) -> Bool { self === object as AnyObject? }
+}
+
 @MainActor
 struct ServiceRepeatLastTests {
   private enum TestFailure: Error { case stopped }
+
+  @Test func `imported Repeat Last Workflow keeps the scheduled destination rather than resolving a chord`() async throws {
+    let document = try await ConfigurationWriter.prepareEdit(in: snapshot()) { file in
+      for (index, name) in ["first", "second"].enumerated() {
+        let app = Command.Application(id: name, application: .init(
+          bundleIdentifier: "org.example.\(name)", bundleName: name, path: "/Fixtures/\(name).app",
+        ))
+        file.configurations[0].groups[0].workflows[index + 1].commands = [
+          .init(id: name, name: name, isEnabled: true, kind: "applicationCommand", content: .application(app)),
+        ]
+      }
+    }.document
+    var opened: [String] = []
+    let app = RepeatTestApplication()
+    let runner = ServiceRunner(frontmostApplication: { app }, runApplication: { _, bundle, _ in
+      opened.append(bundle)
+      return true
+    }, openEditor: { Issue.record("Unexpected editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(try await ConfigurationWriter.prepareActivationApproval(in: document).document)
+    let pid = app.processIdentifier
+    #expect(try await runner.run("open") == .succeeded)
+    #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
+    #expect(try await runner.run("last-app") == .succeeded)
+    #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: -1)) == .noOp)
+    #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
+    #expect(opened == ["org.example.first", "org.example.first", "org.example.second", "org.example.second"])
+  }
 
   private func snapshot() async throws -> ConfigurationDocument {
     let fixture = URL(filePath: #filePath)

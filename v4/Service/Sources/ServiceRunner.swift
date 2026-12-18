@@ -681,7 +681,7 @@ final class ServiceRunner {
             let result = try apply(action, key)
             changed = result.changed
             output = ServiceWorkflowValues.legacyUserModeOutput(action, name: step.metadata.name, isEnabled: result.isEnabled)
-          case .dismissNotification: changed = try await SystemCommand.dismissNotification()
+          case .dismissNotification: changed = try await runSavedSystemAction(.dismissNotification) == .invoked
           case .openNotification: changed = try await runSavedSystemAction(.openNotification) == .invoked
           case .openNotificationDetails: changed = try await runSavedSystemAction(.openNotificationDetails) == .invoked
           case let .space(navigation): changed = try await spaces.move(navigation)
@@ -1223,9 +1223,24 @@ final class ServiceRunner {
 
       workflow = try savedWorkflow(lastWorkflowID)
       support = file.executionSupport(for: workflow)
-      guard workflow.hasOnlyRepeatableCommands, origin == .manual || support.supportsKeyboardActivation else {
-        throw .unsupportedWorkflow
+      guard workflow.hasOnlyRepeatableCommands else { throw .unsupportedWorkflow }
+
+      if case let .keyboardTrigger(pid) = origin, case let .steps(steps) = support, steps.count == 1,
+         let step = Self.keyboardReplayStep(steps[0], workflow: workflow) {
+        guard let app = matchedApplication ?? frontmostApplication(), app.processIdentifier == pid,
+              app.launchDate != nil, let bundle = app.bundleIdentifier, !secureInput() else { return .noOp }
+
+        // Repeat and its target have independent approvals and application scopes.
+        guard permitsKeyboardReplay(id, in: file, bundle: bundle),
+              let target = cachedOriginalRoute(workflow.id, in: file), target.requiredModeID == nil,
+              target.focusBridge == nil, target.matchesScope(bundle) else { throw .unsupportedWorkflow }
+
+        return try await execute(
+          [step], id: workflow.id, lane: .serial, origin: origin,
+          savedRun: (workflowSession, configurationRevision, true, false), matchedApplication: app,
+        ).outcome
       }
+      guard origin == .manual || support.supportsKeyboardActivation else { throw .unsupportedWorkflow }
 
       isReplay = true
     } else {
@@ -1725,6 +1740,35 @@ final class ServiceRunner {
     case .disabled: .workflowDisabled
     case .unsupported: .unsupportedWorkflow
     case .requiresExternalContext: .editorWorkflowRequiresExternalContext
+    }
+  }
+
+  private static func keyboardReplayStep(
+    _ step: ConfigurationDocument.Workflow.ExecutionStep, workflow: ConfigurationDocument.Workflow,
+  ) -> WorkflowRuntime.Step<Action>? {
+    switch step {
+    case let .openNotification(meta): return .init(metadata: meta, payload: .openNotification)
+    case let .dismissNotification(meta): return .init(metadata: meta, payload: .dismissNotification)
+    case .menuBar:
+      guard workflow.commands.count == 1, workflow.importedKeyboardRoute != nil,
+            let menu = workflow.originalMenuBar else { return nil }
+
+      return .init(metadata: menu.meta, payload: .originalMenuBar(menu))
+    case .windowFocus:
+      guard let focus = workflow.importedOriginalWindowFocus, let selection = ServiceWindowCommands.SavedFocus(focus.kind) else { return nil }
+
+      return .init(metadata: focus.meta, payload: .originalWindowFocus(selection))
+    default: return nil
+    }
+  }
+
+  private func permitsKeyboardReplay(_ id: String, in file: ConfigurationFile, bundle: String) -> Bool {
+    if let route = cachedOriginalRoute(id, in: file) {
+      return route.requiredModeID == nil && route.matchesScope(bundle)
+    }
+    return file.keyboardActivations().contains {
+      $0.workflowID == id && $0.chord.modeID == nil && ($0.chord.bundleIdentifier == nil || $0.chord.bundleIdentifier == bundle)
+        && !$0.excludedBundleIdentifiers.contains(bundle)
     }
   }
 

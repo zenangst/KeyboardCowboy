@@ -820,6 +820,10 @@ public extension ConfigurationDocument.Workflow {
       switch row.content {
       case .inputSource, .keyboardSequence, .open, .text, .shortcut, .activateLastApplication, .windowTiling:
         return true
+      case .openNotification, .dismissNotification:
+        return commands.count == 1
+      case .windowFocus:
+        return importedKeyboardRoute != nil && importedOriginalWindowFocus != nil
       case let .application(command): return command.supportsManualExecution
       case let .script(command): return command.isSupportedInlineAppleScript
       case let .mouse(command): return command.isSupportedSavedLeftClick
@@ -828,8 +832,8 @@ public extension ConfigurationDocument.Workflow {
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .navigation, .windowFocus, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter, .dismissNotification,
-           .openNotification, .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
+      case .navigation, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter,
+           .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
            .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
       }

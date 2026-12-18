@@ -1277,6 +1277,45 @@ struct LegacyKeyboardMigrationTests {
     #expect(try KeyboardActivation.importedSession(file: file, layout: .current()) == nil)
   }
 
+  @Test(arguments: ["menu", "focus"])
+  func `repeat rechecks the saved destination scope against fresh focus`(kind: String) async throws {
+    let menu = #"{"menuBarCommand":{"meta":{"id":"menu","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
+    let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"step","enabled":true,"name":"Focus"}}}"#
+    let repeatCommand = #"{"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"repeat-step","name":"Repeat","enabled":true}}}"#
+    let draft = try await imported([
+      row("target", #"{"key":"g","modifiers":["@"]}"#, command: kind == "menu" ? menu : focus),
+      row("repeat", #"{"key":".","modifiers":["fn"]}"#, command: repeatCommand, options: #""allowRepeat":false,"#),
+    ], bundle: "com.example.Source")
+    var file = try #require(draft.document.file)
+    var repeatRow = file.configurations[0].groups[0].workflows.removeLast()
+    repeatRow.importedKeyboardRoute = nil
+    file.configurations[0].groups.append(.init(id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: [repeatRow]))
+    try file.importOriginalKeyboardTriggers(in: "global", layout: .current())
+    file.requiresActivationReview = false
+    let app = RepeatTestApplication()
+    let other = RepeatTestApplication()
+    other.bundle = "com.example.Other"
+    var current: NSRunningApplication = app
+    var effects: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { current }, hasAccessibility: { true }, secureInput: { false }, recordAction: { action in
+      switch action {
+      case .originalMenuBar: effects.append("menu")
+      case .originalWindowFocus: effects.append("focus")
+      default: Issue.record("Unexpected replay action")
+      }
+    }, openEditor: {})
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    #expect(try await runner.run("target", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app) == .succeeded)
+    current = other
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: other.processIdentifier))
+    }
+    current = app
+    #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+    #expect(effects == [kind, kind])
+  }
+
   @Test func `ordinary focus action is routed only after separate approval`() async throws {
     let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"step","enabled":true,"name":"Focus"}}}"#
     let draft = try await imported([row("focus", #"{"key":"g","modifiers":["@"]}"#, command: focus)])
@@ -3518,11 +3557,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.receive(route.keys[0].signature, at: .zero, frontmostBundleIdentifier: scope) == .noMatch)
   }
 
-  @Test(arguments: [false, true])
-  func `global function leaves cannot arm an unowned prefix`(undated: Bool) async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: directory) }
+  private func globalFunctionLeaves(directory: URL) async throws -> ConfigurationFile {
     let folder = #"{"openCommand":{"path":"\#(directory.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
     let branch = space + #",{"key":"n","modifiers":["fn"]},"#
     let plain = space + #",{"key":"p"},"#
@@ -3536,6 +3571,7 @@ struct LegacyKeyboardMigrationTests {
       row("dismiss", branch + #"{"key":"d","modifiers":["fn"]}"#, command: #"{"futureCommand":{}}"#, options: options),
       row("open", branch + #"{"key":"↩","modifiers":["fn"]}"#, command: #"{"futureCommand":{}}"#, options: options),
       row("details", branch + #"{"key":"p","modifiers":["fn"]}"#, command: #"{"futureCommand":{}}"#, options: options),
+      row("repeat", #"{"key":".","modifiers":["fn"]}"#, command: #"{"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"repeat-step","name":"Repeat","enabled":true}}}"#, options: options),
       row("submit", branch + #"{"key":"s","modifiers":["fn"]}"#, command: output.replacingOccurrences(of: #""a""#, with: #""↩""#), options: options),
       row("fill", plain + #"{"key":"f"}"#, command: bulk, options: options),
       row("minimize", plain + #"{"key":"m"}"#, command: bulk.replacingOccurrences(of: "fill", with: "minimize"), options: options),
@@ -3558,6 +3594,7 @@ struct LegacyKeyboardMigrationTests {
                                                                     content: .openNotification(.init(id: "open", name: "Open")))]
     file.configurations[0].groups[0].workflows[3].commands = [.init(id: "details", name: "Details", isEnabled: true, kind: "systemCommand",
                                                                     content: .openNotificationDetails(.init(id: "details", name: "Details")))]
+    file.configurations[0].groups[0].workflows[4].importedKeyboardRoute = nil
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     for owned in [false, true] {
@@ -3590,6 +3627,39 @@ struct LegacyKeyboardMigrationTests {
         }
       }
     }
+    return file
+  }
+
+  @Test func `repeat opens or dismisses one notification per press`() async throws {
+    let file = try await globalFunctionLeaves(directory: FileManager.default.temporaryDirectory)
+    let routes = try file.approvedImportedKeyboardRoutes(layout: .current())
+    #expect(routes["repeat"] != nil)
+    let app = RepeatTestApplication()
+    var effects: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, secureInput: { false }, recordAction: { action in
+      switch action {
+      case .dismissNotification: effects.append("dismiss")
+      case .openNotification: effects.append("open")
+      case .openNotificationDetails: effects.append("details")
+      default: Issue.record("Unexpected action")
+      }
+    }, openEditor: {})
+    defer { runner.stop() }
+    try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
+    for id in ["open", "details", "repeat", "dismiss", "repeat", "repeat"] {
+      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                                   matchedApplication: id == "repeat" ? nil : app) == .succeeded)
+    }
+    #expect(effects == ["open", "details", "open", "dismiss", "dismiss", "dismiss"])
+  }
+
+  @Test(arguments: [false, true])
+  func `global function leaves cannot arm an unowned prefix`(undated: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var file = try await globalFunctionLeaves(directory: directory)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let app = try undated ? UndatedApp() : injectedKeyboardTarget()
     var effects: [String] = []
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in

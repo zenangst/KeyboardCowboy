@@ -65,7 +65,8 @@ import Testing
   #expect(route.originalKey == "g" && route.chord.bundleIdentifier == "com.example.Source")
   #expect(throws: ConfigurationFile.RunBlocker.pendingReview) { try file.workflowForRun(route.workflowID) }
   var opened: [String] = []
-  let runner = ServiceRunner(runApplication: { _, _, _ in
+  let app = RepeatTestApplication()
+  let runner = ServiceRunner(frontmostApplication: { app }, runApplication: { _, _, _ in
     Issue.record("Original binding used bundle-ID lookup")
     return false
   }, openOriginalApplication: { url, bundle in
@@ -82,7 +83,7 @@ import Testing
   #expect(replay.chord.bundleIdentifier == nil && replay.chord.modifiers == [.function])
   #expect(try await runner.run(replay.workflowID, origin: .keyboardTrigger(processIdentifier: -1)) == .noOp)
   #expect(opened.isEmpty)
-  let pid = try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier)
+  let pid = app.processIdentifier
   #expect(try await runner.run(route.workflowID, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
   #expect(try await runner.run(replay.workflowID, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
   #expect(opened == ["com.apple.finder", "com.apple.finder"])
