@@ -1792,6 +1792,15 @@ final class ServiceRunner {
     guard workflow.commands.count == 1, steps.count == 1 else { return nil }
 
     switch steps[0] {
+    case let .navigation(action, metadata) where workflow.hasNativeImportedKeyboardAction:
+      switch action {
+      case .previousSpace, .lastFocusedWindow: return .init(metadata: metadata, payload: navigationAction(action))
+      default: return nil
+      }
+    case let .windowFocus(kind, metadata) where workflow.hasNativeImportedKeyboardAction:
+      guard kind == .moveFocusToPreviousWindowGlobal || kind == .moveFocusToPreviousWindowFront else { return nil }
+
+      return .init(metadata: metadata, payload: .focus(kind))
     case let .keyboardSequence(sequence):
       guard route.isStandalonePlayback, !route.usesPlaybackEdges, route.playbackHoldDuration == nil,
             route.newWindowTiling == nil, sequence == route.generatedKeyboardSequence else { return nil }

@@ -321,7 +321,9 @@ Previously imported opaque rows stay inert. An explicit ordinary single chord
 can also run the action; its target must satisfy the existing keyboard
 execution rules. Keyboard replay supports a single foreground Open App step
 and reviewed Open Notification, Dismiss Notification, menu, window-focus,
-Fill All, Minimize All and edge-resize workflows. A resize targets the
+Fill All, Minimize All and edge-resize workflows. Native Previous Space,
+Last Focused Window, Previous Window in Space and Previous Window in App
+also replay from the current focus. A resize targets the
 currently focused window, including when four edges form one resize.
 Standalone, untimed keyboard sequences can replay once per press; held
 key edges and keyboard submissions do not qualify. These additional targets

@@ -3944,6 +3944,78 @@ struct LegacyKeyboardMigrationTests {
     #expect(calls == ["repeat"])
   }
 
+  @Test func `repeat replays native previous space and window actions`() async throws {
+    let options = #""allowRepeat":false,"#
+    let repeatCommand = #"{"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"repeat-step","name":"Repeat","enabled":true}}}"#
+    let draft = try await imported([
+      row("space", #"{"key":";","modifiers":["fn"]}"#, options: options),
+      row("last", #"{"key":",","modifiers":["fn"]}"#, options: options),
+      row("window", #"{"key":"]","modifiers":["fn"]}"#, options: options),
+      row("app", #"{"key":"]","modifiers":["@","fn"]}"#, options: options),
+      row("repeat", #"{"key":".","modifiers":["fn"]}"#, command: repeatCommand, options: options),
+    ])
+    var file = try #require(draft.document.file)
+    file.configurations[0].groups[0].rule = nil
+    file.configurations[0].preferredImportedKeyboardGroupIDs = ["g"]
+    let commands: [ConfigurationDocument.CommandRow.Content] = [
+      .navigation(.previousSpace(wrap: true), metadata: .init(id: "space")),
+      .navigation(.lastFocusedWindow(acrossSpaces: true), metadata: .init(id: "last")),
+      .windowFocus(.init(kind: .moveFocusToPreviousWindowGlobal, meta: .init(id: "window"))),
+      .windowFocus(.init(kind: .moveFocusToPreviousWindowFront, meta: .init(id: "app"))),
+    ]
+    for (index, content) in commands.enumerated() {
+      let id = file.configurations[0].groups[0].workflows[index].id
+      file.configurations[0].groups[0].workflows[index].commands = [.init(id: id, name: id, isEnabled: true, kind: nil, content: content)]
+    }
+    await file.migrateLegacyKeyboardTriggers()
+    file.requiresActivationReview = false
+    try await checkNativePreviousReplay(ConfigurationReader.parse(file.encoded()), ids: ["space", "last", "window", "app"], repeatID: "repeat")
+  }
+
+  func checkNativePreviousReplay(_ document: ConfigurationDocument, ids: [String], repeatID: String) async throws {
+    let file = try #require(document.file)
+    let routes = try file.approvedImportedKeyboardRoutes(layout: .current())
+    let app = RepeatTestApplication()
+    let (keyboard, tap) = try playbackKeyboard(app)
+    var effects = [String](), calls = [String]()
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, secureInput: { false }, recordAction: { action in
+      switch action {
+      case .space(.adjacent(.previous, wrap: true)): effects.append("space")
+      case .lastFocusedWindow(acrossSpaces: true): effects.append("last")
+      case .focus(.moveFocusToPreviousWindowGlobal): effects.append("window")
+      case .focus(.moveFocusToPreviousWindowFront): effects.append("app")
+      default: Issue.record("Unexpected action")
+      }
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { keyboard.stop(); keyboard.stopRemapping(); runner.stop() }
+    runner.loadConfiguration(document)
+    func dispatch(_ id: String, _ pid: pid_t, _ matched: NSRunningApplication?) async {
+      let result = try? await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), matchedApplication: matched)
+      #expect(result == .succeeded, "\(id)")
+      calls.append(id)
+    }
+    keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+                     run: { await dispatch($0, $1, nil) }, runMatchedMenu: { await dispatch($0, $1.processIdentifier, $1) })
+    for (id, expected) in zip(ids, ["space", "last", "window", "app"]) {
+      effects.removeAll()
+      for press in [id, repeatID, repeatID] {
+        let key = try #require(routes[press]?.keys.first, "\(press): \(routes.keys.sorted())")
+        let before = calls.count
+        for down in [true, false] {
+          let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: down))
+          event.flags = .init(rawValue: key.flags)
+          event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+          let forwarded = tap.deliver(type: event.type, event: event)
+          if down { #expect(forwarded == nil) }
+        }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while calls.count == before, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(calls.count == before + 1 && calls.last == press)
+      }
+      #expect(effects == [expected, expected, expected])
+    }
+  }
+
   @Test func `repeat opens or dismisses one notification per press`() async throws {
     let file = try await globalFunctionLeaves(directory: FileManager.default.temporaryDirectory)
     let routes = try file.approvedImportedKeyboardRoutes(layout: .current())
