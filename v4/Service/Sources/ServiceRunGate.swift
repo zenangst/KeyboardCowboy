@@ -124,7 +124,11 @@ final class ServiceRunGate {
   func stop() {
     interruptSearch()
     isStopped = true
-    for waiter in waiters { waiter.continuation.resume(returning: .failure(.unavailable)) }
+    cancelPending(with: .unavailable)
+  }
+
+  func cancelPending(with failure: ServiceIPC.Failure) {
+    for waiter in waiters { waiter.continuation.resume(returning: .failure(failure)) }
     waiters.removeAll()
   }
 

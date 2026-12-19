@@ -1697,12 +1697,7 @@ struct LegacyKeyboardMigrationTests {
     #expect(session.keyDown(web.keys[1].signature, isRepeat: false, bundle: scope).match == .exact("web"))
   }
 
-  @Test func `a global menu completes an owned sequence but cannot arm it`() async throws {
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
-    let bundle = try #require(app.bundleIdentifier)
-    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: dir) }
+  func sharedLeaderDocument(bundle: String, dir: URL) async throws -> ConfigurationDocument {
     let folder = #"{"openCommand":{"path":"\#(dir.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
     let menu = #"{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}"#
     let owner = row("owner", space + #",{"key":"c"},{"key":"b"}"#, command: folder)
@@ -1723,7 +1718,17 @@ struct LegacyKeyboardMigrationTests {
       try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
       try $0.importOriginalKeyboardTriggers(in: "s", layout: layout)
     }
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: edited.document).document
+    return try await ConfigurationWriter.prepareActivationApproval(in: edited.document).document
+  }
+
+  @Test func `a global menu completes an owned sequence but cannot arm it`() async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let approved = try await sharedLeaderDocument(bundle: bundle, dir: dir)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var rules: [KeyboardTriggers.Rule] = []
     let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
     let route = try #require(routes["leaf"])
@@ -1968,6 +1973,7 @@ struct LegacyKeyboardMigrationTests {
     file.requiresActivationReview = false
     var calls = 0
     var focused = true
+    var secure = false
     let runner = ServiceRunner(frontmostApplication: { focused ? app : nil }, hasAccessibility: { true },
                                focusedButtonWindow: { target in
                                  WindowFocusTarget(id: 43, pid: target.processIdentifier, launchDate: target.launchDate)
@@ -1978,7 +1984,7 @@ struct LegacyKeyboardMigrationTests {
                                  calls += 1
                                  if scenario == "focus" { focused = false }
                                  return scenario != "clamp"
-                               }, openEditor: { Issue.record("Unexpected editor") })
+                               }, secureInput: { secure }, openEditor: { Issue.record("Unexpected editor") })
     defer { runner.stop() }
     try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
     let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
@@ -1991,6 +1997,10 @@ struct LegacyKeyboardMigrationTests {
       }
     } else {
       #expect(try await runner.run("resize", origin: origin, matchedApplication: app, matchedWindowID: 42) == .succeeded)
+      secure = true
+      #expect(try await runner.run("repeat", origin: origin) == .noOp)
+      #expect(calls == 1)
+      secure = false
       #expect(try await runner.run("repeat", origin: origin) == .succeeded)
       #expect(calls == 2)
       return
@@ -3604,7 +3614,7 @@ struct LegacyKeyboardMigrationTests {
     let app = try injectedKeyboardTarget()
     var effects = 0
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
-      if case .dismissNotification = action { effects += 1 } else { Issue.record("Unexpected action") }
+      if case .notification(.dismissNotification) = action { effects += 1 } else { Issue.record("Unexpected action") }
     }, openEditor: {})
     defer { runner.stop() }
     try runner.loadConfiguration(ConfigurationReader.parse(JSONEncoder().encode(file)))
@@ -4024,9 +4034,9 @@ struct LegacyKeyboardMigrationTests {
     var effects: [String] = []
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, secureInput: { false }, recordAction: { action in
       switch action {
-      case .dismissNotification: effects.append("dismiss")
-      case .openNotification: effects.append("open")
-      case .openNotificationDetails: effects.append("details")
+      case .notification(.dismissNotification): effects.append("dismiss")
+      case .notification(.openNotification): effects.append("open")
+      case .notification(.openNotificationDetails): effects.append("details")
       case .originalSystem(.fillAllOpenWindows): effects.append("fill")
       case .originalSystem(.minimizeAllOpenWindows): effects.append("minimize")
       default: Issue.record("Unexpected action")
@@ -4053,9 +4063,9 @@ struct LegacyKeyboardMigrationTests {
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
       switch action {
       case .keyboardSequence: effects.append("leaf")
-      case .dismissNotification: effects.append("dismiss")
-      case .openNotification: effects.append("open")
-      case .openNotificationDetails: effects.append("details")
+      case .notification(.dismissNotification): effects.append("dismiss")
+      case .notification(.openNotification): effects.append("open")
+      case .notification(.openNotificationDetails): effects.append("details")
       case .originalSystem(.fillAllOpenWindows): effects.append("fill")
       case .originalSystem(.minimizeAllOpenWindows): effects.append("minimize")
       case let .tidy(command):
@@ -4678,7 +4688,8 @@ struct LegacyKeyboardMigrationTests {
     let app = RepeatTestApplication()
     app.bundle = bundle
     var effects = 0
-    let runner = ServiceRunner(frontmostApplication: { app }, recordAction: { action in
+    var secure = true
+    let runner = ServiceRunner(frontmostApplication: { app }, secureInput: { secure }, recordAction: { action in
       guard case let .originalHide(saved) = action else { Issue.record("Unexpected action"); return }
 
       #expect(saved == route.application)
@@ -4688,6 +4699,8 @@ struct LegacyKeyboardMigrationTests {
     runner.loadConfiguration(approved)
     let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
     #expect(try await runner.run("hide", origin: origin) == .noOp)
+    #expect(try await runner.run("hide", origin: origin, matchedApplication: app) == .noOp)
+    secure = false
     #expect(try await runner.run("hide", origin: origin, matchedApplication: RepeatTestApplication()) == .noOp)
     let (keyboard, tap) = try playbackKeyboard(app)
     defer { keyboard.stop(); keyboard.stopRemapping() }

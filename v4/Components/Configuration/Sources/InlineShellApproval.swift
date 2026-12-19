@@ -68,7 +68,7 @@ public enum InlineShellApproval {
     var review = manual
     review.binding = route
     let hasContextVariables = !review.usesLegacyDirectShell && review.executableShellArguments == nil &&
-      !Command.ContextVariable.referenced(in: review.source).isEmpty
+      !Command.ContextVariable.referenced(inShell: review.source).isEmpty
     let language = if review.shortcutID != nil { "shortcut-uuid/once" }
     else if review.compiledAppleScript != nil { "compiled-applescript/no-origin/once" }
     else if review.isKeyboardAppleScript { "regular-inline-applescript" }
@@ -261,7 +261,7 @@ public enum InlineShellApproval {
       group: address.groupID, workflow: address.workflowID, command: workflow.commands[index].id,
     )
     let hasContextVariables = !usesLegacyDirectShell && executableShellArguments == nil &&
-      !Command.ContextVariable.referenced(in: source).isEmpty
+      !Command.ContextVariable.referenced(inShell: source).isEmpty
     if let compiled {
       let digest = SHA256.hash(data: Data((source + "\0").utf8) + compiled.bytes)
       return Review(source: source, usesLegacyDirectShell: false, executableShellArguments: nil, compiledAppleScript: compiled,

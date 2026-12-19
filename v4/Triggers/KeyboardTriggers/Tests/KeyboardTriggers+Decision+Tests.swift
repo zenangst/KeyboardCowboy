@@ -7,6 +7,20 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
+@Test func `busy probes pair mapped releases without consuming the live prefix`() {
+  var live = Triggers.SequenceSession(matcher: .init(rules: [
+    .init(workflowID: "sequence", signature: a, continuation: [b]),
+  ]), timeout: .seconds(1))
+  #expect(live.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
+  var probe = live
+  #expect(probe.receiveDecision(b, at: .zero, frontmostBundleIdentifier: nil).disposition == .suppress)
+  #expect(probe.release(keyCode: b.keyCode) == .suppress)
+  #expect(probe.receiveDecision(c, at: .zero, frontmostBundleIdentifier: nil).disposition == .passThrough)
+  #expect(probe.release(keyCode: c.keyCode) == .passThrough)
+  #expect(live.pendingChordCount == 1)
+  #expect(live.receive(b, at: .zero, frontmostBundleIdentifier: nil) == .exact("sequence"))
+}
+
 @Test func `a saved unavailable terminal below an intermediate prefix cannot escape to a standalone action`() {
   var session = Triggers.SequenceSession(matcher: .init(rules: [
     .init(workflowID: "available", signature: a, continuation: [b]),

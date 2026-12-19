@@ -12,6 +12,28 @@ private let showCenterFixture = URL(filePath: #filePath)
   .standardizedFileURL
 
 @MainActor
+@Test(arguments: ["missing", "invoked", "denied"])
+func `dismiss distinguishes missing target invocation and failure`(_ scenario: String) async throws {
+  var calls = 0
+  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
+    #expect(action == .dismissNotification)
+    calls += 1
+    if scenario == "denied" { throw CocoaError(.fileReadNoPermission) }
+    return scenario == "missing" ? .noDismissibleNotification : .invoked
+  }, openEditor: { Issue.record("Unexpected editor launch") })
+  defer { runner.stop() }
+  if scenario == "denied" {
+    await #expect(throws: ServiceIPC.Failure.commandFailed) {
+      try await runner.run(.dismissNotification, argument: nil, includeOutput: false)
+    }
+  } else {
+    let result = try await runner.run(.dismissNotification, argument: nil, includeOutput: false)
+    #expect(result.outcome == (scenario == "missing" ? .noOp : .succeeded))
+  }
+  #expect(calls == 1)
+}
+
+@MainActor
 @Test(arguments: [false, true], [false, true])
 func `open notification dispatches once and reports a missing banner as noOp`(visible: Bool, details: Bool) async throws {
   var calls = 0

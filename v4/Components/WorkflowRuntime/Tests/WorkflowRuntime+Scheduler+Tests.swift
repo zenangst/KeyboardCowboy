@@ -11,6 +11,18 @@ private func request(_ id: String) -> Request {
   })
 }
 
+@Test @MainActor func `scheduler identifies the failed step and preserves the original error`() async {
+  enum Failure: Error { case denied }
+  var outcomes: [WorkflowRuntime.Diagnostics.TerminalOutcome] = []
+  let scheduler = Scheduler(executor: .init(failurePolicy: { _, _, _ in .abort }, dispatch: { step, _, context in
+    if step.payload == "second" { throw Failure.denied }
+    return .init(context: context, output: "private")
+  }), onFinish: { _, diagnostics in outcomes.append(diagnostics.terminalOutcome) })
+  let task = scheduler.start(request("parent"), from: .init(snapshot: 0))
+  await #expect(throws: Failure.denied) { try await task.value }
+  #expect(outcomes == [.failed(stepID: "second")])
+}
+
 @MainActor
 final class DispatchGate {
   let started: AsyncStream<Void>
@@ -41,6 +53,7 @@ final class DispatchGate {
   let replacementGate = DispatchGate()
   var calls: [String: [String]] = [:]
   var delays: [Duration] = []
+  var terminals: [String: WorkflowRuntime.Diagnostics.TerminalOutcome] = [:]
   let scheduler = Scheduler(executor: .init(sleep: { delays.append($0) }, dispatch: { step, run, context in
     calls[run.workflowID, default: []].append(step.payload)
     if step.payload == "first" {
@@ -52,7 +65,10 @@ final class DispatchGate {
       }
     }
     return .init(snapshot: context.snapshot + 1, output: "")
-  }))
+  }), onFinish: { _, diagnostics in
+    #expect(terminals[diagnostics.workflowID] == nil)
+    terminals[diagnostics.workflowID] = diagnostics.terminalOutcome
+  })
 
   let serial = scheduler.start(request("serial"), from: .init(snapshot: 0))
   for await _ in serialGate.started {}
@@ -62,6 +78,7 @@ final class DispatchGate {
   for await _ in replacementGate.started {}
   oldGate.open()
   await #expect(throws: CancellationError.self) { try await old.value }
+  #expect(terminals["old"] == .cancelled)
   #expect(!serial.isCancelled)
 
   // Completing the old task must not discard the replacement's cancellation handle.

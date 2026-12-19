@@ -57,7 +57,7 @@ private struct ShellReviewSheet: View {
         Text("Launches the executable paths below directly with literal arguments. Changes to an executable at the same path do not require a new review.")
       } else {
         Text("Approval applies only to this source. It does not run the script or approve configuration activation.")
-        let variables = Command.ContextVariable.referenced(in: draft.review.source)
+        let variables = Command.ContextVariable.referenced(inShell: draft.review.source)
         if !draft.review.isKeyboardAppleScript, !variables.isEmpty {
           Text("Provides document values as environment variables: \(variables.map(\.rawValue).sorted().joined(separator: ", "))")
         }

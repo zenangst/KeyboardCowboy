@@ -50,10 +50,57 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
 }
 
 @MainActor
-@Test func `approved companion launches on app events without startup replay or repeat launch`() async throws {
-  let foreground = try #require(NSWorkspace.shared.runningApplications.first {
-    $0.activationPolicy == .regular && $0.bundleIdentifier != nil && $0.bundleIdentifier != "com.apple.calculator"
-  })
+@Test func `overlapping application matches are dropped and stale focus is not redirected`() async throws {
+  let document = try applicationActivationDocument(requiresActivationReview: false)
+  let bundle = "com.example.fixture"
+  let original = RepeatTestApplication()
+  original.bundle = bundle
+  var current = original
+  var checks = 0
+  var receive: (@MainActor (ApplicationTriggers.Change) -> Void)?
+  let activation = ApplicationActivation(source: .init(
+    snapshot: { .init(runningBundleIdentifiers: [bundle], frontmostBundleIdentifier: nil) },
+    observe: { receive = $0; return AnyCancellable {} },
+  ), frontmost: { checks += 1; return current })
+  defer { activation.stop() }
+  var runs = 0
+  activation.replace(from: document) { _, _ in runs += 1 }
+  let emit = try #require(receive)
+  emit(.frontmostApplication(bundle))
+  emit(.frontmostApplication(nil))
+  emit(.frontmostApplication(bundle))
+  current = RepeatTestApplication()
+  current.bundle = bundle
+  let deadline = ContinuousClock.now + .seconds(1)
+  while checks < 2, ContinuousClock.now < deadline { await Task.yield() }
+  try #require(checks == 2)
+  #expect(runs == 0)
+  current = original
+  for _ in 0 ..< 2 {
+    emit(.frontmostApplication(nil))
+    emit(.frontmostApplication(bundle))
+  }
+  while runs == 0, ContinuousClock.now < deadline { await Task.yield() }
+  #expect(runs == 1)
+  #expect(checks == 4)
+}
+
+private final class LaunchingApplication: NSRunningApplication, @unchecked Sendable {
+  var didExit = false
+  override var isTerminated: Bool { didExit }
+  override var bundleIdentifier: String? { "com.example.launcher" }
+  override var processIdentifier: pid_t { 42 }
+  override var launchDate: Date? { .distantPast }
+  override func isEqual(_ object: Any?) -> Bool { self === object as AnyObject? }
+}
+
+@MainActor
+@Test(arguments: [
+  "stable", "terminated", "replaced", "replacedBeforeEffect",
+  "replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity",
+])
+func `approved companion rejects stale launches without startup replay or repeat launch`(_ scenario: String) async throws {
+  let foreground = LaunchingApplication()
   let triggerID = try #require(foreground.bundleIdentifier)
   let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   let json = #"""
@@ -81,10 +128,16 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
 
   var receive: (@MainActor (ApplicationTriggers.Change) -> Void)?
   var currentForeground: NSRunningApplication?
+  var running = foreground
+  var lookups = 0
   let activation = ApplicationActivation(source: .init(
     snapshot: { .init(runningBundleIdentifiers: [triggerID], frontmostBundleIdentifier: nil) },
     observe: { receive = $0; return AnyCancellable {} },
-  ), frontmost: { currentForeground?.bundleIdentifier })
+  ), frontmost: { currentForeground }, running: { bundle in
+    #expect(bundle == triggerID)
+    lookups += 1
+    return [running]
+  })
   defer { activation.stop() }
   var launches: [Command.Application] = []
   var alreadyRunning = false
@@ -101,10 +154,14 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
     try await runner.run("companion", origin: .applicationTrigger(bundleIdentifier: triggerID, context: "closed"))
   }
   var outcomes: [ServiceIPC.RunOutcome] = []
-  activation.replace(from: approved) { match in
+  var dispatches = 0
+  activation.replace(from: approved) { match, isCurrent in
+    dispatches += 1
+    if scenario == "replacedBeforeEffect" { running = LaunchingApplication() }
     do {
       try await outcomes.append(runner.run(
         match.workflowID, origin: .applicationTrigger(bundleIdentifier: match.bundleIdentifier, context: match.context.rawValue),
+        activationIsCurrent: isCurrent,
       ))
     } catch { Issue.record(error) }
   }
@@ -112,13 +169,48 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
   emit(.runningApplications([triggerID]))
   #expect(outcomes.isEmpty)
   emit(.runningApplications([]))
-  emit(.runningApplications([triggerID]))
+  let observed = ApplicationTriggers.Change.observedRunningApplications([foreground])
+  switch scenario {
+  case "replacedBeforeDelivery":
+    running = LaunchingApplication()
+    emit(observed)
+  case "ambiguousAtObservation":
+    emit(.observedRunningApplications([foreground, LaunchingApplication()]))
+  case "missingIdentity":
+    emit(.runningApplications([triggerID]))
+  default:
+    emit(observed)
+  }
+  if ["replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity"].contains(scenario) {
+    // A rejected observation must not occupy the pending slot, even for one actor turn.
+    let before = lookups
+    emit(.runningApplications([]))
+    emit(.observedRunningApplications([running]))
+    try #require(lookups == before + 1)
+  } else {
+    try #require(lookups == 1)
+  }
+  if scenario == "terminated" || scenario == "replaced" {
+    if scenario == "terminated" { foreground.didExit = true } else { running = LaunchingApplication() }
+    let deadline = ContinuousClock.now + .seconds(1)
+    while lookups < 2, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(lookups == 2)
+    #expect(dispatches == 0)
+    #expect(launches.isEmpty)
+    return
+  }
   func awaitOutcomes(_ count: Int) async {
     let deadline = ContinuousClock.now + .seconds(1)
     while outcomes.count < count, ContinuousClock.now < deadline { await Task.yield() }
   }
   await awaitOutcomes(1)
+  if scenario == "replacedBeforeEffect" {
+    #expect(outcomes == [.noOp])
+    #expect(launches.isEmpty)
+    return
+  }
   #expect(outcomes == [.succeeded])
+  #expect(dispatches == 1)
   #expect(launches.first?.application.bundleIdentifier == "com.apple.calculator")
   #expect(launches.first?.modifiers == [.background, .hidden, .onlyIfNotRunning])
 

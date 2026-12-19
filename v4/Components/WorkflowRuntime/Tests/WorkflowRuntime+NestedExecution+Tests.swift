@@ -132,7 +132,35 @@ private enum ChildFailure: Error, Equatable { case script }
   } else {
     let result = try await executor.run(parent, from: .init(snapshot: 0), lane: lane)
     #expect(result.context.snapshot == 2)
+    #expect(result.diagnostics.workflowID == "parent")
+    #expect(result.diagnostics.terminalOutcome == .completed)
     #expect(events == ["expand", "script", "classify script", "child tail", "parent tail"])
+  }
+}
+
+@Test(arguments: [WorkflowRuntime.ChildPolicy.laneDefault, .delayAfterSuccessAndAbortOnFailure])
+@MainActor func `aborted shared child reports partial completion without changing cause`(policy: WorkflowRuntime.ChildPolicy) async {
+  let child = request("child", step("opened"), step("resized"))
+  let executor = Executor(
+    failurePolicy: { _, _, _ in .abort },
+    dispatchingNested: { step, _, context, runChild in
+      if step.payload == "opened" { return .init(snapshot: context.snapshot, output: "private output") }
+      if step.payload == "resized" { throw ChildFailure.script }
+      do {
+        _ = try await runChild(child, .shared(context), policy: policy)
+        Issue.record("Expected child abort")
+      } catch let failure as WorkflowRuntime.SharedChildFailure<Int> {
+        #expect(failure.completedStepIDs == ["opened"])
+        #expect(failure.failedStepID == "resized")
+        #expect(failure.cause as? ChildFailure == .script)
+        throw failure
+      }
+      return .init(snapshot: context.snapshot, output: "")
+    },
+  )
+
+  await #expect(throws: ChildFailure.script) {
+    try await executor.run(request("parent", step("expand")), from: .init(snapshot: 0))
   }
 }
 

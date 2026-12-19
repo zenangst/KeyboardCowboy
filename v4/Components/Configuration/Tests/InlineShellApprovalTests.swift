@@ -359,6 +359,7 @@ struct InlineShellApprovalTests {
     #"{"inline":{"_0":" "}}"#,
     #"{"inline":{"_0":"before\u0000after"}}"#,
     #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,
+    #"{"inline":{"_0":"printf '\\$PASTEBOARD'"}}"#,
     #"{"inline":{"_0":"printf '$LAST_KEY_CODE'"}}"#,
     ##"{"inline":{"_0":"#!/usr/bin/osascript -l JavaScript\nno-op"}}"##,
     #"{"inline":{"_0":"ok","_0":"duplicate"}}"#,
@@ -400,9 +401,18 @@ struct InlineShellApprovalTests {
     #expect(fixture.review(jxa.document) == nil)
   }
 
-  @Test func `plans context-variable shell only with a distinct approval policy`() async throws {
+  @Test(arguments: [
+    (#"printf '%s' "$FILEPATH""#, true), ("printf '%s' $FILEPATH_SUFFIX", false),
+    ("printf '%s' '$FILEPATH'", false), (#"printf '%s' \$FILEPATH"#, false), (#"printf '%s' "\$FILEPATH""#, false),
+    ("cat <<'EOF'\n$FILEPATH\nEOF", false), ("cat <<EOF\n'$FILEPATH'\nEOF", true),
+    ("cat <\\\n<'EOF'\n$FILEPATH\nEOF", false), ("cat <\\\n<EOF\n'$FILEPATH'\nEOF", true),
+    ("cat <<-\\\n  'EOF'\n\t$FILEPATH\n\tEOF", false), ("cat <<-\\\n  EOF\n\t'$FILEPATH'\n\tEOF", true),
+    ("cat <<EOF\nok\nE\\\nOF\necho '$FILEPATH'", false), ("cat <<EOF\n'$FILEPATH'\nE\\\nOF", true),
+    ("printf '%s' $FILE\\\nPATH_SUFFIX", false), ("printf '%s' \"$FI\\\nLEPATH\"", true),
+    (#"echo "`printf '%s' '$FILEPATH'`""#, false), (#"echo "`printf '%s' "$FILEPATH"`""#, true),
+  ])
+  func `plans context-variable shell only with a distinct approval policy`(source: String, needsContext: Bool) async throws {
     let fixture = try Fixture()
-    let source = #"printf '%s' "$FILEPATH" "#
     let document = try await fixture.enroll(["first"])
     let updated = try await fixture.edit(document, to: source)
     let review = try #require(fixture.review(updated))
@@ -410,7 +420,8 @@ struct InlineShellApprovalTests {
     #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == source)
     let store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.sidecar)) as? [String: Any])
     let entries = try #require(store["entries"] as? [[String: Any]])
-    #expect(entries.first?["policy"] as? String == "literal-inline-shell/context-environment/v1")
+    let policy = needsContext ? "context-environment" : "no-host-interpolation"
+    #expect(entries.first?["policy"] as? String == "literal-inline-shell/\(policy)/v1")
   }
 
   @Test func `plans top level shell with row identity and excludes other origins`() async throws {

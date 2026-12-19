@@ -27,6 +27,24 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
+@Test func `configuration replacement drains waiters without releasing active work`() async throws {
+  let gate = ServiceRunGate()
+  defer { gate.stop() }
+  try await gate.acquire(.rejectIfBusy)
+  let command = Task { try await gate.acquire(.enqueue) }
+  let navigation = Task { try await gate.acquire(.latestNavigation) }
+  try await waitForPending(2, in: gate)
+  gate.cancelPending(with: .staleConfiguration)
+  #expect(gate.pendingCount == 0)
+  #expect(!gate.canAcquireImmediately)
+  await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await command.value }
+  await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await navigation.value }
+  gate.release()
+  #expect(try await gate.acquire(.enqueue))
+  gate.release()
+}
+
+@MainActor
 @Test func directCommandsWaitInOrderWithoutOvertaking() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)

@@ -2,6 +2,19 @@ import Configuration
 import SwiftUI
 
 extension DetailSplit {
+  static func unavailableTriggerExplanation(
+    for workflow: ConfigurationDocument.Workflow, applicationRouteID: @autoclosure () -> String?,
+  ) -> String? {
+    if workflow.applicationCompanionActivation != nil || workflow.applicationActivationBundleID != nil {
+      guard applicationRouteID() != workflow.id else { return nil }
+
+      return "The application trigger is preserved but cannot start this workflow in the current configuration."
+    }
+    guard workflow.trigger != nil, workflow.importedKeyboardRoute == nil else { return nil }
+
+    return "The original trigger is preserved but has no matching v4 activation. It cannot start this workflow."
+  }
+
   @Injectable
   struct ContentView: View {
     private struct Removal {
@@ -83,6 +96,25 @@ extension DetailSplit {
           Text(status)
             .font(.caption)
             .foregroundStyle(.secondary)
+        }
+        if let explanation = DetailSplit.unavailableTriggerExplanation(
+          for: workflow, applicationRouteID: configuration.document?.file?.applicationActivation()?.workflowID,
+        ) {
+          Label {
+            Text(explanation)
+          } icon: {
+            Image(systemName: "info.circle")
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          DisclosureGroup("Trigger migration report") {
+            LabeledContent("Workflow", value: workflow.name)
+            LabeledContent("Original trigger", value: "Preserved, read-only")
+            LabeledContent("Trigger status", value: "No matching activation")
+            Text("Any separately configured shortcut is independent of the original trigger.")
+              .font(.caption)
+          }
         }
         ShortcutRow(workflow: workflow)
         Divider()

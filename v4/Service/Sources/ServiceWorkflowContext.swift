@@ -38,8 +38,9 @@ enum ServiceWorkflowContext {
   }
 
   static func shellEnvironment(_ variables: [String: String], source: String) -> [String: String] {
-    let references = Command.ContextVariable.referenced(in: source).map(\.rawValue)
-    return variables.filter { references.contains($0.key) }
+    Command.ContextVariable.referenced(inShell: source).reduce(into: [:]) { environment, reference in
+      environment[reference.rawValue] = variables[reference.rawValue]
+    }
   }
 
   @MainActor

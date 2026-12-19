@@ -12,16 +12,16 @@ extension SidebarSplit {
         let file = configuration.document?.file
         let modes = file?.configuredKeyboardModes(in: selected.id) ?? []
         VStack(spacing: 6) {
-          Label("User Modes")
+          Label("Keyboard Sets")
             .accessibilityAddTraits(.isHeader)
           if modes.isEmpty {
-            Text("No v4 keyboard modes configured.")
+            Text("No keyboard sets configured.")
               .font(.caption)
               .foregroundStyle(.secondary)
           } else {
             Text(file?.requiresActivationReview == true
               ? "Read-only · Pending activation review"
-              : "Read-only · Live mode not shown")
+              : "Read-only · Active keyboard set not shown")
               .font(.caption)
               .foregroundStyle(.secondary)
           }
@@ -36,11 +36,11 @@ extension SidebarSplit {
             }
           }
           if selected.userModes != nil || selected.groups.contains(where: { $0.userModes != nil }) {
-            Text("Preserved legacy mode data is inactive in v4.")
+            Text("Loading a session mode does not enable it.")
               .font(.caption)
               .foregroundStyle(.secondary)
           } else if file == nil {
-            Text("Legacy configurations do not supply v4 modes.")
+            Text("Legacy configurations do not supply v4 keyboard sets.")
               .font(.caption)
               .foregroundStyle(.secondary)
           }

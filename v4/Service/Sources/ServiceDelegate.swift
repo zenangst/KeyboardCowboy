@@ -41,6 +41,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
       refreshKeyboardActivation()
     }
+    keyboard.restoreKeyboardBindings = modifierRemaps.restoreKeyboardBindings
+    keyboard.sessionActive = { [weak modifierRemaps] in modifierRemaps?.sessionReady == true }
   }
 
   private var isQuitting = false
@@ -305,13 +307,14 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private func refreshActivation() {
     guard preferences.workflowsEnabled else { return }
 
-    activation.replace(from: configuration) { [weak self] match in
+    activation.replace(from: configuration) { [weak self] match, isCurrent in
       guard let self else { return }
 
       do throws(ServiceIPC.Failure) {
         let outcome = try await runner.run(
           match.workflowID,
           origin: .applicationTrigger(bundleIdentifier: match.bundleIdentifier, context: match.context.rawValue),
+          activationIsCurrent: isCurrent,
         )
         log.info("Application activation finished: \(outcome.rawValue, privacy: .public)")
       } catch {

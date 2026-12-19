@@ -75,9 +75,7 @@ final class ServiceRunner {
     case legacyUserMode(LegacyUserModeState.Action, LegacyUserModeState.Key)
     case space(Spaces.Navigation)
     case moveWindowToDesktop(Int)
-    case dismissNotification
-    case openNotification
-    case openNotificationDetails
+    case notification(SystemCommand.Action)
     case lastFocusedWindow(acrossSpaces: Bool)
     indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
@@ -103,14 +101,6 @@ final class ServiceRunner {
       }
     }
 
-    var changesLegacyUserModes: Bool {
-      switch self {
-      case .legacyUserMode: true
-      case let .runWorkflow(_, steps): steps.contains { $0.payload.changesLegacyUserModes }
-      default: false
-      }
-    }
-
     var inlineShellApprovals: [ApprovedInlineShell] {
       switch self {
       case let .literalInlineShell(approval): [approval]
@@ -127,7 +117,7 @@ final class ServiceRunner {
       case let .literalInlineShell(approval)
         where !approval.review.isKeyboardAppleScript && !approval.review.usesLegacyDirectShell &&
         approval.review.executableShellArguments == nil:
-        Command.ContextVariable.referenced(in: approval.review.source)
+        Command.ContextVariable.referenced(inShell: approval.review.source)
       case let .runWorkflow(_, steps): Set(steps.flatMap(\.payload.contextReferences))
       default: []
       }
@@ -157,6 +147,13 @@ final class ServiceRunner {
     }
   }
 
+  private struct SavedRun: Sendable {
+    let session: UUID
+    let revision: Int
+    var activationIsCurrent: ApplicationActivation.TargetCheck?
+    var shouldRecord = false
+  }
+
   private struct RunState: Sendable {
     struct Target: Sendable {
       let application: NSRunningApplication
@@ -173,9 +170,12 @@ final class ServiceRunner {
     }
 
     var changed = false
+    var invokedSystemAction = false
+    var validateRun: @MainActor @Sendable () throws -> Void = {}
     var lastStepChanged = false
     var concurrentHandoff = false
     var keyboardTarget: Target?
+    var activationIsCurrent: ApplicationActivation.TargetCheck?
     var handoffIsCurrent: (@MainActor @Sendable () -> Bool)?
     var verifyTextFocus: (@MainActor @Sendable () async throws -> Void)?
     var searchFocus: AccessibilitySystem.Session.TextFocus?
@@ -212,13 +212,31 @@ final class ServiceRunner {
 
   private let presentSwitcher: @MainActor (NSRunningApplication, @escaping () -> Bool) -> WindowSwitcherPicker?
   private(set) var configuration: ConfigurationDocument?
-  private var configurationRevision = 0
+  private var configurationRevision = 0 {
+    didSet {
+      runGate.cancelPending(with: .staleConfiguration)
+      runGate.interruptSearch()
+    }
+  }
+
   private var originalRoutes: (layout: KeyCodeSystem.Layout.LegacyShortcutLookup, routes: [String: ConfigurationFile.ImportedKeyboardRoute],
                                inactive: [String: (route: ConfigurationFile.ImportedKeyboardRoute, mode: String)])?
   private var heldWorkflowIDs: Set<String> = []
   // A fresh token prevents a pending run from surviving pause and resume.
   private var workflowSession: UUID? = UUID()
-  private var lastWorkflowID: String?
+  private struct RepeatHistory {
+    private(set) var workflowID: String?
+
+    mutating func scheduled(_ id: String, eligible: Bool) {
+      if eligible { workflowID = id }
+    }
+
+    mutating func clear() {
+      workflowID = nil
+    }
+  }
+
+  private var repeatHistory = RepeatHistory()
   let sessionModeMenu = SessionModeMenu()
   private(set) var legacyUserModes = LegacyUserModeState() {
     didSet { sessionModeMenu.items = sessionModeItems() }
@@ -289,7 +307,7 @@ final class ServiceRunner {
       windowSwitcher?.dismiss()
       originalRoutes = nil
       configurationRevision &+= 1
-      lastWorkflowID = nil
+      repeatHistory.clear()
       heldWorkflowIDs = Set(document.file?.keyboardSequenceActivations().filter { $0.sequence.heldLeader == true }.map(\.workflowID) ?? [])
     }
     configuration = document
@@ -317,7 +335,7 @@ final class ServiceRunner {
     legacyUserModes.endMenuSession()
     resetMacros()
     windowSwitcher?.dismiss()
-    if !enabled { lastWorkflowID = nil }
+    if !enabled { repeatHistory.clear() }
   }
 
   static func hideOriginal(_ command: Command.Application, running: [NSRunningApplication], frontmost: NSRunningApplication?) -> Bool {
@@ -435,6 +453,7 @@ final class ServiceRunner {
   private let presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool
 
   init(
+    windows: ServiceWindowCommands = .init(),
     frontmostApplication: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
     canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
@@ -499,7 +518,6 @@ final class ServiceRunner {
     self.isApplicationRunning = isApplicationRunning
     self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
-    let windows = ServiceWindowCommands()
     let resizeChain = resizeChain ?? windows.resizeChain
     let runOriginalWindowFocus = runOriginalWindowFocus ?? windows.runOriginalWindowFocus
     let runSavedSystemAction = runSavedSystemAction ?? windows.runSystem
@@ -605,6 +623,7 @@ final class ServiceRunner {
         savedURL: URL(filePath: command.application.path), openEditor: openEditor,
       )
     }
+    let runLog = log
     scheduler = WorkflowRuntime.Scheduler(
       executor: .init(
         failurePolicy: { _, _, _ in .abort },
@@ -638,10 +657,8 @@ final class ServiceRunner {
             guard isCurrent() else { throw RunFailure.staleConfiguration }
           }
           let frontmost = frontmostApplication()
-          switch request.origin {
-          case let .applicationTrigger(bundleID, eventContext) where eventContext != "launched" && frontmost?.bundleIdentifier != bundleID:
+          if case .applicationTrigger = request.origin, state.activationIsCurrent?() != true {
             return .init(context: context, output: "")
-          default: break
           }
           if let target = state.keyboardTarget, !target.matches(frontmost) {
             throw RunFailure.keyboardTargetChanged
@@ -657,8 +674,13 @@ final class ServiceRunner {
           switch step.payload {
           case let .runWorkflow(id, steps):
             let child = WorkflowRuntime.Request(workflowID: id, origin: request.origin, steps: steps)
-            let result = try await runChild(child, .shared(context))
-            return .init(context: result.context, output: "")
+            do {
+              let result = try await runChild(child, .shared(context))
+              return .init(context: result.context, output: "")
+            } catch let failure as WorkflowRuntime.SharedChildFailure<RunState> {
+              runLog.error("Child stopped at \(failure.failedStepID, privacy: .private) after \(failure.completedStepIDs.count) completed steps")
+              throw failure
+            }
           case let .focus(kind):
             changed = try await windows.runFocus(kind, in: kind.isStageCycle ? state.originalFrontmostApplication : frontmost)
           case let .originalWindowFocus(kind):
@@ -676,9 +698,15 @@ final class ServiceRunner {
             changed = true
           case let .tidy(command): changed = try await windows.runTidy(command, in: frontmost, expectedWindowID: state.matchedWindowID)
           case let .bulk(kind): changed = try await windows.runBulk(kind)
-          case let .savedSystem(action), let .originalSystem(action):
-            changed = try await runSavedSystemAction(action) == .invoked
-            output = step.metadata.name
+          case let .savedSystem(action), let .originalSystem(action), let .notification(action):
+            let completion = try await runSavedSystemAction(action)
+            switch completion {
+            case .invoked, .applicationOpenCompleted: state.invokedSystemAction = true
+            case .noPreviousApplication, .noDismissibleNotification, .noOpenableNotification: break
+            }
+            // Invocation is enough for IPC success, not proof of a visible change.
+            changed = false
+            output = if case .notification = step.payload { "" } else { step.metadata.name }
           case let .legacyUserMode(action, key):
             guard request.origin == .manual, let apply = state.applyLegacyUserMode else {
               throw ServiceIPC.Failure.unsupportedWorkflow
@@ -687,9 +715,6 @@ final class ServiceRunner {
             let result = try apply(action, key)
             changed = result.changed
             output = ServiceWorkflowValues.legacyUserModeOutput(action, name: step.metadata.name, isEnabled: result.isEnabled)
-          case .dismissNotification: changed = try await runSavedSystemAction(.dismissNotification) == .invoked
-          case .openNotification: changed = try await runSavedSystemAction(.openNotification) == .invoked
-          case .openNotificationDetails: changed = try await runSavedSystemAction(.openNotificationDetails) == .invoked
           case let .space(navigation): changed = try await spaces.move(navigation)
           case let .moveWindowToDesktop(number):
             if let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
@@ -1101,6 +1126,14 @@ final class ServiceRunner {
           return .init(snapshot: state, output: output)
         },
       ),
+      onFinish: { id, diagnostics in
+        switch diagnostics.terminalOutcome {
+        case .completed: runLog.debug("Run \(id) completed")
+        case .cancelled: runLog.debug("Run \(id) cancelled")
+        case .aborted: runLog.debug("Run \(id) aborted")
+        case let .failed(stepID): runLog.debug("Run \(id) failed at \(stepID, privacy: .private)")
+        }
+      },
     )
   }
 
@@ -1111,18 +1144,21 @@ final class ServiceRunner {
     dispatch: @escaping DispatchStep,
   ) -> DispatchStep {
     { step, request, context, runChild in
+      try context.snapshot.validateRun()
       let metadata = step.metadata
       guard metadata.notification != nil else { return try await dispatch(step, request, context, runChild) }
 
       var showedRunning = false
       let pending = Task { @MainActor in
         try await Task.sleep(for: .milliseconds(500))
+        try context.snapshot.validateRun()
         showedRunning = present(metadata.id, .running)
       }
       defer { pending.cancel() }
       do {
         let result = try await dispatch(step, request, context, runChild)
         try Task.checkCancellation()
+        try context.snapshot.validateRun()
         switch step.payload {
         case .menuBar, .originalMenuBar, .text:
           guard result.snapshot.lastStepChanged else {
@@ -1135,7 +1171,7 @@ final class ServiceRunner {
         _ = present(metadata.id, .success(result.output.isEmpty ? metadata.name : result.output))
         return result
       } catch {
-        if Task.isCancelled || error is CancellationError {
+        if Task.isCancelled || error is CancellationError || (try? context.snapshot.validateRun()) == nil {
           if showedRunning { _ = present(metadata.id, .dismiss) }
         } else if case InlineShellLaunchFailure.dispatch = error {
           _ = present(metadata.id, .failure("Shell command failed"))
@@ -1164,6 +1200,7 @@ final class ServiceRunner {
   func run(
     _ id: String,
     origin: WorkflowRuntime.Origin = .manual,
+    activationIsCurrent: ApplicationActivation.TargetCheck? = nil,
     editorSnapshot: (ConfigurationLocation, Data)? = nil,
     cliLocation: ConfigurationLocation? = nil,
     keyboardShell: (ConfigurationLocation, InlineShellApproval.Review)? = nil,
@@ -1175,6 +1212,8 @@ final class ServiceRunner {
     guard let workflowSession else { throw .workflowsPaused }
     guard let configuration else { throw .noConfigurationSnapshot }
     guard !configurationReloadFailed else { throw .staleConfiguration }
+
+    var savedRun = SavedRun(session: workflowSession, revision: configurationRevision)
 
     if let (location, digest) = editorSnapshot {
       guard location.isDefault, location.snapshotDigest(for: configuration.source) == digest,
@@ -1200,6 +1239,7 @@ final class ServiceRunner {
             route.bundleIdentifier == bundle, route.contexts.contains(context) else { throw .unsupportedWorkflow }
 
       companion = route.companion
+      savedRun.activationIsCurrent = activationIsCurrent
     } else {
       companion = nil
     }
@@ -1229,12 +1269,13 @@ final class ServiceRunner {
       case .keyboardTrigger where fromOriginalBinding: break
       default: throw .unsupportedWorkflow
       }
-      guard let lastWorkflowID else { return .noOp }
+      guard let lastWorkflowID = repeatHistory.workflowID else { return .noOp }
 
       workflow = try savedWorkflow(lastWorkflowID)
       support = file.executionSupport(for: workflow)
       if case let .keyboardTrigger(pid) = origin, case let .steps(steps) = support,
-         let step = Self.keyboardReplayStep(steps, workflow: workflow) {
+         let step = Self.keyboardReplayStep(steps, workflow: workflow)
+      {
         guard let app = matchedApplication ?? frontmostApplication(), app.processIdentifier == pid,
               let bundle = app.bundleIdentifier, !secureInput() else { return .noOp }
 
@@ -1244,19 +1285,18 @@ final class ServiceRunner {
               target.matchesScope(bundle) else { throw .unsupportedWorkflow }
         guard app.launchDate != nil || target.reviewedResize != nil else { return .noOp }
 
-        let revision = configurationRevision
         var windowID: CGWindowID?
         if target.reviewedResize != nil {
           guard hasAccessibility() else { throw .accessibilityRequired }
           guard let window = try? await focusedWindow(app), window.id != 0, window.matches(app),
-                self.lastWorkflowID == workflow.id, !configurationReloadFailed, !secureInput(),
+                repeatHistory.workflowID == workflow.id, !configurationReloadFailed, !secureInput(),
                 originalRoutes?.layout.isCurrent == true, !Task.isCancelled else { return .noOp }
 
           windowID = window.id
         }
         return try await execute(
           [step], id: workflow.id, lane: .serial, origin: origin,
-          savedRun: (workflowSession, revision, true, false), matchedApplication: app,
+          savedRun: savedRun, matchedApplication: app,
           matchedWindowID: windowID, guardedPlayback: step.payload.postsInput,
         ).outcome
       }
@@ -1278,7 +1318,7 @@ final class ServiceRunner {
          .init(metadata: handoff.copy.meta, payload: .keyboardSequence(handoff.copy)),
          .init(metadata: handoff.finish.meta, payload: .literalInlineShell(approval))],
         id: id, lane: .serial, origin: origin,
-        savedRun: (workflowSession, configurationRevision, true, false),
+        savedRun: savedRun,
         inlineShellApprovals: [approval], matchedApplication: app,
       ).outcome
     }
@@ -1337,7 +1377,7 @@ final class ServiceRunner {
 
         return try await execute(
           [.init(metadata: .init(id: row.id), payload: Self.navigationAction(action))],
-          id: id, lane: .serial, origin: origin, savedRun: (workflowSession, configurationRevision, true, false),
+          id: id, lane: .serial, origin: origin, savedRun: savedRun,
           matchedApplication: matchedApplication, requiredMode: .init(configurationID: configurationID, modeID: inactive),
           modeEnabled: false,
         ).outcome
@@ -1421,7 +1461,7 @@ final class ServiceRunner {
 
       return try await execute(
         [.init(metadata: notice.menu.meta, payload: .originalMenuBar(notice.menu))],
-        id: id, lane: .serial, origin: origin, savedRun: (workflowSession, configurationRevision, true, false),
+        id: id, lane: .serial, origin: origin, savedRun: savedRun,
         matchedApplication: matchedApplication,
       ).outcome
     }
@@ -1434,7 +1474,7 @@ final class ServiceRunner {
       if let predicate = route.buttonPredicate, let row = workflow.commands.first {
         return try await execute(
           [.init(metadata: .init(id: row.id), payload: .buttonPredicate(predicate))],
-          id: id, lane: .concurrent, origin: origin, savedRun: (workflowSession, configurationRevision, true, false),
+          id: id, lane: .concurrent, origin: origin, savedRun: savedRun,
           matchedApplication: matchedApplication, matchedWindowID: matchedWindowID,
         ).outcome
       }
@@ -1444,7 +1484,7 @@ final class ServiceRunner {
         [.init(metadata: sheet.menu.meta, payload: .originalMenuBar(sheet.menu)),
          .init(metadata: sheet.button.meta, payload: .uiElement(sheet.button))],
         id: id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
-        savedRun: (workflowSession, configurationRevision, true, false),
+        savedRun: savedRun,
         matchedApplication: matchedApplication, matchedWindowID: matchedWindowID,
       ).outcome
     }
@@ -1461,7 +1501,7 @@ final class ServiceRunner {
             cachedOriginalRoute(id, in: file) == route, let row = workflow.commands.first(where: \.isEffectivelyEnabled) else { throw .unsupportedWorkflow }
 
       return try await execute([.init(metadata: .init(id: row.id), payload: .wrapperOpen(review))],
-                               id: id, lane: .serial, origin: origin, savedRun: (workflowSession, configurationRevision, true, false),
+                               id: id, lane: .serial, origin: origin, savedRun: savedRun,
                                matchedApplication: matchedApplication, guardedPlayback: true).outcome
     }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }
@@ -1580,7 +1620,7 @@ final class ServiceRunner {
 
         return try await execute(
           [.init(metadata: command.meta, payload: .keyboardShortcut(approval))], id: id, lane: .concurrent, origin: origin,
-          savedRun: (workflowSession, configurationRevision, true, false), matchedApplication: app,
+          savedRun: savedRun, matchedApplication: app,
         ).outcome
       case let .literalInlineShell(command, owner, commandID) where owner == id && commandID == row && !review.isKeyboardAppleScript:
         steps = [.init(metadata: command.meta, payload: .literalInlineShell(approval))]
@@ -1640,8 +1680,8 @@ final class ServiceRunner {
       guard !isReplay, matchedApplication?.launchDate != nil, let bundle = matchedApplication?.bundleIdentifier, route.matchesScope(bundle),
             cachedOriginalRoute(id, in: file) == route else { throw .unsupportedWorkflow }
 
-      let action: Action = route.sharedDismissal != nil ? .dismissNotification : (route.sharedOpenNotification != nil ? .openNotification : .openNotificationDetails)
-      steps = [.init(metadata: meta, payload: action)]
+      let action: SystemCommand.Action = route.sharedDismissal != nil ? .dismissNotification : (route.sharedOpenNotification != nil ? .openNotification : .openNotificationDetails)
+      steps = [.init(metadata: meta, payload: .notification(action))]
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let action = route.systemAction {
       guard !route.peeksLastApplication, !isReplay, let original = workflow.originalSystemAction, action == original.kind,
             let effect = SystemCommand.Action(rawValue: action) else { throw .unsupportedWorkflow }
@@ -1734,8 +1774,7 @@ final class ServiceRunner {
     }
 
     let approvals = steps.flatMap(\.payload.inlineShellApprovals)
-    let changesLegacyUserModes = steps.contains { $0.payload.changesLegacyUserModes }
-    let shouldRecord: Bool = switch origin {
+    savedRun.shouldRecord = switch origin {
     case .manual, .keyboardTrigger:
       inactiveGeneration == nil && !keyboardPair && !isReplay && approvals.isEmpty &&
         ((windowSteps == nil && !guardedPlayback && workflow.hasOnlyRepeatableCommands) ||
@@ -1744,12 +1783,7 @@ final class ServiceRunner {
     }
     return try await execute(
       steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
-      savedRun: (
-        session: workflowSession,
-        revision: configurationRevision,
-        requiresCurrentRevision: approvedKeyboardPlayback || fromOriginalBinding || companion != nil || isReplay || fromEditor || !approvals.isEmpty || changesLegacyUserModes,
-        shouldRecord: shouldRecord,
-      ),
+      savedRun: savedRun,
       inlineShellApprovals: approvals,
       matchedApplication: matchedApplication, matchedWindowID: windowSteps == nil ? nil : matchedWindowID,
       guardedPlayback: keyboardPair || guardedPlayback, requiredMode: requiredMode,
@@ -1817,8 +1851,8 @@ final class ServiceRunner {
     guard workflow.hasOnlyRepeatableCommands else { return nil }
 
     switch steps[0] {
-    case let .openNotification(meta): return .init(metadata: meta, payload: .openNotification)
-    case let .dismissNotification(meta): return .init(metadata: meta, payload: .dismissNotification)
+    case let .openNotification(meta): return .init(metadata: meta, payload: .notification(.openNotification))
+    case let .dismissNotification(meta): return .init(metadata: meta, payload: .notification(.dismissNotification))
     case .menuBar:
       guard let menu = workflow.originalMenuBar else { return nil }
 
@@ -1862,9 +1896,9 @@ final class ServiceRunner {
       case let .showNotificationCenter(metadata):
         return .init(metadata: metadata, payload: .savedSystem(.showNotificationCenter))
       case let .navigation(action, metadata): return .init(metadata: metadata, payload: Self.navigationAction(action))
-      case let .dismissNotification(metadata): return .init(metadata: metadata, payload: .dismissNotification)
-      case let .openNotification(metadata): return .init(metadata: metadata, payload: .openNotification)
-      case let .openNotificationDetails(metadata): return .init(metadata: metadata, payload: .openNotificationDetails)
+      case let .dismissNotification(metadata): return .init(metadata: metadata, payload: .notification(.dismissNotification))
+      case let .openNotification(metadata): return .init(metadata: metadata, payload: .notification(.openNotification))
+      case let .openNotificationDetails(metadata): return .init(metadata: metadata, payload: .notification(.openNotificationDetails))
       case let .inputSource(command): return .init(metadata: command.meta, payload: .inputSource(command))
       case let .keyboardSequence(sequence): return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
       case let .open(command):
@@ -2029,9 +2063,9 @@ final class ServiceRunner {
     case .tidyWindows: .tidy(.init())
     case .fillAllWindows: .bulk(.fillAllOpenWindows)
     case .minimizeAllWindows: .bulk(.minimizeAllOpenWindows)
-    case .dismissNotification: .dismissNotification
-    case .openNotification: .openNotification
-    case .openNotificationDetails: .openNotificationDetails
+    case .dismissNotification: .notification(.dismissNotification)
+    case .openNotification: .notification(.openNotification)
+    case .openNotificationDetails: .notification(.openNotificationDetails)
     case .nextSpace: Self.navigationAction(.nextSpace(wrap: argument == "--wrap"))
     case .previousSpace: Self.navigationAction(.previousSpace(wrap: argument == "--wrap"))
     case .backSpace: Self.navigationAction(.backSpace)
@@ -2047,13 +2081,19 @@ final class ServiceRunner {
     )
   }
 
+  private func validate(_ run: SavedRun) throws(ServiceIPC.Failure) {
+    guard !runGate.isStopped else { throw .unavailable }
+    guard run.session == workflowSession else { throw .workflowsPaused }
+    guard run.revision == configurationRevision, !configurationReloadFailed else { throw .staleConfiguration }
+  }
+
   private func execute(
     _ steps: [WorkflowRuntime.Step<Action>],
     id: String,
     lane: WorkflowRuntime.Lane,
     origin: WorkflowRuntime.Origin = .manual,
     direct: Bool = false,
-    savedRun: (session: UUID, revision: Int, requiresCurrentRevision: Bool, shouldRecord: Bool)? = nil,
+    savedRun: SavedRun? = nil,
     inlineShellApprovals: [ApprovedInlineShell] = [],
     matchedApplication: NSRunningApplication? = nil,
     matchedWindowID: CGWindowID? = nil,
@@ -2075,18 +2115,20 @@ final class ServiceRunner {
       .enqueue
     }
     let activation = requiredMode.flatMap { legacyUserModes.generation($0, enabled: modeEnabled) }
+    let submittedRevision = configurationRevision
     guard try await runGate.acquire(policy) else { return .init(.noOp) }
 
     var search: ServiceRunGate.Search?
     defer { runGate.release(search) }
-    if let savedRun, savedRun.session != workflowSession { throw .workflowsPaused }
+    // A waiter may have received the slot just before a reload drained the queue.
+    guard submittedRevision == configurationRevision else { throw .staleConfiguration }
+
+    if let savedRun { try validate(savedRun) }
     if let requiredMode, activation == nil || legacyUserModes.generation(requiredMode, enabled: modeEnabled) != activation { return .init(.noOp) }
     if !modeEnabled, secureInput() || !hasAccessibility() || !canPost() || originalRoutes?.layout.isCurrent != true ||
       matchedApplication != frontmostApplication() { return .init(.noOp) }
     guard !runGate.isStopped else { throw .unavailable }
     guard !Task.isCancelled else { throw origin == .manual ? .runCancelled : .unavailable }
-
-    if let savedRun, savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision { throw .staleConfiguration }
     guard !steps.isEmpty else { return .init(.noOp) }
 
     for approval in inlineShellApprovals { _ = try approval.approvedSource() }
@@ -2102,7 +2144,13 @@ final class ServiceRunner {
     var state = RunState(originalFrontmostApplication: originalFrontmostApplication, keystrokeDelivery: keystrokeDelivery())
     // v3's concurrent lane awaits each menu but a missing item does not stop the next lookup.
     state.concurrentHandoff = lane == .concurrent && guardedPlayback
+    state.activationIsCurrent = savedRun?.activationIsCurrent
     if let savedRun {
+      state.validateRun = { [weak self] in
+        guard let self else { throw RunFailure.serviceStopped }
+
+        try validate(savedRun)
+      }
       let launchesForHandoff = if case .launchForHandoff = steps.first?.payload { true } else { false }
       let reviewedShortcut = if case .keyboardShortcut = steps.first?.payload { true } else { false }
       var pinnedWebApp: GuardedApplicationLaunch.Process?
@@ -2171,13 +2219,15 @@ final class ServiceRunner {
         guard state.keyboardTarget?.matches(app) ?? true,
               app != nil || !references.contains(where: \.usesAccessibility) else { return .init(.noOp) }
 
+        let source = references.contains(where: \.usesAccessibility) ? app.map(RunState.Target.init(application:)) : nil
         state.contextVariables = try await captureContext(references, app)
+        if let source, !source.matches(frontmostApplication()) { return .init(.noOp) }
         for step in steps {
           guard case .literalInlineShell = step.payload else { continue }
           guard step.payload.contextReferences.allSatisfy({ state.contextVariables[$0.rawValue]?.isEmpty == false }) else { return .init(.noOp) }
         }
       }
-      if let savedRun, savedRun.session != workflowSession { throw ServiceIPC.Failure.workflowsPaused }
+      try state.validateRun()
       if origin == .manual { try Task.checkCancellation() }
       if case .keyboardTrigger = origin, Task.isCancelled { return .init(.noOp) }
       if !references.isEmpty {
@@ -2185,15 +2235,10 @@ final class ServiceRunner {
       }
 
       // Context capture can suspend across a reload; commit history only at scheduling.
-      if let savedRun, savedRun.requiresCurrentRevision || savedRun.shouldRecord {
-        guard !runGate.isStopped else { throw RunFailure.serviceStopped }
-
-        if savedRun.requiresCurrentRevision, savedRun.revision != configurationRevision {
-          throw RunFailure.staleConfiguration
-        }
+      if let savedRun {
         guard state.keyboardTarget?.matches(frontmostApplication()) ?? true else { return .init(.noOp) }
 
-        if savedRun.shouldRecord, savedRun.revision == configurationRevision { lastWorkflowID = id }
+        repeatHistory.scheduled(id, eligible: savedRun.shouldRecord)
       }
       if case .keyboardTrigger = origin, matchedWindowID != nil, steps.count == 1,
          case let .uiElement(command) = steps[0].payload, command.role == .staticText
@@ -2209,14 +2254,14 @@ final class ServiceRunner {
         run.cancel()
       }
       let snapshot = result.context.snapshot
-      return .init(snapshot.changed ? .succeeded : .noOp, output: snapshot.commandOutput)
+      return .init(snapshot.changed || snapshot.invokedSystemAction ? .succeeded : .noOp, output: snapshot.commandOutput)
     } catch is CancellationError where origin == .manual {
       throw .runCancelled
     } catch ServiceIPC.Failure.workflowsPaused {
       throw .workflowsPaused
-    } catch RunFailure.staleConfiguration {
+    } catch RunFailure.staleConfiguration, ServiceIPC.Failure.staleConfiguration {
       throw .staleConfiguration
-    } catch RunFailure.serviceStopped {
+    } catch RunFailure.serviceStopped, ServiceIPC.Failure.unavailable {
       throw .unavailable
     } catch let InlineShellLaunchFailure.authorization(failure) {
       throw failure

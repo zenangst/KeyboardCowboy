@@ -10,5 +10,6 @@ public extension ApplicationTriggers {
     public let workflowID: String
     public let bundleIdentifier: String
     public let context: Context
+    public internal(set) var launchIdentity: LaunchIdentity?
   }
 }

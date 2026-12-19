@@ -4,10 +4,12 @@ public extension WorkflowRuntime {
   @MainActor
   final class Scheduler<Payload: Sendable, Snapshot: Sendable> {
     private let executor: Executor<Payload, Snapshot>
+    private let onFinish: @MainActor (UUID, Diagnostics) -> Void
     private var runs: [UUID: (lane: Lane, task: Task<Result<Snapshot>, any Error>)] = [:]
 
-    public init(executor: Executor<Payload, Snapshot>) {
+    public init(executor: Executor<Payload, Snapshot>, onFinish: @escaping @MainActor (UUID, Diagnostics) -> Void = { _, _ in }) {
       self.executor = executor
+      self.onFinish = onFinish
     }
 
     /// Like explicit cancellation, teardown does not wait for in-flight effects.
@@ -29,9 +31,21 @@ public extension WorkflowRuntime {
       }
 
       let id = UUID()
-      let task = Task(priority: .userInitiated) { [weak self, executor] in
+      let task = Task(priority: .userInitiated) { [weak self, executor, onFinish] in
         defer { self?.runs[id] = nil }
-        return try await executor.run(request, from: context, lane: lane)
+        do {
+          let result = try await executor.run(
+            request, from: context, lane: lane, policy: .laneDefault, ancestors: [], forwardsPartialContext: true,
+          )
+          onFinish(id, result.diagnostics)
+          return result
+        } catch let failure as SharedChildFailure<Snapshot> {
+          onFinish(id, .init(workflowID: request.workflowID, terminalOutcome: .failed(stepID: failure.failedStepID)))
+          throw failure.cause
+        } catch {
+          onFinish(id, .init(workflowID: request.workflowID, terminalOutcome: error is CancellationError ? .cancelled : .aborted))
+          throw error
+        }
       }
       runs[id] = (lane, task)
       return task

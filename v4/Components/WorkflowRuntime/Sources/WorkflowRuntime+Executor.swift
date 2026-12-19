@@ -53,7 +53,7 @@ public extension WorkflowRuntime {
       try await run(request, from: initialContext, lane: lane, policy: .laneDefault, ancestors: [])
     }
 
-    private func run(
+    func run(
       _ request: Request<Payload>,
       from initialContext: Context<Snapshot>,
       lane: Lane,
@@ -71,13 +71,14 @@ public extension WorkflowRuntime {
                             steps: request.steps.filter(\.metadata.isEnabled))
       var context = initialContext
       var outcomes: [Outcome] = []
+      var terminalOutcome = Diagnostics.TerminalOutcome.completed
       for step in enabled.steps {
         try Task.checkCancellation()
         do {
           let result = try await dispatch(step, enabled, context, RunChild { child, childContext, childPolicy in
             try await run(
               child, from: childContext.initial, lane: lane, policy: childPolicy, ancestors: path,
-              forwardsPartialContext: childContext.isShared && childPolicy == .delayAfterSuccessAndAbortOnFailure,
+              forwardsPartialContext: childContext.isShared,
             )
           })
           try Task.checkCancellation()
@@ -97,10 +98,22 @@ public extension WorkflowRuntime {
           if let childFailure { context = childFailure.context }
           let cause = childFailure?.cause ?? error
           if policy == .delayAfterSuccessAndAbortOnFailure || failurePolicy(step, cause, lane) == .abort {
-            if forwardsPartialContext { throw SharedChildFailure(context: context, cause: cause) }
+            if forwardsPartialContext {
+              let completed = outcomes.compactMap { outcome -> String? in
+                guard case let .succeeded(id, _) = outcome else { return nil }
+
+                return id
+              }
+              throw SharedChildFailure(
+                context: context, cause: cause,
+                completedStepIDs: completed + (childFailure?.completedStepIDs ?? []),
+                failedStepID: childFailure?.failedStepID ?? step.metadata.id,
+              )
+            }
             throw cause
           }
           outcomes.append(.failed(commandID: step.metadata.id, error: cause))
+          terminalOutcome = .failed(stepID: step.metadata.id)
         }
         try Task.checkCancellation()
         // Ignore nonpositive or unrepresentable delays.
@@ -110,7 +123,10 @@ public extension WorkflowRuntime {
           try Task.checkCancellation()
         }
       }
-      return Result(context: context, outcomes: outcomes)
+      return Result(
+        context: context, outcomes: outcomes,
+        diagnostics: .init(workflowID: request.workflowID, terminalOutcome: terminalOutcome),
+      )
     }
   }
 }

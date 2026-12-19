@@ -8,7 +8,16 @@ import WorkflowRuntime
 
 @MainActor
 struct ServiceInlineShellTests {
-  @Test(arguments: [Fixture.source, Fixture.directSource, Fixture.explicitPath, "/usr/bin/printf 'a;b'; /usr/bin/printf second"])
+  @Test(arguments: [
+    Fixture.source, Fixture.directSource, Fixture.explicitPath, "/usr/bin/printf 'a;b'; /usr/bin/printf second",
+    #"printf '%s' "$FILEPATH_SUFFIX""#, #"printf '%s' '$FILEPATH'"#, #"printf '%s' \$FILEPATH "\$FILEPATH""#,
+    "cat <<'EOF'\n$FILEPATH\nEOF",
+    "cat <\\\n<'EOF'\n$FILEPATH\nEOF",
+    "cat <<-\\\n  'EOF'\n\t$FILEPATH\n\tEOF",
+    "cat <<EOF\nok\nE\\\nOF\necho '$FILEPATH'",
+    "printf '%s' $FILE\\\nPATH_SUFFIX \"$FILE\\\nPATH_SUFFIX\"",
+    #"echo "`printf '%s' '$FILEPATH'`""#,
+  ])
   func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(literal: String) async throws {
     let pathSource = literal == Fixture.explicitPath
     let fixture = try await Fixture(source: literal, pathSource: pathSource)
@@ -29,6 +38,9 @@ struct ServiceInlineShellTests {
         #expect(arguments == [expected])
         return nil
       }
+    }, captureContext: { _, _ in
+      Issue.record("Unrelated shell identifiers must not request private context")
+      return [:]
     }, openEditor: { Issue.record("Unexpected Editor launch") })
     defer { runner.stop() }
     runner.loadConfiguration(fixture.document)

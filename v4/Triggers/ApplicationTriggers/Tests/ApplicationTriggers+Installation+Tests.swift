@@ -26,6 +26,33 @@ private let app = "com.example.app"
 private let rule = ApplicationTriggers.Rule(workflowID: "workflow", bundleIdentifier: app,
                                             contexts: Set(ApplicationTriggers.Context.allCases))
 
+private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
+  override var bundleIdentifier: String? { app }
+  override var processIdentifier: pid_t { 42 }
+  override var launchDate: Date? { .distantPast }
+  override var isTerminated: Bool { false }
+  override func isEqual(_ object: Any?) -> Bool { self === object as AnyObject? }
+}
+
+@Test @MainActor func `launch matches retain the observed process and never choose among duplicates`() throws {
+  let events = AppEvents()
+  var matches: [ApplicationTriggers.Match] = []
+  let installation = ApplicationTriggers.install(rules: [rule], source: events.source) { matches += $0 }
+  defer { installation.stop() }
+  let emit = try #require(events.handlers.first)
+  let original = ObservedApp()
+  let observed = ApplicationTriggers.Change.observedRunningApplications([original])
+  let replacement = ObservedApp()
+  emit(observed)
+  let identity = try #require(matches.first?.launchIdentity)
+  #expect(identity.matches(original))
+  #expect(!identity.matches(replacement))
+  emit(.observedRunningApplications([]))
+  emit(.observedRunningApplications([original, replacement]))
+  #expect(matches.map(\.context) == [.launched, .closed, .launched])
+  #expect(matches.last?.launchIdentity == nil)
+}
+
 @Test @MainActor func subscribesOnlyWhenAnEnabledContextExistsAndSeedsWithoutMatching() {
   let events = AppEvents()
   events.snapshot = .init(runningBundleIdentifiers: [app], frontmostBundleIdentifier: app)

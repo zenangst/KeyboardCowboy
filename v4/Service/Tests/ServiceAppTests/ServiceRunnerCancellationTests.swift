@@ -49,6 +49,25 @@ func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
   #expect(effects == 2)
 }
 
+@MainActor
+@Test func `replacement after a child effect prevents the stale parent tail`() async throws {
+  let original = try nestedWorkflow(opening: Bundle.main.bundleURL.path)
+  let next = try ConfigurationReader.parse(original.source + Data("\n".utf8))
+  var effects = 0
+  var replace: () -> Void = {}
+  let runner = ServiceRunner {
+    effects += 1
+    if effects == 1 { replace() }
+  }
+  defer { runner.stop() }
+  replace = { [weak runner] in runner?.loadConfiguration(next) }
+  runner.loadConfiguration(original)
+  await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await runner.run("parent") }
+  #expect(effects == 1)
+  #expect(try await runner.run("parent") == .succeeded)
+  #expect(effects == 3)
+}
+
 private func nestedWorkflow(opening path: String) throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
     .deletingLastPathComponent()

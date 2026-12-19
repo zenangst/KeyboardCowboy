@@ -6,6 +6,17 @@ struct LegacyUserModeStateTests {
   private let second = LegacyUserModeState.Key(configurationID: "one", modeID: "other")
   private let third = LegacyUserModeState.Key(configurationID: "two", modeID: "shared")
 
+  @Test func `ending a menu session clears only menu-owned entries`() throws {
+    var state = LegacyUserModeState()
+    state.update(approvedModes: [first, third])
+    try state.enterFromMenu(first)
+    _ = try state.apply(.enable, to: third)
+    try state.enterFromMenu(third)
+    state.endMenuSession()
+    #expect(state.enabledModes == [third])
+    #expect(state.generation(first, enabled: true) == nil)
+  }
+
   @Test func `inactive fallback expires across a mode cycle and never matches an unknown mode`() throws {
     var state = LegacyUserModeState()
     #expect(state.generation(first, enabled: false) == nil)
@@ -69,5 +80,19 @@ struct LegacyUserModeStateTests {
 
     state.update(approvedModes: [first])
     #expect(state.enabledModes.isEmpty)
+  }
+
+  @Test func `a mode cycle invalidates an in-flight generation`() throws {
+    var state = LegacyUserModeState()
+    state.update(approvedModes: [first])
+    let enabled = try #require(state.generation(first, enabled: false))
+
+    try _ = state.apply(.enable, to: first)
+    #expect(state.generation(first, enabled: true) != enabled)
+    let active = try #require(state.generation(first, enabled: true))
+    try _ = state.apply(.disable, to: first)
+    #expect(state.generation(first, enabled: false) != active)
+    try _ = state.apply(.enable, to: first)
+    #expect(state.generation(first, enabled: true) != active)
   }
 }

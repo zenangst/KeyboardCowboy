@@ -44,7 +44,7 @@ extension ConfigurationReader {
             }
             guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
                   shell.command.meta.notification != nil || shell.command.source == .path(shell.source) ||
-                  !Command.ContextVariable.referenced(in: shell.source).isEmpty
+                  !Command.ContextVariable.referenced(inShell: shell.source).isEmpty
             else { continue }
 
             let command = shell.command
@@ -92,7 +92,7 @@ extension ConfigurationReader {
 public extension ConfigurationFile {
   static func isValidLiteralInlineShellSource(_ source: String) -> Bool {
     guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !source.utf8.contains(0),
-          Command.ContextVariable.referenced(in: source).allSatisfy(\.usesDocument), !source.contains("$LAST_KEY")
+          Command.ContextVariable.referenced(inShell: source).allSatisfy(\.usesDocument), !source.contains("$LAST_KEY")
     else { return false }
     guard source.hasPrefix("#!"), let firstLine = source.split(separator: "\n").first else { return true }
 
@@ -148,7 +148,9 @@ public extension ConfigurationDocument.CommandRow {
           meta["notification"] == nil || meta["notification"] is NSNull ||
           (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
           let command = try? JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"],
-          command.literalInlineShellSource != nil
+          let literal = command.literalInlineShellSource,
+          // Legacy selection and clipboard placeholders remain opaque even inside shell quotes.
+          literal.firstMatch(of: /\$(SELECTED_TEXT|PASTEBOARD)(?![A-Za-z0-9_])/) == nil
     else { return nil }
 
     return command

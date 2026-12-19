@@ -179,6 +179,31 @@ struct ServiceRepeatLastTests {
     #expect(opens == 4)
   }
 
+  @Test func `selection captured after a focus switch cannot schedule or replace history`() async throws {
+    let document = try await ConfigurationWriter.prepareEdit(in: snapshot()) { file in
+      let open = Command.Open(path: "$SELECTED_TEXT", meta: .init(id: "open"))
+      file.configurations[0].groups[0].workflows[1].commands = [
+        .init(id: "open", name: "Open", isEnabled: true, kind: nil, content: .open(open)),
+      ]
+    }.document
+    var app = RepeatTestApplication()
+    var effects = 0
+    let runner = ServiceRunner(frontmostApplication: { app }, captureContext: { references, _ in
+      #expect(references == [.selectedText])
+      await Task.yield()
+      app = RepeatTestApplication()
+      return ["SELECTED_TEXT": "https://example.invalid/"]
+    }, openSavedDestination: { _, _ in
+      effects += 1
+      return true
+    }, openEditor: { Issue.record("Unexpected editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(document)
+    #expect(try await runner.run("open") == .noOp)
+    #expect(try await runner.run("repeat") == .noOp)
+    #expect(effects == 0)
+  }
+
   @Test(arguments: ["cancel", "reload", "pause"])
   func `late context cannot revive an interrupted repeat`(_ fault: String) async throws {
     try await checkInterruptedContext(snapshot(), repeatID: "repeat", fault: fault)
@@ -279,7 +304,7 @@ struct ServiceRepeatLastTests {
     var opens = 0
     let runner = ServiceRunner(captureContext: { _, _ in
       captures += 1
-      if !replaying || captures > 1 {
+      if captures == (replaying ? 2 : 1) {
         started.yield()
         for await _ in captureRelease { break }
       }
@@ -303,13 +328,11 @@ struct ServiceRepeatLastTests {
     runner.loadConfiguration(original)
     release.yield()
 
-    if replaying {
-      await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await run.value }
-    } else {
-      #expect(try await run.value == .succeeded)
-    }
+    await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await run.value }
     #expect(try await runner.run("repeat") == .noOp)
-    #expect(opens == 1)
+    #expect(opens == (replaying ? 1 : 0))
+    #expect(try await runner.run("open") == .succeeded)
+    #expect(opens == (replaying ? 2 : 1))
   }
 
   @Test func `failed reload blocks replay and same snapshot recovery preserves history`() async throws {

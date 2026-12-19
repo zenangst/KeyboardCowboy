@@ -358,7 +358,7 @@ extension SidebarSplit {
         Text("Consumes the matched keystroke.").font(.caption)
       }
       if let mode = route.chord.modeID {
-        Text("Only in keyboard mode \(mode).").font(.caption)
+        Text("Only in keyboard set \(mode).").font(.caption)
       }
       if let bundle = route.chord.bundleIdentifier {
         Text("Only when \(bundle) is frontmost.").font(.caption)

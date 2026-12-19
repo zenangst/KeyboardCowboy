@@ -335,7 +335,7 @@ final class ModifierRemapRuntime {
     try Store.load(from: url)
   }
 
-  private var sessionReady: Bool { !sleeping && !inactive && host.sessionActive() }
+  var sessionReady: Bool { !sleeping && !inactive && host.sessionActive() }
 
   private func scheduleRecovery() {
     guard let url = watchedURL else { return }

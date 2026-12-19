@@ -773,10 +773,10 @@ struct OriginalRebindingTests {
     #expect(reapproved.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
 
-  private func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
-                       output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
-                       rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
-                       key: String = "g", commandMeta: String = "", sibling: String? = nil, siblingFirst: Bool = false) async throws -> ConfigurationWriter.LegacyImport
+  func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
+               output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
+               rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
+               key: String = "g", commandMeta: String = "", sibling: String? = nil, siblingFirst: Bool = false) async throws -> ConfigurationWriter.LegacyImport
   {
     let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
     let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}"#

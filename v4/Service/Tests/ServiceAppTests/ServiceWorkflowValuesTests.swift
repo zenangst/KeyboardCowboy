@@ -197,6 +197,39 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
   #expect(result.url.isFileURL && result.url.path == "/tmp/a file.txt")
 }
 
+@Test func `shell references require a complete identifier without changing legacy text expansion`() throws {
+  let snapshot = ["FILEPATH": "/private", "FILE": "secret", "PASTEBOARD": "clipboard", "SELECTED_TEXT": "selection"]
+  let source = "$FILEPATH_SUFFIX $FILE2 $PASTEBOARDcopy $SELECTED_TEXT_EXTRA"
+  #expect(ServiceWorkflowContext.shellEnvironment(snapshot, source: source).isEmpty)
+  #expect(ServiceWorkflowContext.shellEnvironment(snapshot, source: source + " \"$FILE.txt\"") == ["FILE": "secret"])
+
+  let template = Command.Text.Insertion(input: "$FILEPATH_SUFFIX")
+  #expect(try ServiceWorkflowValues.resolve(template, variables: snapshot).input == "/private_SUFFIX")
+}
+
+@Test func `shell environment exports only variables referenced by that command`() {
+  let snapshot = [
+    "SELECTED_TEXT": "private selection",
+    "PASTEBOARD": "clipboard",
+    "FILE": "private file",
+    "FILEPATH": "/sample",
+    "CUSTOM_OUTPUT": "not a context variable",
+  ]
+
+  #expect(ServiceWorkflowContext.shellEnvironment(
+    snapshot, source: "printf '%s' \"$PASTEBOARD:$FILEPATH:$CUSTOM_OUTPUT\"",
+  ) == ["PASTEBOARD": "clipboard", "FILEPATH": "/sample"])
+  #expect(ServiceWorkflowContext.shellEnvironment(
+    snapshot, source: #"printf '%s' '$FILEPATH' \$PASTEBOARD "\$SELECTED_TEXT" "$FILE""#,
+  ) == ["FILE": "private file"])
+  #expect(ServiceWorkflowContext.shellEnvironment(
+    snapshot, source: "cat <<'EOF'\n$FILEPATH\nEOF\ncat <<EOF\n'$FILE'\nEOF",
+  ) == ["FILE": "private file"])
+  #expect(ServiceWorkflowContext.shellEnvironment(
+    snapshot, source: "printf '%s' $FILE\\\nPATH_SUFFIX \"$FILE\\\nPATH\"",
+  ) == ["FILEPATH": "/sample"])
+}
+
 @Test @MainActor func pasteboardIsReadOnceOnlyWhenRequestedAndDoesNotNeedAFocusedApp() async throws {
   var reads = 0
   let read = {

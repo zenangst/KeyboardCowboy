@@ -1,7 +1,7 @@
 public extension WorkflowRuntime.Executor {
   /// Awaits a child in the current task and lane. Its outcomes remain separate.
-  /// Forward successful context explicitly. A shared child using
-  /// `delayAfterSuccessAndAbortOnFailure` throws `SharedChildFailure` on a step error.
+  /// Forward successful context explicitly. A shared child that aborts on a
+  /// step error throws `SharedChildFailure` with its completed work and cause.
   @MainActor
   struct RunChild {
     let execute: @MainActor (

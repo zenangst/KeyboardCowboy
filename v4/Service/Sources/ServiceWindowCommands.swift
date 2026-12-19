@@ -7,9 +7,15 @@ import WindowFeature
 @MainActor
 final class ServiceWindowCommands {
   private let focus = Window.Spatial.Focus()
-  private let accessibility = AccessibilitySystem.Client()
+  private let accessibility: AccessibilitySystem.Client
   private lazy var system = SystemCommand.Executor()
-  private var appHistory: (pid: pid_t, launchDate: Date, history: WindowFocus.History)?
+  private let appCycle: WindowFocus.AppCycleExecutor
+
+  init(appCycle: WindowFocus.AppCycleExecutor? = nil) {
+    let accessibility = AccessibilitySystem.Client()
+    self.accessibility = accessibility
+    self.appCycle = appCycle ?? .init(using: accessibility)
+  }
 
   func observeStageFocus(_ window: WindowFocusTarget) {
     focus.observeStageFocus(windowID: window.id, owner: window.pid)
@@ -30,6 +36,12 @@ final class ServiceWindowCommands {
       }
     }
 
+    if kind == .moveFocusToNextWindowFront || kind == .moveFocusToPreviousWindowFront {
+      guard let app else { return false }
+
+      return try await cycleApp(app, previous: kind == .moveFocusToPreviousWindowFront)
+    }
+
     let displays = Self.displays()
     func directional(_ direction: WindowFocus.DirectionalSearch.Direction) async throws -> Bool {
       try await focus.directional(direction, visibleFrames: displays.map(\.visibleBounds),
@@ -40,10 +52,6 @@ final class ServiceWindowCommands {
     case .moveFocusToNextWindowOnRight: return try await directional(.right)
     case .moveFocusToNextWindowUpwards: return try await directional(.up)
     case .moveFocusToNextWindowDownwards: return try await directional(.down)
-    case .moveFocusToNextWindowFront, .moveFocusToPreviousWindowFront:
-      guard let app else { return false }
-
-      return try await cycleApp(app, previous: kind == .moveFocusToPreviousWindowFront)
     default: break
     }
 
@@ -101,23 +109,14 @@ final class ServiceWindowCommands {
   }
 
   private func cycleApp(_ app: NSRunningApplication, previous: Bool) async throws -> Bool {
-    guard let before = try await focusedWindow(in: app), let launchDate = app.launchDate else {
-      appHistory = nil
-      return false
-    }
-
-    let pid = app.processIdentifier
     let active: @Sendable () -> Bool = { Self.isFrontmost(app) }
-    let history = appHistory.flatMap { $0.pid == pid && $0.launchDate == launchDate ? $0.history : nil }
-    let changed = if previous {
-      try await WindowFocus.previousWindow(in: pid, history: history, using: accessibility, isAppActive: active)
-    } else {
-      try await WindowFocus.nextWindow(in: pid, using: accessibility, isAppActive: active)
-    }
-    if changed, let after = try await focusedWindow(in: app), after.id != before.id {
-      appHistory = (pid, launchDate, .init(processIdentifier: pid, current: after.id, previous: before.id))
-    }
-    return changed
+    return try await appCycle.execute(
+      previous ? .previousWindowInApp : .nextWindowInApp,
+      in: app.processIdentifier,
+      launchDate: app.launchDate,
+      focusedWindowID: { try await self.focusedWindow(in: app)?.id },
+      isAppActive: active,
+    )
   }
 
   func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?) async throws -> Bool {

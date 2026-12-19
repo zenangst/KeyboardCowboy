@@ -67,8 +67,8 @@ public actor ScriptCommandDispatcher {
     let output: String?
     if let executableShellArguments {
       output = try routes.reviewedShellFile(executableShellArguments)
-    } else if !usesLegacyDirectShell, !Command.ContextVariable.referenced(in: approvedSource).isEmpty {
-      let names = Set(Command.ContextVariable.referenced(in: approvedSource).map(\.rawValue))
+    } else if !usesLegacyDirectShell, case let references = Command.ContextVariable.referenced(inShell: approvedSource), !references.isEmpty {
+      let names = Set(references.map(\.rawValue))
       guard names == Set(environment.keys), environment.values.allSatisfy({ !$0.isEmpty && !$0.utf8.contains(0) })
       else { throw CocoaError(.executableLoad) }
 

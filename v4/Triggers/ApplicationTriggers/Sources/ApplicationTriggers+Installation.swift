@@ -74,7 +74,7 @@ public extension ApplicationTriggers {
 
       let transition: Transition
       switch change {
-      case .runningApplications(let current):
+      case let .runningApplications(current, _):
         transition = .runningApplications(previous: baseline.runningBundleIdentifiers, current: current)
         baseline.runningBundleIdentifiers = current
       case .frontmostApplication(let current):
@@ -82,7 +82,12 @@ public extension ApplicationTriggers {
         baseline.frontmostBundleIdentifier = current
       }
       self.baseline = baseline
-      let matches = ApplicationTriggers.match(transition, rules: rules, enabledModeIDs: enabledModeIDs())
+      var matches = ApplicationTriggers.match(transition, rules: rules, enabledModeIDs: enabledModeIDs())
+      if case let .runningApplications(_, observed) = change {
+        for index in matches.indices where matches[index].context == .launched {
+          matches[index].launchIdentity = observed[matches[index].bundleIdentifier]
+        }
+      }
       if !matches.isEmpty { onMatches(matches) }
     }
   }

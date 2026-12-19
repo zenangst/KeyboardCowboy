@@ -172,8 +172,16 @@ struct MixedScriptTests {
     #expect(InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: address, commandID: "s") == nil)
   }
 
-  @Test func `mixed inline shells require individual approvals before any command runs and preserve order`() async throws {
-    let fixture = try await Fixture()
+  @Test(arguments: [
+    Fixture.firstSource, "cat <<'LITERAL'\n$DIRECTORY\nLITERAL\ncat <<EXPAND\n'$FILEPATH'\nEXPAND",
+    "cat <\\\n<'LITERAL'\n$DIRECTORY\nLITERAL\ncat <\\\n<EXPAND\n'$FILEPATH'\nEXPAND",
+    "cat <<-\\\n  'LITERAL'\n\t$DIRECTORY\n\tLITERAL\ncat <<-\\\n\tEXPAND\n\t'$FILEPATH'\n\tEXPAND",
+    "cat <<EOF\n'$FILEPATH'\nE\\\nOF\necho '$DIRECTORY'",
+    "printf '%s' $FILE\\\nPATH_SUFFIX \"$FILE\\\nPATH\"",
+    #"echo "`printf '%s' '$DIRECTORY' "$FILEPATH"`""#,
+  ])
+  func `mixed inline shells require individual approvals before any command runs and preserve order`(firstSource: String) async throws {
+    let fixture = try await Fixture(firstSource: firstSource)
     let recorder = Recorder()
     let documentAvailable = OSAllocatedUnfairLock(initialState: false)
     let value = "/tmp/a b;$(printf injected)"
@@ -183,7 +191,7 @@ struct MixedScriptTests {
       makeScriptDispatcher: {
         var routes = Self.fakeRoutes()
         routes.contextShell = { source, environment in
-          #expect(source == Fixture.firstSource && environment == ["FILEPATH": value])
+          #expect(source == firstSource && environment == ["FILEPATH": value])
           recorder.record("first shell")
           return nil
         }
@@ -517,14 +525,16 @@ struct MixedScriptTests {
     let location: ConfigurationLocation
     let document: ConfigurationDocument
 
-    @MainActor init(keyboardBundle: String? = nil, shared: Bool = false, repeatEnabled: Bool = false, owner: Bool = true, family: String? = nil) async throws {
+    @MainActor init(keyboardBundle: String? = nil, shared: Bool = false, repeatEnabled: Bool = false, owner: Bool = true,
+                    family: String? = nil, firstSource: String = Fixture.firstSource) async throws
+    {
       let path = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
       defer { free(path) }
       home = URL(filePath: String(cString: path)).appending(path: UUID().uuidString)
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
-      let first = try Self.script(id: "first", source: Self.firstSource)
+      let first = try Self.script(id: "first", source: firstSource)
       let open = #"{"openCommand":{"path":"\#(Self.destination)","meta":{"id":"open","name":"Open","enabled":true}}}"#
       let second = try Self.script(id: "second", source: Self.secondSource)
       let rule = shared ? "" : keyboardBundle.map { #""rule":{"allowedBundleIdentifiers":["\#($0)"]},"# } ?? ""

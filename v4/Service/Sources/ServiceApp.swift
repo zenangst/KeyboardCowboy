@@ -21,10 +21,12 @@ struct ServiceApp: App {
       if !modes.isEmpty {
         Menu("Session Modes") {
           Text("Changes mode state only. No scripts run.")
+          Text("Active until this menu session ends")
           ForEach(modes) { mode in
             Button(mode.enabled ? "Disable \(mode.name)" : "Enable \(mode.name)") {
               delegate.toggleSessionMode(mode)
             }
+            .accessibilityHint(mode.enabled ? "" : "Active until this menu session ends")
           }
         }
       }
