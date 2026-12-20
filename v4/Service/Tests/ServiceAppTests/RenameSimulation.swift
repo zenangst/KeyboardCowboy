@@ -2,7 +2,7 @@ import Commands
 import Configuration
 import Foundation
 
-/// Single-use, injected evidence only. A new sheet and an AX identifier cannot establish a rename session.
+/// Test-only, single-use evidence. A new sheet and an AX identifier cannot establish a rename session.
 final class RenameSimulation {
   typealias Control = XcodeChainSimulation.Control
   typealias Key = Command.KeyboardSequence.LayoutPlayback.Key

@@ -59,6 +59,28 @@ import Testing
   }
 }
 
+@Test @MainActor func `Window System edits preserve row identity and reject stale saves`() async throws {
+  try await withCommandDraft { configuration, location, draft, neighborID in
+    try await configuration.saveWindowSystem(draft, commandID: nil, kind: .fillAllOpenWindows)
+    let row = try #require(configuration.selectedWorkflow?.commands.last)
+    #expect(row.editableWindowSystem?.kind == .fillAllOpenWindows)
+    #expect(configuration.canStartCommandDraft(for: row))
+
+    let edit = try #require(configuration.renameDraft())
+    try await configuration.saveWindowSystem(edit, commandID: row.id, kind: .minimizeAllOpenWindows)
+    let saved = try ConfigurationReader.load(from: location.url)
+    let workflow = try #require(try saved.file?.workflow(at: draft.address))
+    #expect(workflow.commands.last?.id == row.id)
+    #expect(workflow.commands.last?.editableWindowSystem?.kind == .minimizeAllOpenWindows)
+    #expect(workflow.commands.first { $0.id == neighborID }?.isEffectivelyEnabled == false)
+    #expect(!configuration.canStartCommandDraft(for: row))
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await configuration.saveWindowSystem(edit, commandID: row.id, kind: .fillAllOpenWindows)
+    }
+    #expect(try ConfigurationReader.read(from: location.url) == saved.source)
+  }
+}
+
 enum ExternalCommandChange: CaseIterable {
   case edited, deleted, duplicated, replaced
 }

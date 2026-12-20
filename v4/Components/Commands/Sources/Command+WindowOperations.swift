@@ -63,7 +63,7 @@ public extension Command {
   }
 
   struct WindowSystem: MetaDataProviding {
-    public enum Kind: String, Codable, Sendable { case fillAllOpenWindows, minimizeAllOpenWindows }
+    public enum Kind: String, CaseIterable, Codable, Sendable { case fillAllOpenWindows, minimizeAllOpenWindows }
 
     public let kind: Kind
     public var meta: Metadata

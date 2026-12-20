@@ -7,8 +7,9 @@ struct WindowSystemFields: View {
 
   var body: some View {
     Picker("Action", selection: $kind) {
-      Text(Command.WindowSystem.Kind.fillAllOpenWindows.actionLabel).tag(Command.WindowSystem.Kind.fillAllOpenWindows)
-      Text(Command.WindowSystem.Kind.minimizeAllOpenWindows.actionLabel).tag(Command.WindowSystem.Kind.minimizeAllOpenWindows)
+      ForEach(Command.WindowSystem.Kind.allCases, id: \.self) { action in
+        Text(action.actionLabel).tag(action)
+      }
     }
     .pickerStyle(.menu)
     .commandEditorFocus(initialFocus)

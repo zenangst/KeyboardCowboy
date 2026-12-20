@@ -118,10 +118,11 @@ let package = Package(
     ),
     .testTarget(name: "HostOpenTests", dependencies: ["HostOpen", "AppleScriptRuntime", "Commands"]),
     .testTarget(name: "ServiceAppTests", dependencies: [
-      "ServiceApp", "AccessibilitySystem", "Commands", "Configuration", "MachPortSystem", "WorkflowRuntime",
+      "ServiceApp", "AccessibilitySystem", "Commands", "Configuration", "HostInput", "KeyCodeSystem", "MachPortSystem", "WorkflowRuntime",
       .product(name: "ApplicationTriggers", package: "ApplicationTriggers"),
       .product(name: "KeyboardTriggers", package: "KeyboardTriggers"),
       .product(name: "ModifierRemappingFeature", package: "ModifierRemapping"),
+      .product(name: "MouseFeature", package: "Mouse"),
       .product(name: "ScriptingFeature", package: "Scripting"),
     ]),
   ],

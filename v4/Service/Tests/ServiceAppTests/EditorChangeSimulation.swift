@@ -6,6 +6,7 @@ import HostInput
 import KeyboardTriggers
 import KeyCodeSystem
 import MouseFeature
+@testable import ServiceApp
 
 /// Injected observations only. No AX lookup, event posting, or activation path.
 enum EditorChangeSimulation {
@@ -45,7 +46,8 @@ enum EditorChangeSimulation {
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, line: () -> Line?,
                        hit: (CGPoint) -> Hit?, menu: () throws -> Menu?, query: (String) throws -> [Item]?,
-                       perform: (Effect) -> Bool) rethrows -> Bool {
+                       perform: (Effect) -> Bool) rethrows -> Bool
+  {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial" || workflow.execution == "concurrent",
           (2 ... 3).contains(commands.count), case let .mouse(mouse) = commands[0].content,

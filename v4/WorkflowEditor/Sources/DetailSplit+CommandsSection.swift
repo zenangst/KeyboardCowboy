@@ -133,8 +133,9 @@ extension DetailSplit {
                 Button("Window Tiling") { editTiling(.left) }
                 Button("Window Management") { editWindowManagement(.center) }
                 Button("Tidy Windows") { editWindowTidy() }
-                Button("Fill All Open Windows") { editWindowSystem(.fillAllOpenWindows) }
-                Button("Minimize All Open Windows") { editWindowSystem(.minimizeAllOpenWindows) }
+                ForEach(Command.WindowSystem.Kind.allCases, id: \.self) { action in
+                  Button(action.actionLabel) { editWindowSystem(action) }
+                }
               }
               Menu("Input") {
                 Button("Insert Text") { editText() }

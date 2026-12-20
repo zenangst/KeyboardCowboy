@@ -1,6 +1,7 @@
 import Commands
 import Configuration
 import Foundation
+@testable import ServiceApp
 
 /// Offline evidence only. A matching control or a successful press alone is not a postcondition.
 enum XcodeChainSimulation {
@@ -63,7 +64,8 @@ enum XcodeChainSimulation {
   }
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: () -> State?, hit: (CGPoint) -> UUID?,
-                       perform: (Effect) -> Bool) -> Bool {
+                       perform: (Effect) -> Bool) -> Bool
+  {
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
     func plain(_ meta: Command.Metadata) -> Bool {
       meta.notification == nil && meta.variableName == nil && (meta.delay ?? 0) == 0

@@ -3,6 +3,7 @@ import Foundation
 import HostInput
 import KeyboardTriggers
 import KeyCodeSystem
+@testable import ServiceApp
 
 /// Isolated scratch slots. No event source, activation, persistence or live effects.
 @MainActor

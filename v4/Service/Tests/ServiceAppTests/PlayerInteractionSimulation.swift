@@ -2,6 +2,7 @@ import Commands
 import Configuration
 import Foundation
 import MouseFeature
+@testable import ServiceApp
 
 /// Offline only. All observations are injected; nil means incomplete evidence, not a miss.
 enum PlayerInteractionSimulation {
@@ -37,7 +38,8 @@ enum PlayerInteractionSimulation {
   }
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: (String) -> State?,
-                       focusedHit: (CGPoint) -> Player?, query: (String) -> [Item]?, perform: (Effect) -> Bool) -> Bool {
+                       focusedHit: (CGPoint) -> Player?, query: (String) -> [Item]?, perform: (Effect) -> Bool) -> Bool
+  {
     let rows = workflow.commands
     guard workflow.isEnabled, workflow.execution == "serial", rows.count == 6, rows.allSatisfy(\.isEffectivelyEnabled),
           Set(rows.map(\.id)).count == rows.count,
@@ -50,8 +52,8 @@ enum PlayerInteractionSimulation {
           [source, enter, exit].allSatisfy({ $0.isValid && $0.role == .wildcard }),
           [source.meta, left.meta, first.meta, second.meta, enter.meta, exit.meta].allSatisfy({
             ($0.delay ?? 0) == 0 && $0.notification == nil && $0.variableName == nil
-          }) else { return false }
-    guard !Task.isCancelled, let initial = observe(source.value), initial.menu == nil, initial.players.count == 1,
+          }),
+          !Task.isCancelled, let initial = observe(source.value), initial.menu == nil, initial.players.count == 1,
           let player = initial.players.first, player.window.id != 0, player.window.pid > 0,
           player.window.launchDate?.timeIntervalSinceReferenceDate.isFinite == true, initial.focusedPID == player.window.pid,
           player.frame.width > 5, player.frame.height > 5,

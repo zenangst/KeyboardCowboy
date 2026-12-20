@@ -45,12 +45,17 @@ enum KC {
          kc command run shortcut.run <uuid> [--output] [--json]
          kc command run mode.set <mode-id> [--json]
          kc command run mode.clear [--json]
-         kc command run space.next|space.previous [--wrap] [--json]
+         kc command run space.next [--wrap] [--json]
+         kc command run space.previous [--wrap] [--json]
          kc command run space.back [--json]
          kc command run space.desktop <number> [--json]
          kc command run window.move.to-desktop <number> [--json]
          kc command run system.notifications.dismiss [--json]
+         kc command run system.notifications.open|system.notifications.openDetails [--json]
          kc command run window.focus.last [--across-spaces] [--json]
+
+   Supported command IDs:
+     \(ServiceIPC.CommandID.allCases.map(\.rawValue).joined(separator: ", "))
 
   Bare numbers and list filters take positive native IDs in decimal.
   For display and space get, index:N selects a one-based position. Displays
@@ -95,6 +100,8 @@ enum KC {
   Both options require a Service that supports run tracking.
   Put these options and --json after the operands and command-specific options.
   --detach cannot be used with --output.
+  If a run outcome is unknown, do not resubmit the effect. When a run ID is
+  available, inspect it with `kc run status <run-id>`.
   To pass a run option as literal Text, put -- before it, e.g.:
     kc command run text.insert -- --json --detach
   """
@@ -438,7 +445,9 @@ enum KC {
           printJSON(response)
         }
       } else {
-        let runID = uncertainRunID.map { "\nRun ID: \($0.uuidString)" } ?? ""
+        let runID = uncertainRunID.map {
+          "\nRun ID: \($0.uuidString)\nDo not resubmit. Check with: kc run status \($0.uuidString)"
+        } ?? ""
         write(error.localizedDescription + runID, to: .standardError)
       }
       exit(error == .unavailable ? 3 : 4)

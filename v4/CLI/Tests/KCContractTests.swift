@@ -55,6 +55,12 @@ func helpIsAvailableOffline(topic: [String], flag: String) throws {
   #expect(result.stdout.contains("kc command run open.app.in-space <bundle-id> [--json]"))
   #expect(result.stdout.contains("kc run status <run-id> [--json]"))
   #expect(result.stdout.contains("kc run cancel <run-id> [--json]"))
+  #expect(result.stdout.contains("space.next [--wrap]"))
+  #expect(result.stdout.contains("space.previous [--wrap]"))
+  #expect(result.stdout.contains("window.focus.last [--across-spaces]"))
+  #expect(result.stdout.contains("system.notifications.open|system.notifications.openDetails"))
+  #expect(result.stdout.contains("kc run status <run-id>"))
+  #expect(result.stdout.contains("do not resubmit the effect"))
   #expect(result.stdout.contains("kc display list [--json]"))
   #expect(result.stdout.contains("kc display list --space <space-id> [--json]"))
   #expect(result.stdout.contains("kc display list --window <window-id> [--json]"))
@@ -124,6 +130,13 @@ func helpIsAvailableOffline(topic: [String], flag: String) throws {
   ["command", "run", "shortcut.run", "--output", "--json"],
   ["command", "run", "open.app", "--switch-space"],
   ["command", "run", "open.url", "--app", "com.example.fixture"],
+  ["command", "run", "open.app", "com.example.fixture", "--switch-space", "--switch-space"],
+  ["command", "run", "mode.clear", "extra"],
+  ["command", "run", "mode.clear", "--wrap"],
+  ["command", "run", "space.next", "extra"],
+  ["command", "run", "window.focus.last", "extra"],
+  ["command", "run", "window.focus.last", "--wrap"],
+  ["command", "run", "open.url", "https://example.com", "--app"],
   ["command", "run", "mode.set", "--json", "--json"],
   ["workflow", "run", "fixture", "--run-id", "not-a-uuid"],
   ["workflow", "run", "fixture", "--run-id", "--detach"],
@@ -149,6 +162,31 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   #expect(result.code == 2)
   #expect(result.stdout.isEmpty)
   #expect(result.stderr.hasPrefix("Usage:"))
+}
+
+@Test func commandDiscoveryAndParserStayAlignedOffline() throws {
+  let fixture = try EndpointFixture()
+  let help = try fixture.run(["--help"]).stdout
+  #expect(help.contains(ServiceIPC.CommandID.allCases.map(\.rawValue).joined(separator: ", ")))
+  let syntax = help.components(separatedBy: "kc command run ").dropFirst().compactMap { $0.split(separator: "\n").first }
+
+  for command in ServiceIPC.CommandID.allCases {
+    if command.requiresArgument {
+      let line = try #require(syntax.first { $0.prefix { $0 != " " }.split(separator: "|").contains(Substring(command.rawValue)) })
+      #expect(line.contains(" <"))
+      #expect(line.contains("--app ") == command.supportsApplicationBundleID)
+    }
+    let arguments = ["command", "run", command.rawValue]
+      + (command.requiresArgument ? ["fixture"] : []) + ["--json"]
+    let result = try fixture.runWithReply(arguments) { request in
+      #expect(request.commandID == command.rawValue)
+      #expect(request.commandArgument == (command.requiresArgument ? "fixture" : nil))
+      #expect(request.method == "command.run")
+      return .init(requestID: request.requestID, commandRun: .succeeded)
+    }
+    #expect(result.code == 0)
+    #expect(try result.decode().commandRun == .succeeded)
+  }
 }
 
 @Test(arguments: ["display", "space", "window"])
@@ -846,7 +884,7 @@ func inventorySelectorsPreserveFailuresWithoutFallingBack(arguments: [String], m
   #expect(silent.stdout.isEmpty && silent.stderr.isEmpty)
   let commands = try fixture.run(["command", "list", "--json"])
   #expect(commands.code == 0)
-  #expect(try commands.decode().commandList?.contains("open.file") == true)
+  #expect(try commands.decode().commandList == ServiceIPC.CommandID.allCases.map(\.rawValue))
 
   for (args, expected) in [
     (["workflow", "run", "denied"], ServiceIPC.Failure.accessibilityRequired),
@@ -1088,7 +1126,12 @@ func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
       #expect(try detached.decode().requestID == chosenRunID)
     } else {
       #expect(detached.stdout.isEmpty)
-      #expect(detached.stderr == "\(ServiceIPC.Failure.commandOutcomeUnknown.localizedDescription)\nRun ID: \(chosenRunID.uuidString)\n")
+      #expect(detached.stderr == """
+      \(ServiceIPC.Failure.commandOutcomeUnknown.localizedDescription)
+      Run ID: \(chosenRunID.uuidString)
+      Do not resubmit. Check with: kc run status \(chosenRunID.uuidString)
+
+      """)
     }
 
     let cancel = try fixture.runWithReply(["run", "cancel", chosenRunID.uuidString] + flags) { request in
@@ -1104,9 +1147,28 @@ func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
       #expect(object?["runID"] as? String == chosenRunID.uuidString)
     } else {
       #expect(cancel.stdout.isEmpty)
-      #expect(cancel.stderr.contains("Run ID: \(chosenRunID.uuidString)"))
+      #expect(cancel.stderr.contains("Do not resubmit. Check with: kc run status \(chosenRunID.uuidString)"))
     }
   }
+}
+
+@Test func unknownOutcomeUsesGeneratedRunIDForLookup() throws {
+  let fixture = try EndpointFixture()
+  var submittedID: UUID?
+  let result = try fixture.runWithReply(["command", "run", "window.focus.cycle-stack"]) { request in
+    submittedID = request.requestID
+    return .failed(.commandOutcomeUnknown, requestID: request.requestID)
+  }
+  let runID = try #require(submittedID).uuidString
+  #expect(result.code == 4)
+  #expect(result.stdout.isEmpty)
+  #expect(result.stderr.contains("Do not resubmit. Check with: kc run status \(runID)\n"))
+
+  let query = try fixture.runWithReply(["workflow", "list"]) { request in
+    .failed(.responseTooLarge, requestID: request.requestID)
+  }
+  #expect(query.code == 4)
+  #expect(query.stderr == ServiceIPC.Failure.responseTooLarge.localizedDescription + "\n")
 }
 
 @Test func shortcutOutputIsOptInAndKeepsEmptyOutputDistinctFromFailure() throws {

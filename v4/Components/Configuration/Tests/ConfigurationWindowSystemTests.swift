@@ -7,10 +7,9 @@ struct ConfigurationWindowSystemTests {
   private typealias Writer = ConfigurationWriter
   private typealias Kind = Command.WindowSystem.Kind
   private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
-  private static let actions: [Kind] = [.fillAllOpenWindows, .minimizeAllOpenWindows]
 
-  @Test(arguments: actions, [false, true])
-  private func `Window System saves both actions and requests review for assigned workflows`(
+  @Test(arguments: Kind.allCases, [false, true])
+  private func `Window System saves every action and requests review for assigned workflows`(
     kind: Kind, assigned: Bool,
   ) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -144,10 +144,23 @@ public extension ServiceIPC {
         do throws(Failure) {
           var windowFields: [WindowField]?
           var selector: String?
-          if method.isCurrentQuery || method.isIndexQuery || method.isOrderedQuery || method.isPositionQuery
-            || method.selectorIDField != nil {
+          if method != .inventoryProject {
             // Codable ignores unknown keys and treats null as missing. Require the exact request fields.
             var expectedKeys: Set = ["protocolVersion", "requestID", "method"]
+            // Leave required values and unsupported-method precedence to execution(for:).
+            switch method {
+            case .commandRun, .commandRunTracked, .commandRunInApp, .commandRunInAppTracked,
+                 .commandRunWithOutput, .commandRunWithOutputTracked, .commandRunDetached:
+              if request.commandID != nil { expectedKeys.insert("commandID") }
+              if request.commandArgument != nil { expectedKeys.insert("commandArgument") }
+              if request.applicationBundleID != nil { expectedKeys.insert("applicationBundleID") }
+            case .workflowRun, .workflowRunTracked, .workflowRunDetached, .editorWorkflowRun:
+              if request.workflowID != nil { expectedKeys.insert("workflowID") }
+              if request.configurationDigest != nil { expectedKeys.insert("configurationDigest") }
+            case .runStatus, .runCancel: expectedKeys.insert("runID")
+            case .windowList: expectedKeys.insert("windowScope")
+            default: break
+            }
             if let selectorID = method.selectorIDField { expectedKeys.insert(selectorID) }
             if method.isIndexQuery { expectedKeys.insert("index") }
             let hasSelector = method.isOrderedQuery || method == .displayPosition

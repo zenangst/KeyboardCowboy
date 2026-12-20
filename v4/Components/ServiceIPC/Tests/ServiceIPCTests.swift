@@ -1,6 +1,7 @@
 import Darwin
 import Dispatch
 import Foundation
+import os
 @testable import ServiceIPC
 import Testing
 
@@ -421,6 +422,48 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
     #expect(try ServiceIPC.runCommand(id, argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
     #expect(try ServiceIPC.runCommand(id, at: endpoint).error == .invalidRequest)
   }
+}
+
+@Test @MainActor func malformedApplicationTargetRequestsNeverDispatch() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  let dispatches = OSAllocatedUnfairLock(initialState: 0)
+  let server = try ServiceIPC.Server(at: endpoint, runCommand: { _, _, _, _ in
+    dispatches.withLock { $0 += 1 }
+    return .init(.succeeded)
+  }) { status }
+  defer { server.stop() }
+
+  let requests: [[String: Any]] = [
+    [:],
+    ["applicationBundleID": ""],
+    ["applicationBundleID": NSNull()],
+    ["commandID": "window.fill", "applicationBundleID": "com.example.app"],
+    ["applicationBundleID": "com.example.app", "workflowID": NSNull()],
+    ["applicationBundleID": "com.example.app", "extra": true],
+  ]
+  for var fields in requests {
+    let id = UUID()
+    fields["requestID"] = id.uuidString
+    fields["protocolVersion"] = ServiceIPC.protocolVersion
+    fields["method"] = "command.run-in-app"
+    if fields["commandID"] == nil {
+      fields["commandID"] = "open.url"
+      fields["commandArgument"] = "https://example.com/"
+    }
+    let descriptor = try ServiceIPC.Socket.open()
+    defer { close(descriptor) }
+    let deadline = DispatchTime.now() + .seconds(2)
+    try ServiceIPC.Socket.connect(descriptor, to: endpoint.socket, deadline: deadline)
+    var frame = try JSONSerialization.data(withJSONObject: fields)
+    frame.append(0x0A)
+    try ServiceIPC.Socket.sendFrame(frame, to: descriptor, deadline: deadline)
+    let bytes = try ServiceIPC.Socket.receive(descriptor, deadline: deadline)
+    let response = try JSONDecoder().decode(ServiceIPC.Response.self, from: bytes)
+    #expect(response.requestID == id)
+    #expect(response.error == .invalidRequest)
+  }
+  #expect(dispatches.withLock { $0 } == 0)
 }
 
 @Test func refusesToReplaceAnOrdinaryFileAtTheSocketPath() throws {

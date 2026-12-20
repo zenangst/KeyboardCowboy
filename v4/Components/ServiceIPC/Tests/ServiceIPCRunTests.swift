@@ -110,14 +110,14 @@ import Testing
 @Test @MainActor func sdkCanRecoverAKnownRunIDAfterLosingItsReply() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let recorded = OSAllocatedUnfairLock(initialState: UUID?.none)
+  let recorded = OSAllocatedUnfairLock(initialState: [UUID]())
   let server = try testPeer(at: endpoint) { request in
     switch request.method {
     case "workflow.run-tracked":
-      recorded.withLock { $0 = request.requestID }
+      recorded.withLock { $0.append(request.requestID) }
       return nil
     case "run.status":
-      guard let id = request.runID, id == recorded.withLock({ $0 }) else {
+      guard let id = request.runID, id == recorded.withLock({ $0.first }) else {
         return .failed(.runNotFound, requestID: request.requestID)
       }
 
@@ -133,6 +133,7 @@ import Testing
     try ServiceIPC.runWorkflow("workflow", requestID: id, at: endpoint)
   }
   #expect(try ServiceIPC.runStatus(id, at: endpoint).run == .init(id: id, state: .succeeded))
+  #expect(recorded.withLock { $0 } == [id])
 }
 
 @Test @MainActor func blockingRunsKeepTheirReplyShapeAndExposeTerminalOutcomes() throws {
