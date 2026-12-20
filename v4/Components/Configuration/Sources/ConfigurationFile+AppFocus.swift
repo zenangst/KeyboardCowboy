@@ -1,3 +1,4 @@
+import ApplicationCatalog
 import Commands
 
 public extension ConfigurationFile {
@@ -12,7 +13,8 @@ public extension ConfigurationFile {
 
     let name = "App Focus"
     // Preserve omitted defaults and keep the window option when its control is hidden.
-    let windowOption = bundleIdentifier == "*.*.current" && createNewWindow != (previous?.createNewWindow ?? true)
+    let isCurrent = bundleIdentifier == ApplicationCatalog.WildCard.current.rawValue
+    let windowOption = isCurrent && createNewWindow != (previous?.createNewWindow ?? true)
       ? createNewWindow : previous?.createNewWindow
     let hideOption = hideOtherApps != (previous?.hideOtherApps ?? false) ? hideOtherApps : previous?.hideOtherApps
     let command = Command.AppFocus(

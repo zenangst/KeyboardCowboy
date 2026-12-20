@@ -24,6 +24,7 @@ public extension Workspaces {
       frontmostBundleIdentifier: String? = nil,
       dynamicBundleIdentifiers: [String] = [],
       stageManagerEnabled: Bool = false,
+      windowManagerIDs: Set<String> = ApplicationCatalog.defaultWindowManagerIDs,
       onlyUnhide: Bool? = nil,
     ) -> [Step] {
       let runningIDs = Set(runningApplications.compactMap(\.bundleIdentifier))
@@ -89,7 +90,7 @@ public extension Workspaces {
         ))
       }
 
-      if !stageManagerEnabled, !runningIDs.contains("bobko.aerospace") {
+      if !stageManagerEnabled, runningIDs.isDisjoint(with: windowManagerIDs) {
         if let tiling { steps.append(.tiling(tiling)) }
         if hideOtherApps {
           steps.append(.hideAllApps(name: "Hide All Apps", delayMilliseconds: tiling == nil ? nil : 40))

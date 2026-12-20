@@ -290,13 +290,6 @@ public extension AccessibilitySystem {
       try relatedElement(kAXFocusedUIElementAttribute, of: application)
     }
 
-    /// Only compare native handles on their originating client's worker.
-    public struct WindowIdentity: @unchecked Sendable {
-      fileprivate let queue: DispatchQueue
-      fileprivate let application: Handle
-      fileprivate let window: Handle
-    }
-
     public func windowIdentity(_ window: Element) throws -> WindowIdentity {
       try WindowIdentity(queue: queue, application: handle(for: application), window: handle(for: window))
     }
@@ -305,18 +298,6 @@ public extension AccessibilitySystem {
       guard identity.queue === queue, try handle(for: application) == identity.application else { return false }
 
       return try handle(for: window) == identity.window
-    }
-
-    public struct PointerFocus: @unchecked Sendable {
-      fileprivate let window: WindowIdentity
-      fileprivate let element: Handle
-      fileprivate let range: NSRange?
-      fileprivate let bounds: CGRect?
-      fileprivate let editorFrame: CGRect?
-
-      func matches(_ root: Handle, on worker: DispatchQueue) -> Bool {
-        window.queue === worker && element == root
-      }
     }
 
     /// Pin the source of a relative click without reading the editor's text.
@@ -344,12 +325,6 @@ public extension AccessibilitySystem {
 
       return current.element == source.element && current.range == source.range && current.bounds == source.bounds &&
         current.editorFrame == source.editorFrame
-    }
-
-    public struct RowMenuSource: @unchecked Sendable {
-      fileprivate let focus: PointerFocus
-      fileprivate let row: Handle
-      fileprivate let point: CGPoint
     }
 
     /// Only a selected row hit at both the caret and gutter can supply row-specific menu evidence.
@@ -399,17 +374,6 @@ public extension AccessibilitySystem {
             try focusedWindow() == window else { return nil }
 
       return menu
-    }
-
-    /// Session-local AX observations, not evidence of click causality or permission to act.
-    public struct PlayerEvidence: Equatable {
-      fileprivate let window, player, parent: Element
-      fileprivate let pid: pid_t
-      fileprivate let document: Data
-      fileprivate let description: String
-      fileprivate let role: Role
-      public let frame: CGRect
-      fileprivate(set) var menu: Element?
     }
 
     public func focusedPlayer(description: String) throws -> PlayerEvidence? {
@@ -606,14 +570,6 @@ public extension AccessibilitySystem {
         focusedWindow() == original && owns(original) && attachedSheets(of: original).isEmpty && isCurrent()
     }
 
-    public struct TabTransition: @unchecked Sendable {
-      fileprivate let window: WindowIdentity
-      fileprivate let group: Handle
-      fileprivate let tab: Handle
-      fileprivate let previousPane: Handle
-      fileprivate let title: String
-    }
-
     /// A menu title alone cannot establish which pane owns a button.
     private func namedTab(_ title: String, in window: Element, selected: Bool, owns: (Element) throws -> Bool) throws -> (Element, Element)? {
       guard try focusedWindow() == window, try owns(window), try attachedSheets(of: window).isEmpty else { return nil }
@@ -683,16 +639,6 @@ public extension AccessibilitySystem {
       return true
     }
 
-    /// Opaque across transactions. Only the originating client's serial worker can compare the handle.
-    public struct TextFocus: @unchecked Sendable {
-      fileprivate let queue: DispatchQueue
-      fileprivate let application: Handle
-      fileprivate let field: Handle
-      fileprivate let window: Handle
-      fileprivate var selection: String?
-      fileprivate var selectionRange: NSRange?
-    }
-
     private func ownsTextFocus(_ field: Element, in window: Element) throws -> Bool {
       let pid = try processIdentifier(of: application)
       return try processIdentifier(of: window) == pid && processIdentifier(of: field) == pid &&
@@ -736,57 +682,10 @@ public extension AccessibilitySystem {
       return focus
     }
 
-    public struct AddressTransition: @unchecked Sendable {
-      public let id = UUID()
-      fileprivate let profile: UUID
-      fileprivate let source: WindowIdentity
-      fileprivate let field: Handle
-      fileprivate let windows: Set<Handle>
-    }
-
     private func uniqueWindowHandles() throws -> Set<Handle>? {
       let handles = try windows(limit: 128).map { try handle(for: $0) }
       let unique = Set(handles)
       return unique.count == handles.count ? unique : nil
-    }
-
-    struct SearchTransition: @unchecked Sendable {
-      enum Command { case openQuickly, spotlight }
-      typealias Process = (pid: pid_t, launchDate: Date)
-      typealias Destination = (request: UUID, command: Command, process: Process, window: Element, field: Element)
-
-      let id = UUID()
-      fileprivate let command: Command
-      fileprivate let process: Process
-      fileprivate let queue: DispatchQueue
-      fileprivate let application: Handle
-      fileprivate let windows: Set<Handle>
-      fileprivate let field: Handle?
-    }
-
-    struct SpotlightCopy {
-      typealias Version = (board: UUID, changeCount: Int)
-      typealias Receipt = (request: UUID, writer: SearchTransition.Process, version: Version)
-
-      let id = UUID()
-      fileprivate let source: SearchTransition.Process
-      fileprivate let expected: Version
-      fileprivate let selection: String
-
-      // A change count and matching bytes alone cannot identify the writer.
-      func matches(currentProcess: () -> SearchTransition.Process?, isCurrent: () -> Bool,
-                   version: () -> Version?, receipt: () -> Receipt?, utf8Items: () -> [Data]?) -> Bool {
-        func owned() -> Bool {
-          guard isCurrent(), let process = currentProcess(), process == source,
-                let evidence = receipt(), evidence.request == id, evidence.writer == source, evidence.version == expected,
-                let current = version(), current == expected else { return false }
-
-          return isCurrent()
-        }
-        guard owned(), let items = utf8Items(), items.count == 1, items[0].elementsEqual(selection.utf8) else { return false }
-
-        return owned()
-      }
     }
 
     func pendingSpotlightCopy(from focus: TextFocus, currentProcess: () -> SearchTransition.Process?,

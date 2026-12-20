@@ -1,19 +1,19 @@
+import ApplicationCatalog
+
 public extension ApplicationSystem.BundleIdentifier {
-  enum WildCard: String, Codable, Sendable, CaseIterable {
-    case any = "*.*.*"
-    case current = "*.*.current"
-    case previous = "*.*.previous"
+  typealias WildCard = ApplicationCatalog.WildCard
+}
 
-    public var bundleIdentifier: ApplicationSystem.BundleIdentifier {
-      ApplicationSystem.BundleIdentifier(rawValue)
-    }
+public extension ApplicationCatalog.WildCard {
+  var bundleIdentifier: ApplicationSystem.BundleIdentifier {
+    ApplicationSystem.BundleIdentifier(rawValue)
+  }
 
-    public static func == (lhs: WildCard, rhs: ApplicationSystem.BundleIdentifier) -> Bool {
-      lhs.bundleIdentifier == rhs
-    }
+  static func == (lhs: Self, rhs: ApplicationSystem.BundleIdentifier) -> Bool {
+    lhs.bundleIdentifier == rhs
+  }
 
-    public static func == (lhs: ApplicationSystem.BundleIdentifier, rhs: WildCard) -> Bool {
-      lhs == rhs.bundleIdentifier
-    }
+  static func == (lhs: ApplicationSystem.BundleIdentifier, rhs: Self) -> Bool {
+    lhs == rhs.bundleIdentifier
   }
 }

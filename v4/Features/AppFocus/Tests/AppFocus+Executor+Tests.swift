@@ -95,14 +95,15 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   #expect(delays == Array(repeating: .milliseconds(activated ? 50 : 10), count: 10))
 }
 
-@Test(arguments: [false, true])
-@MainActor func aerospaceSuppressesLayoutAndFocusChangeAfterHidePreventsTiling(aerospace: Bool) async throws {
+@Test(arguments: ["unrelated", "bobko.aerospace", "custom.fork"])
+@MainActor func `window manager suppresses layout and focus change after hide prevents tiling`(manager: String) async throws {
   var frontmost = target
   var opened = false
   var hidden = false
   let executor = AppFocus.Executor(
+    windowManagerIDs: ApplicationCatalog.defaultWindowManagerIDs.union(["custom.fork"]),
     snapshot: {
-      let running = aerospace ? [target, .init(bundleIdentifier: "bobko.aerospace", pid: 77)] : [target]
+      let running = [target, .init(bundleIdentifier: manager, pid: 77)]
       return .init(frontmost: frontmost, running: running, windows: opened ? [window(1)] : [])
     },
     open: { _ in opened = true },
@@ -112,8 +113,8 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   )
   let result = try await executor.run(.init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill), catalog: [app])
   #expect(opened)
-  #expect(hidden != aerospace)
-  #expect(result == (aerospace ? .completed : .focusChanged))
+  #expect(hidden == (manager == "unrelated"))
+  #expect(result == (manager == "unrelated" ? .focusChanged : .completed))
 }
 
 @Test @MainActor func missingTargetAndCancelledWaitDoNotRunLayoutEffects() async throws {

@@ -18,15 +18,15 @@ public extension AppFocus {
       self.tiling = tiling
     }
 
-    var targetsCurrent: Bool { bundleIdentifier == "*.*.current" }
+    var targetsCurrent: Bool { bundleIdentifier == ApplicationCatalog.WildCard.current.rawValue }
 
     func resolve(
       catalog: [ApplicationCatalog.Application], current: ApplicationCatalog.Application?,
       previous: ApplicationCatalog.Application?,
     ) -> ApplicationCatalog.Application? {
       switch bundleIdentifier {
-      case "*.*.current": current
-      case "*.*.previous": previous
+      case ApplicationCatalog.WildCard.current.rawValue: current
+      case ApplicationCatalog.WildCard.previous.rawValue: previous
       default: catalog.first { $0.bundleIdentifier == bundleIdentifier }
       }
     }

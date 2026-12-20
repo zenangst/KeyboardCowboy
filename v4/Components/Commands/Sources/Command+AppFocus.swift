@@ -1,3 +1,5 @@
+import ApplicationCatalog
+
 public extension Command {
   /// The supported subset of the legacy bundled App Focus command.
   struct AppFocus: MetaDataProviding {
@@ -31,8 +33,8 @@ public extension Command {
 
     public var target: Target {
       switch bundleIdentifier {
-      case "*.*.current": .current
-      case "*.*.previous": .previous
+      case ApplicationCatalog.WildCard.current.rawValue: .current
+      case ApplicationCatalog.WildCard.previous.rawValue: .previous
       default: .application(bundleIdentifier)
       }
     }

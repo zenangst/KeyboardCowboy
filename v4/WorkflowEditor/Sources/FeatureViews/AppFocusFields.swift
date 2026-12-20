@@ -29,8 +29,8 @@ struct AppFocusFields: View {
 
     var bundleIdentifier: String? {
       switch target {
-      case .current: return "*.*.current"
-      case .previous: return "*.*.previous"
+      case .current: return ApplicationCatalog.WildCard.current.rawValue
+      case .previous: return ApplicationCatalog.WildCard.previous.rawValue
       case .application:
         guard let identifier = application?.bundleIdentifier, identifier.utf8.count <= 255 else { return nil }
 

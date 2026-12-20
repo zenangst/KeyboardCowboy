@@ -9,6 +9,7 @@ public extension AppFocus {
     }
 
     private let snapshot: @MainActor () -> Snapshot
+    private let windowManagerIDs: Set<String>
     private let open: @MainActor (ApplicationCatalog.Application) async throws -> Void
     private let activateAll: @MainActor (Snapshot.Process) async throws -> Void
     private let hideOtherApps: @MainActor (Snapshot.Process) async throws -> Void
@@ -18,6 +19,7 @@ public extension AppFocus {
     /// Adapters own native effects; revalidate the supplied process before a
     /// side effect if the adapter suspends. Tiling is direct, not a Fill toggle.
     public init(
+      windowManagerIDs: Set<String> = ApplicationCatalog.defaultWindowManagerIDs,
       snapshot: @escaping @MainActor () -> Snapshot,
       open: @escaping @MainActor (ApplicationCatalog.Application) async throws -> Void,
       activateAll: @escaping @MainActor (Snapshot.Process) async throws -> Void,
@@ -25,6 +27,7 @@ public extension AppFocus {
       tile: @escaping @MainActor (WindowFeature.Window.Tiling.Action, Snapshot.Process) async throws -> Void,
       sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) {
+      self.windowManagerIDs = windowManagerIDs
       self.snapshot = snapshot
       self.open = open
       self.activateAll = activateAll
@@ -63,7 +66,7 @@ public extension AppFocus {
       }) else { return .noEligibleWindows }
       guard ready.frontmost == target else { return .focusChanged }
 
-      if ready.running.contains(where: { $0.bundleIdentifier == "bobko.aerospace" }) { return .completed }
+      if ready.running.contains(where: { windowManagerIDs.contains($0.bundleIdentifier) }) { return .completed }
 
       try Task.checkCancellation()
       if request.hideOtherApps {

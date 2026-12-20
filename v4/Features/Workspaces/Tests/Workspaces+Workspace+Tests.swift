@@ -137,6 +137,9 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
   let steps = workspace.expand(catalog: catalog("One"), runningApplications: aeroSpace)
   #expect(apps(steps) == [App("One", .open, "Activate One", wait)])
   #expect(steps.count == 1)
+  #expect(workspace.expand(
+    catalog: catalog("One"), runningApplications: [running("custom.fork", 1)], windowManagerIDs: ["custom.fork"],
+  ) == steps)
   #expect(Workspace(applications: [.init("Unknown")], hideOtherApps: true).expand(catalog: [], runningApplications: [])
     == [.hideAllApps(name: "Hide All Apps", delayMilliseconds: nil)])
 }
