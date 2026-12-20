@@ -7,7 +7,11 @@ import Testing
 import UserSpace
 
 @Test @MainActor func legacyAddToStageFallsBackToOrdinaryOpen() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["addToStage","waitForAppToLaunch","hidden"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["addToStage","waitForAppToLaunch","hidden"],"meta":{"id":"saved-command",\#
+  "name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   #expect(command.modifiers == [.waitForAppToLaunch, .hidden])
 
@@ -27,14 +31,15 @@ import UserSpace
     continuation.yield("launch")
     return ApplicationSystem.RunningApplication(.testing(identifier))
   })) {
-    try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(runningApplicationsLookup: { requested in
-      #expect(requested == identifier)
-      continuation.yield("lookup")
-      return []
-    })) {
-      let result = try await executor.execute(command, cgEventType: nil, snapshot: initial)
-      #expect(result !== initial)
-    }
+    try await ApplicationSystem.RunningApplication.Testing.$mock
+      .withValue(.init(runningApplicationsLookup: { requested in
+        #expect(requested == identifier)
+        continuation.yield("lookup")
+        return []
+      })) {
+        let result = try await executor.execute(command, cgEventType: nil, snapshot: initial)
+        #expect(result !== initial)
+      }
   }
 
   continuation.finish()

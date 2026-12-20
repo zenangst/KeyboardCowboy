@@ -39,15 +39,22 @@ private func fixture() throws -> ModifierRemapInput {
   let down = try input.receive(code: source, type: .keyDown, repeat: false, flags: [], at: .zero)
   #expect(down == .init(forwardsInput: false))
   let up = try input.receive(code: source, type: .keyUp, repeat: false, flags: [], at: .milliseconds(30))
-  #expect(up == .init(output: [.init(keyCode: source, phase: .down), .init(keyCode: source, phase: .up)],
-                      forwardsInput: false))
+  #expect(up == .init(
+    output: [.init(keyCode: source, phase: .down), .init(keyCode: source, phase: .up)],
+    forwardsInput: false
+  ))
 }
 
 @Test func `service remap projects early chord and disabling drops stale escape release`() throws {
   var input = try fixture()
   _ = try input.receive(code: source, type: .keyDown, repeat: false, flags: [], at: .zero)
-  let chord = try input.receive(code: UInt16(kVK_ANSI_A), type: .keyDown, repeat: false,
-                                flags: [.maskShift], at: .milliseconds(30))
+  let chord = try input.receive(
+    code: UInt16(kVK_ANSI_A),
+    type: .keyDown,
+    repeat: false,
+    flags: [.maskShift],
+    at: .milliseconds(30)
+  )
   #expect(chord.output == [.init(keyCode: control.keyCode, phase: .down)])
   #expect(chord.forwardsInput)
   let pressed = physicalControl.union(.maskShift)
@@ -128,17 +135,32 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
   for event in input.session.advance(to: .milliseconds(200)) {
     try input.submit(event) { _, flags in #expect(flags == physicalControl) }
   }
-  let down = try input.receive(code: control.keyCode, type: .flagsChanged, repeat: false,
-                               flags: physicalControl, at: .milliseconds(300))
+  let down = try input.receive(
+    code: control.keyCode,
+    type: .flagsChanged,
+    repeat: false,
+    flags: physicalControl,
+    at: .milliseconds(300)
+  )
   #expect(!down.forwardsInput)
-  let release = try input.receive(code: source, type: .keyUp, repeat: false, flags: physicalControl,
-                                  at: .milliseconds(400))
+  let release = try input.receive(
+    code: source,
+    type: .keyUp,
+    repeat: false,
+    flags: physicalControl,
+    at: .milliseconds(400)
+  )
   for event in release.output {
     try input.submit(event) { _, _ in Issue.record("Do not post a release while physical Control is held") }
   }
   #expect(!input.logicalControl)
-  let up = try input.receive(code: control.keyCode, type: .flagsChanged, repeat: false,
-                             flags: [], at: .milliseconds(500))
+  let up = try input.receive(
+    code: control.keyCode,
+    type: .flagsChanged,
+    repeat: false,
+    flags: [],
+    at: .milliseconds(500)
+  )
   #expect(up.forwardsInput)
 }
 
@@ -170,7 +192,13 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
   _ = try input.receive(code: source, type: .keyDown, repeat: false, flags: [], at: .zero)
   input.reset(held: [], flags: [])
 
-  let down = try input.receive(code: UInt16(kVK_ANSI_A), type: .keyDown, repeat: false, flags: [], at: .milliseconds(10))
+  let down = try input.receive(
+    code: UInt16(kVK_ANSI_A),
+    type: .keyDown,
+    repeat: false,
+    flags: [],
+    at: .milliseconds(10)
+  )
   let up = try input.receive(code: UInt16(kVK_ANSI_A), type: .keyUp, repeat: false, flags: [], at: .milliseconds(20))
   #expect(down.forwardsInput)
   #expect(up.forwardsInput)
@@ -192,8 +220,14 @@ func `Running Keyboard Cowboy v3 blocks modifier remap opt-in`() {
   var matches: [String] = []
   var submitted: [Remap.Event] = []
 
-  func route(_ key: UInt16, down: Bool, at milliseconds: Int, repeat isRepeat: Bool = false,
-             tag: Int64 = 0, servicePID: Bool = false) throws -> CGEvent? {
+  func route(
+    _ key: UInt16,
+    down: Bool,
+    at milliseconds: Int,
+    repeat isRepeat: Bool = false,
+    tag: Int64 = 0,
+    servicePID: Bool = false
+  ) throws -> CGEvent? {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
     event.flags = []
     event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
@@ -241,10 +275,21 @@ private final class EscapeFixture {
   let router = MachPortSystem.EventRouter(syntheticSignature: KeyboardActivation.syntheticSignature)
 
   init() {
-    _ = escape.session.updateRule(.init(source: .escape, tapKeyCode: ModifierRemapInput.source, holdModifier: .leftControl, holdDuration: .milliseconds(200)))
+    _ = escape.session.updateRule(.init(
+      source: .escape,
+      tapKeyCode: ModifierRemapInput.source,
+      holdModifier: .leftControl,
+      holdDuration: .milliseconds(200)
+    ))
   }
 
-  func send(_ code: UInt16, _ phase: ModifierRemapping.Event.Phase, _ milliseconds: Int, flags: CGEventFlags = [], timestamp: UInt64? = nil) throws -> Bool {
+  func send(
+    _ code: UInt16,
+    _ phase: ModifierRemapping.Event.Phase,
+    _ milliseconds: Int,
+    flags: CGEventFlags = [],
+    timestamp: UInt64? = nil
+  ) throws -> Bool {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: phase != .up))
     event.flags = flags
     if let timestamp { event.timestamp = timestamp }

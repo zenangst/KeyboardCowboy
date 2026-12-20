@@ -9,8 +9,10 @@ import Testing
   func row(_ root: String, _ key: String) -> String {
     """
     {"id":"\(key)","name":"Show \(key)","execution":"serial","commands":[{"menuBarCommand":{
-      "meta":{"enabled":true,"id":"command-\(key)","name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]
-    }}],"trigger":{"keyboardShortcuts":{"holdDuration":0.1,"allowRepeat":false,"shortcuts":[{"key":"\(root)"},{"key":"\(key)"}]}}}
+      "meta":{"enabled":true,"id":"command-\(key)","name":""},"tokens":[{"menuItem":{"name":"View"}},\
+    {"menuItem":{"name":"Show"}}]
+    }}],"trigger":{"keyboardShortcuts":{"holdDuration":0.1,"allowRepeat":false,"shortcuts":[{"key":"\(root)"},\
+    {"key":"\(key)"}]}}}
     """
   }
   let json = """
@@ -30,7 +32,8 @@ import Testing
   #expect(preview.shortcuts == ["a → b — Show b", "a → c — Show c"])
   #expect(preview.file.requiresActivationReview && preview.file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
   #expect(preview.file.configurations[0].groups[0].workflows[2].importedKeyboardRoute == nil)
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(preview.file.encoded()))
+  let approved = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(preview.file.encoded()))
   let reviewed = try #require(approved.document.file)
   #expect(Set(reviewed.approvedImportedKeyboardRoutes(layout: layout).keys) == ["b", "c"])
   for index in 0 ... 1 {
@@ -53,7 +56,8 @@ func `physical layout conversion preserves the archive and rejects a competing m
   func menu(_ id: String, _ key: String) -> String {
     """
     {"id":"\(id)","name":"\(id)","execution":"concurrent","commands":[{"menuBarCommand":{
-      "meta":{"enabled":true,"id":"command-\(id)","name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]
+      "meta":{"enabled":true,"id":"command-\(id)","name":""},"tokens":[{"menuItem":{"name":"View"}},\
+    {"menuItem":{"name":"Show"}}]
     }}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\(key)","modifiers":["r@"]}]}}}
     """
   }
@@ -77,7 +81,8 @@ func `physical layout conversion preserves the archive and rejects a competing m
   }
   let staged = try #require(preview.staged)
   #expect(staged.requiresActivationReview && staged.approvedImportedKeyboardRoutes(layout: target).isEmpty)
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
+  let approved = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
   var reviewed = try #require(approved.document.file)
   #expect(try reviewed.workflow(at: address).trigger?.source == file.workflow(at: address).trigger?.source)
   #expect(reviewed.approvedImportedKeyboardRoutes(layout: target)["first"]?.keys.first?.code == 30)
@@ -92,8 +97,10 @@ func `physical layout conversion preserves the archive and rejects a competing m
   let json = """
   [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["org.example.App"]},
     "workflows":[{"id":"w","name":"Indent","execution":"concurrent","commands":[
-      {"menuBarCommand":{"meta":{"enabled":false,"id":"menu","name":""},"tokens":[{"menuItem":{"name":"Format"}},{"menuItem":{"name":"Indent"}}]}},
-      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö","modifiers":["r@"]}]}}},
+      {"menuBarCommand":{"meta":{"enabled":false,"id":"menu","name":""},"tokens":[{"menuItem":{"name":"Format"}},\
+  {"menuItem":{"name":"Indent"}}]}},
+      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö",\
+  "modifiers":["r@"]}]}}},
       "meta":{"enabled":true,"id":"key","name":""}}}
     ],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"8","modifiers":["~","@"]}]}}}]}]}]
   """
@@ -106,7 +113,8 @@ func `physical layout conversion preserves the archive and rejects a competing m
   let target = try await KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
   let preview = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
   let staged = try #require(preview.staged)
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
+  let approved = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
   var reviewed = try #require(approved.document.file)
   let rows = try reviewed.workflow(at: address).commands
   #expect(try rows.map(\.legacyPayload?.source) == file.workflow(at: address).commands.map(\.legacyPayload?.source))

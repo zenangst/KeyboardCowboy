@@ -63,8 +63,12 @@ enum XcodeChainSimulation {
     case close(Destination, Command.KeyboardSequence.LayoutPlayback.Key)
   }
 
-  static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: () -> State?, hit: (CGPoint) -> UUID?,
-                       perform: (Effect) -> Bool) -> Bool {
+  static func simulate(
+    _ workflow: ConfigurationDocument.Workflow,
+    observe: () -> State?,
+    hit: (CGPoint) -> UUID?,
+    perform: (Effect) -> Bool
+  ) -> Bool {
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
     func plain(_ meta: Command.Metadata) -> Bool {
       meta.notification == nil && meta.variableName == nil && (meta.delay ?? 0) == 0
@@ -79,7 +83,8 @@ enum XcodeChainSimulation {
 
     func advance(_ effect: Effect, from before: State) -> State? {
       guard observe() == before, !Task.isCancelled, perform(effect), !Task.isCancelled,
-            let after = observe(), after.destination.valid, !after.sheet, after.expectedResults == original.expectedResults,
+            let after = observe(), after.destination.valid, !after.sheet,
+            after.expectedResults == original.expectedResults,
             after == observe() else { return nil }
 
       return after
@@ -90,7 +95,8 @@ enum XcodeChainSimulation {
       }
       guard matches.count == 1, let control = matches.first, control.owner == state.destination,
             state.controls.count(where: { $0.id == control.id }) == 1,
-            control.container == container, control.enabled, control.role == .staticText || control.pressable else { return nil }
+            control.container == container, control.enabled,
+            control.role == .staticText || control.pressable else { return nil }
 
       return control
     }
@@ -104,7 +110,8 @@ enum XcodeChainSimulation {
       if values == ["Commit", "Comment", "Amend"] {
         guard actions.map(\.property) == [.description, .title, .description],
               let head = original.expectedResults[rows[0].id], head != repository.head,
-              let comment = original.expectedResults[rows[1].id], head != comment, !repository.comments.contains(comment) else { return false }
+              let comment = original.expectedResults[rows[1].id], head != comment,
+              !repository.comments.contains(comment) else { return false }
 
         repository.head = head
         results.append(repository)
@@ -145,21 +152,26 @@ enum XcodeChainSimulation {
 
     let token = UUID()
     guard let opened = advance(.open(token, path), from: original),
-          let settings = opened.settings, settings.openedBy == token, settings.selector == nil, opened.repository == original.repository,
+          let settings = opened.settings, settings.openedBy == token, settings.selector == nil,
+          opened.repository == original.repository,
           !original.windows.contains(opened.destination.window.id),
           opened.windows == original.windows.union([opened.destination.window.id]),
           opened.destination.window == original.destination.window.replacingWindow(with: opened.destination.window.id),
-          opened.destination.generation == original.destination.generation, opened.destination.element != original.destination.element,
+          opened.destination.generation == original.destination.generation,
+          opened.destination.element != original.destination.element,
           let selector = unique(actions[0], in: opened, container: opened.destination.element),
           let point = selector.position, point.x.isFinite, point.y.isFinite,
-          !Task.isCancelled, hit(point) == selector.id, observe() == opened, !Task.isCancelled, hit(point) == selector.id,
+          !Task.isCancelled, hit(point) == selector.id, observe() == opened, !Task.isCancelled,
+          hit(point) == selector.id,
           let selected = advance(.clickText(selector, point), from: opened), selected.destination == opened.destination,
-          selected.windows == opened.windows, selected.repository == original.repository, let pane = selected.settings, pane.openedBy == token,
+          selected.windows == opened.windows, selected.repository == original.repository, let pane = selected.settings,
+          pane.openedBy == token,
           pane.selector == selector.id, pane.pane != settings.pane, pane.pane == expectedPane,
           let choice = unique(actions[1], in: selected, container: pane.pane), choice.id == expectedChoice,
           choice.id != selector.id, choice.id != pane.choice,
           let changed = advance(.press(choice), from: selected), changed.destination == opened.destination,
-          changed.windows == opened.windows, changed.controls == selected.controls, changed.repository == original.repository else { return false }
+          changed.windows == opened.windows, changed.controls == selected.controls,
+          changed.repository == original.repository else { return false }
 
     var expected = pane
     expected.choice = choice.id

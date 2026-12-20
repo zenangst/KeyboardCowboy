@@ -10,7 +10,10 @@ private actor ReleaseRecorder {
 }
 
 @Test @MainActor func consumerCanResolvePeekRelease() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"peek","meta":{"id":"saved-command","name":"Peek","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"peek","meta":{"id":"saved-command","name":"Peek","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let recorder = ReleaseRecorder()

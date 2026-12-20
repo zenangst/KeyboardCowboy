@@ -8,13 +8,19 @@ extension FrameOperation {
     let mode: WindowManagement.AnchorMode
     let minimumSize: CGSize?
 
-    init(direction: WindowManagement.Direction, displays: [WindowManagement.Display], padding: CGFloat,
-         mode: WindowManagement.AnchorMode = .nearest, minimumSize: CGSize? = nil) throws {
+    init(
+      direction: WindowManagement.Direction,
+      displays: [WindowManagement.Display],
+      padding: CGFloat,
+      mode: WindowManagement.AnchorMode = .nearest,
+      minimumSize: CGSize? = nil
+    ) throws {
       guard padding.isFinite, padding >= 0 else { throw WindowManagement.AnchorError.invalidPadding }
 
       if let minimumSize {
         guard minimumSize.width.isFinite, minimumSize.height.isFinite,
-              minimumSize.width >= 0, minimumSize.height >= 0 else { throw WindowManagement.AnchorError.invalidMinimumSize }
+              minimumSize.width >= 0,
+              minimumSize.height >= 0 else { throw WindowManagement.AnchorError.invalidMinimumSize }
       }
       self.direction = direction
       self.displays = displays
@@ -49,8 +55,12 @@ extension FrameOperation {
         .map { scale in
           let width = offset.x == 0 ? availableWidth : max(minimumWidth, (availableWidth * scale).rounded())
           let height = offset.y == 0 ? availableHeight : max(minimumHeight, (availableHeight * scale).rounded())
-          return CGRect(x: offset.x > 0 ? right - width : left, y: offset.y > 0 ? bottom - height : top,
-                        width: width, height: height)
+          return CGRect(
+            x: offset.x > 0 ? right - width : left,
+            y: offset.y > 0 ? bottom - height : top,
+            width: width,
+            height: height
+          )
         }
         .filter(WindowManagement.isUsable)
 

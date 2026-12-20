@@ -18,7 +18,12 @@ func compactKeyboardHasUniqueKeysWithinItsBounds(_ geometry: KeyCodeSystem.Keybo
     }
     return [
       CGRect(x: key.x, y: key.y, width: key.width, height: key.height / 2),
-      CGRect(x: key.x + key.lowerInset, y: key.y + key.height / 2, width: key.width - key.lowerInset, height: key.height / 2),
+      CGRect(
+        x: key.x + key.lowerInset,
+        y: key.y + key.height / 2,
+        width: key.width - key.lowerInset,
+        height: key.height / 2
+      ),
     ]
   }
   for index in rectangles.indices {

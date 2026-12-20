@@ -18,7 +18,11 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
   let replay = try #require(stream.claimReplay(at: deadline))
   #expect(replay == key)
   for action in [MachPortSystem.KeyboardEventPoster.KeyAction.down, .up] {
-    let event = try stream.poster.createEvent(keyCode: replay.keyCode, action: action, flags: .init(rawValue: replay.flags))
+    let event = try stream.poster.createEvent(
+      keyCode: replay.keyCode,
+      action: action,
+      flags: .init(rawValue: replay.flags)
+    )
     let routed = stream.route(event, at: deadline)
     #expect(routed.decision == nil && routed.event === event)
     #expect(routed.event?.flags.rawValue == key.flags)
@@ -93,7 +97,11 @@ private final class EventStream {
   func key(
     _ type: CGEventType, _ signature: KeyboardTriggers.Signature, at time: Duration, repeating: Bool = false,
   ) throws -> KeyboardTriggers.Decision {
-    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: type == .keyDown))
+    let event = try #require(CGEvent(
+      keyboardEventSource: nil,
+      virtualKey: signature.keyCode,
+      keyDown: type == .keyDown
+    ))
     event.flags = .init(rawValue: signature.flags)
     event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)
     let result = route(event, at: time)
@@ -110,7 +118,8 @@ private final class EventStream {
         session.cancelHold()
         return .passThrough
       }
-      guard let signature = KeyboardTriggers.Signature(eventKeyCode: snapshot.keyCode, flags: snapshot.flagsRawValue) else {
+      guard let signature = KeyboardTriggers.Signature(eventKeyCode: snapshot.keyCode, flags: snapshot.flagsRawValue)
+      else {
         return .passThrough
       }
 

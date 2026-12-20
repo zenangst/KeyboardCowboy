@@ -4,15 +4,22 @@ import Commands
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let command = Command.Application(
   id: "app", name: "Custom App", application: .init(
-    bundleIdentifier: "com.example.Missing", bundleName: "Example", displayName: "Example App", path: "/Missing/Example.app",
+    bundleIdentifier: "com.example.Missing", bundleName: "Example", displayName: "Example App",
+    path: "/Missing/Example.app",
   ), modifiers: [.background, .onlyIfNotRunning, .waitForAppToLaunch], notification: .capsule,
 )
 
 @Test(arguments: [false, true])
-func `Open App target edits preserve options and only require review for assigned workflows`(assigned: Bool) async throws {
+func `Open App target edits preserve options and only require review for assigned workflows`(
+  assigned: Bool
+) async throws {
   let envelope = try JSONEncoder().encode(["applicationCommand": command])
   let row = appRow(legacyPayload: LegacyJSON(String(decoding: envelope, as: UTF8.self)))
   let opaque = ConfigurationDocument.CommandRow(
@@ -44,7 +51,8 @@ func `Open App target edits preserve options and only require review for assigne
   #expect(result.application.bundleIdentifier == "com.example.Replacement")
   #expect(result.application.path == "/Applications/Example.app")
   #expect(result.action == .open && result.modifiers == command.modifiers && result.meta == command.meta)
-  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row
+    .kind)
   #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys]
@@ -92,7 +100,10 @@ func `Open App target edits preserve options and only require review for assigne
 }
 
 @Test(arguments: [Command.Application.Action.close, .hide, .unhide])
-func `App action target edits preserve round-trippable legacy data and metadata`(_ action: Command.Application.Action) async throws {
+func `App action target edits preserve round-trippable legacy data and metadata`(
+  _ action: Command.Application
+    .Action
+) async throws {
   var previous = command
   previous.action = action
   previous.modifiers = []
@@ -108,7 +119,8 @@ func `App action target edits preserve round-trippable legacy data and metadata`
   let result = try #require(updated.editableApplicationCommand)
   #expect(result.action == action && result.application == target && result.modifiers.isEmpty)
   #expect(result.meta == previous.meta)
-  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row
+    .kind)
   #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
   #expect(edit.document.file?.requiresActivationReview == true)
 
@@ -125,7 +137,8 @@ func `App action target edits preserve round-trippable legacy data and metadata`
   }
 }
 
-@Test func `App actions reject Peek, non-open launch options, and changing the action of a saved command`() async throws {
+@Test func `App actions reject Peek, non-open launch options, and changing the action of a saved command`(
+) async throws {
   let original = try appSnapshot([appRow()])
   let target = command.application
   for action in [Command.Application.Action.close, .hide, .unhide, .peek] {
@@ -134,7 +147,13 @@ func `App action target edits preserve round-trippable legacy data and metadata`
     #expect(appRow(unsupported).editableApplicationCommand == nil)
     await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
       try await ConfigurationWriter.prepareEdit(in: original) {
-        try $0.setApplicationCommand(at: address, commandID: nil, action: action, application: target, modifiers: [.hidden])
+        try $0.setApplicationCommand(
+          at: address,
+          commandID: nil,
+          action: action,
+          application: target,
+          modifiers: [.hidden]
+        )
       }
     }
     await #expect(throws: ConfigurationWriter.SaveError.unsupportedApplicationCommand) {
@@ -162,12 +181,22 @@ private func expectUnsupported(_ rows: [ConfigurationDocument.CommandRow]) async
   }
 }
 
-private func appRow(_ command: Command.Application = command, legacyPayload: LegacyJSON? = nil) -> ConfigurationDocument.CommandRow {
-  .init(id: "app", name: "App Row", isEnabled: nil, kind: "applicationCommand",
-        content: .application(command), legacyPayload: legacyPayload)
+private func appRow(_ command: Command.Application = command, legacyPayload: LegacyJSON? = nil) -> ConfigurationDocument
+  .CommandRow {
+  .init(
+    id: "app",
+    name: "App Row",
+    isEnabled: nil,
+    kind: "applicationCommand",
+    content: .application(command),
+    legacyPayload: legacyPayload
+  )
 }
 
-private func appSnapshot(_ rows: [ConfigurationDocument.CommandRow], assigned: Bool = false) throws -> ConfigurationDocument {
+private func appSnapshot(
+  _ rows: [ConfigurationDocument.CommandRow],
+  assigned: Bool = false
+) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

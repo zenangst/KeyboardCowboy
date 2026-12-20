@@ -18,7 +18,8 @@ public extension ServiceIPC {
     public typealias QueryWindowDetails = @Sendable (UInt32, [WindowField]) async throws(Failure) -> WindowDetails
     public typealias QueryDisplayOwner = @Sendable (DisplayOwnerSelector) async throws(Failure) -> DisplayList
     public typealias QuerySpacesForWindow = @Sendable (UInt32) async throws(Failure) -> SpaceList
-    public typealias ProjectInventory = @Sendable (InventoryListQuery, [String]) async throws(Failure) -> InventoryProjection
+    public typealias ProjectInventory = @Sendable (InventoryListQuery, [String]) async throws(Failure)
+      -> InventoryProjection
     internal typealias Execution = @Sendable () async throws(Failure) -> ExecutionResult
 
     private let source: any DispatchSourceRead
@@ -226,7 +227,11 @@ public extension ServiceIPC {
       do {
         try Socket.send(response, to: client, deadline: deadline, limit: limit)
       } catch Failure.responseTooLarge {
-        try Socket.send(Response.failed(.responseTooLarge, requestID: response.requestID), to: client, deadline: deadline)
+        try Socket.send(
+          Response.failed(.responseTooLarge, requestID: response.requestID),
+          to: client,
+          deadline: deadline
+        )
       }
     }
 
@@ -251,7 +256,8 @@ public extension ServiceIPC {
       guard method.isRunLookup == (request.runID != nil) else { throw .invalidRequest }
       guard method.requiresApplicationBundleID || method == .commandRunDetached || request.applicationBundleID == nil
       else { throw .invalidRequest }
-      guard method.selectorIDField != nil || (request.displayID == nil && request.spaceID == nil && request.windowID == nil)
+      guard method
+        .selectorIDField != nil || (request.displayID == nil && request.spaceID == nil && request.windowID == nil)
       else { throw .invalidRequest }
       guard method.isIndexQuery || request.index == nil else { throw .invalidRequest }
       guard method == .editorWorkflowRun || request.configurationDigest == nil else { throw .invalidRequest }
@@ -289,7 +295,8 @@ public extension ServiceIPC {
                 bundleID.utf8.count <= 255, !bundleID.utf8.contains(0) else { throw .invalidRequest }
         }
 
-        return { () async throws(Failure) in .command(try await runCommand(command, argument, bundleID, includeOutput)) }
+        return { () async throws(Failure) in
+          .command(try await runCommand(command, argument, bundleID, includeOutput)) }
       case .windowList:
         guard let listWindows else { throw .unsupportedMethod }
         guard let scope = request.windowScope, request.workflowID == nil,
@@ -483,7 +490,8 @@ public extension ServiceIPC {
           var output: String?
           if method.includesCommandOutput, result.outcome == .succeeded {
             guard let text = result.output else { return .failed(.shortcutOutputUnavailable, requestID: requestID) }
-            guard text.utf8.count <= method.responseLimit else { return .failed(.responseTooLarge, requestID: requestID) }
+            guard text.utf8.count <= method.responseLimit
+            else { return .failed(.responseTooLarge, requestID: requestID) }
 
             output = text
           }

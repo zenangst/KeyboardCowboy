@@ -37,7 +37,8 @@ extension Operation {
 
           return try Self.resolveCandidate {
             var found = false
-            for window in try session.windows(in: owner) where try session.windowIDCandidate(for: window) == candidate.id {
+            for window in try session.windows(in: owner)
+              where try session.windowIDCandidate(for: window) == candidate.id {
               guard !found else { return nil }
 
               found = true

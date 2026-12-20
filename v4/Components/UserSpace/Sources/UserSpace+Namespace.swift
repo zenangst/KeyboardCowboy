@@ -14,9 +14,13 @@ public final class UserSpace {
     if case .production = env {
       let workspace = NSWorkspace.shared
       let center = workspace.notificationCenter
-      let observer = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                        object: nil, queue: .main) { [weak self] notification in
-        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+      let observer = center.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification,
+        object: nil,
+        queue: .main
+      ) { [weak self] notification in
+        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        else {
           return
         }
 

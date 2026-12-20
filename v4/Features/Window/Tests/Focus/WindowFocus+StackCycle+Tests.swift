@@ -45,9 +45,12 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   let nested = stackWindow(6, width: 30)
   var cycle = WindowFocus.StackCycle()
 
-  #expect(cycle.select(windows: [inFront, anchor, half, chain, edgeTouch, nested], focusedWindowID: anchor.id) == half.id)
-  #expect(cycle.select(windows: [half, inFront, anchor, chain, edgeTouch, nested], focusedWindowID: half.id) == nested.id)
-  #expect(cycle.select(windows: [nested, half, inFront, anchor, chain, edgeTouch], focusedWindowID: nested.id) == anchor.id)
+  #expect(cycle.select(windows: [inFront, anchor, half, chain, edgeTouch, nested], focusedWindowID: anchor.id) == half
+    .id)
+  #expect(cycle.select(windows: [half, inFront, anchor, chain, edgeTouch, nested], focusedWindowID: half.id) == nested
+    .id)
+  #expect(cycle.select(windows: [nested, half, inFront, anchor, chain, edgeTouch], focusedWindowID: nested.id) == anchor
+    .id)
 }
 
 @Test func stackSkipsMissingMembersAndReanchorsOnOutsideFocusOrReset() {

@@ -10,7 +10,8 @@ struct LegacyWindowManagementRouteTests {
     func row(_ id: String, key: String) -> String {
       """
       {"id":"\(id)","name":"Window","execution":"concurrent","commands":[{"windowManagementCommand":{
-        "animationDuration":0,"kind":{"increaseSize":{"by":25,"direction":"top","padding":8,"constrainedToScreen":true}},
+        "animationDuration":0,"kind":{"increaseSize":{"by":25,"direction":"top","padding":8,\
+      "constrainedToScreen":true}},
         "meta":{"id":"command-\(id)","name":"Window","enabled":true}
       }}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"\(key)","modifiers":["$","fn"]}]}}}
       """
@@ -41,7 +42,8 @@ struct LegacyWindowManagementRouteTests {
       #expect(try file.encoded() == before)
     }
     try file.importOriginalKeyboardTrigger(at: address("first"), layout: layout)
-    let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded()))
+    let reviewed = try await ConfigurationWriter
+      .prepareActivationApproval(in: ConfigurationReader.parse(file.encoded()))
     #expect(reviewed.document.file?.approvedImportedKeyboardRoutes(layout: layout) == proposals)
   }
 
@@ -51,7 +53,10 @@ struct LegacyWindowManagementRouteTests {
     (#"{"decreaseSize":{"by":100,"direction":"bottomLeading","constrainedToScreen":true}}"#, false),
     (#"{"fullscreen":{"padding":8}}"#, true),
   ])
-  func `native fullscreen and reviewed edge resizing preserve their keyboard action`(_ kind: String, _ canImport: Bool) async throws {
+  func `native fullscreen and reviewed edge resizing preserve their keyboard action`(
+    _ kind: String,
+    _ canImport: Bool
+  ) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let json = """

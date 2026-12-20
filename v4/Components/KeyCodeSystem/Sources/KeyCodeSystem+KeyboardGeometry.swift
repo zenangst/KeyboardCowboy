@@ -26,8 +26,14 @@ public extension KeyCodeSystem {
       /// The inset of the lower half of a two-row Return key.
       public let lowerInset: Double
 
-      fileprivate init(_ code: Int, x: Double, y: Double, width: Double = 1,
-                       height: Double = 1, lowerInset: Double = 0) {
+      fileprivate init(
+        _ code: Int,
+        x: Double,
+        y: Double,
+        width: Double = 1,
+        height: Double = 1,
+        lowerInset: Double = 0
+      ) {
         id = UInt16(code)
         self.x = x
         self.y = y
@@ -51,8 +57,20 @@ public extension KeyCodeSystem {
       row(0, [(kVK_Escape, 1.5)] + [
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12,
       ].map { ($0, 1.125) })
-      let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7,
-                    kVK_ANSI_8, kVK_ANSI_9, kVK_ANSI_0, kVK_ANSI_Minus, kVK_ANSI_Equal]
+      let digits = [
+        kVK_ANSI_1,
+        kVK_ANSI_2,
+        kVK_ANSI_3,
+        kVK_ANSI_4,
+        kVK_ANSI_5,
+        kVK_ANSI_6,
+        kVK_ANSI_7,
+        kVK_ANSI_8,
+        kVK_ANSI_9,
+        kVK_ANSI_0,
+        kVK_ANSI_Minus,
+        kVK_ANSI_Equal
+      ]
       row(1, unit(self == .jis ? digits + [kVK_JIS_Yen] : [kVK_ANSI_Grave] + digits) + [(kVK_Delete, 2)])
 
       let top = [(kVK_Tab, 1.5)] + unit([
@@ -77,10 +95,16 @@ public extension KeyCodeSystem {
         kVK_ANSI_Z, kVK_ANSI_X, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_B, kVK_ANSI_N, kVK_ANSI_M,
         kVK_ANSI_Comma, kVK_ANSI_Period, kVK_ANSI_Slash,
       ])
-      row(4, shift + lower + (self == .jis ? [(kVK_JIS_Underscore, 1), (kVK_RightShift, 1.75)] : [(kVK_RightShift, 2.75)]))
+      row(
+        4,
+        shift + lower + (self == .jis ? [(kVK_JIS_Underscore, 1), (kVK_RightShift, 1.75)] : [(kVK_RightShift, 2.75)])
+      )
 
       let left = unit([kVK_Function, kVK_Control, kVK_Option, kVK_Command])
-      let space: [(Int, Double)] = self == .jis ? [(kVK_JIS_Eisu, 1), (kVK_Space, 3), (kVK_JIS_Kana, 1)] : [(kVK_Space, 5)]
+      let space: [(Int, Double)] = self == .jis ? [(kVK_JIS_Eisu, 1), (kVK_Space, 3), (kVK_JIS_Kana, 1)] : [(
+        kVK_Space,
+        5
+      )]
       row(5, left + space + unit([kVK_RightCommand, kVK_RightOption, kVK_RightControl, kVK_LeftArrow]))
       keys.append(.init(kVK_UpArrow, x: 13, y: 5, height: 0.5))
       keys.append(.init(kVK_DownArrow, x: 13, y: 5.5, height: 0.5))

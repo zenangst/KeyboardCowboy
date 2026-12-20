@@ -105,8 +105,10 @@ import Testing
     {"name":"Windows","commands":[
       {"windowFocusCommand":{"kind":"moveFocusToNextWindowOnLeft","meta":{"id":"focus","name":"Left","enabled":true}}},
       {"windowTilingCommand":{"kind":"arrangeDynamicQuarters","meta":{"id":"tiles","name":"Quarters","enabled":true}}},
-      {"windowManagementCommand":{"kind":{"move":{"by":30,"direction":"leading","constrainedToScreen":true}},"meta":{"id":"move","name":"Move","enabled":true}}},
-      {"bundledCommand":{"kind":{"tidy":{"command":{"id":"inner","rules":[{"bundleIdentifier":"com.example.fixture","tiling":"left"}]}}},"meta":{"id":"tidy","name":"Tidy","enabled":true}}},
+      {"windowManagementCommand":{"kind":{"move":{"by":30,"direction":"leading","constrainedToScreen":true}},\
+  "meta":{"id":"move","name":"Move","enabled":true}}},
+      {"bundledCommand":{"kind":{"tidy":{"command":{"id":"inner","rules":[{"bundleIdentifier":"com.example.fixture",\
+  "tiling":"left"}]}}},"meta":{"id":"tidy","name":"Tidy","enabled":true}}},
       {"systemCommand":{"kind":"minimizeAllOpenWindows","meta":{"id":"minimize","name":"Minimize","enabled":true}}},
       {"systemCommand":{"kind":"hideAllApps","meta":{"id":"hide","name":"Hide","enabled":true}}}
     ]}
@@ -144,7 +146,8 @@ import Testing
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[
     {"name":"Open","commands":[
-      {"applicationCommand":{"application":{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"},"action":"open","meta":{"id":"app","name":"App","enabled":true}}},
+      {"applicationCommand":{"application":{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture",\
+  "path":"/old/Fixture.app"},"action":"open","meta":{"id":"app","name":"App","enabled":true}}},
       {"openCommand":{"path":"https://example.com","meta":{"id":"url","name":"URL","enabled":true}}},
       {"applicationCommand":{"action":"peek","meta":{"id":"peek","name":"Peek","enabled":true}}}
     ]}
@@ -181,7 +184,8 @@ import Testing
     .map { action in
       let modifiers = action == "open" ? #"["background","onlyIfNotRunning"]"# : "[]"
       return """
-      {"applicationCommand":{"application":\(app),"action":"\(action)","modifiers":\(modifiers),"meta":{"id":"\(action)","name":"\(action)","enabled":true}}}
+      {"applicationCommand":{"application":\(app),"action":"\(action)","modifiers":\(modifiers),\
+      "meta":{"id":"\(action)","name":"\(action)","enabled":true}}}
       """
     }
     .joined(separator: ",")
@@ -211,9 +215,11 @@ import Testing
 @Test func savedOpenCanUseAVariableFromAnEarlierEnabledStep() throws {
   let document = try ConfigurationReader.parse(Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
-    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"on","name":"Probe","enabled":true,"variableName":"result"}}},
+    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"on","name":"Probe","enabled":true,\
+  "variableName":"result"}}},
     {"openCommand":{"path":"$result","meta":{"id":"open","name":"Open","enabled":true}}},
-    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"off","name":"Probe","enabled":false,"variableName":"result"}}}
+    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"off","name":"Probe","enabled":false,\
+  "variableName":"result"}}}
   ]}]}]}]
   """.utf8))
   var workflow = document.configurations[0].groups[0].workflows[0]
@@ -258,14 +264,16 @@ import Testing
 @Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Text","commands":[
-    {"textCommand":{"kind":{"insertText":{"_0":{"input":"literal {{value}}","meta":{"id":"text","name":"Text","enabled":true},"actions":["insertEnter"]}}}}}
+    {"textCommand":{"kind":{"insertText":{"_0":{"input":"literal {{value}}","meta":{"id":"text","name":"Text",\
+  "enabled":true},"actions":["insertEnter"]}}}}}
   ]}]}]}]
   """.utf8)
   let document = try ConfigurationReader.parse(data)
   let workflow = document.configurations[0].groups[0].workflows[0]
   #expect(workflow.commands[0].id == "text")
   #expect(workflow.commands[0].isEnabled == true)
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1, case .text(let insertion) = steps[0] else {
+  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
+        case .text(let insertion) = steps[0] else {
     Issue.record("Expected a runnable literal text insertion")
     return
   }
@@ -279,7 +287,8 @@ import Testing
 @Test func preservesLegacyShortcutNamesWithoutPromotingTriggers() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"id":"shortcut","name":"Shortcut","commands":[
-    {"runShortcut":{"shortcutIdentifier":"A shortcut (with spaces)","meta":{"id":"run","name":"Run","enabled":true,"variableName":"output"}}}
+    {"runShortcut":{"shortcutIdentifier":"A shortcut (with spaces)","meta":{"id":"run","name":"Run","enabled":true,\
+  "variableName":"output"}}}
   ]}]}]}]
   """.utf8)
   let document = try ConfigurationReader.parse(data)

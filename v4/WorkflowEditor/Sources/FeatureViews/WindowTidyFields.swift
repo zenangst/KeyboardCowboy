@@ -31,7 +31,8 @@ struct WindowTidyFields: View {
       ForEach($items) { $item in
         VStack(alignment: .leading, spacing: 4) {
           AppTargetPicker(
-            application: $item.application, mode: .required, initialFocus: item.id == items.first?.id ? initialFocus : nil,
+            application: $item.application, mode: .required,
+            initialFocus: item.id == items.first?.id ? initialFocus : nil,
           )
           WindowTilingFields(kind: $item.tiling, actions: Command.WindowTidy.Rule.supportedTilings)
           Button("Remove Rule", role: .destructive) {

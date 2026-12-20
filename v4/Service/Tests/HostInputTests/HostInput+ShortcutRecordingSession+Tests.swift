@@ -71,8 +71,12 @@ private final class ShortcutRecordingFixture {
       #expect(signature == 42)
       self?.routes.append(route)
       self?.disruptions.append(disruption)
-      return .init(start: {}, stop: { [weak self] in self?.stops += 1 }, reload: {},
-                   makePoster: { throw MachPortSystem.EventTap.Failure.eventSourceCreationFailed })
+      return .init(
+        start: {},
+        stop: { [weak self] in self?.stops += 1 },
+        reload: {},
+        makePoster: { throw MachPortSystem.EventTap.Failure.eventSourceCreationFailed }
+      )
     },
     layouts: layouts,
   )
@@ -83,12 +87,20 @@ private final class ShortcutRecordingFixture {
   }
 
   func start() throws {
-    try session.start(onShortcut: { [weak self] in self?.shortcuts.append($0) },
-                      onDisruption: { [weak self] in self?.reasons.append($0) },
-                      onCancel: { [weak self] in self?.cancellations += 1 })
+    try session.start(
+      onShortcut: { [weak self] in self?.shortcuts.append($0) },
+      onDisruption: { [weak self] in self?.reasons.append($0) },
+      onCancel: { [weak self] in self?.cancellations += 1 }
+    )
   }
 
-  func send(_ code: Int, flags: CGEventFlags = [], repeated: Bool = false, tagged: Bool = false, route: Int? = nil) throws {
+  func send(
+    _ code: Int,
+    flags: CGEventFlags = [],
+    repeated: Bool = false,
+    tagged: Bool = false,
+    route: Int? = nil
+  ) throws {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true))
     event.flags = flags
     event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)

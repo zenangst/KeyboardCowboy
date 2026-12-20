@@ -39,8 +39,13 @@ struct PhysicalMacroDraftTests {
     func observeFocus() -> PhysicalMacroDrafts.FocusObservation? {
       guard focusAvailable else { return nil }
 
-      return .init(scope: observedScope, frontmostPID: frontmostPID, launchDate: launched,
-                   systemFocusedPID: systemFocusedPID, focusedWindow: observedWindow)
+      return .init(
+        scope: observedScope,
+        frontmostPID: frontmostPID,
+        launchDate: launched,
+        systemFocusedPID: systemFocusedPID,
+        focusedWindow: observedWindow
+      )
     }
 
     func switchApp(_ bundle: String) {
@@ -49,22 +54,49 @@ struct PhysicalMacroDraftTests {
     }
 
     @MainActor func makeDrafts() -> PhysicalMacroDrafts {
-      PhysicalMacroDrafts(current: context, observeFocus: observeFocus, observedTermination: { self.termination },
-                          commandPermissions: { self.permissions })
+      PhysicalMacroDrafts(
+        current: context,
+        observeFocus: observeFocus,
+        observedTermination: { self.termination },
+        commandPermissions: { self.permissions }
+      )
     }
 
     func reserve(_ keys: String, action: ConfigurationDocument.CommandRow.DockAction = .showDesktop) {
       let trigger = LegacyJSON(#"{"keyboardShortcuts":{"shortcuts":[\#(keys)]}}"#)
-      let command = ConfigurationDocument.CommandRow(id: "command", name: "", isEnabled: true, kind: "dock",
-                                                     content: .dock(action, metadata: .init(id: "command")), legacyPayload: LegacyJSON(#"{"saved":true}"#))
-      file.configurations[0].groups = [.init(id: "group", name: "", symbol: "", color: "", isEnabled: true,
-                                             workflows: [.init(id: "owner", name: "", isEnabled: true, commands: [command], trigger: trigger)],
-                                             rule: LegacyJSON(#"{"allowedBundleIdentifiers":["example.one"]}"#))]
+      let command = ConfigurationDocument.CommandRow(
+        id: "command",
+        name: "",
+        isEnabled: true,
+        kind: "dock",
+        content: .dock(action, metadata: .init(id: "command")),
+        legacyPayload: LegacyJSON(#"{"saved":true}"#)
+      )
+      file.configurations[0].groups = [.init(
+        id: "group",
+        name: "",
+        symbol: "",
+        color: "",
+        isEnabled: true,
+        workflows: [.init(
+          id: "owner",
+          name: "",
+          isEnabled: true,
+          commands: [command],
+          trigger: trigger
+        )],
+        rule: LegacyJSON(#"{"allowedBundleIdentifiers":["example.one"]}"#)
+      )]
     }
 
     func call(_ target: String, enabled: Bool = true, delay: Double? = nil) -> ConfigurationDocument.CommandRow {
-      .init(id: "call", name: "", isEnabled: true, kind: nil,
-            content: .runWorkflow(.init(workflowID: target, meta: .init(delay: delay, id: "call", isEnabled: enabled))))
+      .init(
+        id: "call",
+        name: "",
+        isEnabled: true,
+        kind: nil,
+        content: .runWorkflow(.init(workflowID: target, meta: .init(delay: delay, id: "call", isEnabled: enabled)))
+      )
     }
 
     func nest() {
@@ -98,7 +130,11 @@ struct PhysicalMacroDraftTests {
     for command in review.commands { fixture.permissions[command] = UUID() }
   }
 
-  private func authorized(_ drafts: PhysicalMacroDrafts, _ fixture: Fixture, iterations: Int = 1) throws -> PhysicalMacroDrafts.Authorization {
+  private func authorized(
+    _ drafts: PhysicalMacroDrafts,
+    _ fixture: Fixture,
+    iterations: Int = 1
+  ) throws -> PhysicalMacroDrafts.Authorization {
     let id = try #require(drafts.planPlayback(at: right, iterations: iterations))
     try authorizeCommands(drafts, id, fixture)
     return try #require(drafts.authorize(id) { _ in true })
@@ -131,15 +167,24 @@ struct PhysicalMacroDraftTests {
     fixture.nest()
     fixture.file.configurations[0].userModes = LegacyJSON(#"[{"id":"first","name":"Work","isEnabled":false}]"#)
     fixture.file.configurations[0].groups[0].workflows[2].commands = [
-      .init(id: "mode", name: "", isEnabled: true, kind: "builtInCommand",
-            content: .legacyUserMode(.disable, modeID: "first", metadata: .init(id: "mode"))),
+      .init(
+        id: "mode",
+        name: "",
+        isEnabled: true,
+        kind: "builtInCommand",
+        content: .legacyUserMode(.disable, modeID: "first", metadata: .init(id: "mode"))
+      ),
     ]
     let drafts = fixture.makeDrafts()
     let id = try #require(drafts.stage(.create(original + [.workflow("owner")]), at: right))
     try #require(drafts.confirm(id))
     let grant = try authorized(drafts, fixture)
     fixture.file.configurations[0].userModes = LegacyJSON(#"[{"id":"second","name":"Work","isEnabled":false}]"#)
-    let played = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in Issue.record("Stale effect"); return true })
+    let played = try await drafts.simulate(
+      grant,
+      wait: { _ in },
+      perform: { _ in Issue.record("Stale effect"); return true }
+    )
     #expect(!played)
     #expect(drafts.planPlayback(at: right) == nil)
   }
@@ -197,7 +242,8 @@ struct PhysicalMacroDraftTests {
     try #require(drafts.confirm(save))
     let grant = try authorized(drafts, fixture)
     let next = try #require(fixture.permissions.keys.first { $0.command.workflowID == "leaf" && $0.command.index == 2 })
-    let caller = try #require(fixture.permissions.keys.first { $0.command.workflowID == "middle" && $0.command.index == 0 })
+    let caller = try #require(fixture.permissions.keys
+      .first { $0.command.workflowID == "middle" && $0.command.index == 0 })
     var trace = [String]()
     let completed = try await drafts.simulate(grant, wait: { _ in }, perform: { effect in
       switch effect {
@@ -230,8 +276,13 @@ struct PhysicalMacroDraftTests {
 
   private func timedRecording(_ fixture: Fixture, parent: String?, child: String?) throws -> PhysicalMacroDrafts {
     func action(_ id: String, _ delay: Double) -> ConfigurationDocument.CommandRow {
-      .init(id: id, name: "", isEnabled: true, kind: "dock",
-            content: .dock(.showDesktop, metadata: .init(delay: delay, id: id)))
+      .init(
+        id: id,
+        name: "",
+        isEnabled: true,
+        kind: "dock",
+        content: .dock(.showDesktop, metadata: .init(delay: delay, id: id))
+      )
     }
     fixture.reserve(#"{"key":"a"}"#)
     fixture.file.configurations[0].groups[0].workflows = [
@@ -249,7 +300,10 @@ struct PhysicalMacroDraftTests {
   }
 
   @Test(arguments: ["serial", "concurrent"], ["serial", "concurrent"])
-  func `macro references force serial timing without overriding nested calls`(_ parent: String, _ child: String) async throws {
+  func `macro references force serial timing without overriding nested calls`(
+    _ parent: String,
+    _ child: String
+  ) async throws {
     let fixture = try Fixture()
     let drafts = try timedRecording(fixture, parent: parent, child: child)
     let grant = try authorized(drafts, fixture, iterations: 2)
@@ -274,12 +328,23 @@ struct PhysicalMacroDraftTests {
   }
 
   @Test(arguments: ["serial", "concurrent", "mixed"], ["complete", "cancel", "revoke"])
-  func `keyboard macros space commands once while mixed macros use serial delays`(_ mode: String, _ change: String) async throws {
+  func `keyboard macros space commands once while mixed macros use serial delays`(
+    _ mode: String,
+    _ change: String
+  ) async throws {
     let fixture = try Fixture()
     fixture.reserve(#"{"key":"a"}"#)
     func keys(_ id: String, enabled: Bool = true) -> ConfigurationDocument.CommandRow {
-      .init(id: id, name: "", isEnabled: enabled, kind: "keyboardCommand",
-            content: .keyboardSequence(.init(keys: [.init(keyCode: 123), .init(keyCode: 124)], meta: .init(delay: 37, id: id))))
+      .init(
+        id: id,
+        name: "",
+        isEnabled: enabled,
+        kind: "keyboardCommand",
+        content: .keyboardSequence(.init(
+          keys: [.init(keyCode: 123), .init(keyCode: 124)],
+          meta: .init(delay: 37, id: id)
+        ))
+      )
     }
     var row = fixture.file.configurations[0].groups[0].workflows[0]
     let mixed = mode == "mixed"
@@ -345,14 +410,18 @@ struct PhysicalMacroDraftTests {
   }
 
   @Test(arguments: ["complete", "cancel", "revoke", "focus", "layout", "throw", "task"])
-  func `nested keyboard iterations pin sides and finish an accepted pair before stopping`(_ change: String) async throws {
+  func `nested keyboard iterations pin sides and finish an accepted pair before stopping`(
+    _ change: String
+  ) async throws {
     let fixture = try Fixture()
     fixture.reserve(#"{"key":"a"}"#)
     fixture.nest()
     fixture.file.configurations[0].groups[0].workflows[2].commands = [
       .init(id: "keys", name: "", isEnabled: true, kind: "keyboardCommand", content: .keyboardSequence(.init(
-        layoutPlayback: .init(keys: [.init(label: "a", modifiers: [.command, .rightOption]),
-                                     .init(label: "q", modifiers: [.rightCommand, .option])], iterations: 2),
+        layoutPlayback: .init(keys: [
+          .init(label: "a", modifiers: [.command, .rightOption]),
+          .init(label: "q", modifiers: [.rightCommand, .option])
+        ], iterations: 2),
         meta: .init(id: "keys"),
       ))),
     ]
@@ -363,10 +432,14 @@ struct PhysicalMacroDraftTests {
     let review = try #require(drafts.review(plan))
     let leaf = try #require(review.commands.first { $0.command.workflowID == "leaf" })
     let flags: CGEventFlags = [.maskCommand, .maskAlternate, .maskNonCoalesced]
-    let a = try MacroSession.Stroke(keyCode: UInt16(#require(fixture.layout.keyCode(for: "a"))),
-                                    flags: flags.rawValue | UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERALTKEYMASK))
-    let q = try MacroSession.Stroke(keyCode: UInt16(#require(fixture.layout.keyCode(for: "q"))),
-                                    flags: flags.rawValue | UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICELALTKEYMASK))
+    let a = try MacroSession.Stroke(
+      keyCode: UInt16(#require(fixture.layout.keyCode(for: "a"))),
+      flags: flags.rawValue | UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERALTKEYMASK)
+    )
+    let q = try MacroSession.Stroke(
+      keyCode: UInt16(#require(fixture.layout.keyCode(for: "q"))),
+      flags: flags.rawValue | UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICELALTKEYMASK)
+    )
     let outputs = [a, q, a, q]
     #expect(review.keyboardOutputs[leaf.command] == outputs)
     #expect(review.layout == fixture.layout.fingerprint)
@@ -401,14 +474,18 @@ struct PhysicalMacroDraftTests {
         completed = false
       }
       #expect(completed == (change == "complete"))
-      let expected = outputs.prefix(change == "complete" ? 4 : 1).flatMap { [Effect.keyDown(leaf, $0), .keyUp(leaf, $0)] }
+      let expected = outputs.prefix(change == "complete" ? 4 : 1)
+        .flatMap { [Effect.keyDown(leaf, $0), .keyUp(leaf, $0)] }
       #expect(effects == expected)
     }
     try await task.value
   }
 
   @Test(arguments: ["cancel", "revoke", "focus", "mode"], [12.5, 20, 30, 40])
-  func `interruption during serial delays stops nested playback`(_ change: String, _ milliseconds: Double) async throws {
+  func `interruption during serial delays stops nested playback`(
+    _ change: String,
+    _ milliseconds: Double
+  ) async throws {
     let fixture = try Fixture()
     let drafts = try timedRecording(fixture, parent: "concurrent", child: "serial")
     let grant = try authorized(drafts, fixture, iterations: 2)
@@ -454,13 +531,21 @@ struct PhysicalMacroDraftTests {
     let authorization = try #require(grant)
     if when == "before" { fixture.permissions[request] = UUID() }
     var effects = [Effect]()
-    let completed = try await drafts.simulate(authorization, wait: { _ in fixture.permissions[request] = nil }, perform: {
-      effects.append($0)
-      return true
-    })
+    let completed = try await drafts.simulate(
+      authorization,
+      wait: { _ in fixture.permissions[request] = nil },
+      perform: {
+        effects.append($0)
+        return true
+      }
+    )
     #expect(!completed)
     #expect(effects == (when == "before" ? [] : [.keyDown(nil, stroke), .keyUp(nil, stroke)]))
-    let replay = try await drafts.simulate(authorization, wait: { _ in }, perform: { _ in Issue.record("Replayed"); return true })
+    let replay = try await drafts.simulate(
+      authorization,
+      wait: { _ in },
+      perform: { _ in Issue.record("Replayed"); return true }
+    )
     #expect(!replay)
   }
 
@@ -502,8 +587,11 @@ struct PhysicalMacroDraftTests {
     let first = try authorized(drafts, fixture)
     let second = try authorized(other, fixture)
     func rejected(_ session: PhysicalMacroDrafts, _ grant: PhysicalMacroDrafts.Authorization) async throws {
-      let played = try await session.simulate(grant, wait: { _ in Issue.record("Unexpected wait") },
-                                              perform: { _ in Issue.record("Transferred authorization"); return true })
+      let played = try await session.simulate(
+        grant,
+        wait: { _ in Issue.record("Unexpected wait") },
+        perform: { _ in Issue.record("Transferred authorization"); return true }
+      )
       #expect(!played)
     }
     try await rejected(other, first)
@@ -536,7 +624,11 @@ struct PhysicalMacroDraftTests {
       _ = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in throw Failure.injected })
       Issue.record("Expected injected failure")
     } catch Failure.injected {}
-    let replay = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in Issue.record("Replayed"); return true })
+    let replay = try await drafts.simulate(
+      grant,
+      wait: { _ in },
+      perform: { _ in Issue.record("Replayed"); return true }
+    )
     #expect(!replay)
     let key = try #require(drafts.outstandingKey)
     #expect(drafts.planPlayback(at: right) == nil)
@@ -552,8 +644,16 @@ struct PhysicalMacroDraftTests {
     let drafts = fixture.makeDrafts()
     fixture.reserve(#"{"key":"a"}"#)
     fixture.file.configurations[0].groups[0].workflows[0].commands = [
-      .init(id: "keys", name: "", isEnabled: true, kind: "keyboardCommand",
-            content: .keyboardSequence(.init(keys: [.init(keyCode: 123, modifiers: [.shift]), .init(keyCode: 124)], meta: .init(id: "keys")))),
+      .init(
+        id: "keys",
+        name: "",
+        isEnabled: true,
+        kind: "keyboardCommand",
+        content: .keyboardSequence(.init(
+          keys: [.init(keyCode: 123, modifiers: [.shift]), .init(keyCode: 124)],
+          meta: .init(id: "keys")
+        ))
+      ),
     ]
     let direct = try #require(KeyboardTriggers.Compiler(lookup: fixture.layout.triggerKeyCode).signature(for: left))
     let steps: [MacroSession.Step] = keyboard ? [.workflow("owner")] : [.tap(direct), .workflow("owner")]
@@ -565,25 +665,28 @@ struct PhysicalMacroDraftTests {
     let task = Task { @MainActor in
       var edges = [Effect]()
       do {
-        let completed = try await drafts.simulate(grant, wait: { _ in Issue.record("Advanced after release failure") }) { edge in
-          edges.append(edge)
-          if case .keyDown = edge { return true }
-          let owner = try #require(drafts.outstandingKey)
-          if failure == "cancel" { drafts.cancel(grant.planID) }
-          if failure == "task" { withUnsafeCurrentTask { $0?.cancel() } }
-          #expect(drafts.planPlayback(at: right) == nil)
-          let duplicate = try await drafts.retryRelease(owner.id) { _ in Issue.record("Concurrent release"); return true }
-          #expect(!duplicate)
-          if failure == "throw" { throw Failure.release }
-          return false
-        }
+        let completed = try await drafts
+          .simulate(grant, wait: { _ in Issue.record("Advanced after release failure") }) { edge in
+            edges.append(edge)
+            if case .keyDown = edge { return true }
+            let owner = try #require(drafts.outstandingKey)
+            if failure == "cancel" { drafts.cancel(grant.planID) }
+            if failure == "task" { withUnsafeCurrentTask { $0?.cancel() } }
+            #expect(drafts.planPlayback(at: right) == nil)
+            let duplicate = try await drafts
+              .retryRelease(owner.id) { _ in Issue.record("Concurrent release"); return true }
+            #expect(!duplicate)
+            if failure == "throw" { throw Failure.release }
+            return false
+          }
         #expect(!completed && failure != "throw")
       } catch Failure.release { #expect(failure == "throw") }
       #expect(edges == [.keyDown(request, stroke), .keyUp(request, stroke)])
     }
     try await task.value
     let key = try #require(drafts.outstandingKey)
-    #expect(key.request == request && key.stroke == stroke && key.target == fixture.target && key.scope == fixture.scope)
+    #expect(key.request == request && key.stroke == stroke && key.target == fixture.target && key.scope == fixture
+      .scope)
     drafts.cancel(grant.planID)
     fixture.permissions.removeAll()
     #expect(drafts.stage(.delete, at: right) == nil)
@@ -599,13 +702,19 @@ struct PhysicalMacroDraftTests {
     #expect(recovered && drafts.outstandingKey == nil)
     let replay = try await drafts.retryRelease(key.id) { _ in Issue.record("Duplicate cleanup"); return true }
     #expect(!replay)
-    let resumed = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in Issue.record("Resumed"); return true })
+    let resumed = try await drafts.simulate(
+      grant,
+      wait: { _ in },
+      perform: { _ in Issue.record("Resumed"); return true }
+    )
     #expect(!resumed)
     #expect(drafts.planPlayback(at: right) != nil)
   }
 
   @Test(arguments: ["unknown", "pid", "launch", "generation", "wrongID", "stillRunning", "terminated", "reusedPID"])
-  func `only confirmed original process exit retires a failed release without another edge`(_ change: String) async throws {
+  func `only confirmed original process exit retires a failed release without another edge`(
+    _ change: String
+  ) async throws {
     let fixture = try Fixture()
     let (drafts, stroke) = try recorded(fixture)
     let grant = try authorized(drafts, fixture)
@@ -625,9 +734,17 @@ struct PhysicalMacroDraftTests {
     fixture.permissions.removeAll()
     if change == "unknown" { fixture.termination = nil }
     if change == "pid" { fixture.termination = .init(scope: scope, pid: origin.pid + 1, launchDate: launch) }
-    if change == "launch" { fixture.termination = .init(scope: scope, pid: origin.pid, launchDate: launch.addingTimeInterval(1)) }
+    if change == "launch" { fixture.termination = .init(
+      scope: scope,
+      pid: origin.pid,
+      launchDate: launch.addingTimeInterval(1)
+    ) }
     if change == "generation" {
-      fixture.termination = .init(scope: .init(bundleID: scope.bundleID, generation: UUID()), pid: origin.pid, launchDate: launch)
+      fixture.termination = .init(
+        scope: .init(bundleID: scope.bundleID, generation: UUID()),
+        pid: origin.pid,
+        launchDate: launch
+      )
     }
     if change == "stillRunning" {
       fixture.focusAvailable = true
@@ -647,7 +764,11 @@ struct PhysicalMacroDraftTests {
       #expect(!drafts.retireTerminatedKey(key.id))
       let retry = try await drafts.retryRelease(key.id) { _ in Issue.record("Retargeted release"); return true }
       #expect(!retry)
-      let replay = try await drafts.simulate(grant, wait: { _ in }, perform: { _ in Issue.record("Replayed"); return true })
+      let replay = try await drafts.simulate(
+        grant,
+        wait: { _ in },
+        perform: { _ in Issue.record("Replayed"); return true }
+      )
       #expect(!replay)
       if change == "reusedPID" {
         #expect(drafts.planPlayback(at: right) == nil)
@@ -706,8 +827,11 @@ struct PhysicalMacroDraftTests {
     let changed = fixture.file.macroWorkflowFingerprint("owner", in: fixture.scope.bundleID)
     #expect((changed != nil) == (edit == "command" || edit == "trigger"))
     #expect(changed != before.macroWorkflowFingerprint("owner", in: fixture.scope.bundleID))
-    let played = try await drafts.simulate(plan, wait: { _ in Issue.record("Unexpected delay") },
-                                           perform: { _ in Issue.record("Stale nested effect"); return true })
+    let played = try await drafts.simulate(
+      plan,
+      wait: { _ in Issue.record("Unexpected delay") },
+      perform: { _ in Issue.record("Stale nested effect"); return true }
+    )
     #expect(!played)
     #expect(drafts.planPlayback(at: right) == nil)
     if changed == nil { #expect(drafts.stage(.replace([.workflow("owner")]), at: right) == nil) }
@@ -749,14 +873,21 @@ struct PhysicalMacroDraftTests {
     let before = fixture.file
     switch edit {
     case "command": fixture.reserve(#"{"key":"a"}"#, action: .missionControl)
-    case "archive": fixture.file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = LegacyJSON(#"{"saved":false}"#)
+    case "archive": fixture.file.configurations[0].groups[0].workflows[0].commands[0]
+      .legacyPayload = LegacyJSON(#"{"saved":false}"#)
     case "trigger": fixture.reserve(#"{"key":"a","modifiers":["r@"]}"#)
-    default: fixture.file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 0, modifiers: [.option])
+    default: fixture.file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(
+        keyCode: 0,
+        modifiers: [.option]
+      )
     }
     #expect(fixture.revision == 1)
     #expect(fixture.file.macroWorkflowFingerprint("owner", in: fixture.scope.bundleID) != nil)
-    let played = try await drafts.simulate(plan, wait: { _ in Issue.record("Unexpected delay") },
-                                           perform: { _ in Issue.record("Stale effect"); return true })
+    let played = try await drafts.simulate(
+      plan,
+      wait: { _ in Issue.record("Unexpected delay") },
+      perform: { _ in Issue.record("Stale effect"); return true }
+    )
     #expect(!played)
     #expect(drafts.planPlayback(at: right) == nil)
     fixture.file = before
@@ -798,14 +929,41 @@ struct PhysicalMacroDraftTests {
     })
     let repetitions = count == Int.min ? 1 : count == Int.max ? 10 : 3
     #expect(completed)
-    #expect(effects == Array(repeating: [Effect.keyDown(nil, stroke), .keyUp(nil, stroke), .command(command)], count: repetitions).flatMap { $0 })
+    #expect(effects == Array(
+      repeating: [Effect.keyDown(nil, stroke), .keyUp(nil, stroke), .command(command)],
+      count: repetitions
+    ).flatMap { $0 })
     #expect(waits == Array(repeating: .milliseconds(5), count: repetitions * 2))
-    let reused = try await drafts.simulate(plan, wait: { _ in }, perform: { _ in Issue.record("Reused plan"); return true })
+    let reused = try await drafts.simulate(
+      plan,
+      wait: { _ in },
+      perform: { _ in Issue.record("Reused plan"); return true }
+    )
     #expect(!reused)
     #expect(try fixture.file.encoded() == before)
   }
 
-  @Test(arguments: ["revision", "app", "generation", "missing", "reserved", "removed", "scope", "disabled", "ambiguous", "command", "trigger", "cancel", "pid", "relaunch", "window", "undated"], [false, true])
+  @Test(
+    arguments: [
+      "revision",
+      "app",
+      "generation",
+      "missing",
+      "reserved",
+      "removed",
+      "scope",
+      "disabled",
+      "ambiguous",
+      "command",
+      "trigger",
+      "cancel",
+      "pid",
+      "relaunch",
+      "window",
+      "undated"
+    ],
+    [false, true]
+  )
   func `stale playback stops before the next effect`(_ reason: String, during: Bool) async throws {
     let fixture = try Fixture()
     let (drafts, stroke) = try recorded(fixture)
@@ -815,7 +973,11 @@ struct PhysicalMacroDraftTests {
     func invalidate() {
       switch reason {
       case "pid": fixture.target = .init(id: target.id, pid: target.pid + 1, launchDate: target.launchDate)
-      case "relaunch": fixture.target = .init(id: target.id, pid: target.pid, launchDate: Date(timeIntervalSince1970: 1001))
+      case "relaunch": fixture.target = .init(
+          id: target.id,
+          pid: target.pid,
+          launchDate: Date(timeIntervalSince1970: 1001)
+        )
       case "window": fixture.target = target.replacingWindow(with: 43)
       case "undated": fixture.target = .init(id: target.id, pid: target.pid, launchDate: nil)
       case "revision": fixture.revision += 1
@@ -826,7 +988,8 @@ struct PhysicalMacroDraftTests {
       case "command": fixture.reserve(#"{"key":"a"}"#, action: .missionControl)
       case "trigger": fixture.reserve(#"{"key":"b"}"#)
       case "removed": fixture.file.configurations[0].groups = []
-      case "scope": fixture.file.configurations[0].groups[0].rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.two"]}"#)
+      case "scope": fixture.file.configurations[0].groups[0]
+        .rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.two"]}"#)
       case "disabled": fixture.file.configurations[0].groups[0].workflows[0].isEnabled = false
       case "ambiguous": fixture.file.configurations[0].groups += fixture.file.configurations[0].groups
       default: drafts.cancel(plan.planID)
@@ -850,7 +1013,10 @@ struct PhysicalMacroDraftTests {
   }
 
   @Test(arguments: ["missing", "bundle", "pid", "launch", "system", "window", "owner", "generation"], [false, true])
-  func `independent focus disagreement blocks playback despite unchanged context`(_ reason: String, during: Bool) async throws {
+  func `independent focus disagreement blocks playback despite unchanged context`(
+    _ reason: String,
+    during: Bool
+  ) async throws {
     let fixture = try Fixture()
     let (drafts, stroke) = try recorded(fixture)
     let plan = try authorized(drafts, fixture, iterations: 2)
@@ -898,8 +1064,11 @@ struct PhysicalMacroDraftTests {
     let fixture = try Fixture()
     let drafts = fixture.makeDrafts()
     let origin = fixture.target
-    for invalid in [origin.replacingWindow(with: 0), .init(id: origin.id, pid: 0, launchDate: origin.launchDate),
-                    .init(id: origin.id, pid: origin.pid, launchDate: nil)] {
+    for invalid in [
+      origin.replacingWindow(with: 0),
+      .init(id: origin.id, pid: 0, launchDate: origin.launchDate),
+      .init(id: origin.id, pid: origin.pid, launchDate: nil)
+    ] {
       fixture.target = invalid
       #expect(drafts.stage(.create(original), at: right) == nil)
     }
@@ -923,7 +1092,10 @@ struct PhysicalMacroDraftTests {
     fixture.reserve(#"{"key":"a"}"#)
     let drafts = fixture.makeDrafts()
     let flags: CGEventFlags = [.maskCommand, .maskAlternate, .maskNonCoalesced]
-    let stroke = MacroSession.Stroke(keyCode: code, flags: flags.rawValue | UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICELALTKEYMASK))
+    let stroke = MacroSession.Stroke(
+      keyCode: code,
+      flags: flags.rawValue | UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICELALTKEYMASK)
+    )
     let id = try #require(drafts.stage(.record(.create), at: right))
     try #require(drafts.inject(.keyDown(stroke, repeating: false), into: id) == .appended)
     try #require(drafts.inject(.keyUp(stroke), into: id) == .ignored)
@@ -1051,7 +1223,19 @@ struct PhysicalMacroDraftTests {
     #expect(try fixture.file.encoded() == before)
   }
 
-  @Test(arguments: ["revision", "generation", "app", "missing", "unknown", "ambiguous", "disabled", "scope", "reserved", "afterStop", "removed"])
+  @Test(arguments: [
+    "revision",
+    "generation",
+    "app",
+    "missing",
+    "unknown",
+    "ambiguous",
+    "disabled",
+    "scope",
+    "reserved",
+    "afterStop",
+    "removed"
+  ])
   func `invalid injected input discards the whole replacement`(_ reason: String) throws {
     let fixture = try Fixture()
     fixture.reserve(#"{"key":"a"}"#)
@@ -1069,7 +1253,8 @@ struct PhysicalMacroDraftTests {
     case "missing": fixture.available = false
     case "ambiguous": fixture.file.configurations[0].groups += fixture.file.configurations[0].groups
     case "disabled": fixture.file.configurations[0].groups[0].workflows[0].isEnabled = false
-    case "scope": fixture.file.configurations[0].groups[0].rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.two"]}"#)
+    case "scope": fixture.file.configurations[0].groups[0]
+      .rule = LegacyJSON(#"{"allowedBundleIdentifiers":["example.two"]}"#)
     case "removed":
       #expect(drafts.inject(.stop, into: id) == .stopped)
       fixture.file.configurations[0].groups = []
@@ -1151,8 +1336,13 @@ struct PhysicalMacroDraftTests {
     #expect(drafts.stage(.delete, at: right) != nil)
   }
 
-  @Test(arguments: [#"{"key":"q","modifiers":["r@"]}"#, #"{"key":"q","modifiers":["r@"]},{"key":"a"}"#,
-                    #"{"key":"a"},{"key":"q","modifiers":["r@"]}"#, #"{"key":"a"},{"key":"any"}"#, #"{"key":"unresolved fixture"}"#])
+  @Test(arguments: [
+    #"{"key":"q","modifiers":["r@"]}"#,
+    #"{"key":"q","modifiers":["r@"]},{"key":"a"}"#,
+    #"{"key":"a"},{"key":"q","modifiers":["r@"]}"#,
+    #"{"key":"a"},{"key":"any"}"#,
+    #"{"key":"unresolved fixture"}"#
+  ])
   func `scoped reservations and unresolved claims fail closed`(_ keys: String) throws {
     let fixture = try Fixture()
     fixture.reserve(keys)

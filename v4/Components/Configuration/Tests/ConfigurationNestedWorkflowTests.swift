@@ -91,13 +91,16 @@ func `invalid nested workflow graphs are rejected before execution`(reason: Stri
   var file = try #require(document.file)
   var workflows = file.configurations[0].groups[0].workflows
   let parentProducer = Data(#"""
-  {"id":"url","name":"URL","content":{"open":{"_0":{"path":"https://example.com/","meta":{"id":"url","name":"","enabled":true,"variableName":"url"}}}}}
+  {"id":"url","name":"URL","content":{"open":{"_0":{"path":"https://example.com/","meta":{"id":"url","name":"",\#
+  "enabled":true,"variableName":"url"}}}}}
   """#.utf8)
   let childOpen = Data(#"""
-  {"id":"child-open","name":"Child Open","content":{"open":{"_0":{"path":"$url","meta":{"id":"child-open","name":"","enabled":true,"variableName":"childURL"}}}}}
+  {"id":"child-open","name":"Child Open","content":{"open":{"_0":{"path":"$url","meta":{"id":"child-open","name":"",\#
+  "enabled":true,"variableName":"childURL"}}}}}
   """#.utf8)
   let parentOpen = Data(#"""
-  {"id":"parent-open","name":"Parent Open","content":{"open":{"_0":{"path":"$childURL","meta":{"id":"parent-open","name":"","enabled":true}}}}}
+  {"id":"parent-open","name":"Parent Open","content":{"open":{"_0":{"path":"$childURL","meta":{"id":"parent-open",\#
+  "name":"","enabled":true}}}}}
   """#.utf8)
   func row(_ data: Data) throws -> ConfigurationDocument.CommandRow {
     try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: data)

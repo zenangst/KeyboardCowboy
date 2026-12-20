@@ -36,7 +36,8 @@ func usedOrInvalidatedLeaderDoesNotReplay(reason: String) {
   case "app":
     #expect(session.completeLeaderTap(at: .milliseconds(150), frontmostBundleIdentifier: "other") == nil)
   case "mode":
-    #expect(session.completeLeaderTap(at: .milliseconds(150), frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]) == nil)
+    #expect(session
+      .completeLeaderTap(at: .milliseconds(150), frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]) == nil)
   case "context change":
     session.invalidateMatchingContext()
     #expect(session.receive(next, at: .milliseconds(75), frontmostBundleIdentifier: nil) == .noMatch)

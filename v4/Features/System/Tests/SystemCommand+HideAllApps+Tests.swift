@@ -23,11 +23,24 @@ private final class Fixture {
   var inventoryReads = 0
   var onPause: () throws -> Void = {}
 
-  func add(_ pid: Int32, _ id: String?, path: String = "/Example.app", regular: Bool = true,
-           frame: CGRect = CGRect(x: 10, y: 10, width: 400, height: 300), alpha: Double = 1,
-           owner: String = "Example", windowID: Int = 1) {
-    apps.append(.init(pid: pid, bundleID: id, bundleURL: URL(filePath: path), isRegular: regular,
-                      isHidden: { self.hidden.contains(pid) }, hide: { self.calls.append(pid) }))
+  func add(
+    _ pid: Int32,
+    _ id: String?,
+    path: String = "/Example.app",
+    regular: Bool = true,
+    frame: CGRect = CGRect(x: 10, y: 10, width: 400, height: 300),
+    alpha: Double = 1,
+    owner: String = "Example",
+    windowID: Int = 1
+  ) {
+    apps.append(.init(
+      pid: pid,
+      bundleID: id,
+      bundleURL: URL(filePath: path),
+      isRegular: regular,
+      isHidden: { self.hidden.contains(pid) },
+      hide: { self.calls.append(pid) }
+    ))
     inventory.append(.init(id: windowID, pid: pid, owner: owner, frame: frame, alpha: alpha))
   }
 
@@ -135,6 +148,7 @@ private final class Fixture {
     openApplication: { _, _, _ in Issue.record("Unexpected application open") },
     hideAllApps: { requests.append($0.map(\.application.bundleIdentifier)) },
   )
-  #expect(try await executor.run(action, workflowApplications: [command("first", .open), command("last", .hide)]) == .invoked)
+  #expect(try await executor
+    .run(action, workflowApplications: [command("first", .open), command("last", .hide)]) == .invoked)
   #expect(requests == [["first", "last"]])
 }

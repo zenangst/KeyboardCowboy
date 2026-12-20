@@ -32,8 +32,12 @@ struct NextWindowSmokeFixture {
     }
     Task { @MainActor in
       let message = if crossApp || spaceRing || spaceSwitch || stack {
-        await checkCrossApp(app, service: service, directory: result.deletingLastPathComponent(),
-                            mode: mode)
+        await checkCrossApp(
+          app,
+          service: service,
+          directory: result.deletingLastPathComponent(),
+          mode: mode
+        )
       } else if multiDisplay {
         await checkDisplayEdges(app, service: service)
       } else if spatial {
@@ -50,8 +54,12 @@ struct NextWindowSmokeFixture {
   private static func crossAppWindow(
     _ title: String, at origin: CGPoint, size: CGSize = CGSize(width: 330, height: 220),
   ) -> NSWindow {
-    let window = NSWindow(contentRect: CGRect(origin: origin, size: size),
-                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    let window = NSWindow(
+      contentRect: CGRect(origin: origin, size: size),
+      styleMask: [.titled, .closable, .miniaturizable],
+      backing: .buffered,
+      defer: false
+    )
     window.title = title
     window.isReleasedWhenClosed = false
     window.orderFrontRegardless()
@@ -108,7 +116,12 @@ struct NextWindowSmokeFixture {
     withExtendedLifetime((target, decoy, reporter)) { app.run() }
   }
 
-  private static func checkCrossApp(_ app: NSApplication, service: String, directory: URL, mode: String?) async -> String {
+  private static func checkCrossApp(
+    _ app: NSApplication,
+    service: String,
+    directory: URL,
+    mode: String?
+  ) async -> String {
     guard let screen = NSScreen.main, screen.visibleFrame.width >= 920, screen.visibleFrame.height >= 590 else {
       return "FAIL: cross-app fixture requires a 920×590 visible display"
     }
@@ -173,8 +186,15 @@ struct NextWindowSmokeFixture {
         }
         try await launchService(service, command: ["--smoke-spatial-focus", a, "stack", b])
         let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
-        guard observed == ["Peer target", "Fixture rear", "Fixture anchor", "Fixture rear", "Fixture anchor",
-                           "Peer target", "Fixture anchor"],
+        guard observed == [
+          "Peer target",
+          "Fixture rear",
+          "Fixture anchor",
+          "Fixture rear",
+          "Fixture anchor",
+          "Peer target",
+          "Fixture anchor"
+        ],
           !rear.isVisible, app.isActive, anchor.isKeyWindow else {
           return "FAIL: unexpected stack key trace: \(observed); rear closed: \(!rear.isVisible)"
         }
@@ -197,10 +217,14 @@ struct NextWindowSmokeFixture {
         try await launchService(service, command: ["--smoke-spatial-focus", a, mode, b])
         if mode == "space-switch" {
           // AX's focused window can be readable before AppKit delivers the key event.
-          guard try await waitForFocus({ NSWorkspace.shared.frontmostApplication == peer && peerKey() == "Peer target" })
+          guard try await waitForFocus({ NSWorkspace.shared.frontmostApplication == peer && peerKey() == "Peer target"
+          })
           else {
             let observed = (try? String(contentsOf: trace, encoding: .utf8)) ?? ""
-            return "FAIL: Peer target did not settle as key after returning; last peer key: \(peerKey() ?? "none"); trace: \(observed.debugDescription)"
+            return """
+            FAIL: Peer target did not settle as key after returning; last peer key: \(peerKey() ?? "none"); trace: \
+            \(observed.debugDescription)
+            """
           }
         }
         let observed = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map(String.init)
@@ -210,8 +234,11 @@ struct NextWindowSmokeFixture {
             index == 0 || title != observed[index - 1] ? title : nil
           }
           guard distinct == ["Peer decoy", "Fixture anchor", "Peer target"],
-                NSWorkspace.shared.frontmostApplication == peer, peerKey() == "Peer target", minimized.isMiniaturized else {
-            return "FAIL: unexpected Space-switch key trace: \(observed); expected Previous to land on Peer target after reset"
+                NSWorkspace.shared.frontmostApplication == peer, peerKey() == "Peer target",
+                minimized.isMiniaturized else {
+            return """
+            FAIL: unexpected Space-switch key trace: \(observed); expected Previous to land on Peer target after reset
+            """
           }
 
           return "PASS: returning to the original Space rebuilt the ring and Previous focused Peer target"
@@ -222,7 +249,10 @@ struct NextWindowSmokeFixture {
           return "FAIL: unexpected ring trace: \(observed); decoy still minimized: \(minimized.isMiniaturized)"
         }
 
-        return "PASS: current-Space ring verified five key-window hops in both directions across apps, including wrap and minimized-window exclusion"
+        return """
+        PASS: current-Space ring verified five key-window hops in both directions across apps, including wrap and \
+        minimized-window exclusion
+        """
       }
       try await launchService(service, command: ["--smoke-spatial-focus", a, "right", b])
       guard try await waitForFocus({ NSWorkspace.shared.frontmostApplication == peer && peerKey() == "Peer target" })
@@ -284,9 +314,13 @@ struct NextWindowSmokeFixture {
           return abs(center - first) < abs(center - second)
         }) else { throw Failure.fixtureInactive }
 
-        try await expectKeyWindow(expected, service: service, pid: getpid(),
-                                  scenario: "\(anchor.title) → \(expected.title)",
-                                  command: ["--smoke-spatial-focus", String(getpid()), direction])
+        try await expectKeyWindow(
+          expected,
+          service: service,
+          pid: getpid(),
+          scenario: "\(anchor.title) → \(expected.title)",
+          command: ["--smoke-spatial-focus", String(getpid()), direction]
+        )
       }
     }
 
@@ -310,7 +344,13 @@ struct NextWindowSmokeFixture {
 
             try await verify(from: anchors, to: targets, direction: outbound)
             try await verify(from: targets, to: anchors, direction: inbound)
-            routes.append("\(source.localizedName) \(NSStringFromRect(a)) ↔ \(target.localizedName) \(NSStringFromRect(b)): \(outbound)/\(inbound), six verified handoffs")
+            routes
+              .append(
+                """
+                \(source.localizedName) \(NSStringFromRect(a)) ↔ \(target.localizedName) \(NSStringFromRect(b)): \
+                \(outbound)/\(inbound), six verified handoffs
+                """
+              )
           }
         }
       }
@@ -358,9 +398,17 @@ struct NextWindowSmokeFixture {
       let trace = KeyTrace()
       front.delegate = trace
       corner.delegate = trace
-      try await expectKeyWindow(corner, service: service, pid: pid, scenario: "repeated quarter", command: command("quarter"))
+      try await expectKeyWindow(
+        corner,
+        service: service,
+        pid: pid,
+        scenario: "repeated quarter",
+        command: command("quarter")
+      )
       guard trace.windows == [front.windowNumber, corner.windowNumber] else {
-        return "FAIL: repeated quarter expected \(front.windowNumber) → \(corner.windowNumber), observed \(trace.windows)"
+        return """
+        FAIL: repeated quarter expected \(front.windowNumber) → \(corner.windowNumber), observed \(trace.windows)
+        """
       }
 
       windows.forEach { $0.orderOut(nil) }
@@ -373,8 +421,13 @@ struct NextWindowSmokeFixture {
         let target = window("Right target (\(placement))", x: visible.maxX - 355, y: y)
         for anchor in [taller, shorter] {
           try await prepare(anchor)
-          try await expectKeyWindow(target, service: service, pid: pid,
-                                    scenario: "\(anchor.title) → \(target.title)", command: command("right"))
+          try await expectKeyWindow(
+            target,
+            service: service,
+            pid: pid,
+            scenario: "\(anchor.title) → \(target.title)",
+            command: command("right")
+          )
         }
         target.orderOut(nil)
       }
@@ -384,25 +437,57 @@ struct NextWindowSmokeFixture {
       if visible.width >= 1010, visible.height >= 770 {
         let width = min(350, (visible.width - 80) / 3)
         let height = min(245, (visible.height - 140) / 3)
-        let names = ["Top left", "Top center", "Top right", "Left", "Center", "Right",
-                     "Bottom left", "Bottom center", "Bottom right"]
+        let names = [
+          "Top left",
+          "Top center",
+          "Top right",
+          "Left",
+          "Center",
+          "Right",
+          "Bottom left",
+          "Bottom center",
+          "Bottom right"
+        ]
         let grid = names.enumerated().map { index, title in
-          window("Grid \(title)",
-                 x: visible.minX + 10 + CGFloat(index % 3) * (visible.width - width - 20) / 2,
-                 y: visible.maxY - height - 32 - CGFloat(index / 3) * (visible.height - height - 42) / 2,
-                 width: width, height: height)
+          window(
+            "Grid \(title)",
+            x: visible.minX + 10 + CGFloat(index % 3) * (visible.width - width - 20) / 2,
+            y: visible.maxY - height - 32 - CGFloat(index / 3) * (visible.height - height - 42) / 2,
+            width: width,
+            height: height
+          )
         }
-        let clockwise = [("right", 1), ("right", 2), ("down", 5), ("down", 8),
-                         ("left", 7), ("left", 6), ("up", 3), ("right", 4)]
-        let spokes = [("left", 3), ("right", 4), ("up", 1), ("down", 4),
-                      ("right", 5), ("left", 4), ("down", 7), ("up", 4)]
+        let clockwise = [
+          ("right", 1),
+          ("right", 2),
+          ("down", 5),
+          ("down", 8),
+          ("left", 7),
+          ("left", 6),
+          ("up", 3),
+          ("right", 4)
+        ]
+        let spokes = [
+          ("left", 3),
+          ("right", 4),
+          ("up", 1),
+          ("down", 4),
+          ("right", 5),
+          ("left", 4),
+          ("down", 7),
+          ("up", 4)
+        ]
         for (label, start, path) in [("clockwise", 0, clockwise), ("center spokes", 4, spokes)] {
           try await prepare(grid[start])
           var from = start
           for (direction, destination) in path {
-            try await expectKeyWindow(grid[destination], service: service, pid: pid,
-                                      scenario: "grid \(label): \(names[from]) → \(names[destination])",
-                                      command: command(direction))
+            try await expectKeyWindow(
+              grid[destination],
+              service: service,
+              pid: pid,
+              scenario: "grid \(label): \(names[from]) → \(names[destination])",
+              command: command(direction)
+            )
             from = destination
           }
         }
@@ -410,7 +495,10 @@ struct NextWindowSmokeFixture {
         gridCoverage = "Grid: clockwise and center spokes passed (16 verified hops)"
       }
 
-      return "PASS: center, repeated top-left, and rightward focus from both left anchors to top/middle/bottom\n\(gridCoverage)"
+      return """
+      PASS: center, repeated top-left, and rightward focus from both left anchors to \
+      top/middle/bottom\n\(gridCoverage)
+      """
     } catch {
       return "FAIL: \(error); check Accessibility and SpatialFocusSmoke logs"
     }
@@ -430,8 +518,12 @@ struct NextWindowSmokeFixture {
     let frame = NSRect(x: screen.visibleFrame.minX + 50, y: screen.visibleFrame.minY + 80, width: 320, height: 180)
     let windows = (1 ... 3)
       .map { number in
-        let window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable],
-                              backing: .buffered, defer: false)
+        let window = NSWindow(
+          contentRect: frame,
+          styleMask: [.titled, .closable, .miniaturizable],
+          backing: .buffered,
+          defer: false
+        )
         window.title = "Next Window Test \(number)"
         window.isReleasedWhenClosed = false
         window.orderFrontRegardless()
@@ -452,7 +544,12 @@ struct NextWindowSmokeFixture {
       }
 
       windows[2].makeKeyAndOrderFront(nil)
-      let history = ["--smoke-previous-window", String(pid), String(windows[2].windowNumber), String(windows[0].windowNumber)]
+      let history = [
+        "--smoke-previous-window",
+        String(pid),
+        String(windows[2].windowNumber),
+        String(windows[0].windowNumber)
+      ]
       try await expectKeyWindow(windows[0], service: service, pid: pid, scenario: "previous history", command: history)
 
       windows[2].makeKeyAndOrderFront(nil)
@@ -486,7 +583,10 @@ struct NextWindowSmokeFixture {
     } catch {
       return "FAIL: \(error); check Accessibility and WindowFocusSmoke logs"
     }
-    return "PASS: signed Service cycled, preferred previous focus history, fell back when it was minimized, and handled window eligibility"
+    return """
+    PASS: signed Service cycled, preferred previous focus history, fell back when it was minimized, and handled \
+    window eligibility
+    """
   }
 
   private enum Failure: Error {

@@ -49,7 +49,13 @@ extension KeyboardActivation {
       self.init(key: key, at: timestamp, source: source, command: command, perform: { await perform(command, source) })
     }
 
-    convenience init(key: PeekKey, at timestamp: UInt64, source: NSRunningApplication, workflowID: String, switchApp: @escaping LastApplication) {
+    convenience init(
+      key: PeekKey,
+      at timestamp: UInt64,
+      source: NSRunningApplication,
+      workflowID: String,
+      switchApp: @escaping LastApplication
+    ) {
       self.init(key: key, at: timestamp, source: source, command: nil, perform: {
         await switchApp(workflowID, source, nil)
       }, returnToSource: { pressed in
@@ -57,8 +63,14 @@ extension KeyboardActivation {
       })
     }
 
-    private init(key: PeekKey, at timestamp: UInt64, source: NSRunningApplication, command: Command.Application?,
-                 perform: @escaping @MainActor () async -> Pressed?, returnToSource: (@MainActor (Pressed) async -> Void)? = nil) {
+    private init(
+      key: PeekKey,
+      at timestamp: UInt64,
+      source: NSRunningApplication,
+      command: Command.Application?,
+      perform: @escaping @MainActor () async -> Pressed?,
+      returnToSource: (@MainActor (Pressed) async -> Void)? = nil
+    ) {
       self.key = key
       self.command = command
       self.returnToSource = returnToSource

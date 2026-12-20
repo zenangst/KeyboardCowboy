@@ -10,15 +10,22 @@ import Testing
 
 @MainActor
 struct HeldDesktopTests {
-  enum Transition: CaseIterable { case sameApp, otherApp, reload, disable, secure, lostTab, disruption, configuredApp, timeout, userInput }
+  enum Transition: CaseIterable { case sameApp, otherApp, reload, disable, secure, lostTab, disruption, configuredApp,
+                                       timeout, userInput }
 
   @Test(arguments: Transition.allCases)
   func desktops(transition: Transition) async throws {
     let keys = ["1", "2", "3", "4", "e"]
     let rows = keys.map { key in
-      #"{"id":"key-\#(key)","name":"Example","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}"#
+      #"""
+      {"id":"key-\#(key)","name":"Example","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+      "shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}
+      """#
     }
-    let source = #"[{"id":"example","name":"Example","groups":[{"id":"desktop","name":"Desktop","workflows":[\#(rows.joined(separator: ","))]}]}]"#
+    let source = #"""
+    [{"id":"example","name":"Example","groups":[{"id":"desktop","name":"Desktop",\#
+    "workflows":[\#(rows.joined(separator: ","))]}]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -26,9 +33,17 @@ struct HeldDesktopTests {
     var file = try #require(draft.document.file)
     file.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop"]
     for (index, key) in keys.enumerated() {
-      let action = key == "e" ? #"{"openAppInSpace":{"bundleID":"org.example.Editor"}}"# : #"{"desktop":{"_0":\#(index + 1)}}"#
-      let row = #"{"id":"step-\#(key)","name":"Action","content":{"navigation":{"_0":\#(action),"metadata":{"id":"step-\#(key)","name":"Action","enabled":true}}}}"#
-      file.configurations[0].groups[0].workflows[index].commands = try [JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(row.utf8))]
+      let action = key == "e"
+        ? #"{"openAppInSpace":{"bundleID":"org.example.Editor"}}"#
+        : #"{"desktop":{"_0":\#(index + 1)}}"#
+      let row = #"""
+      {"id":"step-\#(key)","name":"Action","content":{"navigation":{"_0":\#(action),"metadata":{"id":"step-\#(key)",\#
+      "name":"Action","enabled":true}}}}
+      """#
+      file.configurations[0].groups[0].workflows[index].commands = try [JSONDecoder().decode(
+        ConfigurationDocument.CommandRow.self,
+        from: Data(row.utf8)
+      )]
     }
     await file.migrateLegacyKeyboardTriggers()
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
@@ -39,10 +54,15 @@ struct HeldDesktopTests {
     var app = try #require(NSWorkspace.shared.frontmostApplication)
     var secure = false
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-            operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disrupted,
+        operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in })
+      )
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { secure })
-    let other = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0 != app })
+    let other = try #require(NSWorkspace.shared.runningApplications
+      .first { $0.activationPolicy == .regular && $0 != app })
     var held: Set<UInt16> = []
     let notifications = NotificationCenter()
     var system: [CGEventType] = []
@@ -55,20 +75,32 @@ struct HeldDesktopTests {
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     defer { keyboard.stop(); runtime.stop() }
     var effects: [Int] = []
-    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
-      if case let .space(.desktop(number)) = action { effects.append(number) }
-      else if case let .application(.open, bundle, _) = action { launches.append(bundle) }
-      else { Issue.record("Unexpected workflow") }
-    }, openEditor: { Issue.record("Unexpected editor") })
+    let runner = ServiceRunner(
+      frontmostApplication: { app },
+      hasAccessibility: { true },
+      canPost: { true },
+      recordAction: { action in
+        if case let .space(.desktop(number)) = action { effects.append(number) }
+        else if case let .application(.open, bundle, _) = action { launches.append(bundle) }
+        else { Issue.record("Unexpected workflow") }
+      },
+      openEditor: { Issue.record("Unexpected editor") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(document)
     var firstCompletion: CheckedContinuation<Void, Never>?
     func bind() {
-      keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
-        do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
-        catch { Issue.record(error) }
-        if effects == [1] { await withCheckedContinuation { firstCompletion = $0 } }
-      })
+      keyboard.replace(
+        from: document,
+        activeModeID: nil,
+        pressPeek: { _, _ in nil },
+        releasePeek: { _, _ in },
+        run: { id, pid in
+          do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
+          catch { Issue.record(error) }
+          if effects == [1] { await withCheckedContinuation { firstCompletion = $0 } }
+        }
+      )
     }
     if transition == .timeout || transition == .userInput {
       runtime.restoreKeyboardBindings = bind
@@ -124,8 +156,11 @@ struct HeldDesktopTests {
         try #require(firstCompletion != nil)
         notifications.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         if transition == .otherApp { app = other }
-        notifications.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
-                           userInfo: [NSWorkspace.applicationUserInfoKey: app])
+        notifications.post(
+          name: NSWorkspace.didActivateApplicationNotification,
+          object: nil,
+          userInfo: [NSWorkspace.applicationUserInfoKey: app]
+        )
       }
       #expect(try edge(key, false, pid: downPID) == nil)
       if index == 1, transition != .sameApp, transition != .otherApp {
@@ -168,9 +203,15 @@ struct HeldDesktopTests {
       ("l", "moveFocusToNextWindowOnRight"),
     ]
     let rows = directions.map { key, _ in
-      #"{"id":"focus-\#(key)","name":"Focus","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}"#
+      #"""
+      {"id":"focus-\#(key)","name":"Focus","commands":[],"trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+      "shortcuts":[{"key":"\#(key)","modifiers":["fn"]}]}}}
+      """#
     }
-    let source = #"[{"id":"example","name":"Example","groups":[{"id":"focus","name":"Focus","workflows":[\#(rows.joined(separator: ","))]}]}]"#
+    let source = #"""
+    [{"id":"example","name":"Example","groups":[{"id":"focus","name":"Focus",\#
+    "workflows":[\#(rows.joined(separator: ","))]}]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -179,7 +220,10 @@ struct HeldDesktopTests {
     file.configurations[0].preferredImportedKeyboardGroupIDs = ["focus"]
     for (index, (key, kind)) in directions.enumerated() {
       let id = "step-\(key)"
-      let command = #"{"id":"\#(id)","name":"Focus","content":{"windowFocus":{"_0":{"kind":"\#(kind)","meta":{"id":"\#(id)","name":"Focus","enabled":true}}}}}"#
+      let command = #"""
+      {"id":"\#(id)","name":"Focus","content":{"windowFocus":{"_0":{"kind":"\#(kind)","meta":{"id":"\#(id)",\#
+      "name":"Focus","enabled":true}}}}}
+      """#
       file.configurations[0].groups[0].workflows[index].commands = try [
         JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(command.utf8)),
       ]
@@ -190,16 +234,22 @@ struct HeldDesktopTests {
     )
     .document
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    #expect(try Set(#require(document.file).approvedImportedKeyboardRoutes(layout: layout).keys) == Set(directions.map { "focus-\($0.0)" }))
+    #expect(try Set(#require(document.file).approvedImportedKeyboardRoutes(layout: layout).keys) ==
+      Set(directions.map { "focus-\($0.0)" }))
 
     var app = try #require(NSWorkspace.shared.frontmostApplication)
     var settledApp = app
-    let other = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && $0 != app })
+    let other = try #require(NSWorkspace.shared.runningApplications
+      .first { $0.activationPolicy == .regular && $0 != app })
     var held: Set<UInt16> = []
     var context: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-            operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disrupted,
+        operations: .init(start: { _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in })
+      )
     }, frontmost: { settledApp }, canPost: { true }, hasAccess: { true }, secureInput: { false })
     let notifications = NotificationCenter()
     let host = ModifierRemapRuntime.Host(
@@ -215,21 +265,27 @@ struct HeldDesktopTests {
     defer { keyboard.stop(); runtime.stop() }
 
     var actions: [String] = []
-    let runner = ServiceRunner(frontmostApplication: { settledApp }, hasAccessibility: { true }, canPost: { true },
-                               recordAction: { action in
-                                 guard case let .focus(kind) = action else { Issue.record("Unexpected action"); return }
+    let runner = ServiceRunner(
+      frontmostApplication: { settledApp },
+      hasAccessibility: { true },
+      canPost: { true },
+      recordAction: { action in
+        guard case let .focus(kind) = action else { Issue.record("Unexpected action"); return }
 
-                                 actions.append(String(describing: kind))
-                               }, openEditor: { Issue.record("Unexpected editor") })
+        actions.append(String(describing: kind))
+      },
+      openEditor: { Issue.record("Unexpected editor") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(document)
     var firstCompletion: CheckedContinuation<Void, Never>?
     defer { firstCompletion?.resume() }
-    keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }) { id, pid in
-      do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
-      catch { Issue.record(error) }
-      if actions.count == 1 { await withCheckedContinuation { firstCompletion = $0 } }
-    }
+    keyboard
+      .replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }) { id, pid in
+        do { _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
+        catch { Issue.record(error) }
+        if actions.count == 1 { await withCheckedContinuation { firstCompletion = $0 } }
+      }
     func edge(_ code: Int, _ down: Bool, pid: pid_t? = nil) throws -> CGEvent? {
       let key = UInt16(code)
       if down { held.insert(key) } else { held.remove(key) }
@@ -248,8 +304,11 @@ struct HeldDesktopTests {
     while firstCompletion == nil, ContinuousClock.now < deadline { await Task.yield() }
     try #require(firstCompletion != nil)
     if crossApp {
-      notifications.post(name: NSWorkspace.didActivateApplicationNotification, object: nil,
-                         userInfo: [NSWorkspace.applicationUserInfoKey: other])
+      notifications.post(
+        name: NSWorkspace.didActivateApplicationNotification,
+        object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: other]
+      )
       app = other
       settledApp = other
     }

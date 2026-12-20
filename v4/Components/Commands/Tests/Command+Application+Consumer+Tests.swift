@@ -3,7 +3,12 @@ import Foundation
 import Testing
 
 @Test func applicationCommandSavedFixtureRoundTripsAndCopies() throws {
-  let fixture = #"{"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","displayName":"Custom Editor","path":"/Applications/Editor.app"},"action":"peek","modifiers":["waitForAppToLaunch","onlyIfNotRunning","hidden","background","addToStage"],"meta":{"id":"saved-command","name":"Editor","enabled":false,"delay":0.5,"notification":"capsule","variableName":"result"}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","displayName":"Custom Editor",\#
+  "path":"/Applications/Editor.app"},"action":"peek","modifiers":["waitForAppToLaunch","onlyIfNotRunning","hidden",\#
+  "background","addToStage"],"meta":{"id":"saved-command","name":"Editor","enabled":false,"delay":0.5,\#
+  "notification":"capsule","variableName":"result"}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   #expect(command.action == .peek)
   #expect(command.application.displayName == "Custom Editor")
@@ -29,7 +34,10 @@ import Testing
 }
 
 @Test func retiredStageModifierMigratesWithoutMaskingUnknownValues() throws {
-  let template = #"{"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},"action":"open","modifiers":MODIFIERS,"meta":{"id":"saved-command","name":"Editor","enabled":true}}"#
+  let template = #"""
+  {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},\#
+  "action":"open","modifiers":MODIFIERS,"meta":{"id":"saved-command","name":"Editor","enabled":true}}
+  """#
   for modifiers in [#"["addToStage"]"#, #"["addToStage","addToStage"]"#] {
     let fixture = template.replacingOccurrences(of: "MODIFIERS", with: modifiers)
     let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
@@ -51,7 +59,11 @@ import Testing
 
 @Test func applicationCommandPreservesActionRawValuesAndMissingModifiers() throws {
   for rawValue in ["open", "close", "hide", "unhide", "peek"] {
-    let fixture = #"{"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},"action":"\#(rawValue)","meta":{"id":"saved-command","name":"Editor","enabled":true}}"#
+    let fixture = #"""
+    {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor",\#
+    "path":"/Applications/Editor.app"},"action":"\#(rawValue)","meta":{"id":"saved-command","name":"Editor",\#
+    "enabled":true}}
+    """#
     let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
     #expect(command.action.rawValue == rawValue)
     #expect(command.modifiers.isEmpty)

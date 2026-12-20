@@ -82,7 +82,8 @@ extension SidebarSplit {
       }
 
       @MainActor static func registrations(_ id: String) -> [GuardedApplicationLaunch.Registration] {
-        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(GuardedApplicationLaunch.Registration.init(url:))
+        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id)
+          .map(GuardedApplicationLaunch.Registration.init(url:))
       }
 
       @MainActor init(_ draft: ConfigurationWriter.LegacyImport, native: ConfigurationDocument?) throws {
@@ -133,10 +134,11 @@ extension SidebarSplit {
         var issues: [Issue] = []
         let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
         for configuration in file.configurations {
-          configuration.reviewLegacyKeyboardClaims(layout: layout, registrations: registrations) { group, workflow, reason in
-            let location = "\(configuration.name) › \(group.name)"
-            issues.append(Issue(name: workflow?.name ?? "Keyboard scope", location: location, reason: reason))
-          }
+          configuration
+            .reviewLegacyKeyboardClaims(layout: layout, registrations: registrations) { group, workflow, reason in
+              let location = "\(configuration.name) › \(group.name)"
+              issues.append(Issue(name: workflow?.name ?? "Keyboard scope", location: location, reason: reason))
+            }
           groupCount += configuration.groups.count
           for group in configuration.groups {
             workflowCount += group.workflows.count
@@ -148,7 +150,10 @@ extension SidebarSplit {
                   reason = message
                 case .unsupported:
                   let alternative = command.kind == "scriptCommand" && command.isEffectivelyEnabled ? layout.flatMap {
-                    file.selectionSearchAlternative(at: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id), layout: $0)
+                    file.selectionSearchAlternative(
+                      at: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id),
+                      layout: $0
+                    )
                   } : nil
                   reason = "Unsupported command: \(command.kind ?? "Unknown")" + (alternative.map { ". \($0)" } ?? "")
                 case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
@@ -209,14 +214,24 @@ extension SidebarSplit {
           Text("Import v3 Configuration").font(.headline)
           Text(preview.draft.sourceName)
           Text(
-            "\(preview.configurationCount) configurations, \(preview.groupCount) groups, \(preview.workflowCount) workflows",
+            """
+            \(preview.configurationCount) configurations, \(preview.groupCount) groups, \(preview.workflowCount) \
+            workflows
+            """,
           )
           .foregroundStyle(.secondary)
-          Text("\(preview.runnableWorkflows.count) of \(preview.workflowCount) workflows can run manually after approval.")
-            .font(.subheadline.bold())
-          Text("\(commandReviews.filter { $0.status == .verified }.count) of \(commandReviews.count) commands verified; \(commandReviews.filter(\.accepted).count) accepted.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          Text(
+            "\(preview.runnableWorkflows.count) of \(preview.workflowCount) workflows can run manually after approval."
+          )
+          .font(.subheadline.bold())
+          Text(
+            """
+            \(commandReviews.filter { $0.status == .verified }.count) of \(commandReviews.count) commands verified; \
+            \(commandReviews.filter(\.accepted).count) accepted.
+            """
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
           Divider()
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -229,15 +244,23 @@ extension SidebarSplit {
                     ForEach(summary.commands) { item in
                       VStack(alignment: .leading, spacing: 4) {
                         Text(item.name)
-                        Text(item.accepted ? "Verified and accepted" : item.status == .verified ? "Verified, awaiting acceptance" : "Unresolved — source preserved")
-                          .font(.caption)
+                        Text(
+                          item.accepted ? "Verified and accepted" : item
+                            .status == .verified ? "Verified, awaiting acceptance" : "Unresolved — source preserved"
+                        )
+                        .font(.caption)
                         if !item.evidence.isEmpty {
                           DisclosureGroup("Evidence") {
                             ForEach(item.evidence, id: \.self) { Text($0).font(.caption) }
                           }
                         }
                         if item.isReviewable, let comparison, comparison.id == item.id {
-                          Text("Check the action, destination, enabled state, scope, trigger and timing. Leave unresolved if behavior differs or is uncertain.")
+                          Text(
+                            """
+                            Check the action, destination, enabled state, scope, trigger and timing. Leave unresolved \
+                            if behavior differs or is uncertain.
+                            """
+                          )
                           Text("Original v3 command").bold()
                           Text(verbatim: item.source).font(.caption.monospaced()).textSelection(.enabled)
                           Text("Projected v4 command and settings").bold()
@@ -245,17 +268,25 @@ extension SidebarSplit {
                           HStack {
                             Button("I Verified Equivalent Behavior") { update(item, status: .verified) }
                               .disabled(item.status == .verified)
-                            Button(item.accepted ? "Accepted" : "Accept") { update(item, status: .verified, accepted: true) }
-                              .disabled(item.status != .verified || item.accepted)
+                            Button(item.accepted ? "Accepted" : "Accept") { update(
+                              item,
+                              status: .verified,
+                              accepted: true
+                            ) }
+                            .disabled(item.status != .verified || item.accepted)
                             Button("Close Comparison") { self.comparison = nil }
                           }
                           .buttonStyle(.borderless)
                         } else if item.isReviewable {
                           Button("Compare v3 and v4") {
                             do {
-                              guard let file = draft.document.file else { throw ConfigurationWriter.SaveError.importRequired }
+                              guard let file = draft.document.file
+                              else { throw ConfigurationWriter.SaveError.importRequired }
 
-                              comparison = try (item.id, file.migrationProjection(at: item.address, commandID: item.commandID))
+                              comparison = try (
+                                item.id,
+                                file.migrationProjection(at: item.address, commandID: item.commandID)
+                              )
                             } catch {
                               self.error = error.localizedDescription
                             }
@@ -269,13 +300,20 @@ extension SidebarSplit {
                     }
                   } label: {
                     let commands = summary.commands
-                    Text("\(commands.first?.location ?? ""): \(commands.filter { $0.status == .verified }.count) of \(commands.count) verified, \(commands.filter(\.accepted).count) accepted")
+                    Text(
+                      """
+                      \(commands.first?.location ?? ""): \(commands.filter { $0.status == .verified }.count) of \
+                      \(commands.count) verified, \(commands.filter(\.accepted).count) accepted
+                      """
+                    )
                   }
                 }
               }
               if preview.isReimport {
-                Text("Existing v4 values are kept. Incoming values are shown for review only; nothing is merged or saved.")
-                  .font(.subheadline)
+                Text(
+                  "Existing v4 values are kept. Incoming values are shown for review only; nothing is merged or saved."
+                )
+                .font(.subheadline)
                 if preview.conflicts.isEmpty {
                   Text("No differences found. Existing workflows remain untouched.")
                     .foregroundStyle(.secondary)
@@ -334,8 +372,13 @@ extension SidebarSplit {
           }
           .frame(height: 270)
           Divider()
-          Text("Nothing runs on import. Review supported triggers before activation; unsupported triggers stay inactive. The v3 file stays unchanged.")
-            .foregroundStyle(.secondary)
+          Text(
+            """
+            Nothing runs on import. Review supported triggers before activation; unsupported triggers stay inactive. \
+            The v3 file stays unchanged.
+            """
+          )
+          .foregroundStyle(.secondary)
           if let error {
             Text(error).font(.caption).foregroundStyle(.red)
           }
@@ -370,7 +413,13 @@ extension SidebarSplit {
         accepted: Bool = false,
       ) {
         do {
-          let evidence = ["User confirmed equivalent behavior after comparing the v3 command with the projected v4 command and settings."]
+          let evidence =
+            [
+              """
+              User confirmed equivalent behavior after comparing the v3 command with the projected v4 command and \
+              settings.
+              """
+            ]
           draft = try ConfigurationWriter.updatingMigrationReview(
             draft, at: item.address, commandID: item.commandID, status: status, accepted: accepted,
             evidence: evidence,

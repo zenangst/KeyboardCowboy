@@ -7,13 +7,18 @@ import ServiceIPC
 import Testing
 
 private enum NewWindowScenario: CaseIterable {
-  case unique, noNew, multipleNew, existingFocus, lostFocus, disappeared, relaunched, unknownIdentity, dispatchFailed, tileRejected, staleRevision
+  case unique, noNew, multipleNew, existingFocus, lostFocus, disappeared, relaunched, unknownIdentity, dispatchFailed,
+       tileRejected, staleRevision
 }
 
 @Test(arguments: NewWindowScenario.allCases)
 @MainActor private func `new window handoff`(_ scenario: NewWindowScenario) async throws {
   let launch = Date(timeIntervalSince1970: 1)
-  func snapshot(_ ids: Set<CGWindowID>, _ focused: CGWindowID, launchDate: Date? = Date(timeIntervalSince1970: 1)) -> WindowTilingNewWindow.Snapshot {
+  func snapshot(
+    _ ids: Set<CGWindowID>,
+    _ focused: CGWindowID,
+    launchDate: Date? = Date(timeIntervalSince1970: 1)
+  ) -> WindowTilingNewWindow.Snapshot {
     .init(pid: 1, launchDate: launchDate, windows: ids, focused: focused)
   }
   let before = snapshot([10, 11], 10, launchDate: scenario == .unknownIdentity ? nil : launch)
@@ -57,7 +62,10 @@ private enum SettingsScenario: CaseIterable {
 
 /// The owner token is fixture truth. A CG window delta and matching labels cannot supply it.
 @Test(arguments: SettingsScenario.allCases, ["light", "dark"])
-@MainActor private func `Settings handoff requires independent ownership and confirmed selection`(_ scenario: SettingsScenario, choice: String) async throws {
+@MainActor private func `Settings handoff requires independent ownership and confirmed selection`(
+  _ scenario: SettingsScenario,
+  choice: String
+) async throws {
   let launch = Date(timeIntervalSince1970: 1)
   let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
   let opened = WindowTilingNewWindow.Snapshot(
@@ -114,13 +122,17 @@ private enum SettingsScenario: CaseIterable {
   let bundle = try #require(app.bundleIdentifier)
   let extra = incoming == "unsupported" ? #""passthrough":true,"# : ""
   let other = incoming == "none" ? "" : #"""
-  ,{"id":"incoming","name":"Incoming","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[{"id":"ancestor","name":"Existing","commands":[{"futureCommand":{}}],
-     "trigger":{"keyboardShortcuts":{\#(extra)"holdDuration":0.05,"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"/","modifiers":["fn"]},{"key":"w","modifiers":["fn"]}]}}}]}
+  ,{"id":"incoming","name":"Incoming","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},\#
+  "workflows":[{"id":"ancestor","name":"Existing","commands":[{"futureCommand":{}}],
+     "trigger":{"keyboardShortcuts":{\#(extra)"holdDuration":0.05,"shortcuts":[{"key":"Space","modifiers":["fn"]},\#
+  {"key":"/","modifiers":["fn"]},{"key":"w","modifiers":["fn"]}]}}}]}
   """#
   let source = #"""
-  [{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
+  [{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},\#
+  "workflows":[
     {"id":"new","name":"New Window Top","execution":"serial","commands":[
-      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"n","modifiers":["$","@"]}]}}},"meta":{"id":"open","name":"Open","enabled":true}}},
+      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"n","modifiers":["$",\#
+  "@"]}]}}},"meta":{"id":"open","name":"Open","enabled":true}}},
       {"windowTilingCommand":{"kind":"top","meta":{"id":"top","name":"Tile","enabled":true}}}
     ],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"w","modifiers":["fn"]},{"key":"k","modifiers":["fn"]}]}}},
     {"id":"sibling","name":"Reserved","commands":[{"futureCommand":{}}],
@@ -128,7 +140,8 @@ private enum SettingsScenario: CaseIterable {
   ]},{"id":"global","name":"Global","workflows":[
     {"id":"repeat-root","name":"Reserved","commands":[{"futureCommand":{}}],
       "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"w","modifiers":["fn"]},{"key":"w","modifiers":["fn"]}]}}}
-  ]},{"id":"terminals","name":"Terminals","rule":{"allowedBundleIdentifiers":["org.example.TerminalOne","org.example.TerminalTwo"]},"workflows":[
+  ]},{"id":"terminals","name":"Terminals","rule":{"allowedBundleIdentifiers":["org.example.TerminalOne",\#
+  "org.example.TerminalTwo"]},"workflows":[
     {"id":"terminal","name":"Reserved","commands":[{"futureCommand":{}}],
       "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"w","modifiers":["fn"]},{"key":"q","modifiers":["fn"]}]}}}
   ]}\#(other)]}]
@@ -153,34 +166,50 @@ private enum SettingsScenario: CaseIterable {
 
   var effects: [String] = []
   var result: ServiceIPC.RunOutcome?
-  let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, runNewWindowTiling: {
-    sequence, kind, target, _ in
-    #expect(target == app && kind == .top && sequence == route.generatedKeyboardSequence)
-    let launch = Date(timeIntervalSince1970: 1)
-    let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
-    let after = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10, 11], focused: 11)
-    return try await WindowTilingNewWindow.openAndTile(before: before, dispatch: {
-      effects.append("open")
-      return true
-    }, read: { after }, interval: .zero, tile: { id in
-      effects.append("tile \(id)")
-      return true
-    })
-  }, openEditor: {})
+  let runner = ServiceRunner(
+    frontmostApplication: { app },
+    hasAccessibility: { true },
+    canPost: { true },
+    runNewWindowTiling: {
+      sequence, kind, target, _ in
+      #expect(target == app && kind == .top && sequence == route.generatedKeyboardSequence)
+      let launch = Date(timeIntervalSince1970: 1)
+      let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
+      let after = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10, 11], focused: 11)
+      return try await WindowTilingNewWindow.openAndTile(before: before, dispatch: {
+        effects.append("open")
+        return true
+      }, read: { after }, interval: .zero, tile: { id in
+        effects.append("tile \(id)")
+        return true
+      })
+    },
+    openEditor: {}
+  )
   defer { runner.stop() }
   runner.loadConfiguration(approved)
 
   var tap: MachPortSystem.EventTap.Context?
   let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-    .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-          operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+    .init(
+      syntheticSignature: signature,
+      handler: handler,
+      onDisruption: disrupted,
+      operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in })
+    )
   }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
   try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
   defer { keyboard.stop(); keyboard.stopRemapping() }
-  keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
-    do { result = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
-    catch { Issue.record(error) }
-  })
+  keyboard.replace(
+    from: approved,
+    activeModeID: nil,
+    pressPeek: { _, _ in nil },
+    releasePeek: { _, _ in },
+    run: { id, pid in
+      do { result = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
+      catch { Issue.record(error) }
+    }
+  )
   let context = try #require(tap)
   func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key) throws -> Bool {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))

@@ -11,7 +11,13 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   let k = Triggers.Signature(keyCode: 3, flags: 0)
   let session = Triggers.SequenceSession(matcher: .init(rules: [
     .init(workflowID: "available-sibling", signature: leader, allowedBundleIdentifiers: [app], continuation: [k]),
-    .init(workflowID: "unavailable-incoming", signature: leader, allowedBundleIdentifiers: [app], continuation: [b, c], isAvailable: false),
+    .init(
+      workflowID: "unavailable-incoming",
+      signature: leader,
+      allowedBundleIdentifiers: [app],
+      continuation: [b, c],
+      isAvailable: false
+    ),
     .init(workflowID: "open-and-tile", signature: c, allowedBundleIdentifiers: [app], continuation: [k]),
   ]), timeout: .seconds(1))
 
@@ -43,10 +49,21 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
 @Test func availableLeafDoesNotReplaceTheSavedLeaderPrefix() {
   let matcher = Triggers.Matcher(rules: [
-    .init(workflowID: "saved-leader", signature: leader, allowedBundleIdentifiers: ["app"],
-          continuation: [b], leaderKey: true, isAvailable: false),
-    .init(workflowID: "later-leaf", signature: leader, allowedBundleIdentifiers: ["app"],
-          continuation: [b], holdDuration: .milliseconds(92)),
+    .init(
+      workflowID: "saved-leader",
+      signature: leader,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [b],
+      leaderKey: true,
+      isAvailable: false
+    ),
+    .init(
+      workflowID: "later-leaf",
+      signature: leader,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [b],
+      holdDuration: .milliseconds(92)
+    ),
   ])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: "app") == .partial)
@@ -58,8 +75,13 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
 @Test func laterExactOrHigherScopeCanReplaceTheLeaderPrefix() {
   let leaderRule = Triggers.Rule(workflowID: "leader", signature: leader, continuation: [b], leaderKey: true)
   let exact = Triggers.Rule(workflowID: "exact", signature: leader)
-  let appRule = Triggers.Rule(workflowID: "scoped", signature: leader, allowedBundleIdentifiers: ["app"],
-                              continuation: [c], passthrough: true)
+  let appRule = Triggers.Rule(
+    workflowID: "scoped",
+    signature: leader,
+    allowedBundleIdentifiers: ["app"],
+    continuation: [c],
+    passthrough: true
+  )
   let ordinary = Triggers.Rule(workflowID: "ordinary", signature: leader, continuation: [c], passthrough: true)
   var session = Triggers.SequenceSession(matcher: .init(rules: [leaderRule, exact, appRule]), timeout: .seconds(1))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .exact("exact"))

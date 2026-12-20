@@ -8,19 +8,50 @@ struct XcodeChainSimulationTests {
     let rows = values.enumerated().map { index, value -> ConfigurationDocument.CommandRow in
       let content: ConfigurationDocument.CommandRow.Content = switch value {
       case "Settings…": .menuBar(.init(tokens: [.menuItem(name: "Xcode"), .menuItem(name: value)]))
-      case "close": .keyboardSequence(.init(layoutPlayback: .init(keys: [.init(label: "w", modifiers: [.command])], iterations: 1), meta: .init()))
+      case "close": .keyboardSequence(.init(
+          layoutPlayback: .init(keys: [.init(label: "w", modifiers: [.command])], iterations: 1),
+          meta: .init()
+        ))
       case "General": .uiElement(.init(role: .staticText, property: .value, value: value, meta: .init()))
       default: .uiElement(.init(property: value == "Comment" ? .title : .description, value: value, meta: .init()))
       }
       return .init(id: String(index), name: "", isEnabled: true, kind: nil, content: content)
     }
-    return .init(id: "fixture", name: "", isEnabled: true, commands: rows, execution: values.first == "Settings…" ? "serial" : "concurrent")
+    return .init(
+      id: "fixture",
+      name: "",
+      isEnabled: true,
+      commands: rows,
+      execution: values.first == "Settings…" ? "serial" : "concurrent"
+    )
   }
 
-  @Test(arguments: ["AppearanceLight", "AppearanceDark"], ["ok", "unrelated", "extraWindow", "focus", "sheet", "revision", "rejected",
-                                                           "samePane", "otherPane", "duplicate", "wrongChoice", "reusedWindow", "stillOpen",
-                                                           "missingPane", "unrelatedPane", "lookalike", "replacedEvidence", "alias",
-                                                           "missingClose", "otherClose", "staleClose"])
+  @Test(
+    arguments: ["AppearanceLight", "AppearanceDark"],
+    [
+      "ok",
+      "unrelated",
+      "extraWindow",
+      "focus",
+      "sheet",
+      "revision",
+      "rejected",
+      "samePane",
+      "otherPane",
+      "duplicate",
+      "wrongChoice",
+      "reusedWindow",
+      "stillOpen",
+      "missingPane",
+      "unrelatedPane",
+      "lookalike",
+      "replacedEvidence",
+      "alias",
+      "missingClose",
+      "otherClose",
+      "staleClose"
+    ]
+  )
   func `settings owner selection and restoration are independently checked`(_ choice: String, _ fault: String) {
     let values = ["Settings…", "General", choice, "close"]
     let (done, trace) = XcodeChainFixture.run(workflow(values), expected: values, fault: fault)
@@ -43,8 +74,24 @@ struct XcodeChainSimulationTests {
     }.value
   }
 
-  @Test(arguments: [["Commit", "Comment", "Amend"], ["Approve", "Amend"]],
-        ["ok", "focus", "sheet", "revision", "rejected", "repository", "branch", "worktree", "review", "duplicate", "wrongReview", "wrongProperty", "notAmended"])
+  @Test(
+    arguments: [["Commit", "Comment", "Amend"], ["Approve", "Amend"]],
+    [
+      "ok",
+      "focus",
+      "sheet",
+      "revision",
+      "rejected",
+      "repository",
+      "branch",
+      "worktree",
+      "review",
+      "duplicate",
+      "wrongReview",
+      "wrongProperty",
+      "notAmended"
+    ]
+  )
   func `repository actions require exact state after every press including amend`(_ values: [String], _ fault: String) {
     let (done, trace) = XcodeChainFixture.run(workflow(values), expected: values, fault: fault)
     let count = switch fault {

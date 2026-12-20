@@ -64,7 +64,13 @@ public enum Keyboard {
     _ shortcuts: [Shortcut], iterations: Int, lookup: KeyLookup, canPost: () -> Bool,
     post: (CGKeyCode, MachPortSystem.KeyboardEventPoster.KeyAction, CGEventFlags) throws -> CGEvent,
   ) throws -> [CGEvent] {
-    try execute(shortcuts, iterations: iterations, resolve: { lookup($0.uppercased()) ?? lookup($0) }, canPost: canPost, post: post)
+    try execute(
+      shortcuts,
+      iterations: iterations,
+      resolve: { lookup($0.uppercased()) ?? lookup($0) },
+      canPost: canPost,
+      post: post
+    )
   }
 
   @MainActor

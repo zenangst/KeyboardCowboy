@@ -30,11 +30,13 @@ public extension UserSpace {
       guard let current else {
         return Snapshot(
           apps: .init(frontMost: nil, previous: oldFrontmost ?? oldPrevious),
-          lastFrontmost: oldFrontmost, lastPrevious: oldPrevious)
+          lastFrontmost: oldFrontmost, lastPrevious: oldPrevious
+        )
       }
 
       let candidate: Application? = if let oldFrontmost,
-                                       !current.runningApplication.isSameApplication(as: oldFrontmost.runningApplication) {
+                                       !current.runningApplication
+                                         .isSameApplication(as: oldFrontmost.runningApplication) {
         oldFrontmost
       } else {
         oldPrevious
@@ -42,8 +44,11 @@ public extension UserSpace {
       let previous = candidate.flatMap { previous in
         return previous.runningApplication.isSameApplication(as: current.runningApplication) ? nil : previous
       }
-      return Snapshot(apps: .init(frontMost: current, previous: previous),
-                      lastFrontmost: current, lastPrevious: previous)
+      return Snapshot(
+        apps: .init(frontMost: current, previous: previous),
+        lastFrontmost: current,
+        lastPrevious: previous
+      )
     }
   }
 }

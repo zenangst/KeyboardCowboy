@@ -78,7 +78,8 @@ private enum ScriptFailure: Error {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SYSTEM_NOTIFICATION_SMOKE"] == "1"))
 @MainActor func liveShowNotificationCenter() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before the Notification Center probe.")
-  let center = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first)
+  let center = try #require(NSRunningApplication
+    .runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first)
   let app = AXUIElementCreateApplication(center.processIdentifier)
 
   func panelIsExpanded() throws -> Bool {

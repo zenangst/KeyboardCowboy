@@ -38,7 +38,12 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   let app = "com.example.editor"
   let ordinary = Triggers.Rule(workflowID: "a", signature: a)
   let modeSequence = Triggers.Rule(workflowID: "mode-ab", signature: a, modeIDs: ["mode"], continuation: [b])
-  let scopedSequence = Triggers.Rule(workflowID: "app-ab", signature: a, allowedBundleIdentifiers: [app], continuation: [b])
+  let scopedSequence = Triggers.Rule(
+    workflowID: "app-ab",
+    signature: a,
+    allowedBundleIdentifiers: [app],
+    continuation: [b]
+  )
   let globalSequence = Triggers.Rule(workflowID: "ab", signature: a, continuation: [b])
   let matcher = Triggers.Matcher(rules: [scopedSequence, modeSequence, globalSequence, ordinary])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
@@ -59,8 +64,12 @@ func pendingPrefixDoesNotSurviveInvalidation(reason: String) {
   #expect(session.receive(a, at: .seconds(1), frontmostBundleIdentifier: nil) == .partial)
   if reason == "explicit reset" { session.reset() }
   let time: Duration = reason == "deadline" ? .seconds(2) : reason == "clock reset" ? .zero : .milliseconds(1100)
-  #expect(session.receive(b, at: time, frontmostBundleIdentifier: reason == "app" ? "com.example" : nil,
-                          enabledModeIDs: reason == "mode" ? ["mode"] : []) == .noMatch)
+  #expect(session.receive(
+    b,
+    at: time,
+    frontmostBundleIdentifier: reason == "app" ? "com.example" : nil,
+    enabledModeIDs: reason == "mode" ? ["mode"] : []
+  ) == .noMatch)
 }
 
 @Test func sequenceCompilationDoesNotSkipUnresolvedSteps() {

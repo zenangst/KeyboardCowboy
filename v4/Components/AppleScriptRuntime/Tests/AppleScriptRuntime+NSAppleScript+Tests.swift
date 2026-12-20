@@ -53,7 +53,10 @@ import Testing
   }
 }
 
-@Test(arguments: [false, true]) func executionFailurePreservesDetailsWithoutRequiringPointer(provideErrorPointer: Bool) throws {
+@Test(arguments: [
+  false,
+  true
+]) func executionFailurePreservesDetailsWithoutRequiringPointer(provideErrorPointer: Bool) throws {
   try AppleScriptRuntime.NSAppleScript.Testing.$mock.withValue(.init(execute: {
     NSError(domain: "test", code: -1708, userInfo: [NSLocalizedDescriptionKey: "Execution failed"])
   })) {

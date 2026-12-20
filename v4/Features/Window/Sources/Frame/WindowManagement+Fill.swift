@@ -14,8 +14,13 @@ public extension WindowManagement {
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
     let pid = processIdentifier
-    guard let result = try await fillIdentifiedFocusedWindow(in: pid, displays: displays, padding: padding,
-                                                             using: accessibility, expectedWindowID: expectedWindowID)
+    guard let result = try await fillIdentifiedFocusedWindow(
+      in: pid,
+      displays: displays,
+      padding: padding,
+      using: accessibility,
+      expectedWindowID: expectedWindowID
+    )
     else { return nil }
 
     func currentFrame() -> CGRect? {
@@ -50,7 +55,8 @@ public extension WindowManagement {
         throw FillError.settlingTimedOut
       }
     }
-    return observed.map { FrameResult(original: result.frame.original, requested: result.frame.requested, observed: $0) }
+    return observed
+      .map { FrameResult(original: result.frame.original, requested: result.frame.requested, observed: $0) }
   }
 
   internal static func fillIdentifiedFocusedWindow(
@@ -62,10 +68,20 @@ public extension WindowManagement {
     guard !displays.isEmpty else { return nil }
 
     do {
-      return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility,
-                                                    expectedWindowID: expectedWindowID) { id, original, onScreen in
+      return try await placeIdentifiedFocusedWindow(
+        in: processIdentifier,
+        using: accessibility,
+        expectedWindowID: expectedWindowID
+      ) { id, original, onScreen in
         let launchDate = point == nil ? nil : NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
-        return fill.placement(in: processIdentifier, launchDate: launchDate, id: id, current: original, onScreen: onScreen, point: point)
+        return fill.placement(
+          in: processIdentifier,
+          launchDate: launchDate,
+          id: id,
+          current: original,
+          onScreen: onScreen,
+          point: point
+        )
       }
     } catch FramePlacementError.settlingTimedOut {
       throw FillError.settlingTimedOut

@@ -7,7 +7,11 @@ struct RunShortcutEditingTests {
   private typealias Writer = ConfigurationWriter
   private typealias Row = ConfigurationDocument.CommandRow
 
-  private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+  private static let address = Writer.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "workflow"
+  )
   private static let selection = "51BB4E48-3F92-420E-87EE-B458FDF3231C"
   private static let legacyName = "Legacy Shortcut (name)"
   private static let metadata = Command.Metadata(
@@ -18,9 +22,15 @@ struct RunShortcutEditingTests {
     let first = try #require(UUID(uuidString: Self.selection))
     let second = UUID()
     let rows = [Self.legacyName, "Duplicate", "Missing", second.uuidString].map { identifier in
-      #"{"runShortcut":{"shortcutIdentifier":"\#(identifier)","meta":{"id":"\#(identifier)","name":"Run","enabled":true,"variableName":"result"}}}"#
+      #"""
+      {"runShortcut":{"shortcutIdentifier":"\#(identifier)","meta":{"id":"\#(identifier)","name":"Run","enabled":true,\#
+      "variableName":"result"}}}
+      """#
     }
-    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[{"id":"w","name":"Workflow","commands":[\#(rows.joined(separator: ","))]}]}]}]"#
+    let source = #"""
+    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[{"id":"w","name":"Workflow",\#
+    "commands":[\#(rows.joined(separator: ","))]}]}]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -29,7 +39,12 @@ struct RunShortcutEditingTests {
       [(Self.legacyName, first), ("Duplicate", first), ("Duplicate", second), (second.uuidString, first)]
     }
     let commands = preview.document.configurations[0].groups[0].workflows[0].commands
-    #expect(commands.compactMap(\.editableRunShortcut).map(\.shortcutIdentifier) == [first.uuidString, "Duplicate", "Missing", second.uuidString])
+    #expect(commands.compactMap(\.editableRunShortcut).map(\.shortcutIdentifier) == [
+      first.uuidString,
+      "Duplicate",
+      "Missing",
+      second.uuidString
+    ])
     #expect(commands.first?.editableRunShortcut?.variableName == "result")
     #expect(commands.first?.legacyPayload?.source.contains(Self.legacyName) == true)
     #expect(try Data(contentsOf: url) == Data(source.utf8))
@@ -37,12 +52,23 @@ struct RunShortcutEditingTests {
 
   @Test(arguments: [false, true])
   func `adding a shortcut appends a runnable command with an optional output variable`(assigned: Bool) async throws {
-    let neighbor = Row(id: "opaque", name: "Opaque", isEnabled: false, kind: "future", content: .unsupported,
-                       legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#))
+    let neighbor = Row(
+      id: "opaque",
+      name: "Opaque",
+      isEnabled: false,
+      kind: "future",
+      content: .unsupported,
+      legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#)
+    )
     let original = try Self.snapshot([neighbor], assigned: assigned)
     let variable = assigned ? "result" : ""
     let edit = try await Writer.prepareEdit(in: original) {
-      try $0.setRunShortcut(at: Self.address, commandID: nil, shortcutIdentifier: Self.selection, variableName: variable)
+      try $0.setRunShortcut(
+        at: Self.address,
+        commandID: nil,
+        shortcutIdentifier: Self.selection,
+        variableName: variable
+      )
     }
     let file = try #require(edit.document.file)
     let workflow = try file.workflow(at: Self.address)
@@ -59,7 +85,9 @@ struct RunShortcutEditingTests {
   }
 
   @Test(arguments: [legacyName, selection.lowercased()])
-  func `saving an unresolved target without changes preserves bytes and checks the saved revision`(identifier: String) async throws {
+  func `saving an unresolved target without changes preserves bytes and checks the saved revision`(
+    identifier: String
+  ) async throws {
     let row = Self.shortcutRow(identifier: identifier)
     let original = try Self.snapshot([row], assigned: true)
     let noOp = try await Writer.prepareEdit(in: original) {
@@ -68,13 +96,19 @@ struct RunShortcutEditingTests {
     #expect(noOp.document.source == original.source)
 
     let edit = try await Writer.prepareEdit(in: original) {
-      try $0.setRunShortcut(at: Self.address, commandID: row.id, shortcutIdentifier: Self.selection, variableName: "result")
+      try $0.setRunShortcut(
+        at: Self.address,
+        commandID: row.id,
+        shortcutIdentifier: Self.selection,
+        variableName: "result"
+      )
     }
     let file = try #require(edit.document.file)
     let updated = try #require(file.workflow(at: Self.address).commands.first)
     let command = try #require(updated.editableRunShortcut)
     #expect(command.shortcutIdentifier == Self.selection && command.meta == Self.metadata)
-    #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+    #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated
+      .kind == row.kind)
     #expect(file.requiresActivationReview)
 
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -95,7 +129,12 @@ struct RunShortcutEditingTests {
     let original = try Self.snapshot([row])
     let commandID = row.id
     let edit = try await Writer.prepareEdit(in: original) {
-      try $0.setRunShortcut(at: Self.address, commandID: commandID, shortcutIdentifier: Self.legacyName, variableName: "")
+      try $0.setRunShortcut(
+        at: Self.address,
+        commandID: commandID,
+        shortcutIdentifier: Self.legacyName,
+        variableName: ""
+      )
     }
     let file = try #require(edit.document.file)
     let updated = try #require(file.workflow(at: Self.address).commands.first)
@@ -113,7 +152,12 @@ struct RunShortcutEditingTests {
     for commandID in [nil, row.id] {
       await #expect(throws: Writer.SaveError.invalidShortcutIdentifier) {
         try await Writer.prepareEdit(in: original) {
-          try $0.setRunShortcut(at: Self.address, commandID: commandID, shortcutIdentifier: identifier, variableName: "")
+          try $0.setRunShortcut(
+            at: Self.address,
+            commandID: commandID,
+            shortcutIdentifier: identifier,
+            variableName: ""
+          )
         }
       }
     }
@@ -123,22 +167,34 @@ struct RunShortcutEditingTests {
     let row = Self.shortcutRow()
     var lossy = row
     lossy.legacyPayload = LegacyJSON(
-      #"{"runShortcut":{"shortcutIdentifier":"Old","meta":{"id":"shortcut","name":"Old","enabled":true},"future":true}}"#,
+      #"""
+      {"runShortcut":{"shortcutIdentifier":"Old","meta":{"id":"shortcut","name":"Old","enabled":true},"future":true}}
+      """#,
     )
     #expect(lossy.editableRunShortcut == nil)
     for commands in [[lossy], [row, row]] {
       let original = try Self.snapshot(commands)
       await #expect(throws: Writer.SaveError.unsupportedRunShortcut) {
         try await Writer.prepareEdit(in: original) {
-          try $0.setRunShortcut(at: Self.address, commandID: row.id, shortcutIdentifier: Self.selection, variableName: "")
+          try $0.setRunShortcut(
+            at: Self.address,
+            commandID: row.id,
+            shortcutIdentifier: Self.selection,
+            variableName: ""
+          )
         }
       }
     }
   }
 
   private static func shortcutRow(identifier: String = legacyName) -> Row {
-    .init(id: "shortcut", name: "Shortcut Row", isEnabled: nil, kind: "runShortcut",
-          content: .shortcut(.init(shortcutIdentifier: identifier, meta: metadata)))
+    .init(
+      id: "shortcut",
+      name: "Shortcut Row",
+      isEnabled: nil,
+      kind: "runShortcut",
+      content: .shortcut(.init(shortcutIdentifier: identifier, meta: metadata))
+    )
   }
 
   private static func snapshot(_ commands: [Row], assigned: Bool = false) throws -> ConfigurationDocument {

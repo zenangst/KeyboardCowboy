@@ -26,13 +26,24 @@ public extension WindowManagement {
   /// returns nil without writing. No minimum-size probe is performed.
   @discardableResult
   static func anchorFocusedWindow(
-    in processIdentifier: pid_t, direction: Direction, displays: [Display], padding: CGFloat = 0, mode: AnchorMode = .nearest,
+    in processIdentifier: pid_t, direction: Direction, displays: [Display], padding: CGFloat = 0,
+    mode: AnchorMode = .nearest,
     minimumSize: CGSize? = nil, expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
-    let anchor = try FrameOperation.Anchor(direction: direction, displays: displays, padding: padding, mode: mode, minimumSize: minimumSize)
-    return try await placeFocusedWindow(in: processIdentifier, using: accessibility, expectedWindowID: expectedWindowID,
-                                        requestedFrame: anchor.requestedFrame)
+    let anchor = try FrameOperation.Anchor(
+      direction: direction,
+      displays: displays,
+      padding: padding,
+      mode: mode,
+      minimumSize: minimumSize
+    )
+    return try await placeFocusedWindow(
+      in: processIdentifier,
+      using: accessibility,
+      expectedWindowID: expectedWindowID,
+      requestedFrame: anchor.requestedFrame
+    )
   }
 
   /// Anchors the window and returns a point for the next repeat. A matching
@@ -46,20 +57,44 @@ public extension WindowManagement {
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> (frame: FrameResult, cyclePoint: AnchorCyclePoint?)? {
     let pid = processIdentifier
-    let anchor = try FrameOperation.Anchor(direction: direction, displays: displays, padding: padding,
-                                           mode: point == nil ? .nearest : .cycle, minimumSize: minimumSize)
+    let anchor = try FrameOperation.Anchor(
+      direction: direction,
+      displays: displays,
+      padding: padding,
+      mode: point == nil ? .nearest : .cycle,
+      minimumSize: minimumSize
+    )
     let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
-    guard let result = try await placeIdentifiedFocusedWindow(in: pid, using: accessibility, expectedWindowID: expectedWindowID,
-                                                              request: { id, original, onScreen in
-                                                                let previous = point?.band(in: pid, launchDate: launchDate, id: id, direction: direction,
-                                                                                           current: original, onScreen: onScreen)
-                                                                return anchor.requestedFrame(for: original, continuingFrom: previous).map(PlacementRequest.place)
-                                                              }) else { return nil }
+    guard let result = try await placeIdentifiedFocusedWindow(
+      in: pid,
+      using: accessibility,
+      expectedWindowID: expectedWindowID,
+      request: { id, original, onScreen in
+        let previous = point?.band(
+          in: pid,
+          launchDate: launchDate,
+          id: id,
+          direction: direction,
+          current: original,
+          onScreen: onScreen
+        )
+        return anchor.requestedFrame(
+          for: original,
+          continuingFrom: previous
+        ).map(PlacementRequest.place)
+      }
+    ) else { return nil }
     guard let launchDate, NSRunningApplication(processIdentifier: pid)?.launchDate == launchDate else {
       return (result.frame, nil)
     }
 
-    return (result.frame, AnchorCyclePoint(pid: pid, launchDate: launchDate, id: result.id, direction: direction,
-                                           requested: result.frame.requested, observed: result.frame.observed))
+    return (result.frame, AnchorCyclePoint(
+      pid: pid,
+      launchDate: launchDate,
+      id: result.id,
+      direction: direction,
+      requested: result.frame.requested,
+      observed: result.frame.observed
+    ))
   }
 }

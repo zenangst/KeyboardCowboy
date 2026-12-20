@@ -28,8 +28,18 @@ package extension HostInput {
         for anchor in [Mouse.Anchor.leading, .center, .trailing] {
           guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier else { return }
 
-          let point = try await Mouse.focusedTarget(at: anchor, applicationBundleIdentifier: bundleIdentifier, using: client)
-          log.notice("Xcode anchor \(String(describing: anchor), privacy: .public): \(point.map { String(describing: $0) } ?? "unavailable", privacy: .public)")
+          let point = try await Mouse.focusedTarget(
+            at: anchor,
+            applicationBundleIdentifier: bundleIdentifier,
+            using: client
+          )
+          log
+            .notice(
+              """
+              Xcode anchor \(String(describing: anchor), privacy: .public): \
+              \(point.map { String(describing: $0) } ?? "unavailable", privacy: .public)
+              """
+            )
         }
         return
       }
@@ -38,7 +48,8 @@ package extension HostInput {
           let range = try focused.read(.selectedTextRange)
           return (range.length == 0, try focused.bounds(for: range))
         }
-        log.notice("AX text bounds: \(String(describing: frame), privacy: .public); caret: \(isCaret, privacy: .public)")
+        log
+          .notice("AX text bounds: \(String(describing: frame), privacy: .public); caret: \(isCaret, privacy: .public)")
         return
       }
       let replaced = try await AccessibilitySystem.Client().withFocusedElement { focused in

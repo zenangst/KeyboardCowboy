@@ -88,12 +88,14 @@ final class EditorConfiguration {
   }
 
   var canRenameWorkflow: Bool {
-    location?.isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
+    location?
+      .isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
   }
 
   var workflowRunBlocker: String? {
     guard let workflow = selectedWorkflow else { return nil }
-    guard !WorkflowEditorMain.isDevelopmentEditor else { return "Running workflows is unavailable in the development Editor." }
+    guard !WorkflowEditorMain.isDevelopmentEditor
+    else { return "Running workflows is unavailable in the development Editor." }
     guard reloadError == nil else { return ServiceIPC.Failure.staleConfiguration.localizedDescription }
     guard location?.isDefault == true, hasUserSnapshot, !isShowingSample, let file = document?.file else {
       return "Run requires a saved v4 workflow in the default configuration."
@@ -111,14 +113,19 @@ final class EditorConfiguration {
     switch blocker {
     case nil: return nil
     case .pendingReview:
-      return canReviewActivation ? "Pending approval. Use Review Activation before running this workflow." : "Pending activation review."
+      return canReviewActivation
+        ? "Pending approval. Use Review Activation before running this workflow."
+        : "Pending activation review."
     case .notFound: return ServiceIPC.Failure.workflowNotFound.localizedDescription
     case .ambiguousID: return ServiceIPC.Failure.ambiguousWorkflowID.localizedDescription
     case .disabled: return ServiceIPC.Failure.workflowDisabled.localizedDescription
     case .unsupported: return ServiceIPC.Failure.unsupportedWorkflow.localizedDescription
     case .requiresExternalContext:
       if effectiveKeyboardShortcutIDs.contains(workflow.id) {
-        return "This workflow needs context the Editor can’t provide. Use its shortcut or kc workflow run with the intended app frontmost."
+        return """
+        This workflow needs context the Editor can’t provide. Use its shortcut or kc workflow run with the intended \
+        app frontmost.
+        """
       }
       return ServiceIPC.Failure.editorWorkflowRequiresExternalContext.localizedDescription
     }
@@ -131,7 +138,8 @@ final class EditorConfiguration {
   }
 
   func runSelectedWorkflow() {
-    guard !isRunningWorkflow, selectedWorkflow != nil, workflowRunBlocker == nil, let address = workflowAddress, let location,
+    guard !isRunningWorkflow, selectedWorkflow != nil, workflowRunBlocker == nil, let address = workflowAddress,
+          let location,
           let source = document?.source else { return }
 
     isRunningWorkflow = true
@@ -256,14 +264,25 @@ final class EditorConfiguration {
           let row = selectedWorkflow?.commands.first(where: { $0.id == commandID })
     else { return nil }
 
-    let keyboard = InlineShellApproval.keyboardReview(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID)
-    guard let review = InlineShellApproval.review(in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID) ?? keyboard else { return nil }
+    let keyboard = InlineShellApproval.keyboardReview(
+      in: revision.snapshot,
+      at: location,
+      workflow: revision.address,
+      commandID: commandID
+    )
+    guard let review = InlineShellApproval.review(
+      in: revision.snapshot,
+      at: location,
+      workflow: revision.address,
+      commandID: commandID
+    ) ?? keyboard else { return nil }
 
     if let keyboard, keyboard.compiledAppleScript?.bytes != review.compiledAppleScript?.bytes { return nil }
 
     let approved = keyboard.map { InlineShellApproval.isApproved($0, at: location) } ?? false
     let narrower = !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
-      InlineShellApproval.approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
+      InlineShellApproval
+      .approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
     let impact = keyboard.flatMap {
       InlineShellApproval.keyboardRevocationPreview($0, in: revision.snapshot, at: location)
     }
@@ -276,7 +295,8 @@ final class EditorConfiguration {
 
   func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false) throws {
     guard matches(draft.revision), let location else { throw ConfigurationWriter.SaveError.conflict }
-    guard let review = keyboard ? draft.keyboardReview : draft.review, keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
+    guard let review = keyboard ? draft.keyboardReview : draft.review,
+          keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
 
     do {
       if approve {
@@ -343,7 +363,11 @@ final class EditorConfiguration {
     }
   }
 
-  func moveCommand(_ draft: RenameDraft, commandID: String, direction: ConfigurationFile.CommandMoveDirection) async throws {
+  func moveCommand(
+    _ draft: RenameDraft,
+    commandID: String,
+    direction: ConfigurationFile.CommandMoveDirection
+  ) async throws {
     try await saveWorkflow(draft) { file in
       try file.moveCommand(commandID, direction: direction, at: draft.address)
     }
@@ -400,7 +424,8 @@ final class EditorConfiguration {
   }
 
   func saveApplicationCommand(
-    _ draft: RenameDraft, commandID: String?, action: Command.Application.Action, application: ApplicationCatalog.Application,
+    _ draft: RenameDraft, commandID: String?, action: Command.Application.Action,
+    application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>,
   ) async throws {
     try await saveWorkflow(draft) { file in
@@ -432,7 +457,8 @@ final class EditorConfiguration {
   }
 
   func saveMenuBar(
-    _ draft: RenameDraft, commandID: String?, tokens: [Command.MenuBar.Token], application: ApplicationCatalog.Application?,
+    _ draft: RenameDraft, commandID: String?, tokens: [Command.MenuBar.Token],
+    application: ApplicationCatalog.Application?,
   ) async throws {
     try await saveWorkflow(draft) { file in
       try file.setMenuBar(at: draft.address, commandID: commandID, tokens: tokens, application: application)
@@ -509,7 +535,10 @@ final class EditorConfiguration {
     }
   }
 
-  func keyboardSequenceIssue(_ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation) -> String? {
+  func keyboardSequenceIssue(
+    _ draft: RenameDraft,
+    sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation
+  ) -> String? {
     guard matches(draft), var file = draft.snapshot.file else {
       return ConfigurationWriter.SaveError.conflict.localizedDescription
     }

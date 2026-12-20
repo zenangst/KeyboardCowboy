@@ -12,7 +12,9 @@ import Testing
 @MainActor
 struct GitHubSlashOwnershipTests {
   @Test func `standalone slash leader and fn space owned slash use their exact routes`() async throws {
-    let app = try #require(NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier != nil && $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
+    let app = try #require(NSWorkspace.shared.runningApplications
+      .first {
+        $0.bundleIdentifier != nil && $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
     let bundle = try #require(app.bundleIdentifier)
     let open = #"{"openCommand":{"path":"https://example.invalid","meta":{"id":"open","name":"Open","enabled":true}}}"#
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -20,16 +22,21 @@ struct GitHubSlashOwnershipTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let source = #"""
     [{"id":"c","name":"Config","groups":[{"id":"shared","name":"Shared","workflows":[
-      {"id":"shared","name":"Folder","commands":[{"openCommand":{"path":"\#(folder.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}],
+      {"id":"shared","name":"Folder","commands":[{"openCommand":{"path":"\#(folder.path)","meta":{"id":"folder",\#
+    "name":"Folder","enabled":true}}}],
        "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}}},
       {"id":"blocked","name":"Reserved","commands":[{"futureCommand":{}}],
        "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"/"},{"key":"g"}]}}}]},
-      {"id":"github","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]},"workflows":[
-      {"id":"dashboard","name":"Dashboard","commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"h","modifiers":["$","@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}],
+      {"id":"github","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]},\#
+    "workflows":[
+      {"id":"dashboard","name":"Dashboard","commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,\#
+    "keyboardShortcuts":[{"key":"h","modifiers":["$","@"]}]}}},"meta":{"id":"keys","enabled":true,"name":"Playback"}}}],
        "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"h"}]}}},
-      {"id":"base","name":"Leader","commands":[\#(open)],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"leaderKey":true,"shortcuts":[{"key":"/"},{"key":"g"}]}}}]},
+      {"id":"base","name":"Leader","commands":[\#(open)],"trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+    "leaderKey":true,"shortcuts":[{"key":"/"},{"key":"g"}]}}}]},
       {"id":"override","name":"Override","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
-      {"id":"standalone","name":"Override","commands":[\#(open)],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.08,"shortcuts":[{"key":"/"},{"key":"g"}]}}}]}]}]
+      {"id":"standalone","name":"Override","commands":[\#(open)],"trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+    "holdDuration":0.08,"shortcuts":[{"key":"/"},{"key":"g"}]}}}]}]}]
     """#
     let url = folder.appending(path: "fixture.json")
     try Data(source.utf8).write(to: url)
@@ -67,8 +74,12 @@ struct GitHubSlashOwnershipTests {
     var tap: MachPortSystem.EventTap.Context?
     var replay: [CGEventType] = []
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disrupted,
+        operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in })
+      )
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false }, postReplay: { event, pid in
       #expect(pid == app.processIdentifier && event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_Slash)
       replay.append(event.type)
@@ -82,12 +93,19 @@ struct GitHubSlashOwnershipTests {
     }, openEditor: { Issue.record("Unexpected editor") })
     runner.loadConfiguration(approved)
     defer { runner.stop() }
-    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { id, pid in
-                       #expect(id == "standalone")
-                       do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
-                       catch { Issue.record(error) }
-                     })
+    keyboard.replace(
+      from: approved,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { id, pid in
+        #expect(id == "standalone")
+        do {
+          #expect(try await runner
+            .run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
+        catch { Issue.record(error) }
+      }
+    )
 
     func send(_ key: ConfigurationFile.ImportedKeyboardRoute.Key, _ type: CGEventType) throws {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))

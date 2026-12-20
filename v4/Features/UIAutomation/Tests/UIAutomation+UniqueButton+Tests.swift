@@ -3,7 +3,8 @@ import Testing
 @testable import UIAutomationFeature
 
 private enum ButtonScenario: CaseIterable {
-  case unique, missing, duplicate, incomplete, staleApplication, staleWindow, replacedButton, newDuplicate, disabled, pressError
+  case unique, missing, duplicate, incomplete, staleApplication, staleWindow, replacedButton, newDuplicate, disabled,
+       pressError
   case actionUnsupported, cancelled, incompleteVerification
 }
 
@@ -71,7 +72,8 @@ private func `unique button press`(scenario: ButtonScenario) throws {
         searches += 1
         try visit(scenario == .replacedButton && searches == 2 ? 12 : 11, scenario == .missing ? "open" : "Open")
         if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) { try visit(12, "Open") }
-        if scenario == .incomplete || (scenario == .incompleteVerification && searches == 2) { throw FakeFailure.incomplete }
+        if scenario == .incomplete ||
+          (scenario == .incompleteVerification && searches == 2) { throw FakeFailure.incomplete }
       },
       role: { _ in .button },
       text: { _ in scenario == .missing ? "open" : "Open" },

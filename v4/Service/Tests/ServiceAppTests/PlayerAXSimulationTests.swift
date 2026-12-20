@@ -62,7 +62,10 @@ private final class PlayerTransport: AX.Transport {
   }
 
   func isSettable(_: String, on _: AX.Handle) throws -> Bool { false }
-  func bounds(for _: NSRange, from _: AX.Handle) throws -> CGRect { throw AX.Failure(.attributeUnsupported, operation: "bounds") }
+  func bounds(for _: NSRange, from _: AX.Handle) throws -> CGRect { throw AX.Failure(
+    .attributeUnsupported,
+    operation: "bounds"
+  ) }
   func perform(_: AX.Action, on _: AX.Handle) throws { Issue.record("Unexpected AX action") }
   func selectRow(_: AX.Handle, in _: AX.Handle) throws { Issue.record("Unexpected selection") }
   func write(_: String, value _: Bool, to _: AX.Handle) throws { Issue.record("Unexpected write") }
@@ -72,9 +75,25 @@ private final class PlayerTransport: AX.Transport {
 }
 
 struct PlayerAXSimulationTests {
-  static let scenarios = ["complete", "relaunch", "revision", "document", "miss", "externalFirst", "externalSecond",
-                          "reused", "foreign", "staleReceipt", "lateLaunch", "lateRevision", "replaced",
-                          "firstRevision", "secondLaunch", "missingLaunch", "missingRevision"]
+  static let scenarios = [
+    "complete",
+    "relaunch",
+    "revision",
+    "document",
+    "miss",
+    "externalFirst",
+    "externalSecond",
+    "reused",
+    "foreign",
+    "staleReceipt",
+    "lateLaunch",
+    "lateRevision",
+    "replaced",
+    "firstRevision",
+    "secondLaunch",
+    "missingLaunch",
+    "missingRevision"
+  ]
 
   @Test(arguments: scenarios)
   func `AX player observations require independent continuity and click receipts`(_ fault: String) throws {
@@ -108,13 +127,18 @@ struct PlayerAXSimulationTests {
         guard let launch, let revision else { return nil }
 
         let active = fixture.menu
-        let fresh = try preceding.map { try session.newPlayerMenu(after: $0) } ?? session.focusedPlayer(description: description)
+        let fresh = try preceding.map { try session.newPlayerMenu(after: $0) } ?? session
+          .focusedPlayer(description: description)
         guard fresh == evidence, try session.focusedElement() == player, try session.focusedWindow() == window,
               fixture.launch == launch, fixture.revision == revision, fixture.menu == active else { return nil }
 
         let pid = try session.processIdentifier(of: player)
-        let owner = Sim.Player(window: .init(id: 1, pid: pid, launchDate: launch), document: revision,
-                               element: player.key, frame: evidence.frame)
+        let owner = Sim.Player(
+          window: .init(id: 1, pid: pid, launchDate: launch),
+          document: revision,
+          element: player.key,
+          frame: evidence.frame
+        )
         if let shown = evidence.menu {
           guard let active, let receipt = receipts[active] else { return nil }
 
@@ -127,14 +151,26 @@ struct PlayerAXSimulationTests {
         guard let menu, let shown = evidence.menu else { return nil }
 
         var items = [Sim.Item]()
-        try session.scanLabels(under: window, includingRoot: false, role: nil, attribute: .title, budget: .controlSearch) { node, value in
+        try session.scanLabels(
+          under: window,
+          includingRoot: false,
+          role: nil,
+          attribute: .title,
+          budget: .controlSearch
+        ) { node, value in
           guard value.utf8.elementsEqual(title.utf8) else { return }
           guard try session.parent(of: node) == shown, try session.window(containing: node) == window,
-                try session.processIdentifier(of: node) == menu.owner.window.pid, try session.read(.role, of: node).rawValue == kAXMenuItemRole
+                try session.processIdentifier(of: node) == menu.owner.window.pid,
+                try session.read(.role, of: node).rawValue == kAXMenuItemRole
           else { throw AX.Failure(.invalidElement, operation: "menu item") }
 
-          try items.append(.init(element: node.key, menu: menu, title: value, enabled: session.read(.enabled, of: node),
-                                 pressable: session.actionNames(on: node).contains(kAXPressAction)))
+          try items.append(.init(
+            element: node.key,
+            menu: menu,
+            title: value,
+            enabled: session.read(.enabled, of: node),
+            pressable: session.actionNames(on: node).contains(kAXPressAction)
+          ))
         }
         return items
       }

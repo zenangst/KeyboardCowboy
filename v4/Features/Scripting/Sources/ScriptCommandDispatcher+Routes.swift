@@ -5,13 +5,16 @@ public extension ScriptCommandDispatcher {
   struct Routes: Sendable {
     public var appleScriptInline: @MainActor @Sendable (String, String) async throws -> String?
     public var appleScriptFile: @Sendable (String, String) async throws -> String?
-    public var reviewedAppleScriptFile: @MainActor @Sendable (AppleScript.CompiledFileSnapshot) throws -> String? = { _ in throw CocoaError(.executableLoad) }
+    public var reviewedAppleScriptFile: @MainActor @Sendable (AppleScript.CompiledFileSnapshot) throws
+      -> String? = { _ in
+        throw CocoaError(.executableLoad) }
     public var jxaInline: @Sendable (String) throws -> String?
     public var shellInline: @Sendable (String) throws -> String?
     public var legacyDirectShellInline: @Sendable (String) throws -> String?
     public var shellFile: @Sendable (String) throws -> String?
     public var reviewedShellFile: @Sendable ([String]) throws -> String?
-    public var contextShell: @Sendable (String, [String: String]) throws -> String? = { _, _ in throw CocoaError(.executableLoad) }
+    public var contextShell: @Sendable (String, [String: String]) throws -> String? = { _, _ in
+      throw CocoaError(.executableLoad) }
     public var clearAppleScriptCache: @Sendable () async -> Void
 
     public init(

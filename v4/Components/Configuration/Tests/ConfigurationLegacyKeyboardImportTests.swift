@@ -9,12 +9,16 @@ import Testing
   let source = #"""
   [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Global","workflows":[
     {"id":"leaf","name":"Playback","execution":"concurrent","trigger":{"keyboardShortcuts":\#(path)},
-     "commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"⎋","modifiers":["fn"]},{"key":"n","modifiers":["fn"]}]}}},"meta":{"id":"keys","name":"","enabled":true}}}]},
-    {"id":"owner","name":"Text","execution":"concurrent","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"⎋","modifiers":["fn"]},{"key":"i","modifiers":["fn"]}]}},
-     "commands":[{"textCommand":{"kind":{"insertText":{"_0":{"input":"sample","mode":"Instant","actions":[],"meta":{"id":"text","name":"","enabled":true}}}}}}]}
+     "commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"⎋",\#
+  "modifiers":["fn"]},{"key":"n","modifiers":["fn"]}]}}},"meta":{"id":"keys","name":"","enabled":true}}}]},
+    {"id":"owner","name":"Text","execution":"concurrent","trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+  "shortcuts":[{"key":"⎋","modifiers":["fn"]},{"key":"i","modifiers":["fn"]}]}},
+     "commands":[{"textCommand":{"kind":{"insertText":{"_0":{"input":"sample","mode":"Instant","actions":[],\#
+  "meta":{"id":"text","name":"","enabled":true}}}}}}]}
   ]},{"id":"s","name":"Scoped","rule":{"allowedBundleIdentifiers":["example.app"]},"workflows":[
     {"id":"local","name":"Local","execution":"serial","trigger":{"keyboardShortcuts":\#(path)},
-     "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"fixture"}},"meta":{"id":"script","name":"","enabled":true}}}]}
+     "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"fixture"}},\#
+  "meta":{"id":"script","name":"","enabled":true}}}]}
   ]}]}]
   """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -24,7 +28,10 @@ import Testing
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
   let owner = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "owner")
   let leaf = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "leaf")
-  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try file.previewOriginalKeyboardTrigger(at: leaf, layout: layout) }
+  #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try file.previewOriginalKeyboardTrigger(
+    at: leaf,
+    layout: layout
+  ) }
   var staged = try file.previewUnreservedTextOwner(at: owner, layout: layout)
   #expect(staged.requiresActivationReview)
   #expect(try staged.workflow(at: leaf).importedKeyboardRoute == nil)
@@ -32,7 +39,8 @@ import Testing
   staged.requiresActivationReview = false
   var reserved = false
   let routes = staged.approvedImportedKeyboardRoutes(layout: layout) { rule in
-    if rule.workflowID == "owner", rule.allowedBundleIdentifiers == ["example.app"], !rule.isAvailable { reserved = true }
+    if rule.workflowID == "owner", rule.allowedBundleIdentifiers == ["example.app"],
+       !rule.isAvailable { reserved = true }
   }
   #expect(reserved)
   #expect(routes["owner"]?.excludedBundleIdentifiers == ["example.app"])
@@ -45,11 +53,15 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
   let source = #"""
   [{"id":"c","name":"Fixture","groups":[
     {"id":"owners","name":"Owners","workflows":[
-      {"id":"owner","name":"Folder","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}},
+      {"id":"owner","name":"Folder","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},\#
+  {"key":"f"},{"key":"a"}]}},
        "commands":[{"openCommand":{"path":"/","meta":{"id":"folder","name":"Folder","enabled":true}}}]}]},
     {"id":"leaves","name":"Leaves","workflows":[
-      {"id":"leaf","name":"Dismiss","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"n","modifiers":["fn"]},{"key":"d","modifiers":["fn"]}]}},
-       "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run system.notifications.dismiss"}},"meta":{"id":"bridge","name":"Dismiss","enabled":true}}}]}]}
+      {"id":"leaf","name":"Dismiss","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+  "shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"n","modifiers":["fn"]},{"key":"d","modifiers":["fn"]}]}},
+       "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"#!/bin/zsh\nexec \#
+  \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run system.notifications.dismiss"}},\#
+  "meta":{"id":"bridge","name":"Dismiss","enabled":true}}}]}]}
   ]}]
   """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -88,7 +100,8 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
   file.requiresActivationReview = false
   #expect(file.keyboardPrefixReviewHint(at: leaf, layout: layout) == nil)
   #expect(Set(file.approvedImportedKeyboardRoutes(layout: layout).keys) == ["owner"])
-  #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)["leaf"] == preview.newShellProposals.first?.route)
+  #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)["leaf"] == preview
+    .newShellProposals.first?.route)
   #expect(Set(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true).keys) == ["leaf"])
   file.requiresActivationReview = pending
   try file.importOriginalKeyboardTrigger(at: leaf, layout: layout)
@@ -101,21 +114,30 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
 }
 
 @MainActor @Test(arguments: ["match", "differentMenu", "differentVariable", "literal", "shadowed", "disabled"])
-func `legacy script output can suggest but never activate a separate selection search`(_ scenario: String) async throws {
+func `legacy script output can suggest but never activate a separate selection search`(
+  _ scenario: String
+) async throws {
   let menu = scenario == "differentMenu" ? "Replace" : "Find"
   let output = scenario == "differentVariable" ? "$OTHER" : "$RESULT"
   let input = scenario == "literal" ? "literal" : "$SELECTED_TEXT"
   let key = scenario == "shadowed" ? "p" : "f"
   let source = #"""
-  [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["example.app"]},"workflows":[
+  [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["example.app"]},\#
+  "workflows":[
     {"id":"native","name":"Native Find","execution":"concurrent","enabled":\#(scenario != "disabled"),
      "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"\#(key)","modifiers":["^"]}]}},
-     "commands":[{"menuBarCommand":{"meta":{"id":"find","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"\#(menu)"}}]}},
-      {"textCommand":{"kind":{"insertText":{"_0":{"input":"\#(input)","mode":"Instant","actions":[],"meta":{"id":"selection","name":"","enabled":true}}}}}}]},
-    {"id":"script","name":"Script","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p","modifiers":["^"]}]}},
-     "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"id":"source","enabled":true,"name":"","variableName":"RESULT"},"source":{"inline":{"_0":"fixture $SELECTED_TEXT"}}}},
-      {"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Find"}}]}},
-      {"textCommand":{"kind":{"insertText":{"_0":{"input":"\#(output)","mode":"Instant","actions":[],"meta":{"id":"text","name":"","enabled":true}}}}}}]}
+     "commands":[{"menuBarCommand":{"meta":{"id":"find","name":"","enabled":true},\#
+  "tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"\#(menu)"}}]}},
+      {"textCommand":{"kind":{"insertText":{"_0":{"input":"\#(input)","mode":"Instant","actions":[],\#
+  "meta":{"id":"selection","name":"","enabled":true}}}}}}]},
+    {"id":"script","name":"Script","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p",\#
+  "modifiers":["^"]}]}},
+     "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"id":"source","enabled":true,"name":"",\#
+  "variableName":"RESULT"},"source":{"inline":{"_0":"fixture $SELECTED_TEXT"}}}},
+      {"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Edit"}},\#
+  {"menuItem":{"name":"Find"}}]}},
+      {"textCommand":{"kind":{"insertText":{"_0":{"input":"\#(output)","mode":"Instant","actions":[],\#
+  "meta":{"id":"text","name":"","enabled":true}}}}}}]}
   ]}]}]
   """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -124,7 +146,10 @@ func `legacy script output can suggest but never activate a separate selection s
   let file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
   let before = try file.encoded()
-  let hint = file.selectionSearchAlternative(at: .init(configurationID: "c", groupID: "g", workflowID: "script"), layout: layout)
+  let hint = file.selectionSearchAlternative(
+    at: .init(configurationID: "c", groupID: "g", workflowID: "script"),
+    layout: layout
+  )
   #expect((hint?.contains("Native Find") == true) == (scenario == "match"))
   #expect(try file.encoded() == before)
   #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["script"] == nil)
@@ -255,7 +280,8 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   let approval = try await ConfigurationWriter.prepareActivationApproval(in: preview)
   var file = try #require(try ConfigurationReader.parse(approval.document.source).file)
   let workflow = try file.workflowForRun("keys")
-  guard case let .steps(steps) = file.executionSupport(for: workflow), case let .keyboardSequence(sequence) = steps.first else {
+  guard case let .steps(steps) = file.executionSupport(for: workflow),
+        case let .keyboardSequence(sequence) = steps.first else {
     Issue.record("Expected a manual keyboard sequence")
     return
   }
@@ -272,7 +298,10 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
 
   let native = try file.encoded()
-  let old = Data(String(decoding: native, as: UTF8.self).replacingOccurrences(of: #""layoutPlayback""#, with: #""legacy""#).utf8)
+  let old = Data(String(decoding: native, as: UTF8.self).replacingOccurrences(
+    of: #""layoutPlayback""#,
+    with: #""legacy""#
+  ).utf8)
   let upgraded = try ConfigurationReader.parse(old)
   #expect(upgraded.source == old && upgraded.upgradedSource == native)
   let edit = try await ConfigurationWriter.prepareEdit(in: upgraded) { _ in }
@@ -311,7 +340,8 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   }
 }
 
-@Test func `legacy input source import preserves labels and plans selection before the next enabled key step`() async throws {
+@Test func `legacy input source import preserves labels and plans selection before the next enabled key step`(
+) async throws {
   let enabled = legacyInputSourceCommand(
     source: #"{"id":"inner","inputSourceId":"com.example.Layout:en-US","name":"English"}"#,
     meta: #"{"id":"source","name":"Switch to English","enabled":true,"delay":42.5}"#,
@@ -355,7 +385,8 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
         case let .inputSource(disabledSource) = workflow.commands[2].content,
         case .unsupported = workflow.commands[4].content
   else {
-    Issue.record("Expected the enabled input source to run before the next key, and the disabled source to stay disabled")
+    Issue
+      .record("Expected the enabled input source to run before the next key, and the disabled source to stay disabled")
     return
   }
 
@@ -379,7 +410,10 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
 func `legacy input source import rejects malformed or incompatible commands`(
   _ reason: String, source: String, extraMetadata: String,
 ) throws {
-  let command = legacyInputSourceCommand(source: source, meta: #"{"id":"step","name":"","enabled":true\#(extraMetadata)}"#)
+  let command = legacyInputSourceCommand(
+    source: source,
+    meta: #"{"id":"step","name":"","enabled":true\#(extraMetadata)}"#
+  )
   let document = try ConfigurationReader.parse(legacyKeyboardDocument(commands: [command]))
   let workflow = document.configurations[0].groups[0].workflows[0]
   #expect(workflow.commands[0].isEnabled == true)
@@ -398,14 +432,16 @@ private let legacyKeyboardTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":
 private func legacyKeyboardDocument(commands: [String]) -> Data {
   Data("""
   [{"id":"config","name":"Example","groups":[{"id":"group","name":"Group","workflows":[
-    {"id":"keys","name":"Keys","enabled":true,"trigger":\(legacyKeyboardTrigger),"commands":[\(commands.joined(separator: ","))]}
+    {"id":"keys","name":"Keys","enabled":true,"trigger":\(legacyKeyboardTrigger),\
+  "commands":[\(commands.joined(separator: ","))]}
   ]}]}]
   """.utf8)
 }
 
 private func legacyKeyboardCommand(keys: String, iterations: Int = 1, meta: String) -> String {
   """
-  {"keyboardCommand":{"kind":{"key":{"command":{"keyboardShortcuts":\(keys),"iterations":\(iterations)}}},"meta":\(meta)}}
+  {"keyboardCommand":{"kind":{"key":{"command":{"keyboardShortcuts":\(keys),"iterations":\(iterations)}}},\
+  "meta":\(meta)}}
   """
 }
 

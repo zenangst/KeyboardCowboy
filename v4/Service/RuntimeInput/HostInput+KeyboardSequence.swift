@@ -20,7 +20,10 @@ public extension HostInput {
     let target = KeyboardProcess(application)
     func stillFocused() -> Bool {
       let focusPolicy: KeystrokeDelivery = requireOriginalFocus ? .originalApp : delivery
-      return focusPolicy.destination(original: target, frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)) != nil
+      return focusPolicy.destination(
+        original: target,
+        frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)
+      ) != nil
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
       try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)
@@ -79,7 +82,8 @@ extension HostInput {
     let down = try poster.createEvent(keyCode: code, action: .down, flags: flags)
     let up = try poster.createEvent(keyCode: code, action: .up, flags: flags)
     guard canPost() else { throw SequenceFailure.postingUnavailable }
-    guard let destination = delivery.destination(original: original, frontmost: frontmost()) else { throw SequenceFailure.focusChanged }
+    guard let destination = delivery.destination(original: original, frontmost: frontmost())
+    else { throw SequenceFailure.focusChanged }
 
     post(down, destination)
     post(up, destination)
@@ -93,7 +97,8 @@ extension HostInput {
     _ playback: Command.KeyboardSequence.LayoutPlayback, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
   ) throws -> [(code: UInt16, flags: CGEventFlags)] {
     try playback.keys.map { key in
-      guard let code = lookup(key).flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid else {
+      guard let code = lookup(key).flatMap(UInt16.init(exactly:)),
+            Command.KeyboardSequence.Key(keyCode: code).isValid else {
         throw SequenceFailure.unresolvedKey(key.label)
       }
 
@@ -143,7 +148,8 @@ extension HostInput {
 
   @MainActor
   static func playKeyboardSequence(
-    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?, layoutIsCurrent: () -> Bool,
+    _ sequence: Command.KeyboardSequence, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
+    layoutIsCurrent: () -> Bool,
     stillFocused: () async throws -> Bool, postPair: (UInt16, CGEventFlags) throws -> Void,
   ) async throws -> Bool {
     try Task.checkCancellation()
@@ -184,7 +190,10 @@ extension HostInput {
 }
 
 private extension HostInput.KeystrokeDelivery {
-  func destination(original: HostInput.KeyboardProcess?, frontmost: @autoclosure () -> HostInput.KeyboardProcess?) -> HostInput.KeyboardDestination? {
+  func destination(
+    original: HostInput.KeyboardProcess?,
+    frontmost: @autoclosure () -> HostInput.KeyboardProcess?
+  ) -> HostInput.KeyboardDestination? {
     switch self {
     case .systemWide: return .systemWide
     case .originalApp:

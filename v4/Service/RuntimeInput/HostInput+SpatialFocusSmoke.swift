@@ -9,7 +9,8 @@ package extension HostInput {
   static func smokeSpatialFocus(arguments: [String]) async {
     let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "SpatialFocusSmoke")
     guard arguments.count == 2 || arguments.count == 3, let pid = pid_t(arguments[0]), pid > 0,
-          ["center", "quarter", "left", "right", "up", "down", "space-ring", "space-switch", "stack"].contains(arguments[1]),
+          ["center", "quarter", "left", "right", "up", "down", "space-ring", "space-switch", "stack"]
+            .contains(arguments[1]),
           let app = NSRunningApplication(processIdentifier: pid),
           let screen = NSScreen.main, let primary = NSScreen.screens.first else { return }
 
@@ -23,7 +24,8 @@ package extension HostInput {
 
       allowed.insert(otherPID)
     } else {
-      guard app.bundleIdentifier == fixture, !["space-ring", "space-switch", "stack"].contains(arguments[1]) else { return }
+      guard app.bundleIdentifier == fixture,
+            !["space-ring", "space-switch", "stack"].contains(arguments[1]) else { return }
     }
     guard AXIsProcessTrusted() else {
       log.notice("Accessibility trusted: false")
@@ -76,7 +78,10 @@ package extension HostInput {
         ]
         guard let direction = directions[arguments[1]] else { return }
 
-        let focused = try await session.directional(direction, visibleFrames: NSScreen.screens.map { axFrame($0.visibleFrame) })
+        let focused = try await session.directional(
+          direction,
+          visibleFrames: NSScreen.screens.map { axFrame($0.visibleFrame) }
+        )
         log.notice("Directional focus observed: \(focused, privacy: .public)")
       }
     } catch {

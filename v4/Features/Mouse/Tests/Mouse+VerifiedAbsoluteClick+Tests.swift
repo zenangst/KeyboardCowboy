@@ -57,10 +57,17 @@ private func `absolute click requires an uncovered verified original window`(_ s
     onScreenWindows: { windows },
     stillAuthorized: { scenario != .lostAuthorization },
     post: { location, verify in
-      try Mouse.postClick(.rightClick, at: location, canPost: { true }, stillVerified: verify, makeEvent: { type, point, button in
-        prepared.append(type)
-        return CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
-      }, send: { sent.append($0) })
+      try Mouse.postClick(
+        .rightClick,
+        at: location,
+        canPost: { true },
+        stillVerified: verify,
+        makeEvent: { type, point, button in
+          prepared.append(type)
+          return CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+        },
+        send: { sent.append($0) }
+      )
     },
   )
   #expect(posted == (scenario == .verified))

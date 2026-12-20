@@ -52,7 +52,12 @@ private extension WindowTidy {
       return try await writeFrame(window, from: moved, to: frame, positionOnly: false)
     }
 
-    private func writeFrame(_ window: Window, from before: CGRect, to frame: CGRect, positionOnly: Bool) async throws -> Bool {
+    private func writeFrame(
+      _ window: Window,
+      from before: CGRect,
+      to frame: CGRect,
+      positionOnly: Bool
+    ) async throws -> Bool {
       if before == frame {
         return Self.onScreenFrame(window).map { Self.matches($0, frame) } == true
       }
@@ -127,7 +132,8 @@ private extension WindowTidy {
     }
 
     private static func isFrontmost(_ window: Window) -> Bool {
-      guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == window.owner else { return false }
+      guard let app = NSWorkspace.shared.frontmostApplication,
+            app.processIdentifier == window.owner else { return false }
 
       return window.bundleIdentifier == nil || app.bundleIdentifier == window.bundleIdentifier
     }

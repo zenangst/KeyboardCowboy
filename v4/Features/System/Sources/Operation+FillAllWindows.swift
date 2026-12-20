@@ -40,12 +40,19 @@ extension Operation {
         guard let screen = NSScreen.main, let primary = NSScreen.screens.first else { return nil }
 
         let frame = screen.visibleFrame
-        let bounds = CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY,
-                            width: frame.width, height: frame.height)
+        let bounds = CGRect(
+          x: frame.minX,
+          y: primary.frame.maxY - frame.maxY,
+          width: frame.width,
+          height: frame.height
+        )
         let settings = UserDefaults(suiteName: "com.apple.WindowManager")
         let spacing: CGFloat = if settings?.bool(forKey: "EnableTiledWindowMargins") == true {
-          max(0, (settings?.object(forKey: "TiledWindowSpacing") as? NSNumber)
-            .map { CGFloat($0.doubleValue) } ?? 8)
+          max(
+            0,
+            (settings?.object(forKey: "TiledWindowSpacing") as? NSNumber)
+              .map { CGFloat($0.doubleValue) } ?? 8
+          )
         } else {
           0
         }
@@ -84,7 +91,12 @@ extension Operation {
             try await Task.sleep(for: .milliseconds(10))
           }
         }
-        _ = try await WindowFeature.Window.Tiling.execute(.fill, onFocusedWindow: window.id, of: app, using: accessibility)
+        _ = try await WindowFeature.Window.Tiling.execute(
+          .fill,
+          onFocusedWindow: window.id,
+          of: app,
+          using: accessibility
+        )
       })
     }
 

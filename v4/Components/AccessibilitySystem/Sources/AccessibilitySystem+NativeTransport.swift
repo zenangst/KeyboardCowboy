@@ -41,8 +41,10 @@ extension AccessibilitySystem {
       }
 
       var element: AXUIElement?
-      try check(AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), x, y, &element),
-                operation: operation)
+      try check(
+        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), x, y, &element),
+        operation: operation
+      )
       guard let element else { throw Failure(.malformedValue, operation: operation) }
 
       return Handle(native: element)
@@ -70,14 +72,22 @@ extension AccessibilitySystem {
       guard let native = handle.native else { throw Failure(.invalidElement, operation: "sidebarRow") }
 
       var values: CFArray?
-      let status = AXUIElementCopyMultipleAttributeValues(native, [kAXRoleAttribute, name] as CFArray, .stopOnError, &values)
+      let status = AXUIElementCopyMultipleAttributeValues(
+        native,
+        [kAXRoleAttribute, name] as CFArray,
+        .stopOnError,
+        &values
+      )
       if status == .notImplemented || status == .illegalArgument { return nil }
       try check(status, operation: "sidebarRow")
       guard let pair = values as? [CFTypeRef], pair.count == 2 else {
         throw Failure(.malformedValue, operation: "sidebarRow")
       }
 
-      return try (Attribute<Role>.role.decode(Self.decode(pair[0], operation: kAXRoleAttribute)), Self.decode(pair[1], operation: name))
+      return try (
+        Attribute<Role>.role.decode(Self.decode(pair[0], operation: kAXRoleAttribute)),
+        Self.decode(pair[1], operation: name)
+      )
     }
 
     func readWithChildren(_ name: String, from handle: Handle) throws -> (ReadValue?, [Handle])? {
@@ -87,7 +97,10 @@ extension AccessibilitySystem {
       let status = AXUIElementCopyMultipleAttributeValues(native, [name, kAXChildrenAttribute] as CFArray, [], &values)
       if status == .notImplemented { return nil }
       try check(status, operation: "scanAttributes")
-      guard let pair = values as? [CFTypeRef], pair.count == 2 else { throw Failure(.malformedValue, operation: "scanAttributes") }
+      guard let pair = values as? [CFTypeRef], pair.count == 2 else { throw Failure(
+        .malformedValue,
+        operation: "scanAttributes"
+      ) }
 
       return try decodePair(pair[0], pair[1], name: name)
     }
@@ -99,7 +112,10 @@ extension AccessibilitySystem {
           let boxed = value as! AXValue // swiftlint:disable:this force_cast
           if AXValueGetType(boxed) == .axError {
             var error = AXError.failure
-            guard AXValueGetValue(boxed, .axError, &error), error != .success else { throw Failure(.malformedValue, operation: key) }
+            guard AXValueGetValue(boxed, .axError, &error), error != .success else { throw Failure(
+              .malformedValue,
+              operation: key
+            ) }
 
             if error == .noValue || error == .attributeUnsupported { return nil }
             try check(error, operation: key)

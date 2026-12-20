@@ -25,8 +25,11 @@ import WorkspacesFeature
 private func checkWorkspaceActivation(effects: Bool) async throws {
   let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KC_WORKSPACES_FIXTURES"]))
   let apps: [ApplicationCatalog.Application] = ["A", "B"].map { name in
-    .init(bundleIdentifier: "com.zenangst.kc-workspace-fixture-\(name.lowercased())",
-          bundleName: "Workspace Fixture \(name)", path: directory.appendingPathComponent("Workspace Fixture \(name).app").path)
+    .init(
+      bundleIdentifier: "com.zenangst.kc-workspace-fixture-\(name.lowercased())",
+      bundleName: "Workspace Fixture \(name)",
+      path: directory.appendingPathComponent("Workspace Fixture \(name).app").path
+    )
   }
   for app in apps {
     try #require(Bundle(path: app.path)?.bundleIdentifier == app.bundleIdentifier)
@@ -60,8 +63,10 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
           ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(100))
     }
-    try #require(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier,
-                 "Expected \(bundleIdentifier) to become frontmost.")
+    try #require(
+      NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier,
+      "Expected \(bundleIdentifier) to become frontmost."
+    )
   }
   let executor = Workspaces.Executor<UserSpace.Snapshot>(
     captureSnapshot: { .init(apps: .init()) },
@@ -105,7 +110,12 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
         return (try #require(try session.windowIDCandidate(for: window)), try session.frame(of: window))
       }
       try #require(abs(before.width - 420) <= 1, "Fixture window must start untiled.")
-      try #require(try await WindowFeature.Window.Tiling.execute(.fill, onFocusedWindow: id, of: target, using: accessibility))
+      try #require(try await WindowFeature.Window.Tiling.execute(
+        .fill,
+        onFocusedWindow: id,
+        of: target,
+        using: accessibility
+      ))
       let primary = try #require(NSScreen.screens.first)
       let screen = try #require(NSScreen.screens.first { screen in
         let frame = screen.frame
@@ -124,14 +134,20 @@ private func checkWorkspaceActivation(effects: Bool) async throws {
         if WindowFeature.Window.Tiling.classify(after, in: visible, margin: 8) == .fill { break }
         try await Task.sleep(for: .milliseconds(100))
       }
-      try #require(after.width > before.width && WindowFeature.Window.Tiling.classify(after, in: visible, margin: 8) == .fill,
-                   "The exact fixture window must settle in Fill.")
+      try #require(
+        after.width > before.width && WindowFeature.Window.Tiling.classify(after, in: visible, margin: 8) == .fill,
+        "The exact fixture window must settle in Fill."
+      )
       verifiedEffects.append("fill")
     },
   )
   let a = Workspaces.SavedWorkspace(id: "a", applications: [.init(apps[0].bundleIdentifier)])
-  let b = Workspaces.SavedWorkspace(id: "b", applications: [.init(apps[1].bundleIdentifier)],
-                                    tiling: effects ? .fill : nil, hideOtherApps: effects)
+  let b = Workspaces.SavedWorkspace(
+    id: "b",
+    applications: [.init(apps[1].bundleIdentifier)],
+    tiling: effects ? .fill : nil,
+    hideOtherApps: effects
+  )
   let snapshot = UserSpace.Snapshot(apps: .init())
   func activateAndCheck(_ workspace: Workspaces.SavedWorkspace, returning: Bool = false) async throws {
     let input = Workspaces.ActivationInput(catalog: apps)

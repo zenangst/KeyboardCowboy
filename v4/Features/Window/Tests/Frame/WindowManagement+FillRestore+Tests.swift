@@ -26,9 +26,16 @@ import Testing
   let filled = visible.insetBy(dx: 28, dy: 28)
   let changed = filled.insetBy(dx: 40, dy: 40)
   let point = WindowManagement.FillRestorePoint(pid: 42, launchDate: launch, id: 12, original: original, filled: filled)
-  #expect(fill.placement(in: 42, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) == .restore(original))
-  #expect(fill.placement(in: 43, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) == .place(filled))
-  #expect(fill.placement(in: 42, launchDate: launch + 1, id: 12, current: filled, onScreen: filled, point: point) == .place(filled))
-  #expect(fill.placement(in: 42, launchDate: launch, id: 13, current: filled, onScreen: filled, point: point) == .place(filled))
-  #expect(fill.placement(in: 42, launchDate: launch, id: 12, current: changed, onScreen: changed, point: point) == .place(filled))
+  #expect(fill
+    .placement(in: 42, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) ==
+    .restore(original))
+  #expect(fill
+    .placement(in: 43, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) == .place(filled))
+  #expect(fill
+    .placement(in: 42, launchDate: launch + 1, id: 12, current: filled, onScreen: filled, point: point) ==
+    .place(filled))
+  #expect(fill
+    .placement(in: 42, launchDate: launch, id: 13, current: filled, onScreen: filled, point: point) == .place(filled))
+  #expect(fill
+    .placement(in: 42, launchDate: launch, id: 12, current: changed, onScreen: changed, point: point) == .place(filled))
 }

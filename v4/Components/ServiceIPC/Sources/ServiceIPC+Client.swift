@@ -19,7 +19,8 @@ public extension ServiceIPC {
     _ id: String, detach: Bool = false, requestID: UUID? = nil, requireTracking: Bool? = nil, at endpoint: Endpoint,
   ) throws -> Response {
     let tracked = requireTracking ?? (requestID != nil)
-    let method: Method = if detach { .workflowRunDetached } else if tracked { .workflowRunTracked } else { .workflowRun }
+    let method: Method = if detach { .workflowRunDetached } else if tracked { .workflowRunTracked }
+    else { .workflowRun }
     return try request(method, at: endpoint, requestID: requestID, workflowID: id)
   }
 
@@ -146,7 +147,11 @@ public extension ServiceIPC {
   }
 
   /// Requests exactly the specified inventory columns. Unavailable optional fields are returned as null.
-  static func projectInventory(_ query: InventoryListQuery, fields: [String], at endpoint: Endpoint) throws -> Response {
+  static func projectInventory(
+    _ query: InventoryListQuery,
+    fields: [String],
+    at endpoint: Endpoint
+  ) throws -> Response {
     guard query.isValid(fields: fields) else { throw Failure.invalidRequest }
 
     return try request(.inventoryProject, at: endpoint, projection: (query, fields))
@@ -223,7 +228,8 @@ public extension ServiceIPC {
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
       workflowID: workflowID, commandID: commandID, commandArgument: commandArgument,
       applicationBundleID: applicationBundleID, windowScope: windowScope, runID: runID,
-      displayID: displayID, spaceID: spaceID, windowID: windowID, index: index, configurationDigest: configurationDigest,
+      displayID: displayID, spaceID: spaceID, windowID: windowID, index: index,
+      configurationDigest: configurationDigest,
     )
     let frame: Data
     do {

@@ -15,8 +15,14 @@ extension Application.Workspace {
       _ configuration: NSWorkspace.OpenConfiguration,
     ) async throws -> ApplicationSystem.RunningApplication
 
-    init(frontmostApplication: ApplicationSystem.RunningApplication? = nil,
-         openApplication: @Sendable @escaping (_ applicationURL: URL, _ configuration: NSWorkspace.OpenConfiguration) async throws -> ApplicationSystem.RunningApplication = { _, _ in ApplicationSystem.RunningApplication(.testing(nil)) }) {
+    init(
+      frontmostApplication: ApplicationSystem.RunningApplication? = nil,
+      openApplication: @Sendable @escaping (
+        _ applicationURL: URL,
+        _ configuration: NSWorkspace.OpenConfiguration
+      ) async throws -> ApplicationSystem
+        .RunningApplication = { _, _ in ApplicationSystem.RunningApplication(.testing(nil)) }
+    ) {
       self.frontmostApplication = frontmostApplication
       self.openApplication = openApplication
     }

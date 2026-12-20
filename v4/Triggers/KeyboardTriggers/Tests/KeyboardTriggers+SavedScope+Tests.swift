@@ -8,8 +8,12 @@ private let editor = "com.example.editor"
 
 private func rule(_ id: String, json: String) throws -> Triggers.Rule {
   let scope = try JSONDecoder().decode(Triggers.SavedScope.self, from: Data(json.utf8))
-  return .init(workflowID: id, signature: signature, allowedBundleIdentifiers: scope.allowedBundleIdentifiers,
-               disallowedBundleIdentifiers: scope.disallowedBundleIdentifiers)
+  return .init(
+    workflowID: id,
+    signature: signature,
+    allowedBundleIdentifiers: scope.allowedBundleIdentifiers,
+    disallowedBundleIdentifiers: scope.disallowedBundleIdentifiers
+  )
 }
 
 @Test(arguments: [
@@ -46,5 +50,6 @@ func omittedEmptyAndWildcardScopesMatchGlobally(json: String) throws {
   #expect(matcher.match(signature, frontmostBundleIdentifier: editor) == "mixed")
   #expect(matcher.match(signature, frontmostBundleIdentifier: "com.example.other") == "later")
   #expect(Triggers.Matcher(rules: [mixed]).match(signature, frontmostBundleIdentifier: "com.example.blocked") == nil)
-  #expect(Triggers.Matcher(rules: [later, mixed]).match(signature, frontmostBundleIdentifier: "com.example.blocked") == "later")
+  #expect(Triggers.Matcher(rules: [later, mixed])
+    .match(signature, frontmostBundleIdentifier: "com.example.blocked") == "later")
 }

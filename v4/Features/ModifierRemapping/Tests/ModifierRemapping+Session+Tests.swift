@@ -57,7 +57,12 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
 }
 
 @Test func escapeTapsOnceAndChordsCommitControlBeforeTheOtherKey() throws {
-  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  let rule = try #require(Remap.Rule(
+    source: .escape,
+    tapKeyCode: escape,
+    holdModifier: .leftControl,
+    holdDuration: threshold
+  ))
   var session = Remap.Session(rule: rule)
   #expect(!session.receive(event(escape, .down), at: .zero).forwardsInput)
   #expect(session.receive(event(escape, .repeated), at: .milliseconds(10)).output.isEmpty)
@@ -73,7 +78,12 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
 
 @Test(arguments: [false, true])
 func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted: Bool) throws {
-  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  let rule = try #require(Remap.Rule(
+    source: .escape,
+    tapKeyCode: escape,
+    holdModifier: .leftControl,
+    holdDuration: threshold
+  ))
   var session = Remap.Session(rule: rule)
   _ = session.receive(event(escape, .down), at: .zero)
   #expect(session.advance(to: threshold) == [event(control, .down)])
@@ -84,7 +94,12 @@ func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted:
 }
 
 @Test func escapeHoldDoesNotReleaseAPhysicallyHeldControl() throws {
-  let rule = try #require(Remap.Rule(source: .escape, tapKeyCode: escape, holdModifier: .leftControl, holdDuration: threshold))
+  let rule = try #require(Remap.Rule(
+    source: .escape,
+    tapKeyCode: escape,
+    holdModifier: .leftControl,
+    holdDuration: threshold
+  ))
   var session = Remap.Session(rule: rule)
   #expect(session.receive(event(control, .down), at: .zero).forwardsInput)
   _ = session.receive(event(escape, .down), at: .milliseconds(1))

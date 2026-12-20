@@ -6,7 +6,11 @@ import Testing
 struct ConfigurationWindowSystemTests {
   private typealias Writer = ConfigurationWriter
   private typealias Kind = Command.WindowSystem.Kind
-  private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+  private static let address = Writer.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "workflow"
+  )
 
   @Test(arguments: Kind.allCases, [false, true])
   private func `Window System saves every action and requests review for assigned workflows`(
@@ -49,8 +53,15 @@ struct ConfigurationWindowSystemTests {
   }
 
   @Test(arguments: [false, true])
-  func `Window System preserves imported identity, status, metadata and payload when edited`(assigned: Bool) async throws {
-    let metadata = Command.Metadata(delay: 125, id: "window-system", name: "Custom Window Action", variableName: "result")
+  func `Window System preserves imported identity, status, metadata and payload when edited`(
+    assigned: Bool
+  ) async throws {
+    let metadata = Command.Metadata(
+      delay: 125,
+      id: "window-system",
+      name: "Custom Window Action",
+      variableName: "result"
+    )
     let payload = try JSONEncoder().encode([
       "systemCommand": Command.WindowSystem(kind: .fillAllOpenWindows, meta: metadata),
     ])
@@ -84,7 +95,8 @@ struct ConfigurationWindowSystemTests {
       id: "lossy", name: "Legacy Fill", isEnabled: true, kind: "systemCommand",
       content: .windowSystem(.init(kind: .fillAllOpenWindows, meta: .init(id: "lossy", name: "Legacy Fill"))),
       legacyPayload: LegacyJSON(#"""
-      {"systemCommand":{"kind":"fillAllOpenWindows","meta":{"id":"lossy","name":"Legacy Fill","enabled":true},"future":42}}
+      {"systemCommand":{"kind":"fillAllOpenWindows","meta":{"id":"lossy","name":"Legacy Fill","enabled":true},\#
+      "future":42}}
       """#),
     )
     let other = ConfigurationDocument.CommandRow(
@@ -110,7 +122,12 @@ struct ConfigurationWindowSystemTests {
   private static func snapshot(
     _ rows: [ConfigurationDocument.CommandRow], assigned: Bool = false,
   ) throws -> ConfigurationDocument {
-    var workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Workflow", isEnabled: true, commands: rows)
+    var workflow = ConfigurationDocument.Workflow(
+      id: address.workflowID,
+      name: "Workflow",
+      isEnabled: true,
+      commands: rows
+    )
     if assigned { workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control]) }
     let group = ConfigurationDocument.Group(
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],

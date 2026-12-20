@@ -68,7 +68,8 @@ func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
   #expect(effects == 3)
 }
 
-@Test @MainActor func `diagnostics correlate nested commands and preflight failures without private values`() async throws {
+@Test @MainActor func `diagnostics correlate nested commands and preflight failures without private values`(
+) async throws {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: directory) }
   let log = RunDiagnostics(directory: directory)
@@ -104,7 +105,8 @@ private func nestedWorkflow(opening path: String) throws -> ConfigurationDocumen
   var file = try #require(document.file)
   let encodedPath = String(decoding: try JSONEncoder().encode(path), as: UTF8.self)
   let open = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
-  {"id":"open","name":"Open","content":{"open":{"_0":{"path":\#(encodedPath),"meta":{"id":"open","name":"Open","enabled":true}}}}}
+  {"id":"open","name":"Open","content":{"open":{"_0":{"path":\#(encodedPath),"meta":{"id":"open","name":"Open",\#
+  "enabled":true}}}}}
   """#.utf8))
   file.configurations[0].groups[0].workflows[0].commands[1] = open
   file.configurations[0].groups[0].workflows[1].commands = [open]

@@ -20,7 +20,12 @@ public enum MenuBar {
     budget: AccessibilitySystem.TraversalBudget = .init(),
   ) async throws -> Bool {
     do {
-      return try await executeAttempt(tokens, processIdentifier: processIdentifier, using: accessibility, budget: budget)
+      return try await executeAttempt(
+        tokens,
+        processIdentifier: processIdentifier,
+        using: accessibility,
+        budget: budget
+      )
     } catch let failure as StartupReadFailure {
       throw failure.underlying
     }

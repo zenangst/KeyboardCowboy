@@ -36,14 +36,28 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
       calls.append("delay")
     },
   )
-  let workspace = Workspaces.SavedWorkspace(id: "layout", applications: [.init("static")], tiling: .fill, hideOtherApps: true)
+  let workspace = Workspaces.SavedWorkspace(
+    id: "layout",
+    applications: [.init("static")],
+    tiling: .fill,
+    hideOtherApps: true
+  )
   let result = try await executor.activate(
     workspace, input: .init(catalog: catalog("static", "dynamic"), membership: membership), parentSnapshot: 99,
   )
   #expect(result == .completed)
   #expect(executor.current == workspace && executor.previous == nil)
-  #expect(calls == ["capture:1", "dynamic:1", "capture:2", "static:2", "fill:99",
-                    "capture:3", "hide:3", "delay", "reset"])
+  #expect(calls == [
+    "capture:1",
+    "dynamic:1",
+    "capture:2",
+    "static:2",
+    "fill:99",
+    "capture:3",
+    "hide:3",
+    "delay",
+    "reset"
+  ])
 }
 
 @Test @MainActor func previousWorkspacePreservesSameIDHistoryAndSkipsTilingOnReturn() async throws {
@@ -81,7 +95,11 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
     resetFocus: { Issue.record("Unexpected reset") },
   )
   let empty = Workspaces.SavedWorkspace(id: "empty")
-  let result = try await executor.activate(empty, input: .init(catalog: [], stageManagerEnabled: true), parentSnapshot: 0)
+  let result = try await executor.activate(
+    empty,
+    input: .init(catalog: [], stageManagerEnabled: true),
+    parentSnapshot: 0
+  )
   #expect(result == .emptyStage)
   #expect(executor.current == empty)
 }
@@ -113,8 +131,12 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   let b = Workspaces.SavedWorkspace(id: "b", applications: [.init("two")])
   let input = Workspaces.ActivationInput(catalog: catalog("one", "two"))
   func executor(_ history: Workspaces.ActivationHistory) -> Executor {
-    .init(history: history, captureSnapshot: { 0 }, runChild: { _, _ in },
-          runTiling: { _, _ in Issue.record("Unexpected layout") })
+    .init(
+      history: history,
+      captureSnapshot: { 0 },
+      runChild: { _, _ in },
+      runTiling: { _, _ in Issue.record("Unexpected layout") }
+    )
   }
   _ = try await executor(history).activate(a, input: input, parentSnapshot: 0)
   _ = try await executor(history).activate(b, input: input, parentSnapshot: 0)
@@ -199,8 +221,11 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
       return .init(menuBarOwner: "outside", runningBundleIdentifiers: [])
     },
   )
-  _ = try await executor.activate(.init(id: "layout", tiling: .fill),
-                                  input: .init(catalog: catalog("app"), membership: membershipForLayout()), parentSnapshot: 0)
+  _ = try await executor.activate(
+    .init(id: "layout", tiling: .fill),
+    input: .init(catalog: catalog("app"), membership: membershipForLayout()),
+    parentSnapshot: 0
+  )
 }
 
 private func membershipForLayout() -> Workspaces.Membership {

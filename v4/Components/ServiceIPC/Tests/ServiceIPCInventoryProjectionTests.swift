@@ -11,8 +11,20 @@ struct InventoryProjectionTests {
     (ServiceIPC.InventoryListQuery.displays, ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "displayID"),
     (.displaysOnSpace(.max), ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "app"),
     (.displaysOnWindow(.max), ["id", "uuid", "frame", "index", "hasFocus", "spaceIDs"], "displayUUID"),
-    (.spaces, ["id", "uuid", "type", "desktopNumber", "isFullscreen", "isVisible", "displayIdentifier",
-               "displayID", "displayUUID", "currentSpaceID", "index", "hasFocus"], "pid"),
+    (.spaces, [
+      "id",
+      "uuid",
+      "type",
+      "desktopNumber",
+      "isFullscreen",
+      "isVisible",
+      "displayIdentifier",
+      "displayID",
+      "displayUUID",
+      "currentSpaceID",
+      "index",
+      "hasFocus"
+    ], "pid"),
     (.spacesOnDisplay(.max), ["uuid", "displayUUID", "index", "hasFocus"], "spaceIDs"),
     (.spacesForWindow(.max), ["currentSpaceID", "index", "hasFocus"], "displayId"),
     (.windows(all: false), ["id", "pid", "app", "bundleID", "frame", "layer", "isOnScreen", "spaceIDs"], "hasFocus"),
@@ -48,8 +60,13 @@ struct InventoryProjectionTests {
     let firstUnsigned = UInt64(Int64.max) + 1
     let server = try ServiceIPC.Server(at: endpoint, projectInventory: { _, _ in
       .init(rows: [
-        ["id": .unsigned(.max), "type": .unsigned(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null,
-         "index": .integer(3)],
+        [
+          "id": .unsigned(.max),
+          "type": .unsigned(0),
+          "currentSpaceID": .unsigned(firstUnsigned),
+          "uuid": .null,
+          "index": .integer(3)
+        ],
         ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
       ])
     }) { status }
@@ -58,8 +75,13 @@ struct InventoryProjectionTests {
     let fields = ["id", "type", "currentSpaceID", "uuid", "index"]
     let reply = try ServiceIPC.projectInventory(.spaces, fields: fields, at: endpoint)
     #expect(reply.inventoryProjection?.rows == [
-      ["id": .unsigned(.max), "type": .integer(0), "currentSpaceID": .unsigned(firstUnsigned), "uuid": .null,
-       "index": .integer(3)],
+      [
+        "id": .unsigned(.max),
+        "type": .integer(0),
+        "currentSpaceID": .unsigned(firstUnsigned),
+        "uuid": .null,
+        "index": .integer(3)
+      ],
       ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
     ])
     let json = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
@@ -68,7 +90,8 @@ struct InventoryProjectionTests {
   }
 
   @Test(arguments: [
-    ServiceIPC.WindowDetails.Value.integer(0), .integer(-1), .integer(Int64(UInt32.max) + 1), .number(1.25), .string("2"),
+    ServiceIPC.WindowDetails.Value.integer(0), .integer(-1), .integer(Int64(UInt32.max) + 1), .number(1.25),
+    .string("2"),
   ])
   func rejectsInvalidIndexes(index: ServiceIPC.WindowDetails.Value) {
     let projection = ServiceIPC.InventoryProjection(rows: [["index": index]])
@@ -86,7 +109,10 @@ struct InventoryProjectionTests {
   }
 
   @Test(arguments: [
-    (ServiceIPC.WindowDetails.Value.spaceIDs([.max, 9]), true), (.spaceIDs([]), true), (.null, true), (.integer(9), false),
+    (ServiceIPC.WindowDetails.Value.spaceIDs([.max, 9]), true), (.spaceIDs([]), true), (.null, true), (
+      .integer(9),
+      false
+    ),
   ])
   func requiresNullableArrayForDisplaySpaceIDs(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
     let projection = ServiceIPC.InventoryProjection(rows: [["spaceIDs": value]])
@@ -125,7 +151,12 @@ struct InventoryProjectionTests {
       ["query": ["displays": [:]], "fields": ["id", "id"]],
       ["query": ["windows": ["all": false]], "fields": ["index"]],
     ] {
-      let reply = try selectorWireReply("inventory.project", version: ServiceIPC.protocolVersion, fields: fields, at: endpoint)
+      let reply = try selectorWireReply(
+        "inventory.project",
+        version: ServiceIPC.protocolVersion,
+        fields: fields,
+        at: endpoint
+      )
       #expect(reply.error == .invalidRequest)
     }
   }
@@ -221,6 +252,7 @@ struct InventoryProjectionTests {
     let fields = ["app"]
     let reply = try ServiceIPC.projectInventory(.windows(all: false), fields: fields, at: endpoint)
     #expect(reply.inventoryProjection?.rows == [["app": .string(app)]])
-    #expect(try ServiceIPC.projectInventory(.windows(all: true), fields: fields, at: endpoint).error == .responseTooLarge)
+    #expect(try ServiceIPC.projectInventory(.windows(all: true), fields: fields, at: endpoint)
+      .error == .responseTooLarge)
   }
 }

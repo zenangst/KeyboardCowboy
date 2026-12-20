@@ -18,8 +18,14 @@ public struct ConfigurationFile: Codable, Sendable {
   /// The old remap file stays intact; its activator now belongs to workflow groups.
   public private(set) var migratedLayerSource: UInt16?
 
-  public mutating func importHeldKeyBindings(source: UInt16, bindings: [(input: UInt16, output: UInt16)], enabled: Bool,
-                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws {
+  public mutating func importHeldKeyBindings(
+    source: UInt16,
+    bindings: [(input: UInt16, output: UInt16)],
+    enabled: Bool,
+    in configurationID: String,
+    groupID: String,
+    layout: KeyCodeSystem.Layout.LegacyShortcutLookup
+  ) throws {
     guard migratedLayerSource == nil, !bindings.isEmpty,
           let configuration = Self.uniqueIndex(configurationID, in: configurations),
           let group = Self.uniqueIndex(groupID, in: configurations[configuration].groups)
@@ -51,12 +57,18 @@ public struct ConfigurationFile: Codable, Sendable {
         if let existing = workflow.keyboardSequenceActivation {
           guard existing.heldLeader == true, existing.minimumHoldMilliseconds == delay, existing.allowRepeat != true,
                 existing.bundleIdentifier == nil, existing.chords.allSatisfy(\.modifiers.isEmpty),
-                existing.chords.map(\.keyCode) == sequence.chords.map(\.keyCode) else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+                existing.chords.map(\.keyCode) == sequence.chords.map(\.keyCode)
+          else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
         }
-        let address = ConfigurationWriter.WorkflowAddress(configurationID: configurationID, groupID: group.id, workflowID: workflow.id)
+        let address = ConfigurationWriter.WorkflowAddress(
+          configurationID: configurationID,
+          groupID: group.id,
+          workflowID: workflow.id
+        )
         if let index = remaining.firstIndex(where: { $0.input == sequence.chords[1].keyCode }) {
           let binding = remaining.remove(at: index)
-          guard workflow.commands.count == 1, let row = workflow.commands.first, case let .keyboardSequence(previous) = row.content,
+          guard workflow.commands.count == 1, let row = workflow.commands.first,
+                case let .keyboardSequence(previous) = row.content,
                 row.isEffectivelyEnabled, row.legacyPayload != nil
           else {
             throw ConfigurationWriter.SaveError.keyboardShortcutConflict
@@ -66,10 +78,19 @@ public struct ConfigurationFile: Codable, Sendable {
           guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
 
           try edited.editWorkflow(at: address) {
-            $0.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: "keyboardSequence",
-                                   content: .keyboardSequence(command), legacyPayload: row.legacyPayload)
+            $0.commands[0] = .init(
+              id: row.id,
+              name: row.name,
+              isEnabled: row.isEnabled,
+              kind: "keyboardSequence",
+              content: .keyboardSequence(command),
+              legacyPayload: row.legacyPayload
+            )
           }
-          try edited.setKeyboardSequence(at: address, sequence: .init(chords: sequence.chords, heldLeader: true, allowRepeat: true))
+          try edited.setKeyboardSequence(
+            at: address,
+            sequence: .init(chords: sequence.chords, heldLeader: true, allowRepeat: true)
+          )
           if !enabled { disabled.append(address) }
         } else {
           try edited.setKeyboardSequence(at: address, sequence: sequence)
@@ -78,7 +99,11 @@ public struct ConfigurationFile: Codable, Sendable {
     }
     for binding in remaining {
       let id = UUID().uuidString
-      let address = ConfigurationWriter.WorkflowAddress(configurationID: configurationID, groupID: groupID, workflowID: id)
+      let address = ConfigurationWriter.WorkflowAddress(
+        configurationID: configurationID,
+        groupID: groupID,
+        workflowID: id
+      )
       edited.configurations[configuration].groups[group].workflows.append(.init(
         id: id, name: "Key \(source) + \(binding.input) → \(binding.output)", isEnabled: true, commands: [],
       ))
@@ -251,7 +276,8 @@ public struct ConfigurationFile: Codable, Sendable {
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
 
-  private func reorderableWorkflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument.Workflow {
+  private func reorderableWorkflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument
+    .Workflow {
     let workflow = try workflow(at: address)
     let ids = Set(workflow.commands.map(\.id))
     guard ids.count == workflow.commands.count, !ids.contains("") else {
@@ -322,7 +348,12 @@ public struct ConfigurationFile: Codable, Sendable {
         )
       } else {
         let name = "Insert Text"
-        let insertion = Command.Text.Insertion(input: input, mode: mode ?? .instant, actions: actions ?? [], meta: .init(name: name))
+        let insertion = Command.Text.Insertion(
+          input: input,
+          mode: mode ?? .instant,
+          actions: actions ?? [],
+          meta: .init(name: name)
+        )
         guard !input.isEmpty, insertion.isValid else { throw ConfigurationWriter.SaveError.invalidCommandText }
 
         workflow.commands.append(.init(
@@ -364,7 +395,8 @@ public struct ConfigurationFile: Codable, Sendable {
     let reuse = Command.Open.canEditSafariTabReuse(path: path, application: application)
       ? reuseBrowserTab ?? previous?.reuseBrowserTab : previous?.reuseBrowserTab
     if commandID != nil {
-      guard let previous, previous.supportsSavedDestination(variables: openVariables(in: workflow, before: index)) else {
+      guard let previous,
+            previous.supportsSavedDestination(variables: openVariables(in: workflow, before: index)) else {
         throw ConfigurationWriter.SaveError.unsupportedOpenCommand
       }
       guard !previous.path.utf8.elementsEqual(path.utf8) || previous.application != application
@@ -409,7 +441,8 @@ public struct ConfigurationFile: Codable, Sendable {
 
       try editWorkflow(at: address) {
         $0.commands.append(.init(
-          id: command.meta.id, name: name, isEnabled: true, kind: "keyboardSequence", content: .keyboardSequence(command),
+          id: command.meta.id, name: name, isEnabled: true, kind: "keyboardSequence",
+          content: .keyboardSequence(command),
         ))
       }
       if workflow.hasExplicitActivation { requiresActivationReview = true }
@@ -607,7 +640,10 @@ public extension ConfigurationDocument.CommandRow {
       guard kind == "keyboardSequence",
             let envelope = try? JSONSerialization.jsonObject(with: Data(legacyPayload.source.utf8)) as? [String: Any],
             let payload = envelope["keyboardCommand"] as? [String: Any],
-            case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(kind: "keyboardCommand", payload: payload),
+            case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(
+              kind: "keyboardCommand",
+              payload: payload
+            ),
             original.meta == command.meta else { return nil }
     }
 
@@ -666,14 +702,19 @@ public extension ConfigurationDocument.CommandRow {
 
 extension ConfigurationDocument.Workflow {
   var hasExplicitActivation: Bool {
-    importedKeyboardRoute != nil || reviewedOriginalKeyCode != nil || keyboardActivation != nil || keyboardModeActivation != nil
-      || keyboardSequenceActivation != nil || applicationActivationBundleID != nil || applicationCompanionActivation != nil
+    importedKeyboardRoute != nil || reviewedOriginalKeyCode != nil || keyboardActivation != nil ||
+      keyboardModeActivation != nil
+      || keyboardSequenceActivation != nil || applicationActivationBundleID != nil || applicationCompanionActivation !=
+      nil
   }
 
   static var nextWindow: Self {
     let name = "Next Window"
     return .init(
-      id: UUID().uuidString, name: name, isEnabled: true, commands: [.windowFocus(.moveFocusToNextWindowGlobal, name: name)],
+      id: UUID().uuidString, name: name, isEnabled: true, commands: [.windowFocus(
+        .moveFocusToNextWindowGlobal,
+        name: name
+      )],
     )
   }
 }
@@ -682,7 +723,8 @@ private extension ConfigurationDocument.CommandRow {
   func duplicate(from workflowID: String) throws -> Self {
     // Legacy payloads may contain identities outside the typed command.
     let isLiteralShell = editableLiteralInlineShell != nil
-    guard legacyPayload == nil || isLiteralShell else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
+    guard legacyPayload == nil || isLiteralShell
+    else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
 
     let rowID = UUID().uuidString
     func rekey(_ metadata: Command.Metadata) -> Command.Metadata {

@@ -46,7 +46,8 @@ import WindowFeature
     owners[fixture.processIdentifier] = bundle
     let count = (index + 1) * 3
     let deadline = ContinuousClock.now + .seconds(4)
-    while ContinuousClock.now < deadline, inventory().count != count || NSWorkspace.shared.frontmostApplication != fixture {
+    while ContinuousClock.now < deadline,
+          inventory().count != count || NSWorkspace.shared.frontmostApplication != fixture {
       try await Task.sleep(for: .milliseconds(100))
     }
     try #require(inventory().count == count && NSWorkspace.shared.frontmostApplication == fixture)
@@ -74,8 +75,10 @@ import WindowFeature
     assignments = [(other, .right), (anchor, .left)]
     rules = []
   } else {
-    try #require(targets.allSatisfy { WindowTiling.classify($0.frame, in: visible, margin: 8) == nil },
-                 "The multi-app fixture windows must start freely placed.")
+    try #require(
+      targets.allSatisfy { WindowTiling.classify($0.frame, in: visible, margin: 8) == nil },
+      "The multi-app fixture windows must start freely placed."
+    )
     let a = try #require(fixtures.first?.processIdentifier)
     let bundle = try #require(owners[a])
     let aBack = try #require(targets.first { $0.owner == a && $0.frame.width == 430 })
@@ -94,8 +97,10 @@ import WindowFeature
   let after = inventory()
   for (window, tile) in assignments {
     let actual = try #require(after.first { $0.id == window.id })
-    #expect(WindowTiling.classify(actual.frame, in: visible, margin: 8) == tile,
-            "Window \(window.id): before \(window.frame), after \(actual.frame), display \(visible)")
+    #expect(
+      WindowTiling.classify(actual.frame, in: visible, margin: 8) == tile,
+      "Window \(window.id): before \(window.frame), after \(actual.frame), display \(visible)"
+    )
   }
   for decoy in decoys {
     #expect(after.first { $0.id == decoy.id }?.frame == decoy.frame)

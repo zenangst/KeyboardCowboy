@@ -14,7 +14,11 @@ let package = Package(
     .target(name: "WorkflowRuntime", dependencies: ["Commands"], path: "Sources"),
     .testTarget(
       name: "WorkflowRuntimeTests",
-      dependencies: ["WorkflowRuntime", "Commands", .product(name: "ApplicationTriggers", package: "ApplicationTriggers")],
+      dependencies: [
+        "WorkflowRuntime",
+        "Commands",
+        .product(name: "ApplicationTriggers", package: "ApplicationTriggers")
+      ],
       path: "Tests",
     ),
   ],

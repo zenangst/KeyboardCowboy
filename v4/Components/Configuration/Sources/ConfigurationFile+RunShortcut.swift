@@ -14,7 +14,8 @@ public extension ConfigurationFile {
 
             configurations[c].groups[g].workflows[w].commands[i] = .init(
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-              content: .shortcut(.init(shortcutIdentifier: id.uuidString, meta: command.meta)), legacyPayload: row.legacyPayload,
+              content: .shortcut(.init(shortcutIdentifier: id.uuidString, meta: command.meta)),
+              legacyPayload: row.legacyPayload,
             )
           }
         }
@@ -23,7 +24,8 @@ public extension ConfigurationFile {
   }
 
   mutating func setRunShortcut(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, shortcutIdentifier: String, variableName: String,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, shortcutIdentifier: String,
+    variableName: String,
   ) throws {
     var needsReview = false
     try editWorkflow(at: address) { workflow in
@@ -70,14 +72,16 @@ extension ConfigurationDocument.CommandRow {
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
           let command = editableRunShortcut, let target = UUID(uuidString: command.shortcutIdentifier),
           command.meta.id == id, command.meta.variableName == nil,
-          let archived = try? JSONDecoder().decode([String: Command.Shortcut].self, from: Data(payload.source.utf8))["runShortcut"],
+          let archived = try? JSONDecoder()
+            .decode([String: Command.Shortcut].self, from: Data(payload.source.utf8))["runShortcut"],
           archived.meta == command.meta, archived.isValid else { return nil }
 
     return target
   }
 
   var legacyShortcutName: String? {
-    guard legacyPayload != nil, let command = editableRunShortcut, UUID(uuidString: command.shortcutIdentifier) == nil else { return nil }
+    guard legacyPayload != nil, let command = editableRunShortcut,
+          UUID(uuidString: command.shortcutIdentifier) == nil else { return nil }
 
     return command.shortcutIdentifier
   }

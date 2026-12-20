@@ -10,7 +10,13 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress, application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>,
   ) throws {
-    try setApplicationCommand(at: address, commandID: nil, action: .open, application: application, modifiers: modifiers)
+    try setApplicationCommand(
+      at: address,
+      commandID: nil,
+      action: .open,
+      application: application,
+      modifiers: modifiers
+    )
   }
 
   mutating func setOpenAppTarget(
@@ -24,7 +30,13 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress, commandID: String, application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>?,
   ) throws {
-    try setApplicationCommand(at: address, commandID: commandID, action: .open, application: application, modifiers: modifiers)
+    try setApplicationCommand(
+      at: address,
+      commandID: commandID,
+      action: .open,
+      application: application,
+      modifiers: modifiers
+    )
   }
 
   /// Append an application command, or update the target and options on an existing command of the same action.
@@ -32,7 +44,8 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, action: Command.Application.Action,
     application: ApplicationCatalog.Application, modifiers: Set<Command.Application.Modifier>? = nil,
   ) throws {
-    let unsupported: ConfigurationWriter.SaveError = action == .open ? .unsupportedOpenAppCommand : .unsupportedApplicationCommand
+    let unsupported: ConfigurationWriter
+      .SaveError = action == .open ? .unsupportedOpenAppCommand : .unsupportedApplicationCommand
     let invalidOptions: ConfigurationWriter.SaveError = action == .open ? .invalidOpenAppModifiers : unsupported
     guard Command.Open.isBundleIdentifier(application.bundleIdentifier) else {
       throw ConfigurationWriter.SaveError.invalidOpenApplication
@@ -59,7 +72,8 @@ public extension ConfigurationFile {
         )
       } else {
         let command = Command.Application(
-          name: "\(action.displayValue) App", action: action, application: application, modifiers: Array(modifiers ?? []),
+          name: "\(action.displayValue) App", action: action, application: application,
+          modifiers: Array(modifiers ?? []),
         )
         guard command.supportsManualExecution else { throw invalidOptions }
 

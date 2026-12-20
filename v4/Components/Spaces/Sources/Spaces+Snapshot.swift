@@ -66,7 +66,8 @@ public extension Spaces {
     typealias Connection = @convention(c) () -> Int32
     typealias ReadSpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
     guard isSupported,
-          let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL) else { return nil }
+          let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
+    else { return nil }
 
     defer { dlclose(library) }
     guard let connectionSymbol = dlsym(library, "SLSMainConnectionID"),

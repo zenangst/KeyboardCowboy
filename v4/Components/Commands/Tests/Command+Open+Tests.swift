@@ -8,7 +8,9 @@ private struct OpenEnvelope: Codable {
 
 @Test func openPayloadRoundTripsLegacyEnvelope() throws {
   let fixture = #"""
-  {"openCommand":{"application":{"bundleIdentifier":"com.example.browser","bundleName":"Browser","displayName":"My Browser","path":"/Applications/My Browser.app"},"path":"file:///tmp/a%20file","meta":{"id":"open-id","name":"Open file","enabled":false,"delay":1.25,"notification":"capsule","variableName":"output"}}}
+  {"openCommand":{"application":{"bundleIdentifier":"com.example.browser","bundleName":"Browser","displayName":"My \#
+  Browser","path":"/Applications/My Browser.app"},"path":"file:///tmp/a%20file","meta":{"id":"open-id","name":"Open \#
+  file","enabled":false,"delay":1.25,"notification":"capsule","variableName":"output"}}}
   """#
   let command = try JSONDecoder().decode(OpenEnvelope.self, from: Data(fixture.utf8)).openCommand
   #expect(command.path == "file:///tmp/a%20file")
@@ -30,7 +32,10 @@ private struct OpenEnvelope: Codable {
 }
 
 @Test func openPayloadRoundTripsTabReuseOptIn() throws {
-  let data = Data(#"{"path":"https://example.com/","reuseBrowserTab":true,"meta":{"id":"url","name":"URL","enabled":true}}"#.utf8)
+  let data = Data(
+    #"{"path":"https://example.com/","reuseBrowserTab":true,"meta":{"id":"url","name":"URL","enabled":true}}"#
+      .utf8
+  )
   let command = try JSONDecoder().decode(Command.Open.self, from: data)
   #expect(command.reuseBrowserTab == true)
   let encoded = try JSONEncoder().encode(command.copy())
@@ -38,7 +43,10 @@ private struct OpenEnvelope: Codable {
 }
 
 @Test func openPayloadSupportsAbsentApplicationAndLegacyNotificationFallback() throws {
-  let data = Data(#"{"path":"~/Documents/a file","meta":{"id":"id","name":"","enabled":true,"notification":"unknown"}}"#.utf8)
+  let data = Data(
+    #"{"path":"~/Documents/a file","meta":{"id":"id","name":"","enabled":true,"notification":"unknown"}}"#
+      .utf8
+  )
   let command = try JSONDecoder().decode(Command.Open.self, from: data)
   #expect(command.application == nil)
   #expect(command.path == "~/Documents/a file")

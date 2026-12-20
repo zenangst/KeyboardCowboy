@@ -48,7 +48,11 @@ private func executor(_ operations: Operations) -> Open.Executor {
     openGeneric: { try await operations.openGeneric($0, application: $1) },
     isDirectory: { try await operations.isDirectory($0) },
   )
-  return Open.Executor(hostBundleIdentifier: "host", hostBundleURL: URL(fileURLWithPath: "/host.app"), operations: routes)
+  return Open.Executor(
+    hostBundleIdentifier: "host",
+    hostBundleURL: URL(fileURLWithPath: "/host.app"),
+    operations: routes
+  )
 }
 
 private func target(_ id: String, name: String = "App") -> Open.TargetApplication {
@@ -65,16 +69,29 @@ private func target(_ id: String, name: String = "App") -> Open.TargetApplicatio
   let operations = Operations()
   let runner = executor(operations)
   try await runner.run("https://example.com", checkCancellation: true)
-  try await runner.run("https://example.com", application: target("com.apple.Safari.WebApp.1"), checkCancellation: false)
+  try await runner.run(
+    "https://example.com",
+    application: target("com.apple.Safari.WebApp.1"),
+    checkCancellation: false
+  )
   try await runner.run("/folder", application: target("com.apple.finder"), checkCancellation: true)
   try await runner.run("custom:value", application: target("other"), checkCancellation: false)
-  #expect(await operations.calls == ["browser:https://example.com:default:true", "web:https://example.com:com.apple.Safari.WebApp.1:false", "finder:/folder:true", "generic:custom:value:other"])
+  #expect(await operations.calls == [
+    "browser:https://example.com:default:true",
+    "web:https://example.com:com.apple.Safari.WebApp.1:false",
+    "finder:/folder:true",
+    "generic:custom:value:other"
+  ])
 }
 
 @Test func errorsUseLegacyFinderRetryAndDoNotRecurse() async {
   let operations = Operations(failures: ["finder:/folder:true"], directory: true)
   do {
-    try await executor(operations).run("/folder", application: target("com.apple.finder", name: "Finder"), checkCancellation: true)
+    try await executor(operations).run(
+      "/folder",
+      application: target("com.apple.finder", name: "Finder"),
+      checkCancellation: true
+    )
     Issue.record("Expected retry failure")
   } catch {}
   #expect(await operations.calls == ["finder:/folder:true", "metadata:/folder", "finder:/folder:true"])
@@ -82,8 +99,16 @@ private func target(_ id: String, name: String = "App") -> Open.TargetApplicatio
 
 @Test func metadataFailureFallsBackToGeneric() async throws {
   let operations = Operations(failures: ["browser:https://example.com:other:true", "metadata:https://example.com"])
-  try await executor(operations).run("https://example.com", application: target("other", name: "Finder"), checkCancellation: true)
-  #expect(await operations.calls == ["browser:https://example.com:other:true", "metadata:https://example.com", "generic:https://example.com:other"])
+  try await executor(operations).run(
+    "https://example.com",
+    application: target("other", name: "Finder"),
+    checkCancellation: true
+  )
+  #expect(await operations.calls == [
+    "browser:https://example.com:other:true",
+    "metadata:https://example.com",
+    "generic:https://example.com:other"
+  ])
 }
 
 @Test func genericFailureIsRetriedOnceAndPropagated() async {
@@ -103,7 +128,11 @@ private func target(_ id: String, name: String = "App") -> Open.TargetApplicatio
 func finderDispatchIgnoresBundleIDCaseButRetryRequiresExactName(name: String, expected: [String]) async {
   let operations = Operations(failures: ["finder:/folder:false"], directory: true)
   do {
-    try await executor(operations).run("/folder", application: target("COM.APPLE.FINDER", name: name), checkCancellation: false)
+    try await executor(operations).run(
+      "/folder",
+      application: target("COM.APPLE.FINDER", name: name),
+      checkCancellation: false
+    )
     if name == "Finder" { Issue.record("Expected Finder retry to fail") }
   } catch {
     if name != "Finder" { Issue.record("Unexpected fallback error: \(error)") }
@@ -121,7 +150,11 @@ func finderDispatchIgnoresBundleIDCaseButRetryRequiresExactName(name: String, ex
     openGeneric: { try await operations.openGeneric($0, application: $1) },
     isDirectory: { try await operations.isDirectory($0) },
   )
-  let runner = Open.Executor(hostBundleIdentifier: "host", hostBundleURL: URL(fileURLWithPath: "/host.app"), operations: routes)
+  let runner = Open.Executor(
+    hostBundleIdentifier: "host",
+    hostBundleURL: URL(fileURLWithPath: "/host.app"),
+    operations: routes
+  )
   try await runner.run("/folder", application: target("com.apple.finder", name: "Finder"), checkCancellation: true)
   #expect(await operations.calls == ["metadata:/folder", "generic:/folder:com.apple.finder"])
 }

@@ -7,7 +7,8 @@ private let address = ConfigurationWriter.WorkflowAddress(
 )
 
 private let source = #"""
-[{"id":"config","name":"Config","userModes":[],"groups":[{"id":"group","name":"Group","rule":{"kind":"all"},"workflows":[
+[{"id":"config","name":"Config","userModes":[],"groups":[{"id":"group","name":"Group","rule":{"kind":"all"},\#
+"workflows":[
   {"id":"first","name":"Before"},
   {"id":"second","na\u006de":"Before","execution":"serial","trigger":{"a":[{"b":"\"],}"}]},
    "futureField":0.000000000000000000000000000000000000000000000001234567890,
@@ -31,9 +32,11 @@ private let source = #"""
   #expect(group.workflows.map(\.name) == ["Before", name])
   #expect(workflow.execution == "serial")
   #expect(workflow.trigger?.source == #"{"a":[{"b":"\"],}"}]}"#)
-  #expect(workflow.legacyFields?["futureField"]?.source == "0.000000000000000000000000000000000000000000000001234567890")
+  #expect(workflow.legacyFields?["futureField"]?
+    .source == "0.000000000000000000000000000000000000000000000001234567890")
   let command = try #require(workflow.commands.first)
-  #expect(command.legacyPayload?.source == #"{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}"#)
+  #expect(command.legacyPayload?
+    .source == #"{"unknownCommand":{"nested":123456789012345678901234567890123456789012345}}"#)
   guard case .unsupported = command.content else {
     Issue.record("Preserving an unsupported command must not make it runnable")
     return
@@ -50,8 +53,10 @@ private let source = #"""
   await #expect(throws: ConfigurationWriter.SaveError.workflowNotFound) {
     try await renamed(overlapping, to: "After")
   }
-  let duplicateField = source.replacingOccurrences(of: #""na\u006de":"Before""#,
-                                                   with: #""name":"Extra","na\u006de":"Before""#)
+  let duplicateField = source.replacingOccurrences(
+    of: #""na\u006de":"Before""#,
+    with: #""name":"Extra","na\u006de":"Before""#
+  )
   await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
     try await imported(duplicateField)
   }
@@ -165,7 +170,8 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
   let legacy = """
   [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[
     {"id":"workflow","name":"Workflow","commands":[
-      {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf 'kept'"}},"meta":{"id":"script","name":"Script","enabled":true},"future":1.2300}}
+      {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf 'kept'"}},"meta":{"id":"script","name":"Script",\
+  "enabled":true},"future":1.2300}}
     ]}
   ]}]}]
   """
@@ -173,7 +179,8 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
   try Data(legacy.utf8).write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-  let originalPayload = try #require(pending.file?.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?.source)
+  let originalPayload = try #require(pending.file?.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?
+    .source)
   let approval = try await ConfigurationWriter.prepareActivationApproval(in: pending)
   let approved = try #require(approval.document.file)
 
@@ -187,7 +194,11 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
 @Test func keyboardActivationRequiresAnExplicitSupportedChord() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#,
-    with: #""id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"],"bundleIdentifier":"com.example.fixture"},"keyboardModeActivation":{"keyCode":98,"modifiers":["control"],"modeID":"layout"}"#,
+    with: #"""
+    "id":"first","keyboardActivation":{"keyCode":98,"modifiers":["control"],\#
+    "bundleIdentifier":"com.example.fixture"},"keyboardModeActivation":{"keyCode":98,"modifiers":["control"],\#
+    "modeID":"layout"}
+    """#,
   )
   let imported = try await imported(legacy)
   #expect(imported.file?.keyboardActivations().isEmpty == true)
@@ -237,7 +248,10 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
 @Test func twoChordActivationIsExplicitAndDoesNotShadowExistingChords() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#,
-    with: #""id":"first","keyboardSequenceActivation":{"first":{"keyCode":12,"modifiers":["function"]},"second":{"keyCode":1,"modifiers":[]}}"#,
+    with: #"""
+    "id":"first","keyboardSequenceActivation":{"first":{"keyCode":12,"modifiers":["function"]},\#
+    "second":{"keyCode":1,"modifiers":[]}}
+    """#,
   )
   let imported = try await imported(legacy)
   let workflow = imported.configurations[0].groups[0].workflows[0]
@@ -291,7 +305,8 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
 @Test func savedV4TwoChordBindingDecodesAndEncodesAsAnArray() throws {
   typealias Sequence = ConfigurationDocument.Workflow.KeyboardSequenceActivation
   let original = Data(#"""
-  {"first":{"keyCode":12,"modifiers":["control"]},"second":{"keyCode":1,"modifiers":[]},"bundleIdentifier":"com.example.fixture","leaderKey":true}
+  {"first":{"keyCode":12,"modifiers":["control"]},"second":{"keyCode":1,"modifiers":[]},\#
+  "bundleIdentifier":"com.example.fixture","leaderKey":true}
   """#.utf8)
   let sequence = try JSONDecoder().decode(Sequence.self, from: original)
   #expect(sequence.chords.map(\.keyCode) == [12, 1])
@@ -546,17 +561,23 @@ func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async thro
   }
 }
 
-@Test func `bulk import approval preserves legacy triggers and does not make unsupported workflows runnable`() async throws {
+@Test func `bulk import approval preserves legacy triggers and does not make unsupported workflows runnable`(
+) async throws {
   let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
   try location.prepareForObservation()
   let legacy = home.appendingPathComponent("legacy.json")
-  let original = Data(source.replacingOccurrences(
-    of: #"{"id":"first","name":"Before"}"#,
-    with: #"{"id":"first","name":"Fill","commands":[{"windowTilingCommand":{"kind":"fill","meta":{"id":"fill","name":"Fill","enabled":true}}}]}"#,
+  let original = Data(
+    source.replacingOccurrences(
+      of: #"{"id":"first","name":"Before"}"#,
+      with: #"""
+      {"id":"first","name":"Fill","commands":[{"windowTilingCommand":{"kind":"fill","meta":{"id":"fill",\#
+      "name":"Fill","enabled":true}}}]}
+      """#,
+    )
+    .utf8
   )
-  .utf8)
   try original.write(to: legacy)
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
   #expect(preview.document.file?.requiresActivationReview == true)
@@ -685,7 +706,8 @@ private func pendingActivationFixture() async throws -> ConfigurationDocument {
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
   try location.prepareForObservation()
-  let legacy = location.url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("config.json")
+  let legacy = location.url.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("config.json")
   let legacyBytes = Data(source.utf8)
   try legacyBytes.write(to: legacy)
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)

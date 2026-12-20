@@ -35,7 +35,8 @@ private typealias Action = WindowFeature.Window.Tiling.Action
   let snapshot = AppFocus.Snapshot(frontmost: nil, displays: [CGRect(x: 0, y: 0, width: 1000, height: 800), display])
   #expect(AppFocus.layout(.arrangeDynamicQuarters, windows: [left, right], snapshot: snapshot) == .arrangeLeftRight)
   #expect(AppFocus.layout(.arrangeDynamicQuarters, windows: [right, left], snapshot: snapshot) == .arrangeRightLeft)
-  #expect(AppFocus.layout(.arrangeDynamicQuarters, windows: [right, left, left], snapshot: snapshot) == .arrangeRightQuarters)
+  #expect(AppFocus
+    .layout(.arrangeDynamicQuarters, windows: [right, left, left], snapshot: snapshot) == .arrangeRightQuarters)
   #expect(AppFocus.layout(.arrangeDynamicQuarters, windows: [left, right], snapshot: .init(frontmost: nil)) == .fill)
 }
 
@@ -45,7 +46,11 @@ private typealias Action = WindowFeature.Window.Tiling.Action
   let insetLeft = AppFocus.Window(id: 2, owner: 42, frame: CGRect(x: 8, y: 8, width: 488, height: 784))
   let peer = AppFocus.Window(id: 3, owner: 42, frame: CGRect(x: 100, y: 100, width: 400, height: 300))
   #expect(AppFocus.layout(
-    .arrangeDynamicQuarters, windows: [flushLeft, peer], snapshot: .init(frontmost: nil, displays: [display], tilingMargin: 8),
+    .arrangeDynamicQuarters, windows: [flushLeft, peer], snapshot: .init(
+      frontmost: nil,
+      displays: [display],
+      tilingMargin: 8
+    ),
   ) == .arrangeLeftRight)
   #expect(AppFocus.layout(
     .arrangeDynamicQuarters, windows: [insetLeft, peer], snapshot: .init(frontmost: nil, displays: [display]),

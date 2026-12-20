@@ -76,16 +76,46 @@ private final class EditorTransport: AX.Transport {
 }
 
 struct EditorChangeAXTests {
-  static let scenarios = ["both", "showOnly", "hideOnly", "dismissed", "appeared", "empty", "otherLine", "foreign",
-                          "detached", "occluded", "outside", "duplicate", "replacement", "revision", "focus", "cancelled", "incomplete",
-                          "changedRow", "otherEditor", "unreadable"]
+  static let scenarios = [
+    "both",
+    "showOnly",
+    "hideOnly",
+    "dismissed",
+    "appeared",
+    "empty",
+    "otherLine",
+    "foreign",
+    "detached",
+    "occluded",
+    "outside",
+    "duplicate",
+    "replacement",
+    "revision",
+    "focus",
+    "cancelled",
+    "incomplete",
+    "changedRow",
+    "otherEditor",
+    "unreadable"
+  ]
 
   @Test(arguments: scenarios)
   func `editor text clicks follow two independent window searches`(_ fault: String) throws {
-    var rows = [ConfigurationDocument.CommandRow(id: "0", name: "", isEnabled: true, kind: nil, content: .mouse(.init(kind: .click(.focused(.leading)))))]
+    var rows = [ConfigurationDocument.CommandRow(
+      id: "0",
+      name: "",
+      isEnabled: true,
+      kind: nil,
+      content: .mouse(.init(kind: .click(.focused(.leading))))
+    )]
     for label in ["Show Change", "Hide Change"] {
-      rows.append(.init(id: label, name: "", isEnabled: true, kind: nil,
-                        content: .uiElement(.init(role: .staticText, property: .value, value: label, meta: .init()))))
+      rows.append(.init(
+        id: label,
+        name: "",
+        isEnabled: true,
+        kind: nil,
+        content: .uiElement(.init(role: .staticText, property: .value, value: label, meta: .init()))
+      ))
     }
     try check(.init(id: "fixture", name: "", isEnabled: true, commands: rows, execution: "concurrent"), fault: fault)
   }
@@ -103,16 +133,37 @@ struct EditorChangeAXTests {
       let pending = try session.pendingRowMenu(at: fixture.gutter, in: window, owns: owns)
       if fault == "otherLine" { #expect(pending == nil); return }
       let source = try #require(pending)
-      var line = Sim.Line(bundleID: "com.apple.dt.Xcode", systemFocusedPID: 42,
-                          target: .init(id: 1, pid: 42, launchDate: Date(timeIntervalSince1970: 10)),
-                          document: UUID(), revision: UUID(), editor: editor.key,
-                          range: NSRange(location: 10, length: 20), selection: try session.read(.selectedTextRange, of: editor),
-                          frame: try session.frame(of: editor), bounds: fixture.caret, startCaret: fixture.caret, endCaret: fixture.caret)
+      var line = Sim.Line(
+        bundleID: "com.apple.dt.Xcode",
+        systemFocusedPID: 42,
+        target: .init(id: 1, pid: 42, launchDate: Date(timeIntervalSince1970: 10)),
+        document: UUID(),
+        revision: UUID(),
+        editor: editor.key,
+        range: NSRange(location: 10, length: 20),
+        selection: try session.read(
+          .selectedTextRange,
+          of: editor
+        ),
+        frame: try session.frame(of: editor),
+        bounds: fixture.caret,
+        startCaret: fixture.caret,
+        endCaret: fixture.caret
+      )
       var receipt: (AX.Handle, UUID, Sim.Hit)?
       var clicks = [CGPoint](), queries = [String]()
       func item(_ node: AX.Element) throws -> Sim.Item {
-        try .init(element: node.key, role: .staticText, value: session.read(.textValue, of: node),
-                  enabled: session.read(.enabled, of: node), pressable: false, position: session.read(.position, of: node))
+        try .init(
+          element: node.key,
+          role: .staticText,
+          value: session.read(.textValue, of: node),
+          enabled: session.read(.enabled, of: node),
+          pressable: false,
+          position: session.read(
+            .position,
+            of: node
+          )
+        )
       }
       func menu() throws -> Sim.Menu? {
         guard let opened = fixture.menu else {
@@ -128,7 +179,10 @@ struct EditorChangeAXTests {
 
         let items = try session.children(of: shown).map { node in
           guard try owns(node), try session.parent(of: node) == shown, try session.window(containing: node) == window,
-                try session.read(.role, of: node) == .staticText else { throw AX.Failure(.invalidElement, operation: "item") }
+                try session.read(.role, of: node) == .staticText else { throw AX.Failure(
+            .invalidElement,
+            operation: "item"
+          ) }
 
           return try item(node)
         }
@@ -141,7 +195,13 @@ struct EditorChangeAXTests {
           if fault == "incomplete" { return nil }
         }
         var matches = [Sim.Item]()
-        try session.scanLabels(under: window, includingRoot: false, role: .staticText, attribute: .textValue, budget: .controlSearch) { node, label in
+        try session.scanLabels(
+          under: window,
+          includingRoot: false,
+          role: .staticText,
+          attribute: .textValue,
+          budget: .controlSearch
+        ) { node, label in
           if label == value { try matches.append(item(node)) }
         }
         return matches
@@ -182,7 +242,14 @@ struct EditorChangeAXTests {
       catch is CancellationError { #expect(fault == "cancelled"); result = false }
       catch let error as AX.Failure {
         if fault == "unreadable" { #expect(error.kind == .cannotComplete) }
-        else { #expect(error.kind == .invalidElement && ["foreign", "detached", "replacement", "focus", "changedRow", "otherEditor"].contains(fault)) }
+        else { #expect(error.kind == .invalidElement && [
+          "foreign",
+          "detached",
+          "replacement",
+          "focus",
+          "changedRow",
+          "otherEditor"
+        ].contains(fault)) }
         result = false
       }
       let success = ["both", "showOnly", "hideOnly", "dismissed", "appeared"].contains(fault)
@@ -191,7 +258,10 @@ struct EditorChangeAXTests {
       case "sidebar": [CGPoint]()
       case "both", "appeared": [fixture.gutter, fixture.first, fixture.second]
       case "hideOnly": [fixture.gutter, fixture.second]
-      case "showOnly", "dismissed", "revision", "focus", "replacement", "cancelled", "incomplete": [fixture.gutter, fixture.first]
+      case "showOnly", "dismissed", "revision", "focus", "replacement", "cancelled", "incomplete": [
+          fixture.gutter,
+          fixture.first
+        ]
       default: [fixture.gutter]
       }
       #expect(clicks == expected)

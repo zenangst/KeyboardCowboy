@@ -25,7 +25,9 @@ struct ModifierFlagsProbe {
         } else {
           try ModifierTapHoldProbe.run(escapeSource: escapeSource)
           let hold = escapeSource ? "Control" : "Shift"
-          result = "PASS: one Escape pair; logical \(hold) released before the physical release; early \(hold)+A delivered once."
+          result = """
+          PASS: one Escape pair; logical \(hold) released before the physical release; early \(hold)+A delivered once.
+          """
         }
         code = 0
       } catch {
@@ -117,8 +119,10 @@ struct ModifierFlagsProbe {
       let rightPhase = Modifier.transition(keyCode: right.keyCode, flags: flags)?.phase
       let matches = code == step.changed.keyCode
         && leftPhase == (step.leftHeld ? .down : .up) && rightPhase == (step.rightHeld ? .down : .up)
-      print("\(matches ? "PASS" : "FAIL") keycode=\(code) flags=0x\(String(flags.rawValue, radix: 16)) "
-        + "left=\(String(describing: leftPhase)) right=\(String(describing: rightPhase))")
+      print(
+        "\(matches ? "PASS" : "FAIL") keycode=\(code) flags=0x\(String(flags.rawValue, radix: 16)) "
+          + "left=\(String(describing: leftPhase)) right=\(String(describing: rightPhase))"
+      )
       passed = passed && matches
     }
     say(passed ? "Modifier flags probe passed." : "Modifier flags probe did not pass. Check the four edges in the log.")

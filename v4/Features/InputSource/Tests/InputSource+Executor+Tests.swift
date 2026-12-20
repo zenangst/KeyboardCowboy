@@ -121,7 +121,10 @@ private func errorsPropagateWithoutFurtherCalls(failure: Failure) async {
   let controller = InputSource.Controller.testing()
   let source = InputSource.Controller.Testing.source(id: "target", token: "found")
   #expect(throws: InputSource.Controller.Mock.Unconfigured.self) { try controller.currentInputSource() }
-  #expect(throws: InputSource.Controller.Mock.Unconfigured.self) { try controller.findInput("target", includeAllInstalled: false) }
+  #expect(throws: InputSource.Controller.Mock.Unconfigured.self) { try controller.findInput(
+    "target",
+    includeAllInstalled: false
+  ) }
   #expect(throws: InputSource.Controller.Mock.Unconfigured.self) { try controller.select(source) }
 }
 

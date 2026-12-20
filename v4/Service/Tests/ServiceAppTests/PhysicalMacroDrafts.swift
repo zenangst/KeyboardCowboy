@@ -32,7 +32,12 @@ final class PhysicalMacroDrafts {
     @MainActor func available(_ slot: KeyboardTriggers.SavedShortcut) -> MacroSession.Stroke? {
       guard target.pid > 0, target.id != 0, target.launchDate?.timeIntervalSinceReferenceDate.isFinite == true,
             layout.isCurrent,
-            let preview = file.previewMacroSlot(key: slot.key, modifiers: slot.modifiers, bundleIdentifier: scope.bundleID, layout: layout),
+            let preview = file.previewMacroSlot(
+              key: slot.key,
+              modifiers: slot.modifiers,
+              bundleIdentifier: scope.bundleID,
+              layout: layout
+            ),
             preview.claims.isEmpty, preview.unresolvedIDs.isEmpty else { return nil }
 
       return preview.signature
@@ -137,7 +142,8 @@ final class PhysicalMacroDrafts {
     var keyboardOutputs: [ConfigurationFile.MacroCommand: [MacroSession.Stroke]] = [:]
 
     func matchesOrigin(_ context: Context) -> Bool {
-      scope == context.scope && target == context.target && revision == context.revision && layout == context.layout.fingerprint
+      scope == context.scope && target == context.target && revision == context.revision && layout == context.layout
+        .fingerprint
     }
 
     mutating func bind(_ step: MacroSession.Step, in context: Context) -> Bool {
@@ -170,9 +176,12 @@ final class PhysicalMacroDrafts {
   private var saved: [MacroSession.Key: Draft] = [:]
   private var playback: (id: UUID, draft: Draft, review: Review, phase: Phase)?
 
-  init(current: @escaping () -> Context?, observeFocus: @escaping () -> FocusObservation?,
-       observedTermination: @escaping () -> ProcessTermination? = { nil },
-       commandPermissions: @escaping () -> Permissions = { [:] }) {
+  init(
+    current: @escaping () -> Context?,
+    observeFocus: @escaping () -> FocusObservation?,
+    observedTermination: @escaping () -> ProcessTermination? = { nil },
+    commandPermissions: @escaping () -> Permissions = { [:] }
+  ) {
     self.observeFocus = observeFocus
     self.observedTermination = observedTermination
     self.commandPermissions = commandPermissions
@@ -191,7 +200,8 @@ final class PhysicalMacroDrafts {
   }
 
   func stage(_ change: Change, at slot: KeyboardTriggers.SavedShortcut) -> UUID? {
-    guard outstandingKey == nil, pending == nil, playback == nil, let context = current(), let stroke = context.available(slot) else { return nil }
+    guard outstandingKey == nil, pending == nil, playback == nil, let context = current(),
+          let stroke = context.available(slot) else { return nil }
 
     scope = context.scope
     let occupied = slots.recording(for: stroke) != nil
@@ -212,8 +222,16 @@ final class PhysicalMacroDrafts {
       return nil
     }
 
-    var draft = Draft(id: id, slot: slot, stroke: stroke, scope: context.scope, target: context.target, revision: context.revision,
-                      layout: context.layout.fingerprint, recording: recording)
+    var draft = Draft(
+      id: id,
+      slot: slot,
+      stroke: stroke,
+      scope: context.scope,
+      target: context.target,
+      revision: context.revision,
+      layout: context.layout.fingerprint,
+      recording: recording
+    )
     for step in steps ?? [] {
       guard draft.bind(step, in: context), slots.append(step, to: id) else {
         slots.cancel()
@@ -226,7 +244,8 @@ final class PhysicalMacroDrafts {
   }
 
   private func validContext(for draft: Draft) -> Context? {
-    guard !Task.isCancelled, let context = current(), draft.matchesOrigin(context), context.layout.isCurrent else { return nil }
+    guard !Task.isCancelled, let context = current(), draft.matchesOrigin(context),
+          context.layout.isCurrent else { return nil }
 
     return context
   }
@@ -288,7 +307,8 @@ final class PhysicalMacroDrafts {
   }
 
   func planPlayback(at slot: KeyboardTriggers.SavedShortcut, iterations: Int = 1) -> UUID? {
-    guard outstandingKey == nil, pending == nil, playback == nil, !Task.isCancelled, let context = current(), let stroke = context.available(slot),
+    guard outstandingKey == nil, pending == nil, playback == nil, !Task.isCancelled, let context = current(),
+          let stroke = context.available(slot),
           let draft = saved[.init(bundleID: context.scope.bundleID, stroke: stroke)],
           draft.matchesOrigin(context) else { return nil }
 
@@ -296,10 +316,22 @@ final class PhysicalMacroDrafts {
     guard let steps = slots.recording(for: stroke), draft.matches(context.file) else { return nil }
 
     let id = UUID()
-    let review = Review(recordingID: draft.id, stroke: stroke, steps: steps, iterations: min(10, max(1, iterations)),
-                        references: draft.references, commands: Set(draft.commands.map { CommandRequest(planID: id, command: $0) }),
-                        keyboardOutputs: draft.keyboardOutputs, scope: draft.scope, target: draft.target,
-                        revision: draft.revision, layout: draft.layout)
+    let review = Review(
+      recordingID: draft.id,
+      stroke: stroke,
+      steps: steps,
+      iterations: min(10, max(1, iterations)),
+      references: draft.references,
+      commands: Set(draft.commands.map { CommandRequest(
+        planID: id,
+        command: $0
+      ) }),
+      keyboardOutputs: draft.keyboardOutputs,
+      scope: draft.scope,
+      target: draft.target,
+      revision: draft.revision,
+      layout: draft.layout
+    )
     playback = (id, draft, review, .planned)
     return id
   }
@@ -328,7 +360,8 @@ final class PhysicalMacroDrafts {
     guard let plan = playback, plan.id == id, plan.phase == .planned else { return nil }
 
     playback?.phase = .reviewing
-    guard let grants = permissions(for: plan.review), validatedSlot(plan.draft) != nil, playback?.id == id, decide(plan.review),
+    guard let grants = permissions(for: plan.review), validatedSlot(plan.draft) != nil, playback?.id == id,
+          decide(plan.review),
           permissions(for: plan.review) == grants, validatedSlot(plan.draft) != nil, playback?.id == id
     else {
       cancel(id)
@@ -388,8 +421,11 @@ final class PhysicalMacroDrafts {
     return try await release(key, perform: perform)
   }
 
-  func simulate(_ authorization: Authorization, wait: (Duration) async throws -> Void,
-                perform: (Effect) async throws -> Bool) async throws -> Bool {
+  func simulate(
+    _ authorization: Authorization,
+    wait: (Duration) async throws -> Void,
+    perform: (Effect) async throws -> Bool
+  ) async throws -> Bool {
     guard let plan = playback, plan.phase == .authorized(authorization) else { return false }
 
     func pair(_ stroke: MacroSession.Stroke, from request: CommandRequest?) async throws -> Bool {

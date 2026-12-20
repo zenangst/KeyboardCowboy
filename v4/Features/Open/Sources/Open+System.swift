@@ -27,7 +27,8 @@ extension Open {
     func activate(processIdentifier: pid_t) -> Bool {
       switch environment {
       case .production:
-        return NSRunningApplication(processIdentifier: processIdentifier)?.activate(options: .activateIgnoringOtherApps) ?? false
+        return NSRunningApplication(processIdentifier: processIdentifier)?
+          .activate(options: .activateIgnoringOtherApps) ?? false
       #if DEBUG
       case .testing:
         return Testing.mock.activate(processIdentifier)

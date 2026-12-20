@@ -7,7 +7,10 @@ public extension WorkflowRuntime {
     private let onFinish: @MainActor (UUID, Diagnostics) -> Void
     private var runs: [UUID: (lane: Lane, task: Task<Result<Snapshot>, any Error>)] = [:]
 
-    public init(executor: Executor<Payload, Snapshot>, onFinish: @escaping @MainActor (UUID, Diagnostics) -> Void = { _, _ in }) {
+    public init(
+      executor: Executor<Payload, Snapshot>,
+      onFinish: @escaping @MainActor (UUID, Diagnostics) -> Void = { _, _ in }
+    ) {
       self.executor = executor
       self.onFinish = onFinish
     }
@@ -43,7 +46,10 @@ public extension WorkflowRuntime {
           onFinish(id, .init(workflowID: request.workflowID, terminalOutcome: .failed(stepID: failure.failedStepID)))
           throw failure.cause
         } catch {
-          onFinish(id, .init(workflowID: request.workflowID, terminalOutcome: error is CancellationError ? .cancelled : .aborted))
+          onFinish(
+            id,
+            .init(workflowID: request.workflowID, terminalOutcome: error is CancellationError ? .cancelled : .aborted)
+          )
           throw error
         }
       }

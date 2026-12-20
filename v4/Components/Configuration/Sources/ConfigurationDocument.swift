@@ -122,7 +122,14 @@ public struct ConfigurationDocument: Sendable {
       public let allowRepeat: Bool?
       public var consumesInput: Bool { leaderKey == true || heldLeader == true }
 
-      public init(chords: [Chord], bundleIdentifier: String? = nil, leaderKey: Bool? = nil, heldLeader: Bool? = nil, minimumHoldMilliseconds: Int? = nil, allowRepeat: Bool? = nil) {
+      public init(
+        chords: [Chord],
+        bundleIdentifier: String? = nil,
+        leaderKey: Bool? = nil,
+        heldLeader: Bool? = nil,
+        minimumHoldMilliseconds: Int? = nil,
+        allowRepeat: Bool? = nil
+      ) {
         self.chords = chords
         self.bundleIdentifier = bundleIdentifier
         self.leaderKey = leaderKey
@@ -131,7 +138,9 @@ public struct ConfigurationDocument: Sendable {
         self.allowRepeat = allowRepeat
       }
 
-      private enum CodingKeys: String, CodingKey { case chords, first, second, bundleIdentifier, leaderKey, heldLeader, minimumHoldMilliseconds, allowRepeat }
+      private enum CodingKeys: String,
+        CodingKey { case chords, first, second, bundleIdentifier, leaderKey, heldLeader, minimumHoldMilliseconds,
+                       allowRepeat }
 
       public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)

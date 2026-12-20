@@ -22,8 +22,11 @@ extension Spaces.Navigator {
     releaseDockDrag = nil
   }
 
-  static func withDockDrag(_ window: CGWindowID, send: @escaping (Int32, CGWindowID) -> Void,
-                           jump: () async throws -> Void) async throws {
+  static func withDockDrag(
+    _ window: CGWindowID,
+    send: @escaping (Int32, CGWindowID) -> Void,
+    jump: () async throws -> Void
+  ) async throws {
     try Task.checkCancellation()
     guard releaseDockDrag == nil else { throw Failure.busy }
 
@@ -45,17 +48,33 @@ extension Spaces.Navigator {
   }
 
   static func visibleFrame(_ window: CGWindowID) -> CGRect? {
-    guard let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow, .excludeDesktopElements], window) as? [[String: Any]],
+    guard let rows = CGWindowListCopyWindowInfo(
+            [.optionIncludingWindow, .excludeDesktopElements],
+            window
+          ) as? [[String: Any]],
           rows.count == 1, let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
           let bounds = row[kCGWindowBounds as String] as? NSDictionary else { return nil }
 
     return CGRect(dictionaryRepresentation: bounds)
   }
 
-  static func dragWindow(at point: CGPoint, dx: CGFloat, gesture: Bool = false, signature: Int64, pointer: () -> CGPoint?, post: (CGEvent) -> Void,
-                         grabbed: (CGFloat) -> Bool, jump: () async throws -> Void) async throws {
+  static func dragWindow(
+    at point: CGPoint,
+    dx: CGFloat,
+    gesture: Bool = false,
+    signature: Int64,
+    pointer: () -> CGPoint?,
+    post: (CGEvent) -> Void,
+    grabbed: (CGFloat) -> Bool,
+    jump: () async throws -> Void
+  ) async throws {
     func mouse(_ type: CGEventType, _ position: CGPoint) throws -> CGEvent {
-      guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: position, mouseButton: .left)
+      guard let event = CGEvent(
+        mouseEventSource: nil,
+        mouseType: type,
+        mouseCursorPosition: position,
+        mouseButton: .left
+      )
       else { throw Failure.unavailable }
 
       event.flags = gesture && type != .mouseMoved ? [.maskControl, .maskCommand] : []
@@ -187,7 +206,9 @@ private enum WindowMoveBridge {
     let segment = UnsafeRawPointer(base.advanced(by: linkeditOffset))
     let symbols = segment.advanced(by: Int(symbolsOffset))
     let strings = segment.advanced(by: Int(stringsOffset))
-    let name = "__ZL54SLSPerformAsynchronousBridgedWindowManagementOperationP47SLSAsynchronousBridgedWindowManagementOperation"
+    let name = """
+    __ZL54SLSPerformAsynchronousBridgedWindowManagementOperationP47SLSAsynchronousBridgedWindowManagementOperation
+    """
     return name.utf8CString.withUnsafeBufferPointer { name in
       guard let bytes = name.baseAddress else { return nil }
 

@@ -17,9 +17,13 @@ struct SavedFolderSequenceTests {
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
     let target = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
     let raw = #"""
-    [{"id":"c","name":"Example","groups":[{"id":"g","name":"Files","rule":{"allowedBundleIdentifiers":["com.apple.finder"]},"workflows":[
-      {"id":"folder","name":"Folder","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"f"},{"key":"a"}]}},
-       "commands":[{"openCommand":{"path":"\#(alias.path)","meta":{"id":"on","name":"Folder","enabled":true},"application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"}}}]}
+    [{"id":"c","name":"Example","groups":[{"id":"g","name":"Files",\#
+    "rule":{"allowedBundleIdentifiers":["com.apple.finder"]},"workflows":[
+      {"id":"folder","name":"Folder","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},\#
+    {"key":"f"},{"key":"a"}]}},
+       "commands":[{"openCommand":{"path":"\#(alias.path)","meta":{"id":"on","name":"Folder","enabled":true},\#
+    "application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder",\#
+    "path":"/System/Library/CoreServices/Finder.app"}}}]}
     ]}]}]
     """#
     let url = directory.appending(path: "fixture.json")
@@ -47,11 +51,15 @@ struct SavedFolderSequenceTests {
     }
 
     var opened: [Command.Open] = []
-    let runner = ServiceRunner(frontmostApplication: { target }, openOriginalDestination: { opened.append($0) },
-                               openEditor: { Issue.record("Unexpected editor") })
+    let runner = ServiceRunner(
+      frontmostApplication: { target },
+      openOriginalDestination: { opened.append($0) },
+      openEditor: { Issue.record("Unexpected editor") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(approved)
-    #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier)) == .succeeded)
+    #expect(try await runner
+      .run(id, origin: .keyboardTrigger(processIdentifier: target.processIdentifier)) == .succeeded)
     #expect(opened == [original])
 
     try FileManager.default.removeItem(at: alias)

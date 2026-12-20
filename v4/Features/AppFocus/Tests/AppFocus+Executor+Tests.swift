@@ -31,8 +31,11 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
 }
 
 @Test @MainActor func previousWildcardOpensForZeroEligibleWindowsAndWaitsForItsOwnPID() async throws {
-  var state = AppFocus.Snapshot(frontmost: other, running: [target, other],
-                                windows: [window(1, owner: 43), window(2, onScreen: false)])
+  var state = AppFocus.Snapshot(
+    frontmost: other,
+    running: [target, other],
+    windows: [window(1, owner: 43), window(2, onScreen: false)]
+  )
   var calls: [String] = []
   let executor = AppFocus.Executor(
     snapshot: { state },
@@ -74,7 +77,10 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
     hideOtherApps: { _ in Issue.record("Unexpected hide") },
     tile: { action, process in #expect(process == target); actions.append(action) },
   )
-  let result = try await executor.run(.init(bundleIdentifier: app.bundleIdentifier, tiling: .arrangeDynamicQuarters), catalog: [app])
+  let result = try await executor.run(
+    .init(bundleIdentifier: app.bundleIdentifier, tiling: .arrangeDynamicQuarters),
+    catalog: [app]
+  )
   #expect(result == .completed)
   #expect(actions == [.arrangeLeftRight])
 }
@@ -83,20 +89,26 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
 @MainActor func timeoutsAreBoundedAndDoNotTouchUnrelatedWindows(activated: Bool) async throws {
   var delays: [Duration] = []
   let executor = AppFocus.Executor(
-    snapshot: { .init(frontmost: activated ? target : other, running: [target, other], windows: [window(1, owner: 43)]) },
+    snapshot: { .init(frontmost: activated ? target : other, running: [target, other], windows: [window(1, owner: 43)])
+    },
     open: { _ in },
     activateAll: { _ in },
     hideOtherApps: { _ in Issue.record("Unexpected hide") },
     tile: { _, _ in Issue.record("Unexpected tiling") },
     sleep: { delays.append($0) },
   )
-  let result = try await executor.run(.init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill), catalog: [app])
+  let result = try await executor.run(
+    .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
+    catalog: [app]
+  )
   #expect(result == (activated ? .noEligibleWindows : .activationTimedOut))
   #expect(delays == Array(repeating: .milliseconds(activated ? 50 : 10), count: 10))
 }
 
 @Test(arguments: ["unrelated", "bobko.aerospace", "custom.fork"])
-@MainActor func `window manager suppresses layout and focus change after hide prevents tiling`(manager: String) async throws {
+@MainActor func `window manager suppresses layout and focus change after hide prevents tiling`(
+  manager: String
+) async throws {
   var frontmost = target
   var opened = false
   var hidden = false
@@ -111,7 +123,10 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
     hideOtherApps: { _ in hidden = true; frontmost = other },
     tile: { _, _ in Issue.record("Unexpected tiling") },
   )
-  let result = try await executor.run(.init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill), catalog: [app])
+  let result = try await executor.run(
+    .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
+    catalog: [app]
+  )
   #expect(opened)
   #expect(hidden == (manager == "unrelated"))
   #expect(result == (manager == "unrelated" ? .focusChanged : .completed))
@@ -142,6 +157,9 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
       state = .init(frontmost: replacement, running: [replacement], windows: [window(1, owner: 84)])
     },
   )
-  let result = try await executor.run(.init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill), catalog: [app])
+  let result = try await executor.run(
+    .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
+    catalog: [app]
+  )
   #expect(result == .focusChanged)
 }

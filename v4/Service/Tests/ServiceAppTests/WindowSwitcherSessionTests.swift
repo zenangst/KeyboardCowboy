@@ -25,14 +25,18 @@ private func `switcher selection wraps and cancellation is final`() async throws
     session.cancel()
     try await session.open()
     #expect(session.items.isEmpty && session.index == nil)
-    let result = try await session.confirm(activate: { _ in Issue.record("Cancelled activation"); return true }, focused: { nil })
+    let result = try await session.confirm(
+      activate: { _ in Issue.record("Cancelled activation"); return true },
+      focused: { nil }
+    )
     #expect(!result)
   }
 }
 
 private enum SwitcherCase: CaseIterable {
   case reordered, gone, duplicate, reused, changedPID, relaunched, unknownLaunch, duplicateAtOpen
-  case cancelledLoading, cancelledConfirming, cancelledActivating, lostFocus, lostDuringRead, rejected, wrongFocus, enumerationFailed
+  case cancelledLoading, cancelledConfirming, cancelledActivating, lostFocus, lostDuringRead, rejected, wrongFocus,
+       enumerationFailed
 }
 
 @MainActor @Test(arguments: SwitcherCase.allCases)
@@ -82,6 +86,9 @@ private func `switcher verifies selection before and after activation`(_ scenari
   #expect(result == (scenario == .reordered))
   #expect(attempts == ([.reordered, .rejected, .wrongFocus, .cancelledActivating].contains(scenario) ? [selected] : []))
   #expect(session.items.isEmpty && session.index == nil)
-  let again = try await session.confirm(activate: { _ in Issue.record("Repeated activation"); return true }, focused: { selected })
+  let again = try await session.confirm(
+    activate: { _ in Issue.record("Repeated activation"); return true },
+    focused: { selected }
+  )
   #expect(!again)
 }

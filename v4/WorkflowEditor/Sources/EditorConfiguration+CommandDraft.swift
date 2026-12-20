@@ -9,7 +9,10 @@ extension EditorConfiguration {
     var errorDescription: String? {
       switch self {
       case .changedCommand:
-        "This command changed in the current revision. Copy any draft values you want to keep, then cancel and reopen the command."
+        """
+        This command changed in the current revision. Copy any draft values you want to keep, then cancel and reopen \
+        the command.
+        """
       case .standaloneButton:
         "This workflow now contains a standalone UI Element Button and cannot accept another command."
       }
@@ -44,7 +47,10 @@ extension EditorConfiguration {
     return (revision, workflow)
   }
 
-  private func checkCommandRow(_ row: ConfigurationDocument.CommandRow, in workflow: ConfigurationDocument.Workflow) throws {
+  private func checkCommandRow(
+    _ row: ConfigurationDocument.CommandRow,
+    in workflow: ConfigurationDocument.Workflow
+  ) throws {
     let currentRows = workflow.commands.filter { $0.id == row.id }
     guard !row.id.isEmpty, currentRows.count == 1 else {
       throw ConfigurationWriter.SaveError.commandNotFound

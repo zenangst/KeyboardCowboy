@@ -48,7 +48,12 @@ public enum ConfigurationReader {
         let playbackUpgrade = KeyboardPlaybackMigration.upgradedFile(applicationUpgrade ?? data) ?? applicationUpgrade
         let upgraded = try reparseRetainedCommands(in: playbackUpgrade ?? data) ?? playbackUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
-        return ConfigurationDocument(source: data, configurations: file.configurations, file: file, upgradedSource: upgraded)
+        return ConfigurationDocument(
+          source: data,
+          configurations: file.configurations,
+          file: file,
+          upgradedSource: upgraded
+        )
       } catch let error as ReadError {
         throw error
       } catch {
@@ -131,8 +136,13 @@ public enum ConfigurationReader {
 
   private static func parseCommand(_ value: Any, path: String) -> ConfigurationDocument.CommandRow {
     guard let envelope = value as? [String: Any], envelope.count == 1, let (kind, payload) = envelope.first else {
-      return .init(id: path, name: "Invalid command", isEnabled: nil, kind: nil,
-                   content: .invalid("Expected exactly one command key."))
+      return .init(
+        id: path,
+        name: "Invalid command",
+        isEnabled: nil,
+        kind: nil,
+        content: .invalid("Expected exactly one command key.")
+      )
     }
 
     let content = parseCommandContent(kind: kind, payload: payload)
@@ -147,12 +157,18 @@ public enum ConfigurationReader {
       metadata["name"] as? String
     }
     let enabled = boolean(metadata["enabled"])
-    return .init(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? kind, isEnabled: enabled,
-                 kind: kind, content: content)
+    return .init(
+      id: id,
+      name: name.flatMap { $0.isEmpty ? nil : $0 } ?? kind,
+      isEnabled: enabled,
+      kind: kind,
+      content: content
+    )
   }
 
   /// Only a fresh v3 import calls this; opaque rows in an existing v4 file stay opaque.
-  static func importedUserMode(_ payload: LegacyJSON, modeIDs: Set<String>) -> ConfigurationDocument.CommandRow.Content? {
+  static func importedUserMode(_ payload: LegacyJSON, modeIDs: Set<String>) -> ConfigurationDocument.CommandRow
+    .Content? {
     let bytes = Data(payload.source.utf8)
     guard let envelope = try? jsonObject(bytes) as? [String: Any], envelope.count == 1,
           let fields = envelope["builtInCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
@@ -264,7 +280,8 @@ public enum ConfigurationReader {
       case "runShortcut": return try .shortcut(decode(payload))
       case "scriptCommand":
         let command: Command.Script = try decode(payload)
-        return command.isSupportedInlineAppleScript || command.isSupportedAppleScriptFile ? .script(command) : .unsupported
+        return command.isSupportedInlineAppleScript || command
+          .isSupportedAppleScriptFile ? .script(command) : .unsupported
       case "mouseCommand":
         let command: Command.Mouse = try decode(payload)
         return command.isSupportedSavedClick ? .mouse(command) : .unsupported
@@ -288,15 +305,18 @@ public enum ConfigurationReader {
       case "applicationCommand" where fields["action"] as? String == "peek":
         guard Set(fields.keys).isSubset(of: ["action", "application", "modifiers", "meta"]),
               let application = fields["application"] as? [String: Any],
-              let bundleID = application["bundleIdentifier"] as? String, ConfigurationFile.isKeyboardPeekTarget(bundleID),
-              application["displayName"] == nil || application["displayName"] is String || application["displayName"] is NSNull,
+              let bundleID = application["bundleIdentifier"] as? String,
+              ConfigurationFile.isKeyboardPeekTarget(bundleID),
+              application["displayName"] == nil || application["displayName"] is String ||
+              application["displayName"] is NSNull,
               let meta = fields["meta"] as? [String: Any],
               Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"])
         else { return .unsupported }
 
         if let rawModifiers = fields["modifiers"], !(rawModifiers is NSNull) {
           let supported = ConfigurationFile.keyboardPeekModifiers.map(\.rawValue)
-          guard let names = rawModifiers as? [String], names.allSatisfy({ $0 == "addToStage" || supported.contains($0) }) else { return .unsupported }
+          guard let names = rawModifiers as? [String],
+                names.allSatisfy({ $0 == "addToStage" || supported.contains($0) }) else { return .unsupported }
         }
         guard let command = try? decode(payload, as: Command.Application.self) else { return .unsupported }
 
@@ -417,7 +437,10 @@ public enum ConfigurationReader {
     func children(_ key: some CodingKey, required: Bool = false) throws -> [Row] {
       let children = try optional(key, as: [[String: Any]].self)
       if required, children == nil { throw invalid(key) }
-      return (children ?? []).enumerated().map { Row(fields: $0.element, path: "\(path).\(key.stringValue)[\($0.offset)]") }
+      return (children ?? []).enumerated().map { Row(
+        fields: $0.element,
+        path: "\(path).\(key.stringValue)[\($0.offset)]"
+      ) }
     }
 
     private func invalid(_ key: some CodingKey) -> ReadError {

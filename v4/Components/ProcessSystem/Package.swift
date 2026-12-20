@@ -14,7 +14,12 @@ let package = Package(
   products: [.library(name: "ProcessSystem", targets: ["ProcessSystem"])],
   dependencies: [.package(path: "../RuntimeEnvironment")],
   targets: [
-    .target(name: "ProcessSystem", dependencies: ["RuntimeEnvironment"], path: "Sources", linkerSettings: linkerSettings),
+    .target(
+      name: "ProcessSystem",
+      dependencies: ["RuntimeEnvironment"],
+      path: "Sources",
+      linkerSettings: linkerSettings
+    ),
     .testTarget(name: "ProcessSystemTests", dependencies: ["ProcessSystem"], path: "Tests"),
   ],
 )

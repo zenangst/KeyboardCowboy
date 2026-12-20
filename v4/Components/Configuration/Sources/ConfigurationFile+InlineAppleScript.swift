@@ -36,7 +36,11 @@ public extension ConfigurationFile {
       }
 
       let name = "Inline AppleScript"
-      let command = Command.Script(kind: .appleScript(variant: .regular), source: .inline(source), meta: .init(name: name))
+      let command = Command.Script(
+        kind: .appleScript(variant: .regular),
+        source: .inline(source),
+        meta: .init(name: name)
+      )
       try editWorkflow(at: address) {
         $0.commands.append(.init(
           id: command.id, name: name, isEnabled: true, kind: "scriptCommand", content: .script(command),
@@ -51,10 +55,12 @@ public extension ConfigurationFile {
 public extension ConfigurationDocument.CommandRow {
   var reviewedAppleScriptFile: Command.Script? {
     guard kind == "scriptCommand", let legacyPayload, inlineShellRevision == nil,
-          let command = try? JSONDecoder().decode([String: Command.Script].self, from: Data(legacyPayload.source.utf8))["scriptCommand"],
+          let command = try? JSONDecoder()
+            .decode([String: Command.Script].self, from: Data(legacyPayload.source.utf8))["scriptCommand"],
           command.isSupportedAppleScriptFile, command.id == id, command.meta.isEnabled == (isEnabled ?? true),
           let encoded = try? JSONEncoder().encode(["scriptCommand": command]),
-          (try? ConfigurationWriter.canRoundTrip(Data(legacyPayload.source.utf8), as: encoded)) == true else { return nil }
+          (try? ConfigurationWriter.canRoundTrip(Data(legacyPayload.source.utf8), as: encoded)) == true
+    else { return nil }
 
     switch content {
     case .unsupported: return command

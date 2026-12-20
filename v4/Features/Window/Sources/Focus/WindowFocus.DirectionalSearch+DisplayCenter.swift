@@ -62,7 +62,8 @@ extension WindowFocus.DirectionalSearch {
     let height = source.height / 2.5
     let probe = CGRect(x: source.midX - width / 2, y: source.midY - height / 2, width: width, height: height)
     for candidate in ordered {
-      let aligned = direction.isHorizontal ? candidate.frame.minX == anchor.frame.minX : candidate.frame.minY == anchor.frame.minY
+      let aligned = direction.isHorizontal ? candidate.frame.minX == anchor.frame.minX : candidate.frame.minY == anchor
+        .frame.minY
       guard !aligned, !paddedAnchor.contains(candidate.frame), overlapArea(candidate.frame, probe) > 0 else { continue }
 
       if let match = try verified(candidate, branch: .displayCenter) { return match }

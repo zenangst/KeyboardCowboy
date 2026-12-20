@@ -32,7 +32,12 @@ struct MenuBarPathFields: View {
 
   var body: some View {
     VStack(alignment: .leading) {
-      Text("Enter a title or title prefix per level, starting from the menu bar. Add a fallback to match either title at that level.")
+      Text(
+        """
+        Enter a title or title prefix per level, starting from the menu bar. Add a fallback to match either title at \
+        that level.
+        """
+      )
       Text("Manual Only. A chosen application must already be frontmost.")
         .padding(.bottom, 4)
       ForEach($items) { $item in
@@ -43,8 +48,13 @@ struct MenuBarPathFields: View {
               .font(.caption)
               .accessibilityHidden(true)
             HStack {
-              TextField("Menu Item \(index + 1) Primary Title", text: $item.name, prompt: Text("Title or Prefix"), axis: .vertical)
-                .textFieldStyle(.roundedBorder)
+              TextField(
+                "Menu Item \(index + 1) Primary Title",
+                text: $item.name,
+                prompt: Text("Title or Prefix"),
+                axis: .vertical
+              )
+              .textFieldStyle(.roundedBorder)
               Button {
                 items.removeAll { $0.id == id }
               } label: {
@@ -59,7 +69,8 @@ struct MenuBarPathFields: View {
                 .accessibilityHidden(true)
               HStack {
                 TextField(
-                  "Menu Item \(index + 1) Fallback Title", text: $item.fallbackName, prompt: Text("Title or Prefix"), axis: .vertical,
+                  "Menu Item \(index + 1) Fallback Title", text: $item.fallbackName, prompt: Text("Title or Prefix"),
+                  axis: .vertical,
                 )
                 .textFieldStyle(.roundedBorder)
                 Button {

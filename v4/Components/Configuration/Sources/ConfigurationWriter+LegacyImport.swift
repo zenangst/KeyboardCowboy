@@ -9,7 +9,8 @@ public extension ConfigurationWriter {
     public var requiresSeparateActivationReview: Bool {
       guard let file = document.file else { return false }
 
-      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil || !file.keyboardSequenceActivations().isEmpty
+      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil || !file
+        .keyboardSequenceActivations().isEmpty
     }
   }
 
@@ -23,7 +24,10 @@ public extension ConfigurationWriter {
     var importer = LegacyImporter(source: LegacyJSONSource(data))
     try importer.fill(&configurations, groupOnly: groupOnly)
     var file = ConfigurationFile(configurations: configurations)
-    if configurations.contains(where: { $0.groups.contains { $0.workflows.contains { $0.commands.contains(where: { $0.legacyShortcutName != nil }) } } }) {
+    if configurations
+      .contains(where: {
+        $0.groups.contains { $0.workflows.contains { $0.commands.contains(where: { $0.legacyShortcutName != nil }) } }
+      }) {
       await file.migrateLegacyShortcutTargets(using: shortcutCatalog())
     }
     file.migrateLegacyApplicationTriggers()
@@ -115,7 +119,8 @@ extension ConfigurationWriter {
         for command in commands.indices {
           var row = workflows[index].commands[command]
           var payload = try fragment(commands[command])
-          if row.kind == "applicationCommand", let original = payload, let migrated = try ApplicationModifierMigration.archive(original) {
+          if row.kind == "applicationCommand", let original = payload,
+             let migrated = try ApplicationModifierMigration.archive(original) {
             payload = migrated
           }
           row.legacyPayload = payload
@@ -127,7 +132,8 @@ extension ConfigurationWriter {
           } else if row.kind == "builtInCommand", !modeIDs.isEmpty, let payload,
                     let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs) {
             row = .init(
-              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode, legacyPayload: payload,
+              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode,
+              legacyPayload: payload,
             )
           }
           workflows[index].commands[command] = row

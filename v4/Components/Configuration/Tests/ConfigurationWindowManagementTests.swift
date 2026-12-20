@@ -57,7 +57,10 @@ private func `window management adds runnable commands`(kind: Kind, hasActivatio
 
 @Test(arguments: supportedKinds)
 private func `window management opens and edits round-trippable legacy commands`(kind: Kind) async throws {
-  let payload = try JSONEncoder().encode(["windowManagementCommand": Command.WindowManagement(kind: kind, meta: metadata)])
+  let payload = try JSONEncoder().encode(["windowManagementCommand": Command.WindowManagement(
+    kind: kind,
+    meta: metadata
+  )])
   var imported = windowManagementRow(kind)
   imported.legacyPayload = LegacyJSON(String(decoding: payload, as: UTF8.self))
   let original = try windowManagementSnapshot([imported])
@@ -96,7 +99,8 @@ private func `window management edits preserve metadata and revision`(hasActivat
   }
   let file = try #require(edit.document.file)
   let updated = try #require(file.workflow(at: address).commands.first)
-  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row
+    .kind)
   #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
   #expect(updated.editableWindowManagement?.kind == kind)
   #expect(updated.editableWindowManagement?.meta == metadata)
@@ -164,11 +168,22 @@ private func `window management rejects invalid values`(kind: Kind) async throws
 }
 
 private func windowManagementRow(_ kind: Kind, envelope: String? = "windowManagementCommand") -> Row {
-  .init(id: "window", name: "Window", isEnabled: false, kind: envelope, content: .windowManagement(.init(kind: kind, meta: metadata)))
+  .init(
+    id: "window",
+    name: "Window",
+    isEnabled: false,
+    kind: envelope,
+    content: .windowManagement(.init(kind: kind, meta: metadata))
+  )
 }
 
 private func windowManagementSnapshot(_ rows: [Row], hasActivation: Bool = false) throws -> ConfigurationDocument {
-  var workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Workflow", isEnabled: true, commands: rows)
+  var workflow = ConfigurationDocument.Workflow(
+    id: address.workflowID,
+    name: "Workflow",
+    isEnabled: true,
+    commands: rows
+  )
   if hasActivation {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])
   }

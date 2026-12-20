@@ -13,7 +13,10 @@ private let target = "org.example.Target"
     Rule(workflowID: "first", signature: root),
     Rule(workflowID: "held", signature: middle, holdDuration: .seconds(1)),
   ])
-  var history = KeyboardTriggers.LastChordSimulation(matcher: matcher, repeatWorkflowIDs: ["repeatWorkflow", "repeatChord"])
+  var history = KeyboardTriggers.LastChordSimulation(
+    matcher: matcher,
+    repeatWorkflowIDs: ["repeatWorkflow", "repeatChord"]
+  )
   history.record(.exact("first"), path: [root], app: source)
   for id in ["repeatWorkflow", "repeatChord"] {
     history.record(.exact(id), path: [leaf], app: source)
@@ -29,7 +32,13 @@ func `last chord resolves the current app and mode without changing history`(suf
   let matcher = KeyboardTriggers.Matcher(rules: [
     Rule(workflowID: "global", signature: root, continuation: suffix),
     Rule(workflowID: "local", signature: root, allowedBundleIdentifiers: [target], continuation: suffix),
-    Rule(workflowID: "modal", signature: root, allowedBundleIdentifiers: [target], modeIDs: ["edit"], continuation: suffix),
+    Rule(
+      workflowID: "modal",
+      signature: root,
+      allowedBundleIdentifiers: [target],
+      modeIDs: ["edit"],
+      continuation: suffix
+    ),
   ])
   var history = KeyboardTriggers.LastChordSimulation(matcher: matcher, repeatWorkflowIDs: ["repeat"])
   #expect(history.resolve(app: source, approved: { _ in true }) == nil)
@@ -54,10 +63,14 @@ func `a sequence never retries its final key as a standalone command`(scenario: 
       workflowID: "candidate", signature: root, allowedBundleIdentifiers: [target],
       continuation: scenario == "wildcard" ? [] : [leaf], endsWithAnyKey: scenario == "wildcard",
       passthrough: scenario == "passthrough", holdDuration: scenario == "timed" ? .milliseconds(100) : nil,
-      releaseAfter: scenario == "release" ? .zero : nil, isAvailable: scenario != "blocked", requiresOwnedPrefix: scenario == "unowned",
+      releaseAfter: scenario == "release" ? .zero : nil, isAvailable: scenario != "blocked",
+      requiresOwnedPrefix: scenario == "unowned",
     ))
   }
-  var history = KeyboardTriggers.LastChordSimulation(matcher: .init(rules: rules), repeatWorkflowIDs: scenario == "repeat" ? ["candidate"] : [])
+  var history = KeyboardTriggers.LastChordSimulation(
+    matcher: .init(rules: rules),
+    repeatWorkflowIDs: scenario == "repeat" ? ["candidate"] : []
+  )
   history.record(.exact("original"), path: [root, leaf], app: source)
   #expect(history.resolve(app: source, approved: { _ in true }) == "original")
   #expect(history.resolve(app: target, approved: { _ in true }) == nil)

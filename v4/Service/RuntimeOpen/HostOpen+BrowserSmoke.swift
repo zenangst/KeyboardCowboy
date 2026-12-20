@@ -25,7 +25,8 @@ package extension HostOpen {
     let identifier = arguments[0]
     guard let browserURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
           let bundle = Bundle(url: browserURL),
-          NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains(where: { !$0.isTerminated }),
+          NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .contains(where: { !$0.isTerminated }),
           let hostIdentifier = Bundle.main.bundleIdentifier,
           identifier != hostIdentifier,
           identifier.lowercased() != "com.apple.finder"

@@ -19,7 +19,8 @@ public extension Spaces {
 
     public enum Failure: Error {
       case unavailable, permissionRequired, busy, desktopNotFound, destinationNotReached, windowMoveNotConfirmed
-      case sourceChangedAfterWindowMove, dragShortcutUnavailable, dragReleased, dragSourceChanged, dragDestinationNotReached
+      case sourceChangedAfterWindowMove, dragShortcutUnavailable, dragReleased, dragSourceChanged,
+           dragDestinationNotReached
       case dragPointUnavailable, dragPointerMoved, dragGrabNotConfirmed
       case dragFocusChanged, dragWindowTooSmall, dragWindowNotStandard, dragWindowNotMovable, dragFrameMismatch
       case dragMouseBusy, dragSecureInput, dragMembershipChanged
@@ -86,10 +87,15 @@ public extension Spaces {
     public enum DragMode: Sendable { case dock, titleBar, gesture }
 
     /// Dock moves require target validation but no pointer hit test.
-    public func moveWindow(_ window: CGWindowID, toDesktop number: Int,
-                           dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil) async throws -> Bool {
+    public func moveWindow(
+      _ window: CGWindowID,
+      toDesktop number: Int,
+      dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil
+    ) async throws
+      -> Bool {
       guard !moving else { throw Failure.busy }
-      guard Spaces.compatibility.windowMove != .unsupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
+      guard Spaces.compatibility.windowMove != .unsupported,
+            let start = Spaces.snapshot() else { throw Failure.unavailable }
       guard let destination = start.route(toDesktop: number)?.id else { throw Failure.desktopNotFound }
       guard start.desktopIDs.contains(start.currentID), destination != start.currentID,
             Spaces.windowSpaceIDs(window) == [start.currentID] else { return false }
@@ -138,8 +144,13 @@ public extension Spaces {
       throw Failure.dragFrameMismatch
     }
 
-    private func moveByDragging(_ window: CGWindowID, from start: Snapshot, to destination: UInt64,
-                                dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?) async throws -> Bool {
+    private func moveByDragging(
+      _ window: CGWindowID,
+      from start: Snapshot,
+      to destination: UInt64,
+      dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?
+    ) async throws
+      -> Bool {
       moving = true
       defer { moving = false }
       try Task.checkCancellation()
@@ -155,7 +166,8 @@ public extension Spaces {
       let gesture = dock == nil && UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture")
       let point = try await dragPoint(frame, dock != nil ? .dock : gesture ? .gesture : .titleBar)
       try Task.checkCancellation()
-      guard !gesture || UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture") else { throw Failure.dragSourceChanged }
+      guard !gesture || UserDefaults.standard.bool(forKey: "NSWindowShouldDragOnGesture")
+      else { throw Failure.dragSourceChanged }
       guard Self.visibleFrame(window) == frame else { throw Failure.dragFrameMismatch }
 
       let fresh = Spaces.currentInventory()
@@ -175,45 +187,78 @@ public extension Spaces {
       } else {
         guard let point, frame.contains(point) else { throw Failure.dragPointUnavailable }
 
-        try await moveByPointer(window, at: point, frame: frame, gesture: gesture, keys: keys, from: start, to: destination)
+        try await moveByPointer(
+          window,
+          at: point,
+          frame: frame,
+          gesture: gesture,
+          keys: keys,
+          from: start,
+          to: destination
+        )
         try await waitForMembership(window, on: destination)
       }
-      guard let end = Spaces.snapshot(), end.orderedIDs == start.orderedIDs else { throw Failure.dragDestinationNotReached }
+      guard let end = Spaces.snapshot(),
+            end.orderedIDs == start.orderedIDs else { throw Failure.dragDestinationNotReached }
 
       return history.recordJump(from: start, to: end, expectedID: destination)
     }
 
-    private func moveByPointer(_ window: CGWindowID, at point: CGPoint, frame: CGRect, gesture: Bool, keys: [CGEvent],
-                               from start: Snapshot, to destination: UInt64) async throws {
+    private func moveByPointer(
+      _ window: CGWindowID,
+      at point: CGPoint,
+      frame: CGRect,
+      gesture: Bool,
+      keys: [CGEvent],
+      from start: Snapshot,
+      to destination: UInt64
+    ) async throws {
       var display = CGDirectDisplayID()
       var count: UInt32 = 0
-      guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count == 1 else { throw Failure.dragPointUnavailable }
+      guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success,
+            count == 1 else { throw Failure.dragPointUnavailable }
 
       let dx = Self.dragOffset(for: frame, in: CGDisplayBounds(display))
       var samples: [CGRect?] = []
       do {
-        try await Self.dragWindow(at: point, dx: dx, gesture: gesture, signature: syntheticSignature, pointer: { CGEvent(source: nil)?.location },
-                                  post: { $0.post(tap: .cghidEventTap) }, grabbed: { dx in
-                                    let moved = Self.visibleFrame(window)
-                                    samples.append(moved)
-                                    guard let moved,
-                                          Self.confirmsDrag(from: frame, to: moved, dx: dx) else { return false }
+        try await Self.dragWindow(
+          at: point,
+          dx: dx,
+          gesture: gesture,
+          signature: syntheticSignature,
+          pointer: { CGEvent(source: nil)?.location },
+          post: { $0.post(tap: .cghidEventTap) },
+          grabbed: { dx in
+            let moved = Self.visibleFrame(window)
+            samples.append(moved)
+            guard let moved,
+                  Self.confirmsDrag(from: frame, to: moved, dx: dx) else { return false }
 
-                                    return Spaces.windowSpaceIDs(window) == [start.currentID]
-                                  }, jump: {
-                                    guard try dragSource(matching: start).spaceGroups?.count == 1, Spaces.canPostSwipe,
-                                          !IsSecureEventInputEnabled() else { throw Failure.dragSourceChanged }
+            return Spaces.windowSpaceIDs(window) == [start.currentID]
+          }, jump: {
+            guard try dragSource(matching: start).spaceGroups?.count == 1, Spaces.canPostSwipe,
+                  !IsSecureEventInputEnabled() else { throw Failure.dragSourceChanged }
 
-                                    _ = try await postDragShortcut(keys, on: start.displayID, to: destination)
-                                  })
+            _ = try await postDragShortcut(keys, on: start.displayID, to: destination)
+          }
+        )
       } catch {
         let deltas = samples.map { sample -> String in
           guard let sample else { return "missing" }
 
-          return "\(sample.minX - frame.minX),\(sample.minY - frame.minY),\(sample.width - frame.width),\(sample.height - frame.height)"
+          return """
+          \(sample.minX - frame.minX),\(sample.minY - frame.minY),\(sample.width - frame.width),\
+          \(sample.height - frame.height)
+          """
         }
         let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowDrag")
-        log.error("Drag failed: gesture=\(gesture, privacy: .public) dx,dy,dw,dh=\(deltas.joined(separator: ";"), privacy: .public)")
+        log
+          .error(
+            """
+            Drag failed: gesture=\(gesture, privacy: .public) dx,dy,dw,\
+            dh=\(deltas.joined(separator: ";"), privacy: .public)
+            """
+          )
         throw error
       }
     }
@@ -287,7 +332,11 @@ public extension Spaces {
       return current.inventory
     }
 
-    private func postDragShortcut(_ keys: [CGEvent], on displayID: String, to destination: UInt64) async throws -> Snapshot {
+    private func postDragShortcut(
+      _ keys: [CGEvent],
+      on displayID: String,
+      to destination: UInt64
+    ) async throws -> Snapshot {
       for key in keys { key.post(tap: .cghidEventTap) }
       return try await waitForArrival(on: displayID, at: destination, failure: .dragDestinationNotReached)
     }
@@ -295,9 +344,16 @@ public extension Spaces {
     /// Dock swipe gestures are rejected during a drag; Mission Control's shortcuts preserve the grab.
     private func dragShortcut(_ shortcut: Int32) -> [CGEvent]? {
       typealias IsEnabled = @convention(c) (Int32) -> Bool
-      typealias Read = @convention(c) (Int32, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt16>,
-                                       UnsafeMutablePointer<UInt32>) -> Int32
-      guard let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
+      typealias Read = @convention(c) (
+        Int32,
+        UnsafeMutablePointer<UInt16>,
+        UnsafeMutablePointer<UInt16>,
+        UnsafeMutablePointer<UInt32>
+      ) -> Int32
+      guard let library = dlopen(
+        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+        RTLD_LAZY | RTLD_LOCAL
+      )
       else { return nil }
 
       defer { dlclose(library) }

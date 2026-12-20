@@ -53,8 +53,13 @@ struct ConfigurationRepeatLastCreationTests {
 
   @Test(arguments: [
     #"{"id":"opaque","name":"Unknown","isEnabled":true,"content":{"unsupported":{}}}"#,
-    #"{"id":"opaque","name":"Unknown","isEnabled":false,"content":{"unsupported":{}},"legacyPayload":"{\"unknown\":true}"}"#,
-    #"{"id":"disabled","name":"Disabled Open","isEnabled":false,"content":{"open":{"_0":{"path":"/Applications","meta":{"id":"disabled","name":"Disabled Open","enabled":false}}}}}"#,
+    #"""
+    {"id":"opaque","name":"Unknown","isEnabled":false,"content":{"unsupported":{}},"legacyPayload":"{\"unknown\":true}"}
+    """#,
+    #"""
+    {"id":"disabled","name":"Disabled Open","isEnabled":false,"content":{"open":{"_0":{"path":"/Applications",\#
+    "meta":{"id":"disabled","name":"Disabled Open","enabled":false}}}}}
+    """#,
   ])
   func `Repeat Last availability and save both reject every saved row`(source: String) async throws {
     let row = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(source.utf8))
@@ -74,7 +79,12 @@ struct ConfigurationRepeatLastCreationTests {
   private static func snapshot(
     activation: Activation = .none, commands: [ConfigurationDocument.CommandRow] = [],
   ) throws -> ConfigurationDocument {
-    var workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Repeat", isEnabled: true, commands: commands)
+    var workflow = ConfigurationDocument.Workflow(
+      id: address.workflowID,
+      name: "Repeat",
+      isEnabled: true,
+      commands: commands
+    )
     switch activation {
     case .none: break
     case .ordinaryChord: workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])
@@ -89,7 +99,8 @@ struct ConfigurationRepeatLastCreationTests {
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
     let file = ConfigurationFile(
-      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])], requiresActivationReview: false,
+      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }

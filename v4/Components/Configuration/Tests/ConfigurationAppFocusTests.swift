@@ -41,7 +41,8 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
   case "tiling": (#""tiling": "center""#, #""tiling": "\#(value)""#)
   default: (#""bundleIdentifer": "com.apple.TextEdit""#, #""bundleIdentifer": "\#(value)""#)
   }
-  let document = try ConfigurationReader.parse(Data(source.replacingOccurrences(of: replacements.0, with: replacements.1).utf8))
+  let document = try ConfigurationReader
+    .parse(Data(source.replacingOccurrences(of: replacements.0, with: replacements.1).utf8))
   let workflow = document.configurations[0].groups[0].workflows[1]
   guard case .unsupported = workflow.commands[0].content, case .unsupported = workflow.executionSupport else {
     Issue.record("Unsupported App Focus effects must not be silently discarded")

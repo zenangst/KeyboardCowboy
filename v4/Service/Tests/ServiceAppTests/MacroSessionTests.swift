@@ -39,7 +39,11 @@ struct MacroSessionTests {
       controls.open(bundleID: "a", remove: true)
       #expect(controls.steps == original)
       controls.begin()
-      let played = try await controls.play(authorized: { true }, focused: { true }, tap: { _ in Issue.record("Delete played input") })
+      let played = try await controls.play(
+        authorized: { true },
+        focused: { true },
+        tap: { _ in Issue.record("Delete played input") }
+      )
       #expect(!played)
       if confirm { #expect(controls.confirm()) }
       controls.close()
@@ -56,7 +60,12 @@ struct MacroSessionTests {
         controls.select(slot)
         controls.begin()
         for _ in 0 ..< slot {
-          controls.receive(code: UInt16(kVK_LeftArrow), flags: app == "example.a" ? [] : .maskShift, sourcePID: 0, repeated: false)
+          controls.receive(
+            code: UInt16(kVK_LeftArrow),
+            flags: app == "example.a" ? [] : .maskShift,
+            sourcePID: 0,
+            repeated: false
+          )
         }
         #expect(controls.confirm())
       }
@@ -70,7 +79,10 @@ struct MacroSessionTests {
       for slot in 1 ... 9 {
         controls.select(slot)
         let count = app == "example.a" && slot == 5 ? 0 : slot
-        let stroke = MacroSession.Stroke(keyCode: UInt16(kVK_LeftArrow), flags: app == "example.a" ? 0 : CGEventFlags.maskShift.rawValue)
+        let stroke = MacroSession.Stroke(
+          keyCode: UInt16(kVK_LeftArrow),
+          flags: app == "example.a" ? 0 : CGEventFlags.maskShift.rawValue
+        )
         #expect(controls.steps == Array(repeating: stroke, count: count))
       }
     }
@@ -156,7 +168,11 @@ struct MacroSessionTests {
   @Test(arguments: [0, 2, 11])
   func `playback uses injected effects in order`(_ count: Int) async throws {
     let session = MacroSession { app }
-    let steps: [MacroSession.Step] = [.tap(.init(keyCode: UInt16(kVK_Escape), flags: 0)), .workflow("fixture"), .tap(other)]
+    let steps: [MacroSession.Step] = [
+      .tap(.init(keyCode: UInt16(kVK_Escape), flags: 0)),
+      .workflow("fixture"),
+      .tap(other)
+    ]
     try record(session, steps)
     var output: [MacroSession.Step] = []
     var delays: [Duration] = []

@@ -61,7 +61,8 @@ struct SavedActivateLastApplicationTests {
   }
 
   enum MissingPrerequisite: CaseIterable {
-    case sourceExited, sourceRelaunched, sourceBundleChanged, sourcePIDChanged, noPredecessor, targetExited, focusChangedDuringLookup
+    case sourceExited, sourceRelaunched, sourceBundleChanged, sourcePIDChanged, noPredecessor, targetExited,
+         focusChangedDuringLookup
   }
 
   @Test(arguments: MissingPrerequisite.allCases)

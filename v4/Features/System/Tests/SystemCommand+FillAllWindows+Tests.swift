@@ -14,11 +14,14 @@ private typealias FillAllWindows = SystemFeature.Operation.FillAllWindows
   ]
   var ids: [UInt32] = []
   var skipFrames: [CGRect?] = []
-  let operation = FillAllWindows(display: { .init(visibleBounds: bounds, spacing: 8) },
-                                 windows: { windows }, fill: { window, skipFrame in
-                                   ids.append(window.id)
-                                   skipFrames.append(skipFrame)
-                                 })
+  let operation = FillAllWindows(
+    display: { .init(visibleBounds: bounds, spacing: 8) },
+    windows: { windows },
+    fill: { window, skipFrame in
+      ids.append(window.id)
+      skipFrames.append(skipFrame)
+    }
+  )
 
   try await operation()
   #expect(ids == [3, 1])
@@ -39,12 +42,16 @@ private enum FillFailure: Error { case unavailable }
 @MainActor func fillAllStopsAfterAnErrorOrCancellation(cancel: Bool) async {
   let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
   var ids: [UInt32] = []
-  let operation = FillAllWindows(display: { .init(visibleBounds: bounds, spacing: 0) },
-                                 windows: { [.init(id: 1, pid: 1, bounds: bounds), .init(id: 2, pid: 1, bounds: bounds)] },
-                                 fill: { window, _ in
-                                   ids.append(window.id)
-                                   if cancel { withUnsafeCurrentTask { $0?.cancel() } } else { throw FillFailure.unavailable }
-                                 })
+  let operation = FillAllWindows(
+    display: { .init(visibleBounds: bounds, spacing: 0) },
+    windows: {
+      [.init(id: 1, pid: 1, bounds: bounds), .init(id: 2, pid: 1, bounds: bounds)] },
+    fill: { window, _ in
+      ids.append(window.id)
+      if cancel { withUnsafeCurrentTask { $0?.cancel() } }
+      else { throw FillFailure.unavailable }
+    }
+  )
   let task = Task { @MainActor in try await operation() }
   if cancel {
     await #expect(throws: CancellationError.self) { try await task.value }

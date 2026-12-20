@@ -21,7 +21,10 @@ final class WindowSwitcherAX {
   private var snapshot: [CGWindowID: Item] = [:]
 
   func enumerate() async throws -> [Item] {
-    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    guard let rows = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID
+    ) as? [[String: Any]] else { return [] }
 
     var order: [CGWindowID] = []
     var owners: [CGWindowID: pid_t] = [:]
@@ -56,7 +59,10 @@ final class WindowSwitcherAX {
             if old.target == target, try session.matchesWindow(old.element.identity, window) { items.append(old) }
           } else {
             let title = (try? session.read(.title, of: window)) ?? ""
-            let entry = try Entry(identity: session.windowIdentity(window), title: title.isEmpty ? name : "\(name) — \(title)")
+            let entry = try Entry(
+              identity: session.windowIdentity(window),
+              title: title.isEmpty ? name : "\(name) — \(title)"
+            )
             items.append(Item(target: target, element: entry))
           }
         }
@@ -72,11 +78,13 @@ final class WindowSwitcherAX {
 
   func activate(_ item: Item, from source: NSRunningApplication, isCurrent: () -> Bool) async throws -> Bool {
     let target = item.target
-    guard let app = NSRunningApplication(processIdentifier: target.pid), target.matches(app), isCurrent() else { return false }
+    guard let app = NSRunningApplication(processIdentifier: target.pid), target.matches(app),
+          isCurrent() else { return false }
 
     let raised = try await client.withApplication(processIdentifier: target.pid) { session in
       try session.raiseWindow(item.element.identity, matching: { window in
-        try session.windowIDCandidate(for: window) == target.id && session.processIdentifier(of: window) == target.pid &&
+        try session.windowIDCandidate(for: window) == target.id && session.processIdentifier(of: window) == target
+          .pid &&
           session.read(.subrole, of: window) == kAXStandardWindowSubrole
       }, isCurrent: {
         target.matches(app) && !app.isHidden && target.exists(onScreenOnly: true) &&
@@ -86,7 +94,8 @@ final class WindowSwitcherAX {
     guard raised, !Task.isCancelled, target.matches(app) else { return false }
 
     if NSWorkspace.shared.frontmostApplication == app { return true }
-    guard isCurrent(), NSWorkspace.shared.frontmostApplication == source, app.activate(from: source) else { return false }
+    guard isCurrent(), NSWorkspace.shared.frontmostApplication == source,
+          app.activate(from: source) else { return false }
 
     // Activation is asynchronous. Wait for the transfer without requesting it twice.
     for _ in 0 ..< 15 {
@@ -103,10 +112,12 @@ final class WindowSwitcherAX {
     guard let app = NSWorkspace.shared.frontmostApplication, target.matches(app) else { return nil }
 
     let verified = try await client.withApplication(processIdentifier: target.pid) { session in
-      guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == target.id else { return false }
+      guard let window = try session.focusedWindow(),
+            try session.windowIDCandidate(for: window) == target.id else { return false }
 
       return try session.matchesWindow(item.element.identity, window)
     }
-    return verified && target.matches(app) && NSWorkspace.shared.frontmostApplication == app && target.exists(onScreenOnly: true) ? item : nil
+    return verified && target.matches(app) && NSWorkspace.shared.frontmostApplication == app && target
+      .exists(onScreenOnly: true) ? item : nil
   }
 }

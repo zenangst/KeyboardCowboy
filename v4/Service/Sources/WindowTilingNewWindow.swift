@@ -29,7 +29,8 @@ enum WindowTilingNewWindow {
   }
 
   static func openAndTile(
-    before: Snapshot, isCurrent: () -> Bool = { true }, dispatch: () async throws -> Bool, read: () async throws -> Snapshot?,
+    before: Snapshot, isCurrent: () -> Bool = { true }, dispatch: () async throws -> Bool,
+    read: () async throws -> Snapshot?,
     interval: Duration = .milliseconds(50), attempts: Int = 40, tile: (CGWindowID) async throws -> Bool,
   ) async throws -> Bool {
     guard attempts > 0, let launchDate = before.launchDate, before.windows.contains(before.focused),
@@ -54,10 +55,19 @@ enum WindowTilingNewWindow {
     return false
   }
 
-  private static func snapshot(of app: NSRunningApplication, using accessibility: AccessibilitySystem.Client) async throws -> Snapshot? {
-    guard let launchDate = app.launchDate, let focused = try await WindowFocusTarget.focused(in: app, using: accessibility),
+  private static func snapshot(
+    of app: NSRunningApplication,
+    using accessibility: AccessibilitySystem.Client
+  ) async throws -> Snapshot? {
+    guard let launchDate = app.launchDate, let focused = try await WindowFocusTarget.focused(
+            in: app,
+            using: accessibility
+          ),
           focused.launchDate == launchDate,
-          let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+          let rows = CGWindowListCopyWindowInfo(
+            [.optionAll, .excludeDesktopElements],
+            kCGNullWindowID
+          ) as? [[String: Any]] else { return nil }
 
     let ids = Set(rows.compactMap { row -> CGWindowID? in
       guard row[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,

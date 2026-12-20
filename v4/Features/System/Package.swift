@@ -31,7 +31,12 @@ let package = Package(
     ),
     .testTarget(
       name: "SystemFeatureTests",
-      dependencies: ["SystemFeature", "Commands", "UserSpace", .product(name: "ScriptingFeature", package: "Scripting")],
+      dependencies: [
+        "SystemFeature",
+        "Commands",
+        "UserSpace",
+        .product(name: "ScriptingFeature", package: "Scripting")
+      ],
       path: "Tests",
     ),
   ],

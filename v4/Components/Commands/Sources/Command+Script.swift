@@ -33,7 +33,8 @@ public extension Command {
     public static func legacyDirectInlineArguments(_ source: String) -> [[String]]? {
       guard source.wholeMatch(of: /[ A-Za-z0-9_+.\/:;,@-]+/) != nil else { return nil }
 
-      let commands = source.split(separator: ";").map { $0.split(separator: " ").map(String.init) }.filter { !$0.isEmpty }
+      let commands = source.split(separator: ";").map { $0.split(separator: " ").map(String.init) }
+        .filter { !$0.isEmpty }
       guard !commands.isEmpty, commands.allSatisfy({ command in
         command.first.map(isAbsoluteExecutablePath) == true
       }) else { return nil }

@@ -49,7 +49,8 @@ import Testing
   #expect(try ServiceIPC.runWorkflow("workflow", requestID: id, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand("window.fill", requestID: id, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand(
-    "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: id, at: endpoint,
+    "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: id,
+    at: endpoint,
   )
   .error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand(
@@ -212,7 +213,8 @@ func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async thr
   #expect(accepted.run == .init(id: id, state: .running))
   #expect(accepted.commandRun == nil)
   #expect(try ServiceIPC.runStatus(id, at: endpoint).run == accepted.run)
-  #expect(try ServiceIPC.runWorkflow("workflow", detach: true, requestID: id, at: endpoint).error == .runIDAlreadyExists)
+  #expect(try ServiceIPC.runWorkflow("workflow", detach: true, requestID: id, at: endpoint)
+    .error == .runIDAlreadyExists)
   #expect(try ServiceIPC.runCommand(
     "window.fill", applicationBundleID: "com.example.fixture", detach: true, requestID: UUID(), at: endpoint,
   )
@@ -224,7 +226,8 @@ func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async thr
   releaseRun.finish()
   let completed = try await waitForRun(id, state: .succeeded, at: endpoint)
   #expect(completed.error == nil)
-  #expect(try ServiceIPC.runCommand("window.fill", detach: true, requestID: id, at: endpoint).error == .runIDAlreadyExists)
+  #expect(try ServiceIPC.runCommand("window.fill", detach: true, requestID: id, at: endpoint)
+    .error == .runIDAlreadyExists)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [true, false])
@@ -506,7 +509,10 @@ func testWirePeer(
     close(listener)
     throw error
   }
-  let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: DispatchQueue(label: "ServiceIPCTestPeer"))
+  let source = DispatchSource.makeReadSource(
+    fileDescriptor: listener,
+    queue: DispatchQueue(label: "ServiceIPCTestPeer")
+  )
   source.setEventHandler {
     let client = accept(listener, nil, nil)
     guard client >= 0 else { return }

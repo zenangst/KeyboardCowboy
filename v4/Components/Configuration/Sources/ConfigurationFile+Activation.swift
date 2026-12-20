@@ -91,7 +91,8 @@ public extension ConfigurationFile {
 
   /// Validate nested manual runs against this one immutable file. A child can
   /// refer to variables already produced by its parent or an earlier child.
-  func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow.ExecutionSupport {
+  func executionSupport(for workflow: ConfigurationDocument.Workflow) -> ConfigurationDocument.Workflow
+    .ExecutionSupport {
     var variables: Set<String> = []
     return executionSupport(for: workflow, variables: &variables)
   }
@@ -167,31 +168,45 @@ public extension ConfigurationFile {
             let support = executionSupport(for: workflow)
             if workflow.importedKeyboardRoute?.modeLaunch != nil {
               keyboardOnly.append(row)
-            } else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?.dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil || workflow.importedKeyboardRoute?.focusBridge != nil || workflow.importedKeyboardRoute?.spaceBridge != nil || workflow.importedKeyboardRoute?.wrapperOpen?.usesBridge == true {
+            }
+            else if workflow.importedKeyboardRoute?.desktopFallback != nil || workflow.importedKeyboardRoute?
+              .dismissalBridgeDigest != nil || workflow.importedKeyboardRoute?.menuNoticeDigest != nil || workflow
+              .importedKeyboardRoute?.focusBridge != nil || workflow.importedKeyboardRoute?
+              .spaceBridge != nil || workflow.importedKeyboardRoute?.wrapperOpen?.usesBridge == true {
               keyboardOnly.append(row)
               if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty { requiresShellApproval.append(row) }
             } else if !support.literalInlineShellCommandIDsRequiringApproval.isEmpty {
               requiresShellApproval.append(row)
-            } else if workflow.importedKeyboardRoute?.sheetHandoff != nil || workflow.importedKeyboardRoute?.buttonPredicate != nil || workflow.importedKeyboardRoute?.windowSwitcherDigest != nil || workflow.importedKeyboardRoute?.navigationMacro != nil {
+            }
+            else if workflow.importedKeyboardRoute?.sheetHandoff != nil || workflow.importedKeyboardRoute?
+              .buttonPredicate != nil || workflow.importedKeyboardRoute?.windowSwitcherDigest != nil || workflow
+              .importedKeyboardRoute?.navigationMacro != nil {
               keyboardOnly.append(row)
             } else if support.isRunnable {
               runnable.append(row)
-            } else if workflow.importedKeyboardRoute?.generatedKeyboardSequence?.meta.notification != nil || workflow.importedKeyboardRoute?.modeSwitch != nil || workflow.importedKeyboardRoute?.replacementNotification != nil {
+            }
+            else if workflow.importedKeyboardRoute?.generatedKeyboardSequence?.meta.notification != nil || workflow
+              .importedKeyboardRoute?.modeSwitch != nil || workflow.importedKeyboardRoute?
+              .replacementNotification != nil {
               keyboardOnly.append(row)
             }
           }
           let migratedApplicationTrigger = activation.map {
             $0.workflowID == workflow.id
-              && (workflow.applicationCompanionActivation != nil || workflow.legacyApplicationTrigger?.bundle == $0.bundleIdentifier)
+              &&
+              (workflow.applicationCompanionActivation != nil || workflow.legacyApplicationTrigger?.bundle == $0
+                .bundleIdentifier)
           } ?? false
-          if (workflow.trigger != nil && !migratedApplicationTrigger && workflow.importedKeyboardRoute == nil) || workflow.keyboardShortcuts != nil {
+          if (workflow.trigger != nil && !migratedApplicationTrigger && workflow.importedKeyboardRoute == nil) ||
+            workflow.keyboardShortcuts != nil {
             legacy.append(row)
           }
         }
       }
     }
     return ActivationReview(
-      runnableWorkflows: runnable, keyboardOnlyWorkflows: keyboardOnly, workflowsRequiringInlineShellApproval: requiresShellApproval,
+      runnableWorkflows: runnable, keyboardOnlyWorkflows: keyboardOnly,
+      workflowsRequiringInlineShellApproval: requiresShellApproval,
       legacyTriggerWorkflows: legacy,
       applicationActivation: activation.flatMap { candidate in
         runnable.contains(where: { $0.id == candidate.workflowID }) ? candidate : nil
@@ -263,8 +278,13 @@ public extension ConfigurationFile {
       keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
       consumesInput: workflow.needsConsumingPeekShortcut ? true : original?.consumesInput,
     )
-    guard !importedKeyboardRootIsReserved(.init(code: keyCode, modifiers: modifiers, bundle: chord.bundleIdentifier,
-                                                acceptsFnAlias: !(chord.consumesInput == true && workflow.keyboardPeek != nil)))
+    guard !importedKeyboardRootIsReserved(.init(
+      code: keyCode,
+      modifiers: modifiers,
+      bundle: chord.bundleIdentifier,
+      acceptsFnAlias: !(chord.consumesInput == true && workflow
+        .keyboardPeek != nil)
+    ))
     else {
       throw ConfigurationWriter.SaveError.keyboardShortcutConflict
     }
@@ -338,7 +358,8 @@ public extension ConfigurationFile {
 
   func checkKeyboardSequenceEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
-    guard workflow.importedKeyboardRoute == nil, workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
+    guard workflow.importedKeyboardRoute == nil, workflow.keyboardActivation == nil,
+          workflow.keyboardModeActivation == nil,
           workflowIDCounts[workflow.id] == 1,
           (explicitKeyboardWorkflows + heldWorkflowsInImportedConfigurations).contains(where: { $0.id == workflow.id })
     else {
@@ -349,7 +370,8 @@ public extension ConfigurationFile {
   func canClearKeyboardSequence(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
     guard let workflow = try? workflow(at: address) else { return false }
 
-    return workflow.keyboardSequenceActivation != nil && workflow.keyboardActivation == nil && workflow.keyboardModeActivation == nil
+    return workflow.keyboardSequenceActivation != nil && workflow.keyboardActivation == nil && workflow
+      .keyboardModeActivation == nil
   }
 
   mutating func clearKeyboardSequence(at address: ConfigurationWriter.WorkflowAddress) throws {
@@ -360,7 +382,8 @@ public extension ConfigurationFile {
   }
 
   mutating func setKeyboardSequence(
-    at address: ConfigurationWriter.WorkflowAddress, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
+    at address: ConfigurationWriter.WorkflowAddress,
+    sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
   ) throws {
     try checkKeyboardSequenceEligibility(at: address)
     guard Self.isValidKeyboardSequence(sequence) else { throw ConfigurationWriter.SaveError.invalidKeyboardSequence }
@@ -371,7 +394,10 @@ public extension ConfigurationFile {
     let before = keyboardSequenceActivations()
     let after = edited.keyboardSequenceActivations()
     guard let route = after.first(where: { $0.workflowID == workflowID }),
-          Self.sameKeyboardSequenceCoverage(before.filter { $0.workflowID != workflowID }, after.filter { $0.workflowID != workflowID })
+          Self.sameKeyboardSequenceCoverage(
+            before.filter { $0.workflowID != workflowID },
+            after.filter { $0.workflowID != workflowID }
+          )
     else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
     if let original = before.first(where: { $0.workflowID == workflowID }),
@@ -385,10 +411,17 @@ public extension ConfigurationFile {
     self = edited
   }
 
-  private static func isValidKeyboardSequence(_ sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation) -> Bool {
+  private static func isValidKeyboardSequence(
+    _ sequence: ConfigurationDocument.Workflow
+      .KeyboardSequenceActivation
+  ) -> Bool {
     ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths.contains(sequence.chords.count)
       && (sequence.heldLeader == true || sequence.chords.first?.modifiers.contains(where: { $0 != .shift }) == true)
-      && (sequence.heldLeader != true || (sequence.chords.count == 2 && sequence.chords[0].keyCode != sequence.chords[1].keyCode && sequence.leaderKey != true))
+      &&
+      (sequence
+        .heldLeader != true ||
+        (sequence.chords.count == 2 && sequence.chords[0].keyCode != sequence.chords[1].keyCode && sequence
+          .leaderKey != true))
       && (sequence.minimumHoldMilliseconds.map { sequence.heldLeader == true && (0 ... 60000).contains($0) } ?? true)
       && (sequence.allowRepeat != true || sequence.heldLeader == true)
       && sequence.chords.allSatisfy { $0.keyCode < 128 && Set($0.modifiers).count == $0.modifiers.count }
@@ -402,15 +435,23 @@ public extension ConfigurationFile {
     let chords = keyboardCandidates()
     var candidates: [KeyboardSequenceActivation] = []
     var blocked: Set<String> = []
-    for workflow in explicitActivationWorkflows + heldWorkflowsInImportedConfigurations.filter({ $0.keyboardSequenceActivation?.heldLeader == true }) {
+    for workflow in explicitActivationWorkflows + heldWorkflowsInImportedConfigurations
+      .filter({ $0.keyboardSequenceActivation?.heldLeader == true }) {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
             let sequence = workflow.keyboardSequenceActivation, Self.isValidKeyboardSequence(sequence),
             let first = sequence.chords.first,
-            !importedKeyboardRootIsReserved(.init(code: first.keyCode, modifiers: first.modifiers, bundle: sequence.bundleIdentifier, acceptsFnAlias: false)) else { continue }
+            !importedKeyboardRootIsReserved(.init(
+              code: first.keyCode,
+              modifiers: first.modifiers,
+              bundle: sequence.bundleIdentifier,
+              acceptsFnAlias: false
+            )) else { continue }
 
       if workflow.commands.contains(where: \.hasConflictingIdentity) {
         blocked.insert(workflow.id)
-      } else if !(sequence.heldLeader == true ? workflow.supportsSequenceActivation : workflow.executionSupport.supportsKeyboardActivation) {
+      }
+      else if !(sequence.heldLeader == true ? workflow.supportsSequenceActivation : workflow.executionSupport
+        .supportsKeyboardActivation) {
         continue
       }
       let prefix = Set(first.modifiers)
@@ -418,7 +459,8 @@ public extension ConfigurationFile {
       guard !chords.contains(where: { route in
         let otherScope = route.chord.bundleIdentifier
         let modifiers = Set(route.chord.modifiers)
-        let sequenceModifiers = route.peek != nil || modifiers.contains(.function) ? prefix : prefix.subtracting([.function])
+        let sequenceModifiers = route.peek != nil || modifiers.contains(.function) ? prefix : prefix
+          .subtracting([.function])
         return route.chord.keyCode == first.keyCode && modifiers == sequenceModifiers
           && (scope == nil || otherScope == nil || scope == otherScope)
       }) else { continue }
@@ -432,7 +474,8 @@ public extension ConfigurationFile {
       let scope = candidate.sequence.bundleIdentifier
       // A prefix must not suppress input that belongs to a listen-only binding.
       return !candidates.contains { other in
-        (!other.sequence.consumesInput || (other.sequence.heldLeader == true) != (candidate.sequence.heldLeader == true))
+        (!other.sequence
+          .consumesInput || (other.sequence.heldLeader == true) != (candidate.sequence.heldLeader == true))
           && (scope == nil || other.sequence.bundleIdentifier == nil || other.sequence.bundleIdentifier == scope)
           && other.signature.first == signature.first
       }
@@ -496,8 +539,10 @@ public extension ConfigurationFile {
   }
 
   private var importedKeyboardShortcutWorkflows: [ConfigurationDocument.Workflow] {
-    // shortcut: Only a single v3 import with no group rules or memberships is supported until their semantics are implemented.
-    guard configurations.count == 1, let configuration = configurations.first, configuration.userModes != nil else { return [] }
+    // shortcut: Only a single v3 import with no group rules or memberships is supported until their semantics
+    // are implemented.
+    guard configurations.count == 1, let configuration = configurations.first,
+          configuration.userModes != nil else { return [] }
 
     return configuration.groups
       .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }
@@ -506,7 +551,8 @@ public extension ConfigurationFile {
         workflow.isEnabled && !workflow.id.isEmpty
           && workflow.keyboardModeActivation == nil && workflow.keyboardSequenceActivation == nil
           && (workflow.keyboardActivation.map {
-            $0.isImportedWorkflowShortcut == true && $0.bundleIdentifier == nil && $0.modeID == nil && $0.consumesInput != true
+            $0.isImportedWorkflowShortcut == true && $0.bundleIdentifier == nil && $0.modeID == nil && $0
+              .consumesInput != true
           } ?? true)
           && workflow.commands.contains { $0.legacyPayload != nil }
           && workflow.executionSupport.supportsKeyboardActivation
@@ -521,7 +567,8 @@ public extension ConfigurationFile {
 
   private func keyboardCandidates() -> [KeyboardActivation] {
     let native = explicitActivationWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut != true }
-    let imported = importedKeyboardShortcutWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut == true }
+    let imported = importedKeyboardShortcutWorkflows
+      .filter { $0.keyboardActivation?.isImportedWorkflowShortcut == true }
     return reviewedOriginalBindings + (native + imported).compactMap { workflow in
       guard workflow.keyboardSequenceActivation == nil,
             workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
@@ -532,7 +579,12 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
-      guard !importedKeyboardRootIsReserved(.init(code: chord.keyCode, modifiers: chord.modifiers, bundle: chord.bundleIdentifier, acceptsFnAlias: peek == nil)),
+      guard !importedKeyboardRootIsReserved(.init(
+              code: chord.keyCode,
+              modifiers: chord.modifiers,
+              bundle: chord.bundleIdentifier,
+              acceptsFnAlias: peek == nil
+            )),
             peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) ||
             workflow.commands.contains(where: \.hasConflictingIdentity) else { return nil }
 
@@ -544,7 +596,10 @@ public extension ConfigurationFile {
     _ candidates: [KeyboardActivation], activeModeID: String?, preview: Bool = false,
   ) -> [KeyboardActivation] {
     let counts = workflowIDCounts
-    let blocked = Set(explicitActivationWorkflows.lazy.filter { $0.commands.contains(where: \.hasConflictingIdentity) }.map(\.id))
+    let blocked = Set(
+      explicitActivationWorkflows.lazy.filter { $0.commands.contains(where: \.hasConflictingIdentity) }
+        .map(\.id)
+    )
     let scopeCounts = candidates.reduce(into: [KeyboardActivation.Layer: [String?: Int]]()) {
       $0[$1.layer, default: [:]][$1.chord.bundleIdentifier, default: 0] += 1
     }
@@ -604,7 +659,10 @@ public extension ConfigurationFile {
     return Self.sameKeyboardSequenceCoverage(keyboardSequenceActivations(), edited.keyboardSequenceActivations())
   }
 
-  private static func sameKeyboardSequenceCoverage(_ before: [KeyboardSequenceActivation], _ after: [KeyboardSequenceActivation]) -> Bool {
+  private static func sameKeyboardSequenceCoverage(
+    _ before: [KeyboardSequenceActivation],
+    _ after: [KeyboardSequenceActivation]
+  ) -> Bool {
     before.elementsEqual(after, by: {
       $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
     })
@@ -628,14 +686,16 @@ public extension ConfigurationFile {
   /// Find the one eligible explicit rule. The caller must also enforce approval.
   func applicationActivation(excluding serviceID: String = Self.serviceBundleIdentifier) -> ApplicationActivation? {
     var candidates: [ApplicationActivation] = explicitActivationWorkflows.compactMap { workflow in
-      guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID, Self.isExactBundleID(bundleID),
+      guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
+            Self.isExactBundleID(bundleID),
             workflow.executionSupport.supportsApplicationActivation else { return nil }
 
       return .init(workflowID: workflow.id, bundleIdentifier: bundleID, contexts: ["frontMost"], companion: nil)
     }
     // A mode definition does not scope a group that has no mode rule.
     if configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil {
-      for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
+      for group in configuration.groups
+        where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard !workflow.commands.contains(where: \.hasConflictingIdentity),
                 let activation = workflow.applicationCompanionActivation, workflow.applicationActivationBundleID == nil,
@@ -686,7 +746,8 @@ extension ConfigurationDocument.Workflow {
           command.action == .open, command.supportsManualExecution,
           command.modifiers == [.background, .hidden, .onlyIfNotRunning],
           command.meta.notification == nil, command.meta.delay == nil, command.meta.variableName == nil,
-          command.application.path.hasPrefix("/"), ConfigurationFile.isExactBundleID(command.application.bundleIdentifier) else { return nil }
+          command.application.path.hasPrefix("/"),
+          ConfigurationFile.isExactBundleID(command.application.bundleIdentifier) else { return nil }
 
     return command
   }
@@ -708,7 +769,11 @@ public extension ConfigurationDocument.Workflow {
 
   internal var keyboardPeek: Command.Application? {
     var variables: Set<String> = []
-    guard case let .steps(steps) = executionSupport(variables: &variables, allowsPeek: true, resolveChild: { _, _ in nil }),
+    guard case let .steps(steps) = executionSupport(
+            variables: &variables,
+            allowsPeek: true,
+            resolveChild: { _, _ in nil }
+          ),
           steps.count == 1, case let .application(command) = steps[0],
           command.action == .peek, ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
           command.modifiers.isSubset(of: ConfigurationFile.keyboardPeekModifiers)
@@ -801,7 +866,8 @@ public extension ConfigurationDocument.Workflow {
     case uiElement(Command.UIElement)
     case activateLastApplication(Command.Metadata)
     case legacyUserMode(
-      ConfigurationDocument.CommandRow.LegacyUserModeAction, configurationID: String, modeID: String, metadata: Command.Metadata,
+      ConfigurationDocument.CommandRow.LegacyUserModeAction, configurationID: String, modeID: String,
+      metadata: Command.Metadata,
     )
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
 
@@ -856,7 +922,8 @@ public extension ConfigurationDocument.Workflow {
     legacyUserModeOwner: (id: String, modeIDs: Set<String>)? = nil,
     resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
-    guard importedKeyboardRoute?.modeLaunch == nil, !commands.contains(where: \.hasConflictingIdentity) else { return .unsupported }
+    guard importedKeyboardRoute?.modeLaunch == nil,
+          !commands.contains(where: \.hasConflictingIdentity) else { return .unsupported }
 
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {
@@ -909,7 +976,8 @@ public extension ConfigurationDocument.Workflow {
 
         append(.keyboardSequence(command), metadata: command.meta)
       case let .open(command):
-        guard row.preservesSavedNotification(command.meta, kind: "openCommand"), command.supportsSavedDestination(variables: variables),
+        guard row.preservesSavedNotification(command.meta, kind: "openCommand"),
+              command.supportsSavedDestination(variables: variables),
               command.application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true
         else { return .unsupported }
 
@@ -931,7 +999,9 @@ public extension ConfigurationDocument.Workflow {
       case let .script(command):
         guard row.preservesSavedNotification(command.meta, kind: "scriptCommand") else { return .unsupported }
 
-        if command.isSupportedInlineAppleScript || (allowsLiteralInlineShell && commands.count == 1 && row.reviewedAppleScriptFile != nil) {
+        if command
+          .isSupportedInlineAppleScript ||
+          (allowsLiteralInlineShell && commands.count == 1 && row.reviewedAppleScriptFile != nil) {
           append(.appleScript(command), metadata: command.meta)
         } else {
           guard allowsLiteralInlineShell, !id.isEmpty, row.inlineShellRevision != nil,
@@ -961,7 +1031,10 @@ public extension ConfigurationDocument.Workflow {
           return .unsupported
         }
 
-        append(.legacyUserMode(action, configurationID: owner.id, modeID: modeID, metadata: metadata), metadata: metadata)
+        append(
+          .legacyUserMode(action, configurationID: owner.id, modeID: modeID, metadata: metadata),
+          metadata: metadata
+        )
       case .repeatLastWorkflow:
         return commands.count == 1 ? .repeatLastWorkflow : .unsupported
       case let .runWorkflow(command):
@@ -1010,7 +1083,8 @@ extension Command.Metadata {
 extension Command.Open {
   func supportsSavedDestination(variables: @autoclosure () -> Set<String>) -> Bool {
     literalURL != nil || (!path.utf8.contains(0) && (
-      !Command.ContextVariable.referenced(in: path).isEmpty || variables().contains { !$0.isEmpty && path.contains("$" + $0) }
+      !Command.ContextVariable.referenced(in: path).isEmpty || variables()
+        .contains { !$0.isEmpty && path.contains("$" + $0) }
     ))
   }
 }
@@ -1018,7 +1092,8 @@ extension Command.Open {
 extension Command.Script {
   var isSupportedAppleScriptFile: Bool {
     guard case .appleScript(.regular) = kind, case let .path(path) = source,
-          !path.utf8.contains(0), path.lowercased().hasSuffix(".scpt"), path.hasPrefix("/") || path.hasPrefix("~/") else { return false }
+          !path.utf8.contains(0), path.lowercased().hasSuffix(".scpt"),
+          path.hasPrefix("/") || path.hasPrefix("~/") else { return false }
 
     return true
   }

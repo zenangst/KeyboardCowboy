@@ -14,7 +14,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var watch: Task<Void, Never>?
   private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var runner = ServiceRunner(keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery }, presentNotification: keyboard.presentNotification) { [weak self] in
+  private lazy var runner = ServiceRunner(
+    keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery },
+    presentNotification: keyboard.presentNotification
+  ) { [weak self] in
     let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
     try await EditorLauncher.open(arguments: arguments)
   }
@@ -78,9 +81,15 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG || WINDOW_FOCUS_VALIDATION
     if runSmokeIfRequested(arguments) { return }
     #endif
-    RunDiagnostics.active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))
+    RunDiagnostics
+      .active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))
     let version = ipcState.withLock { $0.status.serviceVersion }
-    RunDiagnostics.active?.record("launch version=\(version) workflows=\(preferences.workflowsEnabled) remapping=\(preferences.remappingRequested)")
+    RunDiagnostics.active?
+      .record(
+        """
+        launch version=\(version) workflows=\(preferences.workflowsEnabled) remapping=\(preferences.remappingRequested)
+        """
+      )
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
     if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
@@ -174,7 +183,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let location = try ConfigurationLocation.resolve(in: arguments)
       try location.prepareForObservation()
       configurationLocation = location
-      if location.isDefault, let observer = try? FileSystem.FileObserver(at: InlineShellApproval.keyboardApprovalURL(at: location)) {
+      if location.isDefault,
+         let observer = try? FileSystem.FileObserver(at: InlineShellApproval.keyboardApprovalURL(at: location)) {
         shellWatch = Task { [weak self] in
           defer { observer.cancel() }
           for await _ in observer.changes {
@@ -277,7 +287,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     try await RunDiagnostics.trace("cli command=\(id.rawValue)") { () async throws(ServiceIPC.Failure) in
-      try await self.dispatchCommand(id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput)
+      try await self.dispatchCommand(
+        id,
+        argument: argument,
+        applicationBundleID: applicationBundleID,
+        includeOutput: includeOutput
+      )
     }
   }
 
@@ -348,7 +363,11 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       runShell: { [weak self] id, pid, review in
         guard let self, let location = configurationLocation else { return }
 
-        _ = try? await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, review))
+        _ = try? await runner.run(
+          id,
+          origin: .keyboardTrigger(processIdentifier: pid),
+          keyboardShell: (location, review)
+        )
       },
       pressPeek: { [weak self] command, source in
         let pressed = await self?.runner.pressPeek(command, from: source)
@@ -358,7 +377,10 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
       switchLastApp: { [weak self] id, source, expected in
         let pressed = await self?.runner.switchLastApp(id, from: source, expected: expected)
-        RunDiagnostics.active?.record(pressed == nil ? "lastApplication notConfirmed" : "lastApplication activated", workflow: id)
+        RunDiagnostics.active?.record(
+          pressed == nil ? "lastApplication notConfirmed" : "lastApplication activated",
+          workflow: id
+        )
         return pressed
       },
       run: { [weak self] id, pid in
@@ -393,8 +415,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
         log.notice("Window-bound keyboard activation dispatched")
         do throws(ServiceIPC.Failure) {
-          let outcome = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
-                                             matchedApplication: application, matchedWindowID: window)
+          let outcome = try await runner.run(
+            id,
+            origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
+            matchedApplication: application,
+            matchedWindowID: window
+          )
           log.notice("Window-bound keyboard activation finished: \(outcome.rawValue, privacy: .public)")
         } catch {
           log.notice("Window-bound keyboard activation did not run: \(error.rawValue, privacy: .public)")
@@ -405,8 +431,12 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         guard let self else { return }
 
         do throws(ServiceIPC.Failure) {
-          _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
-                                   matchedApplication: app, inactiveGeneration: generation)
+          _ = try await runner.run(
+            id,
+            origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+            matchedApplication: app,
+            inactiveGeneration: generation
+          )
         } catch {
           log.info("Inactive fallback did not run: \(error.rawValue, privacy: .public)")
         }
@@ -426,7 +456,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let commands = workflows.flatMap(\.commands)
       let unsupported = commands.count { if case .unsupported = $0.content { true } else { false } }
       let invalid = commands.count { if case .invalid = $0.content { true } else { false } }
-      RunDiagnostics.active?.record("configuration loaded workflows=\(workflows.count) unsupported=\(unsupported) invalid=\(invalid)")
+      RunDiagnostics.active?
+        .record("configuration loaded workflows=\(workflows.count) unsupported=\(unsupported) invalid=\(invalid)")
       log.notice("""
       Configuration snapshot loaded: \(document.configurations.count, privacy: .public) configurations, \
       \(groups.count, privacy: .public) groups, \(workflows.count, privacy: .public) workflows, \

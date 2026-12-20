@@ -11,17 +11,23 @@ public extension ConfigurationFile.ImportedKeyboardRoute {
 
     init?(_ workflow: ConfigurationDocument.Workflow, ids: Set<String>, hold: Double) {
       guard workflow.execution == "concurrent", workflow.legacyFields == nil, workflow.metadata == nil,
-            workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
+            workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil,
+            workflow.applicationCompanionActivation == nil,
             workflow.commands.count >= 2, workflow.commands.dropFirst(2).allSatisfy({ $0.isEnabled == false }),
             Set(workflow.commands.map(\.id)).count == workflow.commands.count else { return nil }
 
-      func command(_ row: ConfigurationDocument.CommandRow, action: ConfigurationDocument.CommandRow.LegacyUserModeAction) -> (String, Command.Metadata)? {
+      func command(
+        _ row: ConfigurationDocument.CommandRow,
+        action: ConfigurationDocument.CommandRow.LegacyUserModeAction
+      ) -> (String, Command.Metadata)? {
         guard row.kind == "builtInCommand", row.isEffectivelyEnabled, let archive = row.legacyPayload,
               case let .legacyUserMode(saved, id, meta) = ConfigurationReader.importedUserMode(archive, modeIDs: ids),
-              saved == action, meta.id == row.id, meta.isEnabled, meta.delay == nil, meta.variableName == nil else { return nil }
+              saved == action, meta.id == row.id, meta.isEnabled, meta.delay == nil,
+              meta.variableName == nil else { return nil }
 
         switch row.content {
-        case let .legacyUserMode(current, modeID, metadata) where current == saved && modeID == id && metadata == meta: break
+        case let .legacyUserMode(current, modeID, metadata)
+          where current == saved && modeID == id && metadata == meta: break
         case .unsupported where action == .toggle: break
         default: return nil
         }
@@ -60,19 +66,32 @@ extension ConfigurationFile {
     return id
   }
 
-  func originalModeExit(_ group: ConfigurationDocument.Group, _ workflow: ConfigurationDocument.Workflow, configurationID: String) -> String? {
+  func originalModeExit(
+    _ group: ConfigurationDocument.Group,
+    _ workflow: ConfigurationDocument.Workflow,
+    configurationID: String
+  ) -> String? {
     guard let trigger = workflow.trigger, workflow.legacyFields == nil, workflow.metadata == nil,
           workflow.execution == nil || workflow.execution == "serial" || workflow.execution == "concurrent",
-          workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
-          workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled, row.kind == "builtInCommand",
+          workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil,
+          workflow.applicationCompanionActivation == nil,
+          workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled,
+          row.kind == "builtInCommand",
           case let .legacyUserMode(.disable, modeID, metadata) = row.content, metadata.id == row.id,
           metadata.delay == nil, metadata.notification == nil, metadata.variableName == nil,
           let archive = row.legacyPayload, let ids = legacyUserModeIDs[configurationID],
-          case let .legacyUserMode(.disable, savedID, savedMetadata) = ConfigurationReader.importedUserMode(archive, modeIDs: ids),
+          case let .legacyUserMode(.disable, savedID, savedMetadata) = ConfigurationReader.importedUserMode(
+            archive,
+            modeIDs: ids
+          ),
           savedID == modeID, savedMetadata == metadata,
           singleLegacyMode(group, configurationID: configurationID) == modeID,
-          let envelope = try? JSONSerialization.jsonObject(with: Data(trigger.source.utf8)) as? [String: Any], envelope.count == 1,
-          let fields = envelope["keyboardShortcuts"] as? [String: Any], Set(fields.keys) == ["shortcuts", "passthrough"],
+          let envelope = try? JSONSerialization.jsonObject(with: Data(trigger.source.utf8)) as? [String: Any],
+          envelope.count == 1,
+          let fields = envelope["keyboardShortcuts"] as? [String: Any], Set(fields.keys) == [
+            "shortcuts",
+            "passthrough"
+          ],
           let pass = fields["passthrough"] as? NSNumber, CFGetTypeID(pass) == CFBooleanGetTypeID(), pass.boolValue,
           let keys = fields["shortcuts"] as? [[String: Any]], keys.count == 1,
           Set(keys[0].keys).isSubset(of: ["id", "key"]) else { return nil }

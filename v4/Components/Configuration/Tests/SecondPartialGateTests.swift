@@ -18,14 +18,37 @@ struct SecondPartialGateTests {
     let compiler = KeyboardTriggers.Compiler(lookup: lookup.triggerKeyCode)
     let keys = try #require(compiler.signatures(for: [.init(key: "a"), .init(key: "b"), .init(key: "c")]))
     path = keys
-    review = .init(workflowID: "leaf", bundle: "example.editor", layout: lookup.fingerprint, generation: UUID(), runnableOwners: ["owner"])
+    review = .init(
+      workflowID: "leaf",
+      bundle: "example.editor",
+      layout: lookup.fingerprint,
+      generation: UUID(),
+      runnableOwners: ["owner"]
+    )
     rules = [
-      .init(workflowID: "leaf", signature: keys[0], allowedBundleIdentifiers: ["example.editor"],
-            continuation: Array(keys.dropFirst()), allowRepeat: false, isAvailable: false),
-      .init(workflowID: "owner", signature: keys[0], allowedBundleIdentifiers: ["example.editor"],
-            continuation: [keys[2]], holdDuration: .milliseconds(57)),
+      .init(
+        workflowID: "leaf",
+        signature: keys[0],
+        allowedBundleIdentifiers: ["example.editor"],
+        continuation: Array(keys.dropFirst()),
+        allowRepeat: false,
+        isAvailable: false
+      ),
+      .init(
+        workflowID: "owner",
+        signature: keys[0],
+        allowedBundleIdentifiers: ["example.editor"],
+        continuation: [keys[2]],
+        holdDuration: .milliseconds(57)
+      ),
     ]
-    let trigger = LegacyJSON(#"{"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}"#)
+    let trigger =
+      LegacyJSON(
+        #"""
+        {"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},\#
+        {"key":"c"}]}}
+        """#
+      )
     workflow = .init(id: "leaf", name: "", isEnabled: true, commands: [], trigger: trigger)
   }
 
@@ -43,8 +66,12 @@ struct SecondPartialGateTests {
   func `stale or unauthorized continuations cannot complete`(_ change: String) throws {
     var family = rules
     if change == "shadow" {
-      family.insert(.init(workflowID: "other", signature: path[0], allowedBundleIdentifiers: [review.bundle],
-                          continuation: Array(path.dropFirst())), at: 1)
+      family.insert(.init(
+        workflowID: "other",
+        signature: path[0],
+        allowedBundleIdentifiers: [review.bundle],
+        continuation: Array(path.dropFirst())
+      ), at: 1)
     }
     let gate = try #require(SecondPartialGate(workflow, rules: family, layout: layout, review: review))
     #expect(gate.receive(path[0], at: .zero, review: review) == .partial)
@@ -53,36 +80,61 @@ struct SecondPartialGateTests {
     #expect(partial == (start == 100 ? .partial : .unavailable))
     if change == "release" { gate.release(path[0].keyCode) }
     if change == "cancel" { gate.cancel() }
-    let replacement = SecondPartialGate.Review(workflowID: "leaf", bundle: review.bundle, layout: review.layout,
-                                               generation: UUID(), runnableOwners: review.runnableOwners)
+    let replacement = SecondPartialGate.Review(
+      workflowID: "leaf",
+      bundle: review.bundle,
+      layout: review.layout,
+      generation: UUID(),
+      runnableOwners: review.runnableOwners
+    )
     let current = change == "revoked" ? nil : change == "generation" ? replacement : review
-    #expect(gate.receive(path[change == "wrong" ? 1 : 2], at: .milliseconds(start + 57),
-                         review: current, repeating: change == "repeat") == .unavailable)
+    #expect(gate.receive(
+      path[change == "wrong" ? 1 : 2],
+      at: .milliseconds(start + 57),
+      review: current,
+      repeating: change == "repeat"
+    ) == .unavailable)
     #expect(gate.receive(path[2], at: .milliseconds(start + 58), review: review) == .unavailable)
   }
 
   @Test func `a reservation alone never owns the root or changes its siblings`() throws {
-    let denied = SecondPartialGate.Review(workflowID: "leaf", bundle: review.bundle, layout: review.layout,
-                                          generation: UUID(), runnableOwners: ["leaf"])
+    let denied = SecondPartialGate.Review(
+      workflowID: "leaf",
+      bundle: review.bundle,
+      layout: review.layout,
+      generation: UUID(),
+      runnableOwners: ["leaf"]
+    )
     let unavailable = try #require(SecondPartialGate(workflow, rules: rules, layout: layout, review: denied))
     #expect(unavailable.receive(path[0], at: .zero, review: denied) == .unavailable)
     let solo = try #require(SecondPartialGate(workflow, rules: [rules[0]], layout: layout, review: review))
     #expect(solo.receive(path[0], at: .zero, review: review) == .unavailable)
     var original = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
     #expect(original.receive(path[0], at: .zero, frontmostBundleIdentifier: review.bundle) == .partial)
-    #expect(original.receive(path[2], at: .milliseconds(57), frontmostBundleIdentifier: review.bundle) == .exact("owner"))
+    #expect(original
+      .receive(path[2], at: .milliseconds(57), frontmostBundleIdentifier: review.bundle) == .exact("owner"))
   }
 
   @Test func `saved second delay is independent of the owner and repeat is never inferred`() throws {
     var row = workflow
-    row.trigger = LegacyJSON(#"{"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.1,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}"#)
+    row
+      .trigger =
+      LegacyJSON(
+        #"""
+        {"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.1,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}
+        """#
+      )
     for elapsed in [113, 114] {
       let gate = try #require(SecondPartialGate(row, rules: rules, layout: layout, review: review))
       #expect(gate.receive(path[0], at: .zero, review: review) == .partial)
       #expect(gate.receive(path[1], at: .milliseconds(57), review: review) == .partial)
-      #expect(gate.receive(path[2], at: .milliseconds(57 + elapsed), review: review) == (elapsed == 114 ? .exact("leaf") : .unavailable))
+      #expect(gate
+        .receive(path[2], at: .milliseconds(57 + elapsed), review: review) ==
+        (elapsed == 114 ? .exact("leaf") : .unavailable))
     }
-    row.trigger = LegacyJSON(#"{"keyboardShortcuts":{"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}"#)
+    row
+      .trigger =
+      LegacyJSON(#"{"keyboardShortcuts":{"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}"#)
     #expect(SecondPartialGate(row, rules: rules, layout: layout, review: review) == nil)
   }
 }

@@ -5,16 +5,58 @@ import Foundation
 
 enum RenameFixture {
   typealias Sim = RenameSimulation
-  static let faults = ["ok", "existing", "missingGrant", "otherWorkflow", "sameGrant", "rejectedChord",
-                       "early", "revoked", "unrelated", "oldRequest", "otherSymbol", "revision", "focus",
-                       "extraSheet", "duplicate", "wrongID", "otherButton", "otherSheet", "disabled", "notPressable",
-                       "replaced", "stale", "lateRevocation", "failedPress", "noReceipt", "foreignReceipt",
-                       "noSessionGrant", "wrongSessionGrant", "sessionRevoked"]
+  static let faults = [
+    "ok",
+    "existing",
+    "missingGrant",
+    "otherWorkflow",
+    "sameGrant",
+    "rejectedChord",
+    "early",
+    "revoked",
+    "unrelated",
+    "oldRequest",
+    "otherSymbol",
+    "revision",
+    "focus",
+    "extraSheet",
+    "duplicate",
+    "wrongID",
+    "otherButton",
+    "otherSheet",
+    "disabled",
+    "notPressable",
+    "replaced",
+    "stale",
+    "lateRevocation",
+    "failedPress",
+    "noReceipt",
+    "foreignReceipt",
+    "noSessionGrant",
+    "wrongSessionGrant",
+    "sessionRevoked"
+  ]
 
   static func check(_ workflow: ConfigurationDocument.Workflow, fault: String) -> Bool {
-    let destination = XcodeChainSimulation.Destination(bundleID: "com.apple.dt.Xcode",
-                                                       window: .init(id: 3, pid: 42, launchDate: Date(timeIntervalSince1970: 1)), element: UUID(), generation: UUID(), systemFocusedPID: 42)
-    let context = Sim.Context(destination: destination, configuration: UUID(), layout: UUID(), document: UUID(), revision: UUID(), symbol: UUID())
+    let destination = XcodeChainSimulation.Destination(
+      bundleID: "com.apple.dt.Xcode",
+      window: .init(
+        id: 3,
+        pid: 42,
+        launchDate: Date(timeIntervalSince1970: 1)
+      ),
+      element: UUID(),
+      generation: UUID(),
+      systemFocusedPID: 42
+    )
+    let context = Sim.Context(
+      destination: destination,
+      configuration: UUID(),
+      layout: UUID(),
+      document: UUID(),
+      revision: UUID(),
+      symbol: UUID()
+    )
     let ids = workflow.commands.map(\.id)
     var grant = Sim.Review(workflow: workflow.id, context: context, permissions: [ids[0]: UUID(), ids[1]: UUID()])
     if fault == "sameGrant" { grant.permissions[ids[1]] = grant.permissions[ids[0]] }
@@ -44,8 +86,21 @@ enum RenameFixture {
 
         trace.append("chord")
         let sheet = UUID()
-        var button = Sim.Control(id: UUID(), owner: destination, container: sheet, role: .button, property: .identifier, value: "_NS:35")
-        var session = Sim.Session(request: request, generation: UUID(), sheet: sheet, button: button.id, context: context)
+        var button = Sim.Control(
+          id: UUID(),
+          owner: destination,
+          container: sheet,
+          role: .button,
+          property: .identifier,
+          value: "_NS:35"
+        )
+        var session = Sim.Session(
+          request: request,
+          generation: UUID(),
+          sheet: sheet,
+          button: button.id,
+          context: context
+        )
         if fault != "noSessionGrant" { approved = session }
         if fault == "wrongSessionGrant" { approved?.generation = UUID() }
         if fault == "oldRequest" { session.request = UUID() }
@@ -77,7 +132,14 @@ enum RenameFixture {
       return true
     }
     func run() -> Bool {
-      attempt.run(workflow, current: { grant }, observe: observe, now: { elapsed }, approvedSession: { approved }, perform: perform)
+      attempt.run(
+        workflow,
+        current: { grant },
+        observe: observe,
+        now: { elapsed },
+        approvedSession: { approved },
+        perform: perform
+      )
     }
     let result = run()
     let count = switch fault {

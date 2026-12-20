@@ -38,17 +38,24 @@ public actor ScriptCommandDispatcher {
         )
       },
       reviewedShellFile: { arguments in
-        try ShellScript.Executor(environment).execute([ShellScript.Builder(environment).buildReviewedShellFile(arguments)])
+        try ShellScript.Executor(environment)
+          .execute([ShellScript.Builder(environment).buildReviewedShellFile(arguments)])
       },
     )
     configured.contextShell = { source, context in
-      try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(source, contextEnvironment: context))
+      try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(
+        source,
+        contextEnvironment: context
+      ))
     }
     configured.reviewedAppleScriptFile = { try appleScript.executeReviewed($0) }
     routes = configured
   }
 
-  @MainActor public func executeReviewedAppleScriptFile(_ snapshot: AppleScript.CompiledFileSnapshot) throws -> String? {
+  @MainActor public func executeReviewedAppleScriptFile(
+    _ snapshot: AppleScript
+      .CompiledFileSnapshot
+  ) throws -> String? {
     try Task.checkCancellation()
     return try routes.reviewedAppleScriptFile(snapshot)
   }
@@ -67,7 +74,8 @@ public actor ScriptCommandDispatcher {
     let output: String?
     if let executableShellArguments {
       output = try routes.reviewedShellFile(executableShellArguments)
-    } else if !usesLegacyDirectShell, case let references = Command.ContextVariable.referenced(inShell: approvedSource), !references.isEmpty {
+    } else if !usesLegacyDirectShell, case let references = Command.ContextVariable.referenced(inShell: approvedSource),
+              !references.isEmpty {
       let names = Set(references.map(\.rawValue))
       guard names == Set(environment.keys), environment.values.allSatisfy({ !$0.isEmpty && !$0.utf8.contains(0) })
       else { throw CocoaError(.executableLoad) }

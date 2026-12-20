@@ -28,7 +28,8 @@ struct MacroSlotCheck: View {
       if let result {
         Text("Key code \(result.keyCode) · \(result.claims.count) matching claims")
         if !result.unresolvedIDs.isEmpty {
-          Text("\(result.unresolvedIDs.count) shortcuts could not be checked. Results are incomplete.").foregroundStyle(.orange)
+          Text("\(result.unresolvedIDs.count) shortcuts could not be checked. Results are incomplete.")
+            .foregroundStyle(.orange)
         }
         List(result.claims.indices, id: \.self) { index in
           let claim = result.claims[index]
@@ -53,7 +54,8 @@ struct MacroSlotCheck: View {
     .onChange(of: key) { reset() }
     .onChange(of: bundle) { reset() }
     .onChange(of: modifiers) { reset() }
-    .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in reset() }
+    .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+      reset() }
   }
 
   private func reset() {

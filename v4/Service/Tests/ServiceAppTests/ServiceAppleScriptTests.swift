@@ -147,7 +147,8 @@ func `saved apple script in manual service runner`(expectedFailure: ServiceIPC.F
   let opaque = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
   {
     "id": "script", "name": "AppleScript result", "kind": "scriptCommand", "content": {"unsupported": {}},
-    "legacyPayload": "{\"scriptCommand\":{\"kind\":\"scpt\",\"source\":{\"inline\":{\"_0\":\"return 1\"}},\"meta\":{\"id\":\"script\",\"name\":\"AppleScript result\",\"enabled\":true}}}"
+    "legacyPayload": "{\"scriptCommand\":{\"kind\":\"scpt\",\"source\":{\"inline\":{\"_0\":\"return 1\"}},\#
+  \"meta\":{\"id\":\"script\",\"name\":\"AppleScript result\",\"enabled\":true}}}"
   }
   """#.utf8))
   let oldImport = try await ConfigurationWriter.prepareEdit(in: approved) { file in
@@ -197,7 +198,11 @@ struct SavedCommandNotificationTests {
     )
     #expect((opaque.editableLiteralInlineShell != nil) == (option != "unknown"))
     if let archived = opaque.editableLiteralInlineShell {
-      let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "shell")
+      let address = ConfigurationWriter.WorkflowAddress(
+        configurationID: "config",
+        groupID: "group",
+        workflowID: "shell"
+      )
       let restored = try await ConfigurationWriter.prepareEdit(in: document) { file in
         file.configurations[0].groups[0].workflows[0].commands[0] = opaque
         try file.setLiteralInlineShellSource(archived.source, commandID: row.id, at: address)
@@ -206,10 +211,14 @@ struct SavedCommandNotificationTests {
       #expect(restoredRow.editableLiteralInlineShell?.command == row.editableLiteralInlineShell?.command)
       #expect(restoredRow.inlineShellRevision != nil && restoredRow.inlineShellRevision != row.inlineShellRevision)
     }
-    let runner = ServiceRunner(presentNotification: { _, _ in Issue.record("Unexpected presentation"); return false }, makeScriptDispatcher: {
-      Issue.record("Unapproved shell reached dispatch")
-      return makeDispatcher { _, _ in nil }
-    }, openEditor: { Issue.record("Unexpected Editor launch") })
+    let runner = ServiceRunner(
+      presentNotification: { _, _ in Issue.record("Unexpected presentation"); return false },
+      makeScriptDispatcher: {
+        Issue.record("Unapproved shell reached dispatch")
+        return makeDispatcher { _, _ in nil }
+      },
+      openEditor: { Issue.record("Unexpected Editor launch") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(document)
     await #expect(throws: option != "unknown" ? ServiceIPC.Failure.inlineShellApprovalRequired : .unsupportedWorkflow) {
@@ -231,25 +240,36 @@ struct SavedCommandNotificationTests {
       if scenario != "quick" { script.meta.variableName = nil }
       if scenario == "bezel" { script.meta.notification = .bezel }
       if scenario == "commandPanel" { script.meta.notification = .commandPanel }
-      workflow.commands[0] = .init(id: row.id, name: row.name, isEnabled: true, kind: nil, content: scenario == "website"
-        ? .open(.init(path: "https://example.invalid/", meta: .init(id: row.id, name: "", notification: .capsule))) : .script(script))
+      workflow.commands[0] = .init(
+        id: row.id,
+        name: row.name,
+        isEnabled: true,
+        kind: nil,
+        content: scenario == "website"
+          ? .open(.init(path: "https://example.invalid/", meta: .init(id: row.id, name: "", notification: .capsule))) :
+          .script(script)
+      )
       file.configurations[0].groups[0].workflows[0] = workflow
     }.document
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
     var events: [SavedCommandNotification.Event] = []
     var effects = 0
-    let runner = ServiceRunner(presentNotification: { _, event in events.append(event); return true }, makeScriptDispatcher: {
-      effects += 1
-      return makeDispatcher { _, _ in
-        if scenario == "slow" { try await Task.sleep(for: .milliseconds(750)) }
-        if scenario == "cancel" { throw CancellationError() }
-        if scenario == "failure" { throw CocoaError(.coderInvalidValue) }
-        return "\nfixture\n"
-      }
-    }, openSavedDestination: { _, _ in
-      effects += 1
-      return true
-    }, openEditor: { Issue.record("Unexpected Editor launch") })
+    let runner = ServiceRunner(
+      presentNotification: { _, event in events.append(event); return true },
+      makeScriptDispatcher: {
+        effects += 1
+        return makeDispatcher { _, _ in
+          if scenario == "slow" { try await Task.sleep(for: .milliseconds(750)) }
+          if scenario == "cancel" { throw CancellationError() }
+          if scenario == "failure" { throw CocoaError(.coderInvalidValue) }
+          return "\nfixture\n"
+        }
+      }, openSavedDestination: { _, _ in
+        effects += 1
+        return true
+      },
+      openEditor: { Issue.record("Unexpected Editor launch") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(approved)
     switch scenario {

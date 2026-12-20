@@ -27,12 +27,17 @@ import Testing
     try ProcessSystem.ProcessInfo.Testing.$mock.withValue(["SHELL": "/bin/zsh", "PATH": "/usr/bin"]) {
       try FileSystem.FileManager.Testing.$mock.withValue(.init(
         contentsAtPath: Data(contents.utf8),
-        createDirectoryAtUrl: { Issue.record("File execution must not create a temporary directory"); return URL(filePath: "/tmp") },
+        createDirectoryAtUrl: {
+          Issue.record("File execution must not create a temporary directory"); return URL(filePath: "/tmp") },
         removeItem: { Issue.record("File execution must not remove the original file") },
       )) {
         let process = try ShellScript.Builder(.testing).buildFile(at: path)
         #expect(process.executableURL == URL(filePath: shebang ? "/bin/bash" : "/bin/zsh"))
-        #expect(process.arguments == (shebang ? ["-e", "-u", "script with spaces.sh"] : ["-i", "-l", "script with spaces.sh"]))
+        #expect(process.arguments == (shebang ? ["-e", "-u", "script with spaces.sh"] : [
+          "-i",
+          "-l",
+          "script with spaces.sh"
+        ]))
         #expect(process.currentDirectoryURL == URL(filePath: "/tmp/Example Folder"))
         #expect(process.environment?["TERM"] == "xterm-256color")
         #expect(process.environment?["PATH"] == "/usr/local/bin:/opt/homebrew/bin:/usr/bin")

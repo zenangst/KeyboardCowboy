@@ -90,8 +90,11 @@ public extension Spaces {
   @MainActor
   static func relativeInventory() -> RelativeInventory {
     withActiveInventorySignals { readDisplayIdentifier, readSpaceID in
-      relativeInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
-                        readOrderedInventory: orderedInventory)
+      relativeInventory(
+        readDisplayIdentifier: readDisplayIdentifier,
+        readSpaceID: readSpaceID,
+        readOrderedInventory: orderedInventory
+      )
     }
   }
 
@@ -201,8 +204,11 @@ public extension Spaces {
       guard id != 0 else { return nil }
 
       let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
-      return Display(id: id, uuid: uuid.flatMap { validUUID(CFUUIDCreateString(nil, $0) as String) },
-                     frame: CGDisplayBounds(id))
+      return Display(
+        id: id,
+        uuid: uuid.flatMap { validUUID(CFUUIDCreateString(nil, $0) as String) },
+        frame: CGDisplayBounds(id)
+      )
     }
   }
 
@@ -246,13 +252,23 @@ public extension Spaces {
         case 4: true
         default: nil
         }
-        spaces.append(Space(id: id, uuid: validUUID(spaceRow["uuid"]), type: type,
-                            desktopNumber: type == 0 ? desktopCount : nil,
-                            isFullscreen: isFullscreen, isVisible: currentSpaceID.map { $0 == id }))
+        spaces.append(Space(
+          id: id,
+          uuid: validUUID(spaceRow["uuid"]),
+          type: type,
+          desktopNumber: type == 0 ? desktopCount : nil,
+          isFullscreen: isFullscreen,
+          isVisible: currentSpaceID.map { $0 == id }
+        ))
       }
 
-      groups.append(SpaceGroup(displayIdentifier: identifier, displayID: display?.id, displayUUID: uuid ?? display?.uuid,
-                               spaces: spaces, currentSpaceID: currentSpaceID))
+      groups.append(SpaceGroup(
+        displayIdentifier: identifier,
+        displayID: display?.id,
+        displayUUID: uuid ?? display?.uuid,
+        spaces: spaces,
+        currentSpaceID: currentSpaceID
+      ))
     }
     return groups
   }

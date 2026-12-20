@@ -17,7 +17,8 @@ public extension ConfigurationFile {
     var needsReview = false
     try editWorkflow(at: address) { workflow in
       workflow.commands.append(.init(
-        id: metadata.id, name: metadata.name, isEnabled: true, kind: "repeatLastWorkflow", content: .repeatLastWorkflow(metadata),
+        id: metadata.id, name: metadata.name, isEnabled: true, kind: "repeatLastWorkflow",
+        content: .repeatLastWorkflow(metadata),
       ))
       needsReview = workflow.hasExplicitActivation
     }

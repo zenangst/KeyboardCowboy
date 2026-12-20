@@ -43,7 +43,10 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
     let resolved = try ServiceWorkflowValues.resolve(text, variables: context.variables)
     return .init(snapshot: resolved.input, output: "")
   }
-  let result = try await executor.run(request, from: .init(snapshot: "", variables: ["other": "not recursively expanded"]))
+  let result = try await executor.run(
+    request,
+    from: .init(snapshot: "", variables: ["other": "not recursively expanded"])
+  )
   #expect(result.context.snapshot == "[Shortcut result: 🧪 $other]")
 }
 
@@ -137,7 +140,10 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
 
 @Test func repeatedSelectionInAnInstantTemplateIsLiteralAndDoesNotSubmit() throws {
   let template = Command.Text.Insertion(input: "$SELECTED_TEXT_Suffix\n$SELECTED_TEXT()")
-  let resolved = try ServiceWorkflowValues.resolve(template, variables: ["SELECTED_TEXT": "A$other", "other": "expanded"])
+  let resolved = try ServiceWorkflowValues.resolve(
+    template,
+    variables: ["SELECTED_TEXT": "A$other", "other": "expanded"]
+  )
   #expect(resolved.input == "A$other_Suffix\nA$other()")
   #expect(resolved.mode == .instant && resolved.actions.isEmpty)
 }
@@ -148,7 +154,11 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   let selected = ServiceWorkflowContext.documentVariables(folder, references: references) {
     URL(string: "file:///tmp/folder/a%20file.png")
   }
-  #expect(selected == ["FILEPATH": "/tmp/folder/a file.png", "FILENAME": "a file", "CURRENT_WORKING_DIRECTORY": "/tmp/folder"])
+  #expect(selected == [
+    "FILEPATH": "/tmp/folder/a file.png",
+    "FILENAME": "a file",
+    "CURRENT_WORKING_DIRECTORY": "/tmp/folder"
+  ])
   let missing = ServiceWorkflowContext.documentVariables(folder, references: references) { nil }
   #expect(missing == ["CURRENT_WORKING_DIRECTORY": "/tmp/folder"])
 }
@@ -165,7 +175,8 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
 }
 
 @Test func savedDocumentVariablesUseTheLongestNameAndDecodeFileComponents() throws {
-  let template = Command.Text.Insertion(input: "$FILE | $FILENAME | $EXTENSION | $DIRECTORY | $CURRENT_WORKING_DIRECTORY")
+  let template = Command.Text
+    .Insertion(input: "$FILE | $FILENAME | $EXTENSION | $DIRECTORY | $CURRENT_WORKING_DIRECTORY")
   let requested = Command.ContextVariable.referenced(in: template.input)
   #expect(requested == [.file, .filename, .fileExtension, .directory, .currentWorkingDirectory])
   #expect(Command.ContextVariable.referenced(in: "$FILEPATH and $FILENAME") == [.filePath, .filename])
@@ -251,8 +262,12 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   let references = Command.ContextVariable.referenced(in: text.input)
   #expect(references == [.pasteboard])
   let snapshot = try await ServiceWorkflowContext.capture(references, in: nil, readPasteboard: read)
-  let variables = ServiceWorkflowValues.inputVariables(["PASTEBOARD": "runtime", "result": "expanded"], snapshot: snapshot)
-  #expect(try ServiceWorkflowValues.resolve(text, variables: variables).input == "clipboard $result / clipboard $result")
+  let variables = ServiceWorkflowValues.inputVariables(
+    ["PASTEBOARD": "runtime", "result": "expanded"],
+    snapshot: snapshot
+  )
+  #expect(try ServiceWorkflowValues.resolve(text, variables: variables)
+    .input == "clipboard $result / clipboard $result")
   #expect(reads == 1)
 }
 

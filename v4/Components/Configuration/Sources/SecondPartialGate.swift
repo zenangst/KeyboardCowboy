@@ -20,20 +20,29 @@ final class SecondPartialGate {
   private var second: Duration?
   private var finished = false
 
-  init?(_ workflow: ConfigurationDocument.Workflow, rules: [KeyboardTriggers.Rule],
-        layout: KeyCodeSystem.Layout.ShortcutLookup, review: Review) {
+  init?(
+    _ workflow: ConfigurationDocument.Workflow,
+    rules: [KeyboardTriggers.Rule],
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+    review: Review
+  ) {
     guard workflow.isEnabled, review.workflowID == workflow.id, review.layout == layout.fingerprint,
-          let trigger = workflow.trigger, let milliseconds = workflow.legacyLeaderDelay, milliseconds > 0 else { return nil }
+          let trigger = workflow.trigger, let milliseconds = workflow.legacyLeaderDelay,
+          milliseconds > 0 else { return nil }
 
     let data = Data(trigger.source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
           let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any], envelope.count == 1,
           let fields = envelope["keyboardShortcuts"] as? [String: Any],
           Set(fields.keys) == ["allowRepeat", "holdDuration", "shortcuts"],
-          let repeatFlag = fields["allowRepeat"] as? NSNumber, CFGetTypeID(repeatFlag) == CFBooleanGetTypeID(), !repeatFlag.boolValue,
+          let repeatFlag = fields["allowRepeat"] as? NSNumber, CFGetTypeID(repeatFlag) == CFBooleanGetTypeID(),
+          !repeatFlag.boolValue,
           let raw = fields["shortcuts"] as? [[String: Any]], raw.count == 3,
           raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-          let keys = try? JSONDecoder().decode([KeyboardTriggers.SavedShortcut].self, from: JSONSerialization.data(withJSONObject: raw)),
+          let keys = try? JSONDecoder().decode(
+            [KeyboardTriggers.SavedShortcut].self,
+            from: JSONSerialization.data(withJSONObject: raw)
+          ),
           let path = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signatures(for: keys) else { return nil }
 
     // Only the isolated copy can complete the leaf. It cannot acquire either partial.
@@ -46,8 +55,15 @@ final class SecondPartialGate {
           !leaf.endsWithAnyKey, !leaf.leaderKey, leaf.modeIDs.isEmpty, leaf.allowedBundleIdentifiers == [review.bundle],
           leaf.disallowedBundleIdentifiers.isEmpty, leaf.continuation == Array(path.dropFirst()) else { return nil }
 
-    family[index] = .init(workflowID: workflow.id, signature: leaf.signature, allowedBundleIdentifiers: [review.bundle],
-                          continuation: leaf.continuation, allowRepeat: false, holdDuration: leaf.holdDuration, requiresOwnedPrefix: true)
+    family[index] = .init(
+      workflowID: workflow.id,
+      signature: leaf.signature,
+      allowedBundleIdentifiers: [review.bundle],
+      continuation: leaf.continuation,
+      allowRepeat: false,
+      holdDuration: leaf.holdDuration,
+      requiresOwnedPrefix: true
+    )
     self.review = review
     self.path = path
     delay = .milliseconds(milliseconds)
@@ -60,8 +76,12 @@ final class SecondPartialGate {
     if keyCode == path[0].keyCode { cancel() }
   }
 
-  func receive(_ key: KeyboardTriggers.Signature, at time: Duration, review current: Review?,
-               repeating: Bool = false) -> KeyboardTriggers.SequenceMatch {
+  func receive(
+    _ key: KeyboardTriggers.Signature,
+    at time: Duration,
+    review current: Review?,
+    repeating: Bool = false
+  ) -> KeyboardTriggers.SequenceMatch {
     let index = session.pendingChordCount
     guard !finished, !Task.isCancelled, current == review, !repeating, time >= .zero,
           index < path.count, key == path[index]
@@ -80,7 +100,8 @@ final class SecondPartialGate {
       return .unavailable
     }
 
-    if index < 2, decision.match == .partial, session.pendingChordCount == index + 1, session.heldPrefixSignature == path[0] {
+    if index < 2, decision.match == .partial, session.pendingChordCount == index + 1,
+       session.heldPrefixSignature == path[0] {
       if index == 1 { second = time }
       return .partial
     }

@@ -88,14 +88,20 @@ struct WindowFocusTarget: Equatable, Sendable {
   }
 
   @MainActor
-  func dragPoint(in frame: CGRect, mode: Spaces.Navigator.DragMode, using accessibility: AccessibilitySystem.Client) async throws -> CGPoint? {
+  func dragPoint(
+    in frame: CGRect,
+    mode: Spaces.Navigator.DragMode,
+    using accessibility: AccessibilitySystem.Client
+  ) async throws -> CGPoint? {
     typealias Failure = Spaces.Navigator.Failure
     guard let app = NSWorkspace.shared.frontmostApplication, matches(app) else { throw Failure.dragFocusChanged }
     guard frame.width >= 240, frame.height >= 48 else { throw Failure.dragWindowTooSmall }
 
     let point = try await accessibility.withApplication(processIdentifier: pid) { session -> CGPoint? in
-      guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == id else { throw Failure.dragFocusChanged }
-      guard try session.read(.subrole, of: window) == kAXStandardWindowSubrole else { throw Failure.dragWindowNotStandard }
+      guard let window = try session.focusedWindow(),
+            try session.windowIDCandidate(for: window) == id else { throw Failure.dragFocusChanged }
+      guard try session.read(.subrole, of: window) == kAXStandardWindowSubrole
+      else { throw Failure.dragWindowNotStandard }
       guard try session.isSettable(.position, of: window) else { throw Failure.dragWindowNotMovable }
       guard try session.frame(of: window) == frame else { throw Failure.dragFrameMismatch }
 
@@ -137,10 +143,17 @@ struct WindowFocusTarget: Equatable, Sendable {
         }
       }
       let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowDrag")
-      log.error("No grab point: gesture=\(gesture, privacy: .public) rejected=\(rejected.joined(separator: ","), privacy: .public)")
+      log
+        .error(
+          """
+          No grab point: gesture=\(gesture, privacy: .public) \
+          rejected=\(rejected.joined(separator: ","), privacy: .public)
+          """
+        )
       return nil
     }
-    guard matches(app), app == NSWorkspace.shared.frontmostApplication, exists(onScreenOnly: true) else { throw Failure.dragFocusChanged }
+    guard matches(app), app == NSWorkspace.shared.frontmostApplication,
+          exists(onScreenOnly: true) else { throw Failure.dragFocusChanged }
 
     return point
   }

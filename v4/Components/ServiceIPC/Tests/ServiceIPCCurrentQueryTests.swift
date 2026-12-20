@@ -16,7 +16,16 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     .init(displayIdentifier: "Fixture", displayID: 1, displayUUID: nil, currentSpaceID: space.id, spaces: [space]),
   ])
   let windows = ServiceIPC.WindowList(windows: [
-    .init(id: 2, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: true, frame: frame, spaceIDs: [space.id]),
+    .init(
+      id: 2,
+      pid: 42,
+      app: "Fixture",
+      bundleID: nil,
+      layer: 0,
+      isOnScreen: true,
+      frame: frame,
+      spaceIDs: [space.id]
+    ),
   ], focusedWindowID: 2)
   let server = try ServiceIPC.Server(
     at: endpoint, currentDisplay: { displays }, currentSpace: { spaces }, currentWindow: { windows },
@@ -60,9 +69,11 @@ func currentQueriesRejectArguments(method: String) throws {
     "query": ["displays": [:]], "fields": ["id"], "unexpected": true,
   ]
   for (name, value) in arguments {
-    #expect(try selectorWireReply(method, version: version, fields: [name: value], at: endpoint).error == .invalidRequest)
+    #expect(try selectorWireReply(method, version: version, fields: [name: value], at: endpoint)
+      .error == .invalidRequest)
   }
-  #expect(try selectorWireReply(method, version: version, fields: ["windowID": NSNull()], at: endpoint).error == .invalidRequest)
+  #expect(try selectorWireReply(method, version: version, fields: ["windowID": NSNull()], at: endpoint)
+    .error == .invalidRequest)
   #expect(try selectorWireReply(method, version: version + 1, fields: [:], at: endpoint).error == .protocolMismatch)
 }
 

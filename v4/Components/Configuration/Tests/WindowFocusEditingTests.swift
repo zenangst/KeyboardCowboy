@@ -11,7 +11,13 @@ struct WindowFocusEditingTests {
   @Test(arguments: [true, false])
   func `conflicting command IDs survive a rename but block dispatch and targeted edits`(enabled: Bool) async throws {
     let command = Command.WindowFocus(kind: .moveFocusToNextWindowGlobal, meta: .init(id: "metadata", name: "Next"))
-    let row = ConfigurationDocument.CommandRow(id: "row", name: "Next", isEnabled: enabled, kind: "windowFocusCommand", content: .windowFocus(command))
+    let row = ConfigurationDocument.CommandRow(
+      id: "row",
+      name: "Next",
+      isEnabled: enabled,
+      kind: "windowFocusCommand",
+      content: .windowFocus(command)
+    )
     let source = try snapshot(existing: row, assigned: true)
     let renamed = try await Writer.prepareEdit(in: source) {
       try $0.editWorkflow(at: Self.address) { $0.name = "Renamed" }
@@ -53,7 +59,8 @@ struct WindowFocusEditingTests {
     #expect(file.activationReview().runnableWorkflows.map(\.id) == [Self.address.workflowID])
     #expect(!file.requiresActivationReview)
 
-    let replacement: Kind = kind == .moveFocusToNextWindowGlobal ? .moveFocusToPreviousWindowGlobal : .moveFocusToNextWindowGlobal
+    let replacement: Kind = kind == .moveFocusToNextWindowGlobal ? .moveFocusToPreviousWindowGlobal :
+      .moveFocusToNextWindowGlobal
     let edited = try await Writer.prepareEdit(in: added.document) {
       try $0.setWindowFocus(at: Self.address, commandID: row.id, kind: replacement)
     }
@@ -134,10 +141,19 @@ struct WindowFocusEditingTests {
 
   private func focusRow(_ kind: Kind, name: String = "Focus") -> ConfigurationDocument.CommandRow {
     let command = Command.WindowFocus(kind: kind, meta: .init(name: name))
-    return .init(id: command.meta.id, name: name, isEnabled: true, kind: "windowFocusCommand", content: .windowFocus(command))
+    return .init(
+      id: command.meta.id,
+      name: name,
+      isEnabled: true,
+      kind: "windowFocusCommand",
+      content: .windowFocus(command)
+    )
   }
 
-  private func snapshot(existing: ConfigurationDocument.CommandRow? = nil, assigned: Bool = false) throws -> ConfigurationDocument {
+  private func snapshot(
+    existing: ConfigurationDocument.CommandRow? = nil,
+    assigned: Bool = false
+  ) throws -> ConfigurationDocument {
     let workflow = ConfigurationDocument.Workflow(
       id: Self.address.workflowID, name: "Focus", isEnabled: true, commands: existing.map { [$0] } ?? [],
       applicationActivationBundleID: assigned ? "com.example.Focus" : nil,
@@ -146,8 +162,10 @@ struct WindowFocusEditingTests {
     let group = ConfigurationDocument.Group(
       id: Self.address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
-    let file = ConfigurationFile(configurations: [.init(id: Self.address.configurationID, name: "Config", groups: [group])],
-                                 requiresActivationReview: false)
+    let file = ConfigurationFile(
+      configurations: [.init(id: Self.address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false
+    )
     return try ConfigurationReader.parse(file.encoded())
   }
 }

@@ -9,7 +9,8 @@ struct ConfigurationOpenAppCreationTests {
     configurationID: "config", groupID: "group", workflowID: "workflow",
   )
   private static let application = ApplicationCatalog.Application(
-    bundleIdentifier: "com.example.App", bundleName: "Example", displayName: "Example App", path: "/Applications/Example.app",
+    bundleIdentifier: "com.example.App", bundleName: "Example", displayName: "Example App",
+    path: "/Applications/Example.app",
   )
 
   @Test(arguments: [
@@ -26,7 +27,8 @@ struct ConfigurationOpenAppCreationTests {
     let row = try #require(workflow.commands.last)
     let command = try #require(row.editableOpenAppCommand)
     #expect(workflow.commands.count == 2)
-    #expect(workflow.commands.first?.legacyPayload?.source == #"{"textCommand":{"future":[123456789012345678901234567890]}}"#)
+    #expect(workflow.commands.first?.legacyPayload?
+      .source == #"{"textCommand":{"future":[123456789012345678901234567890]}}"#)
     #expect(row.id == command.meta.id && UUID(uuidString: row.id) != nil)
     #expect(row.name == "Open App" && row.isEnabled == true && row.legacyPayload == nil)
     #expect(command.action == .open && command.application == Self.application && command.modifiers == modifiers)
@@ -57,7 +59,11 @@ struct ConfigurationOpenAppCreationTests {
     await #expect(throws: ConfigurationWriter.SaveError.invalidOpenApplication) {
       try await ConfigurationWriter.prepareEdit(in: original) {
         try $0.appendOpenApp(
-          at: Self.address, application: .init(bundleIdentifier: "com.example.*", bundleName: "Invalid", path: "/Invalid.app"),
+          at: Self.address, application: .init(
+            bundleIdentifier: "com.example.*",
+            bundleName: "Invalid",
+            path: "/Invalid.app"
+          ),
           modifiers: [],
         )
       }
@@ -99,13 +105,19 @@ struct ConfigurationOpenAppCreationTests {
       id: "opaque", name: "Disabled legacy command", isEnabled: false, kind: "textCommand", content: .unsupported,
       legacyPayload: LegacyJSON(#"{"textCommand":{"future":[123456789012345678901234567890]}}"#),
     )
-    var workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Workflow", isEnabled: true, commands: [row])
+    var workflow = ConfigurationDocument.Workflow(
+      id: address.workflowID,
+      name: "Workflow",
+      isEnabled: true,
+      commands: [row]
+    )
     if assigned { workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control]) }
     let group = ConfigurationDocument.Group(
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
     let file = ConfigurationFile(
-      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])], requiresActivationReview: false,
+      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }

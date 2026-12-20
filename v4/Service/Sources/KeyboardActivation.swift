@@ -49,7 +49,10 @@ final class KeyboardActivation {
   private var guardedInputIDs: Set<String> = []
   private var requiredModes: [String: LegacyUserModeState.Key] = [:]
   private var inactiveModeIDs: Set<String> = []
-  private var inactiveFallbacks: [String: (mode: LegacyUserModeState.Key, route: ConfigurationFile.ImportedKeyboardRoute)] = [:]
+  private var inactiveFallbacks: [String: (
+    mode: LegacyUserModeState.Key,
+    route: ConfigurationFile.ImportedKeyboardRoute
+  )] = [:]
   private var runInactive: (@MainActor (String, NSRunningApplication, UUID) async -> Void)?
   private var modeOverrides: [String: String] = [:]
   private var modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)?
@@ -102,22 +105,30 @@ final class KeyboardActivation {
   private var heldQueue: [(id: String, target: NSRunningApplication)] = []
   private var runningHeldWorkflow = false
   private var repeatableLeaders: Set<String> = []
-  private var heldRepeats: [PeekKey: (id: String, target: NSRunningApplication, flags: UInt64, window: CGWindowID?)] = [:]
+  private var heldRepeats: [PeekKey: (id: String, target: NSRunningApplication, flags: UInt64, window: CGWindowID?)] =
+    [:]
   var playbackEdges: [PeekKey: PlaybackEdges.Held] = [:]
   private var leaderTimeout: Task<Void, Never>?
   private var leaderDeadline: ContinuousClock.Instant?
   var sequenceNow: () -> ContinuousClock.Instant = { .now }
-  private let replayPoster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: syntheticSignature)
+  private let replayPoster = MachPortSystem.KeyboardEventPoster(
+    eventSource: nil,
+    syntheticSignature: syntheticSignature
+  )
 
-  typealias RemapTapFactory = (Int64, @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
-                               @escaping (MachPortSystem.EventTap.Disruption) -> Void) -> MachPortSystem.EventTap
+  typealias RemapTapFactory = (
+    Int64,
+    @escaping (MachPortSystem.InterceptedEvent) -> MachPortSystem.EventDisposition,
+    @escaping (MachPortSystem.EventTap.Disruption) -> Void
+  ) -> MachPortSystem.EventTap
   private let makeRemapTap: RemapTapFactory
   var makeBindingTap: (MachPortSystem.TapConfiguration) -> RemapTapFactory = { configuration in
     { .init(configuration: configuration, syntheticSignature: $0, handler: $1, onDisruption: $2) }
   }
 
   let playbackDelivery: () -> HostInput.KeystrokeDelivery
-  var presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool = SavedCommandNotification().present
+  var presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool = SavedCommandNotification()
+    .present
   let postPlaybackEvent: (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery) -> Void
 
   let frontmost: () -> NSRunningApplication?
@@ -127,27 +138,42 @@ final class KeyboardActivation {
   let secureInput: () -> Bool
   private let postReplay: (CGEvent, pid_t) -> Void
 
-  init(makeRemapTap: @escaping RemapTapFactory = {
-    .init(configuration: .init(eventMask: MachPortSystem.TapConfiguration.keyboardEventMask | (1 << NSEvent.EventType.systemDefined.rawValue)), syntheticSignature: $0, handler: $1, onDisruption: $2)
-  }, frontmost: @escaping () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
-  canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
-  hasAccess: @escaping () -> Bool = { CGPreflightListenEventAccess() && AXIsProcessTrusted() },
-  secureInput: @escaping () -> Bool = { IsSecureEventInputEnabled() },
-  frontWindow: @escaping (pid_t) -> CGWindowID? = { pid in
-    // Snapshot stacking order without asking the target app for AX data inside the tap.
-    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-    return rows?.first {
-      $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
-    }?[kCGWindowNumber as String] as? CGWindowID
-  },
-  postReplay: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) },
-  playbackDelivery: @escaping () -> HostInput.KeystrokeDelivery = { .systemWide },
-  postPlaybackEvent: @escaping (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery) -> Void = { event, target, delivery in
-    switch delivery {
-    case .systemWide: event.post(tap: .cghidEventTap)
-    case .originalApp: event.postToPid(target.processIdentifier)
-    }
-  }) {
+  init(
+    makeRemapTap: @escaping RemapTapFactory = {
+      .init(
+        configuration: .init(
+          eventMask: MachPortSystem.TapConfiguration
+            .keyboardEventMask | (1 << NSEvent.EventType.systemDefined.rawValue)
+        ),
+        syntheticSignature: $0,
+        handler: $1,
+        onDisruption: $2
+      )
+    },
+    frontmost: @escaping () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+    canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+    hasAccess: @escaping () -> Bool = { CGPreflightListenEventAccess() && AXIsProcessTrusted() },
+    secureInput: @escaping () -> Bool = { IsSecureEventInputEnabled() },
+    frontWindow: @escaping (pid_t) -> CGWindowID? = { pid in
+      // Snapshot stacking order without asking the target app for AX data inside the tap.
+      let rows = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements],
+        kCGNullWindowID
+      ) as? [[String: Any]]
+      return rows?.first {
+        $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+      }?[kCGWindowNumber as String] as? CGWindowID
+    },
+    postReplay: @escaping (CGEvent, pid_t) -> Void = { $0.postToPid($1) },
+    playbackDelivery: @escaping () -> HostInput.KeystrokeDelivery = { .systemWide },
+    postPlaybackEvent: @escaping (CGEvent, NSRunningApplication, HostInput.KeystrokeDelivery)
+      -> Void = { event, target, delivery in
+        switch delivery {
+        case .systemWide: event.post(tap: .cghidEventTap)
+        case .originalApp: event.postToPid(target.processIdentifier)
+        }
+      }
+  ) {
     self.frontmost = frontmost
     self.makeRemapTap = makeRemapTap
     self.canPost = canPost
@@ -161,16 +187,28 @@ final class KeyboardActivation {
 
   var isRemappingTapEnabled: Bool { isRemapping && tap?.isEnabled == true }
 
-  static func sharedShellRule(_ rule: KeyboardTriggers.Rule, binding: ConfigurationFile.ImportedKeyboardRoute, requiresOwner: Bool = false) -> KeyboardTriggers.Rule {
+  static func sharedShellRule(
+    _ rule: KeyboardTriggers.Rule,
+    binding: ConfigurationFile.ImportedKeyboardRoute,
+    requiresOwner: Bool = false
+  ) -> KeyboardTriggers.Rule {
     guard !rule.isAvailable, binding.claimsSharedPrefix == true,
           rule.holdDuration == binding.prefixHoldMilliseconds.map({ .milliseconds($0) }),
-          rule.allowedBundleIdentifiers == Set(binding.allowedBundles), rule.disallowedBundleIdentifiers == Set(binding.excludedBundleIdentifiers ?? []),
-          rule.signature == binding.keys.first?.signature, rule.continuation == binding.keys.dropFirst().map(\.signature) else { return rule }
+          rule.allowedBundleIdentifiers == Set(binding.allowedBundles),
+          rule.disallowedBundleIdentifiers == Set(binding.excludedBundleIdentifiers ?? []),
+          rule.signature == binding.keys.first?.signature,
+          rule.continuation == binding.keys.dropFirst().map(\.signature) else { return rule }
 
-    return .init(workflowID: rule.workflowID, signature: rule.signature,
-                 allowedBundleIdentifiers: rule.allowedBundleIdentifiers, disallowedBundleIdentifiers: rule.disallowedBundleIdentifiers,
-                 continuation: rule.continuation, allowRepeat: false, holdDuration: rule.holdDuration,
-                 requiresOwnedPrefix: requiresOwner || !rule.allowedBundleIdentifiers.isEmpty)
+    return .init(
+      workflowID: rule.workflowID,
+      signature: rule.signature,
+      allowedBundleIdentifiers: rule.allowedBundleIdentifiers,
+      disallowedBundleIdentifiers: rule.disallowedBundleIdentifiers,
+      continuation: rule.continuation,
+      allowRepeat: false,
+      holdDuration: rule.holdDuration,
+      requiresOwnedPrefix: requiresOwner || !rule.allowedBundleIdentifiers.isEmpty
+    )
   }
 
   func replace(
@@ -202,7 +240,10 @@ final class KeyboardActivation {
       if case .repeatLastWorkflow = workflow.commands[0].content { repeatWorkflowIDs.insert(workflow.id) }
     }
     if let document, let location = shellLocation, location.isDefault, let runShell,
-       let revision = ShellBindingRevision(files: [location.url, InlineShellApproval.keyboardApprovalURL(at: location)]),
+       let revision = ShellBindingRevision(files: [
+         location.url,
+         InlineShellApproval.keyboardApprovalURL(at: location)
+       ]),
        let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() {
       for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
         if let prefixes = review.binding?.scopedScriptPrefixes {
@@ -221,7 +262,8 @@ final class KeyboardActivation {
     let configuredSequences = file.keyboardSequenceActivations()
     let sequences = configuredSequences.filter { !$0.sequence.consumesInput || canReplay }
     needsPosting = sequences.count != configuredSequences.count
-    guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes || !shellReviews.isEmpty else { return }
+    guard !routes.isEmpty || !sequences.isEmpty || file.hasImportedKeyboardRoutes || !shellReviews.isEmpty
+    else { return }
 
     let standalone = !isRemapping
     guard checkPermissions() else {
@@ -247,7 +289,10 @@ final class KeyboardActivation {
       playbackRoutes = approved.filter(\.value.usesPlaybackEdges)
       if let configuration = file.configurations.first {
         requiredModes = approved.compactMapValues { route in
-          (route.disableModeID ?? route.requiredModeID ?? route.desktopFallback?.inactiveModeID).map { .init(configurationID: configuration.id, modeID: $0) }
+          (route.disableModeID ?? route.requiredModeID ?? route.desktopFallback?.inactiveModeID).map { .init(
+            configurationID: configuration.id,
+            modeID: $0
+          ) }
         }
         inactiveModeIDs = Set(approved.compactMap { $0.value.desktopFallback != nil ? $0.key : nil })
         for (id, route) in approved {
@@ -259,29 +304,49 @@ final class KeyboardActivation {
         self.modeActivation = modeActivation
       }
       resizeIDs = Set(approved.compactMap { $0.value.reviewedResize != nil ? $0.key : nil })
-      pinnedWindowIDs = Set(approved.compactMap { $0.value.reviewedButton != nil || $0.value.buttonPredicate != nil || $0.value.reviewedTidy != nil || $0.value.sheetHandoff != nil ? $0.key : nil })
+      pinnedWindowIDs = Set(
+        approved
+          .compactMap {
+            $0.value.reviewedButton != nil || $0.value.buttonPredicate != nil || $0.value.reviewedTidy != nil || $0
+              .value
+              .sheetHandoff != nil ? $0.key : nil }
+      )
       pinnedWindowIDs.formUnion(resizeIDs)
       macroIDs = Set(approved.compactMap { $0.value.navigationMacro != nil ? $0.key : nil })
       pinnedWindowIDs.formUnion(macroIDs)
       staticTextIDs = Set(approved.compactMap { $0.value.reviewedButton?.role == .staticText ? $0.key : nil })
       guardedInputIDs = Set(approved.compactMap { id, route in
-        route.wrapperOpen != nil || route.relocatedOpen != nil || route.focusBridge != nil || route.spaceBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route.menuPassthrough == true || route.sharedMenuLeaf == true ||
-          route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route.sharedOpenNotification != nil || route.sharedOpenNotificationDetails != nil ||
+        route.wrapperOpen != nil || route.relocatedOpen != nil || route.focusBridge != nil || route
+          .spaceBridge != nil || route.textDigest != nil || route.keyboardPairDigest != nil || route
+          .menuPassthrough == true || route.sharedMenuLeaf == true ||
+          route.isStandalonePlayback || route.guardedSharedPlayback == true || route.sharedDismissal != nil || route
+          .sharedOpenNotification != nil || route.sharedOpenNotificationDetails != nil ||
           route.modeSwitch != nil || route.windowSwitcherDigest != nil ||
-          ((route.systemAction != nil || route.prefixHoldMilliseconds != nil) && route.claimsSharedPrefix == true) ? id : nil
+          ((route.systemAction != nil || route.prefixHoldMilliseconds != nil) && route.claimsSharedPrefix == true) ?
+          id :
+          nil
       })
-      menuIDs = Set(file.configurations
-        .flatMap(\.groups)
-        .flatMap(\.workflows)
-        .filter { approved[$0.id]?.isStandaloneHide == true || approved[$0.id]?.applicationMenu != nil || approved[$0.id]?.menuNoticeDigest != nil || (approved[$0.id] != nil && $0.originalMenuBar != nil) }
-        .map(\.id))
+      menuIDs = Set(
+        file.configurations
+          .flatMap(\.groups)
+          .flatMap(\.workflows)
+          .filter {
+            approved[$0.id]?.isStandaloneHide == true || approved[$0.id]?.applicationMenu != nil || approved[$0.id]?
+              .menuNoticeDigest != nil || (approved[$0.id] != nil && $0.originalMenuBar != nil) }
+          .map(\.id)
+      )
       repeatableInputIDs = Set(approved.compactMap { id, route in
-        route.dispatchesRepeat == true && (guardedInputIDs.contains(id) || route.menuHoldDuration != nil || route.reviewedResize != nil ||
-          (menuIDs.contains(id) && route.guardedIncomingPaths != nil)) ? id : nil
+        route
+          .dispatchesRepeat == true &&
+          (guardedInputIDs.contains(id) || route.menuHoldDuration != nil || route.reviewedResize != nil ||
+            (menuIDs.contains(id) && route.guardedIncomingPaths != nil)) ? id : nil
       })
       guardedInputIDs.formUnion(repeatableInputIDs)
       menuContinuations = approved.compactMapValues(\.requiredSharedContinuations)
-      let sharedRoots = Set(approved.values.filter { $0.claimsSharedPrefix == true }.compactMap { $0.keys.first?.signature })
+      let sharedRoots = Set(
+        approved.values.filter { $0.claimsSharedPrefix == true }
+          .compactMap { $0.keys.first?.signature }
+      )
       sharedRules.removeAll { !sharedRoots.contains($0.signature) }
       for (index, rule) in sharedRules.enumerated() {
         guard let review = sharedShellReviews[rule.workflowID], let route = review.binding else { continue }
@@ -289,11 +354,18 @@ final class KeyboardActivation {
         if route.isolatedShellContinuations != nil {
           sharedRules.append(contentsOf: route.isolatedShellRules(for: rule))
         } else {
-          sharedRules[index] = Self.sharedShellRule(rule, binding: route, requiresOwner: review.requiresPinnedKeyboardTarget)
+          sharedRules[index] = Self.sharedShellRule(
+            rule,
+            binding: route,
+            requiresOwner: review.requiresPinnedKeyboardTarget
+          )
         }
       }
       let sharedIDs = Set(sharedRules.filter(\.isAvailable).map(\.workflowID))
-      let timed = approved.filter { $0.value.claimsSharedPrefix != true && ($0.value.prefixHoldMilliseconds != nil || $0.value.leaderKey == true) }
+      let timed = approved
+        .filter {
+          $0.value.claimsSharedPrefix != true && ($0.value.prefixHoldMilliseconds != nil || $0.value.leaderKey == true)
+        }
       for (id, route) in timed where route.leaderKey == true {
         guard canReplay else {
           needsPosting = true
@@ -302,11 +374,21 @@ final class KeyboardActivation {
 
         let root = route.keys[0].signature.workflowSignature
         heldRoots.insert(root)
-        importedLeaders.append(.init(workflowID: id, signature: root, allowedBundleIdentifiers: Set(route.allowedBundles),
-                                     continuation: route.keys.dropFirst().map(\.signature.workflowSignature), allowRepeat: false, leaderKey: true))
+        importedLeaders.append(.init(
+          workflowID: id,
+          signature: root,
+          allowedBundleIdentifiers: Set(route.allowedBundles),
+          continuation: route.keys.dropFirst().map(\.signature.workflowSignature),
+          allowRepeat: false,
+          leaderKey: true
+        ))
       }
       importedHoldRoots = Set(timed.values.compactMap { $0.keys.first?.signature })
-      guardedHoldRoots = Dictionary(grouping: timed.values.filter { $0.requiredSharedPrecedingKey != nil || $0.guardedPrecedingKeys != nil }) { $0.keys[0].signature.workflowSignature }
+      guardedHoldRoots = Dictionary(
+        grouping: timed.values
+          .filter { $0.requiredSharedPrecedingKey != nil || $0.guardedPrecedingKeys != nil }
+      ) {
+        $0.keys[0].signature.workflowSignature }
       importedHoldIDs = Set(timed.keys)
       for workflow in file.configurations.flatMap(\.groups).flatMap(\.workflows) {
         if sharedIDs.contains(workflow.id), approved[workflow.id] != nil { sharedDestinations[workflow.id] = workflow }
@@ -315,8 +397,12 @@ final class KeyboardActivation {
            route.dispatchesRepeat != true,
            workflow.commands.count == 1,
            case let .windowFocus(command) = workflow.commands[0].content,
-           [.moveFocusToNextWindowOnLeft, .moveFocusToNextWindowOnRight,
-            .moveFocusToNextWindowUpwards, .moveFocusToNextWindowDownwards].contains(command.kind) {
+           [
+             .moveFocusToNextWindowOnLeft,
+             .moveFocusToNextWindowOnRight,
+             .moveFocusToNextWindowUpwards,
+             .moveFocusToNextWindowDownwards
+           ].contains(command.kind) {
           heldFocusIDs.insert(workflow.id)
         }
         guard let route = approved[workflow.id], route.keys.count == 1, route.allowedBundles.isEmpty,
@@ -326,14 +412,24 @@ final class KeyboardActivation {
         if modeOverrides[workflow.id] == nil { desktopIDs.insert(workflow.id) }
       }
       if !sharedDestinations.isEmpty {
-        sharedSession = .init(matcher: .init(rules: sharedRules), timeout: Self.sequenceTimeout, replayEarlyRollover: true)
+        sharedSession = .init(
+          matcher: .init(rules: sharedRules),
+          timeout: Self.sequenceTimeout,
+          replayEarlyRollover: true
+        )
       }
       let protectedPaths = approved.compactMap { id, route -> KeyboardTriggers.Rule? in
         guard let path = route.newWindowIncomingPath, let first = path.first else { return nil }
 
-        return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
-                     continuation: path.dropFirst().map(\.signature), passthrough: true, allowRepeat: false,
-                     retainWhileModifierHeld: true)
+        return .init(
+          workflowID: id,
+          signature: first.signature,
+          allowedBundleIdentifiers: Set(route.allowedBundles),
+          continuation: path.dropFirst().map(\.signature),
+          passthrough: true,
+          allowRepeat: false,
+          retainWhileModifierHeld: true
+        )
       }
       if !protectedPaths.isEmpty {
         newWindowIncomingSession = .init(matcher: .init(rules: protectedPaths), timeout: Self.sequenceTimeout)
@@ -342,8 +438,14 @@ final class KeyboardActivation {
         if let bridge = route.focusBridge, !bridge.incoming.isEmpty, let key = route.keys.first {
           guardedStandaloneIDs.insert(id)
           return bridge.incoming.map { edge in
-            .init(workflowID: id, signature: edge.prefix.signature, allowedBundleIdentifiers: Set([edge.bundle].compactMap(\.self)),
-                  continuation: [key.signature], passthrough: true, allowRepeat: false)
+            .init(
+              workflowID: id,
+              signature: edge.prefix.signature,
+              allowedBundleIdentifiers: Set([edge.bundle].compactMap(\.self)),
+              continuation: [key.signature],
+              passthrough: true,
+              allowRepeat: false
+            )
           }
         }
         guard let paths = route.guardedIncomingPaths else { return [] }
@@ -352,9 +454,15 @@ final class KeyboardActivation {
         return paths.compactMap { path in
           guard let first = path.first else { return nil }
 
-          return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
-                       disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
-                       continuation: path.dropFirst().map(\.signature), passthrough: true, allowRepeat: false)
+          return .init(
+            workflowID: id,
+            signature: first.signature,
+            allowedBundleIdentifiers: Set(route.allowedBundles),
+            disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
+            continuation: path.dropFirst().map(\.signature),
+            passthrough: true,
+            allowRepeat: false
+          )
         }
       }
       if !incoming.isEmpty {
@@ -394,7 +502,10 @@ final class KeyboardActivation {
     }
     let rules = fnAliases + singleRoutes.map { rule(for: $0.0, flags: $0.1) }
     let sequenceRules = sequences.compactMap { route -> KeyboardTriggers.Rule? in
-      let signatures = route.sequence.chords.map { KeyboardTriggers.Signature(keyCode: $0.keyCode, workflowModifiers: $0.modifiers) }
+      let signatures = route.sequence.chords.map { KeyboardTriggers.Signature(
+        keyCode: $0.keyCode,
+        workflowModifiers: $0.modifiers
+      ) }
       guard let first = signatures.first else { return nil }
 
       if route.sequence.heldLeader == true { heldRoots.insert(first) }
@@ -404,14 +515,27 @@ final class KeyboardActivation {
         allowedBundleIdentifiers: route.sequence.bundleIdentifier.map { [$0] } ?? [],
         disallowedBundleIdentifiers: route.excludedBundleIdentifiers,
         continuation: Array(signatures.dropFirst()),
-        passthrough: !route.sequence.consumesInput, allowRepeat: false, holdDuration: route.sequence.minimumHoldMilliseconds.map { .milliseconds($0) },
+        passthrough: !route.sequence.consumesInput, allowRepeat: false,
+        holdDuration: route.sequence.minimumHoldMilliseconds.map { .milliseconds($0) },
         leaderKey: route.sequence.heldLeader == true,
       )
     }
     let allRules = rules + sequenceRules + importedLeaders
-    let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in route.peek.map { (route.workflowID, $0) } })
-    binding = (MatchingSession(rules: allRules), !shellReviews.isEmpty || rebinding.isInstalled || importedSession != nil || sharedSession != nil || !original.routes.isEmpty || allRules.contains { !$0.passthrough }, peeks, pressPeek, releasePeek, run, runMatchedMenu, runWindow)
-    if !sequences.isEmpty || !peeks.isEmpty || importedSession != nil || sharedSession != nil || rebinding.isInstalled || !shellReviews.isEmpty {
+    let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in
+      route.peek.map { (route.workflowID, $0) } })
+    binding = (
+      MatchingSession(rules: allRules),
+      !shellReviews.isEmpty || rebinding.isInstalled || importedSession != nil || sharedSession != nil || !original
+        .routes.isEmpty || allRules.contains { !$0.passthrough },
+      peeks,
+      pressPeek,
+      releasePeek,
+      run,
+      runMatchedMenu,
+      runWindow
+    )
+    if !sequences.isEmpty || !peeks.isEmpty || importedSession != nil || sharedSession != nil || rebinding
+      .isInstalled || !shellReviews.isEmpty {
       applicationObserver = NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
       ) { [weak self] notification in
@@ -420,7 +544,8 @@ final class KeyboardActivation {
           self?.shellPrefix = nil
           self?.directPresses = nil
           self?.sharedShellTarget = nil
-          if self?.binding?.matcher.retainsAcrossFocus == true || self?.sharedSession?.retainsAcrossFocus == true { self?.resetImportedHold() }
+          if self?.binding?.matcher.retainsAcrossFocus == true || self?.sharedSession?
+            .retainsAcrossFocus == true { self?.resetImportedHold() }
           else { self?.abandonSequence(replay: false) }
           self?.heldQueue.removeAll()
           self?.heldRepeats.removeAll()
@@ -439,19 +564,31 @@ final class KeyboardActivation {
     }
   }
 
-  static func importedSession(file: ConfigurationFile, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> KeyboardTriggers.OriginalKeyboardSession? {
+  static func importedSession(
+    file: ConfigurationFile,
+    layout: KeyCodeSystem.Layout.LegacyShortcutLookup
+  ) -> KeyboardTriggers.OriginalKeyboardSession? {
     importedSession(routes: file.approvedImportedKeyboardRoutes(layout: layout))
   }
 
-  private static func importedSession(routes: [String: ConfigurationFile.ImportedKeyboardRoute]) -> KeyboardTriggers.OriginalKeyboardSession? {
+  private static func importedSession(routes: [String: ConfigurationFile.ImportedKeyboardRoute]) -> KeyboardTriggers
+    .OriginalKeyboardSession? {
     let rules = routes.compactMap { id, route -> KeyboardTriggers.Rule? in
-      guard route.modeLaunch == nil, route.claimsSharedPrefix != true, route.leaderKey != true, route.replacement == nil, let first = route.keys.first else { return nil }
+      guard route.modeLaunch == nil, route.claimsSharedPrefix != true, route.leaderKey != true,
+            route.replacement == nil,
+            let first = route.keys.first else { return nil }
 
-      return .init(workflowID: id, signature: first.signature, allowedBundleIdentifiers: Set(route.allowedBundles),
-                   disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
-                   continuation: route.keys.dropFirst().map(\.signature), passthrough: route.menuPassthrough == true || route.disableModeID != nil, allowRepeat: false,
-                   holdDuration: route.prefixHoldMilliseconds.map { .milliseconds($0) },
-                   keepLastPartialMatch: route.prefixHoldMilliseconds != nil && route.generatedKeyboardSequence != nil)
+      return .init(
+        workflowID: id,
+        signature: first.signature,
+        allowedBundleIdentifiers: Set(route.allowedBundles),
+        disallowedBundleIdentifiers: Set(route.excludedBundleIdentifiers ?? []),
+        continuation: route.keys.dropFirst().map(\.signature),
+        passthrough: route.menuPassthrough == true || route.disableModeID != nil,
+        allowRepeat: false,
+        holdDuration: route.prefixHoldMilliseconds.map { .milliseconds($0) },
+        keepLastPartialMatch: route.prefixHoldMilliseconds != nil && route.generatedKeyboardSequence != nil
+      )
     }
     return rules.isEmpty ? nil : .init(rules: rules)
   }
@@ -476,7 +613,14 @@ final class KeyboardActivation {
         let forwards = MainActor.assumeIsolated {
           guard let self, self.tapGeneration == generation else { return true }
 
-          return self.handle(event, remap: remap, forwardsContinuation: forwardsContinuation, finishMatch: finishMatch, ownedTabDown: ownedTabDown, requiresRemapping: true)
+          return self.handle(
+            event,
+            remap: remap,
+            forwardsContinuation: forwardsContinuation,
+            finishMatch: finishMatch,
+            ownedTabDown: ownedTabDown,
+            requiresRemapping: true
+          )
         }
         return forwards ? .passThrough : .suppress
       },
@@ -578,7 +722,8 @@ final class KeyboardActivation {
   ) -> Bool {
     // The EventTap already excludes its signature. Also bypass events posted
     // by other Service input executors, which can use different signatures.
-    guard event.event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(ProcessInfo.processInfo.processIdentifier)
+    guard event.event
+      .getIntegerValueField(.eventSourceUnixProcessID) != Int64(ProcessInfo.processInfo.processIdentifier)
     else { return true }
     guard remap(event) else { return false }
 
@@ -604,7 +749,8 @@ final class KeyboardActivation {
     let rawSignature = Self.signature(for: event)
     let physicalFlags = event.event.flags
     if event.type == .keyUp, shellPress == PeekKey(event) { shellPress = nil }
-    let physicalDown = event.type == .keyDown && !event.isRepeat && event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0
+    let physicalDown = event.type == .keyDown && !event.isRepeat && event.event
+      .getIntegerValueField(.eventSourceUnixProcessID) == 0
     if physicalDown, leaderDeadline != nil { drainExpiredLeader() }
     let incomingShell = shellPrefix.flatMap { $0.started.duration(to: .now) < Self.sequenceTimeout ? $0 : nil }
     let incomingTarget = sharedShellTarget
@@ -626,10 +772,14 @@ final class KeyboardActivation {
 
       // Tab-as-Fn decorates Return as keypad Enter. Match the physical continuation without changing forwarded events.
       let translatedReturn = session.pendingChordCount > 0 && event.keyCode == kVK_Return &&
-        event.logicalKeyCode == kVK_ANSI_KeypadEnter && event.event.flags == physicalFlags.union([.maskSecondaryFn, .maskNumericPad])
+        event.logicalKeyCode == kVK_ANSI_KeypadEnter && event.event.flags == physicalFlags.union([
+          .maskSecondaryFn,
+          .maskNumericPad
+        ])
       let flags = translatedReturn ? physicalFlags.union(.maskSecondaryFn) : event.event.flags
       guard !forwardsContinuation(), !requiresRemapping || isRemapping,
-            let app = frontmost(), isPhysicalPrefixEvent(event, app: app, translatedReturn: translatedReturn), hasAccess(),
+            let app = frontmost(), isPhysicalPrefixEvent(event, app: app, translatedReturn: translatedReturn),
+            hasAccess(),
             Self.trustedModifiers(physicalFlags, mapped: flags),
             pending == nil || session.retainsAcrossFocus, peek == nil, importedSession?.hasPendingPrefix != true,
             binding?.matcher.pendingChordCount == 0,
@@ -644,24 +794,31 @@ final class KeyboardActivation {
 
       let now = startedAt.duration(to: .now)
       let keyboardType = event.event.getIntegerValueField(.keyboardEventKeyboardType)
-      let sameTarget = incomingTarget?.app == app && incomingTarget?.app.isTerminated == false && incomingTarget?.keyboardType == keyboardType
+      let sameTarget = incomingTarget?.app == app && incomingTarget?.app.isTerminated == false && incomingTarget?
+        .keyboardType == keyboardType
       if session.heldPrefixSignature != nil, !sameTarget || !canPost() { session.reset() }
       var isIncomingWindowKey = false
-      if commitMiss, case .exact = newWindowIncomingSession?.receive(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) {
+      if commitMiss, case .exact = newWindowIncomingSession?.receive(
+        signature,
+        at: now,
+        frontmostBundleIdentifier: app.bundleIdentifier
+      ) {
         isIncomingWindowKey = true
       }
       var buttonWindow: CGWindowID?
-      let decision = session.receiveDecision(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) { [self] id in
-        guard pinnedWindowIDs.contains(id) else { return canRunSharedDestination(id) }
-        guard pending == nil, binding?.runWindow != nil, let route = sharedDestinations[id]?.importedKeyboardRoute,
-              app.launchDate != nil || route.reviewedTidy != nil,
-              let bundle = app.bundleIdentifier, route.matchesScope(bundle) else { return false }
+      let decision = session
+        .receiveDecision(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) { [self] id in
+          guard pinnedWindowIDs.contains(id) else { return canRunSharedDestination(id) }
+          guard pending == nil, binding?.runWindow != nil, let route = sharedDestinations[id]?.importedKeyboardRoute,
+                app.launchDate != nil || route.reviewedTidy != nil,
+                let bundle = app.bundleIdentifier, route.matchesScope(bundle) else { return false }
 
-        if buttonWindow == nil { buttonWindow = frontWindow(app.processIdentifier) ?? 0 }
-        return buttonWindow != 0 && frontmost() == app
-      }
+          if buttonWindow == nil { buttonWindow = frontWindow(app.processIdentifier) ?? 0 }
+          return buttonWindow != 0 && frontmost() == app
+        }
       if translatedReturn {
-        guard case let .exact(id) = decision.match, sharedDestinations[id]?.importedKeyboardRoute?.sharedOpenNotification != nil else {
+        guard case let .exact(id) = decision.match,
+              sharedDestinations[id]?.importedKeyboardRoute?.sharedOpenNotification != nil else {
           sharedSession?.reset()
           return false
         }
@@ -679,15 +836,18 @@ final class KeyboardActivation {
       sharedSession = session
       if sameTarget { replay(decision.replayTaps, to: app) }
       // Owned-only tab leaves are skipped by the matcher's partial availability check.
-      if decision.match == .partial, session.pendingChordCount == 1, buttonWindow == nil, let bundle = app.bundleIdentifier,
+      if decision.match == .partial, session.pendingChordCount == 1, buttonWindow == nil,
+         let bundle = app.bundleIdentifier,
          pinnedWindowIDs.contains(where: { id in
-           guard let route = sharedDestinations[id]?.importedKeyboardRoute, route.sheetHandoff?.tabTitle != nil else { return false }
+           guard let route = sharedDestinations[id]?.importedKeyboardRoute,
+                 route.sheetHandoff?.tabTitle != nil else { return false }
 
            return route.keys.first?.signature == signature && route.matchesScope(bundle)
          }) {
         buttonWindow = frontWindow(app.processIdentifier)
       }
-      if decision.match == .partial || session.heldPrefixSignature != nil, session.pendingChordCount == 1 || sameTarget {
+      if decision.match == .partial || session.heldPrefixSignature != nil,
+         session.pendingChordCount == 1 || sameTarget {
         sharedShellTarget = (app, keyboardType, decision.match == .partial ? buttonWindow : incomingTarget?.window)
       }
       if case let .exact(id) = decision.match { matchedForDiagnostics = id }
@@ -703,15 +863,19 @@ final class KeyboardActivation {
         if pinnedWindowIDs.contains(id) {
           // Tidy cannot arm its prefix. Its display anchor is the focused window at completion.
           let tidy = sharedDestinations[id]?.importedKeyboardRoute?.reviewedTidy != nil
-          guard sameTarget, let window = tidy ? buttonWindow : incomingTarget?.window, window != 0, window == buttonWindow,
+          guard sameTarget, let window = tidy ? buttonWindow : incomingTarget?.window, window != 0,
+                window == buttonWindow,
                 let runWindow = binding?.runWindow else { return true }
 
           enqueue(id, pid: app.processIdentifier) { id, _ in await runWindow(id, app, window) }
         } else if let review = sharedShellReviews[id] {
-          guard sameTarget, let runShell, let bundle = app.bundleIdentifier, review.binding?.matchesScope(bundle) == true else { return true }
+          guard sameTarget, let runShell, let bundle = app.bundleIdentifier,
+                review.binding?.matchesScope(bundle) == true else { return true }
 
           enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
-            guard !review.requiresPinnedKeyboardTarget || (app.launchDate != nil && !app.isTerminated && self?.frontmost() == app) else { return }
+            guard !review
+              .requiresPinnedKeyboardTarget || (app.launchDate != nil && !app.isTerminated && self?.frontmost() == app)
+            else { return }
 
             await runShell(id, pid, review)
           }
@@ -772,9 +936,14 @@ final class KeyboardActivation {
       // Passthrough menus own repeats, but never the physical release.
       let menuRepeat = event.type == .keyDown && event.isRepeat && PeekKey(event).map { heldRepeats[$0] != nil } == true
       if let code = UInt16(exactly: event.keyCode),
-         leader.suppressPairEvent(event.type, keyCode: code, isRepeat: event.isRepeat,
-                                  keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
-                                  sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)) || menuRepeat {
+         leader.suppressPairEvent(
+           event.type,
+           keyCode: code,
+           isRepeat: event.isRepeat,
+           keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
+           sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID)
+         ) ||
+         menuRepeat {
         if let key = PeekKey(event), let repeatBinding = heldRepeats[key] {
           if event.type == .keyUp || frontmost() != repeatBinding.target || secureInput() {
             heldRepeats.removeValue(forKey: key)
@@ -824,7 +993,8 @@ final class KeyboardActivation {
             sharedShellTarget = nil
             if forwards, !forwardsContinuation(), !requiresRemapping || isRemapping,
                let target = incomingTarget?.app, let release, hasAccess(), isPhysicalHoldEvent(event, app: target),
-               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), event.event.flags.rawValue == prefix.flags {
+               Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
+               event.event.flags.rawValue == prefix.flags {
               replay(release.replayTaps, to: target)
             }
           }
@@ -844,7 +1014,10 @@ final class KeyboardActivation {
       }
       let forwards = remap(event)
       if physicalDown, !shellReviews.isEmpty || !guardedHoldRoots.isEmpty {
-        precedingSignature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
+        precedingSignature = KeyboardTriggers.Signature(
+          eventKeyCode: event.logicalKeyCode,
+          flags: event.event.flags.rawValue
+        )
       }
       if !forwards {
         if rebinding.isDraining { rebinding.discardPair(for: event) }
@@ -860,7 +1033,10 @@ final class KeyboardActivation {
       if importedSession?.hasHeldPrefix == true {
         guard !forwardsContinuation(), !requiresRemapping || isRemapping,
               let app = frontmost(), isPhysicalHoldEvent(event, app: app), physicalFlags == event.event.flags,
-              let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
+              let signature = KeyboardTriggers.Signature(
+                eventKeyCode: event.logicalKeyCode,
+                flags: event.event.flags.rawValue
+              )
         else {
           resetImportedHold()
           return nil
@@ -881,16 +1057,27 @@ final class KeyboardActivation {
       // Observe even a prefix consumed by the shared matcher, without claiming its input.
       if incomingSession != nil, event.event.type == .keyDown, !event.isRepeat,
          let key = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue) {
-        let match = incomingSession?.receive(key, at: startedAt.duration(to: .now), frontmostBundleIdentifier: frontmost()?.bundleIdentifier)
+        let match = incomingSession?.receive(
+          key,
+          at: startedAt.duration(to: .now),
+          frontmostBundleIdentifier: frontmost()?.bundleIdentifier
+        )
         if case .exact = match { isContinuation = true }
         else { isContinuation = (incomingSession?.pendingChordCount ?? 0) > 1 }
       }
       if matchShared(event, true) { return finishMatch(event, false) }
       if rebinding.isInstalled || rebinding.isDraining {
-        let disposition = rebinding.receive(event, bundle: frontmost()?.bundleIdentifier,
-                                            secure: secureInput(), modeActivation: modeActivation,
-                                            mayBegin: !isContinuation && !forwardsContinuation() && (!requiresRemapping || isRemapping) && pending == nil && peek == nil && binding?.matcher.pendingChordCount == 0
-                                              && importedSession?.hasPendingPrefix != true && originalLayout?.isCurrent == true)
+        let disposition = rebinding.receive(
+          event,
+          bundle: frontmost()?.bundleIdentifier,
+          secure: secureInput(),
+          modeActivation: modeActivation,
+          mayBegin: !isContinuation && !forwardsContinuation() &&
+            (!requiresRemapping || isRemapping) && pending == nil && peek == nil &&
+            binding?.matcher.pendingChordCount == 0
+            && importedSession?.hasPendingPrefix != true && originalLayout?
+            .isCurrent == true
+        )
         switch disposition {
         case let .dispatchRepeat(down):
           down.post(tap: .cghidEventTap)
@@ -920,7 +1107,12 @@ final class KeyboardActivation {
     }) { event in
       // A fail-open remap may have stopped its tap during the callback.
       if !forwardsContinuation(), !requiresRemapping || isRemapping {
-        if !event.isRepeat, let runShell, let match = shellMatch(event, physicalFlags: physicalFlags, prefix: incomingShell, isContinuation: isContinuation) {
+        if !event.isRepeat, let runShell, let match = shellMatch(
+          event,
+          physicalFlags: physicalFlags,
+          prefix: incomingShell,
+          isContinuation: isContinuation
+        ) {
           guard case let .run(id, app, review) = match else {
             matchesForward = finishMatch(event, false)
             return
@@ -975,11 +1167,24 @@ final class KeyboardActivation {
           matchesForward = finishMatch(event, false)
           return
         }
-        let forwards = match(event, rawSignature: rawSignature, physicalFlags: physicalFlags, isContinuation: isContinuation)
+        let forwards = match(
+          event,
+          rawSignature: rawSignature,
+          physicalFlags: physicalFlags,
+          isContinuation: isContinuation
+        )
         matchesForward = finishMatch(event, forwards)
-        if rebinding.observesForwardedPresses, forwards, matchesForward, physicalDown, !isContinuation, let app = frontmost() {
-          rebinding.observeForwardedPress(event, bundle: app.bundleIdentifier, modeActivation: modeActivation,
-                                          eligible: physicalFlags == event.event.flags && isPhysicalPrefixEvent(event, app: app))
+        if rebinding.observesForwardedPresses, forwards, matchesForward, physicalDown, !isContinuation,
+           let app = frontmost() {
+          rebinding.observeForwardedPress(
+            event,
+            bundle: app.bundleIdentifier,
+            modeActivation: modeActivation,
+            eligible: physicalFlags == event.event.flags && isPhysicalPrefixEvent(
+              event,
+              app: app
+            )
+          )
         }
         if event.type == .keyUp {
           importedSession?.keyUp()
@@ -989,7 +1194,10 @@ final class KeyboardActivation {
     }
     if let id = matchedForDiagnostics {
       matchedForDiagnostics = nil
-      RunDiagnostics.active?.record(forwards && matchesForward ? "matched forwarded" : "matched suppressed", workflow: id)
+      RunDiagnostics.active?.record(
+        forwards && matchesForward ? "matched forwarded" : "matched suppressed",
+        workflow: id
+      )
     }
     return forwards && matchesForward
   }
@@ -1006,7 +1214,12 @@ final class KeyboardActivation {
     return mapped == control || mapped == control.union(.maskSecondaryFn)
   }
 
-  private func shellMatch(_ event: MachPortSystem.InterceptedEvent, physicalFlags: CGEventFlags, prefix: ShellPrefix?, isContinuation: Bool) -> ShellMatch? {
+  private func shellMatch(
+    _ event: MachPortSystem.InterceptedEvent,
+    physicalFlags: CGEventFlags,
+    prefix: ShellPrefix?,
+    isContinuation: Bool
+  ) -> ShellMatch? {
     guard !shellReviews.isEmpty, event.type == .keyDown, event.logicalKeyCode == event.keyCode,
           Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
           let signature = KeyboardTriggers.Signature(eventKeyCode: event.keyCode, flags: event.event.flags.rawValue),
@@ -1016,7 +1229,8 @@ final class KeyboardActivation {
 
     let target = event.event.getIntegerValueField(.eventTargetUnixProcessID)
     guard target <= 0 || target == app.processIdentifier,
-          !secureInput(), hasAccess(), originalLayout?.isCurrent == true, shellBindingRevision?.isCurrent == true else { return nil }
+          !secureInput(), hasAccess(), originalLayout?.isCurrent == true,
+          shellBindingRevision?.isCurrent == true else { return nil }
 
     let matches = reviews.filter { $0.1.binding?.matchesScope(bundle) == true }
     if matches.first?.1.requiresPinnedKeyboardTarget == true {
@@ -1029,7 +1243,8 @@ final class KeyboardActivation {
 
       leader.own(keyCode: signature.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
       guard pending == nil, canRunShell?() == true,
-            let (id, review) = matches.first(where: { $0.1.binding?.keys.last?.signature == signature }) else { return .consume }
+            let (id, review) = matches.first(where: { $0.1.binding?.keys.last?.signature == signature })
+      else { return .consume }
 
       return .run(id, app, review)
     }
@@ -1043,7 +1258,8 @@ final class KeyboardActivation {
     }
     if review.copyHandoff != nil, !canPost() { return nil }
 
-    if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return nil }
+    if let previousShellKey,
+       route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return nil }
     if let prefix = route.scopedScriptPrefixes?[bundle], previousShellKey == prefix.signature,
        let previousShellTarget, previousShellTarget.app == app,
        previousShellTarget.time.duration(to: .now) < Self.sequenceTimeout { return nil }
@@ -1065,8 +1281,12 @@ final class KeyboardActivation {
     return .run(id, app, review)
   }
 
-  private func match(_ event: MachPortSystem.InterceptedEvent, rawSignature: KeyboardTriggers.Signature?,
-                     physicalFlags: CGEventFlags, isContinuation: Bool) -> Bool {
+  private func match(
+    _ event: MachPortSystem.InterceptedEvent,
+    rawSignature: KeyboardTriggers.Signature?,
+    physicalFlags: CGEventFlags,
+    isContinuation: Bool
+  ) -> Bool {
     guard let signature = Self.signature(for: event),
           let app = frontmost()
     else {
@@ -1077,8 +1297,12 @@ final class KeyboardActivation {
     let physical = PeekKey(event)
     let heldCandidate = pressedLeader != nil || heldRoots.contains(signature)
     if let bundle = app.bundleIdentifier,
-       let route = guardedHoldRoots[binding?.matcher.pressedLeader ?? signature]?.first(where: { $0.leaderKey == true && $0.matchesScope(bundle) }),
-       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(route.keys[0].signature, bundle: bundle) {
+       let route = guardedHoldRoots[binding?.matcher.pressedLeader ?? signature]?
+         .first(where: { $0.leaderKey == true && $0.matchesScope(bundle) }),
+       rawSignature != signature || !isPhysicalHoldEvent(event, app: app) || !canBeginGuardedHold(
+         route.keys[0].signature,
+         bundle: bundle
+       ) {
       abandonSequence(replay: false)
       return true
     }
@@ -1105,7 +1329,8 @@ final class KeyboardActivation {
          requiredModes[id] == nil, inactiveFallbacks[id] == nil,
          !pinnedWindowIDs.contains(id) || binding?.runWindow != nil,
          !guardedInputIDs.contains(id) || pinnedWindowIDs.contains(id) || (binding?.runMatchedMenu != nil && canPost()),
-         Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app), hasAccess() {
+         Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app),
+         hasAccess() {
         matchedForDiagnostics = id
         RunDiagnostics.active?.record("busy dropped", workflow: id)
         leader.own(keyCode: key.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
@@ -1123,7 +1348,11 @@ final class KeyboardActivation {
         matchedForDiagnostics = id
         nextDesktops.append(id)
         if let code = UInt16(exactly: event.keyCode) {
-          leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
+          leader.own(
+            keyCode: code,
+            keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
+            sourcePID: 0
+          )
         }
         return false
       }
@@ -1137,7 +1366,11 @@ final class KeyboardActivation {
         RunDiagnostics.active?.record("busy dropped", workflow: id)
         importedSession = session
         if let code = UInt16(exactly: event.keyCode) {
-          leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
+          leader.own(
+            keyCode: code,
+            keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
+            sourcePID: 0
+          )
         }
         return false
       }
@@ -1147,18 +1380,32 @@ final class KeyboardActivation {
 
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
     if pending == nil || continuingImportedHold,
-       let disposition = matchImported(event, app: app, physical: rawSignature == signature,
-                                       tabDecorated: tabDecorated, physicalFlags: physicalFlags, isContinuation: isContinuation)
+       let disposition = matchImported(
+         event,
+         app: app,
+         physical: rawSignature == signature,
+         tabDecorated: tabDecorated,
+         physicalFlags: physicalFlags,
+         isContinuation: isContinuation
+       )
     { return disposition == .passThrough }
     if pending == nil, binding?.matcher.pendingChordCount == 0, let run = binding?.run,
-       let id = original.claim(code: event.logicalKeyCode, flags: event.event.flags, bundleID: app.bundleIdentifier,
-                               layoutIsCurrent: originalLayout?.isCurrent == true) {
+       let id = original.claim(
+         code: event.logicalKeyCode,
+         flags: event.event.flags,
+         bundleID: app.bundleIdentifier,
+         layoutIsCurrent: originalLayout?.isCurrent == true
+       ) {
       enqueue(id, pid: app.processIdentifier, matching: app, run: run)
       return false
     }
     let now = sequenceNow()
-    guard let decision = binding?.matcher.decide(signature, at: startedAt.duration(to: now),
-                                                 pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+    guard let decision = binding?.matcher.decide(
+      signature,
+      at: startedAt.duration(to: now),
+      pid: app.processIdentifier,
+      bundleID: app.bundleIdentifier
+    )
     else { return true }
 
     if pending != nil, binding?.matcher.pressedLeader == nil {
@@ -1166,7 +1413,8 @@ final class KeyboardActivation {
       return true
     }
 
-    if decision.disposition == .suppress, decision.match != .unavailable, decision.match == .partial || !leader.prefix.isEmpty,
+    if decision.disposition == .suppress, decision.match != .unavailable,
+       decision.match == .partial || !leader.prefix.isEmpty,
        !canPost() {
       abandonSequence(replay: false)
       return true
@@ -1180,12 +1428,18 @@ final class KeyboardActivation {
     if case let .exact(id) = decision.match { matchedForDiagnostics = id }
     if case let .exact(id) = decision.match, let binding, let command = binding.peeks[id] {
       replay(leader.takePrefix(), to: previousTarget)
-      guard peek == nil, event.type == .keyDown, signature == rawSignature, let key = PeekKey(event), !secureInput() else {
+      guard peek == nil, event.type == .keyDown, signature == rawSignature, let key = PeekKey(event),
+            !secureInput() else {
         return true
       }
 
-      peek = Peek(key: key, at: event.event.timestamp, command: command,
-                  source: app, perform: binding.pressPeek)
+      peek = Peek(
+        key: key,
+        at: event.event.timestamp,
+        command: command,
+        source: app,
+        perform: binding.pressPeek
+      )
       return false
     }
     let unused = leader.receive(
@@ -1220,11 +1474,20 @@ final class KeyboardActivation {
     return decision.disposition == .passThrough
   }
 
-  private func matchImported(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication?, physical: Bool = false,
-                             tabDecorated: Bool = false, physicalFlags: CGEventFlags? = nil, isContinuation: Bool = false) -> KeyboardTriggers.Decision.Disposition? {
+  private func matchImported(
+    _ event: MachPortSystem.InterceptedEvent,
+    app: NSRunningApplication?,
+    physical: Bool = false,
+    tabDecorated: Bool = false,
+    physicalFlags: CGEventFlags? = nil,
+    isContinuation: Bool = false
+  ) -> KeyboardTriggers.Decision.Disposition? {
     guard importedSession != nil, binding?.matcher.pendingChordCount == 0,
           let app, originalLayout?.isCurrent == true,
-          let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: event.event.flags.rawValue)
+          let signature = KeyboardTriggers.Signature(
+            eventKeyCode: event.logicalKeyCode,
+            flags: event.event.flags.rawValue
+          )
     else {
       resetImportedHold()
       return nil
@@ -1233,13 +1496,22 @@ final class KeyboardActivation {
     let wasHeld = importedSession?.hasHeldPrefix == true
     // Owned repeats were consumed upstream. A stray repeat must not seed previousExact.
     if event.isRepeat, importedSession?.hasPendingPrefix != true, let bundle = app.bundleIdentifier,
-       inactiveFallbacks.values.contains(where: { $0.route.keys.first?.signature == signature && $0.route.matchesScope(bundle) }) {
+       inactiveFallbacks.values
+         .contains(where: { $0.route.keys.first?.signature == signature && $0.route.matchesScope(bundle) }) {
       return .passThrough
     }
-    let mayHold = physical && event.type == .keyDown && importedHoldRoots.contains(signature) && isPhysicalHoldEvent(event, app: app) &&
+    let mayHold = physical && event.type == .keyDown && importedHoldRoots.contains(signature) && isPhysicalHoldEvent(
+      event,
+      app: app
+    ) &&
       canBeginGuardedHold(signature, bundle: app.bundleIdentifier)
-    let decision = importedSession?.keyDown(signature, isRepeat: event.isRepeat, bundle: app.bundleIdentifier,
-                                            at: startedAt.duration(to: .now), mayBeginHold: mayHold)
+    let decision = importedSession?.keyDown(
+      signature,
+      isRepeat: event.isRepeat,
+      bundle: app.bundleIdentifier,
+      at: startedAt.duration(to: .now),
+      mayBeginHold: mayHold
+    )
     if importedSession?.hasHeldPrefix == true {
       importedHoldTarget = (app, event.event.getIntegerValueField(.keyboardEventKeyboardType))
     } else { importedHoldTarget = nil }
@@ -1279,7 +1551,8 @@ final class KeyboardActivation {
         let enabled = override == nil ? !inactiveModeIDs.contains(id) : modeActivation?(mode, true) != nil
         let selected = enabled ? override ?? id : id
         guard !event.isRepeat, !isContinuation, pending == nil, isPhysicalPrefixEvent(event, app: app),
-              let activation = modeActivation?(mode, enabled), let dispatch = binding?.runMatchedMenu else { return .passThrough }
+              let activation = modeActivation?(mode, enabled),
+              let dispatch = binding?.runMatchedMenu else { return .passThrough }
 
         if decision?.disposition == .suppress {
           guard canPost(), let physicalFlags, Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
@@ -1299,19 +1572,26 @@ final class KeyboardActivation {
         return .passThrough
       }
       if let route = playbackRoutes[id] {
-        guard let physicalFlags, beginPlaybackEdges(route: route, event: event, target: app, physicalFlags: physicalFlags) else { return .passThrough }
+        guard let physicalFlags, beginPlaybackEdges(
+          route: route,
+          event: event,
+          target: app,
+          physicalFlags: physicalFlags
+        ) else { return .passThrough }
 
         return .suppress
       }
       if pinnedWindowIDs.contains(id) {
-        if macroIDs.contains(id), isContinuation || physicalFlags != event.event.flags || !canPost() { return .passThrough }
+        if macroIDs.contains(id),
+           isContinuation || physicalFlags != event.event.flags || !canPost() { return .passThrough }
         if !event.isRepeat {
           if staticTextIDs.contains(id) { log.notice("Static text shortcut matched") }
           if resizeIDs.contains(id) { log.notice("Resize shortcut matched") }
         }
         guard !event.isRepeat, pending == nil, let run = binding?.runWindow, let physicalFlags,
               Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app),
-              hasAccess(), app.launchDate != nil || resizeIDs.contains(id), let window = frontWindow(app.processIdentifier), window != 0,
+              hasAccess(), app.launchDate != nil || resizeIDs.contains(id),
+              let window = frontWindow(app.processIdentifier), window != 0,
               frontmost() == app else { return .passThrough }
 
         if let key = PeekKey(event) {
@@ -1323,7 +1603,8 @@ final class KeyboardActivation {
         enqueue(id, pid: app.processIdentifier) { id, _ in await run(id, app, window) }
       } else if guardedInputIDs.contains(id) {
         guard let run = binding?.runMatchedMenu, let physicalFlags,
-              Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalHoldEvent(event, app: app) else { return .passThrough }
+              Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
+              isPhysicalHoldEvent(event, app: app) else { return .passThrough }
 
         if repeatableInputIDs.contains(id), let key = PeekKey(event) {
           if decision?.disposition == .suppress {
@@ -1352,9 +1633,14 @@ final class KeyboardActivation {
     return decision?.disposition == .suppress ? .suppress : nil
   }
 
-  private func beginLastApplication(_ id: String, event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
+  private func beginLastApplication(
+    _ id: String,
+    event: MachPortSystem.InterceptedEvent,
+    app: NSRunningApplication
+  ) -> Bool {
     guard let switchLastApp, !event.isRepeat, event.type == .keyDown, peek == nil, pending == nil,
-          hasAccess(), app.launchDate != nil, isPhysicalPrefixEvent(event, app: app), let key = PeekKey(event) else { return false }
+          hasAccess(), app.launchDate != nil, isPhysicalPrefixEvent(event, app: app),
+          let key = PeekKey(event) else { return false }
 
     peek = Peek(key: key, at: event.event.timestamp, source: app, workflowID: id, switchApp: switchLastApp)
     return true
@@ -1372,27 +1658,45 @@ final class KeyboardActivation {
     if menuIDs.contains(id) { return pending == nil && binding?.runMatchedMenu != nil }
     if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return canPost() && pending == nil }
     if workflow.importedKeyboardRoute?.application != nil { return true }
-    if workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier != nil, let command = workflow.originalSwitchSpaceApplication { return ServiceRunner.hasSavedApplication(command) }
-    if let command = workflow.originalApplicationSequenceOpen { return ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) }
+    if workflow.importedKeyboardRoute?.switchSpaceBundleIdentifier != nil,
+       let command = workflow.originalSwitchSpaceApplication { return ServiceRunner.hasSavedApplication(command) }
+    if let command = workflow.originalApplicationSequenceOpen { return ServiceRunner.hasSavedApplication(
+      command,
+      requiresRegisteredURL: false
+    ) }
     if workflow.importedKeyboardRoute?.keys.count == 3 { return workflow.originalFolderOpenDestination != nil }
     return workflow.originalOpenDestination != nil
   }
 
   private func canBeginGuardedHold(_ key: KeyboardTriggers.Signature, bundle: String?) -> Bool {
-    guard let bundle, let route = guardedHoldRoots[key.workflowSignature]?.first(where: { $0.matchesScope(bundle) }) else { return true }
+    guard let bundle,
+          let route = guardedHoldRoots[key.workflowSignature]?.first(where: { $0.matchesScope(bundle) })
+    else { return true }
 
-    if let previousShellKey, route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return false }
+    if let previousShellKey,
+       route.guardedPrecedingKeys?.contains(where: { $0.signature == previousShellKey }) == true { return false }
     guard let preceding = route.requiredSharedPrecedingKey else { return true }
 
-    return sharedSession?.reservesContinuation(preceding.signature, followedBy: key, bundle: bundle, canRunWorkflow: canRunSharedDestination) == true
+    return sharedSession?.reservesContinuation(
+      preceding.signature,
+      followedBy: key,
+      bundle: bundle,
+      canRunWorkflow: canRunSharedDestination
+    ) == true
   }
 
   private func isPhysicalHoldEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication) -> Bool {
     canPost() && isPhysicalPrefixEvent(event, app: app)
   }
 
-  func isPhysicalPrefixEvent(_ event: MachPortSystem.InterceptedEvent, app: NSRunningApplication, translatedReturn: Bool = false) -> Bool {
-    guard let key = PeekKey(event), key.code == event.logicalKeyCode || translatedReturn, event.event.type == event.type, !secureInput(),
+  func isPhysicalPrefixEvent(
+    _ event: MachPortSystem.InterceptedEvent,
+    app: NSRunningApplication,
+    translatedReturn: Bool = false
+  ) -> Bool {
+    guard let key = PeekKey(event), key.code == event.logicalKeyCode || translatedReturn,
+          event.event.type == event.type,
+          !secureInput(),
           originalLayout?.isCurrent == true, !app.isTerminated else { return false }
 
     let pid = event.event.getIntegerValueField(.eventTargetUnixProcessID)
@@ -1417,7 +1721,11 @@ final class KeyboardActivation {
     var pressedLeader: KeyboardTriggers.Signature? { session.pressedLeader }
 
     init(rules: [KeyboardTriggers.Rule]) {
-      session = .init(matcher: .init(rules: rules), timeout: KeyboardActivation.sequenceTimeout, keepPressedLeaderUntilRelease: true)
+      session = .init(
+        matcher: .init(rules: rules),
+        timeout: KeyboardActivation.sequenceTimeout,
+        keepPressedLeaderUntilRelease: true
+      )
       leaderIDs = Set(rules.lazy.filter { !$0.passthrough && !$0.continuation.isEmpty }.map(\.workflowID))
     }
 
@@ -1558,7 +1866,8 @@ final class KeyboardActivation {
     bindingRecovery = Task { [weak self] in
       while true {
         do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-        guard let self, !Task.isCancelled, tapGeneration == generation, !isRemapping, tap == nil || needsPosting else { return }
+        guard let self, !Task.isCancelled, tapGeneration == generation, !isRemapping,
+              tap == nil || needsPosting else { return }
         guard sessionActive(), hasAccess(), !secureInput(), !needsPosting || canPost() else { continue }
 
         bindingRecovery = nil
@@ -1630,7 +1939,11 @@ final class KeyboardActivation {
     }
   }
 
-  private func dispatchHeld(_ id: String, to target: NSRunningApplication, run: @escaping @MainActor (String, pid_t) async -> Void) {
+  private func dispatchHeld(
+    _ id: String,
+    to target: NSRunningApplication,
+    run: @escaping @MainActor (String, pid_t) async -> Void
+  ) {
     if pending != nil { heldQueue.append((id, target)) }
     else {
       runningHeldWorkflow = true
@@ -1654,13 +1967,19 @@ final class KeyboardActivation {
     }
   }
 
-  private func enqueue(_ id: String, pid: pid_t, matching app: NSRunningApplication? = nil, run: @escaping @MainActor (String, pid_t) async -> Void) {
+  private func enqueue(
+    _ id: String,
+    pid: pid_t,
+    matching app: NSRunningApplication? = nil,
+    run: @escaping @MainActor (String, pid_t) async -> Void
+  ) {
     cancelTextSearch()
     let generation = dispatchGeneration
     // AX IPC can outlive cancellation. It must not own the keyboard's pending slot.
     if staticTextIDs.contains(id) {
       textSearch = Task { [weak self] in
-        guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
+        guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(),
+              !secureInput() else { return }
 
         await run(id, pid)
         if !Task.isCancelled { textSearch = nil }
@@ -1683,11 +2002,13 @@ final class KeyboardActivation {
           self?.nextDesktops.removeAll()
         }
       }
-      guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(), !secureInput() else { return }
+      guard let self, generation == dispatchGeneration, !Task.isCancelled, checkPermissions(),
+            !secureInput() else { return }
 
       // PID-only callbacks must not retarget a replacement process while waiting for the main actor.
       if let app {
-        guard !app.isTerminated, let current = frontmost(), current == app, current.launchDate == launchDate else { return }
+        guard !app.isTerminated, let current = frontmost(), current == app,
+              current.launchDate == launchDate else { return }
       }
       await run(id, pid)
       while generation == dispatchGeneration, !Task.isCancelled, !heldQueue.isEmpty {
@@ -1696,7 +2017,8 @@ final class KeyboardActivation {
 
         await run(next.id, next.target.processIdentifier)
       }
-      while generation == dispatchGeneration, !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(), checkPermissions(),
+      while generation == dispatchGeneration, !Task.isCancelled, !nextDesktops.isEmpty, !secureInput(),
+            checkPermissions(),
             let app = frontmost() {
         await run(nextDesktops.removeFirst(), app.processIdentifier)
       }

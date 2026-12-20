@@ -17,7 +17,10 @@ private typealias LayerStore = ModifierRemapping.LayerDocumentStore
   #expect(!FileManager.default.fileExists(atPath: home.path))
 
   let remapURL = ModifierRemapping.DocumentStore.defaultURL(homeDirectory: home)
-  let remapData = Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightShift","tapKeyCode":53,"holdMilliseconds":175}}"#.utf8)
+  let remapData = Data(
+    #"{"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightShift","tapKeyCode":53,"holdMilliseconds":175}}"#
+      .utf8
+  )
   try FileManager.default.createDirectory(at: remapURL.deletingLastPathComponent(), withIntermediateDirectories: true)
   try remapData.write(to: remapURL)
   #expect(try LayerStore.load(from: url) == missing)
@@ -43,11 +46,32 @@ private typealias LayerStore = ModifierRemapping.LayerDocumentStore
 @Test(arguments: [
   (#"{"schemaVersion":2}"#, LayerStore.Failure.unsupportedVersion),
   (#"{"schemaVersion":1,"future":true}"#, .unsupportedFields),
-  (#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,"bindings":[{"sourceKeyCode":0,"targetKeyCode":123}],"future":true}}"#, .unsupportedFields),
-  (#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,"bindings":[{"sourceKeyCode":0,"targetKeyCode":123,"future":true}]}}"#, .unsupportedFields),
-  (#"{"schemaVersion":1,"mapping":{"isEnabled":false,"sourceKeyCode":39,"holdMilliseconds":200,"bindings":[{"sourceKeyCode":39,"targetKeyCode":123}]}}"#, .invalidMapping),
+  (
+    #"""
+    {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,\#
+    "bindings":[{"sourceKeyCode":0,"targetKeyCode":123}],"future":true}}
+    """#,
+    .unsupportedFields
+  ),
+  (
+    #"""
+    {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,\#
+    "bindings":[{"sourceKeyCode":0,"targetKeyCode":123,"future":true}]}}
+    """#,
+    .unsupportedFields
+  ),
+  (
+    #"""
+    {"schemaVersion":1,"mapping":{"isEnabled":false,"sourceKeyCode":39,"holdMilliseconds":200,\#
+    "bindings":[{"sourceKeyCode":39,"targetKeyCode":123}]}}
+    """#,
+    .invalidMapping
+  ),
 ])
-private func `momentary layer load rejects invalid settings without changing the file`(json: String, failure: LayerStore.Failure) throws {
+private func `momentary layer load rejects invalid settings without changing the file`(
+  json: String,
+  failure: LayerStore.Failure
+) throws {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: directory) }

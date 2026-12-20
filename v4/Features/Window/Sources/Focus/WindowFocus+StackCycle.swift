@@ -57,7 +57,11 @@ public extension WindowFocus {
       return target(direction, from: focusedWindowID, excluding: [])
     }
 
-    func target(_ direction: Direction, from focusedWindowID: CGWindowID, excluding excluded: Set<CGWindowID>) -> CGWindowID? {
+    func target(
+      _ direction: Direction,
+      from focusedWindowID: CGWindowID,
+      excluding excluded: Set<CGWindowID>
+    ) -> CGWindowID? {
       guard order.count > 1, let index = order.firstIndex(of: focusedWindowID) else { return nil }
 
       for distance in 1 ..< order.count {

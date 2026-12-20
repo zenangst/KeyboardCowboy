@@ -11,8 +11,14 @@ extension KeyboardActivation {
       guard let bundle else { return flags == [.maskNonCoalesced, .maskSecondaryFn] }
 
       let left = NX_DEVICELSHIFTKEYMASK | NX_DEVICELCTLKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICELCMDKEYMASK
-      let required: CGEventFlags = [.maskNonCoalesced, .maskShift, .maskControl, .maskAlternate, .maskCommand,
-                                    CGEventFlags(rawValue: UInt64(left))]
+      let required: CGEventFlags = [
+        .maskNonCoalesced,
+        .maskShift,
+        .maskControl,
+        .maskAlternate,
+        .maskCommand,
+        CGEventFlags(rawValue: UInt64(left))
+      ]
       return bundleID == bundle && flags == required
     }
   }
@@ -21,8 +27,14 @@ extension KeyboardActivation {
     var routes: [OriginalBinding] = []
     private var matched = false
 
-    mutating func claim(code: Int64, flags: CGEventFlags, bundleID: String?, layoutIsCurrent: @autoclosure () -> Bool) -> String? {
-      guard let route = routes.first(where: { $0.matches(code: code, flags: flags, bundleID: bundleID) }), layoutIsCurrent()
+    mutating func claim(
+      code: Int64,
+      flags: CGEventFlags,
+      bundleID: String?,
+      layoutIsCurrent: @autoclosure () -> Bool
+    ) -> String? {
+      guard let route = routes.first(where: { $0.matches(code: code, flags: flags, bundleID: bundleID) }),
+            layoutIsCurrent()
       else { return nil }
 
       matched = true

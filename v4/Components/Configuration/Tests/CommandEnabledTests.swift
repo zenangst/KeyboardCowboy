@@ -6,7 +6,11 @@ import Testing
 struct CommandEnabledTests {
   private typealias Row = ConfigurationDocument.CommandRow
   private typealias Writer = ConfigurationWriter
-  private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+  private static let address = Writer.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "workflow"
+  )
 
   @Test(arguments: [false, true])
   func `toggle changes only the selected command and reviews assigned activation`(hasActivation: Bool) async throws {
@@ -25,7 +29,8 @@ struct CommandEnabledTests {
       content: Self.text("metadata disabled", metadata: metadataDisabledMeta),
     )
     let rowDisabled = Row(
-      id: "row-disabled", name: "Row disabled", isEnabled: false, kind: "future", content: .unsupported, legacyPayload: payload,
+      id: "row-disabled", name: "Row disabled", isEnabled: false, kind: "future", content: .unsupported,
+      legacyPayload: payload,
     )
     let original = try Self.snapshot([metadataDisabled, target, rowDisabled], hasActivation: hasActivation)
     let noOp = try await Self.toggle(false, id: target.id, in: original)
@@ -45,7 +50,8 @@ struct CommandEnabledTests {
     let updated = workflow.commands[1]
     #expect(updated.id == target.id && updated.name == target.name && updated.kind == target.kind)
     #expect(updated.isEnabled == true && updated.legacyPayload?.source == payload.source)
-    guard case let .steps(steps) = workflow.executionSupport, steps.count == 1, case let .text(insertion) = steps[0] else {
+    guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
+          case let .text(insertion) = steps[0] else {
       Issue.record("Expected only the selected insertion to run")
       return
     }
@@ -74,7 +80,14 @@ struct CommandEnabledTests {
 
   @Test func `opaque command data survives toggling and stale edits conflict`() async throws {
     let payload = LegacyJSON(#"{"future":{"opaque":123456789012345678901234567890}}"#)
-    let row = Row(id: "opaque", name: "Opaque", isEnabled: nil, kind: "future", content: .unsupported, legacyPayload: payload)
+    let row = Row(
+      id: "opaque",
+      name: "Opaque",
+      isEnabled: nil,
+      kind: "future",
+      content: .unsupported,
+      legacyPayload: payload
+    )
     let original = try Self.snapshot([row])
     let disabled = try await Self.toggle(false, id: row.id, in: original)
     let enabled = try await Self.toggle(true, id: row.id, in: disabled.document)
@@ -129,7 +142,8 @@ struct CommandEnabledTests {
     .text(.init(kind: .insertText(.init(input: text, mode: .typing, actions: [.insertEnter], meta: metadata))))
   }
 
-  private static func toggle(_ enabled: Bool, id: String, in document: ConfigurationDocument) async throws -> Writer.Edit {
+  private static func toggle(_ enabled: Bool, id: String, in document: ConfigurationDocument) async throws -> Writer
+    .Edit {
     try await Writer.prepareEdit(in: document) { try $0.setCommandEnabled(enabled, commandID: id, at: address) }
   }
 

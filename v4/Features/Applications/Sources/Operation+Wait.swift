@@ -13,16 +13,18 @@ extension Operation {
     let env: RuntimeEnvironment.Mode
     let retries: Int
     let pollingInterval: Duration
-    let skippableBundleIdentifiers: Set<ApplicationSystem.BundleIdentifier> = [ApplicationSystem.BundleIdentifier("com.apple.Music")]
+    let skippableBundleIdentifiers: Set<ApplicationSystem.BundleIdentifier> =
+      [ApplicationSystem.BundleIdentifier("com.apple.Music")]
     let workspace: Application.Workspace
     let finalSleepDuration: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
-    init(_ env: RuntimeEnvironment.Mode,
-         retries: Int = 20,
-         finalSleepDuration: Duration = .milliseconds(50),
-         pollingInterval: Duration = .milliseconds(100),
-         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    init(
+      _ env: RuntimeEnvironment.Mode,
+      retries: Int = 20,
+      finalSleepDuration: Duration = .milliseconds(50),
+      pollingInterval: Duration = .milliseconds(100),
+      sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) {
       self.env = env
       self.pollingInterval = pollingInterval

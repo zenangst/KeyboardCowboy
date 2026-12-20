@@ -74,7 +74,12 @@ private func monitorRevocation() throws -> Int32 {
   }
 
   driveRunLoop(seconds: 3)
-  say("Turn off only Cowboy Event Tap Probe under Input Monitoring. If asked to quit, choose Later. Do not change Accessibility.")
+  say(
+    """
+    Turn off only Cowboy Event Tap Probe under Input Monitoring. If asked to quit, choose Later. Do not change \
+    Accessibility.
+    """
+  )
   driveRunLoop(seconds: 35) { !CGPreflightListenEventAccess() }
   let before = events
   say("Return to TextEdit, tap and release A once, and confirm a character appeared. Leave permission off.")
@@ -87,7 +92,9 @@ private func monitorRevocation() throws -> Int32 {
   tap.stop()
   let stopped = !tap.isRunning
   print("Input Monitoring: \(listening); posting: \(posting); tap enabled before stop: \(enabled)")
-  print("Key pair delivered after revoke cue: \(delivered); disruptions: \(disruptions); stop completed twice: \(stopped)")
+  print(
+    "Key pair delivered after revoke cue: \(delivered); disruptions: \(disruptions); stop completed twice: \(stopped)"
+  )
   say("Probe finished. Leave Input Monitoring off for the fresh launch check.")
   return stopped ? 0 : 1
 }
@@ -190,13 +197,22 @@ private func run(pid: Int32, timeout: Bool) throws -> Int32 {
 
     let stoppedQuiet = routedPhysical == stoppedBaseline
     let passed = disabledQuiet && recovered && stoppedQuiet
-    print("Timeout: true; disabled silence: \(disabledQuiet); reload delivery: \(recovered); stopped silence: \(stoppedQuiet)")
+    print(
+      """
+      Timeout: true; disabled silence: \(disabledQuiet); reload delivery: \(recovered); stopped silence: \(stoppedQuiet)
+      """
+    )
     say(passed ? "The timeout and recovery probe passed." : "The timeout and recovery probe did not pass.")
     return passed ? 0 : 1
   }
 
   func disrupted() -> Bool { !disruptions.isEmpty || witnessDisrupted }
-  say("Tap ready. Focus the blank TextEdit document. Tap and release left Shift, then tap and release the A key without modifiers.")
+  say(
+    """
+    Tap ready. Focus the blank TextEdit document. Tap and release left Shift, then tap and release the A key without \
+    modifiers.
+    """
+  )
   driveRunLoop(seconds: 25) { (routedPhysical.hasKeyPair && routedPhysical.hasShiftPair) || disrupted() }
   guard !disrupted(), routedPhysical.hasKeyPair, routedPhysical.hasShiftPair else {
     say("Inconclusive. The primary tap did not observe both physical pairs, or a tap was disrupted.")
@@ -236,7 +252,8 @@ private func run(pid: Int32, timeout: Bool) throws -> Int32 {
   }
 
   let stopped = routedPhysical == beforeStoppedPhase
-  FileHandle.standardError.write(Data("Physical delivery: true; tagged bypass: \(bypassed); stopped silence: \(stopped)\n".utf8))
+  FileHandle.standardError
+    .write(Data("Physical delivery: true; tagged bypass: \(bypassed); stopped silence: \(stopped)\n".utf8))
   say(bypassed && stopped ? "The Mach port probe passed." : "The Mach port probe did not pass.")
   return bypassed && stopped ? 0 : 1
 }
@@ -262,7 +279,12 @@ if arguments == ["--permissions"] {
   let listening = CGPreflightListenEventAccess()
   let posting = CGPreflightPostEventAccess()
   print("Input Monitoring: \(listening); posting: \(posting); no tap started.")
-  say("Input Monitoring is \(listening ? "allowed" : "denied"). Posting is \(posting ? "allowed" : "denied"). No tap was started.")
+  say(
+    """
+    Input Monitoring is \(listening ? "allowed" : "denied"). Posting is \(posting ? "allowed" : "denied"). No tap was \
+    started.
+    """
+  )
   exit(0)
 }
 
@@ -271,7 +293,13 @@ let revocation = arguments.dropFirst().elementsEqual(["--revoke-input-monitoring
 guard arguments.count == 1 || timeout || revocation,
       let first = arguments.first, let pid = Int32(first),
       let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == "com.apple.TextEdit" else {
-  FileHandle.standardError.write(Data("Usage: EventTapProbe --permissions | --revoke-posting | TEXTEDIT_PID [--timeout|--revoke-input-monitoring]\n".utf8))
+  FileHandle.standardError
+    .write(
+      Data(
+        "Usage: EventTapProbe --permissions | --revoke-posting | TEXTEDIT_PID [--timeout|--revoke-input-monitoring]\n"
+          .utf8
+      )
+    )
   exit(2)
 }
 

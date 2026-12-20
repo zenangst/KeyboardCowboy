@@ -3,7 +3,10 @@ import Foundation
 import Testing
 
 @Test func metadataConsumerRoundTripAndCopy() throws {
-  let fixture = #"{"id":"saved-command-id","name":"Open editor","enabled":false,"delay":0.5,"notification":"capsule","variableName":"result"}"#
+  let fixture = #"""
+  {"id":"saved-command-id","name":"Open editor","enabled":false,"delay":0.5,"notification":"capsule",\#
+  "variableName":"result"}
+  """#
   let metadata = try JSONDecoder().decode(Command.Metadata.self, from: Data(fixture.utf8))
 
   #expect(metadata.id == "saved-command-id")
@@ -25,7 +28,13 @@ import Testing
   expected.id = copy.id
   #expect(copy == expected)
 
-  let constructed = Command.Metadata(delay: 0.5, id: "saved-command-id", name: "Open editor",
-                                     isEnabled: false, notification: .capsule, variableName: "result")
+  let constructed = Command.Metadata(
+    delay: 0.5,
+    id: "saved-command-id",
+    name: "Open editor",
+    isEnabled: false,
+    notification: .capsule,
+    variableName: "result"
+  )
   #expect(constructed == metadata)
 }

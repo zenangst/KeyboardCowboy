@@ -7,7 +7,10 @@ import Testing
 import UserSpace
 
 private func hideUnhideCommand(_ action: String, identifier: String = "example.target") throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"\#(identifier)","bundleName":"Target","path":"/Applications/Target.app"},"action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"\#(identifier)","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -17,7 +20,10 @@ func executorHideOrdersLiveActivationBeforeTargetHide(hideSucceeds: Bool) async 
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
   let live = ApplicationSystem.RunningApplication(.testing(.init("example.live")))
   let stale = ApplicationSystem.RunningApplication(.testing(.init("example.stale")))
-  let snapshot = UserSpace.Snapshot(apps: .init(frontMost: .init(bundleIdentifier: .init("example.stale"), runningApplication: stale)))
+  let snapshot = UserSpace.Snapshot(apps: .init(frontMost: .init(
+    bundleIdentifier: .init("example.stale"),
+    runningApplication: stale
+  )))
   let (events, trace) = AsyncStream<String>.makeStream()
   let executor = Application.Executor(.testing, willExecute: { _ in trace.yield("hook") })
 
@@ -78,20 +84,21 @@ func executorMissingHideUnhideTargetStopsAfterLookup(action: String) async throw
   let (events, trace) = AsyncStream<String>.makeStream()
   let executor = Application.Executor(.testing, willExecute: { _ in trace.yield("hook") })
 
-  try await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: .init(.testing(.init("example.frontmost"))))) {
-    try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
-      runningApplicationsLookup: { requested in
-        trace.yield(requested == .init("example.target") ? "lookup target" : "lookup unexpected")
-        return []
-      },
-      onHide: { _ in trace.yield("hide unexpected"); return true },
-      onUnhide: { _ in trace.yield("unhide unexpected"); return true },
-      onActivate: { _, _ in trace.yield("activate unexpected"); return true },
-    )) {
-      let result = try await executor.execute(hideUnhideCommand(action), cgEventType: nil, snapshot: snapshot)
-      #expect(result === snapshot)
+  try await Application.Workspace.Testing.$mock
+    .withValue(.init(frontmostApplication: .init(.testing(.init("example.frontmost"))))) {
+      try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
+        runningApplicationsLookup: { requested in
+          trace.yield(requested == .init("example.target") ? "lookup target" : "lookup unexpected")
+          return []
+        },
+        onHide: { _ in trace.yield("hide unexpected"); return true },
+        onUnhide: { _ in trace.yield("unhide unexpected"); return true },
+        onActivate: { _, _ in trace.yield("activate unexpected"); return true },
+      )) {
+        let result = try await executor.execute(hideUnhideCommand(action), cgEventType: nil, snapshot: snapshot)
+        #expect(result === snapshot)
+      }
     }
-  }
   trace.finish()
   var recorded: [String] = []
   for await event in events { recorded.append(event) }
@@ -102,7 +109,10 @@ func executorMissingHideUnhideTargetStopsAfterLookup(action: String) async throw
 func executorHidePreviousUsesSnapshotWithoutLookup(hidden: Bool) async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.previous")
   let previous = ApplicationSystem.RunningApplication(.testing(identifier))
-  let snapshot = UserSpace.Snapshot(apps: .init(previous: .init(bundleIdentifier: identifier, runningApplication: previous)))
+  let snapshot = UserSpace.Snapshot(apps: .init(previous: .init(
+    bundleIdentifier: identifier,
+    runningApplication: previous
+  )))
   let (events, trace) = AsyncStream<String>.makeStream()
   let executor = Application.Executor(.testing, willExecute: { _ in trace.yield("hook") })
 
@@ -112,7 +122,10 @@ func executorHidePreviousUsesSnapshotWithoutLookup(hidden: Bool) async throws {
     onHide: { app in trace.yield(app === previous ? "hide previous" : "hide unexpected"); return true },
     onActivate: { _, _ in trace.yield("activate unexpected"); return true },
   )) {
-    let command = try hideUnhideCommand("hide", identifier: ApplicationSystem.BundleIdentifier.WildCard.previous.rawValue)
+    let command = try hideUnhideCommand(
+      "hide",
+      identifier: ApplicationSystem.BundleIdentifier.WildCard.previous.rawValue
+    )
     let result = try await executor.execute(command, cgEventType: nil, snapshot: snapshot)
     #expect(result === snapshot)
   }

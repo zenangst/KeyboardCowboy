@@ -26,13 +26,26 @@ private struct ShortcutFixture: Codable {
   let runShortcut: Command.Shortcut
 }
 
-private let identifiers = ["My Shortcut", "日本語 ✨", "  shortcut with spaces  ", "", "A7E8-1234", "--x; '$(echo hi)'\nnext"]
+private let identifiers = [
+  "My Shortcut",
+  "日本語 ✨",
+  "  shortcut with spaces  ",
+  "",
+  "A7E8-1234",
+  "--x; '$(echo hi)'\nnext"
+]
 
 private func savedFixture(identifier: String) -> [String: Any] {
   ["runShortcut": [
     "shortcutIdentifier": identifier,
-    "meta": ["id": "saved-id", "name": "Display Name", "enabled": true,
-             "delay": 1.5, "notification": "bezel", "variableName": "result"],
+    "meta": [
+      "id": "saved-id",
+      "name": "Display Name",
+      "enabled": true,
+      "delay": 1.5,
+      "notification": "bezel",
+      "variableName": "result"
+    ],
   ]]
 }
 
@@ -54,11 +67,13 @@ func savedCommandReachesSubprocessUnchanged(identifier: String) async throws {
   let calls = Calls()
   let mock = ProcessSystem.Process.Mock(
     observeLaunch: { calls.record($0) },
-    readStandardOutput: { Data("output".utf8) }, readStandardError: { nil })
+    readStandardOutput: { Data("output".utf8) }, readStandardError: { nil }
+  )
   try await ProcessSystem.Process.Testing.$mock.withValue(mock) { () async throws in
     #expect(try await Shortcuts.Executor.testing().run(
       decoded.runShortcut,
-      cancellation: .checkBeforeLaunch) == "output")
+      cancellation: .checkBeforeLaunch
+    ) == "output")
   }
   #expect(calls.values.count == 1)
   #expect(calls.values.first?.executableURL?.path == "/usr/bin/shortcuts")
@@ -67,7 +82,13 @@ func savedCommandReachesSubprocessUnchanged(identifier: String) async throws {
   #expect(calls.values.first?.currentDirectoryURL == nil)
 }
 
-@Test(arguments: [(Data("hello".utf8) as Data?, "hello" as String?), (Data("hello\n\n".utf8), "hello\n\n"), (Data(), ""), (nil, nil), (Data([0xFF]), nil)])
+@Test(arguments: [
+  (Data("hello".utf8) as Data?, "hello" as String?),
+  (Data("hello\n\n".utf8), "hello\n\n"),
+  (Data(), ""),
+  (nil, nil),
+  (Data([0xFF]), nil)
+])
 func successfulOutput(stdout: Data?, expected: String?) async throws {
   let mock = ProcessSystem.Process.Mock(readStandardOutput: { stdout }, readStandardError: { Data("ignored".utf8) })
   try await ProcessSystem.Process.Testing.$mock.withValue(mock) { () async throws in
@@ -85,7 +106,11 @@ func capturedStdoutDistinguishesEmptyFromInvalidUTF8(stdout: Data?, expected: St
 
 @Test(arguments: [(Data("error\n".utf8) as Data?, "error\n"), (Data(), ""), (nil, ""), (Data([0xFF]), "")])
 func failedOutput(stderr: Data?, expected: String) async {
-  let mock = ProcessSystem.Process.Mock(terminationStatus: 42, readStandardOutput: { Data("ignored".utf8) }, readStandardError: { stderr })
+  let mock = ProcessSystem.Process.Mock(
+    terminationStatus: 42,
+    readStandardOutput: { Data("ignored".utf8) },
+    readStandardError: { stderr }
+  )
   await ProcessSystem.Process.Testing.$mock.withValue(mock) {
     await #expect(throws: Shortcuts.ExecutionError.executionFailed(expected)) {
       try await Shortcuts.Executor.testing().run("name", cancellation: .ignore)
@@ -105,15 +130,18 @@ private final class Events: @unchecked Sendable {
 @Test(arguments: [SubprocessFailure.launch, .stdout, .stderr])
 private func subprocessErrorsPropagate(error: SubprocessFailure) async {
   let events = Events()
-  let mock = ProcessSystem.Process.Mock(run: { events.record("launch"); if error == .launch { throw error } }, waitUntilExit: {
-    events.record("wait")
-  }, observeTerminationStatus: { events.record("status") }, readStandardOutput: {
-    events.record("stdout")
-    if error == .stdout { throw error }; return Data()
-  }, readStandardError: {
-    events.record("stderr")
-    if error == .stderr { throw error }; return Data()
-  })
+  let mock = ProcessSystem.Process.Mock(
+    run: { events.record("launch"); if error == .launch { throw error } },
+    waitUntilExit: {
+      events.record("wait")
+    }, observeTerminationStatus: { events.record("status") }, readStandardOutput: {
+      events.record("stdout")
+      if error == .stdout { throw error }; return Data()
+    }, readStandardError: {
+      events.record("stderr")
+      if error == .stderr { throw error }; return Data()
+    }
+  )
   await ProcessSystem.Process.Testing.$mock.withValue(mock) {
     await #expect(throws: error) { try await Shortcuts.Executor.testing().run("name", cancellation: .ignore) }
   }
@@ -127,7 +155,14 @@ private func subprocessErrorsPropagate(error: SubprocessFailure) async {
 @Test(arguments: [Int32(0), 42])
 func statusIsReadAfterWait(status: Int32) async {
   let events = Events()
-  let mock = ProcessSystem.Process.Mock(run: { events.record("launch") }, waitUntilExit: { events.record("wait") }, terminationStatus: status, observeTerminationStatus: { events.record("status") }, readStandardOutput: { events.record("stdout"); return Data("out".utf8) }, readStandardError: { events.record("stderr"); return Data("err".utf8) })
+  let mock = ProcessSystem.Process.Mock(
+    run: { events.record("launch") },
+    waitUntilExit: { events.record("wait") },
+    terminationStatus: status,
+    observeTerminationStatus: { events.record("status") },
+    readStandardOutput: { events.record("stdout"); return Data("out".utf8) },
+    readStandardError: { events.record("stderr"); return Data("err".utf8) }
+  )
   await ProcessSystem.Process.Testing.$mock.withValue(mock) {
     if status == 0 {
       #expect((try? await Shortcuts.Executor.testing().run("name", cancellation: .ignore)) == "out")
@@ -142,7 +177,11 @@ func statusIsReadAfterWait(status: Int32) async {
 
 @Test func cancellationAtSubprocessBoundary() async throws {
   let calls = Calls()
-  let mock = ProcessSystem.Process.Mock(observeLaunch: { calls.record($0) }, readStandardOutput: { Data("ran".utf8) }, readStandardError: { nil })
+  let mock = ProcessSystem.Process.Mock(
+    observeLaunch: { calls.record($0) },
+    readStandardOutput: { Data("ran".utf8) },
+    readStandardError: { nil }
+  )
   try await ProcessSystem.Process.Testing.$mock.withValue(mock) {
     let task = Task { () throws in
       withUnsafeCurrentTask { $0?.cancel() }

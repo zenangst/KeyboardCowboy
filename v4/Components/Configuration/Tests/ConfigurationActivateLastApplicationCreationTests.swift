@@ -87,7 +87,8 @@ struct ConfigurationActivateLastApplicationCreationTests {
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
     let file = ConfigurationFile(
-      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])], requiresActivationReview: false,
+      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }

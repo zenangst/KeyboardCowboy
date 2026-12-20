@@ -3,7 +3,8 @@ import Foundation
 import Testing
 @testable import WorkflowEditor
 
-@Test @MainActor func `inline AppleScript uses revisioned editor saves and refuses reloading a changed command draft`() async throws {
+@Test @MainActor func `inline AppleScript uses revisioned editor saves and refuses reloading a changed command draft`(
+) async throws {
   let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)

@@ -5,13 +5,21 @@ import Testing
 
 @MainActor
 struct LegacyApplicationMigrationTests {
-  private let entry = #"{"id":"t","application":{"bundleIdentifier":"org.example.Target","bundleName":"Target","path":"/Applications/Target.app"},"contexts":["frontMost"]}"#
-  private let focus = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"cmd","name":"Next","enabled":true}}}"#
+  private let entry = #"""
+  {"id":"t","application":{"bundleIdentifier":"org.example.Target","bundleName":"Target",\#
+  "path":"/Applications/Target.app"},"contexts":["frontMost"]}
+  """#
+  private let focus = #"""
+  {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"cmd","name":"Next","enabled":true}}}
+  """#
 
   @Test(arguments: ["moveFocusToNextWindowGlobal", "moveFocusToPreviousWindowGlobal"])
   func `approved import plans only the original event and action`(kind: String) async throws {
     let trigger = #"{"application": [ \#(entry) ]}"#
-    let draft = try await imported(trigger: trigger, command: focus.replacingOccurrences(of: "moveFocusToNextWindowGlobal", with: kind))
+    let draft = try await imported(
+      trigger: trigger,
+      command: focus.replacingOccurrences(of: "moveFocusToNextWindowGlobal", with: kind)
+    )
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -40,14 +48,23 @@ struct LegacyApplicationMigrationTests {
 
   @Test func `unsupported entries remain visible and inactive after approval`() async throws {
     let trigger = #"{"application":[\#(entry)]}"#
-    let script = #"{"scriptCommand":{"source":{"inline":{"_0":"true"}},"kind":"sh","meta":{"id":"cmd","name":"Script","enabled":true}}}"#
+    let script = #"""
+    {"scriptCommand":{"source":{"inline":{"_0":"true"}},"kind":"sh","meta":{"id":"cmd","name":"Script",\#
+    "enabled":true}}}
+    """#
     let cases = [
       (trigger.replacingOccurrences(of: "frontMost", with: "closed"), focus, "", "", false),
       (trigger.replacingOccurrences(of: "frontMost", with: "resignFrontMost"), focus, "", "", false),
       (trigger.replacingOccurrences(of: #""frontMost""#, with: #""frontMost","launched""#), focus, "", "", false),
       (#"{"application":[\#(entry),\#(entry)]}"#, focus, "", "", false),
       (trigger.replacingOccurrences(of: "org.example.Target", with: "*.*.*"), focus, "", "", false),
-      (trigger.replacingOccurrences(of: "org.example.Target", with: ConfigurationFile.serviceBundleIdentifier), focus, "", "", false),
+      (
+        trigger.replacingOccurrences(of: "org.example.Target", with: ConfigurationFile.serviceBundleIdentifier),
+        focus,
+        "",
+        "",
+        false
+      ),
       (trigger, focus, #""userModes":["mode"],"#, "", false),
       (trigger, focus, #""rule":{"allowedBundleIdentifiers":["org.example.Other"]},"#, "", false),
       (trigger, focus, "", #""disabled":true,"#, false),
@@ -57,8 +74,13 @@ struct LegacyApplicationMigrationTests {
       (trigger, focus, "", "", true),
     ]
     for (trigger, command, groupFields, workflowFields, twoRules) in cases {
-      let pending = try await imported(trigger: trigger, command: command, groupFields: groupFields,
-                                       workflowFields: workflowFields, twoRules: twoRules).document
+      let pending = try await imported(
+        trigger: trigger,
+        command: command,
+        groupFields: groupFields,
+        workflowFields: workflowFields,
+        twoRules: twoRules
+      ).document
       let file = try #require(pending.file)
       let review = file.activationReview()
       #expect(review.legacyTriggerWorkflows.count == (twoRules ? 2 : 1))
@@ -79,7 +101,9 @@ struct LegacyApplicationMigrationTests {
         #"{\#(workflowFields)"id":"\#(id)","name":"Focus","trigger":\#(trigger),"commands":[\#(command)]}"#
       }
       .joined(separator: ",")
-    let source = #"[{"id":"c","name":"Config","groups":[{\#(groupFields)"id":"g","name":"Group","workflows":[\#(workflows)]}]}]"#
+    let source = #"""
+    [{"id":"c","name":"Config","groups":[{\#(groupFields)"id":"g","name":"Group","workflows":[\#(workflows)]}]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }

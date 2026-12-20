@@ -3,12 +3,18 @@ import Commands
 import Foundation
 import Testing
 
-private let legacyPeek = #"{"applicationCommand":{"action":"peek","application":{"bundleIdentifier":"com.example.Peek","bundleName":"Example","displayName":"Example Peek","path":"/Synthetic/Example.app"},"modifiers":["waitForAppToLaunch","onlyIfNotRunning"],"meta":{"id":"peek","name":"Peek at Example","enabled":true,"delay":0}}}"#
+private let legacyPeek = #"""
+{"applicationCommand":{"action":"peek","application":{"bundleIdentifier":"com.example.Peek","bundleName":"Example",\#
+"displayName":"Example Peek","path":"/Synthetic/Example.app"},"modifiers":["waitForAppToLaunch","onlyIfNotRunning"],\#
+"meta":{"id":"peek","name":"Peek at Example","enabled":true,"delay":0}}}
+"""#
 
 private func legacyPeekDocument(_ command: String, configurationFields: String = "", groupFields: String = "") -> Data {
   Data("""
-  [{"id":"config","name":"Config",\(configurationFields)"groups":[{"id":"group","name":"Group",\(groupFields)"workflows":[
-    {"id":"workflow","name":"Workflow","trigger":{"keyboardShortcuts":{"holdDuration":2}},"keyboardShortcuts":[{"key":"A"}],
+  [{"id":"config","name":"Config",\(configurationFields)"groups":[{"id":"group","name":"Group",\
+  \(groupFields)"workflows":[
+    {"id":"workflow","name":"Workflow","trigger":{"keyboardShortcuts":{"holdDuration":2}},\
+  "keyboardShortcuts":[{"key":"A"}],
     "commands":[\(command)]}
   ]}]}]
   """.utf8)
@@ -19,7 +25,10 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
 )
 
 @Test func `retired stage option preserves Peek and does not reverse authored conversions`() async throws {
-  let staged = legacyPeek.replacingOccurrences(of: #""waitForAppToLaunch""#, with: #""addToStage","waitForAppToLaunch""#)
+  let staged = legacyPeek.replacingOccurrences(
+    of: #""waitForAppToLaunch""#,
+    with: #""addToStage","waitForAppToLaunch""#
+  )
   let data = legacyPeekDocument(staged)
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try data.write(to: url)
@@ -39,13 +48,20 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
     converted.modifiers = [.switchSpace]
     let saved = converted
     try old.editWorkflow(at: peekAddress) {
-      $0.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-                             content: opaque ? .unsupported : .application(saved), legacyPayload: LegacyJSON(staged))
+      $0.commands[0] = .init(
+        id: row.id,
+        name: row.name,
+        isEnabled: row.isEnabled,
+        kind: row.kind,
+        content: opaque ? .unsupported : .application(saved),
+        legacyPayload: LegacyJSON(staged)
+      )
     }
     old.requiresActivationReview = false
     let doc = try ConfigurationReader.parse(old.encoded())
     let file = try #require(doc.file)
-    guard case let .application(result) = try file.workflow(at: peekAddress).commands[0].content else { Issue.record("Lost application"); return }
+    guard case let .application(result) = try file.workflow(at: peekAddress).commands[0].content
+    else { Issue.record("Lost application"); return }
 
     #expect(result == (opaque ? peek : converted))
     #expect(file.requiresActivationReview == opaque)
@@ -53,9 +69,14 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
 }
 
 @Test(arguments: ["unscoped", "configurationModes", "groupModes", "groupRule", "commandEffects"])
-func `legacy Peek preserves its envelope and activates only on a newly authored eligible chord`(variant: String) async throws {
+func `legacy Peek preserves its envelope and activates only on a newly authored eligible chord`(
+  variant: String
+) async throws {
   let command = variant == "commandEffects"
-    ? legacyPeek.replacingOccurrences(of: #""delay":0"#, with: #""delay":1.5,"notification":"capsule","variableName":"result""#)
+    ? legacyPeek.replacingOccurrences(
+      of: #""delay":0"#,
+      with: #""delay":1.5,"notification":"capsule","variableName":"result""#
+    )
     : legacyPeek
   let groupFields = switch variant {
   case "groupModes": #""userModes":[],"#
@@ -80,7 +101,8 @@ func `legacy Peek preserves its envelope and activates only on a newly authored 
   }
 
   #expect(pending.requiresActivationReview)
-  #expect(row.id == "peek" && row.name == "Peek at Example" && row.isEnabled == true && row.kind == "applicationCommand")
+  #expect(row.id == "peek" && row.name == "Peek at Example" && row.isEnabled == true && row
+    .kind == "applicationCommand")
   #expect(row.legacyPayload?.source == command)
   #expect(peek.action == .peek && peek.application.bundleIdentifier == "com.example.Peek")
   #expect(peek.application.displayName == "Example Peek" && peek.application.path == "/Synthetic/Example.app")
@@ -123,7 +145,8 @@ func `legacy Peek preserves its envelope and activates only on a newly authored 
   let editedFile = try #require(edited.file)
   #expect(editedFile.requiresActivationReview)
   let reviewed = try #require(editedFile.activationReview().keyboardActivations.first)
-  #expect(reviewed.chord.keyCode == 12 && reviewed.chord.modifiers == [.control] && reviewed.chord.consumesInput == true)
+  #expect(reviewed.chord.keyCode == 12 && reviewed.chord.modifiers == [.control] && reviewed.chord
+    .consumesInput == true)
   #expect(reviewed.chord.modeID == nil && reviewed.peek?.meta == peek.meta)
   let activated = try await ConfigurationWriter.prepareActivationApproval(in: edited).document
   let activatedFile = try #require(activated.file)

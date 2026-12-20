@@ -42,7 +42,8 @@ public extension Command {
 
     public var isValid: Bool {
       if let preferredSidebarRow, searchScope != .sidebarVisibleFirst || preferredSidebarRow < 0 { return false }
-      return (role == .staticText ? property == .value : property != .value && searchScope == nil) && Self.isValidMatchValue(value)
+      return (role == .staticText ? property == .value : property != .value && searchScope == nil) && Self
+        .isValidMatchValue(value)
     }
 
     public static func isValidMatchValue(_ value: String) -> Bool {

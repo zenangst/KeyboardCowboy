@@ -25,17 +25,28 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
   let envelope = try decoder.decode(WindowFocusEnvelope.self, from: fixture)
   let command = envelope.windowFocusCommand
   #expect(command.kind.rawValue == kind)
-  #expect(command.meta == .init(delay: 1.25, id: "focus-id", name: "Focus", isEnabled: false,
-                                notification: .capsule, variableName: "output"))
+  #expect(command.meta == .init(
+    delay: 1.25,
+    id: "focus-id",
+    name: "Focus",
+    isEnabled: false,
+    notification: .capsule,
+    variableName: "output"
+  ))
   let encoder = JSONEncoder()
   encoder.outputFormatting = .sortedKeys
-  let expected = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: fixture),
-                                            options: .sortedKeys)
+  let expected = try JSONSerialization.data(
+    withJSONObject: JSONSerialization.jsonObject(with: fixture),
+    options: .sortedKeys
+  )
   #expect(try encoder.encode(envelope) == expected)
 }
 
 @Test func copyingWindowStackCommandPreservesKindAndAssignsNewID() {
-  let command = Command.WindowFocus(kind: .moveFocusToNextWindowInStack, meta: .init(id: "original", name: "Cycle Window Stack"))
+  let command = Command.WindowFocus(
+    kind: .moveFocusToNextWindowInStack,
+    meta: .init(id: "original", name: "Cycle Window Stack")
+  )
   let copy = command.copy()
   #expect(copy.kind == .moveFocusToNextWindowInStack)
   #expect(copy.name == command.name)

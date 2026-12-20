@@ -42,7 +42,10 @@ extension Operation {
         let target = try session.firstElement(
           under: window, includingRoot: true, missingChildren: .skipNoValueOrUnsupported,
         ) { element in
-          let role = open ? try optionalLabel { try session.read(.subrole, of: element) } : try? session.read(.subrole, of: element)
+          let role = open ? try optionalLabel { try session.read(.subrole, of: element) } : try? session.read(
+            .subrole,
+            of: element
+          )
           guard let subrole = role,
                 isNotification(subrole) || isStack(subrole) else { return .descend }
 
@@ -108,10 +111,15 @@ extension Operation {
 
     private static func optionalLabel(_ read: () throws -> String) throws -> String? {
       do { return try read() }
-      catch let error as AccessibilitySystem.Failure where [.attributeUnsupported, .noValue].contains(error.kind) { return nil }
+      catch let error as AccessibilitySystem.Failure
+        where [.attributeUnsupported, .noValue].contains(error.kind) { return nil }
     }
 
-    private static func openTarget(_ notification: AccessibilitySystem.Element, mode: Mode, in session: AccessibilitySystem.Session) throws
+    private static func openTarget(
+      _ notification: AccessibilitySystem.Element,
+      mode: Mode,
+      in session: AccessibilitySystem.Session
+    ) throws
       -> (element: AccessibilitySystem.Element, action: String)? {
       let subrole = try session.read(.subrole, of: notification)
       guard isNotification(subrole), try session.read(.enabled, of: notification) else { return nil }
@@ -120,11 +128,20 @@ extension Operation {
         let names = try session.actionNames(on: notification)
         return directAction(subrole: subrole, names: names).map { (notification, $0) }
       }
-      let options = try session.firstElement(under: notification, includingRoot: false, missingChildren: .skipNoValueOrUnsupported) { child in
-        if let role = try optionalLabel({ try session.read(.subrole, of: child) }), isNotification(role) || isStack(role) { return .prune }
+      let options = try session.firstElement(
+        under: notification,
+        includingRoot: false,
+        missingChildren: .skipNoValueOrUnsupported
+      ) { child in
+        if let role = try optionalLabel({ try session.read(.subrole, of: child) }),
+           isNotification(role) || isStack(role) { return .prune }
         let role = try session.read(.role, of: child).rawValue
         if try isOptionsControl(role: role, label: optionalLabel { try session.read(.title, of: child) }) ||
-          isOptionsControl(role: role, label: optionalLabel { try session.read(.accessibilityDescription, of: child) }) { return .match }
+          isOptionsControl(
+            role: role,
+            label: optionalLabel { try session.read(.accessibilityDescription, of: child) }
+          ) {
+          return .match }
         return .descend
       }
       if let options {
@@ -139,9 +156,13 @@ extension Operation {
       return (notification, action)
     }
 
-    private static func isVisible(_ target: AccessibilitySystem.Element, in session: AccessibilitySystem.Session) throws -> Bool {
+    private static func isVisible(
+      _ target: AccessibilitySystem.Element,
+      in session: AccessibilitySystem.Session
+    ) throws -> Bool {
       let frame = try session.frame(of: target)
-      guard !frame.isEmpty, var hit = try? session.element(at: CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+      guard !frame.isEmpty,
+            var hit = try? session.element(at: CGPoint(x: frame.midX, y: frame.midY)) else { return false }
 
       for _ in 0 ..< 16 {
         if hit == target { return true }

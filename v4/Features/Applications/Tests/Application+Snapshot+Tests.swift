@@ -24,7 +24,10 @@ private actor SnapshotLaunchRecorder {
     return .init(.testing(nil))
   })) {
     for (action, event) in cases {
-      let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}"#
+      let fixture = #"""
+      {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+      "action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}
+      """#
       let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
       let result = try await Application.Executor(.testing).execute(command, cgEventType: event, snapshot: snapshot)
       #expect(result === snapshot)

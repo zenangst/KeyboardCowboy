@@ -3,8 +3,20 @@ import CoreGraphics
 import Testing
 @testable import UIAutomationFeature
 
-@Test(arguments: ["unique", "siblings", "missing", "twoSplits", "twoOutlines", "foreign", "replaced", "collapsed",
-                  "wrongSplit", "wrongPane", "wrongOutline", "cancelled"])
+@Test(arguments: [
+  "unique",
+  "siblings",
+  "missing",
+  "twoSplits",
+  "twoOutlines",
+  "foreign",
+  "replaced",
+  "collapsed",
+  "wrongSplit",
+  "wrongPane",
+  "wrongOutline",
+  "cancelled"
+])
 func `sidebar search stays in the original leading outline`(scenario: String) throws {
   var paired = [Int](), separate = [Int]()
   func role(_ node: Int) -> AccessibilitySystem.Role {
@@ -20,7 +32,8 @@ func `sidebar search stays in the original leading outline`(scenario: String) th
       switch node {
       case 0: return scenario == "siblings" ? [7, 1] : scenario == "twoSplits" ? [1, 5] : [1]
       case 1: return scenario == "collapsed" ? [2] : [2, 4]
-      case 2: return scenario == "siblings" ? [3, 8] : scenario == "missing" ? [] : scenario == "twoOutlines" ? [3, 6] : [3]
+      case 2: return scenario == "siblings" ? [3, 8] : scenario == "missing" ? [] : scenario == "twoOutlines" ? [3, 6] :
+        [3]
       default: Issue.record("Searched content pane"); return []
       }
     }, role: { node in
@@ -53,7 +66,11 @@ func `sidebar search stays in the original leading outline`(scenario: String) th
   #expect(try find(nil, previous: nil, labels: []) == nil)
   #expect(try find(1, previous: nil, labels: ["Other"]) == nil)
   #expect(try find(1, previous: nil, labels: ["Other", "Target"]) == 1)
-  #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try find(1, previous: nil, labels: ["Target", "Other", "Target"]) }
+  #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try find(
+    1,
+    previous: nil,
+    labels: ["Target", "Other", "Target"]
+  ) }
   #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try find(2, previous: 1, labels: ["Target"]) }
   #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try find(1, previous: 1, labels: ["Other"]) }
 }
@@ -110,7 +127,8 @@ private func `only the verified unique static text reaches the effect`(scenario:
           try visit(scenario == .replacedTarget && searches == 2 ? 6 : target, value)
         }
         try visit(5, value.lowercased())
-        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) || (scenario == .duplicateBeforeSend && preparingEffect) {
+        if scenario == .duplicate || (scenario == .newDuplicate && searches == 2) ||
+          (scenario == .duplicateBeforeSend && preparingEffect) {
           try visit(6, value)
         }
         if scenario == .incomplete {
@@ -128,7 +146,8 @@ private func `only the verified unique static text reaches the effect`(scenario:
       },
       parent: { _ in
         if scenario == .missingParent { return nil }
-        if scenario == .reparented && searches > 1 || scenario == .replacedMenuBeforeSend && preparingEffect { return 8 }
+        if scenario == .reparented && searches > 1 || scenario == .replacedMenuBeforeSend &&
+          preparingEffect { return 8 }
         return 7
       },
       windowContaining: { _ in scenario == .movedTarget ? 9 : window },
@@ -179,7 +198,8 @@ private func `only the verified unique static text reaches the effect`(scenario:
     #expect(throws: StaticTextFixtureError.traversalLimit) { try run() }
   case .noHit:
     #expect(throws: StaticTextFixtureError.noHit) { try run() }
-  case .staleApp, .staleWindow, .movedTarget, .changedValue, .replacedTarget, .missingParent, .reparented, .replacedMenuBeforeSend:
+  case .staleApp, .staleWindow, .movedTarget, .changedValue, .replacedTarget, .missingParent, .reparented,
+       .replacedMenuBeforeSend:
     #expect(throws: UIAutomation.StaticTextFailure.targetChanged) { try run() }
   case .differentHit, .changedBeforeSend:
     #expect(throws: UIAutomation.StaticTextFailure.unverifiedHit) { try run() }
@@ -232,5 +252,10 @@ func `visible first searches only fall back on a complete miss`(_ scenario: Stri
   default: #expect(throws: UIAutomation.StaticTextFailure.ambiguousMatch) { try run() }
   }
   #expect(submitted == (scenario == "visible" || scenario == "hidden"))
-  #expect(passes == (scenario == "visible" ? [false, false] : ["failed", "visibleDuplicate"].contains(scenario) ? [false] : [false, true, true]))
+  #expect(passes ==
+    (scenario == "visible" ? [false, false] : ["failed", "visibleDuplicate"].contains(scenario) ? [false] : [
+      false,
+      true,
+      true
+    ]))
 }

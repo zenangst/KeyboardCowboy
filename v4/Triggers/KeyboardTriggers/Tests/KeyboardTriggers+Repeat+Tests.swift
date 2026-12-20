@@ -38,7 +38,8 @@ func repeatAuthorizationDoesNotSurviveInvalidation(reason: String) {
   case "mode":
     #expect(session.receiveRepeat(a, frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]).match == .noMatch)
   case "flags":
-    #expect(session.receiveRepeat(.init(keyCode: a.keyCode, flags: 0), frontmostBundleIdentifier: nil).match == .noMatch)
+    #expect(session.receiveRepeat(.init(keyCode: a.keyCode, flags: 0), frontmostBundleIdentifier: nil)
+      .match == .noMatch)
   case "context change":
     session.invalidateMatchingContext()
   case "reset":

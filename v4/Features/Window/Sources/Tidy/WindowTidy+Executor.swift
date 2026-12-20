@@ -27,7 +27,12 @@ public extension WindowTidy {
 
     public func run(_ request: Request, visibleFrame: CGRect, spacing: CGFloat = 0) async throws -> Result {
       try Task.checkCancellation()
-      let plan = WindowTidy.plan(windows: inventory(), visibleFrame: visibleFrame, spacing: spacing, rules: request.rules)
+      let plan = WindowTidy.plan(
+        windows: inventory(),
+        visibleFrame: visibleFrame,
+        spacing: spacing,
+        rules: request.rules
+      )
       return try await run(plan, visibleFrame: visibleFrame)
     }
 

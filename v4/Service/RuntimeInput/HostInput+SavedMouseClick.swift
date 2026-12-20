@@ -31,11 +31,15 @@ public extension HostInput {
           throw Mouse.PostingError.eventPostingUnavailable
         }
 
-        let snapshot = try await accessibility.withApplication(processIdentifier: pid) { session -> (CGWindowID, AccessibilitySystem.Session.PointerFocus)? in
+        let snapshot = try await accessibility.withApplication(processIdentifier: pid) { session -> (
+          CGWindowID,
+          AccessibilitySystem.Session.PointerFocus
+        )? in
           guard let window = try session.focusedWindow(),
                 try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
                 try session.processIdentifier(of: window) == pid,
-                let id = try session.windowIDCandidate(for: window), let focus = try session.pointerFocus(in: window) else { return nil }
+                let id = try session.windowIDCandidate(for: window),
+                let focus = try session.pointerFocus(in: window) else { return nil }
 
           return (id, focus)
         }
@@ -58,7 +62,8 @@ public extension HostInput {
                 try session.processIdentifier(of: focused) == pid
           else { return false }
 
-          return try session.matchesPointerFocus(source, in: focused, at: point) { try session.processIdentifier(of: $0) == pid }
+          return try session
+            .matchesPointerFocus(source, in: focused, at: point) { try session.processIdentifier(of: $0) == pid }
         }
       },
       post: { kind, point, id, stillFrontmost in
@@ -74,11 +79,19 @@ public extension HostInput {
                 [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
                 frame.contains(point) else { return false }
 
-          return stillFrontmost() && AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
+          return stillFrontmost() && AXIsProcessTrusted() && CGPreflightPostEventAccess() &&
+            !IsSecureEventInputEnabled()
         }
       },
       postAbsolute: { kind, x, y in
-        try await postAbsoluteSavedMouseClick(kind, x: x, y: y, pid: pid, isFrontmost: isFrontmost, using: accessibility)
+        try await postAbsoluteSavedMouseClick(
+          kind,
+          x: x,
+          y: y,
+          pid: pid,
+          isFrontmost: isFrontmost,
+          using: accessibility
+        )
       },
     )
   }
@@ -128,7 +141,8 @@ extension HostInput {
       func subrole(of element: AccessibilitySystem.Element) throws -> String? {
         do {
           return try session.read(.subrole, of: element)
-        } catch let error as AccessibilitySystem.Failure where error.kind == .noValue || error.kind == .attributeUnsupported {
+        } catch let error as AccessibilitySystem.Failure
+          where error.kind == .noValue || error.kind == .attributeUnsupported {
           return nil
         }
       }

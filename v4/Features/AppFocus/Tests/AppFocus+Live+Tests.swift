@@ -14,8 +14,11 @@ import WindowFeature
   let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KC_WORKSPACES_FIXTURES"]))
   let apps: [ApplicationCatalog.Application] = ["A", "B"].map { name in
     let label = "Workspace Fixture \(name)"
-    return .init(bundleIdentifier: "com.zenangst.kc-workspace-fixture-\(name.lowercased())",
-                 bundleName: label, path: directory.appendingPathComponent("\(label).app").path)
+    return .init(
+      bundleIdentifier: "com.zenangst.kc-workspace-fixture-\(name.lowercased())",
+      bundleName: label,
+      path: directory.appendingPathComponent("\(label).app").path
+    )
   }
   for app in apps {
     try #require(Bundle(path: app.path)?.bundleIdentifier == app.bundleIdentifier)
@@ -25,7 +28,10 @@ import WindowFeature
   func launch(_ fixture: ApplicationCatalog.Application, activates: Bool) async throws -> NSRunningApplication {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = activates
-    return try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: fixture.path), configuration: configuration)
+    return try await NSWorkspace.shared.openApplication(
+      at: URL(fileURLWithPath: fixture.path),
+      configuration: configuration
+    )
   }
   let a = try await launch(apps[0], activates: true)
   defer { _ = a.terminate() }
@@ -54,9 +60,13 @@ import WindowFeature
 
       return .init(id: id, owner: pid, frame: frame, alpha: alpha)
     }
-    return .init(frontmost: NSWorkspace.shared.frontmostApplication.flatMap(process),
-                 running: NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.compactMap(process),
-                 windows: windows, displays: NSScreen.screens.map { global($0.visibleFrame) }, tilingMargin: 8)
+    return .init(
+      frontmost: NSWorkspace.shared.frontmostApplication.flatMap(process),
+      running: NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.compactMap(process),
+      windows: windows,
+      displays: NSScreen.screens.map { global($0.visibleFrame) },
+      tilingMargin: 8
+    )
   }
   let deadline = ContinuousClock.now + .seconds(4)
   while ContinuousClock.now < deadline, snapshot().windows.count != 2 || NSWorkspace.shared.frontmostApplication != a {
@@ -65,7 +75,10 @@ import WindowFeature
   try #require(snapshot().windows.count == 2 && NSWorkspace.shared.frontmostApplication == a)
   let initial = try #require(snapshot().windows.first { $0.owner == b.processIdentifier })
   try #require(abs(initial.frame.width - 420) <= 1, "Fixture must start untiled.")
-  let visible = try #require(snapshot().displays.first { $0.contains(CGPoint(x: initial.frame.midX, y: initial.frame.midY)) })
+  let visible = try #require(snapshot().displays.first { $0.contains(CGPoint(
+    x: initial.frame.midX,
+    y: initial.frame.midY
+  )) })
   let client = AccessibilitySystem.Client()
   var effects: [String] = []
   let executor = AppFocus.Executor(
@@ -89,7 +102,12 @@ import WindowFeature
     },
     tile: { action, target in
       try #require(action == .fill && target.pid == b.processIdentifier)
-      try #require(try await WindowFeature.Window.Tiling.execute(action, onFocusedWindow: initial.id, of: b, using: client))
+      try #require(try await WindowFeature.Window.Tiling.execute(
+        action,
+        onFocusedWindow: initial.id,
+        of: b,
+        using: client
+      ))
       effects.append("fill")
     },
   )

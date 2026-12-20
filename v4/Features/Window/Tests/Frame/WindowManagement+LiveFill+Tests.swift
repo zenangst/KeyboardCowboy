@@ -17,25 +17,54 @@ func liveFillTiming() async throws {
   let displayID = try #require(screen.deviceDescription[key] as? NSNumber).uint32Value
   let area = screen.visibleFrame.insetBy(dx: 28, dy: 28)
   let target = CGRect(x: area.minX, y: primary.frame.maxY - area.maxY, width: area.width, height: area.height)
-  let displayBounds = CGRect(x: screen.frame.minX, y: primary.frame.maxY - screen.frame.maxY,
-                             width: screen.frame.width, height: screen.frame.height)
+  let displayBounds = CGRect(
+    x: screen.frame.minX,
+    y: primary.frame.maxY - screen.frame.maxY,
+    width: screen.frame.width,
+    height: screen.frame.height
+  )
   try #require(target.width > 800 && target.height > 600, "Use a display with room to exercise the size constraint.")
   print("Fill display: \(displayID), AX bounds=\(displayBounds)")
 
   if !secondary {
     for delay in [0, 25, 50, 100, 200, 500] {
-      try await probe(delay: delay, constrained: false, target: target, fixturePath: fixturePath,
-                      displayID: displayID, displayBounds: displayBounds)
+      try await probe(
+        delay: delay,
+        constrained: false,
+        target: target,
+        fixturePath: fixturePath,
+        displayID: displayID,
+        displayBounds: displayBounds
+      )
     }
-    try await probe(delay: 500, constrained: true, target: target, fixturePath: fixturePath,
-                    displayID: displayID, displayBounds: displayBounds)
+    try await probe(
+      delay: 500,
+      constrained: true,
+      target: target,
+      fixturePath: fixturePath,
+      displayID: displayID,
+      displayBounds: displayBounds
+    )
   }
   for constrained in [false, true] {
-    try await probe(delay: nil, constrained: constrained, target: target, fixturePath: fixturePath,
-                    displayID: displayID, displayBounds: displayBounds)
+    try await probe(
+      delay: nil,
+      constrained: constrained,
+      target: target,
+      fixturePath: fixturePath,
+      displayID: displayID,
+      displayBounds: displayBounds
+    )
   }
-  try await probe(delay: nil, constrained: false, target: target, fixturePath: fixturePath,
-                  displayID: displayID, displayBounds: displayBounds, switchFocus: true)
+  try await probe(
+    delay: nil,
+    constrained: false,
+    target: target,
+    fixturePath: fixturePath,
+    displayID: displayID,
+    displayBounds: displayBounds,
+    switchFocus: true
+  )
 }
 
 @MainActor
@@ -70,23 +99,46 @@ private func probe(
   }
 
   try await Task.sleep(for: .milliseconds(500))
-  let ids = try String(contentsOf: windowNumberFile, encoding: .utf8).split(separator: " ").compactMap { CGWindowID($0) }
+  let ids = try String(contentsOf: windowNumberFile, encoding: .utf8).split(separator: " ")
+    .compactMap { CGWindowID($0) }
   let windowID = try #require(ids.first)
   try #require(windowID != kCGNullWindowID)
   let before = try await step("read")
   try #require(abs(before.width - 420) <= 1, "Fixture has an unexpected starting width. Check tiling rules.")
   try #require(displayBounds.contains(before), "Fixture did not start on the selected display.")
   if delay == nil, !constrained, !switchFocus {
-    try await verifyCenterToggle(pid: pid, windowID: windowID, original: before,
-                                 display: .init(bounds: displayBounds, visibleBounds: target.insetBy(dx: -28, dy: -28)),
-                                 client: client)
+    try await verifyCenterToggle(
+      pid: pid,
+      windowID: windowID,
+      original: before,
+      display: .init(bounds: displayBounds, visibleBounds: target.insetBy(dx: -28, dy: -28)),
+      client: client
+    )
     try await verifyResizeRoundTrip(pid: pid, windowID: windowID, original: try await step("read"), client: client)
-    try await verifyDisplayRoundTrip(pid: pid, windowID: windowID, start: displayBounds, size: before.size, client: client)
+    try await verifyDisplayRoundTrip(
+      pid: pid,
+      windowID: windowID,
+      start: displayBounds,
+      size: before.size,
+      client: client
+    )
     try await verifyFillRestore(pid: pid, windowID: windowID, target: target, bounds: displayBounds, client: client)
     let afterTransfer = try await step("read")
-    try await verifyEdgeShrink(pid: pid, windowID: windowID, area: target.insetBy(dx: -28, dy: -28),
-                               size: afterTransfer.size, client: client)
-    try await verifyFillRestore(pid: pid, windowID: windowID, target: target, bounds: displayBounds, client: client, toggle: true)
+    try await verifyEdgeShrink(
+      pid: pid,
+      windowID: windowID,
+      area: target.insetBy(dx: -28, dy: -28),
+      size: afterTransfer.size,
+      client: client
+    )
+    try await verifyFillRestore(
+      pid: pid,
+      windowID: windowID,
+      target: target,
+      bounds: displayBounds,
+      client: client,
+      toggle: true
+    )
   }
   let expected = constrained ? CGRect(origin: target.origin, size: CGSize(width: 800, height: 600)) : target
   guard let delay else {
@@ -119,11 +171,19 @@ private func probe(
     #expect(result.requested == target)
     #expect(matchesFrame(result.observed, expected))
     #expect(matchesFrame(settled, expected))
-    print("Fill after \(elapsed)\(constrained ? " constrained" : ""): observed=\(result.observed) CG-settled=\(settled) expected=\(expected)")
+    print(
+      """
+      Fill after \(elapsed)\(constrained ? " constrained" : ""): observed=\(result.observed) CG-settled=\(settled) \
+      expected=\(expected)
+      """
+    )
 
     let moved = try #require(try await WindowManagement.moveFocusedWindow(
       in: pid, direction: .bottomTrailing, distance: 14,
-      constraint: .visibleArea(displays: [.init(bounds: displayBounds, visibleBounds: target.insetBy(dx: -28, dy: -28))]),
+      constraint: .visibleArea(displays: [.init(
+        bounds: displayBounds,
+        visibleBounds: target.insetBy(dx: -28, dy: -28)
+      )]),
       using: client,
     ))
     let expectedMove = expected.offsetBy(dx: 14, dy: 14)
@@ -144,7 +204,12 @@ private func probe(
       let expectedAnchor = CGRect(x: target.maxX - width, y: target.maxY - height, width: width, height: height)
       try await Task.sleep(for: .milliseconds(500))
       let settledAnchor = try #require(compositorFrame(windowID: windowID, pid: pid))
-      print("Anchor: requested=\(anchor.requested) AX=\(anchor.observed) CG-settled=\(settledAnchor) expected=\(expectedAnchor)")
+      print(
+        """
+        Anchor: requested=\(anchor.requested) AX=\(anchor.observed) CG-settled=\(settledAnchor) \
+        expected=\(expectedAnchor)
+        """
+      )
       #expect(matchesFrame(anchor.requested, expectedAnchor))
       try #require(matchesFrame(settledAnchor, expectedAnchor))
       for scale in [CGFloat(1) / 3, 0.5, CGFloat(2) / 3] {
@@ -161,7 +226,13 @@ private func probe(
         #expect(matchesFrame(next.requested, expectedNext))
         try #require(matchesFrame(settledNext, expectedNext))
       }
-      try await verifyAnchorMinimum(pid: pid, windowID: windowID, bounds: displayBounds, origin: target.origin, client: client)
+      try await verifyAnchorMinimum(
+        pid: pid,
+        windowID: windowID,
+        bounds: displayBounds,
+        origin: target.origin,
+        client: client
+      )
     }
     return
   }
@@ -173,7 +244,13 @@ private func probe(
   try await Task.sleep(for: .milliseconds(500))
   let settled = try await step("read")
   let matched = matchesFrame(settled, expected)
-  print("Fill \(delay) ms\(constrained ? " constrained" : ""): before=\(before) moved=\(moved) CG-before-resize=\(String(describing: compositor)) resized=\(resized) settled=\(settled) expected=\(expected) matched=\(matched)")
+  print(
+    """
+    Fill \(delay) ms\(constrained ? " constrained" : ""): before=\(before) moved=\(moved) \
+    CG-before-resize=\(String(describing: compositor)) resized=\(resized) settled=\(settled) expected=\(expected) \
+    matched=\(matched)
+    """
+  )
   if delay == 500 { #expect(matched, "The paced control should reach the expected frame.") }
 }
 
@@ -186,7 +263,8 @@ private func verifyAnchorMinimum(
   // The one-third height (133) would otherwise be clamped by AppKit.
   for (mode, height) in [(WindowManagement.AnchorMode.nearest, 267), (.cycle, 150), (.cycle, 200)] {
     let result = try #require(try await WindowManagement.anchorFocusedWindow(
-      in: pid, direction: .top, displays: [display], mode: mode, minimumSize: CGSize(width: 200, height: 150), using: client,
+      in: pid, direction: .top, displays: [display], mode: mode, minimumSize: CGSize(width: 200, height: 150),
+      using: client,
     ))
     let expected = CGRect(origin: origin, size: CGSize(width: 900, height: height))
     try await Task.sleep(for: .milliseconds(500))
@@ -215,7 +293,8 @@ private func verifyAnchorMinimum(
 
 @MainActor
 private func verifyCenterToggle(
-  pid: pid_t, windowID: CGWindowID, original: CGRect, display: WindowManagement.Display, client: AccessibilitySystem.Client,
+  pid: pid_t, windowID: CGWindowID, original: CGRect, display: WindowManagement.Display,
+  client: AccessibilitySystem.Client,
 ) async throws {
   let first = try await WindowManagement.toggleFocusedWindowCenter(in: pid, displays: [display], using: client)
   guard case .centered(let frame, let restorePoint)? = first else {
@@ -226,15 +305,22 @@ private func verifyCenterToggle(
   let point = try #require(restorePoint)
   try await Task.sleep(for: .milliseconds(500))
   let centered = try #require(compositorFrame(windowID: windowID, pid: pid))
-  let expected = CGRect(x: display.visibleBounds.midX - original.width / 2, y: display.visibleBounds.midY - original.height / 2,
-                        width: original.width, height: original.height)
+  let expected = CGRect(
+    x: display.visibleBounds.midX - original.width / 2,
+    y: display.visibleBounds.midY - original.height / 2,
+    width: original.width,
+    height: original.height
+  )
   #expect(matchesFrame(frame.requested, expected))
   try #require(matchesFrame(centered, expected))
   let second = try await WindowManagement.toggleFocusedWindowCenter(
     in: pid, displays: [display], restoringFrom: point, using: client,
   )
   guard case .restored(let restored)? = second else {
-    try #require(Bool(false), "Second Center toggle did not restore: first=\(frame) CG=\(centered) second=\(String(describing: second))")
+    try #require(
+      Bool(false),
+      "Second Center toggle did not restore: first=\(frame) CG=\(centered) second=\(String(describing: second))"
+    )
     return
   }
 
@@ -249,8 +335,12 @@ private func verifyCenterToggle(
 private func verifyResizeRoundTrip(
   pid: pid_t, windowID: CGWindowID, original: CGRect, client: AccessibilitySystem.Client,
 ) async throws {
-  let grow = CGRect(x: original.minX - 40, y: original.minY - 40,
-                    width: original.width + 40, height: original.height + 40)
+  let grow = CGRect(
+    x: original.minX - 40,
+    y: original.minY - 40,
+    width: original.width + 40,
+    height: original.height + 40
+  )
   for (change, expected) in [(WindowManagement.ResizeChange.grow, grow), (.shrink, original)] {
     let result = try #require(try await WindowManagement.resizeFocusedWindow(
       in: pid, change: change, direction: .topLeading, distance: 40, using: client,
@@ -281,7 +371,11 @@ private func verifyFillRestore(
     filled = frame
     point = try #require(restorePoint)
   } else {
-    let result = try #require(try await WindowManagement.fillFocusedWindowRecordingRestore(in: pid, displays: displays, using: client))
+    let result = try #require(try await WindowManagement.fillFocusedWindowRecordingRestore(
+      in: pid,
+      displays: displays,
+      using: client
+    ))
     filled = result.frame
     point = try #require(result.restorePoint)
   }
@@ -290,7 +384,12 @@ private func verifyFillRestore(
   try #require(matchesFrame(settledFill, target))
   let restored: WindowManagement.FrameResult
   if toggle {
-    let result = try await WindowManagement.toggleFocusedWindowFill(in: pid, displays: displays, restoringFrom: point, using: client)
+    let result = try await WindowManagement.toggleFocusedWindowFill(
+      in: pid,
+      displays: displays,
+      restoringFrom: point,
+      using: client
+    )
     guard case .restored(let frame)? = result else {
       Issue.record("Second Fill toggle did not restore")
       return
@@ -298,11 +397,17 @@ private func verifyFillRestore(
 
     restored = frame
   } else {
-    restored = try #require(try await WindowManagement.restoreFocusedWindow(from: point, displays: displays, using: client))
+    restored = try #require(try await WindowManagement.restoreFocusedWindow(
+      from: point,
+      displays: displays,
+      using: client
+    ))
   }
   try await Task.sleep(for: .milliseconds(500))
   let settledRestore = try #require(compositorFrame(windowID: windowID, pid: pid))
-  print("Fill Restore: filled=\(settledFill) requested=\(restored.requested) AX=\(restored.observed) CG=\(settledRestore)")
+  print(
+    "Fill Restore: filled=\(settledFill) requested=\(restored.requested) AX=\(restored.observed) CG=\(settledRestore)"
+  )
   #expect(restored.requested == filled.original)
   try #require(matchesFrame(settledRestore, filled.original))
   let reused = try await WindowManagement.restoreFocusedWindow(from: point, displays: displays, using: client)
@@ -337,7 +442,10 @@ private func verifyEdgeShrink(
   let clamped = try #require(try await WindowManagement.resizeFocusedWindow(
     in: pid, change: .shrink, direction: .bottomTrailing, distance: 200, using: client,
   ))
-  let requested = CGRect(origin: settledEdge.origin, size: CGSize(width: settledEdge.width - 200, height: settledEdge.height - 200))
+  let requested = CGRect(
+    origin: settledEdge.origin,
+    size: CGSize(width: settledEdge.width - 200, height: settledEdge.height - 200)
+  )
   let minimum = CGRect(origin: settledEdge.origin, size: CGSize(width: 200, height: 150))
   try await Task.sleep(for: .milliseconds(500))
   let settledMinimum = try #require(compositorFrame(windowID: windowID, pid: pid))
@@ -362,9 +470,17 @@ private func verifyDisplayRoundTrip(
   for destination in [displays[1 - source], displays[source]] {
     try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, "Keep the fixture frontmost.")
     let visible = destination.visibleBounds.intersection(destination.bounds)
-    let expected = CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
-                          width: size.width, height: size.height)
-    let result = try #require(try await WindowManagement.moveFocusedWindowToNextDisplay(in: pid, displays: displays, using: client))
+    let expected = CGRect(
+      x: visible.midX - size.width / 2,
+      y: visible.midY - size.height / 2,
+      width: size.width,
+      height: size.height
+    )
+    let result = try #require(try await WindowManagement.moveFocusedWindowToNextDisplay(
+      in: pid,
+      displays: displays,
+      using: client
+    ))
     try await Task.sleep(for: .milliseconds(500))
     let settled = try #require(compositorFrame(windowID: windowID, pid: pid))
     #expect(matchesFrame(result.requested, expected))
@@ -381,14 +497,22 @@ private func verifyDisplayRoundTrip(
         in: pid, displays: displays, mode: .relative, using: client,
       ))
     } catch {
-      print("Next Display relative failed: from=\(sourceArea) to=\(destination) CG=\(String(describing: compositorFrame(windowID: windowID, pid: pid)))")
+      print(
+        """
+        Next Display relative failed: from=\(sourceArea) to=\(destination) \
+        CG=\(String(describing: compositorFrame(windowID: windowID, pid: pid)))
+        """
+      )
       throw error
     }
     let xScale = destination.width / sourceArea.width
     let yScale = destination.height / sourceArea.height
-    let expected = CGRect(x: destination.minX + (result.original.minX - sourceArea.minX) * xScale,
-                          y: destination.minY + (result.original.minY - sourceArea.minY) * yScale,
-                          width: result.original.width * xScale, height: result.original.height * yScale)
+    let expected = CGRect(
+      x: destination.minX + (result.original.minX - sourceArea.minX) * xScale,
+      y: destination.minY + (result.original.minY - sourceArea.minY) * yScale,
+      width: result.original.width * xScale,
+      height: result.original.height * yScale
+    )
     try await Task.sleep(for: .milliseconds(500))
     let settled = try #require(compositorFrame(windowID: windowID, pid: pid))
     #expect(matchesFrame(result.requested, expected))
@@ -398,13 +522,16 @@ private func verifyDisplayRoundTrip(
 }
 
 private func matchesFrame(_ actual: CGRect, _ expected: CGRect) -> Bool {
-  zip([actual.minX, actual.minY, actual.width, actual.height],
-      [expected.minX, expected.minY, expected.width, expected.height]).allSatisfy { abs($0 - $1) <= 1 }
+  zip(
+    [actual.minX, actual.minY, actual.width, actual.height],
+    [expected.minX, expected.minY, expected.width, expected.height]
+  ).allSatisfy { abs($0 - $1) <= 1 }
 }
 
 // The fixture supplies its actual window number; geometry is not used to identify it.
 private func compositorFrame(windowID: CGWindowID, pid: pid_t) -> CGRect? {
-  guard let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
+  guard let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+  else { return nil }
 
   let windows = rows.filter {
     ($0[kCGWindowNumber as String] as? CGWindowID) == windowID && ($0[kCGWindowOwnerPID as String] as? pid_t) == pid

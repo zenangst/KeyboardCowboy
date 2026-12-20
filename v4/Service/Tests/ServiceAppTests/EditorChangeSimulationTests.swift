@@ -7,30 +7,65 @@ import Testing
 struct EditorChangeSimulationTests {
   private typealias Sim = EditorChangeSimulation
 
-  private func run(_ values: [String], top: Bool = false, serial: Bool = false, change: String = "") -> (Bool, [String]) {
+  private func run(
+    _ values: [String],
+    top: Bool = false,
+    serial: Bool = false,
+    change: String = ""
+  ) -> (Bool, [String]) {
     let rect = CGRect(x: 80, y: 50, width: 30, height: 20)
-    var line = Sim.Line(bundleID: "com.apple.dt.Xcode", systemFocusedPID: 100,
-                        target: .init(id: 42, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
-                        document: UUID(), revision: UUID(), editor: UUID(),
-                        range: NSRange(location: 10, length: 20), selection: NSRange(location: 12, length: 3),
-                        frame: CGRect(x: 20, y: 20, width: 300, height: 200), bounds: rect, startCaret: rect, endCaret: rect)
+    var line = Sim.Line(
+      bundleID: "com.apple.dt.Xcode",
+      systemFocusedPID: 100,
+      target: .init(id: 42, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
+      document: UUID(),
+      revision: UUID(),
+      editor: UUID(),
+      range: NSRange(location: 10, length: 20),
+      selection: NSRange(location: 12, length: 3),
+      frame: CGRect(x: 20, y: 20, width: 300, height: 200),
+      bounds: rect,
+      startCaret: rect,
+      endCaret: rect
+    )
     let mouse = Command.Mouse(kind: .click(.focused(top ? .topLeading : .leading)), meta: .init(delay: serial ? 0 : 50))
-    var commands = [ConfigurationDocument.CommandRow(id: "click", name: "", isEnabled: true, kind: nil, content: .mouse(mouse))]
+    var commands = [ConfigurationDocument.CommandRow(
+      id: "click",
+      name: "",
+      isEnabled: true,
+      kind: nil,
+      content: .mouse(mouse)
+    )]
     for value in values {
-      var action = Command.UIElement(role: .staticText, property: change == "invalid" && value == values.last ? .title : .value,
-                                     value: value, meta: .init())
+      var action = Command.UIElement(
+        role: .staticText,
+        property: change == "invalid" && value == values.last ? .title : .value,
+        value: value,
+        meta: .init()
+      )
       if change == "sidebar", value == values.last { action.searchScope = .sidebar }
       commands.append(.init(id: value, name: "", isEnabled: true, kind: nil, content: .uiElement(action)))
     }
-    let workflow = ConfigurationDocument.Workflow(id: "row", name: "", isEnabled: true, commands: commands,
-                                                  execution: serial ? "serial" : "concurrent")
+    let workflow = ConfigurationDocument.Workflow(
+      id: "row",
+      name: "",
+      isEnabled: true,
+      commands: commands,
+      execution: serial ? "serial" : "concurrent"
+    )
     if change == "wrap" { line.endCaret.origin.y += 20 }
     if change == "range" { line.selection.length = Int.max }
     if change == "focus" { line.systemFocusedPID += 1 }
     var hit = Sim.Hit(line: line, element: UUID(), point: CGPoint(x: 33, y: top ? 55 : 65))
     let items = values.enumerated().map { index, value in
-      Sim.Item(element: UUID(), role: .staticText, value: value, enabled: true, pressable: false,
-               position: CGPoint(x: 120, y: 80 + index * 20))
+      Sim.Item(
+        element: UUID(),
+        role: .staticText,
+        value: value,
+        enabled: true,
+        pressable: false,
+        position: CGPoint(x: 120, y: 80 + index * 20)
+      )
     }
     var menu: Sim.Menu?
     if change == "existing" { menu = .init(generation: UUID(), click: UUID(), owner: hit, items: items) }
@@ -89,8 +124,12 @@ struct EditorChangeSimulationTests {
   }
 
   @Test func `both anchors preserve all saved actions in order`() {
-    for (values, top, serial) in [(["discard"], false, false), (["show", "hide"], false, false),
-                                  (["stage", "unstage"], true, true), (["unstage"], true, false)] {
+    for (values, top, serial) in [
+      (["discard"], false, false),
+      (["show", "hide"], false, false),
+      (["stage", "unstage"], true, true),
+      (["unstage"], true, false)
+    ] {
       let (done, trace) = run(values, top: top, serial: serial)
       #expect(done && trace == ["click"] + values)
     }
@@ -102,8 +141,25 @@ struct EditorChangeSimulationTests {
     #expect(!done && trace.isEmpty)
   }
 
-  @Test(arguments: ["document", "revision", "window", "editor", "line", "selection", "frame", "owner", "click",
-                    "duplicate", "disabled", "noPosition", "occluded", "incomplete", "empty", "unstable", "failed"])
+  @Test(arguments: [
+    "document",
+    "revision",
+    "window",
+    "editor",
+    "line",
+    "selection",
+    "frame",
+    "owner",
+    "click",
+    "duplicate",
+    "disabled",
+    "noPosition",
+    "occluded",
+    "incomplete",
+    "empty",
+    "unstable",
+    "failed"
+  ])
   func `only a stable unique item in the resulting menu can be clicked`(_ change: String) {
     let (done, trace) = run(["first", "last"], change: change)
     #expect(!done && trace == ["click"])

@@ -8,8 +8,13 @@ import Testing
 
 @MainActor
 struct KeyboardActivationRecoveryTests {
-  private func bind(_ keyboard: KeyboardActivation, to app: NSRunningApplication, ordinary: Bool = false,
-                    run: @escaping @MainActor (String, pid_t) async -> Void = { _, _ in Issue.record("Unexpected dispatch") }) throws {
+  private func bind(
+    _ keyboard: KeyboardActivation,
+    to app: NSRunningApplication,
+    ordinary: Bool = false,
+    run: @escaping @MainActor (String, pid_t) async -> Void = { _, _ in
+      Issue.record("Unexpected dispatch") }
+  ) throws {
     var workflow = ConfigurationDocument.Workflow.nextWindow
     workflow.keyboardSequenceActivation = .init(chords: [
       .init(keyCode: 12, modifiers: [.control]), .init(keyCode: 13, modifiers: []),
@@ -20,31 +25,65 @@ struct KeyboardActivationRecoveryTests {
       chord.keyboardActivation = .init(keyCode: 14, modifiers: [.control])
       workflows.append(chord)
     }
-    let group = ConfigurationDocument.Group(id: "group", name: "Group", symbol: "", color: "", isEnabled: true, workflows: workflows)
-    let file = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [group])], requiresActivationReview: false)
-    try keyboard.replace(from: ConfigurationReader.parse(file.encoded()), activeModeID: nil,
-                         pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: run)
+    let group = ConfigurationDocument.Group(
+      id: "group",
+      name: "Group",
+      symbol: "",
+      color: "",
+      isEnabled: true,
+      workflows: workflows
+    )
+    let file = ConfigurationFile(
+      configurations: [.init(id: "config", name: "Config", groups: [group])],
+      requiresActivationReview: false
+    )
+    try keyboard.replace(
+      from: ConfigurationReader.parse(file.encoded()),
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: run
+    )
   }
 
-  private func importedBinding(leader: Bool, ordinary: Bool, bundle: String, folder: URL) async throws -> (ConfigurationDocument, ConfigurationFile.ImportedKeyboardRoute) {
+  private func importedBinding(
+    leader: Bool,
+    ordinary: Bool,
+    bundle: String,
+    folder: URL
+  ) async throws -> (ConfigurationDocument, ConfigurationFile.ImportedKeyboardRoute) {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file: ConfigurationFile
     if leader {
       let document = try await LegacyKeyboardMigrationTests().sharedLeaderDocument(bundle: bundle, dir: folder)
       file = try #require(document.file)
     } else {
-      let draft = try await OriginalRebindingTests().fixture(repeatField: "", output: #"{"key":".","modifiers":["^","~","@"]}"#,
-                                                             rule: nil, modifiers: #"["@"]"#, key: "F3", commandMeta: #""notification":"bezel","#)
+      let draft = try await OriginalRebindingTests().fixture(
+        repeatField: "",
+        output: #"{"key":".","modifiers":["^","~","@"]}"#,
+        rule: nil,
+        modifiers: #"["@"]"#,
+        key: "F3",
+        commandMeta: #""notification":"bezel","#
+      )
       file = try #require(draft.document.file)
       try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     }
     if ordinary {
       var chord = ConfigurationDocument.Workflow.nextWindow
       chord.keyboardActivation = .init(keyCode: 14, modifiers: [.control])
-      file.configurations[0].groups.append(.init(id: "ordinary", name: "Ordinary", symbol: "", color: "", isEnabled: true, workflows: [chord]))
+      file.configurations[0].groups.append(.init(
+        id: "ordinary",
+        name: "Ordinary",
+        symbol: "",
+        color: "",
+        isEnabled: true,
+        workflows: [chord]
+      ))
     }
     file.requiresActivationReview = true
-    let document = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded())).document
+    let document = try await ConfigurationWriter
+      .prepareActivationApproval(in: ConfigurationReader.parse(file.encoded())).document
     let routes = try #require(document.file).approvedImportedKeyboardRoutes(layout: layout)
     let route = try #require(routes[leader ? "leader" : "w"])
     try #require(leader ? route.leaderKey == true : route.dispatchesRepeat == true && route.replacement != nil)
@@ -52,32 +91,56 @@ struct KeyboardActivationRecoveryTests {
   }
 
   @Test(arguments: [false, true], [false, true])
-  func `posting recovery restores imported leaders and repeating replacements`(leader: Bool, ordinary: Bool) async throws {
+  func `posting recovery restores imported leaders and repeating replacements`(
+    leader: Bool,
+    ordinary: Bool
+  ) async throws {
     let app = RepeatTestApplication()
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let (document, route) = try await importedBinding(leader: leader, ordinary: ordinary, bundle: app.bundle, folder: folder)
+    let (document, route) = try await importedBinding(
+      leader: leader,
+      ordinary: ordinary,
+      bundle: app.bundle,
+      folder: folder
+    )
     var posting = true, restores = 0
     var tap: MachPortSystem.EventTap.Context?
     var runs: [String] = []
-    let keyboard = KeyboardActivation(frontmost: { app }, canPost: { posting }, hasAccess: { true }, secureInput: { false },
-                                      postReplay: { _, _ in Issue.record("Unexpected replay") })
+    let keyboard = KeyboardActivation(
+      frontmost: { app },
+      canPost: { posting },
+      hasAccess: { true },
+      secureInput: { false },
+      postReplay: { _, _ in Issue.record("Unexpected replay") }
+    )
     keyboard.sessionActive = { true }
     keyboard.presentNotification = { _, _ in true }
     keyboard.makeBindingTap = { configuration in
       { signature, handler, disruption in
-        .init(configuration: configuration, syntheticSignature: signature, handler: handler, onDisruption: disruption,
-              operations: .init(start: { _, _, context in
-                #expect(tap == nil)
-                tap = context
-                return context
-              }, stop: { _, _, _ in tap = nil }))
+        .init(
+          configuration: configuration,
+          syntheticSignature: signature,
+          handler: handler,
+          onDisruption: disruption,
+          operations: .init(start: { _, _, context in
+            #expect(tap == nil)
+            tap = context
+            return context
+          }, stop: { _, _, _ in tap = nil })
+        )
       }
     }
     func install(_ keyboard: KeyboardActivation) {
-      keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                       run: { id, _ in runs.append(id) }, runMatchedMenu: { _, _ in Issue.record("Unexpected menu dispatch") })
+      keyboard.replace(
+        from: document,
+        activeModeID: nil,
+        pressPeek: { _, _ in nil },
+        releasePeek: { _, _ in },
+        run: { id, _ in runs.append(id) },
+        runMatchedMenu: { _, _ in Issue.record("Unexpected menu dispatch") }
+      )
     }
     keyboard.restoreKeyboardBindings = { [weak keyboard] in
       guard let keyboard else { return }
@@ -138,18 +201,28 @@ struct KeyboardActivationRecoveryTests {
     let app = RepeatTestApplication()
     var posting = true, starts = 0, runs = 0
     var tap: MachPortSystem.EventTap.Context?
-    let keyboard = KeyboardActivation(frontmost: { app }, canPost: { posting }, hasAccess: { true }, secureInput: { false },
-                                      postReplay: { _, _ in Issue.record("Unexpected replay") })
+    let keyboard = KeyboardActivation(
+      frontmost: { app },
+      canPost: { posting },
+      hasAccess: { true },
+      secureInput: { false },
+      postReplay: { _, _ in Issue.record("Unexpected replay") }
+    )
     keyboard.sessionActive = { true }
     keyboard.makeBindingTap = { configuration in
       { signature, handler, disruption in
-        .init(configuration: configuration, syntheticSignature: signature, handler: handler, onDisruption: disruption,
-              operations: .init(start: { _, _, context in
-                #expect(tap == nil)
-                starts += 1
-                tap = context
-                return context
-              }, stop: { _, _, _ in tap = nil }))
+        .init(
+          configuration: configuration,
+          syntheticSignature: signature,
+          handler: handler,
+          onDisruption: disruption,
+          operations: .init(start: { _, _, context in
+            #expect(tap == nil)
+            starts += 1
+            tap = context
+            return context
+          }, stop: { _, _, _ in tap = nil })
+        )
       }
     }
     func install(_ keyboard: KeyboardActivation) throws {
@@ -201,8 +274,12 @@ struct KeyboardActivationRecoveryTests {
     var tap: MachPortSystem.EventTap.Context?
     var events: [String] = []
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disruption in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disruption,
+        operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in })
+      )
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false }, postReplay: { event, pid in
       #expect(pid == app.processIdentifier && event.getIntegerValueField(.keyboardEventKeycode) == 12)
       events.append(event.type == .keyDown ? "down" : "up")
@@ -238,12 +315,22 @@ struct KeyboardActivationRecoveryTests {
     let app = RepeatTestApplication()
     var taps: [MachPortSystem.EventTap.Context] = []
     var secure = false, active = true, access = true, posting = false
-    let keyboard = KeyboardActivation(frontmost: { app }, canPost: { posting }, hasAccess: { access }, secureInput: { secure })
+    let keyboard = KeyboardActivation(
+      frontmost: { app },
+      canPost: { posting },
+      hasAccess: { access },
+      secureInput: { secure }
+    )
     keyboard.sessionActive = { active }
     keyboard.makeBindingTap = { configuration in
       { signature, handler, disruption in
-        .init(configuration: configuration, syntheticSignature: signature, handler: handler, onDisruption: disruption,
-              operations: .init(start: { _, _, context in taps.append(context); return context }, stop: { _, _, _ in }))
+        .init(
+          configuration: configuration,
+          syntheticSignature: signature,
+          handler: handler,
+          onDisruption: disruption,
+          operations: .init(start: { _, _, context in taps.append(context); return context }, stop: { _, _, _ in })
+        )
       }
     }
     keyboard.restoreKeyboardBindings = { [weak keyboard] in

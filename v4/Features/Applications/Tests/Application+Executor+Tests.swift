@@ -24,7 +24,10 @@ private actor OpenTrace {
 @Test(arguments: ["open", "close", "hide", "unhide", "peek"])
 @MainActor func selfApplicationRunsAfterHookForEveryAction(action: String) async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.host")
-  let fixture = #"{"application":{"bundleIdentifier":"example.host","bundleName":"Host","path":"/Applications/Host.app"},"action":"\#(action)","meta":{"id":"saved-command","name":"Host","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.host","bundleName":"Host","path":"/Applications/Host.app"},\#
+  "action":"\#(action)","meta":{"id":"saved-command","name":"Host","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -54,7 +57,10 @@ private actor OpenTrace {
 @Test @MainActor func onlyIfNotRunningGuardPrecedesSelfApplicationHandler() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.host")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.host","bundleName":"Host","path":"/Applications/Host.app"},"action":"close","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Host","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.host","bundleName":"Host","path":"/Applications/Host.app"},\#
+  "action":"close","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Host","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -79,7 +85,10 @@ private actor OpenTrace {
 @Test @MainActor func willExecutePrecedesOnlyIfNotRunningGuard() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -110,7 +119,10 @@ private actor OpenTrace {
 }
 
 @Test @MainActor func cancellationDuringWillExecutePreventsLookup() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let cancelled = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
@@ -139,7 +151,10 @@ private actor OpenTrace {
 @Test @MainActor func cancellationDuringRunningGuardIsNotSwallowed() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["onlyIfNotRunning"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let cancelled = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
@@ -168,7 +183,10 @@ private actor OpenTrace {
 @Test @MainActor func frontmostAppWithTrackedWindowReopens() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -177,11 +195,14 @@ private actor OpenTrace {
     return ["Target"]
   })
 
-  try await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: target, openApplication: { url, _ in
-    #expect(url.path() == "/Applications/Target.app")
-    await trace.record("reopen")
-    return target
-  })) {
+  try await Application.Workspace.Testing.$mock.withValue(.init(
+    frontmostApplication: target,
+    openApplication: { url, _ in
+      #expect(url.path() == "/Applications/Target.app")
+      await trace.record("reopen")
+      return target
+    }
+  )) {
     try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       activateFrom: { _, _ in true }, runningApplications: [target],
     )) {
@@ -196,10 +217,16 @@ private actor OpenTrace {
   #expect(await trace.events == ["owners", "reopen"])
 }
 
-@Test(arguments: [false, true]) @MainActor func frontmostNoWindowOrFailedReopenUsesFallback(hasWindow: Bool) async throws {
+@Test(arguments: [
+  false,
+  true
+]) @MainActor func frontmostNoWindowOrFailedReopenUsesFallback(hasWindow: Bool) async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -234,7 +261,10 @@ private actor OpenTrace {
 
 @Test @MainActor func cancelledReopenDoesNotRunFallback() async throws {
   let target = ApplicationSystem.RunningApplication(.testing(.init("example.target")))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let executor = Application.Executor(.testing, windowOwnerNames: { ["Target"] })
@@ -261,7 +291,10 @@ private actor OpenTrace {
 @MainActor func nonFrontmostLaunchActivatesAccordingToWindowState(hasWindow: Bool, hasFrontmost: Bool) async throws {
   let target = ApplicationSystem.RunningApplication(.testing(.init("example.target")))
   let frontmost = ApplicationSystem.RunningApplication(.testing(.init("example.other")))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -298,7 +331,10 @@ private actor OpenTrace {
 }
 
 @Test @MainActor func nonFrontmostMissingTargetSkipsWait() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -314,8 +350,14 @@ private actor OpenTrace {
   #expect(await trace.events == ["launch"])
 }
 
-@Test(arguments: [false, true]) @MainActor func backgroundAndElectronBypassWindowOrchestration(electron: Bool) async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+@Test(arguments: [
+  false,
+  true
+]) @MainActor func backgroundAndElectronBypassWindowOrchestration(electron: Bool) async throws {
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   var command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   if electron {
     command.application.metadata.isElectron = true
@@ -341,7 +383,10 @@ private actor OpenTrace {
 }
 
 @Test @MainActor func waitModifierPollsAfterOrdinaryLaunch() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -364,7 +409,10 @@ private actor OpenTrace {
 @Test @MainActor func waitModifierSkipsAlreadyFinishedApplication() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let trace = OpenTrace()
@@ -383,10 +431,16 @@ private actor OpenTrace {
   #expect(await trace.events == ["launch"])
 }
 
-@Test(arguments: [true, false]) @MainActor func waitModifierFollowsActivationAndFallback(activationSucceeds: Bool) async throws {
+@Test(arguments: [
+  true,
+  false
+]) @MainActor func waitModifierFollowsActivationAndFallback(activationSucceeds: Bool) async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -420,8 +474,14 @@ private actor OpenTrace {
   #expect(recorded == (activationSucceeds ? ["activate", "wait"] : ["activate", "fallback", "wait"]))
 }
 
-@Test(arguments: [false, true]) @MainActor func waitTimeoutContinuesWithoutRepeatingWait(background: Bool) async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+@Test(arguments: [
+  false,
+  true
+]) @MainActor func waitTimeoutContinuesWithoutRepeatingWait(background: Bool) async throws {
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   var command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   if background { command.modifiers.insert(.background) }
   let snapshot = UserSpace.Snapshot(apps: .init())
@@ -448,10 +508,14 @@ private actor LaunchEvents {
   let frontmost = ApplicationSystem.RunningApplication(.testing(frontmostID))
   let target = ApplicationSystem.RunningApplication(.testing(targetID))
   let snapshot = UserSpace.Snapshot(apps: .init(
-    frontMost: .init(bundleIdentifier: frontmostID, runningApplication: frontmost)))
+    frontMost: .init(bundleIdentifier: frontmostID, runningApplication: frontmost)
+  ))
 
   for action in ["hide", "unhide"] {
-    let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}"#
+    let fixture = #"""
+    {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+    "action":"\#(action)","meta":{"id":"saved-command","name":"Target","enabled":true}}
+    """#
     let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
     let cancelled = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
       group.addTask {
@@ -483,7 +547,10 @@ private actor LaunchEvents {
 }
 
 @Test @MainActor func cancelledExecutorDoesNotLookUpOrTerminate() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let cancelled = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
@@ -511,7 +578,10 @@ private actor LaunchEvents {
 }
 
 @Test @MainActor func cancellationAfterLaunchPreventsWaitLookup() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["background"],"meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["background"],"meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let events = LaunchEvents()
@@ -547,7 +617,10 @@ private actor LaunchEvents {
 
 @Test @MainActor func executorPropagatesTerminationFailure() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
 
@@ -563,7 +636,10 @@ private actor LaunchEvents {
 }
 
 @Test @MainActor func executorPropagatesLaunchFailure() async throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let initial = UserSpace.Snapshot(apps: .init())
   let executor = Application.Executor(.testing)
@@ -584,8 +660,12 @@ private actor LaunchEvents {
   let first = ApplicationSystem.RunningApplication(.testing(.init("example.first")))
   let second = ApplicationSystem.RunningApplication(.testing(.init("example.second")))
   let initial = UserSpace.Snapshot(apps: .init(
-    frontMost: .init(bundleIdentifier: .init("example.first"), runningApplication: first)))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}"#
+    frontMost: .init(bundleIdentifier: .init("example.first"), runningApplication: first)
+  ))
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"close","meta":{"id":"saved-command","name":"Close","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let executor = Application.Executor(.testing)
 
@@ -604,8 +684,12 @@ private actor LaunchEvents {
   let first = ApplicationSystem.RunningApplication(.testing(.init("example.first")))
   let second = ApplicationSystem.RunningApplication(.testing(.init("example.second")))
   let initial = UserSpace.Snapshot(apps: .init(
-    frontMost: .init(bundleIdentifier: .init("example.first"), runningApplication: first)))
-  let fixture = #"{"application":{"bundleIdentifier":"example.second","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+    frontMost: .init(bundleIdentifier: .init("example.first"), runningApplication: first)
+  ))
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.second","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   var command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let executor = Application.Executor(.testing)
 
@@ -626,7 +710,10 @@ private actor LaunchEvents {
 @Test @MainActor func executorFallsBackAfterFrontmostActivationRejection() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -652,7 +739,10 @@ private actor LaunchEvents {
 @Test @MainActor func executorPropagatesBringToFrontFailure() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("example.target")
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
 
@@ -678,7 +768,10 @@ private actor LaunchEvents {
 
 @Test @MainActor func cancelledActivationIsNotReportedAsFailure() async throws {
   let target = ApplicationSystem.RunningApplication(.testing(.init("example.target")))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"saved-command","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let snapshot = UserSpace.Snapshot(apps: .init())
   let cancelled = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in

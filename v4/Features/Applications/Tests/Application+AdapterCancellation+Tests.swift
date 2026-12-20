@@ -9,7 +9,10 @@ import Testing
 import UserSpace
 
 private func adapterCancellationCommand(_ action: String, modifiers: String = "") throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"\#(action)","modifiers":[\#(modifiers)],"meta":{"id":"saved-command","name":"Target","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"\#(action)","modifiers":[\#(modifiers)],"meta":{"id":"saved-command","name":"Target","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -72,7 +75,11 @@ private func cancelWhileSuspended(_ gate: AdapterGate, operation: @escaping @Sen
   }
 }
 
-@Test(arguments: [false, true]) @MainActor func callerCancellationWhilePeekReleaseIsSuspendedPreventsReleaseEffects(openPrevious: Bool) async throws {
+@Test(arguments: [
+  false,
+  true
+])
+@MainActor func callerCancellationWhilePeekReleaseIsSuspendedPreventsReleaseEffects(openPrevious: Bool) async throws {
   let command = try adapterCancellationCommand("peek")
   let previous = try adapterCancellationCommand("open")
   let snapshot = UserSpace.Snapshot(apps: .init())
@@ -100,7 +107,10 @@ private func cancelWhileSuspended(_ gate: AdapterGate, operation: @escaping @Sen
   }
 }
 
-@Test(arguments: [false, true]) @MainActor func callerCancellationWhileWindowOwnersAreSuspendedPreventsOpen(frontmost: Bool) async throws {
+@Test(arguments: [
+  false,
+  true
+]) @MainActor func callerCancellationWhileWindowOwnersAreSuspendedPreventsOpen(frontmost: Bool) async throws {
   let command = try adapterCancellationCommand("open")
   let snapshot = UserSpace.Snapshot(apps: .init())
   let target = ApplicationSystem.RunningApplication(.testing(.init("example.target")))
@@ -110,13 +120,17 @@ private func cancelWhileSuspended(_ gate: AdapterGate, operation: @escaping @Sen
     return ["Target"]
   })
 
-  await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: frontmost ? target : nil, openApplication: { _, _ in
-    Issue.record("Cancelled owner lookup must not launch")
-    return target
-  })) {
+  await Application.Workspace.Testing.$mock.withValue(.init(
+    frontmostApplication: frontmost ? target : nil,
+    openApplication: { _, _ in
+      Issue.record("Cancelled owner lookup must not launch")
+      return target
+    }
+  )) {
     await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       activateFrom: { _, _ in Issue.record("Cancelled owner lookup must not activate"); return true },
-      runningApplicationsLookup: { _ in Issue.record("Cancelled owner lookup must not look up applications"); return [target] },
+      runningApplicationsLookup: { _ in
+        Issue.record("Cancelled owner lookup must not look up applications"); return [target] },
     )) {
       await AppleScriptRuntime.NSAppleScript.Testing.$mock.withValue(.init(execute: {
         Issue.record("Cancelled owner lookup must not invoke fallback")

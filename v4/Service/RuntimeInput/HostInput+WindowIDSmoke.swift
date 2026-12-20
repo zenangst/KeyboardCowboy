@@ -83,10 +83,23 @@ package extension HostInput {
       case .snapshotUnavailable:
         log.notice("Core Graphics window snapshot unavailable")
       case .checked(let result):
-        log.notice("Window IDs: AX=\(result.total, privacy: .public) matched=\(result.matched, privacy: .public) lookup-miss=\(result.lookupMisses, privacy: .public) absent=\(result.absent, privacy: .public) wrong-owner=\(result.wrongOwner, privacy: .public)")
+        log
+          .notice(
+            """
+            Window IDs: AX=\(result.total, privacy: .public) matched=\(result.matched, privacy: .public) \
+            lookup-miss=\(result.lookupMisses, privacy: .public) absent=\(result.absent, privacy: .public) \
+            wrong-owner=\(result.wrongOwner, privacy: .public)
+            """
+          )
       }
     } catch let failure as AccessibilitySystem.Failure {
-      log.error("Window ID check failed: \(failure.operation, privacy: .public) \(String(describing: failure.kind), privacy: .public)")
+      log
+        .error(
+          """
+          Window ID check failed: \(failure.operation, privacy: .public) \
+          \(String(describing: failure.kind), privacy: .public)
+          """
+        )
     } catch {
       log.error("Window ID check failed")
     }

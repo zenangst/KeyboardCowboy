@@ -26,8 +26,12 @@ public extension WindowManagement {
 
     let operation = FrameOperation.NextDisplay(displays: displays, mode: mode)
     if case .relative = mode {
-      return try await placeFocusedWindow(in: processIdentifier, using: accessibility, expectedWindowID: expectedWindowID,
-                                          requestedFrame: operation.requestedFrame)
+      return try await placeFocusedWindow(
+        in: processIdentifier,
+        using: accessibility,
+        expectedWindowID: expectedWindowID,
+        requestedFrame: operation.requestedFrame
+      )
     }
     return try await accessibility.withApplication(processIdentifier: processIdentifier) { session in
       func focusedWindow() throws -> AccessibilitySystem.Element? {

@@ -65,8 +65,10 @@ struct ShellReviewDraftTests {
     try Data(#"""
     [{"id":"config","name":"Configuration","groups":[{"id":"group","name":"Group","workflows":[
       {"id":"workflow","name":"Workflow","commands":[
-        {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  printf 'é'  \n\n"}},"meta":{"id":"first","name":"First","enabled":true}}},
-        {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  printf 'é'  \n\n"}},"meta":{"id":"second","name":"Second","enabled":true}}}
+        {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  printf 'é'  \n\n"}},"meta":{"id":"first",\#
+    "name":"First","enabled":true}}},
+        {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"  printf 'é'  \n\n"}},"meta":{"id":"second",\#
+    "name":"Second","enabled":true}}}
       ]}
     ]}]}]
     """#.utf8).write(to: legacy)

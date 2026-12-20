@@ -21,8 +21,12 @@ enum WindowQuery {
     static func observe() -> Self? {
       guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
 
-      return .init(processIdentifier: app.processIdentifier, launchDate: app.launchDate,
-                   isTerminated: app.isTerminated, native: app)
+      return .init(
+        processIdentifier: app.processIdentifier,
+        launchDate: app.launchDate,
+        isTerminated: app.isTerminated,
+        native: app
+      )
     }
 
     func representsSameApplication(as other: Self?) -> Bool {
@@ -141,14 +145,20 @@ enum WindowQuery {
 
     let matches = inventory.filter { $0[kCGWindowNumber as String] as? CGWindowID == id }
     guard let row = matches.first, matches.count == 1, row[kCGWindowOwnerPID as String] as? pid_t == identity.pid,
-          let window = windowRow(row, id: id, pid: identity.pid, isOnScreen: true,
-                                 bundleID: NSRunningApplication(processIdentifier: identity.pid)?.bundleIdentifier,
-                                 spaceIDs: sources.spaceIDs) else { throw .queryPointerUnavailable }
+          let window = windowRow(
+            row,
+            id: id,
+            pid: identity.pid,
+            isOnScreen: true,
+            bundleID: NSRunningApplication(processIdentifier: identity.pid)?.bundleIdentifier,
+            spaceIDs: sources.spaceIDs
+          ) else { throw .queryPointerUnavailable }
 
     return .init(windows: [window], focusedWindowID: nil)
   }
 
-  nonisolated static func current(in inventory: ServiceIPC.WindowList) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
+  nonisolated static func current(in inventory: ServiceIPC.WindowList) throws(ServiceIPC.Failure) -> ServiceIPC
+    .WindowList {
     guard let id = inventory.focusedWindowID, id != 0,
           inventory.windows.count == 1, inventory.windows.first?.id == id else {
       throw .queryCurrentUnavailable
@@ -196,22 +206,32 @@ enum WindowQuery {
       throw .windowQueryFailed
     }
 
-    let focus = if let candidate, let frontmost, frontmost.representsSameApplication(as: sources.frontmostApplication()),
+    let focus = if let candidate, let frontmost,
+                   frontmost.representsSameApplication(as: sources.frontmostApplication()),
                    inventory.filter({ $0[kCGWindowNumber as String] as? CGWindowID == candidate }).count == 1 {
       candidate
     } else {
       nil as CGWindowID?
     }
     let apps = NSWorkspace.shared.runningApplications
-    let bundles = Dictionary(apps.map { ($0.processIdentifier, $0.bundleIdentifier) }, uniquingKeysWith: { first, _ in first })
+    let bundles = Dictionary(
+      apps.map { ($0.processIdentifier, $0.bundleIdentifier) },
+      uniquingKeysWith: { first, _ in first }
+    )
     let rows: [ServiceIPC.WindowList.Row] = inventory.compactMap { row in
       guard let id = row[kCGWindowNumber as String] as? CGWindowID, id != 0,
             let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid > 0 else { return nil }
 
       let isOnScreen = scope != .all || row[kCGWindowIsOnscreen as String] as? Bool == true
       if scope == .focused, id != focus || pid != frontmost?.processIdentifier || !isOnScreen { return nil }
-      return windowRow(row, id: id, pid: pid, isOnScreen: isOnScreen, bundleID: bundles[pid] ?? nil,
-                       spaceIDs: sources.spaceIDs)
+      return windowRow(
+        row,
+        id: id,
+        pid: pid,
+        isOnScreen: isOnScreen,
+        bundleID: bundles[pid] ?? nil,
+        spaceIDs: sources.spaceIDs
+      )
     }
     let list = ServiceIPC.WindowList(windows: rows, focusedWindowID: rows.first {
       $0.id == focus && $0.pid == frontmost?.processIdentifier && $0.isOnScreen
@@ -227,8 +247,16 @@ enum WindowQuery {
           let layer = row[kCGWindowLayer as String] as? Int,
           let frame = frame(from: row[kCGWindowBounds as String]) else { return nil }
 
-    return .init(id: id, pid: pid, app: app, bundleID: bundleID, layer: layer, isOnScreen: isOnScreen,
-                 frame: frame, spaceIDs: spaceIDs(id))
+    return .init(
+      id: id,
+      pid: pid,
+      app: app,
+      bundleID: bundleID,
+      layer: layer,
+      isOnScreen: isOnScreen,
+      frame: frame,
+      spaceIDs: spaceIDs(id)
+    )
   }
 
   nonisolated static func frame(

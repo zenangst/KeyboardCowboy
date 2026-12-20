@@ -7,26 +7,45 @@ enum XcodeChainFixture {
   typealias Sim = XcodeChainSimulation
 
   static func run(_ workflow: ConfigurationDocument.Workflow, expected: [String], fault: String) -> (Bool, [String]) {
-    let origin = Sim.Destination(bundleID: "com.apple.dt.Xcode", window: .init(id: 10, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
-                                 element: UUID(), generation: UUID(), systemFocusedPID: 100)
+    let origin = Sim.Destination(
+      bundleID: "com.apple.dt.Xcode",
+      window: .init(id: 10, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
+      element: UUID(),
+      generation: UUID(),
+      systemFocusedPID: 100
+    )
     var state = Sim.State(destination: origin, windows: [10])
     var trace = [String]()
     let commit = UUID(), comment = UUID()
     let expectedPane = UUID(), expectedChoice = UUID()
     let point = CGPoint(x: 120, y: 75)
     func control(_ value: String, container: UUID) -> Sim.Control {
-      .init(id: UUID(), owner: state.destination, container: container,
-            role: value == "General" ? .staticText : .button,
-            property: value == "General" ? .value : value == "Comment" ? .title : .description,
-            value: value, pressable: value != "General", position: value == "General" ? point : nil)
+      .init(
+        id: UUID(),
+        owner: state.destination,
+        container: container,
+        role: value == "General" ? .staticText : .button,
+        property: value == "General" ? .value : value == "Comment" ? .title : .description,
+        value: value,
+        pressable: value != "General",
+        position: value == "General" ? point : nil
+      )
     }
     if expected.first == "Settings…" {
       if fault != "missingPane" { state.expectedResults[workflow.commands[1].id] = expectedPane }
       state.expectedResults[workflow.commands[2].id] = expectedChoice
     } else {
       let review = UUID()
-      state.repository = .init(repository: UUID(), worktree: UUID(), branch: UUID(), review: review,
-                               head: UUID(), comments: [UUID()], approved: false, amend: false)
+      state.repository = .init(
+        repository: UUID(),
+        worktree: UUID(),
+        branch: UUID(),
+        review: review,
+        head: UUID(),
+        comments: [UUID()],
+        approved: false,
+        amend: false
+      )
       state.controls = expected.reversed().map { control($0, container: review) }
       if fault == "duplicate" { state.controls.append(control(expected[0], container: review)) }
       if fault == "wrongReview" { state.controls[0].container = UUID() }

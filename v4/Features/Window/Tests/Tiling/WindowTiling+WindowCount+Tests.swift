@@ -30,9 +30,12 @@ func fixedArrangementFallbacks(
     (.arrangeLeftQuarters, .arrangeRightQuarters),
   ]
   for (count, (left, right)) in expected.enumerated() {
-    #expect(WindowTiling.resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count, dynamicSide: .left) == left)
-    #expect(WindowTiling.resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count, dynamicSide: .right) == right)
-    #expect(WindowTiling.resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count) == (count == 1 ? .fill : nil))
+    #expect(WindowTiling
+      .resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count, dynamicSide: .left) == left)
+    #expect(WindowTiling
+      .resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count, dynamicSide: .right) == right)
+    #expect(WindowTiling
+      .resolvedAction(.arrangeDynamicQuarters, eligibleWindowCount: count) == (count == 1 ? .fill : nil))
   }
 }
 

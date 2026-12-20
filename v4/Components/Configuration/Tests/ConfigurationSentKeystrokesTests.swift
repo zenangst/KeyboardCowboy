@@ -15,7 +15,9 @@ private let metadata = Command.Metadata(
 )
 
 @Test(arguments: [false, true])
-func `creating sent keystrokes appends runnable playback without changing activation`(hasActivation: Bool) async throws {
+func `creating sent keystrokes appends runnable playback without changing activation`(
+  hasActivation: Bool
+) async throws {
   let original = try snapshot(commands: [playbackRow()], hasActivation: hasActivation)
   let edit = try await Writer.prepareEdit(in: original) {
     try $0.setSentKeystrokes(at: address, commandID: nil, keys: proposedKeys)
@@ -47,8 +49,14 @@ func `creating sent keystrokes appends runnable playback without changing activa
 @Test(arguments: [false, true])
 func `editing sent keystrokes only replaces the keys and uses the saved revision`(hasActivation: Bool) async throws {
   let row = playbackRow()
-  let neighbor = Row(id: "other", name: "Other", isEnabled: false, kind: "opaque", content: .unsupported,
-                     legacyPayload: LegacyJSON(#"{"future":{"value":123456789012345678901234567890}}"#))
+  let neighbor = Row(
+    id: "other",
+    name: "Other",
+    isEnabled: false,
+    kind: "opaque",
+    content: .unsupported,
+    legacyPayload: LegacyJSON(#"{"future":{"value":123456789012345678901234567890}}"#)
+  )
   let original = try snapshot(commands: [neighbor, row], hasActivation: hasActivation)
   let noOp = try await Writer.prepareEdit(in: original) {
     try $0.setSentKeystrokes(at: address, commandID: row.id, keys: originalKeys)
@@ -125,8 +133,13 @@ private func `sent keystrokes reject input outside playback limits`(keys: [Key])
 }
 
 private func playbackRow(keys: [Key] = originalKeys, kind: String? = "keyboardSequence") -> Row {
-  .init(id: "playback", name: "Send Keys", isEnabled: nil, kind: kind,
-        content: .keyboardSequence(.init(keys: keys, meta: metadata)))
+  .init(
+    id: "playback",
+    name: "Send Keys",
+    isEnabled: nil,
+    kind: kind,
+    content: .keyboardSequence(.init(keys: keys, meta: metadata))
+  )
 }
 
 private func snapshot(commands: [Row], hasActivation: Bool = false) throws -> ConfigurationDocument {

@@ -33,7 +33,12 @@ private typealias ReadError = AppleScript.FileSourceSnapshot.ReadError
   try withSnapshotDirectory { directory in
     let file = directory.appending(path: "run-only.scpt")
     let language = try #require(OSALanguage(forName: "AppleScript"))
-    let original = OSAScript(source: "return 17", from: file, languageInstance: language.sharedLanguageInstance(), using: [])
+    let original = OSAScript(
+      source: "return 17",
+      from: file,
+      languageInstance: language.sharedLanguageInstance(),
+      using: []
+    )
     #expect(original.url == file)
     let bytes = try #require(original.compiledData(forType: OSAStorageScriptType, using: .preventGetSource, error: nil))
     try bytes.write(to: file)

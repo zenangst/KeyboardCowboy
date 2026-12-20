@@ -35,7 +35,10 @@ struct LegacyTextSubmitRouteTests {
   }
 
   @MainActor @Test(arguments: ["serial", "concurrent"], ["Instant", "Typing"])
-  func `text followed by an untargeted Return cannot migrate as a text-only action`(_ execution: String, mode: String) async throws {
+  func `text followed by an untargeted Return cannot migrate as a text-only action`(
+    _ execution: String,
+    mode: String
+  ) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
     let json = """
@@ -69,7 +72,16 @@ struct LegacyTextSubmitRouteTests {
       let moved = Submission.Request(plan: plan, keyboardRevision: request.keyboardRevision, prompt: UUID())
       let revised = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: request.prompt)
       let otherPlan = Submission(digest: Data("other".utf8), text: plan.text)
-      for scenario in ["accepted", "wrongPrompt", "revoked", "changedKeyboard", "changedPrompt", "otherWorkflow", "race", "unknownResult"] {
+      for scenario in [
+        "accepted",
+        "wrongPrompt",
+        "revoked",
+        "changedKeyboard",
+        "changedPrompt",
+        "otherWorkflow",
+        "race",
+        "unknownResult"
+      ] {
         let receipt = Submission.Receipt(approved: scenario == "wrongPrompt" ? moved : request)
         var writes = [String]()
         func attempt() -> Bool {
@@ -78,7 +90,11 @@ struct LegacyTextSubmitRouteTests {
             case "revoked": nil
             case "changedKeyboard": revised
             case "changedPrompt": moved
-            case "otherWorkflow": .init(plan: otherPlan, keyboardRevision: request.keyboardRevision, prompt: request.prompt)
+            case "otherWorkflow": .init(
+                plan: otherPlan,
+                keyboardRevision: request.keyboardRevision,
+                prompt: request.prompt
+              )
             default: request
             }
           }, compareAndSubmit: { candidate in

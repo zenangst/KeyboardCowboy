@@ -27,7 +27,9 @@ func `lost field or uncertain write never falls back to paste`(writeAttempted: B
 
 @MainActor
 @Test(arguments: ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"])
-func `keyboard text rejects every newline that typing records as Return before any output`(_ separator: String) async throws {
+func `keyboard text rejects every newline that typing records as Return before any output`(
+  _ separator: String
+) async throws {
   var edges: [TextTyping.KeyEvent] = []
   let typing = TextTyping(lookup: { _, _, _ in nil }, post: { code, event, _ in
     #expect(code == kVK_Return)

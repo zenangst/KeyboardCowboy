@@ -3,12 +3,23 @@ import Foundation
 import Testing
 
 struct ConfigurationImportedKeyboardShortcutTests {
-  private let target = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "target")
-  private let other = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "other")
+  private let target = ConfigurationWriter.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "target"
+  )
+  private let other = ConfigurationWriter.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "other"
+  )
   private let rawModes = #"[{"id":"mode","name":"Example Mode","isEnabled":true}]"#
   private let rawTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
   private let rawShortcuts = #"[{"key":"P","modifiers":["@"]}]"#
-  private let rawCommand = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window","enabled":true}}}"#
+  private let rawCommand = #"""
+  {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window",\#
+  "enabled":true}}}
+  """#
 
   @Test func `a new ordinary shortcut is saved pending review and preserves the import`() async throws {
     let imported = try await importedDocument()
@@ -47,7 +58,8 @@ struct ConfigurationImportedKeyboardShortcutTests {
     var active = try #require(approved.file)
     #expect(!active.requiresActivationReview)
     #expect(active.keyboardActivations().map(\.workflowID) == [target.workflowID])
-    #expect(active.applicationActivation() == nil && active.keyboardSequenceActivations().isEmpty && active.keyboardModeIDs.isEmpty)
+    #expect(active.applicationActivation() == nil && active.keyboardSequenceActivations().isEmpty && active
+      .keyboardModeIDs.isEmpty)
     let workflow = try active.workflow(at: target)
     #expect(workflow.keyboardActivation?.isImportedWorkflowShortcut == true)
     #expect(workflow.trigger?.source == rawTrigger)
@@ -102,7 +114,15 @@ struct ConfigurationImportedKeyboardShortcutTests {
     #expect(file.activationReview().keyboardActivations.isEmpty)
   }
 
-  @Test(arguments: ["multipleConfigurations", "nativeCommand", "duplicateID", "disabledWorkflow", "unsupported", "sequence", "mode"])
+  @Test(arguments: [
+    "multipleConfigurations",
+    "nativeCommand",
+    "duplicateID",
+    "disabledWorkflow",
+    "unsupported",
+    "sequence",
+    "mode"
+  ])
   func `the pilot rejects workflows outside its supported shape`(variant: String) async throws {
     let imported = try await importedDocument()
     var file = try #require(imported.file)

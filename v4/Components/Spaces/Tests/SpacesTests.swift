@@ -61,7 +61,8 @@ import Testing
   for dx: CGFloat in [-4, 0, 3, 4, 5, 6, 7, 8] {
     let moved = frame.offsetBy(dx: dx, dy: 0)
     #expect(Spaces.Navigator.confirmsDrag(from: frame, to: moved, dx: 6) == (4 ... 7).contains(dx))
-    #expect(Spaces.Navigator.confirmsDrag(from: frame, to: frame.offsetBy(dx: -dx, dy: 0), dx: -6) == (4 ... 7).contains(dx))
+    #expect(Spaces.Navigator.confirmsDrag(from: frame, to: frame.offsetBy(dx: -dx, dy: 0), dx: -6) == (4 ... 7)
+      .contains(dx))
   }
   #expect(!Spaces.Navigator.confirmsDrag(from: frame, to: frame.offsetBy(dx: 4, dy: 2), dx: 6))
   #expect(!Spaces.Navigator.confirmsDrag(from: frame, to: CGRect(x: 14, y: 47, width: 1523, height: 1384), dx: 6))
@@ -91,18 +92,25 @@ func `desktop drag restores only an undisturbed pointer`(interrupted: Bool, gest
   var events: [CGEventType] = []
   var jumped = false
   do {
-    try await Spaces.Navigator.dragWindow(at: CGPoint(x: 300, y: 50), dx: -6, gesture: gesture, signature: 123, pointer: { pointer }, post: { event in
-      if event.type == .leftMouseUp {
-        #expect(event.location == (interrupted ? user : CGPoint(x: 294, y: 50)))
+    try await Spaces.Navigator.dragWindow(
+      at: CGPoint(x: 300, y: 50),
+      dx: -6,
+      gesture: gesture,
+      signature: 123,
+      pointer: { pointer },
+      post: { event in
+        if event.type == .leftMouseUp {
+          #expect(event.location == (interrupted ? user : CGPoint(x: 294, y: 50)))
+        }
+        let flags: CGEventFlags = gesture && event.type != .mouseMoved ? [.maskControl, .maskCommand] : []
+        #expect(event.flags == flags)
+        events.append(event.type)
+        pointer = interrupted && event.type == .leftMouseDragged ? user : event.location
+      }, grabbed: { dx in pointer == CGPoint(x: 300 + dx, y: 50) }, jump: {
+        #expect(events == [.leftMouseDown, .leftMouseDragged])
+        jumped = true
       }
-      let flags: CGEventFlags = gesture && event.type != .mouseMoved ? [.maskControl, .maskCommand] : []
-      #expect(event.flags == flags)
-      events.append(event.type)
-      pointer = interrupted && event.type == .leftMouseDragged ? user : event.location
-    }, grabbed: { dx in pointer == CGPoint(x: 300 + dx, y: 50) }, jump: {
-      #expect(events == [.leftMouseDown, .leftMouseDragged])
-      jumped = true
-    })
+    )
   } catch Spaces.Navigator.Failure.dragPointerMoved {
     #expect(interrupted)
   }

@@ -6,7 +6,8 @@ import Testing
 
 @MainActor
 struct ServiceEditorWorkflowTests {
-  @Test func `editor runs require the active default file, exact saved revision and activation approval`() async throws {
+  @Test
+  func `editor runs require the active default file, exact saved revision and activation approval`() async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     defer { try? FileManager.default.removeItem(at: home) }

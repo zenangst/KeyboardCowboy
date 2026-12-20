@@ -12,7 +12,13 @@ import Testing
     }
     try external.document.source.write(to: location.url, options: .atomic)
     await #expect(throws: ConfigurationWriter.SaveError.conflict) {
-      try await configuration.saveCommandText(draft, commandID: commandID, input: proposedText, mode: .paste, actions: [.insertEnter])
+      try await configuration.saveCommandText(
+        draft,
+        commandID: commandID,
+        input: proposedText,
+        mode: .paste,
+        actions: [.insertEnter]
+      )
     }
     try await waitForRevision(external.document, in: configuration)
 
@@ -23,7 +29,13 @@ import Testing
     #expect(configuration.matches(reviewed))
     #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
 
-    try await configuration.saveCommandText(reviewed, commandID: commandID, input: proposedText, mode: .paste, actions: [.insertEnter])
+    try await configuration.saveCommandText(
+      reviewed,
+      commandID: commandID,
+      input: proposedText,
+      mode: .paste,
+      actions: [.insertEnter]
+    )
     let saved = try ConfigurationReader.load(from: location.url)
     let savedFile = try #require(saved.file)
     let savedWorkflow = try savedFile.workflow(at: draft.address)
@@ -103,7 +115,10 @@ enum ExternalCommandChange: CaseIterable {
           let other = workflow.commands[0]
           let encoded = try JSONEncoder().encode(other)
           let replacement = String(decoding: encoded, as: UTF8.self).replacingOccurrences(of: other.id, with: commandID)
-          workflow.commands[1] = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(replacement.utf8))
+          workflow.commands[1] = try JSONDecoder().decode(
+            ConfigurationDocument.CommandRow.self,
+            from: Data(replacement.utf8)
+          )
         }
       }
     }
@@ -156,7 +171,10 @@ enum ExternalCommandChange: CaseIterable {
   await observer.value
 }
 
-@MainActor private func waitForRevision(_ revision: ConfigurationDocument, in configuration: EditorConfiguration) async throws {
+@MainActor private func waitForRevision(
+  _ revision: ConfigurationDocument,
+  in configuration: EditorConfiguration
+) async throws {
   let deadline = ContinuousClock.now + .seconds(3)
   while configuration.document?.source != revision.source, ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(20))

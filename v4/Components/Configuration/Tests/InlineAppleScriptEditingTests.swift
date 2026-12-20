@@ -7,7 +7,11 @@ struct InlineAppleScriptEditingTests {
   private typealias Writer = ConfigurationWriter
   private typealias Row = ConfigurationDocument.CommandRow
 
-  private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+  private static let address = Writer.WorkflowAddress(
+    configurationID: "config",
+    groupID: "group",
+    workflowID: "workflow"
+  )
   private static let source = "  -- inert \"fixture\"\r\n\t-- cafe\u{301}  \n"
   private static let metadata = Command.Metadata(
     delay: 20, id: "script", name: "Custom Script", isEnabled: false, notification: .capsule, variableName: "result",
@@ -35,7 +39,11 @@ struct InlineAppleScriptEditingTests {
   }
 
   @Test func `editing modifies only source and keeps archival payload and metadata`() async throws {
-    let script = Command.Script(kind: .appleScript(variant: .regular), source: .inline(Self.source), meta: Self.metadata)
+    let script = Command.Script(
+      kind: .appleScript(variant: .regular),
+      source: .inline(Self.source),
+      meta: Self.metadata
+    )
     let encoded = try JSONEncoder().encode(["scriptCommand": script])
     var row = Self.row(script)
     row.legacyPayload = LegacyJSON(String(decoding: encoded, as: UTF8.self))
@@ -56,7 +64,8 @@ struct InlineAppleScriptEditingTests {
     let edited = try #require(updated.editableInlineAppleScript)
     #expect(edited.source.utf8.elementsEqual(revised.utf8))
     #expect(edited.command.meta == Self.metadata)
-    #expect(updated.id == row.id && updated.name == row.name && updated.kind == row.kind && updated.isEnabled == row.isEnabled)
+    #expect(updated.id == row.id && updated.name == row.name && updated.kind == row.kind && updated.isEnabled == row
+      .isEnabled)
     #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
     #expect(file.requiresActivationReview)
   }
@@ -72,11 +81,18 @@ struct InlineAppleScriptEditingTests {
   }
 
   @Test func `non-inline variants lossy legacy rows and ambiguous rows cannot be edited`() async throws {
-    let script = Command.Script(kind: .appleScript(variant: .regular), source: .inline(Self.source), meta: Self.metadata)
+    let script = Command.Script(
+      kind: .appleScript(variant: .regular),
+      source: .inline(Self.source),
+      meta: Self.metadata
+    )
     let row = Self.row(script)
     var lossy = row
     lossy.legacyPayload = LegacyJSON(
-      #"{"scriptCommand":{"kind":"scpt","source":{"inline":{"_0":"-- archival fixture"}},"meta":{"id":"script","name":"Custom Script","enabled":false},"future":true}}"#,
+      #"""
+      {"scriptCommand":{"kind":"scpt","source":{"inline":{"_0":"-- archival fixture"}},"meta":{"id":"script",\#
+      "name":"Custom Script","enabled":false},"future":true}}
+      """#,
     )
     let readOnly = [
       lossy,

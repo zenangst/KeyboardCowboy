@@ -50,7 +50,8 @@ enum InventoryProjectionQuery {
 
     switch query {
     case .displays:
-      let displays = wantsIndex || wantsFocus || wantsDisplaySpaceIDs ? readDisplayInventory().displays : onlineDisplays()
+      let displays = wantsIndex || wantsFocus || wantsDisplaySpaceIDs ? readDisplayInventory()
+        .displays : onlineDisplays()
       let list = try InventoryQuery.displays(displays)
       return project(list, fields: fields, ordered: ordered, focusedID: current?.displayID, topology: displayTopology)
     case .displaysOnSpace(let id):

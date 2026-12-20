@@ -45,20 +45,39 @@ package extension HostInput {
           let names = [try? hit.read(.accessibilityDescription), try? hit.read(.title)].compactMap { $0 }
           return (role, names.contains { name in labels.contains { name.contains($0) } })
         }
-        log.notice("Hovered role: \(role.rawValue, privacy: .public); label matches sidebar predicate: \(labelMatches, privacy: .public)")
+        log
+          .notice(
+            """
+            Hovered role: \(role.rawValue, privacy: .public); label matches sidebar predicate: \
+            \(labelMatches, privacy: .public)
+            """
+          )
         let pid = safari.processIdentifier
         let (hasWindow, hasMatch) = try await client.withApplication(processIdentifier: pid) { session in
-          guard let window = try UIAutomation.focusedWindow(inFrontmostApplication: session) else { return (false, false) }
+          guard let window = try UIAutomation.focusedWindow(inFrontmostApplication: session)
+          else { return (false, false) }
 
           return (true, try UIAutomation.firstMatch(in: session, under: window, predicates: predicates) != nil)
         }
-        log.notice("Focused window resolved: \(hasWindow, privacy: .public); predicate found in window: \(hasMatch, privacy: .public)")
+        log
+          .notice(
+            """
+            Focused window resolved: \(hasWindow, privacy: .public); predicate found in window: \
+            \(hasMatch, privacy: .public)
+            """
+          )
         return
       }
       let activated = try await UIAutomation.activate(predicates: predicates)
       log.notice("UIElement activated: \(activated, privacy: .public); intentional miss: \(miss, privacy: .public)")
     } catch let failure as AccessibilitySystem.Failure {
-      log.error("UIElement activation failed: \(failure.operation, privacy: .public) \(String(describing: failure.kind), privacy: .public)")
+      log
+        .error(
+          """
+          UIElement activation failed: \(failure.operation, privacy: .public) \
+          \(String(describing: failure.kind), privacy: .public)
+          """
+        )
     } catch {
       log.error("UIElement activation failed")
     }

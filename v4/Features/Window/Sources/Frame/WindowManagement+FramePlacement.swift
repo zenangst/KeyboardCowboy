@@ -25,7 +25,11 @@ extension WindowManagement {
     expectedWindowID: CGWindowID? = nil,
     requestedFrame: @escaping @Sendable (CGRect) -> CGRect?,
   ) async throws -> FrameResult? {
-    try await placeIdentifiedFocusedWindow(in: pid, using: accessibility, expectedWindowID: expectedWindowID) { _, original, _ in
+    try await placeIdentifiedFocusedWindow(
+      in: pid,
+      using: accessibility,
+      expectedWindowID: expectedWindowID
+    ) { _, original, _ in
       requestedFrame(original).map(PlacementRequest.place)
     }?.frame
   }
@@ -78,8 +82,10 @@ extension WindowManagement {
       return (placement.id, placement.request, frame)
     }
 
-    let settling = FrameOperation.FrameSettling(origin: placement.resized?.origin ?? placement.requested.origin,
-                                                size: placement.resized?.size)
+    let settling = FrameOperation.FrameSettling(
+      origin: placement.resized?.origin ?? placement.requested.origin,
+      size: placement.resized?.size
+    )
     return try await settling.whenSettled(
       sample: { isAppActive() ? compositorFrame(id: placement.id, owner: pid) : nil },
       apply: {
@@ -89,7 +95,8 @@ extension WindowManagement {
 
           let current = try session.frame(of: window)
           guard try session.focusedWindow() == window, isAppActive(),
-                let onScreen = compositorFrame(id: placement.id, owner: pid), settling.matches(onScreen) else { return nil }
+                let onScreen = compositorFrame(id: placement.id, owner: pid),
+                settling.matches(onScreen) else { return nil }
 
           if let resized = placement.resized {
             guard current == resized else { return nil }
@@ -100,7 +107,11 @@ extension WindowManagement {
           } else if current.size != placement.requested.size {
             try session.write(.size, value: placement.requested.size, to: window)
           }
-          let frame = try FrameResult(original: placement.original, requested: placement.requested, observed: session.frame(of: window))
+          let frame = try FrameResult(
+            original: placement.original,
+            requested: placement.requested,
+            observed: session.frame(of: window)
+          )
           return (id: placement.id, request: placement.request, frame: frame)
         }
       },

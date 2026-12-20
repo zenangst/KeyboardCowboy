@@ -5,7 +5,11 @@ import Testing
 @Test func applicationCommandRoundTripsEachModifierAndNotification() throws {
   for modifier in Command.Application.Modifier.allCases {
     for notification in Command.Notification.allCases {
-      let fixture = #"{"application":{"bundleIdentifier":"example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},"action":"open","modifiers":["\#(modifier.rawValue)"],"meta":{"id":"saved","name":"Editor","enabled":true,"delay":0.25,"notification":"\#(notification.rawValue)","variableName":"result"}}"#
+      let fixture = #"""
+      {"application":{"bundleIdentifier":"example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},\#
+      "action":"open","modifiers":["\#(modifier.rawValue)"],"meta":{"id":"saved","name":"Editor","enabled":true,\#
+      "delay":0.25,"notification":"\#(notification.rawValue)","variableName":"result"}}
+      """#
       let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
       #expect(command.modifiers == [modifier])
       #expect(command.meta.notification == notification)
@@ -22,7 +26,11 @@ import Testing
 }
 
 @Test func applicationCommandNormalizesDuplicateModifiersAndCopiesIndependently() throws {
-  let fixture = #"{"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},"action":"open","modifiers":["hidden","background","hidden","addToStage","background"],"meta":{"id":"original","name":"Editor","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},\#
+  "action":"open","modifiers":["hidden","background","hidden","addToStage","background"],"meta":{"id":"original",\#
+  "name":"Editor","enabled":true}}
+  """#
   let original = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   #expect(original.modifiers == [.background, .hidden])
 
@@ -43,7 +51,9 @@ import Testing
 }
 
 @Test func applicationCommandRejectsMalformedRequiredFieldsAndModifierContainers() throws {
-  let validApplication = #"{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"}"#
+  let validApplication = #"""
+  {"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"}
+  """#
   let validMeta = #"{"id":"saved","name":"Editor","enabled":true}"#
   let fixtures = [
     #"{"action":"open","meta":\#(validMeta)}"#,

@@ -8,22 +8,42 @@ import UIAutomationFeature
 public extension HostInput {
   package typealias StaticTextFailure = UIAutomation.StaticTextFailure
 
-  static func pressButtonPredicate(_ predicate: Command.UIElement.ButtonPredicate, in app: NSRunningApplication, window: CGWindowID) async throws -> Bool {
+  static func pressButtonPredicate(
+    _ predicate: Command.UIElement.ButtonPredicate,
+    in app: NSRunningApplication,
+    window: CGWindowID
+  ) async throws -> Bool {
     switch predicate {
     case let .menuDescriptionSuffix(suffix):
-      return try await UIAutomation.pressUniqueButton(role: .init(rawValue: kAXMenuButtonRole), property: .description,
-                                                      value: suffix, in: app, expectedWindowID: window, descriptionSuffix: true)
+      return try await UIAutomation.pressUniqueButton(
+        role: .init(rawValue: kAXMenuButtonRole),
+        property: .description,
+        value: suffix,
+        in: app,
+        expectedWindowID: window,
+        descriptionSuffix: true
+      )
     case let .anyTitle(titles):
       guard let first = titles.first else { return false }
 
-      return try await UIAutomation.pressUniqueButton(matchingAnyRoleBy: .title, value: first, in: app,
-                                                      expectedWindowID: window, alternativeTitles: Array(titles.dropFirst()))
+      return try await UIAutomation.pressUniqueButton(
+        matchingAnyRoleBy: .title,
+        value: first,
+        in: app,
+        expectedWindowID: window,
+        alternativeTitles: Array(titles.dropFirst())
+      )
     }
   }
 
   /// Executes the saved UI Element step; static text uses a PID-directed click.
-  static func pressSavedUIElement(_ command: Command.UIElement, in application: NSRunningApplication?, expectedWindowID: CGWindowID? = nil,
-                                  inAttachedSheet: Bool = false, claimEffect: @escaping @Sendable () -> Bool = { true }) async throws -> Bool {
+  static func pressSavedUIElement(
+    _ command: Command.UIElement,
+    in application: NSRunningApplication?,
+    expectedWindowID: CGWindowID? = nil,
+    inAttachedSheet: Bool = false,
+    claimEffect: @escaping @Sendable () -> Bool = { true }
+  ) async throws -> Bool {
     guard !inAttachedSheet || (command.role == .button || command.role == .radioButton) else { return false }
 
     return try await runSavedUIElement(command, clickStaticText: { value in
@@ -33,11 +53,15 @@ public extension HostInput {
       case .visibleSidebarRows: .visibleSidebarRows
       case .sidebarVisibleFirst: .sidebarVisibleFirst
       }
-      return try await UIAutomation.withVerifiedUniqueStaticText(value: value, in: application, expectedWindowID: expectedWindowID,
-                                                                 scope: scope,
-                                                                 preferredSidebarRow: command.preferredSidebarRow,
-                                                                 claimEffect: claimEffect,
-                                                                 budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch) { pid, point, verify in
+      return try await UIAutomation.withVerifiedUniqueStaticText(
+        value: value,
+        in: application,
+        expectedWindowID: expectedWindowID,
+        scope: scope,
+        preferredSidebarRow: command.preferredSidebarRow,
+        claimEffect: claimEffect,
+        budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch
+      ) { pid, point, verify in
         try Mouse.postClick(at: point, to: pid) {
           try verify()
           return true
@@ -51,10 +75,21 @@ public extension HostInput {
       case .value: .value
       }
       if let role {
-        return try await UIAutomation.pressUniqueButton(role: .init(rawValue: role), property: property, value: value, in: application,
-                                                        expectedWindowID: expectedWindowID, inAttachedSheet: inAttachedSheet)
+        return try await UIAutomation.pressUniqueButton(
+          role: .init(rawValue: role),
+          property: property,
+          value: value,
+          in: application,
+          expectedWindowID: expectedWindowID,
+          inAttachedSheet: inAttachedSheet
+        )
       }
-      return try await UIAutomation.pressUniqueButton(matchingAnyRoleBy: property, value: value, in: application, expectedWindowID: expectedWindowID)
+      return try await UIAutomation.pressUniqueButton(
+        matchingAnyRoleBy: property,
+        value: value,
+        in: application,
+        expectedWindowID: expectedWindowID
+      )
     })
   }
 }

@@ -35,7 +35,10 @@ func `dismiss distinguishes missing target invocation and failure`(_ scenario: S
 
 @MainActor
 @Test(arguments: [false, true], [false, true])
-func `open notification dispatches once and reports a missing banner as noOp`(visible: Bool, details: Bool) async throws {
+func `open notification dispatches once and reports a missing banner as noOp`(
+  visible: Bool,
+  details: Bool
+) async throws {
   var calls = 0
   let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
     #expect(action == (details ? .openNotificationDetails : .openNotification))
@@ -43,14 +46,20 @@ func `open notification dispatches once and reports a missing banner as noOp`(vi
     return visible ? .invoked : .noOpenableNotification
   }, openEditor: { Issue.record("Unexpected editor launch") })
   defer { runner.stop() }
-  let result = try await runner.run(details ? .openNotificationDetails : .openNotification, argument: nil, includeOutput: false)
+  let result = try await runner.run(
+    details ? .openNotificationDetails : .openNotification,
+    argument: nil,
+    includeOutput: false
+  )
   #expect(result.outcome == (visible ? .succeeded : .noOp))
   #expect(calls == 1)
 }
 
 @Test(arguments: [false, true])
 @MainActor
-func `saved Show Notification Center runs manually after approval and propagates Automation denial`(denied: Bool) async throws {
+func `saved Show Notification Center runs manually after approval and propagates Automation denial`(
+  denied: Bool
+) async throws {
   var dispatched: [String] = []
   let runner = ServiceRunner(runSavedSystemAction: { action in
     dispatched.append(action.rawValue)
@@ -69,7 +78,8 @@ func `saved Show Notification Center runs manually after approval and propagates
   let file = try #require(approved.file)
   let workflow = try file.workflowForRun("show-center")
   let support = file.executionSupport(for: workflow)
-  guard case let .steps(steps) = support, steps.count == 1, case let .showNotificationCenter(metadata) = steps.first else {
+  guard case let .steps(steps) = support, steps.count == 1,
+        case let .showNotificationCenter(metadata) = steps.first else {
     Issue.record("Expected a saved Show Notification Center step")
     return
   }
@@ -77,7 +87,10 @@ func `saved Show Notification Center runs manually after approval and propagates
   let row = try #require(workflow.commands.first)
   #expect(row.kind == "systemCommand")
   #expect(row.legacyPayload?.source ==
-    #"{"systemCommand":{"kind":"showNotificationCenter","meta":{"id":"show-center-step","name":"Toggle Notifications","enabled":true,"delay":1,"variableName":"centerName"}}}"#)
+    #"""
+    {"systemCommand":{"kind":"showNotificationCenter","meta":{"id":"show-center-step","name":"Toggle Notifications",\#
+    "enabled":true,"delay":1,"variableName":"centerName"}}}
+    """#)
   #expect(metadata.id == row.id && metadata.name == "Toggle Notifications" && metadata.isEnabled)
   #expect(metadata.delay == 1 && metadata.variableName == "centerName")
   #expect(!workflow.hasOnlyRepeatableCommands)
@@ -90,7 +103,8 @@ func `saved Show Notification Center runs manually after approval and propagates
     .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
   ]
   for origin in automaticOrigins {
-    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("show-center", origin: origin) }
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("show-center", origin: origin)
+    }
   }
   #expect(dispatched.isEmpty)
 

@@ -3,8 +3,10 @@ import Foundation
 @testable import MouseFeature
 import Testing
 
-@Test(arguments: [Mouse.Anchor.leading, .topLeading, .trailing],
-      ["caret", "selection", "wrapped", "multiple", "shifted", "scrolled", "resized", "short", "boundary", "overflow"])
+@Test(
+  arguments: [Mouse.Anchor.leading, .topLeading, .trailing],
+  ["caret", "selection", "wrapped", "multiple", "shifted", "scrolled", "resized", "short", "boundary", "overflow"]
+)
 func `editor anchors stay inside one stable visual row`(anchor: Mouse.Anchor, scenario: String) throws {
   let range = NSRange(location: scenario == "overflow" ? Int.max - 1 : 7, length: scenario == "caret" ? 0 : 3)
   let height: CGFloat = switch scenario {
@@ -21,8 +23,12 @@ func `editor anchors stay inside one stable visual row`(anchor: Mouse.Anchor, sc
     }, bounds: { requested in
       #expect(scenario != "overflow")
       let moved = scenario == "scrolled" && reads > 1 || scenario == "wrapped" && requested.location == range.upperBound
-      return CGRect(x: 100, y: moved ? 60 : 40, width: requested.length == 0 ? 0 : 8,
-                    height: requested.length == 0 && scenario == "multiple" ? 20 : height)
+      return CGRect(
+        x: 100,
+        y: moved ? 60 : 40,
+        width: requested.length == 0 ? 0 : 8,
+        height: requested.length == 0 && scenario == "multiple" ? 20 : height
+      )
     }, controlFrame: { CGRect(x: 0, y: 0, width: scenario == "resized" && reads > 1 ? 500 : 600, height: 400) })
     return anchor.point(in: frame)
   }
@@ -49,7 +55,11 @@ func `xcode noncenter anchors use legacy editor increments`(_ anchor: Mouse.Anch
 @Test(arguments: [0, 10, 11, 20, 100])
 func `trailing selection cannot target the next pane`(width: Int) throws {
   func frame() throws -> CGRect {
-    try Mouse.textTargetFrame(CGRect(x: 40, y: 20, width: width, height: 10), at: .trailing, applicationBundleIdentifier: "com.apple.dt.Xcode") {
+    try Mouse.textTargetFrame(
+      CGRect(x: 40, y: 20, width: width, height: 10),
+      at: .trailing,
+      applicationBundleIdentifier: "com.apple.dt.Xcode"
+    ) {
       CGRect(x: -100, y: 0, width: 400, height: 200)
     }
   }
@@ -67,10 +77,18 @@ func `trailing selection cannot target the next pane`(width: Int) throws {
     return .zero
   }
 
-  #expect(try Mouse.textTargetFrame(bounds, at: .center, applicationBundleIdentifier: "com.apple.dt.Xcode",
-                                    controlFrame: unexpectedFrame) == bounds)
-  #expect(try Mouse.textTargetFrame(bounds, at: .leading, applicationBundleIdentifier: "com.apple.TextEdit",
-                                    controlFrame: unexpectedFrame) == bounds)
+  #expect(try Mouse.textTargetFrame(
+    bounds,
+    at: .center,
+    applicationBundleIdentifier: "com.apple.dt.Xcode",
+    controlFrame: unexpectedFrame
+  ) == bounds)
+  #expect(try Mouse.textTargetFrame(
+    bounds,
+    at: .leading,
+    applicationBundleIdentifier: "com.apple.TextEdit",
+    controlFrame: unexpectedFrame
+  ) == bounds)
 }
 
 @Test func `xcode noncenter anchor propagates control frame failure`() {

@@ -10,7 +10,12 @@ final class NavigationMacroPanel: NSPanel {
   private let current: () -> Bool
   private let focused: () async throws -> Bool
   private let pid: pid_t
-  private let slots = NSSegmentedControl(labels: (1 ... 9).map(String.init), trackingMode: .selectOne, target: nil, action: nil)
+  private let slots = NSSegmentedControl(
+    labels: (1 ... 9).map(String.init),
+    trackingMode: .selectOne,
+    target: nil,
+    action: nil
+  )
   private let preview = NSTextField(wrappingLabelWithString: "")
   private let change = NSButton()
   private let confirmDelete = NSButton()
@@ -19,19 +24,27 @@ final class NavigationMacroPanel: NSPanel {
   private var closed = false
   var onDismiss: (() -> Void)?
 
-  static func present(_ controls: NavigationMacros, remove: Bool, app: NSRunningApplication,
-                      windowID: CGWindowID, current: @escaping () -> Bool) async throws -> NavigationMacroPanel? {
+  static func present(
+    _ controls: NavigationMacros,
+    remove: Bool,
+    app: NSRunningApplication,
+    windowID: CGWindowID,
+    current: @escaping () -> Bool
+  ) async throws -> NavigationMacroPanel? {
     guard let bundle = app.bundleIdentifier, let date = app.launchDate, current() else { return nil }
 
     let target = WindowFocusTarget(id: windowID, pid: app.processIdentifier, launchDate: date)
     let client = AccessibilitySystem.Client()
-    let identity = try await client.withApplication(processIdentifier: target.pid) { session -> AccessibilitySystem.Session.WindowIdentity? in
-      guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == target.id,
-            try session.read(.subrole, of: window) == kAXStandardWindowSubrole, try session.attachedSheets(of: window).isEmpty else { return nil }
+    let identity = try await client
+      .withApplication(processIdentifier: target.pid) { session -> AccessibilitySystem.Session.WindowIdentity? in
+        guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == target.id,
+              try session.read(.subrole, of: window) == kAXStandardWindowSubrole,
+              try session.attachedSheets(of: window).isEmpty else { return nil }
 
-      return try session.windowIdentity(window)
-    }
-    guard let identity, !Task.isCancelled, current(), target.matches(app), target.exists(onScreenOnly: true) else { return nil }
+        return try session.windowIdentity(window)
+      }
+    guard let identity, !Task.isCancelled, current(), target.matches(app),
+          target.exists(onScreenOnly: true) else { return nil }
 
     let panel = NavigationMacroPanel(controls: controls, pid: target.pid, current: current) {
       try await client.withApplication(processIdentifier: target.pid) { session in
@@ -50,13 +63,22 @@ final class NavigationMacroPanel: NSPanel {
     return panel
   }
 
-  private init(controls: NavigationMacros, pid: pid_t, current: @escaping () -> Bool, focused: @escaping () async throws -> Bool) {
+  private init(
+    controls: NavigationMacros,
+    pid: pid_t,
+    current: @escaping () -> Bool,
+    focused: @escaping () async throws -> Bool
+  ) {
     self.controls = controls
     self.pid = pid
     self.current = current
     self.focused = focused
-    super.init(contentRect: NSRect(x: 0, y: 0, width: 480, height: 184),
-               styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: true)
+    super.init(
+      contentRect: NSRect(x: 0, y: 0, width: 480, height: 184),
+      styleMask: [.titled, .nonactivatingPanel],
+      backing: .buffered,
+      defer: true
+    )
     level = .floating
     collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     slots.selectedSegment = 0
@@ -91,9 +113,13 @@ final class NavigationMacroPanel: NSPanel {
     play.isEnabled = !empty && !controls.playing
     confirmDelete.isHidden = !controls.removing || !controls.editing
     change.title = controls.removing ? "Delete…" : (controls.editing ? "Save" : empty ? "Record" : "Replace…")
-    change.isEnabled = !controls.playing && (controls.removing ? !controls.editing && !empty : !controls.editing || !empty)
-    let steps = controls.steps.map { ($0.flags == 0 ? "" : "⇧") + (NavigationMacros.arrow($0.keyCode) ?? "") }.joined(separator: " ")
-    preview.stringValue = (controls.editing && !controls.removing ? "Recording arrows and Shift-arrows only (32 max)\n" : "") +
+    change.isEnabled = !controls
+      .playing && (controls.removing ? !controls.editing && !empty : !controls.editing || !empty)
+    let steps = controls.steps.map { ($0.flags == 0 ? "" : "⇧") + (NavigationMacros.arrow($0.keyCode) ?? "") }
+      .joined(separator: " ")
+    preview
+      .stringValue = (controls.editing && !controls
+        .removing ? "Recording arrows and Shift-arrows only (32 max)\n" : "") +
       (empty ? "Empty slot" : steps)
   }
 
@@ -127,7 +153,12 @@ final class NavigationMacroPanel: NSPanel {
     guard authorized, event.keyCode != kVK_Escape else { return dismiss() }
     guard let cg = event.cgEvent, cg.type == .keyDown else { return }
 
-    controls.receive(code: event.keyCode, flags: cg.flags, sourcePID: cg.getIntegerValueField(.eventSourceUnixProcessID), repeated: event.isARepeat)
+    controls.receive(
+      code: event.keyCode,
+      flags: cg.flags,
+      sourcePID: cg.getIntegerValueField(.eventSourceUnixProcessID),
+      repeated: event.isARepeat
+    )
     updateControls()
   }
 
@@ -136,7 +167,10 @@ final class NavigationMacroPanel: NSPanel {
 
     playback = Task {
       defer { dismiss() }
-      let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature)
+      let poster = MachPortSystem.KeyboardEventPoster(
+        eventSource: nil,
+        syntheticSignature: KeyboardActivation.syntheticSignature
+      )
       let played = try? await controls.play(authorized: { self.authorized }, focused: focused) { stroke in
         let flags = CGEventFlags(rawValue: stroke.flags).union([.maskSecondaryFn, .maskNumericPad])
         let down = try poster.createEvent(keyCode: stroke.keyCode, action: .down, flags: flags)

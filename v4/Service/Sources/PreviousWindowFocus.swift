@@ -58,7 +58,10 @@ final class PreviousWindowFocus {
     @MainActor func runCompiledHandoff(
       from source: Entry, to bundleID: String,
       history: () -> Self, frontmost: () -> Entry?, running: (Entry) -> Bool,
-      chainGeneration: UUID, authorizedChain: () throws -> (generation: UUID, script: AppleScript.CompiledFileSnapshot)?,
+      chainGeneration: UUID, authorizedChain: () throws -> (
+        generation: UUID,
+        script: AppleScript.CompiledFileSnapshot
+      )?,
       launch: () async throws -> Entry?,
       execute: (AppleScript.CompiledFileSnapshot) async throws -> Bool,
       restore: (Entry, Entry) async throws -> Bool,
@@ -72,17 +75,20 @@ final class PreviousWindowFocus {
             target.pid > 0, target.pid != source.pid else { return false }
 
       let opened = history()
-      guard opened.current == target, opened.previous == source, opened.predecessorGeneration == generation else { return false }
+      guard opened.current == target, opened.previous == source,
+            opened.predecessorGeneration == generation else { return false }
 
       func stillOwned() throws -> Bool {
         guard !Task.isCancelled, let grant = try authorizedChain(), grant.generation == chainGeneration,
-              grant.script.path.utf8.elementsEqual(receipt.script.path.utf8), grant.script.bytes == receipt.script.bytes,
+              grant.script.path.utf8.elementsEqual(receipt.script.path.utf8),
+              grant.script.bytes == receipt.script.bytes,
               running(source), running(target), frontmost() == target else { return false }
 
         return history().generation == opened.generation && !Task.isCancelled
       }
       guard try stillOwned(), try await execute(receipt.script), try stillOwned(),
-            try await restore(target, source), !Task.isCancelled, running(source), frontmost() == source else { return false }
+            try await restore(target, source), !Task.isCancelled, running(source),
+            frontmost() == source else { return false }
 
       let returned = history()
       return returned.current == source && returned.predecessorGeneration == opened.generation
@@ -108,7 +114,8 @@ final class PreviousWindowFocus {
     let workspace = NSWorkspace.shared
     observers = [
       NSWorkspace.didActivateApplicationNotification,
-      NSWorkspace.activeSpaceDidChangeNotification].map { name in
+      NSWorkspace.activeSpaceDidChangeNotification
+    ].map { name in
       workspace.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.refresh() }
       }
@@ -116,7 +123,8 @@ final class PreviousWindowFocus {
     observers.append(workspace.notificationCenter.addObserver(
       forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main,
     ) { [weak self] notification in
-      guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+      guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+      else { return }
 
       let pid = app.processIdentifier
       let launchDate = app.launchDate
@@ -151,7 +159,10 @@ final class PreviousWindowFocus {
     return running
   }
 
-  func activateLastApplication(from source: NSRunningApplication?, expected: NSRunningApplication? = nil) async throws -> Bool {
+  func activateLastApplication(
+    from source: NSRunningApplication?,
+    expected: NSRunningApplication? = nil
+  ) async throws -> Bool {
     guard let source, source.processIdentifier != getpid(),
           source.bundleIdentifier != Bundle.main.bundleIdentifier else { return false }
 
@@ -241,7 +252,8 @@ final class PreviousWindowFocus {
         events: [.focusChanged],
         receive: { [weak self] _ in
           self?.refresh()
-        })) != nil {
+        }
+      )) != nil {
         observedPID = app.processIdentifier
       }
     }

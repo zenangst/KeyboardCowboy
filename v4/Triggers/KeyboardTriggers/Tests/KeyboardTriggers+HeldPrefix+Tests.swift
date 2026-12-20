@@ -11,8 +11,20 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "owner", signature: a, disallowedBundleIdentifiers: ["excluded"], continuation: [c]),
     .init(workflowID: "leaf", signature: a, continuation: [b, c], requiresOwnedPrefix: true),
-    .init(workflowID: "blocked", signature: a, allowedBundleIdentifiers: ["reserved"], continuation: [c], isAvailable: false),
-    .init(workflowID: "observer", signature: a, allowedBundleIdentifiers: ["passive"], continuation: [c], passthrough: true),
+    .init(
+      workflowID: "blocked",
+      signature: a,
+      allowedBundleIdentifiers: ["reserved"],
+      continuation: [c],
+      isAvailable: false
+    ),
+    .init(
+      workflowID: "observer",
+      signature: a,
+      allowedBundleIdentifiers: ["passive"],
+      continuation: [c],
+      passthrough: true
+    ),
     .init(workflowID: "winner", signature: a, allowedBundleIdentifiers: ["shadowed"], continuation: [b, c]),
   ])
   #expect(matcher.canReach("leaf", path: [a, b, c], frontmostBundleIdentifier: nil))
@@ -39,10 +51,18 @@ func `timed modifier transitions distinguish every scoped sibling from global fa
   ]
   let selected = control ? 10 : 0
   let rules = paths.enumerated().flatMap { index, path in
-    [Triggers.Rule(workflowID: "fallback", signature: root, continuation: path),
-     Triggers.Rule(workflowID: "selected", signature: root, allowedBundleIdentifiers: ["app"], continuation: path,
-                   holdDuration: control && index == 4 ? nil : .milliseconds(57),
-                   keepLastPartialMatch: control && index < 3, isAvailable: index == selected)]
+    [
+      Triggers.Rule(workflowID: "fallback", signature: root, continuation: path),
+      Triggers.Rule(
+        workflowID: "selected",
+        signature: root,
+        allowedBundleIdentifiers: ["app"],
+        continuation: path,
+        holdDuration: control && index == 4 ? nil : .milliseconds(57),
+        keepLastPartialMatch: control && index < 3,
+        isAvailable: index == selected
+      )
+    ]
   }
   let matcher = Triggers.Matcher(rules: rules)
   for (index, path) in paths.enumerated() {
@@ -50,7 +70,11 @@ func `timed modifier transitions distinguish every scoped sibling from global fa
     #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: "app") == .partial)
     session.modifiersChanged(flags: path[0].flags, at: .milliseconds(57))
     for (offset, stroke) in path.enumerated() {
-      let decision = session.receiveDecision(stroke, at: .milliseconds(57 * (offset + 1)), frontmostBundleIdentifier: "app")
+      let decision = session.receiveDecision(
+        stroke,
+        at: .milliseconds(57 * (offset + 1)),
+        frontmostBundleIdentifier: "app"
+      )
       #expect(decision.disposition == .suppress && decision.replayTaps.isEmpty)
       if offset + 1 < path.count { #expect(decision.match == .partial) }
       else { #expect(decision.match == (index == selected ? .exact("selected") : .unavailable)) }
@@ -72,22 +96,44 @@ func `timed modifier transitions distinguish every scoped sibling from global fa
 func `retained control leaves require the original hold`(scenario: String, available: Bool) {
   let root = Triggers.Signature(keyCode: a.keyCode, flags: CGEventFlags.maskControl.rawValue)
   let matcher = Triggers.Matcher(rules: [
-    .init(workflowID: "reserved", signature: root, allowedBundleIdentifiers: ["app"], continuation: [b],
-          allowRepeat: false, holdDuration: .milliseconds(57), keepLastPartialMatch: true, isAvailable: available),
-    .init(workflowID: "text", signature: root, allowedBundleIdentifiers: ["app"], continuation: [c], holdDuration: .milliseconds(57)),
+    .init(
+      workflowID: "reserved",
+      signature: root,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [b],
+      allowRepeat: false,
+      holdDuration: .milliseconds(57),
+      keepLastPartialMatch: true,
+      isAvailable: available
+    ),
+    .init(
+      workflowID: "text",
+      signature: root,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [c],
+      holdDuration: .milliseconds(57)
+    ),
   ])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: "app") == .partial)
-  #expect(session.receive(b, at: .milliseconds(57), frontmostBundleIdentifier: "app") == (available ? .exact("reserved") : .unavailable))
+  #expect(session
+    .receive(b, at: .milliseconds(57), frontmostBundleIdentifier: "app") ==
+    (available ? .exact("reserved") : .unavailable))
   #expect(session.receiveRepeat(b, frontmostBundleIdentifier: "app").match == .noMatch)
   #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(58)).disposition == .suppress)
   if scenario == "released" { #expect(session.release(keyCode: a.keyCode) == .suppress) }
   if scenario == "second" {
-    #expect(session.receive(b, at: .milliseconds(58), frontmostBundleIdentifier: "app") == (available ? .exact("reserved") : .unavailable))
+    #expect(session
+      .receive(b, at: .milliseconds(58), frontmostBundleIdentifier: "app") ==
+      (available ? .exact("reserved") : .unavailable))
     session.modifiersChanged(flags: 0, at: .milliseconds(59))
   }
   if scenario == "focus" { session.invalidateMatchingContext() }
-  let result = session.receive(c, at: scenario == "expired" ? .seconds(2) : .milliseconds(59), frontmostBundleIdentifier: "app")
+  let result = session.receive(
+    c,
+    at: scenario == "expired" ? .seconds(2) : .milliseconds(59),
+    frontmostBundleIdentifier: "app"
+  )
   #expect(result == (scenario == "held" ? .exact("text") : .noMatch))
 }
 
@@ -121,8 +167,11 @@ func `nested timed partial transfers ownership and restarts the deadline`(scenar
     #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(113)).replayTaps == [b])
   }
   if scenario == "cancel" { session.cancelHold() }
-  let result = session.receive(c, at: .milliseconds(scenario == "early" ? 113 : 114),
-                               frontmostBundleIdentifier: scenario == "focus" ? "other" : nil)
+  let result = session.receive(
+    c,
+    at: .milliseconds(scenario == "early" ? 113 : 114),
+    frontmostBundleIdentifier: scenario == "focus" ? "other" : nil
+  )
   #expect(result == (scenario == "ready" ? .exact("nested") : .noMatch))
   #expect(session.releaseDecision(keyCode: b.keyCode, at: .milliseconds(115)).replayTaps.isEmpty)
 }
@@ -132,12 +181,30 @@ func `a second deadline can gate an owned leaf without transferring its root`(sc
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "standalone", signature: c),
     .init(workflowID: "fallback", signature: a, continuation: [b, c]),
-    .init(workflowID: "owner", signature: a, allowedBundleIdentifiers: ["app"], continuation: [c], holdDuration: .milliseconds(57)),
-    .init(workflowID: "leaf", signature: a, allowedBundleIdentifiers: ["app"], continuation: [b, c],
-          allowRepeat: false, holdDuration: .milliseconds(57), requiresOwnedPrefix: true),
+    .init(
+      workflowID: "owner",
+      signature: a,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [c],
+      holdDuration: .milliseconds(57)
+    ),
+    .init(
+      workflowID: "leaf",
+      signature: a,
+      allowedBundleIdentifiers: ["app"],
+      continuation: [b, c],
+      allowRepeat: false,
+      holdDuration: .milliseconds(57),
+      requiresOwnedPrefix: true
+    ),
   ])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1), replayEarlyRollover: true)
-  let root = session.receiveDecision(a, at: .zero, frontmostBundleIdentifier: "app", canRunWorkflow: { $0 != "owner" || scenario != "noOwner" })
+  let root = session.receiveDecision(
+    a,
+    at: .zero,
+    frontmostBundleIdentifier: "app",
+    canRunWorkflow: { $0 != "owner" || scenario != "noOwner" }
+  )
   if scenario == "noOwner" {
     #expect(root.match == .noMatch && root.disposition == .passThrough)
     return
@@ -155,9 +222,10 @@ func `a second deadline can gate an owned leaf without transferring its root`(sc
   }
   let elapsed = ["early": 56, "late": 58, "untimed": 1][scenario] ?? 57
   let now = start + .milliseconds(elapsed)
-  let end = session.receiveDecision(c, at: now, frontmostBundleIdentifier: scenario == "focus" ? "other" : "app") { id in
-    id != "leaf" || (scenario != "unavailable" && deadline.map { now >= $0 } == true)
-  }
+  let end = session
+    .receiveDecision(c, at: now, frontmostBundleIdentifier: scenario == "focus" ? "other" : "app") { id in
+      id != "leaf" || (scenario != "unavailable" && deadline.map { now >= $0 } == true)
+    }
   if scenario == "focus" {
     // The host must cancel the old sequence; the new app resolves this as a fresh key.
     #expect(end.match == .exact("standalone"))

@@ -5,7 +5,8 @@ extension ConfigurationDocument.Workflow {
   var originalWindowTidy: Command.WindowTidy? {
     guard execution == "serial", legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
-          let archive = row.legacyPayload, ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(archive.source.utf8)),
+          let archive = row.legacyPayload,
+          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(archive.source.utf8)),
           row.kind == "bundledCommand", !row.id.isEmpty, case let .windowTidy(command) = row.content,
           !command.rules.isEmpty, command.rules.allSatisfy(\.isValid), command.meta.id == row.id,
           command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,

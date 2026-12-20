@@ -11,7 +11,8 @@ import Testing
     "applicationCompanionActivation": [
       "bundleIdentifier": "com.example.trigger", "contexts": ["frontMost"],
       "command": ["action": "open", "meta": ["id": "open", "name": "Open", "enabled": true], "application": [
-        "bundleIdentifier": "com.example.target", "bundleName": "Target", "displayName": "Target", "path": "/Target.app",
+        "bundleIdentifier": "com.example.target", "bundleName": "Target", "displayName": "Target",
+        "path": "/Target.app",
       ], "modifiers": ["background", "hidden", "onlyIfNotRunning"]],
     ],
   ])

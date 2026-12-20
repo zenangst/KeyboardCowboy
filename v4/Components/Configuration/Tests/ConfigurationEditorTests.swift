@@ -35,7 +35,8 @@ private let app = "com.example.Editor"
 
   #expect(focus.kind == .moveFocusToPreviousWindowGlobal)
   #expect(focus.meta == meta)
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys]
@@ -103,7 +104,8 @@ private let app = "com.example.Editor"
 
   #expect(result.input == " after\n")
   #expect(result.mode == insertion.mode && result.actions == insertion.actions && result.meta == insertion.meta)
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   #expect(file.requiresActivationReview)
   await #expect(throws: Writer.SaveError.invalidCommandText) {
@@ -173,7 +175,8 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
   }
 
   #expect(result == .init(input: insertion.input, mode: .paste, meta: insertion.meta))
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   #expect(file.requiresActivationReview)
   #expect(file.keyboardActivations().isEmpty)
@@ -211,11 +214,22 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
 
 @Test func `editing Open preserves settings and legacy bytes and rejects a stale save`() async throws {
   let command = Command.Open(
-    application: .init(bundleIdentifier: "com.apple.Safari", bundleName: "Safari",
-                       displayName: "Saved Safari", path: "/Apps/Safari.app"),
+    application: .init(
+      bundleIdentifier: "com.apple.Safari",
+      bundleName: "Safari",
+      displayName: "Saved Safari",
+      path: "/Apps/Safari.app"
+    ),
     path: "https://example.com/original",
     reuseBrowserTab: true,
-    meta: .init(delay: 0.5, id: "open", name: "Original Open", isEnabled: false, notification: .capsule, variableName: "url"),
+    meta: .init(
+      delay: 0.5,
+      id: "open",
+      name: "Original Open",
+      isEnabled: false,
+      notification: .capsule,
+      variableName: "url"
+    ),
   )
   let envelope = try JSONEncoder().encode(["openCommand": command])
   let row = ConfigurationDocument.CommandRow(
@@ -246,7 +260,8 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
 
   #expect(result.path == path && result.reuseBrowserTab == true && result.meta == command.meta)
   #expect(result.application == command.application && result.application?.displayName == "Saved Safari")
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys]
@@ -263,8 +278,16 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
   #expect(clearedRow.legacyPayload?.source == row.legacyPayload?.source)
 
   let replaced = try await Writer.prepareEdit(in: cleared.document) {
-    try $0.setOpenCommand(at: target, commandID: row.id, path: path,
-                          application: .init(bundleIdentifier: "com.example.editor", bundleName: "Editor", path: "/Editor.app"))
+    try $0.setOpenCommand(
+      at: target,
+      commandID: row.id,
+      path: path,
+      application: .init(
+        bundleIdentifier: "com.example.editor",
+        bundleName: "Editor",
+        path: "/Editor.app"
+      )
+    )
   }
   let replacedRow = try #require(replaced.document.file).workflow(at: target).commands[0]
   #expect(replacedRow.editableOpenCommand?.application?.bundleIdentifier == "com.example.editor")
@@ -282,7 +305,13 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
 
 @Test func `Open edits reject invalid inputs and lossy legacy envelopes`() async throws {
   let command = Command.Open(path: "https://example.com/", meta: .init(id: "open", name: "Open"))
-  let row = ConfigurationDocument.CommandRow(id: "open", name: "Open", isEnabled: true, kind: nil, content: .open(command))
+  let row = ConfigurationDocument.CommandRow(
+    id: "open",
+    name: "Open",
+    isEnabled: true,
+    kind: nil,
+    content: .open(command)
+  )
   let original = try snapshot(commands: [row])
   for path in ["", "relative/path", "file://remote.example/path", "custom:value", "/tmp/a\0b"] {
     await #expect(throws: Writer.SaveError.invalidOpenDestination) {
@@ -293,14 +322,19 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
   }
   await #expect(throws: Writer.SaveError.invalidOpenApplication) {
     try await Writer.prepareEdit(in: original) {
-      try $0.setOpenCommand(at: target, commandID: row.id, path: "/tmp/file",
-                            application: .init(bundleIdentifier: "com.example.*", bundleName: "App", path: "/App.app"))
+      try $0.setOpenCommand(
+        at: target,
+        commandID: row.id,
+        path: "/tmp/file",
+        application: .init(bundleIdentifier: "com.example.*", bundleName: "App", path: "/App.app")
+      )
     }
   }
 
   var lossy = row
   lossy.legacyPayload = LegacyJSON(#"""
-  {"openCommand":{"path":"https://example.com/","meta":{"id":"open","name":"Open","enabled":true,"notification":"future"}}}
+  {"openCommand":{"path":"https://example.com/","meta":{"id":"open","name":"Open","enabled":true,\#
+  "notification":"future"}}}
   """#)
   #expect(lossy.editableOpenCommand == nil)
   for commands in [[lossy], [row, row], Workflow.nextWindow.commands] {
@@ -316,13 +350,20 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
 @Test(arguments: ["before", "later", "disabled", "metadataDisabled", "invalid", "self"])
 func `Open destinations use only earlier valid output producers`(producer: String) async throws {
   let command = Command.Open(path: "/tmp/original", meta: .init(id: "open", name: "Open", variableName: "result"))
-  let row = ConfigurationDocument.CommandRow(id: "open", name: "Open", isEnabled: true, kind: "openCommand", content: .open(command))
+  let row = ConfigurationDocument.CommandRow(
+    id: "open",
+    name: "Open",
+    isEnabled: true,
+    kind: "openCommand",
+    content: .open(command)
+  )
   let shortcut = Command.Shortcut(
     shortcutIdentifier: producer == "invalid" ? "" : "00000000-0000-0000-0000-000000000000",
     meta: .init(id: "shortcut", isEnabled: producer != "metadataDisabled", variableName: "result"),
   )
   let source = ConfigurationDocument.CommandRow(
-    id: "shortcut", name: "Shortcut", isEnabled: producer != "disabled", kind: "runShortcut", content: .shortcut(shortcut),
+    id: "shortcut", name: "Shortcut", isEnabled: producer != "disabled", kind: "runShortcut",
+    content: .shortcut(shortcut),
   )
   let commands = switch producer {
   case "later": [row, source]
@@ -352,10 +393,20 @@ func `Open destinations use only earlier valid output producers`(producer: Strin
 }
 
 @Test func `Safari reuse changes only for an explicit Safari web destination`() async throws {
-  let safari = ApplicationCatalog.Application(bundleIdentifier: "com.apple.Safari", bundleName: "Safari", path: "/Safari.app")
+  let safari = ApplicationCatalog.Application(
+    bundleIdentifier: "com.apple.Safari",
+    bundleName: "Safari",
+    path: "/Safari.app"
+  )
   let path = "https://example.com/?literal=$dollar"
   let command = Command.Open(application: safari, path: path, meta: .init(id: "open", name: "Open"))
-  let row = ConfigurationDocument.CommandRow(id: "open", name: "Open", isEnabled: true, kind: "openCommand", content: .open(command))
+  let row = ConfigurationDocument.CommandRow(
+    id: "open",
+    name: "Open",
+    isEnabled: true,
+    kind: "openCommand",
+    content: .open(command)
+  )
   let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [row])
   let optedIn = try await Writer.prepareEdit(in: original) {
     try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: safari, reuseBrowserTab: true)
@@ -364,7 +415,11 @@ func `Open destinations use only earlier valid output producers`(producer: Strin
   #expect(file.requiresActivationReview)
   #expect(file.editableOpenCommand(at: target, commandID: row.id)?.reuseBrowserTab == true)
 
-  let ineligible: [(String, ApplicationCatalog.Application?)] = [("$PASTEBOARD", safari), ("/tmp/a", safari), (path, nil)]
+  let ineligible: [(String, ApplicationCatalog.Application?)] = [
+    ("$PASTEBOARD", safari),
+    ("/tmp/a", safari),
+    (path, nil)
+  ]
   for (path, application) in ineligible {
     let edit = try await Writer.prepareEdit(in: optedIn.document) {
       try $0.setOpenCommand(at: target, commandID: row.id, path: path, application: application, reuseBrowserTab: false)
@@ -410,7 +465,8 @@ func `input source edit preserves an unavailable saved ID until explicitly repla
   }
 
   #expect(command.inputSourceID == newID && command.meta == meta)
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   #expect(workflow.commands.map(\.id) == [row.id, neighbor.id])
   let activation = try #require(workflow.keyboardActivation)
@@ -470,8 +526,11 @@ func `input source edit preserves an unavailable saved ID until explicitly repla
     content: .unsupported, legacyPayload: LegacyJSON(#"{"future":[1,2,3]}"#),
   )
   let candidates = ["first", "second"].map { Workflow(id: $0, name: "Same Name", isEnabled: true, commands: []) }
-  let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [row, unsupported],
-                              others: candidates)
+  let original = try snapshot(
+    chord: .init(keyCode: 12, modifiers: [.control]),
+    commands: [row, unsupported],
+    others: candidates
+  )
   let noOp = try await Writer.prepareEdit(in: original) {
     try $0.setWorkflowCall(at: target, commandID: row.id, workflowID: "first")
   }
@@ -490,7 +549,8 @@ func `input source edit preserves an unavailable saved ID until explicitly repla
 
   #expect(call.workflowID == "second")
   #expect(call.meta == meta)
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys]
@@ -616,8 +676,13 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
 
 @Test func `clearing a conflicting shortcut requires review and preserves legacy data`() async throws {
   let chord = Chord(keyCode: 12, modifiers: [.control])
-  let other = Workflow(id: "other", name: "Other", isEnabled: true, commands: Workflow.nextWindow.commands,
-                       keyboardActivation: chord)
+  let other = Workflow(
+    id: "other",
+    name: "Other",
+    isEnabled: true,
+    commands: Workflow.nextWindow.commands,
+    keyboardActivation: chord
+  )
   let legacy = LegacyJSON(#"[{"keyCode":42}]"#)
   let original = try await Writer.prepareEdit(in: snapshot(chord: chord, others: [other])) {
     try $0.editWorkflow(at: target) { $0.keyboardShortcuts = legacy }
@@ -751,8 +816,14 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
 
 @Test func `duplicating preserves typed commands while leaving the copy unbound`() async throws {
   let focus = Workflow.nextWindow.commands[0]
-  let meta = Command.Metadata(delay: 0.5, id: "row", name: "Insertion", isEnabled: false, notification: .bezel,
-                              variableName: "result")
+  let meta = Command.Metadata(
+    delay: 0.5,
+    id: "row",
+    name: "Insertion",
+    isEnabled: false,
+    notification: .bezel,
+    variableName: "result"
+  )
   let text = ConfigurationDocument.CommandRow(
     id: "row", name: "Insert text", isEnabled: nil, kind: "textCommand",
     content: .text(.init(kind: .insertText(.init(input: "a\nb", mode: .typing, actions: [.insertEnter], meta: meta)))),
@@ -768,8 +839,10 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
       $0.execution = "serial"
       $0.keyboardActivation = .init(keyCode: 12, modifiers: [.control], bundleIdentifier: app)
       $0.keyboardModeActivation = .init(keyCode: 13, modifiers: [.control], modeID: "example")
-      $0.keyboardSequenceActivation = .init(chords: [.init(keyCode: 12, modifiers: [.control]),
-                                                     .init(keyCode: 13, modifiers: [])])
+      $0.keyboardSequenceActivation = .init(chords: [
+        .init(keyCode: 12, modifiers: [.control]),
+        .init(keyCode: 13, modifiers: [])
+      ])
       $0.applicationActivationBundleID = app
       $0.trigger = LegacyJSON(#"{"application":{"bundleIdentifier":"com.example.Editor"}}"#)
       $0.keyboardShortcuts = LegacyJSON(#"[{"keyCode":42}]"#)
@@ -783,11 +856,13 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
   #expect(workflows.map(\.id) == [target.workflowID, other.id, copyID])
   let encoder = JSONEncoder()
   encoder.outputFormatting = [.sortedKeys]
-  #expect(try encoder.encode(Array(workflows.dropLast())) == encoder.encode(original.configurations[0].groups[0].workflows))
+  #expect(try encoder.encode(Array(workflows.dropLast())) == encoder
+    .encode(original.configurations[0].groups[0].workflows))
   #expect(!file.requiresActivationReview)
   let copy = try #require(workflows.last)
   #expect(copy.name == "Target Copy" && !copy.isEnabled && copy.execution == "serial")
-  #expect(copy.keyboardActivation == nil && copy.keyboardModeActivation == nil && copy.keyboardSequenceActivation == nil)
+  #expect(copy.keyboardActivation == nil && copy.keyboardModeActivation == nil && copy
+    .keyboardSequenceActivation == nil)
   #expect(copy.applicationActivationBundleID == nil && copy.trigger == nil && copy.keyboardShortcuts == nil)
   #expect(copy.commands.map(\.name) == [focus.name, text.name, call.name])
   #expect(copy.commands.map(\.isEnabled) == [focus.isEnabled, text.isEnabled, call.isEnabled])
@@ -857,8 +932,13 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
 @Test(arguments: [false, true])
 func `deleting a workflow preserves the other rows and reviews removed activation`(hasActivation: Bool) async throws {
   let chord = Chord(keyCode: 12, modifiers: [.control])
-  let other = Workflow(id: "other", name: "Other", isEnabled: true, commands: Workflow.nextWindow.commands,
-                       keyboardActivation: chord)
+  let other = Workflow(
+    id: "other",
+    name: "Other",
+    isEnabled: true,
+    commands: Workflow.nextWindow.commands,
+    keyboardActivation: chord
+  )
   let original = try snapshot(chord: hasActivation ? chord : nil, others: [other])
   let deletion = try await Writer.prepareEdit(in: original) { try $0.removeWorkflow(at: target) }
   let file = try #require(deletion.document.file)
@@ -907,8 +987,12 @@ func `deleting a workflow preserves the other rows and reviews removed activatio
 
 @Test(arguments: [nil, false, true] as [Bool?])
 func `shortcut save preserves scope and consumption and requires review`(consumesInput: Bool?) async throws {
-  let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control, .option], bundleIdentifier: app,
-                                           consumesInput: consumesInput))
+  let original = try snapshot(chord: .init(
+    keyCode: 12,
+    modifiers: [.control, .option],
+    bundleIdentifier: app,
+    consumesInput: consumesInput
+  ))
   let noOp = try await shortcut(original, keyCode: 12, modifiers: [.option, .control])
   #expect(noOp.document.source == original.source)
   #expect(noOp.document.file?.requiresActivationReview == false)
@@ -945,8 +1029,10 @@ func `shortcut save preserves scope and consumption and requires review`(consume
   }
   let sequence = try await Writer.prepareEdit(in: original) { file in
     try file.editWorkflow(at: target) {
-      $0.keyboardSequenceActivation = .init(chords: [.init(keyCode: 12, modifiers: [.control]),
-                                                     .init(keyCode: 13, modifiers: [])])
+      $0.keyboardSequenceActivation = .init(chords: [
+        .init(keyCode: 12, modifiers: [.control]),
+        .init(keyCode: 13, modifiers: [])
+      ])
     }
   }
   await #expect(throws: Writer.SaveError.unsupportedKeyboardShortcut) {
@@ -956,8 +1042,13 @@ func `shortcut save preserves scope and consumption and requires review`(consume
 
 @Test func `shortcut rejects losing or changing other effective routes`() async throws {
   let otherChord = Chord(keyCode: 12, modifiers: [.control])
-  let other = Workflow(id: "other", name: "Other", isEnabled: true, commands: Workflow.nextWindow.commands,
-                       keyboardActivation: otherChord)
+  let other = Workflow(
+    id: "other",
+    name: "Other",
+    isEnabled: true,
+    commands: Workflow.nextWindow.commands,
+    keyboardActivation: otherChord
+  )
   let duplicate = try snapshot(others: [other])
   await #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
     try await shortcut(duplicate, keyCode: 12)
@@ -975,8 +1066,10 @@ func `shortcut save preserves scope and consumption and requires review`(consume
 
   var sequence = other
   sequence.keyboardActivation = nil
-  sequence.keyboardSequenceActivation = .init(chords: [.init(keyCode: 12, modifiers: [.control]),
-                                                       .init(keyCode: 13, modifiers: [])])
+  sequence.keyboardSequenceActivation = .init(chords: [
+    .init(keyCode: 12, modifiers: [.control]),
+    .init(keyCode: 13, modifiers: [])
+  ])
   let prefix = try snapshot(others: [sequence])
   await #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
     try await shortcut(prefix, keyCode: 12)
@@ -1068,8 +1161,13 @@ func `shortcut save preserves scope and consumption and requires review`(consume
   let prefix = Chain.Chord(keyCode: 12, modifiers: [.control])
   let suffix = Chain.Chord(keyCode: 13, modifiers: [])
   let chords = [prefix, suffix]
-  var other = Workflow(id: "other", name: "Other", isEnabled: true, commands: Workflow.nextWindow.commands,
-                       keyboardActivation: .init(keyCode: 12, modifiers: [.control]))
+  var other = Workflow(
+    id: "other",
+    name: "Other",
+    isEnabled: true,
+    commands: Workflow.nextWindow.commands,
+    keyboardActivation: .init(keyCode: 12, modifiers: [.control])
+  )
   let shortcut = try snapshot(others: [other])
   await #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
     try await chain(shortcut, .init(chords: [.init(keyCode: 12, modifiers: [.control, .function]), suffix]))
@@ -1106,7 +1204,12 @@ func `shortcut save preserves scope and consumption and requires review`(consume
   try location.prepareForObservation()
 
   let chainTarget = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "chain")
-  let unbound = Workflow(id: chainTarget.workflowID, name: "Chain", isEnabled: true, commands: Workflow.nextWindow.commands)
+  let unbound = Workflow(
+    id: chainTarget.workflowID,
+    name: "Chain",
+    isEnabled: true,
+    commands: Workflow.nextWindow.commands
+  )
   let original = try snapshot(chord: .init(keyCode: 13, modifiers: [.control]), others: [unbound])
   try original.source.write(to: location.url)
   let staleChord = try await shortcut(original, keyCode: 12)
@@ -1129,7 +1232,10 @@ func `shortcut save preserves scope and consumption and requires review`(consume
     target.workflowID, chainTarget.workflowID, addition.address.workflowID,
   ])
 
-  let copy = try await Writer.prepareEdit(in: addition.edit.document) { try $0.duplicateWorkflow(at: target, withID: "copy") }
+  let copy = try await Writer.prepareEdit(in: addition.edit.document) { try $0.duplicateWorkflow(
+    at: target,
+    withID: "copy"
+  ) }
   try Writer.save(copy, at: location)
   let saved = try #require(ConfigurationReader.load(from: location.url).file)
   #expect(saved.configurations[0].groups[0].workflows.last?.id == "copy")
@@ -1155,7 +1261,11 @@ func `shortcut save preserves scope and consumption and requires review`(consume
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
   try location.prepareForObservation()
   let first = try await Writer.prepareNextWindowWorkflow(in: nil, configurationID: "sample", groupID: "sample-group")
-  let second = try await Writer.prepareNextWindowWorkflow(in: nil, configurationID: "other-sample", groupID: "other-group")
+  let second = try await Writer.prepareNextWindowWorkflow(
+    in: nil,
+    configurationID: "other-sample",
+    groupID: "other-group"
+  )
   #expect(!FileManager.default.fileExists(atPath: location.url.path))
 
   let appeared = Data("external bytes".utf8)
@@ -1179,7 +1289,8 @@ func `shortcut save preserves scope and consumption and requires review`(consume
 }
 
 @Test func `add accepts empty owned configuration and refuses unknown or legacy JSON`() async throws {
-  let empty = try ConfigurationReader.parse(Data(#"{"schemaVersion":1,"configurations":[],"requiresActivationReview":false}"#.utf8))
+  let empty = try ConfigurationReader
+    .parse(Data(#"{"schemaVersion":1,"configurations":[],"requiresActivationReview":false}"#.utf8))
   let addition = try await Writer.prepareNextWindowWorkflow(in: empty, configurationID: nil, groupID: nil)
   let file = try #require(addition.edit.document.file)
   #expect(try file.workflow(at: addition.address).name == "Next Window")
@@ -1206,20 +1317,38 @@ func `shortcut save preserves scope and consumption and requires review`(consume
 }
 
 private func snapshot(
-  chord: Chord? = nil, commands: [ConfigurationDocument.CommandRow] = Workflow.nextWindow.commands, others: [Workflow] = [],
+  chord: Chord? = nil, commands: [ConfigurationDocument.CommandRow] = Workflow.nextWindow.commands,
+  others: [Workflow] = [],
 ) throws -> ConfigurationDocument {
-  let workflow = Workflow(id: target.workflowID, name: "Target", isEnabled: true, commands: commands, keyboardActivation: chord)
-  let group = ConfigurationDocument.Group(id: "group", name: "Group", symbol: "folder", color: "#000", isEnabled: true,
-                                          workflows: [workflow] + others)
-  let file = ConfigurationFile(configurations: [.init(id: "config", name: "Configuration", groups: [group])],
-                               requiresActivationReview: false)
+  let workflow = Workflow(
+    id: target.workflowID,
+    name: "Target",
+    isEnabled: true,
+    commands: commands,
+    keyboardActivation: chord
+  )
+  let group = ConfigurationDocument.Group(
+    id: "group",
+    name: "Group",
+    symbol: "folder",
+    color: "#000",
+    isEnabled: true,
+    workflows: [workflow] + others
+  )
+  let file = ConfigurationFile(
+    configurations: [.init(id: "config", name: "Configuration", groups: [group])],
+    requiresActivationReview: false
+  )
   return try ConfigurationReader.parse(file.encoded())
 }
 
 private func workflowCall(to workflowID: String, kind: String = "runWorkflow") -> ConfigurationDocument.CommandRow {
   .init(
     id: "call", name: "Run Workflow", isEnabled: false, kind: kind,
-    content: .runWorkflow(.init(workflowID: workflowID, meta: .init(id: "call", name: "Run Workflow", isEnabled: false))),
+    content: .runWorkflow(.init(
+      workflowID: workflowID,
+      meta: .init(id: "call", name: "Run Workflow", isEnabled: false)
+    )),
   )
 }
 

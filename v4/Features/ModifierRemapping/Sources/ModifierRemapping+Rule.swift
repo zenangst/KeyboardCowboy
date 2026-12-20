@@ -47,7 +47,14 @@ public extension ModifierRemapping {
     }
 
     /// The tap target must not be a modifier. Hold produces the selected logical modifier.
-    public init?(source: Source, tapKeyCode: UInt16, holdModifier: Modifier, holdDuration: Duration, sourceFlags: [UInt64]? = nil, tapDuration: Duration? = nil) {
+    public init?(
+      source: Source,
+      tapKeyCode: UInt16,
+      holdModifier: Modifier,
+      holdDuration: Duration,
+      sourceFlags: [UInt64]? = nil,
+      tapDuration: Duration? = nil
+    ) {
       guard holdDuration > .zero, !Modifier.allCases.contains(where: { $0.keyCode == tapKeyCode }),
             tapKeyCode != UInt16(kVK_CapsLock), tapKeyCode != UInt16(kVK_Function) else { return nil }
 

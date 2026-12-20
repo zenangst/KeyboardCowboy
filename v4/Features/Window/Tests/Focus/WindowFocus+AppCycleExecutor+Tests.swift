@@ -65,7 +65,8 @@ import Testing
   ))
   #expect(receivedHistory == nil)
   #expect(try await executor.execute(
-    .previousWindowInApp, in: 42, launchDate: launch.addingTimeInterval(1), focusedWindowID: { focused }, isAppActive: { true },
+    .previousWindowInApp, in: 42, launchDate: launch.addingTimeInterval(1), focusedWindowID: { focused },
+    isAppActive: { true },
   ))
   #expect(receivedHistory == nil)
 }

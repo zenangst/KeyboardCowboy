@@ -12,7 +12,15 @@ let package = Package(
     .package(path: "../../Components/RuntimeEnvironment"),
   ],
   targets: [
-    .target(name: "ShortcutsFeature", dependencies: ["Commands", "ProcessSystem", "RuntimeEnvironment"], path: "Sources"),
-    .testTarget(name: "ShortcutsFeatureTests", dependencies: ["Commands", "ProcessSystem", "ShortcutsFeature"], path: "Tests"),
+    .target(
+      name: "ShortcutsFeature",
+      dependencies: ["Commands", "ProcessSystem", "RuntimeEnvironment"],
+      path: "Sources"
+    ),
+    .testTarget(
+      name: "ShortcutsFeatureTests",
+      dependencies: ["Commands", "ProcessSystem", "ShortcutsFeature"],
+      path: "Tests"
+    ),
   ],
 )

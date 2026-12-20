@@ -41,7 +41,8 @@ public extension UIAutomation {
         focusedWindow: {
           guard let window = try session.focusedWindow(), try session.read(.role, of: window) == .window,
                 try session.processIdentifier(of: window) == pid,
-                try optional({ try session.read(.subrole, of: window) }) != NSAccessibility.Subrole.systemDialog.rawValue
+                try optional({ try session.read(.subrole, of: window) }) != NSAccessibility.Subrole.systemDialog
+                  .rawValue
           else { return nil }
 
           if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
@@ -56,19 +57,35 @@ public extension UIAutomation {
         traverse: { window, offscreen, visit in
           if scope != .window {
             controlLog.notice("Static text: resolving sidebar")
-            sidebar = try sidebarOutline(in: window, previous: sidebar, children: session.children, role: { try session.read(.role, of: $0) },
-                                         owns: { child, parent, requiredRole in
-                                           if let requiredRole { return try session.verifiedParent(of: child, role: requiredRole, pid: pid) == parent }
-                                           return try session.processIdentifier(of: child) == pid && session.parent(of: child) == parent
-                                         })
+            sidebar = try sidebarOutline(
+              in: window,
+              previous: sidebar,
+              children: session.children,
+              role: { try session.read(.role, of: $0) },
+              owns: { child, parent, requiredRole in
+                if let requiredRole { return try session.verifiedParent(
+                  of: child,
+                  role: requiredRole,
+                  pid: pid
+                ) == parent }
+                return try session.processIdentifier(of: child) == pid && session
+                  .parent(of: child) == parent
+              }
+            )
             controlLog.notice("Static text: sidebar resolved")
           }
           let visibleOnly = scope == .visibleSidebarRows || (scope == .sidebarVisibleFirst && !offscreen)
           if offscreen, let sidebar, let index = preferred {
             let row = try session.sidebarRow(at: index, in: sidebar)
             let candidate = try matchingSidebarRow(row, previous: pinnedRow, value: value) { row, receive in
-              try session.scanLabels(under: row, includingRoot: false, role: .staticText, attribute: .textValue,
-                                     budget: budget, visit: receive)
+              try session.scanLabels(
+                under: row,
+                includingRoot: false,
+                role: .staticText,
+                attribute: .textValue,
+                budget: budget,
+                visit: receive
+              )
             }
             if let candidate {
               pinnedRow = row
@@ -79,8 +96,15 @@ public extension UIAutomation {
           }
           // Offscreen matches cannot fall back to a click.
           if offscreen, let sidebar, try !session.supportsSidebarSelection(in: sidebar) { return }
-          try session.scanLabels(under: sidebar ?? window, includingRoot: false, role: .staticText,
-                                 attribute: .textValue, budget: offscreen ? .sidebarSearch : budget, visibleRowsOnly: visibleOnly, visit: visit)
+          try session.scanLabels(
+            under: sidebar ?? window,
+            includingRoot: false,
+            role: .staticText,
+            attribute: .textValue,
+            budget: offscreen ? .sidebarSearch : budget,
+            visibleRowsOnly: visibleOnly,
+            visit: visit
+          )
         },
         role: { try session.read(.role, of: $0) },
         textValue: { element in try optional { try session.read(.textValue, of: element) } },
@@ -100,11 +124,19 @@ public extension UIAutomation {
           var selection = AccessibilitySystem.Session.SidebarSelectionResult.unsupported
           if let sidebar {
             controlLog.notice("Static text: checking native selection")
-            selection = try session.selectSidebarRow(containing: match, in: sidebar, requireOffscreen: point == nil,
-                                                     expectedRowIndex: pinnedRow == nil ? nil : preferred, verify: verify, canSubmit: {
-                                                       try recheck()
-                                                       return !IsSecureEventInputEnabled() && CGPreflightPostEventAccess() && AXIsProcessTrusted() && claimEffect()
-                                                     })
+            selection = try session.selectSidebarRow(
+              containing: match,
+              in: sidebar,
+              requireOffscreen: point == nil,
+              expectedRowIndex: pinnedRow == nil ? nil : preferred,
+              verify: verify,
+              canSubmit: {
+                try recheck()
+                return !IsSecureEventInputEnabled() &&
+                  CGPreflightPostEventAccess() && AXIsProcessTrusted() &&
+                  claimEffect()
+              }
+            )
           }
           return try resolveSidebarSelection(selection) {
             guard let point else { return false }
@@ -159,13 +191,18 @@ extension UIAutomation {
   /// Only the leading scroll pane of a single split view qualifies. Never fall back to content.
   static func sidebarOutline<Element: Equatable>(
     in window: Element, previous: Element?, children: (Element) throws -> [Element],
-    role: (Element) throws -> AccessibilitySystem.Role, owns: (Element, Element, AccessibilitySystem.Role?) throws -> Bool,
+    role: (Element) throws -> AccessibilitySystem.Role,
+    owns: (Element, Element, AccessibilitySystem.Role?) throws -> Bool,
   ) throws -> Element {
     func uniqueChild(of parent: Element, matching expected: AccessibilitySystem.Role) throws -> Element {
       let all = try children(parent)
       // Only request a parent when the candidate is known, never for unrelated siblings.
       let candidates = try all.count == 1 ? all : all.filter { try role($0) == expected }
-      guard candidates.count == 1, let child = candidates.first, try owns(child, parent, all.count == 1 ? expected : nil)
+      guard candidates.count == 1, let child = candidates.first, try owns(
+        child,
+        parent,
+        all.count == 1 ? expected : nil
+      )
       else { throw StaticTextFailure.sidebarUnavailable }
 
       return child
@@ -245,7 +282,8 @@ extension UIAutomation {
     try verify(targetFrame)
     return try effect(match, point, {
       try checkpoint()
-      guard try focusedWindow() == window, isFrontmost(), try uniqueMatch(offscreen: offscreen) == match else { throw StaticTextFailure.targetChanged }
+      guard try focusedWindow() == window, isFrontmost(),
+            try uniqueMatch(offscreen: offscreen) == match else { throw StaticTextFailure.targetChanged }
 
       try verify()
     }, { try verify() })

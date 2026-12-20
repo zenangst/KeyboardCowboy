@@ -25,8 +25,10 @@ struct UIElementButtonFields: View {
     Text("This must be the workflow’s only command. It can’t run from the Editor, a trigger, or another workflow.")
       .font(.caption)
       .foregroundStyle(.secondary)
-    Text("Run the saved workflow manually with kc. The button must match uniquely in the frontmost app’s focused window.")
-      .font(.caption)
-      .foregroundStyle(.secondary)
+    Text(
+      "Run the saved workflow manually with kc. The button must match uniquely in the frontmost app’s focused window."
+    )
+    .font(.caption)
+    .foregroundStyle(.secondary)
   }
 }

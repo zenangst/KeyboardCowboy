@@ -14,7 +14,11 @@ public extension Keyboard {
     }
 
     public func eventFlags(for code: CGKeyCode) -> CGEventFlags {
-      KeyCodeSystem.legacyOutputFlags(label: key, code: code, modifiers: modifiers.reduce(into: []) { $0.formUnion($1.flags) })
+      KeyCodeSystem.legacyOutputFlags(
+        label: key,
+        code: code,
+        modifiers: modifiers.reduce(into: []) { $0.formUnion($1.flags) }
+      )
     }
   }
 

@@ -8,14 +8,22 @@ import Testing
     "Manifest": ["start_url": "https://example.invalid/inbox/start", "scope": "/inbox/"],
   ], executable: nil)
   #expect(app.coversHTTPS("https://example.invalid/inbox/items?q=1"))
-  for value in ["http://example.invalid/inbox/", "https://example.invalid.other/inbox/", "https://www.example.invalid/inbox/",
-                "https://example.invalid:8080/inbox/", "https://user@example.invalid/inbox/", "https://example.invalid/inbox2/",
-                "https://example.invalid/inbox/../other", "https://example.invalid/inbox/%2E%2e/other"] {
+  for value in [
+    "http://example.invalid/inbox/",
+    "https://example.invalid.other/inbox/",
+    "https://www.example.invalid/inbox/",
+    "https://example.invalid:8080/inbox/",
+    "https://user@example.invalid/inbox/",
+    "https://example.invalid/inbox2/",
+    "https://example.invalid/inbox/../other",
+    "https://example.invalid/inbox/%2E%2e/other"
+  ] {
     #expect(!app.coversHTTPS(value))
   }
 }
 
-@Test func `replacement preview reports scoped claims without editing the archive or reviewing activation`() async throws {
+@Test func `replacement preview reports scoped claims without editing the archive or reviewing activation`(
+) async throws {
   let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let wrapper = root.appendingPathComponent("Fixture.app", isDirectory: true)
@@ -28,22 +36,28 @@ import Testing
     "LSTemplateApplicationParameters": ["CFBundleIdentifier": host, "TemplateAppUUID": uuid],
     "Manifest": ["start_url": "https://example.invalid/"],
   ]
-  try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: wrapper.appending(path: "Contents/Info.plist"))
+  try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+    .write(to: wrapper.appending(path: "Contents/Info.plist"))
   let saved = "com.kagi.kagimacOS.WebApp.fixture"
   func row(_ name: String, _ key: String) -> String {
     """
-    {"id":"\(name)","name":"\(name)","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a"},{"key":"\(key)"}]}},
-     "commands":[{"openCommand":{"application":{"bundleIdentifier":"\(saved)","bundleName":"Test","displayName":"Test","path":"\(root.path)/Missing.app"},
+    {"id":"\(name)","name":"\(name)","execution":"serial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a"},\
+    {"key":"\(key)"}]}},
+     "commands":[{"openCommand":{"application":{"bundleIdentifier":"\(saved)","bundleName":"Test","displayName":"Test",\
+    "path":"\(root.path)/Missing.app"},
      "path":"https://example.invalid/inbox","meta":{"id":"\(name)-command","name":"Open","enabled":true}}}]}
     """
   }
   let json = """
   [{"id":"c","name":"Config","groups":[
     {"id":"g","name":"Old","rule":{"allowedBundleIdentifiers":["\(saved)"]},"workflows":[\(row("source", "b"))]},
-    {"id":"new","name":"New","rule":{"allowedBundleIdentifiers":["\(id)"]},"workflows":[\(row("exact", "b")),\(row("prefix", "c")),
-    {"id":"incoming","name":"incoming","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"d"},{"key":"a"}]}}},
+    {"id":"new","name":"New","rule":{"allowedBundleIdentifiers":["\(id)"]},"workflows":[\(row("exact", "b")),\
+  \(row("prefix", "c")),
+    {"id":"incoming","name":"incoming","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"d"},\
+  {"key":"a"}]}}},
     {"id":"app","name":"app","commands":[],"trigger":{"application":{"bundleIdentifier":"example.other"}}}]},
-    {"id":"other","name":"Other","rule":{"allowedBundleIdentifiers":["example.other"]},"workflows":[\(row("ignored", "b"))]}
+    {"id":"other","name":"Other","rule":{"allowedBundleIdentifiers":["example.other"]},\
+  "workflows":[\(row("ignored", "b"))]}
   ]}]
   """
   let url = root.appending(path: "fixture.json")
@@ -57,17 +71,39 @@ import Testing
     { identifier in
       if identifier == host {
         let app = URL(filePath: "/System/Applications/Host.app", directoryHint: .isDirectory)
-        return scenario == "missingHost" ? [] : [.init(url: app, info: ["CFBundleIdentifier": host], executable: app.appending(path: "Contents/MacOS/Host"))]
+        return scenario == "missingHost" ? [] : [.init(
+          url: app,
+          info: ["CFBundleIdentifier": host],
+          executable: app.appending(path: "Contents/MacOS/Host")
+        )]
       }
       let candidate = scenario == "moved" ? root.appending(path: "Other.app") : wrapper
-      return Array(repeating: .init(url: candidate, info: info, executable: nil), count: scenario == "duplicate" ? 2 : 1)
+      return Array(
+        repeating: .init(url: candidate, info: info, executable: nil),
+        count: scenario == "duplicate" ? 2 : 1
+      )
     }
   }
   func preview(_ scenario: String, in profile: ConfigurationFile) throws -> ConfigurationFile.WebDestinationPreview {
-    try profile.previewWebDestination(at: address, wrapper: wrapper, layout: target, registrations: registrations(scenario))
+    try profile.previewWebDestination(
+      at: address,
+      wrapper: wrapper,
+      layout: target,
+      registrations: registrations(scenario)
+    )
   }
-  func stage(_ profile: ConfigurationFile, handler: String? = nil, scenario: String = "valid") throws -> ConfigurationFile {
-    try profile.stagingWebShortcutCopy(at: address, wrapper: wrapper, expectedHandler: handler ?? id, layout: target, registrations: registrations(scenario))
+  func stage(
+    _ profile: ConfigurationFile,
+    handler: String? = nil,
+    scenario: String = "valid"
+  ) throws -> ConfigurationFile {
+    try profile.stagingWebShortcutCopy(
+      at: address,
+      wrapper: wrapper,
+      expectedHandler: handler ?? id,
+      layout: target,
+      registrations: registrations(scenario)
+    )
   }
   let result = try preview("valid", in: file)
   #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(file) }
@@ -82,23 +118,32 @@ import Testing
 
   let leaders = "cdefghijklmnop".map { key in
     """
-    {"id":"leaf-\(key)","name":"Leaf","trigger":{"keyboardShortcuts":{"allowRepeat":false,"leaderKey":true,"shortcuts":[{"key":"a"},{"key":"\(key)"}]}},
-     "commands":[{"openCommand":{"path":"https://example.invalid/\(key)","meta":{"id":"url-\(key)","name":"Open","enabled":true}}}]}
+    {"id":"leaf-\(key)","name":"Leaf","trigger":{"keyboardShortcuts":{"allowRepeat":false,"leaderKey":true,\
+    "shortcuts":[{"key":"a"},{"key":"\(key)"}]}},
+     "commands":[{"openCommand":{"path":"https://example.invalid/\(key)","meta":{"id":"url-\(key)","name":"Open",\
+    "enabled":true}}}]}
     """
   }
   .joined(separator: ",")
-  let source = row("source", "b").replacingOccurrences(of: "\"shortcuts\":", with: "\"holdDuration\":0.08,\"allowRepeat\":false,\"shortcuts\":")
+  let source = row("source", "b").replacingOccurrences(
+    of: "\"shortcuts\":",
+    with: "\"holdDuration\":0.08,\"allowRepeat\":false,\"shortcuts\":"
+  )
   let family = """
   [{"id":"c","name":"Config","groups":[
-    {"id":"owner","name":"Owner","workflows":[{"id":"folder","name":"Folder","commands":[{"openCommand":{"path":"\(root.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}],
+    {"id":"owner","name":"Owner","workflows":[{"id":"folder","name":"Folder",\
+  "commands":[{"openCommand":{"path":"\(root.path)","meta":{"id":"folder","name":"Folder","enabled":true}}}],
     "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"a"},{"key":"r"}]}}},
-    {"id":"second","name":"Other Folder","commands":[{"openCommand":{"path":"\(root.path)","meta":{"id":"other-folder","name":"Folder","enabled":true}}}],
+    {"id":"second","name":"Other Folder","commands":[{"openCommand":{"path":"\(root.path)","meta":{"id":"other-folder",\
+  "name":"Folder","enabled":true}}}],
     "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"a"},{"key":"s"}]}}}]},
     {"id":"local","name":"Local","rule":{"allowedBundleIdentifiers":["\(id)"]},"workflows":[
-    {"id":"local-menu","name":"Menu","commands":[{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}],
+    {"id":"local-menu","name":"Menu","commands":[{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},\
+  "tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}],
     "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"e"}]}}}]},
     {"id":"new","name":"New","rule":{"allowedBundleIdentifiers":["\(id)"]},"workflows":[\(leaders)]},
-    {"id":"g","name":"Old","rule":{"allowedBundleIdentifiers":["\(saved)"]},"workflows":[\(source),\(row("sibling", "z"))]}
+    {"id":"g","name":"Old","rule":{"allowedBundleIdentifiers":["\(saved)"]},"workflows":[\(source),\
+  \(row("sibling", "z"))]}
   ]}]
   """
   try Data(family.utf8).write(to: url)
@@ -115,7 +160,8 @@ import Testing
   let joint = try #require(preview("valid", in: profile).jointReview)
   #expect(joint.atRisk == 14)
   #expect(joint.preservesRoutes)
-  #expect(profile.legacyKeyboardRoutes(layout: target, requireMarker: true).values.filter { $0.leaderKey == true }.count == 14)
+  #expect(profile.legacyKeyboardRoutes(layout: target, requireMarker: true).values.filter { $0.leaderKey == true }
+    .count == 14)
   #expect(throws: ConfigurationWriter.SaveError.keyboardShortcutConflict) { try stage(profile, handler: "changed") }
   #expect(throws: ConfigurationWriter.SaveError.invalidOpenApplication) { try stage(profile, scenario: "duplicate") }
   let staged = try stage(profile)
@@ -126,7 +172,8 @@ import Testing
   #expect(copy.id != original.id && copy.commands[0].id != original.commands[0].id)
   #expect(copy.trigger?.source == original.trigger?.source && copy.originalOpenDestination?.path == result.destination)
   #expect(copy.originalOpenDestination?.application?.bundleIdentifier == id)
-  let activated = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded())).document
+  let activated = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded())).document
   var routes = try #require(activated.file).approvedImportedKeyboardRoutes(layout: target)
   #expect(routes.removeValue(forKey: copy.id)?.allowedBundles == [id])
   #expect(routes == profile.legacyKeyboardRoutes(layout: target, requireMarker: true))

@@ -40,7 +40,10 @@ private let dockFixture = URL(filePath: #filePath)
   #expect(metadata.delay == 1 && metadata.variableName == "dockName")
   #expect(workflow.commands.allSatisfy { $0.kind == "systemCommand" && $0.legacyPayload != nil })
   #expect(workflow.commands.first?.legacyPayload?.source ==
-    #"{"systemCommand":{"kind":"applicationWindows","meta":{"id":"app-windows","name":"App Windows","enabled":true,"delay":1,"variableName":"dockName"}}}"#)
+    #"""
+    {"systemCommand":{"kind":"applicationWindows","meta":{"id":"app-windows","name":"App Windows","enabled":true,\#
+    "delay":1,"variableName":"dockName"}}}
+    """#)
   #expect(workflow.commands.last?.isEffectivelyEnabled == false)
   #expect(!workflow.hasOnlyRepeatableCommands)
   #expect(!support.supportsKeyboardActivation)
@@ -66,7 +69,10 @@ private let dockFixture = URL(filePath: #filePath)
   (#""delay":1"#, #""notification":"unknown""#),
 ])
 func `legacy Dock action planning fails closed on unsupported payloads`(original: String, replacement: String) throws {
-  let source = try String(contentsOf: dockFixture, encoding: .utf8).replacingOccurrences(of: original, with: replacement)
+  let source = try String(contentsOf: dockFixture, encoding: .utf8).replacingOccurrences(
+    of: original,
+    with: replacement
+  )
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]
   #expect(workflow.executionSupport.editorRunBlocker == .unsupported)

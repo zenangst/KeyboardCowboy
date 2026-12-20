@@ -5,7 +5,10 @@ import Testing
 
 @MainActor
 @Test func `repeat playback prepares all non autorepeating downs and their ups before posting`() throws {
-  let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature)
+  let poster = MachPortSystem.KeyboardEventPoster(
+    eventSource: nil,
+    syntheticSignature: KeyboardActivation.syntheticSignature
+  )
   let edges = try KeyboardActivation.PlaybackEdges.prepare([
     (code: 1, flags: .maskCommand),
     (code: 2, flags: .maskShift),

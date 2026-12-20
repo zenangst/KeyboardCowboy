@@ -16,7 +16,12 @@ extension KeyboardTriggers {
       winner(path, app: app, modes: modes, approved: approved)
     }
 
-    private func winner(_ path: [Signature], app: String, modes: [String], approved: @escaping (String) -> Bool) -> String? {
+    private func winner(
+      _ path: [Signature],
+      app: String,
+      modes: [String],
+      approved: @escaping (String) -> Bool
+    ) -> String? {
       guard !app.isEmpty, app != "*", (1 ... 32).contains(path.count) else { return nil }
 
       var prefix: [Signature] = []

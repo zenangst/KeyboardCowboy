@@ -17,15 +17,22 @@ public enum Mouse {
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> CGPoint? {
     try await accessibility.withFocusedElement(matching: source) { element -> CGPoint? in
-      guard let kind = try targetKind(role: element.read(.role), legacyDescription: { try element.read(.roleDescription) })
+      guard let kind = try targetKind(
+        role: element.read(.role),
+        legacyDescription: { try element.read(.roleDescription) }
+      )
       else { return nil }
 
       if kind == .group, let child = try element.firstChild(where: { child in
-        isGroupTarget(focused: { try child.read(.focused) },
-                      selected: { try child.read(.selected) })
+        isGroupTarget(
+          focused: { try child.read(.focused) },
+          selected: { try child.read(.selected) }
+        )
       }) {
-        return try anchor.point(in: CGRect(origin: child.read(.position),
-                                           size: child.read(.size)))
+        return try anchor.point(in: CGRect(
+          origin: child.read(.position),
+          size: child.read(.size)
+        ))
       }
       return try target(
         kind: kind,
@@ -56,8 +63,12 @@ public enum Mouse {
           }
           return try child.map { try CGRect(origin: $0.read(.position), size: $0.read(.size)) }
         }, textBounds: {
-          try textRangeFrame(at: anchor, applicationBundleIdentifier: kind == .textRange ? applicationBundleIdentifier : nil,
-                             selection: { try element.read(.selectedTextRange) }, bounds: element.bounds) {
+          try textRangeFrame(
+            at: anchor,
+            applicationBundleIdentifier: kind == .textRange ? applicationBundleIdentifier : nil,
+            selection: { try element.read(.selectedTextRange) },
+            bounds: element.bounds
+          ) {
             try CGRect(origin: element.read(.position), size: element.read(.size))
           }
         }, frame: {
@@ -125,23 +136,33 @@ public enum Mouse {
           range.length <= Int.max - range.location else { throw TargetError.unverifiedLine }
 
     let rect = try bounds(range)
-    guard applicationBundleIdentifier == "com.apple.dt.Xcode", [.leading, .topLeading, .trailing].contains(anchor) else {
-      return try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier, controlFrame: controlFrame)
+    guard applicationBundleIdentifier == "com.apple.dt.Xcode",
+          [.leading, .topLeading, .trailing].contains(anchor) else {
+      return try textTargetFrame(
+        rect,
+        at: anchor,
+        applicationBundleIdentifier: applicationBundleIdentifier,
+        controlFrame: controlFrame
+      )
     }
 
     let control = try controlFrame()
-    let frame = try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier) { control }
+    let frame = try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier) {
+      control }
     // The legacy +5 offset can cross a row even when it stays inside the editor.
     let y = anchor.point(in: frame).y
-    guard rect.size.height > 0, rect.size.width >= 0, rect.minY < y, y < rect.maxY else { throw TargetError.unverifiedLine }
+    guard rect.size.height > 0, rect.size.width >= 0, rect.minY < y,
+          y < rect.maxY else { throw TargetError.unverifiedLine }
 
     if range.length > 0 {
       for index in [range.location, range.upperBound] {
         let caret = try bounds(NSRange(location: index, length: 0))
-        guard caret.origin.y == rect.origin.y, caret.size.height == rect.size.height else { throw TargetError.unverifiedLine }
+        guard caret.origin.y == rect.origin.y,
+              caret.size.height == rect.size.height else { throw TargetError.unverifiedLine }
       }
     }
-    guard try selection() == range, try bounds(range) == rect, try controlFrame() == control else { throw TargetError.unverifiedLine }
+    guard try selection() == range, try bounds(range) == rect,
+          try controlFrame() == control else { throw TargetError.unverifiedLine }
 
     return frame
   }

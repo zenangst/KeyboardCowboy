@@ -168,11 +168,13 @@ func invalidArgumentsPrintUsageWithoutConnecting(arguments: [String]) throws {
   let fixture = try EndpointFixture()
   let help = try fixture.run(["--help"]).stdout
   #expect(help.contains(ServiceIPC.CommandID.allCases.map(\.rawValue).joined(separator: ", ")))
-  let syntax = help.components(separatedBy: "kc command run ").dropFirst().compactMap { $0.split(separator: "\n").first }
+  let syntax = help.components(separatedBy: "kc command run ").dropFirst()
+    .compactMap { $0.split(separator: "\n").first }
 
   for command in ServiceIPC.CommandID.allCases {
     if command.requiresArgument {
-      let line = try #require(syntax.first { $0.prefix { $0 != " " }.split(separator: "|").contains(Substring(command.rawValue)) })
+      let line = try #require(syntax
+        .first { $0.prefix { $0 != " " }.split(separator: "|").contains(Substring(command.rawValue)) })
       #expect(line.contains(" <"))
       #expect(line.contains("--app ") == command.supportsApplicationBundleID)
     }
@@ -358,8 +360,13 @@ func invalidMembershipSelectorsPrintUsageOffline(prefix: [String], overflow: Str
   )
   let list = ServiceIPC.WorkflowList(workflows: [row], isStale: true)
   var snapshot = loaded
-  snapshot.remapping = .init(requested: true, tapEnabled: true, tabOptedIn: true, tabInactiveReason: nil,
-                             tabLastOutcome: .rejectedTarget)
+  snapshot.remapping = .init(
+    requested: true,
+    tapEnabled: true,
+    tabOptedIn: true,
+    tabInactiveReason: nil,
+    tabLastOutcome: .rejectedTarget
+  )
   let server = try ServiceIPC.Server(at: fixture.endpoint, workflowList: { list }) { [snapshot] in snapshot }
   defer { server.stop() }
 
@@ -375,7 +382,15 @@ func invalidMembershipSelectorsPrintUsageOffline(prefix: [String], overflow: Str
   #expect(plain.stdout == "exact id\tSaved workflow\tdisabled\n")
   #expect(plain.stderr.contains("last good workflow list"))
 
-  let unsupported = try fixture.run(["command", "run", "open.file", "/tmp/a file.txt", "--app", "com.example.fixture", "--json"])
+  let unsupported = try fixture.run([
+    "command",
+    "run",
+    "open.file",
+    "/tmp/a file.txt",
+    "--app",
+    "com.example.fixture",
+    "--json"
+  ])
   #expect(unsupported.code == 4)
   #expect(try unsupported.decode().error == .unsupportedMethod)
 }
@@ -615,7 +630,8 @@ func inventoryProjectionsPrintFocusInRequestedColumnOrder(focusAvailable: Bool) 
   #expect(plain.code == 0)
   #expect(plain.stderr.isEmpty)
   #expect(plain.stdout == """
-  "Café 🧪\\t\\"quoted\\"\\nsecond line"\t[\(UInt64.max)]\tnull\t{"height":300,"width":400,"x":-20.5,"y":2}\tfalse\t\(UInt32.max)
+  "Café 🧪\\t\\"quoted\\"\\nsecond line"\t[\(UInt64.max)]\tnull\t{"height":300,"width":400,"x":-20.5,\
+  "y":2}\tfalse\t\(UInt32.max)
   "Other"\tnull\t"com.example.fixture"\t{"height":300,"width":400,"x":-20.5,"y":2}\ttrue\t1
 
   """)
@@ -863,7 +879,15 @@ func inventorySelectorsPreserveFailuresWithoutFallingBack(arguments: [String], m
   let noOp = try fixture.run(["workflow", "run", "unchanged", "--json"])
   #expect(noOp.code == 0)
   #expect(try noOp.decode().workflowRun == .noOp)
-  let command = try fixture.run(["command", "run", "open.file", "/tmp/a file.txt", "--app", "com.example.fixture", "--json"])
+  let command = try fixture.run([
+    "command",
+    "run",
+    "open.file",
+    "/tmp/a file.txt",
+    "--app",
+    "com.example.fixture",
+    "--json"
+  ])
   #expect(command.code == 0)
   #expect(try command.decode().commandRun == .succeeded)
   for args in [
@@ -973,7 +997,15 @@ func inventorySelectorsPreserveFailuresWithoutFallingBack(arguments: [String], m
   #expect(cancel.stdout == "\(chosenRunID.uuidString)\tnoOp\n")
   #expect(cancel.stderr.isEmpty)
 
-  let duplicate = try fixture.run(["workflow", "run", "fixture", "--detach", "--run-id", chosenRunID.uuidString, "--json"])
+  let duplicate = try fixture.run([
+    "workflow",
+    "run",
+    "fixture",
+    "--detach",
+    "--run-id",
+    chosenRunID.uuidString,
+    "--json"
+  ])
   #expect(duplicate.code == 4)
   #expect(try duplicate.decode().error == .runIDAlreadyExists)
   #expect(try duplicate.decode().requestID == chosenRunID)
@@ -1082,11 +1114,14 @@ func olderServiceAcceptsDefaultRunsButRejectsExplicitRunIDs(arguments: [String],
 func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
   let fixture = try EndpointFixture()
   let text = try #require(arguments.last)
-  let server = try ServiceIPC.Server(at: fixture.endpoint, runCommand: { id, argument, _, _ throws(ServiceIPC.Failure) in
-    guard id == .insertText, argument == text else { throw .invalidRequest }
+  let server = try ServiceIPC.Server(
+    at: fixture.endpoint,
+    runCommand: { id, argument, _, _ throws(ServiceIPC.Failure) in
+      guard id == .insertText, argument == text else { throw .invalidRequest }
 
-    return .init(.succeeded)
-  }) { loaded }
+      return .init(.succeeded)
+    }
+  ) { loaded }
   defer { server.stop() }
 
   let blocking = try fixture.run(["command", "run", "text.insert"] + arguments)
@@ -1174,16 +1209,19 @@ func textFlagOperandIsKeptSeparateFromRunSuffix(arguments: [String]) throws {
 @Test func shortcutOutputIsOptInAndKeepsEmptyOutputDistinctFromFailure() throws {
   let fixture = try EndpointFixture()
   let output = "  🧪\nsecond line"
-  let server = try ServiceIPC.Server(at: fixture.endpoint, runCommand: { _, argument, _, includeOutput throws(ServiceIPC.Failure) in
-    guard includeOutput else { return .init(.succeeded) }
+  let server = try ServiceIPC.Server(
+    at: fixture.endpoint,
+    runCommand: { _, argument, _, includeOutput throws(ServiceIPC.Failure) in
+      guard includeOutput else { return .init(.succeeded) }
 
-    switch argument {
-    case "text": return .init(.succeeded, output: output)
-    case "empty": return .init(.succeeded, output: "")
-    case "unavailable": return .init(.succeeded)
-    default: throw .commandFailed
+      switch argument {
+      case "text": return .init(.succeeded, output: output)
+      case "empty": return .init(.succeeded, output: "")
+      case "unavailable": return .init(.succeeded)
+      default: throw .commandFailed
+      }
     }
-  }) { loaded }
+  ) { loaded }
   defer { server.stop() }
 
   let prefix = ["command", "run", "shortcut.run"]
@@ -1325,9 +1363,10 @@ private final class EndpointFixture {
   func run(_ arguments: [String], afterLaunch: (Process) throws -> Void = { _ in }) throws -> Result {
     let process = Process()
     process.executableURL = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent().appending(path: "kc")
-    process.environment = ProcessInfo.processInfo.environment.merging(["KC_SOCKET_DIRECTORY": endpoint.directory.path]) {
-      _, fixturePath in fixturePath
-    }
+    process.environment = ProcessInfo.processInfo.environment
+      .merging(["KC_SOCKET_DIRECTORY": endpoint.directory.path]) {
+        _, fixturePath in fixturePath
+      }
     process.arguments = arguments
     let stdoutURL = endpoint.directory.appending(path: "stdout")
     let stderrURL = endpoint.directory.appending(path: "stderr")

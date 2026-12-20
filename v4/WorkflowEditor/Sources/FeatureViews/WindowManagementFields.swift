@@ -39,10 +39,20 @@ struct WindowManagementFields: View {
         action = .nextDisplayRelative
       case let .move(distance, direction, padding, constrained):
         action = .move
-        (self.distance, self.direction, self.padding, self.constrained) = (String(distance), direction, String(padding), constrained)
+        (self.distance, self.direction, self.padding, self.constrained) = (
+          String(distance),
+          direction,
+          String(padding),
+          constrained
+        )
       case let .increaseSize(distance, direction, padding, constrained):
         action = .grow
-        (self.distance, self.direction, self.padding, self.constrained) = (String(distance), direction, String(padding), constrained)
+        (self.distance, self.direction, self.padding, self.constrained) = (
+          String(distance),
+          direction,
+          String(padding),
+          constrained
+        )
       case let .decreaseSize(distance, direction, constrained):
         action = .shrink
         (self.distance, self.direction, self.constrained) = (String(distance), direction, constrained)

@@ -225,17 +225,22 @@ enum KC {
     default:
       switch Array(selector.dropLast()) {
       case ["display", "list", "--space"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.displaysOnSpace)
-      case ["display", "list", "--window"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.displaysOnWindow)
+      case ["display", "list", "--window"]: selectorID(selector.last)
+        .map(ServiceIPC.InventoryListQuery.displaysOnWindow)
       case ["space", "list", "--display"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.spacesOnDisplay)
       case ["space", "list", "--window"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.spacesForWindow)
-      case ["window", "list", "--display"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.windowsOnDisplay)
+      case ["window", "list", "--display"]: selectorID(selector.last)
+        .map(ServiceIPC.InventoryListQuery.windowsOnDisplay)
       case ["window", "list", "--space"]: selectorID(selector.last).map(ServiceIPC.InventoryListQuery.windowsOnSpace)
       default: nil
       }
     }
     guard let query, query.isValid(fields: fields) else { invalidUsage() }
 
-    run(json: options.count == 2, request: { try ServiceIPC.projectInventory(query, fields: fields, at: $0) }) { response in
+    run(
+      json: options.count == 2,
+      request: { try ServiceIPC.projectInventory(query, fields: fields, at: $0) }
+    ) { response in
       for row in response.inventoryProjection?.rows ?? [] {
         print(fields.map { jsonString(row[$0] ?? .null) }.joined(separator: "\t"))
       }
@@ -317,7 +322,8 @@ enum KC {
     let runOptions = RunOptions(options[suffixStart...])
     options = options[..<suffixStart]
 
-    let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue && options.count == 2 && options.last == "--output"
+    let includeOutput = id == ServiceIPC.CommandID.runShortcut.rawValue
+      && options.count == 2 && options.last == "--output"
     guard !includeOutput || !runOptions.detach else { invalidUsage() }
 
     if includeOutput { options.removeLast() }
@@ -349,7 +355,8 @@ enum KC {
     run(json: runOptions.json, submittedRunID: runOptions.requestID, request: {
       try ServiceIPC.runCommand(
         id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput,
-        detach: runOptions.detach, requestID: runOptions.requestID, requireTracking: runOptions.hasExplicitRunID, at: $0,
+        detach: runOptions.detach, requestID: runOptions.requestID, requireTracking: runOptions.hasExplicitRunID,
+        at: $0,
       )
     }) { response in
       if runOptions.detach {

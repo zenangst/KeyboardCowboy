@@ -61,7 +61,8 @@ final class NavigationMacros {
 
   func receive(code: UInt16, flags: CGEventFlags, sourcePID: Int64, repeated: Bool) {
     guard let edit, !removing, !repeated, sourcePID == 0, steps.count < 32,
-          Self.arrow(code) != nil, flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty else { return }
+          Self.arrow(code) != nil,
+          flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty else { return }
 
     let stroke = Stroke(keyCode: code, flags: flags.contains(.maskShift) ? CGEventFlags.maskShift.rawValue : 0)
     if session.append(.tap(stroke), to: edit) { steps.append(stroke) }
@@ -76,14 +77,19 @@ final class NavigationMacros {
     return confirmed
   }
 
-  func play(authorized: () -> Bool, focused: () async throws -> Bool, tap: (Stroke) throws -> Void) async throws -> Bool {
+  func play(
+    authorized: () -> Bool,
+    focused: () async throws -> Bool,
+    tap: (Stroke) throws -> Void
+  ) async throws -> Bool {
     guard let scope, !removing, !editing, !playing, !steps.isEmpty, authorized() else { return false }
 
     playing = true
     defer { if self.scope == scope { playing = false } }
     return try await session.play(slot, wait: { try await Task.sleep(for: $0) }, perform: { step in
       guard case let .tap(stroke) = step, Self.arrow(stroke.keyCode) != nil,
-            authorized(), try await focused(), !Task.isCancelled, self.scope == scope, authorized() else { return false }
+            authorized(), try await focused(), !Task.isCancelled, self.scope == scope,
+            authorized() else { return false }
 
       try tap(stroke)
       return true

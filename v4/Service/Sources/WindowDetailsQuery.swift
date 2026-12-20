@@ -25,7 +25,8 @@ enum WindowDetailsQuery {
     var nativeRows: (CGWindowID) -> [NSDictionary]?
     var application: @MainActor (pid_t, Set<Field>) -> Application?
     var isAccessibilityTrusted: () -> Bool
-    var accessibilityValues: @MainActor (CGWindowID, pid_t, Date, Set<Field>, ContinuousClock.Instant) async -> [Field: Value]?
+    var accessibilityValues: @MainActor (CGWindowID, pid_t, Date, Set<Field>, ContinuousClock.Instant) async
+      -> [Field: Value]?
     var spaceIDs: @MainActor (CGWindowID) -> [UInt64]?
     var axWorker = WindowDetailsAXWorker()
 

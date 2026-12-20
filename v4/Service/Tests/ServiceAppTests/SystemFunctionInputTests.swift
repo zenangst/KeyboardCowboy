@@ -36,7 +36,8 @@ struct SystemFunctionInputTests {
             if let pass = try state.route(raw, eligible: eligible, emit: emit) { return pass }
             guard escape.session.rule != nil else { return true }
 
-            return escape.route(raw, at: .zero, delivery: &delivery) { _, _ in Issue.record("Unexpected Control edge") }.forwards
+            return escape.route(raw, at: .zero, delivery: &delivery) { _, _ in Issue.record("Unexpected Control edge") }
+              .forwards
           } catch { Issue.record(error); return false }
         } afterRemap: { raw in
           if raw.event.type == .flagsChanged { matcher.modifiersChanged(flags: raw.event.flags.rawValue) }
@@ -56,8 +57,13 @@ struct SystemFunctionInputTests {
       }
     }
 
-    func key(_ code: Int, _ type: CGEventType, repeat repeating: Bool = false,
-             flags: CGEventFlags = .maskNonCoalesced, milliseconds: Int = 0) throws -> CGEvent {
+    func key(
+      _ code: Int,
+      _ type: CGEventType,
+      repeat repeating: Bool = false,
+      flags: CGEventFlags = .maskNonCoalesced,
+      milliseconds: Int = 0
+    ) throws -> CGEvent {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: UInt16(code), keyDown: type == .keyDown))
       event.type = type
       event.flags = flags
@@ -73,8 +79,18 @@ struct SystemFunctionInputTests {
     let fn = CGEventFlags.maskSecondaryFn
     func chord(_ code: Int) -> KeyboardTriggers.Signature { .init(keyCode: UInt16(code), flags: fn.rawValue) }
     stream.matcher = .init(rules: [
-      .init(workflowID: "first", signature: chord(kVK_ANSI_A), continuation: [chord(kVK_ANSI_G)], retainWhileModifierHeld: true),
-      .init(workflowID: "second", signature: chord(kVK_ANSI_A), continuation: [chord(kVK_ANSI_X)], retainWhileModifierHeld: true),
+      .init(
+        workflowID: "first",
+        signature: chord(kVK_ANSI_A),
+        continuation: [chord(kVK_ANSI_G)],
+        retainWhileModifierHeld: true
+      ),
+      .init(
+        workflowID: "second",
+        signature: chord(kVK_ANSI_A),
+        continuation: [chord(kVK_ANSI_X)],
+        retainWhileModifierHeld: true
+      ),
       .init(workflowID: "root", signature: .init(keyCode: UInt16(kVK_ANSI_X), flags: 0)),
     ])
     let heldFlags: CGEventFlags = tab ? .maskNonCoalesced : [.maskSecondaryFn, .maskNonCoalesced]
@@ -121,9 +137,18 @@ struct SystemFunctionInputTests {
   func `only matching workflows consume Fn chords`(match: Bool, code: Int) throws {
     let stream = Stream()
     if match {
-      stream.matcher = .init(rules: [.init(workflowID: "consume", signature: .init(keyCode: UInt16(code),
-                                                                                   flags: CGEventFlags.maskSecondaryFn.rawValue),
-        passthrough: false)])
+      stream.matcher = .init(
+        rules: [
+          .init(
+            workflowID: "consume",
+            signature: .init(
+              keyCode: UInt16(code),
+              flags: CGEventFlags.maskSecondaryFn.rawValue
+            ),
+            passthrough: false
+          )
+        ]
+      )
     }
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
     #expect(try (stream.deliver(stream.key(code, .keyDown)) == nil) == match)
@@ -158,8 +183,10 @@ struct SystemFunctionInputTests {
 
   @Test func `quick combined modifier Tab preserves the app switcher and respects restricted presets`() throws {
     let stream = Stream()
-    let flags = CGEventFlags(rawValue: CGEventFlags([.maskNonCoalesced, .maskCommand, .maskShift]).rawValue |
-      UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELSHIFTKEYMASK))
+    let flags = CGEventFlags(
+      rawValue: CGEventFlags([.maskNonCoalesced, .maskCommand, .maskShift]).rawValue |
+        UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELSHIFTKEYMASK)
+    )
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown, flags: flags)) == nil)
     let up = try stream.key(kVK_Tab, .keyUp, flags: flags, milliseconds: 50)
     #expect(stream.deliver(up) === up)
@@ -191,12 +218,21 @@ struct SystemFunctionInputTests {
     #expect(stream.deliver(nativeRelease) === nativeRelease && !nativeRelease.flags.contains(.maskSecondaryFn))
   }
 
-  @Test func `auxiliary controls use their subtype and never interpret arbitrary zero fields as a virtual key`() throws {
+  @Test
+  func `auxiliary controls use their subtype and never interpret arbitrary zero fields as a virtual key`() throws {
     let stream = Stream()
     func aux(_ code: Int32, _ state: Int32, subtype: Int16 = 8, repeat repeating: Bool = false) throws -> CGEvent {
-      try #require(NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                                      windowNumber: 0, context: nil, subtype: subtype,
-                                      data1: Int(code << 16 | state << 8) | (repeating ? 1 : 0), data2: 0)?.cgEvent)
+      try #require(NSEvent.otherEvent(
+        with: .systemDefined,
+        location: .zero,
+        modifierFlags: [],
+        timestamp: 0,
+        windowNumber: 0,
+        context: nil,
+        subtype: subtype,
+        data1: Int(code << 16 | state << 8) | (repeating ? 1 : 0),
+        data2: 0
+      )?.cgEvent)
     }
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
     for event in try [aux(NX_KEYTYPE_EJECT, NX_KEYDOWN), aux(NX_KEYTYPE_PLAY, NX_KEYDOWN, subtype: 1)] {
@@ -211,7 +247,8 @@ struct SystemFunctionInputTests {
     }
     for code in [96, 71] {
       let keyboard = try stream.key(code, .keyDown)
-      #expect(stream.deliver(keyboard) === keyboard && keyboard.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_A)
+      #expect(stream.deliver(keyboard) === keyboard && keyboard
+        .getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_A)
       _ = try stream.deliver(stream.key(code, .keyUp))
     }
   }
@@ -252,7 +289,11 @@ struct SystemFunctionInputTests {
   @Test func `observing a chord forwards its original event and consuming a tap does not replay it`() throws {
     let stream = Stream()
     stream.matcher = .init(rules: [
-      .init(workflowID: "observe", signature: .init(keyCode: UInt16(kVK_ANSI_D), flags: CGEventFlags.maskSecondaryFn.rawValue), passthrough: true),
+      .init(
+        workflowID: "observe",
+        signature: .init(keyCode: UInt16(kVK_ANSI_D), flags: CGEventFlags.maskSecondaryFn.rawValue),
+        passthrough: true
+      ),
       .init(workflowID: "tap", signature: .init(keyCode: UInt16(kVK_Tab), flags: 0), passthrough: false),
     ])
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
@@ -280,17 +321,26 @@ struct SystemFunctionInputTests {
   func `an unrelated key in the startup snapshot does not swallow standalone Tab`(staleKey: Bool) throws {
     var captured: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation { signature, handler, disruption in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-            operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disruption,
+        operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in })
+      )
     }
     let target = ModifierRemapRuntime.Target(pid: 42, launchDate: .distantPast)
     var emitted: [CGEvent] = []
     var rule = ModifierRemapping.Document.WorkflowHold()
     rule.isEnabled = true
     var tabHeld = false
-    let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
-                                         frontmost: { target }, notifications: .init(),
-                                         postSystem: { event, _ in emitted.append(event) })
+    let host = ModifierRemapRuntime.Host(
+      hasAccess: { true },
+      secureInput: { false },
+      keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
+      frontmost: { target },
+      notifications: .init(),
+      postSystem: { event, _ in emitted.append(event) }
+    )
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     runtime.applyWorkflowHold(rule)
     defer { runtime.applyWorkflowHold(nil) }
@@ -316,7 +366,8 @@ struct SystemFunctionInputTests {
     #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
     let tapUp = try fixture.key(kVK_Tab, .keyUp)
     #expect(deliver(tapUp) === tapUp && tapUp.type == .keyUp)
-    #expect(emitted.last?.type == .keyDown && emitted.last?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
+    #expect(emitted.last?.type == .keyDown && emitted.last?
+      .getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
   }
   #endif
 }

@@ -12,7 +12,11 @@ private enum PeekEdgeFailure: Error {
 }
 
 private func peekEdgeCommand(_ name: String, action: String) throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"example.\#(name.lowercased())","bundleName":"\#(name)","path":"/Applications/\#(name).app"},"action":"\#(action)","meta":{"id":"\#(name)","name":"\#(name)","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.\#(name.lowercased())","bundleName":"\#(name)",\#
+  "path":"/Applications/\#(name).app"},"action":"\#(action)","meta":{"id":"\#(name)","name":"\#(name)",\#
+  "enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 

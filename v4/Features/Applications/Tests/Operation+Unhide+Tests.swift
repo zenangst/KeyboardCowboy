@@ -80,7 +80,8 @@ import UserSpace
   let unhide = Operation.Unhide(.testing)
 
   await Application.Workspace.Testing.$mock.withValue(.init(
-    frontmostApplication: ApplicationSystem.RunningApplication(.testing(ApplicationSystem.BundleIdentifier("other.app"))),
+    frontmostApplication: ApplicationSystem
+      .RunningApplication(.testing(ApplicationSystem.BundleIdentifier("other.app"))),
   )) {
     await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       runningApplications: [application],
@@ -106,7 +107,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let unhide = Operation.Unhide(.testing)
 
@@ -135,7 +137,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let unhide = Operation.Unhide(.testing)
 
@@ -154,7 +157,8 @@ import UserSpace
       ), operation: {
         #expect(await unhide(previousBundleIdentifier, snapshot: snapshot) == true)
       })
-    })
+    }
+  )
 }
 
 @Test func testUnhideNonRunnningApplication() async throws {
@@ -172,7 +176,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let unhide = Operation.Unhide(.testing)
 

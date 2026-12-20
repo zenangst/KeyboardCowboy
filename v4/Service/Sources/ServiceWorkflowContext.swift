@@ -6,8 +6,11 @@ import Commands
 enum ServiceWorkflowContext {
   enum Failure: Error { case sourceChanged, secureSelection }
 
-  static func documentVariables(_ value: String, references: Set<Command.ContextVariable>,
-                                selectedFile: () -> URL? = { nil }) -> [String: String] {
+  static func documentVariables(
+    _ value: String,
+    references: Set<Command.ContextVariable>,
+    selectedFile: () -> URL? = { nil }
+  ) -> [String: String] {
     guard var url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
 
     let isDirectory = url.hasDirectoryPath || value.hasSuffix("/")
@@ -16,7 +19,9 @@ enum ServiceWorkflowContext {
       guard let selected = selectedFile(), !selected.hasDirectoryPath,
             let file = Command.Open(path: selected.absoluteString).literalURL, file.isFileURL, !file.hasDirectoryPath
       else {
-        return references.contains(.currentWorkingDirectory) ? [Command.ContextVariable.currentWorkingDirectory.rawValue: workingDirectory] : [:]
+        return references
+          .contains(.currentWorkingDirectory) ?
+          [Command.ContextVariable.currentWorkingDirectory.rawValue: workingDirectory] : [:]
       }
 
       url = file

@@ -15,12 +15,19 @@ import KeyboardTriggers
 
 @MainActor
 struct MixedScriptTests {
-  @Test(arguments: ["file:///fixture/a%20b/$HOME/report.txt", "file:///fixture/project/", "https://example.invalid/file"])
-  func `explicit working directory open passes one literal URL to the saved handler or nothing`(_ document: String) async throws {
+  @Test(arguments: [
+    "file:///fixture/a%20b/$HOME/report.txt",
+    "file:///fixture/project/",
+    "https://example.invalid/file"
+  ])
+  func `explicit working directory open passes one literal URL to the saved handler or nothing`(
+    _ document: String
+  ) async throws {
     let source = Data(#"""
     [{"id":"c","name":"Test","groups":[{"id":"g","name":"Test","workflows":[
       {"id":"directory","name":"Directory","execution":"serial","commands":[{"openCommand":{
-        "application":{"bundleIdentifier":"org.example.terminal","bundleName":"Terminal","displayName":"Terminal","path":"/Applications/Fixture.app"},
+        "application":{"bundleIdentifier":"org.example.terminal","bundleName":"Terminal","displayName":"Terminal",\#
+    "path":"/Applications/Fixture.app"},
         "path":"$CURRENT_WORKING_DIRECTORY","meta":{"id":"open","name":"Open","enabled":true}}}]}
     ]}]}]
     """#.utf8)
@@ -57,12 +64,38 @@ struct MixedScriptTests {
     }
   }
 
-  @Test(arguments: ["success", "singleGrant", "manual", "missingDate", "staleOrigin", "launchFailed", "otherBundle",
-                    "wrongGeneration", "interruptedLaunch", "changedBytes", "changedPath", "revoked", "reapproved", "scriptFailed",
-                    "otherApp", "restoredPair", "relaunch", "originExited", "changedAfterScript", "returnFailed", "returnInterrupted"])
-  func `compiled handoff requires continuous observed generations and a separate current chain receipt`(_ scenario: String) async throws {
+  @Test(arguments: [
+    "success",
+    "singleGrant",
+    "manual",
+    "missingDate",
+    "staleOrigin",
+    "launchFailed",
+    "otherBundle",
+    "wrongGeneration",
+    "interruptedLaunch",
+    "changedBytes",
+    "changedPath",
+    "revoked",
+    "reapproved",
+    "scriptFailed",
+    "otherApp",
+    "restoredPair",
+    "relaunch",
+    "originExited",
+    "changedAfterScript",
+    "returnFailed",
+    "returnInterrupted"
+  ])
+  func `compiled handoff requires continuous observed generations and a separate current chain receipt`(
+    _ scenario: String
+  ) async throws {
     typealias History = PreviousWindowFocus.ApplicationHistory
-    let source = History.Entry(bundleID: "fixture.source", pid: 10, launchDate: scenario == "missingDate" ? nil : .distantPast)
+    let source = History.Entry(
+      bundleID: "fixture.source",
+      pid: 10,
+      launchDate: scenario == "missingDate" ? nil : .distantPast
+    )
     let target = History.Entry(bundleID: "fixture.target", pid: 20, launchDate: .distantPast)
     let other = History.Entry(bundleID: "fixture.other", pid: 30, launchDate: .distantPast)
     let restarted = History.Entry(bundleID: target.bundleID, pid: target.pid, launchDate: .distantFuture)
@@ -123,7 +156,8 @@ struct MixedScriptTests {
     )
     let expected: [String] = switch scenario {
     case "singleGrant", "manual", "missingDate", "staleOrigin": []
-    case "launchFailed", "otherBundle", "wrongGeneration", "interruptedLaunch", "changedBytes", "changedPath": ["launch"]
+    case "launchFailed", "otherBundle", "wrongGeneration", "interruptedLaunch", "changedBytes",
+         "changedPath": ["launch"]
     case "success", "returnFailed", "returnInterrupted": ["launch", "script", "return"]
     default: ["launch", "script"]
     }
@@ -132,7 +166,9 @@ struct MixedScriptTests {
   }
 
   @Test(arguments: ["selection", "pasteboard", "directory", "directoryAndSelection"])
-  func `mixed shell review never grants disclosure or keyboard execution through a document variable`(_ scenario: String) async throws {
+  func `mixed shell review never grants disclosure or keyboard execution through a document variable`(
+    _ scenario: String
+  ) async throws {
     let fixture = try await Fixture()
     let directory = scenario == "directory"
     let source = switch scenario {
@@ -143,15 +179,21 @@ struct MixedScriptTests {
     }
     let metadata = directory ? #""delay":50,"notification":"capsule""# : #""variableName":"INPUT""#
     let output = directory ? "" : #"""
-    ,{"textCommand":{"kind":{"insertText":{"_0":{"input":"$INPUT","mode":"Instant","actions":[],"meta":{"id":"text","name":"","enabled":true}}}}}},
-    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"id":"key","key":"⌫"}]}}},"meta":{"id":"disabled","enabled":false,"name":""}}}
+    ,{"textCommand":{"kind":{"insertText":{"_0":{"input":"$INPUT","mode":"Instant","actions":[],"meta":{"id":"text",\#
+    "name":"","enabled":true}}}}}},
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"id":"key","key":"⌫"}]}}},\#
+    "meta":{"id":"disabled","enabled":false,"name":""}}}
     """#
     let url = fixture.home.appending(path: "mixed.json")
     try Data(#"""
-    [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Group","rule":{"allowedBundleIdentifiers":["org.example.App"]},"workflows":[
-      {"id":"mixed","name":"Mixed","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"p","modifiers":["@"]}]}},"commands":[
-        {"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"\#(source)"}},"meta":{"id":"s","name":"Fixture","enabled":true,\#(metadata)}}},
-        {"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":""},"tokens":[{"menuItem":{"name":"Fixture"}}]}}\#(output)
+    [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Group",\#
+    "rule":{"allowedBundleIdentifiers":["org.example.App"]},"workflows":[
+      {"id":"mixed","name":"Mixed","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
+    "shortcuts":[{"key":"p","modifiers":["@"]}]}},"commands":[
+        {"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"\#(source)"}},"meta":{"id":"s",\#
+    "name":"Fixture","enabled":true,\#(metadata)}}},
+        {"menuBarCommand":{"meta":{"id":"menu","enabled":true,"name":""},\#
+    "tokens":[{"menuItem":{"name":"Fixture"}}]}}\#(output)
       ]}
     ]}]}]
     """#.utf8).write(to: url)
@@ -169,7 +211,8 @@ struct MixedScriptTests {
       #expect(manual.source == source && manual.binding == nil)
       #expect(!InlineShellApproval.isApproved(manual, at: fixture.location))
     }
-    #expect(InlineShellApproval.keyboardReview(in: document, at: fixture.location, workflow: address, commandID: "s") == nil)
+    #expect(InlineShellApproval
+      .keyboardReview(in: document, at: fixture.location, workflow: address, commandID: "s") == nil)
   }
 
   @Test(arguments: [
@@ -180,7 +223,9 @@ struct MixedScriptTests {
     "printf '%s' $FILE\\\nPATH_SUFFIX \"$FILE\\\nPATH\"",
     #"echo "`printf '%s' '$DIRECTORY' "$FILEPATH"`""#,
   ])
-  func `mixed inline shells require individual approvals before any command runs and preserve order`(firstSource: String) async throws {
+  func `mixed inline shells require individual approvals before any command runs and preserve order`(
+    firstSource: String
+  ) async throws {
     let fixture = try await Fixture(firstSource: firstSource)
     let recorder = Recorder()
     let documentAvailable = OSAllocatedUnfairLock(initialState: false)
@@ -247,9 +292,23 @@ struct MixedScriptTests {
     let file = fixture.home.appending(path: "fixture.scpt")
     let bytes = Data("FasdUAS fixture".utf8)
     try bytes.write(to: file)
-    let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "compiled")
-    let token = try #require(InlineShellApproval.review(in: fixture.document, at: fixture.location, workflow: address, commandID: "file"))
-    #expect(InlineShellApproval.keyboardReview(in: fixture.document, at: fixture.location, workflow: address, commandID: "file") == nil)
+    let address = ConfigurationWriter.WorkflowAddress(
+      configurationID: "config",
+      groupID: "group",
+      workflowID: "compiled"
+    )
+    let token = try #require(InlineShellApproval.review(
+      in: fixture.document,
+      at: fixture.location,
+      workflow: address,
+      commandID: "file"
+    ))
+    #expect(InlineShellApproval.keyboardReview(
+      in: fixture.document,
+      at: fixture.location,
+      workflow: address,
+      commandID: "file"
+    ) == nil)
     var calls = 0
     let runner = ServiceRunner(makeScriptDispatcher: {
       var routes = Self.fakeRoutes()
@@ -280,16 +339,30 @@ struct MixedScriptTests {
   @Test func `a compiled keyboard grant cannot follow the same file into a launch and return chain`() async throws {
     let fixture = try await Fixture(keyboardBundle: "org.example.Source")
     try Data("FasdUAS inert".utf8).write(to: fixture.home.appending(path: "fixture.scpt"))
-    let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "scripts", workflowID: "compiled")
-    let review = try #require(InlineShellApproval.keyboardReview(in: fixture.document, at: fixture.location, workflow: address, commandID: "file"))
+    let address = ConfigurationWriter.WorkflowAddress(
+      configurationID: "config",
+      groupID: "scripts",
+      workflowID: "compiled"
+    )
+    let review = try #require(InlineShellApproval.keyboardReview(
+      in: fixture.document,
+      at: fixture.location,
+      workflow: address,
+      commandID: "file"
+    ))
     try InlineShellApproval.approve(review, at: fixture.location)
-    let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
+    let receipt = try #require(InlineShellApproval
+      .approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
     let legacy = fixture.home.appending(path: "v3.json")
     let script = try #require(fixture.document.file?.workflow(at: address).commands.first?.legacyPayload)
     try Data(#"""
-    [{"id":"config","name":"Test","groups":[{"id":"scripts","name":"Scripts","rule":{"allowedBundleIdentifiers":["org.example.Source"]},"workflows":[
-      {"id":"compiled","name":"Compiled","execution":"concurrent","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["^","~","@"]}]}},"commands":[
-        {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.Target","bundleName":"Target","displayName":"Target","path":"/Applications/Target.app"},"meta":{"id":"launch","enabled":true,"name":""}}},
+    [{"id":"config","name":"Test","groups":[{"id":"scripts","name":"Scripts",\#
+    "rule":{"allowedBundleIdentifiers":["org.example.Source"]},"workflows":[
+      {"id":"compiled","name":"Compiled","execution":"concurrent",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["^","~","@"]}]}},"commands":[
+        {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.Target",\#
+    "bundleName":"Target","displayName":"Target","path":"/Applications/Target.app"},"meta":{"id":"launch",\#
+    "enabled":true,"name":""}}},
         \#(script.source),
         {"systemCommand":{"kind":"activateLastApplication","meta":{"id":"return","enabled":true,"name":""}}}
       ]}
@@ -305,10 +378,23 @@ struct MixedScriptTests {
     #expect(workflow.commands[1].reviewedAppleScriptFile != nil)
     #expect(!receipt.authorizesKeyboardCommand("file", workflow: "compiled", in: chain))
     #expect(InlineShellApproval.approvedKeyboardReviews(in: chain, at: fixture.location).isEmpty)
-    #expect(InlineShellApproval.keyboardReview(in: chain, at: fixture.location, workflow: address, commandID: "file") == nil)
+    #expect(InlineShellApproval
+      .keyboardReview(in: chain, at: fixture.location, workflow: address, commandID: "file") == nil)
   }
 
-  @Test(arguments: ["success", "missing context", "secure", "revoked", "owner removed", "different delay", "repeat", "duplicate", "opposite side", "selection", "added menu"])
+  @Test(arguments: [
+    "success",
+    "missing context",
+    "secure",
+    "revoked",
+    "owner removed",
+    "different delay",
+    "repeat",
+    "duplicate",
+    "opposite side",
+    "selection",
+    "added menu"
+  ])
   func `timed scoped shell needs an approved Control owner and current context`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
     let bundle = try #require(app.bundleIdentifier)
@@ -318,14 +404,20 @@ struct MixedScriptTests {
     defer { try? FileManager.default.removeItem(at: home) }
     let legacy = home.appending(path: "legacy.json")
     let root = #"{"key":"Space","modifiers":["^"]}"#
-    let tail = scenario == "duplicate" ? #"{"key":"+"}"# : #"{"key":"n","modifiers":["\#(scenario == "opposite side" ? "r^" : "^")"]}"#
+    let tail = scenario == "duplicate"
+      ? #"{"key":"+"}"#
+      : #"{"key":"n","modifiers":["\#(scenario == "opposite side" ? "r^" : "^")"]}"#
     let options = scenario == "repeat" ? #""allowRepeat":true,"# : ""
     try Data(#"""
-    [{"id":"c","name":"Test","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[
-      {"id":"owner","name":"Owner","commands":[{"textCommand":{"kind":{"insertText":{"_0":{"input":"sample ","mode":"Instant","actions":[],"meta":{"id":"t","name":"","enabled":true}}}}}}],
+    [{"id":"c","name":"Test","groups":[{"id":"g","name":"Scoped","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},\#
+    "workflows":[
+      {"id":"owner","name":"Owner","commands":[{"textCommand":{"kind":{"insertText":{"_0":{"input":"sample ",\#
+    "mode":"Instant","actions":[],"meta":{"id":"t","name":"","enabled":true}}}}}}],
        "trigger":{"keyboardShortcuts":{"holdDuration":0.05,"shortcuts":[\#(root),{"key":"+"}]}}},
-      {"id":"w","name":"Test","execution":"concurrent","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture $CURRENT_WORKING_DIRECTORY"}},"meta":{"id":"s","name":"Script","enabled":true}}}],
-       "trigger":{"keyboardShortcuts":{\#(options)"holdDuration":\#(scenario == "different delay" ? "0.1" : "0.05"),"shortcuts":[\#(root),\#(tail)]}}}
+      {"id":"w","name":"Test","execution":"concurrent","commands":[{"scriptCommand":{"kind":"sh",\#
+    "source":{"inline":{"_0":"fixture $CURRENT_WORKING_DIRECTORY"}},"meta":{"id":"s","name":"Script","enabled":true}}}],
+       "trigger":{"keyboardShortcuts":{\#(options)"holdDuration":\#(scenario == "different delay" ? "0.1" : "0.05"),\#
+    "shortcuts":[\#(root),\#(tail)]}}}
     ]}]}]
     """#.utf8).write(to: legacy)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -359,10 +451,15 @@ struct MixedScriptTests {
       var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
       #expect(session.receive(first, at: .zero, frontmostBundleIdentifier: bundle) == .partial)
       if release { _ = session.release(keyCode: first.keyCode) }
-      #expect(session.receive(second, at: .milliseconds(60), frontmostBundleIdentifier: release ? bundle : "other.app") == .noMatch)
+      #expect(session
+        .receive(second, at: .milliseconds(60), frontmostBundleIdentifier: release ? bundle : "other.app") == .noMatch)
     }
     for delay in [56, 57] {
-      var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1), replayEarlyRollover: true)
+      var session = KeyboardTriggers.SequenceSession(
+        matcher: .init(rules: rules),
+        timeout: .seconds(1),
+        replayEarlyRollover: true
+      )
       #expect(session.receive(first, at: .zero, frontmostBundleIdentifier: bundle) == .partial)
       let result = session.receiveDecision(second, at: .milliseconds(delay), frontmostBundleIdentifier: bundle)
       #expect(result.match == (delay == 57 ? .exact("w") : .noMatch))
@@ -374,7 +471,13 @@ struct MixedScriptTests {
       let original = try String(contentsOf: legacy, encoding: .utf8)
       let changed = scenario == "selection"
         ? original.replacingOccurrences(of: "$CURRENT_WORKING_DIRECTORY", with: "$SELECTED_TEXT")
-        : original.replacingOccurrences(of: #""commands":[{"scriptCommand""#, with: #""commands":[{"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Find"}}]}},{"scriptCommand""#)
+        : original.replacingOccurrences(
+          of: #""commands":[{"scriptCommand""#,
+          with: #"""
+          "commands":[{"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true},\#
+          "tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Find"}}]}},{"scriptCommand"
+          """#
+        )
       try Data(changed.utf8).write(to: legacy)
       var replacement = try #require(try await ConfigurationWriter.prepareLegacyImport(from: legacy).document.file)
       try replacement.importOriginalKeyboardTriggers(in: "g", layout: layout)
@@ -388,37 +491,79 @@ struct MixedScriptTests {
     }
     if scenario == "revoked" { try InlineShellApproval.revoke(token, at: location) }
     let recorder = Recorder()
-    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, makeScriptDispatcher: {
-      var routes = Self.fakeRoutes()
-      routes.contextShell = { source, environment in
-        #expect(source == "fixture $CURRENT_WORKING_DIRECTORY" && environment == ["CURRENT_WORKING_DIRECTORY": "/fixture"])
-        recorder.record("shell")
-        return nil
-      }
-      return .init(routes: routes)
-    }, captureContext: { _, _ in scenario == "missing context" ? [:] : ["CURRENT_WORKING_DIRECTORY": "/fixture"] },
-    secureInput: { scenario == "secure" }, openEditor: { Issue.record("Unexpected editor") })
+    let runner = ServiceRunner(
+      frontmostApplication: { app },
+      hasAccessibility: { true },
+      makeScriptDispatcher: {
+        var routes = Self.fakeRoutes()
+        routes.contextShell = { source, environment in
+          #expect(source == "fixture $CURRENT_WORKING_DIRECTORY" && environment ==
+            ["CURRENT_WORKING_DIRECTORY": "/fixture"])
+          recorder.record("shell")
+          return nil
+        }
+        return .init(routes: routes)
+      },
+      captureContext: { _, _ in scenario == "missing context" ? [:] : ["CURRENT_WORKING_DIRECTORY": "/fixture"] },
+      secureInput: { scenario == "secure" },
+      openEditor: { Issue.record("Unexpected editor") }
+    )
     defer { runner.stop() }
     runner.loadConfiguration(document)
-    let result = try? await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt))
+    let result = try? await runner.run(
+      "w",
+      origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+      keyboardShell: (location, receipt)
+    )
     #expect((result == .succeeded) == (scenario == "success"))
     #expect(recorder.effects == (scenario == "success" ? ["shell"] : []))
   }
 
-  @Test(arguments: ["scoped", "shared", "missing", "repeat", "unowned", "changed", "revoked", "secure", "cancel", "late change",
-                    "family", "family partial", "family revoked", "family changed", "family duplicate", "family repeat", "family unowned"])
+  @Test(arguments: [
+    "scoped",
+    "shared",
+    "missing",
+    "repeat",
+    "unowned",
+    "changed",
+    "revoked",
+    "secure",
+    "cancel",
+    "late change",
+    "family",
+    "family partial",
+    "family revoked",
+    "family changed",
+    "family duplicate",
+    "family repeat",
+    "family unowned"
+  ])
   func `compiled keyboard script requires pinned bytes and independent grant`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
     let bundle = try #require(app.bundleIdentifier)
     let family = scenario.hasPrefix("family")
     let shared = family || scenario == "shared" || scenario == "unowned"
-    let fixture = try await Fixture(keyboardBundle: bundle, shared: shared, repeatEnabled: scenario == "repeat",
-                                    owner: !scenario.hasSuffix("unowned"), family: family ? scenario : nil)
+    let fixture = try await Fixture(
+      keyboardBundle: bundle,
+      shared: shared,
+      repeatEnabled: scenario == "repeat",
+      owner: !scenario.hasSuffix("unowned"),
+      family: family ? scenario : nil
+    )
     let file = fixture.home.appending(path: "fixture.scpt")
     let bytes = Data("FasdUAS inert".utf8)
     if scenario != "missing" { try bytes.write(to: file) }
-    let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "scripts", workflowID: "compiled")
-    let candidate = InlineShellApproval.keyboardReview(in: fixture.document, at: fixture.location, workflow: address, commandID: "file")
+    let address = ConfigurationWriter.WorkflowAddress(
+      configurationID: "config",
+      groupID: "scripts",
+      workflowID: "compiled"
+    )
+    let candidate = InlineShellApproval.keyboardReview(
+      in: fixture.document,
+      at: fixture.location,
+      workflow: address,
+      commandID: "file"
+    )
     if ["missing", "repeat", "unowned", "family duplicate", "family repeat", "family unowned"].contains(scenario) {
       #expect(candidate == nil)
       return
@@ -426,7 +571,12 @@ struct MixedScriptTests {
     let review = try #require(candidate)
     #expect(review.compiledAppleScript?.bytes == bytes)
     #expect((review.binding?.claimsSharedPrefix == true) == shared)
-    let manual = try #require(InlineShellApproval.review(in: fixture.document, at: fixture.location, workflow: address, commandID: "file"))
+    let manual = try #require(InlineShellApproval.review(
+      in: fixture.document,
+      at: fixture.location,
+      workflow: address,
+      commandID: "file"
+    ))
     try InlineShellApproval.approve(manual, at: fixture.location)
     #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).isEmpty)
     try InlineShellApproval.revoke(manual, at: fixture.location)
@@ -437,8 +587,17 @@ struct MixedScriptTests {
       #expect(review.reservedLeaves.map(\.display).sorted() == ["1", "2", "3"])
       for i in 2 ... 3 {
         try Data("FasdUAS sibling \(i)".utf8).write(to: fixture.home.appending(path: "\(i).scpt"))
-        let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "scripts", workflowID: "w\(i)")
-        let sibling = try #require(InlineShellApproval.keyboardReview(in: fixture.document, at: fixture.location, workflow: address, commandID: "s\(i)"))
+        let address = ConfigurationWriter.WorkflowAddress(
+          configurationID: "config",
+          groupID: "scripts",
+          workflowID: "w\(i)"
+        )
+        let sibling = try #require(InlineShellApproval.keyboardReview(
+          in: fixture.document,
+          at: fixture.location,
+          workflow: address,
+          commandID: "s\(i)"
+        ))
         #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).isEmpty)
         if i == 3, scenario == "family partial" { return }
         try InlineShellApproval.approve(sibling, at: fixture.location)
@@ -446,7 +605,8 @@ struct MixedScriptTests {
       }
       #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).count == 3)
     }
-    let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
+    let receipt = try #require(InlineShellApproval
+      .approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
     if scenario == "family revoked" {
       let preview = try #require(InlineShellApproval.keyboardRevocationPreview(
         siblings[0], in: fixture.document, at: fixture.location,
@@ -455,7 +615,8 @@ struct MixedScriptTests {
       #expect(InlineShellApproval.isApproved(receipt, at: fixture.location))
       try InlineShellApproval.revoke(siblings[0], at: fixture.location)
     }
-    if scenario == "family changed" { try Data("FasdUAS changed".utf8).write(to: fixture.home.appending(path: "3.scpt")) }
+    if scenario ==
+      "family changed" { try Data("FasdUAS changed".utf8).write(to: fixture.home.appending(path: "3.scpt")) }
     if family && scenario != "family" {
       #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).isEmpty)
       #expect(!InlineShellApproval.isApproved(receipt, at: fixture.location))
@@ -485,10 +646,19 @@ struct MixedScriptTests {
     }
     let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
     defer { keyboard.stop(); keyboard.stopRemapping() }
-    keyboard.replace(from: fixture.document, activeModeID: nil, shellLocation: fixture.location, canRunShell: { true }, runShell: { id, _, token in
-      do { #expect(try await runner.run(id, origin: origin, keyboardShell: (fixture.location, token)) == .succeeded) }
-      catch { Issue.record(error) }
-    }, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { _, _ in Issue.record("Unexpected ordinary dispatch") })
+    keyboard.replace(
+      from: fixture.document,
+      activeModeID: nil,
+      shellLocation: fixture.location,
+      canRunShell: { true },
+      runShell: { id, _, token in
+        do { #expect(try await runner.run(id, origin: origin, keyboardShell: (fixture.location, token)) == .succeeded) }
+        catch { Issue.record(error) }
+      },
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unexpected ordinary dispatch") }
+    )
     for key in try #require(receipt.binding?.keys) {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
       event.flags = .init(rawValue: key.flags)
@@ -532,8 +702,14 @@ struct MixedScriptTests {
     let location: ConfigurationLocation
     let document: ConfigurationDocument
 
-    @MainActor init(keyboardBundle: String? = nil, shared: Bool = false, repeatEnabled: Bool = false, owner: Bool = true,
-                    family: String? = nil, firstSource: String = Fixture.firstSource) async throws {
+    @MainActor init(
+      keyboardBundle: String? = nil,
+      shared: Bool = false,
+      repeatEnabled: Bool = false,
+      owner: Bool = true,
+      family: String? = nil,
+      firstSource: String = Fixture.firstSource
+    ) async throws {
       let path = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
       defer { free(path) }
       home = URL(filePath: String(cString: path)).appending(path: UUID().uuidString)
@@ -552,19 +728,33 @@ struct MixedScriptTests {
           let leaf = family == "family duplicate" ? 2 : i
           let timing = family == "family repeat" && i == 3 ? #""allowRepeat":true,"# : ""
           return #"""
-          {"id":"w\#(i)","name":"Sibling","execution":"concurrent","trigger":{"keyboardShortcuts":{\#(timing)"shortcuts":[\#(branch),{"key":"\#(leaf)"}]}},
-          "commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"path":{"_0":"\#(home.path)/\#(i).scpt"}},"meta":{"id":"s\#(i)","enabled":true,"name":"Fixture"}}}]},
+          {"id":"w\#(i)","name":"Sibling","execution":"concurrent",\#
+          "trigger":{"keyboardShortcuts":{\#(timing)"shortcuts":[\#(branch),{"key":"\#(leaf)"}]}},
+          "commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},\#
+          "source":{"path":{"_0":"\#(home.path)/\#(i).scpt"}},"meta":{"id":"s\#(i)","enabled":true,\#
+          "name":"Fixture"}}}]},
           """#
         }
         .joined()
       let repeats = repeatEnabled ? #""allowRepeat":true,"# : ""
-      let trigger = keyboardBundle == nil ? "" : #""execution":"concurrent","trigger":{"keyboardShortcuts":{\#(repeats)"shortcuts":[\#(keys)]}},"#
-      let folder = shared && owner ? #"{"id":"owner","name":"Folder","commands":[{"openCommand":{"path":"\#(home.path)","meta":{"id":"openFolder","name":"Folder","enabled":true}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[\#(prefix){"key":"a"}]}}},"# : ""
-      let group = keyboardBundle == nil ? "," : #"]},{"id":"scripts","name":"Scripts",\#(rule)"workflows":[\#(folder)\#(siblings)"#
+      let trigger = keyboardBundle == nil
+        ? ""
+        : #""execution":"concurrent","trigger":{"keyboardShortcuts":{\#(repeats)"shortcuts":[\#(keys)]}},"#
+      let folder = shared && owner ?
+        #"""
+        {"id":"owner","name":"Folder","commands":[{"openCommand":{"path":"\#(home.path)","meta":{"id":"openFolder",\#
+        "name":"Folder","enabled":true}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[\#(prefix){"key":"a"}]}}},
+        """# :
+        ""
+      let group = keyboardBundle == nil
+        ? ","
+        : #"]},{"id":"scripts","name":"Scripts",\#(rule)"workflows":[\#(folder)\#(siblings)"#
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Mixed","workflows":[
         {"id":"mixed","name":"Mixed","commands":[\#(first),\#(open),\#(second)]}\#(group)
-        {"id":"compiled","name":"Compiled",\#(trigger)"commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"path":{"_0":"\#(home.path)/fixture.scpt"}},"meta":{"id":"file","enabled":true,"name":"Fixture"}}}]}
+        {"id":"compiled","name":"Compiled",\#(trigger)"commands":[{"scriptCommand":{"kind":{"appleScript":{"variant":\#
+      {"regular":{}}}},"source":{"path":{"_0":"\#(home.path)/fixture.scpt"}},"meta":{"id":"file","enabled":true,\#
+      "name":"Fixture"}}}]}
       ]}]}]
       """#.utf8).write(to: legacy)
 
@@ -592,7 +782,9 @@ struct MixedScriptTests {
 
     private static func script(id: String, source: String) throws -> String {
       let encodedSource = try String(decoding: JSONEncoder().encode(["inline": ["_0": source]]), as: UTF8.self)
-      return #"{"scriptCommand":{"kind":"sh","source":\#(encodedSource),"meta":{"id":"\#(id)","name":"Shell","enabled":true}}}"#
+      return #"""
+      {"scriptCommand":{"kind":"sh","source":\#(encodedSource),"meta":{"id":"\#(id)","name":"Shell","enabled":true}}}
+      """#
     }
   }
 }

@@ -35,7 +35,11 @@ func cancelledHoldCannotFireLater(reason: String) {
   case "release": #expect(session.release(keyCode: a.keyCode) == .suppress)
   case "new press": _ = session.receive(b, at: .milliseconds(1100), frontmostBundleIdentifier: nil)
   case "app": #expect(session.completeHold(at: .milliseconds(1100), frontmostBundleIdentifier: "com.example") == nil)
-  case "mode": #expect(session.completeHold(at: .milliseconds(1100), frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]) == nil)
+  case "mode": #expect(session.completeHold(
+      at: .milliseconds(1100),
+      frontmostBundleIdentifier: nil,
+      enabledModeIDs: ["mode"]
+    ) == nil)
   case "clock": #expect(session.completeHold(at: .zero, frontmostBundleIdentifier: nil) == nil)
   case "modifier change": session.cancelHold()
   case "context change": session.invalidateMatchingContext()

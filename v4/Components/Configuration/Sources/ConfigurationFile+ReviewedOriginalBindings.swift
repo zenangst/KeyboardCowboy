@@ -9,18 +9,26 @@ extension ConfigurationFile {
     // Keep existing bindings (including mode and sequence prefixes and their Fn aliases) intact.
     let enabled = groups.filter(\.isEnabled).flatMap(\.workflows).filter(\.isEnabled)
     let occupied = Set(enabled.flatMap {
-      [$0.keyboardActivation?.keyCode, $0.keyboardModeActivation?.keyCode,
-       $0.keyboardSequenceActivation?.chords.first?.keyCode].compactMap(\.self)
+      [
+        $0.keyboardActivation?.keyCode,
+        $0.keyboardModeActivation?.keyCode,
+        $0.keyboardSequenceActivation?.chords.first?.keyCode
+      ].compactMap(\.self)
     })
 
     return groups.filter { $0.isEnabled && $0.userModes == nil }.flatMap { group in
       group.workflows.compactMap { workflow -> KeyboardActivation? in
         guard let code = workflow.reviewedOriginalKeyCode, !occupied.contains(code),
-              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil, workflow.keyboardActivation == nil,
+              workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
+              workflow.keyboardActivation == nil,
               workflow.keyboardSequenceActivation == nil, workflow.keyboardModeActivation == nil,
               let route = reviewedOriginalBinding(workflow, in: group), let key = route.originalKey,
               !enabled.contains(where: { other in
-                other.id != workflow.id && mayClaimOriginal(key: key, isGlobalRepeat: route.chord.bundleIdentifier == nil, workflow: other)
+                other.id != workflow.id && mayClaimOriginal(
+                  key: key,
+                  isGlobalRepeat: route.chord.bundleIdentifier == nil,
+                  workflow: other
+                )
               }) else { return nil }
 
         return route
@@ -65,7 +73,12 @@ extension ConfigurationFile {
             let bundles = rule["allowedBundleIdentifiers"] as? [String], bundles.count == 1,
             let bundle = bundles.first, bundle.contains("."), !bundle.contains("*") else { return nil }
 
-      chord = .init(keyCode: code, modifiers: [.shift, .control, .option, .command], bundleIdentifier: bundle, consumesInput: true)
+      chord = .init(
+        keyCode: code,
+        modifiers: [.shift, .control, .option, .command],
+        bundleIdentifier: bundle,
+        consumesInput: true
+      )
     case .repeatLastWorkflow:
       guard group.rule == nil, key == ".", modifiers == ["fn"] else { return nil }
 
@@ -98,7 +111,8 @@ public extension ConfigurationDocument.Workflow {
 
     let url = URL(fileURLWithPath: path)
     guard url.pathExtension == "app", let bundle = Bundle(url: url), bundle.bundleIdentifier == id,
-          let executable = bundle.executableURL, FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
+          let executable = bundle.executableURL,
+          FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
 
     return (url, command)
   }

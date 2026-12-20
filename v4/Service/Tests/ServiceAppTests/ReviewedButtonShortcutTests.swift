@@ -8,19 +8,37 @@ import Testing
 import WorkflowRuntime
 
 @MainActor
-@Test(arguments: [false, true], ["success", "existing", "menuMiss", "missing", "repeat", "stale", "wrongRole", "focus", "secureBeforeMenu", "secureAfterMenu"])
+@Test(
+  arguments: [false, true],
+  [
+    "success",
+    "existing",
+    "menuMiss",
+    "missing",
+    "repeat",
+    "stale",
+    "wrongRole",
+    "focus",
+    "secureBeforeMenu",
+    "secureAfterMenu"
+  ]
+)
 func `reviewed menu presses only a new attached sheet target`(radio: Bool, scenario: String) async throws {
   let app = try injectedKeyboardTarget()
   let bundle = try #require(app.bundleIdentifier)
-  let keys = radio ? #"{"key":"Space","modifiers":["^"]},{"key":"u","modifiers":["^"]}"# : #"{"key":"g","modifiers":["@"]}"#
+  let keys = radio
+    ? #"{"key":"Space","modifiers":["^"]},{"key":"u","modifiers":["^"]}"#
+    : #"{"key":"g","modifiers":["@"]}"#
   let hold = radio ? #""holdDuration":0.05,"keepLastPartialMatch":true,"# : ""
   let delay = radio ? "" : #""delay":10,"#
   let role = radio != (scenario == "wrongRole") ? "radioButton" : "button"
   let source = """
   [{"id":"c","name":"C","groups":[{"id":"g","name":"G","rule":{"allowedBundleIdentifiers":["\(bundle)"]},"workflows":[
     {"id":"w","name":"W","execution":"\(radio ? "concurrent" : "serial")","commands":[
-      {"menuBarCommand":{"meta":{\(delay)"id":"m","enabled":true,"name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Options…"}}]}},
-      {"uiElementCommand":{"predicates":[{"id":"p","kind":"\(role)","compare":{"equals":{}},"properties":["description"],"value":"Sample"}],"meta":{"id":"b","name":"","enabled":true}}}
+      {"menuBarCommand":{"meta":{\(delay)"id":"m","enabled":true,"name":""},"tokens":[{"menuItem":{"name":"View"}},\
+  {"menuItem":{"name":"Options…"}}]}},
+      {"uiElementCommand":{"predicates":[{"id":"p","kind":"\(role)","compare":{"equals":{}},\
+  "properties":["description"],"value":"Sample"}],"meta":{"id":"b","name":"","enabled":true}}}
     ],"trigger":{"keyboardShortcuts":{\(hold)"allowRepeat":\(scenario == "repeat"),"shortcuts":[\(keys)]}}}
   ]}]}]
   """
@@ -80,12 +98,23 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
   if scenario == "success" {
     let (input, sink) = try LegacyKeyboardMigrationTests().playbackKeyboard(app, buttonWindow: { _ in 42 })
     defer { input.stop(); input.stopRemapping() }
-    input.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                  run: { _, _ in Issue.record("Unpinned action") }, runWindow: { id, target, window in
-                    do {
-                      #expect(try await runner.run(id, origin: origin, matchedApplication: target, matchedWindowID: window) == .succeeded)
-                    } catch { Issue.record(error) }
-                  })
+    input.replace(
+      from: document,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unpinned action") },
+      runWindow: { id, target, window in
+        do {
+          #expect(try await runner.run(
+            id,
+            origin: origin,
+            matchedApplication: target,
+            matchedWindowID: window
+          ) == .succeeded)
+        } catch { Issue.record(error) }
+      }
+    )
     for (index, key) in route.keys.enumerated() {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
       event.flags = .init(rawValue: key.flags)
@@ -121,9 +150,20 @@ func `reviewed serial buttons require both archives and the original window`(sce
   })
   let bundle = try #require(app.bundleIdentifier)
   let launch = try #require(app.launchDate)
-  let first = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["description"],"value":"Tools"}],"meta":{"id":"open","name":"","enabled":true,"delay":\#(scenario == "delay" ? 501 : 50)}}}"#
-  let second = #"{"uiElementCommand":{"predicates":[{"id":"q","kind":"*","compare":{"equals":{}},"properties":["identifier"],"value":"fixture-item"}],"meta":{"id":"pick","name":"","enabled":true}}}"#
-  let source = #"[{"id":"c","name":"C","groups":[{"id":"g","name":"G","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[{"id":"w","name":"W","execution":"\#(scenario == "concurrent" ? "concurrent" : "serial")","commands":[\#(first),\#(second)],"trigger":{"keyboardShortcuts":{"allowRepeat":\#(scenario == "repeat"),"shortcuts":[{"key":"o","modifiers":["@"]}]}}}]}]}]"#
+  let first = #"""
+  {"uiElementCommand":{"predicates":[{"id":"p","kind":"button","compare":{"equals":{}},"properties":["description"],\#
+  "value":"Tools"}],"meta":{"id":"open","name":"","enabled":true,"delay":\#(scenario == "delay" ? 501 : 50)}}}
+  """#
+  let second = #"""
+  {"uiElementCommand":{"predicates":[{"id":"q","kind":"*","compare":{"equals":{}},"properties":["identifier"],\#
+  "value":"fixture-item"}],"meta":{"id":"pick","name":"","enabled":true}}}
+  """#
+  let source = #"""
+  [{"id":"c","name":"C","groups":[{"id":"g","name":"G","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},\#
+  "workflows":[{"id":"w","name":"W","execution":"\#(scenario == "concurrent" ? "concurrent" : "serial")",\#
+  "commands":[\#(first),\#(second)],"trigger":{"keyboardShortcuts":{"allowRepeat":\#(scenario == "repeat"),\#
+  "shortcuts":[{"key":"o","modifiers":["@"]}]}}}]}]}]
+  """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -178,9 +218,17 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
   let app = try #require(NSWorkspace.shared.runningApplications.first {
     $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() && $0.bundleIdentifier != nil
   })
-  let button = #"{"uiElementCommand":{"predicates":[{"id":"p","kind":"\#(staticText ? "staticText" : "button")","compare":{"equals":{}},"properties":["\#(staticText ? "value" : "identifier")"],"value":"fixture-button"}],"meta":{"id":"press","name":"Press","enabled":true}}}"#
+  let button = #"""
+  {"uiElementCommand":{"predicates":[{"id":"p","kind":"\#(staticText ? "staticText" : "button")",\#
+  "compare":{"equals":{}},"properties":["\#(staticText ? "value" : "identifier")"],"value":"fixture-button"}],\#
+  "meta":{"id":"press","name":"Press","enabled":true}}}
+  """#
   let bundle = try #require(app.bundleIdentifier)
-  let source = #"[{"id":"c","name":"C","groups":[{"id":"g","name":"G","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"workflows":[{"id":"w","name":"W","commands":[\#(button)],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"o","modifiers":["$"]}]}}}]}]}]"#
+  let source = #"""
+  [{"id":"c","name":"C","groups":[{"id":"g","name":"G","rule":{"allowedBundleIdentifiers":["\#(bundle)"]},\#
+  "workflows":[{"id":"w","name":"W","commands":[\#(button)],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"o",\#
+  "modifiers":["$"]}]}}}]}]}]
+  """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -194,7 +242,10 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
   if kind == "sidebar" || kind == "visibleSidebarRows" || kind == "sidebarVisibleFirst" {
     let position = kind == "sidebarVisibleFirst" ? #""preferredSidebarRow":3,"# : ""
     let json = try String(decoding: JSONEncoder().encode(approved.file), as: UTF8.self)
-      .replacingOccurrences(of: #""reviewedButton":{"#, with: #""reviewedButton":{\#(position)"searchScope":"\#(kind)","#)
+      .replacingOccurrences(
+        of: #""reviewedButton":{"#,
+        with: #""reviewedButton":{\#(position)"searchScope":"\#(kind)","#
+      )
     approved = try ConfigurationReader.parse(Data(json.utf8))
   }
   let windowID: CGWindowID = 42
@@ -235,7 +286,12 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
   defer { runner.stop() }
   if staticText {
     await #expect(throws: ServiceIPC.Failure.workflowFailed) {
-      try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app, matchedWindowID: windowID)
+      try await runner.run(
+        "w",
+        origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+        matchedApplication: app,
+        matchedWindowID: windowID
+      )
     }
     postingAllowed = true
   }
@@ -248,8 +304,12 @@ func `reviewed scoped button shortcut presses only its captured window`(kind: St
   #expect(presses == 0)
   let lookup = Task {
     if kind == "sidebar" {
-      _ = try? await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
-                                matchedApplication: app, matchedWindowID: windowID)
+      _ = try? await runner.run(
+        "w",
+        origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+        matchedApplication: app,
+        matchedWindowID: windowID
+      )
     }
   }
   if kind == "sidebar" {

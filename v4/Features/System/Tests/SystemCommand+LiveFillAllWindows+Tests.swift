@@ -26,7 +26,8 @@ func liveFillAllWindows() async throws {
   }
   let ids = try String(contentsOf: result, encoding: .utf8).split(separator: " ").compactMap { CGWindowID($0) }
   let allowedIDs = Set(ids)
-  try #require(ids.count == expectedWindowCount && allowedIDs.count == ids.count && !allowedIDs.contains(kCGNullWindowID))
+  try #require(ids.count == expectedWindowCount && allowedIDs.count == ids.count && !allowedIDs
+    .contains(kCGNullWindowID))
   let primaryIDs = ids.prefix(2)
   let controlID = ids.dropFirst(2).first
   try #require(NSWorkspace.shared.frontmostApplication?.isEqual(app) == true, "Keep the fixture frontmost.")
@@ -73,9 +74,15 @@ func liveFillAllWindows() async throws {
   let settleDeadline = ContinuousClock.now + .seconds(3)
   while ContinuousClock.now < settleDeadline {
     let after = frames()
-    if primaryIDs.allSatisfy({ after[$0].map { isFilled($0, in: bounds, configuredMargin: display.spacing) } ?? false }) {
+    if primaryIDs
+      .allSatisfy({ after[$0].map { isFilled($0, in: bounds, configuredMargin: display.spacing) } ?? false }) {
       if let id = controlID { #expect(after[id] == before[id]) }
-      print("Native Fill: configured margin \(display.spacing); settled frames \(after); secondary control \(String(describing: controlID)).")
+      print(
+        """
+        Native Fill: configured margin \(display.spacing); settled frames \(after); secondary control \
+        \(String(describing: controlID)).
+        """
+      )
       return
     }
     try await Task.sleep(for: .milliseconds(100))
@@ -85,8 +92,12 @@ func liveFillAllWindows() async throws {
 
 private func isFilled(_ frame: CGRect, in bounds: CGRect, configuredMargin: CGFloat) -> Bool {
   // macOS can apply its native margin rather than the value read from preferences.
-  let edges = [frame.minX - bounds.minX, frame.minY - bounds.minY,
-               bounds.maxX - frame.maxX, bounds.maxY - frame.maxY]
+  let edges = [
+    frame.minX - bounds.minX,
+    frame.minY - bounds.minY,
+    bounds.maxX - frame.maxX,
+    bounds.maxY - frame.maxY
+  ]
   let margin = edges[0]
   return margin >= -2 && margin <= max(configuredMargin, 8) + 2
     && edges.allSatisfy { abs($0 - margin) <= 2 }

@@ -57,8 +57,12 @@ final class TabFnProbe: NSObject {
     app.finishLaunching()
 
     let controls = TabFnProbe()
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 540, height: 145),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 540, height: 145),
+      styleMask: [.titled, .closable],
+      backing: .buffered,
+      defer: false
+    )
     window.isReleasedWhenClosed = false
     window.title = "Tab / Fn hardware witness"
     let prompt = NSTextField(wrappingLabelWithString: "Click this window to start.")
@@ -127,7 +131,10 @@ final class TabFnProbe: NSObject {
       stage.record(key: a, sample: "A repeat")
     }
     let passed = rejectsUnprompted && acceptsPrompted && stage.samples.count == Stage.limit
-    print(passed ? "PASS: Tab / Fn witness allowlist and sample limit" : "FAIL: Tab / Fn witness allowlist or sample limit")
+    print(
+      passed ? "PASS: Tab / Fn witness allowlist and sample limit" :
+        "FAIL: Tab / Fn witness allowlist or sample limit"
+    )
     return passed
   }
 }

@@ -44,7 +44,10 @@ public extension WindowManagement {
       expectedWindowID: expectedWindowID,
     ) else { return nil }
 
-    return (result.frame, makeFillRestorePoint(pid: processIdentifier, launchDate: launchDate, id: result.id, frame: result.frame))
+    return (
+      result.frame,
+      makeFillRestorePoint(pid: processIdentifier, launchDate: launchDate, id: result.id, frame: result.frame)
+    )
   }
 
   /// Restores only the same active, focused window while it still matches the
@@ -59,7 +62,8 @@ public extension WindowManagement {
     try await placeIdentifiedFocusedWindow(in: point.pid, using: accessibility) { id, original, onScreen in
       guard NSRunningApplication(processIdentifier: point.pid)?.launchDate == point.launchDate else { return nil }
 
-      return point.target(id: id, current: original, onScreen: onScreen, displays: displays).map(PlacementRequest.restore)
+      return point.target(id: id, current: original, onScreen: onScreen, displays: displays)
+        .map(PlacementRequest.restore)
     }?.frame
   }
 

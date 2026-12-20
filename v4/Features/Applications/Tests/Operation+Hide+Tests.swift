@@ -10,7 +10,8 @@ import UserSpace
   let live = ApplicationSystem.RunningApplication(.testing(.init("live.app")))
   let stale = ApplicationSystem.RunningApplication(.testing(.init("stale.app")))
   let snapshot = await UserSpace.Snapshot(apps: .init(
-    frontMost: .init(bundleIdentifier: .init("stale.app"), runningApplication: stale)))
+    frontMost: .init(bundleIdentifier: .init("stale.app"), runningApplication: stale)
+  ))
 
   let (events, continuation) = AsyncStream<String>.makeStream()
   await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: live)) {
@@ -41,7 +42,8 @@ import UserSpace
   let previousID = ApplicationSystem.BundleIdentifier("previous.app")
   let previous = ApplicationSystem.RunningApplication(.testing(previousID))
   let snapshot = await UserSpace.Snapshot(apps: .init(
-    previous: .init(bundleIdentifier: previousID, runningApplication: previous)))
+    previous: .init(bundleIdentifier: previousID, runningApplication: previous)
+  ))
 
   await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
     isHidden: true,
@@ -49,7 +51,10 @@ import UserSpace
     onHide: { _ in Issue.record("Already hidden previous app must not be hidden again"); return false },
     onActivate: { _, _ in Issue.record("Already hidden previous app must not activate"); return false },
   )) {
-    #expect(await Operation.Hide(.testing)(ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier, snapshot: snapshot) == false)
+    #expect(await Operation.Hide(.testing)(
+      ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier,
+      snapshot: snapshot
+    ) == false)
   }
 }
 
@@ -85,7 +90,8 @@ import UserSpace
   let previousID = ApplicationSystem.BundleIdentifier("previous.app")
   let previous = ApplicationSystem.RunningApplication(.testing(previousID))
   let snapshot = await UserSpace.Snapshot(apps: .init(
-    previous: .init(bundleIdentifier: previousID, runningApplication: previous)))
+    previous: .init(bundleIdentifier: previousID, runningApplication: previous)
+  ))
 
   await confirmation("Expected previous application to be hidden") { hidden in
     await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
@@ -96,7 +102,10 @@ import UserSpace
         return true
       },
     )) {
-      _ = await Operation.Hide(.testing)(ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier, snapshot: snapshot)
+      _ = await Operation.Hide(.testing)(
+        ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier,
+        snapshot: snapshot
+      )
     }
   }
 }
@@ -116,7 +125,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let hide = Operation.Hide(.testing)
 
@@ -145,7 +155,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let hide = Operation.Hide(.testing)
 
@@ -166,7 +177,8 @@ import UserSpace
         ), operation: {
           #expect(await hide(previousBundleIdentifier, snapshot: snapshot) == true)
         })
-      })
+      }
+    )
   }
 }
 
@@ -185,7 +197,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let hide = Operation.Hide(.testing)
 
@@ -214,7 +227,8 @@ import UserSpace
     previous: .init(
       bundleIdentifier: previousBundleIdentifier,
       runningApplication: previousRunningApplication,
-    ))
+    )
+  )
   let snapshot = await UserSpace.Snapshot(apps: apps)
   let hide = Operation.Hide(.testing)
 
@@ -233,13 +247,15 @@ import UserSpace
   let hide = Operation.Hide(.testing)
 
   await Application.Workspace.Testing.$mock.withValue(.init(
-    frontmostApplication: ApplicationSystem.RunningApplication(.testing(ApplicationSystem.BundleIdentifier("other.app"))),
+    frontmostApplication: ApplicationSystem
+      .RunningApplication(.testing(ApplicationSystem.BundleIdentifier("other.app"))),
   )) {
     await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       hide: true,
       runningApplications: [application],
     )) {
-      #expect(await hide(ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier, snapshot: snapshot) == false)
+      #expect(await hide(ApplicationSystem.BundleIdentifier.WildCard.previous.bundleIdentifier, snapshot: snapshot) ==
+        false)
       #expect(await hide(identifier, snapshot: snapshot) == true)
     }
   }

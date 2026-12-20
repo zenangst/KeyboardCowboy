@@ -10,21 +10,28 @@ import Testing
     {"id":"config","name":"Config","groups":[
       {"id":"group","name":"Group","symbol":"","color":"","isEnabled":true,"workflows":[
         {"id":"valid","name":"Literal Open","isEnabled":true,"commands":[
-          {"id":"open","name":"Open","content":{"open":{"_0":{"path":"https://example.com","meta":{"id":"open","name":"Open","enabled":true}}}}}
+          {"id":"open","name":"Open","content":{"open":{"_0":{"path":"https://example.com","meta":{"id":"open",\#
+  "name":"Open","enabled":true}}}}}
         ]},
         {"id":"disabled","name":"Disabled","isEnabled":false,"commands":[]},
         {"id":"duplicate","name":"First","isEnabled":true,"commands":[]},
-        {"id":"invalid","name":"Invalid","isEnabled":true,"keyboardActivation":{"keyCode":1,"modifiers":["control"]},"commands":[
+        {"id":"invalid","name":"Invalid","isEnabled":true,"keyboardActivation":{"keyCode":1,"modifiers":["control"]},\#
+  "commands":[
           {"id":"bad","name":"Invalid","content":{"unsupported":{}}}
         ]},
-        {"id":"context","name":"Open Pasteboard","isEnabled":true,"keyboardActivation":{"keyCode":2,"modifiers":["control"]},"commands":[
-          {"id":"paste","name":"Open","content":{"open":{"_0":{"path":"$PASTEBOARD","meta":{"id":"paste","name":"Open","enabled":true}}}}}
+        {"id":"context","name":"Open Pasteboard","isEnabled":true,"keyboardActivation":{"keyCode":2,\#
+  "modifiers":["control"]},"commands":[
+          {"id":"paste","name":"Open","content":{"open":{"_0":{"path":"$PASTEBOARD","meta":{"id":"paste",\#
+  "name":"Open","enabled":true}}}}}
         ]},
         {"id":"nested","name":"Nested","isEnabled":true,"commands":[
-          {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"context","meta":{"id":"call","name":"Call","enabled":true}}}}}
+          {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"context","meta":{"id":"call",\#
+  "name":"Call","enabled":true}}}}}
         ]},
-        {"id":"repeat","name":"Repeat","isEnabled":true,"keyboardActivation":{"keyCode":3,"modifiers":["control"]},"commands":[
-          {"id":"repeat","name":"Repeat","content":{"repeatLastWorkflow":{"_0":{"id":"repeat","name":"Repeat","enabled":true}}}}
+        {"id":"repeat","name":"Repeat","isEnabled":true,"keyboardActivation":{"keyCode":3,"modifiers":["control"]},\#
+  "commands":[
+          {"id":"repeat","name":"Repeat","content":{"repeatLastWorkflow":{"_0":{"id":"repeat","name":"Repeat",\#
+  "enabled":true}}}}
         ]}
       ]},
       {"id":"disabled-group","name":"Disabled Group","symbol":"","color":"","isEnabled":false,"workflows":[

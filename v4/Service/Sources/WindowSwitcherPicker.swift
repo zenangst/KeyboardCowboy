@@ -25,8 +25,12 @@ final class WindowSwitcherPicker: NSPanel {
   init(source: NSRunningApplication, current: @escaping () -> Bool) {
     self.source = source
     self.current = current
-    super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 92),
-               styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: true)
+    super.init(
+      contentRect: NSRect(x: 0, y: 0, width: 460, height: 92),
+      styleMask: [.titled, .nonactivatingPanel],
+      backing: .buffered,
+      defer: true
+    )
     title = "Window Switcher"
     level = .floating
     collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -55,8 +59,14 @@ final class WindowSwitcherPicker: NSPanel {
     guard let index = session.index, ownsFocus else { return dismiss() }
 
     label.stringValue = "\(index + 1) of \(session.items.count)   \(session.items[index].element.title)"
-    NSAccessibility.post(element: self, notification: .announcementRequested,
-                         userInfo: [.announcement: label.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    NSAccessibility.post(
+      element: self,
+      notification: .announcementRequested,
+      userInfo: [
+        .announcement: label.stringValue,
+        .priority: NSAccessibilityPriorityLevel.medium.rawValue
+      ]
+    )
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -69,7 +79,8 @@ final class WindowSwitcherPicker: NSPanel {
     guard ownsFocus else { return dismiss() }
 
     if event.keyCode == kVK_Escape { return dismiss() }
-    guard !confirming, let index = session.index, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return }
+    guard !confirming, let index = session.index,
+          event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return }
 
     switch Int(event.keyCode) {
     case kVK_UpArrow, kVK_DownArrow:

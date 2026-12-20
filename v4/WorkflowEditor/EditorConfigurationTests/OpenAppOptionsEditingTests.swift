@@ -31,9 +31,19 @@ import Testing
   }
   editor.selectWorkflow(seed.address.workflowID)
   let creation = try #require(editor.renameDraft())
-  let app = ApplicationCatalog.Application(bundleIdentifier: "com.example.App", bundleName: "Example", path: "/Example.app")
+  let app = ApplicationCatalog.Application(
+    bundleIdentifier: "com.example.App",
+    bundleName: "Example",
+    path: "/Example.app"
+  )
   let initialOptions: Set<Command.Application.Modifier> = action == .open ? [.background] : []
-  try await editor.saveApplicationCommand(creation, commandID: nil, action: action, application: app, modifiers: initialOptions)
+  try await editor.saveApplicationCommand(
+    creation,
+    commandID: nil,
+    action: action,
+    application: app,
+    modifiers: initialOptions
+  )
   let row = try #require(editor.selectedWorkflow?.commands.first)
   let saved = try #require(row.editableApplicationCommand)
   #expect(row.name == "\(action.displayValue) App")
@@ -49,7 +59,13 @@ import Testing
   let target = ApplicationCatalog.Application(bundleIdentifier: "com.example.New", bundleName: "New", path: "/New.app")
   let options: Set<Command.Application.Modifier> = action == .open ? [.switchSpace, .waitForAppToLaunch] : []
 
-  try await editor.saveApplicationCommand(draft, commandID: row.id, action: action, application: target, modifiers: options)
+  try await editor.saveApplicationCommand(
+    draft,
+    commandID: row.id,
+    action: action,
+    application: target,
+    modifiers: options
+  )
   let pending = try ConfigurationReader.load(from: location.url)
   let pendingFile = try #require(pending.file)
   #expect(pendingFile.requiresActivationReview)

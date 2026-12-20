@@ -39,7 +39,12 @@ import Testing
   ])
   let router = MachPortSystem.EventRouter(syntheticSignature: KeyboardActivation.syntheticSignature)
   var matches: [String] = []
-  func key(_ signature: KeyboardTriggers.Signature, at time: Int, repeat isRepeat: Bool = false, synthetic: Bool = false) throws {
+  func key(
+    _ signature: KeyboardTriggers.Signature,
+    at time: Int,
+    repeat isRepeat: Bool = false,
+    synthetic: Bool = false
+  ) throws {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: true))
     event.flags = .init(rawValue: signature.flags)
     event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)

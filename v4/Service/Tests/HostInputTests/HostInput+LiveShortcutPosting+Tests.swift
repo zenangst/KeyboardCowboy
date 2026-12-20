@@ -39,7 +39,11 @@ func liveShortcutPosting() async throws {
   let poster = MachPortSystem.KeyboardEventPoster(eventSource: source, syntheticSignature: 0x4B43_5634)
   try #require(try await matches(""), "The focused TextEdit document must be blank, with the caret in its body.")
   try #require(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)
-  try HostInput.executeShortcuts([Keyboard.Shortcut(key: "a", modifiers: [.leftShift])], using: poster, layouts: layouts)
+  try HostInput.executeShortcuts(
+    [Keyboard.Shortcut(key: "a", modifiers: [.leftShift])],
+    using: poster,
+    layouts: layouts
+  )
 
   let deadline = ContinuousClock.now + .seconds(3)
   while ContinuousClock.now < deadline {

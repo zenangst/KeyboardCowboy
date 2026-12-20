@@ -41,7 +41,10 @@ public extension ConfigurationFile {
     macroWorkflowReview(id, in: bundle)?.fingerprint
   }
 
-  func macroWorkflowReview(_ id: String, in bundle: String) -> (fingerprint: Data, commands: Set<MacroCommand>, steps: [MacroStep])? {
+  func macroWorkflowReview(
+    _ id: String,
+    in bundle: String
+  ) -> (fingerprint: Data, commands: Set<MacroCommand>, steps: [MacroStep])? {
     guard !id.isEmpty, configurations.count == 1, Self.isExactBundleID(bundle) else { return nil }
 
     var commands = Set<MacroCommand>()
@@ -71,7 +74,12 @@ public extension ConfigurationFile {
       for (index, command) in row.commands.enumerated() where command.isEffectivelyEnabled {
         guard !command.id.isEmpty, let bytes = try? encoder.encode(command) else { return nil }
 
-        let step = MacroCommand(workflowID: id, index: index, commandID: command.id, digest: Data(SHA256.hash(data: bytes)))
+        let step = MacroCommand(
+          workflowID: id,
+          index: index,
+          commandID: command.id,
+          digest: Data(SHA256.hash(data: bytes))
+        )
         commands.insert(step)
         // Calls need permission but dispatch only their children, inline at the call site.
         if case let .runWorkflow(call) = command.content {
@@ -106,7 +114,8 @@ public extension ConfigurationFile {
     let matches = configurations[0].groups.flatMap { group in
       group.workflows.filter { $0.id == id }.map { (group, $0) }
     }
-    guard matches.count == 1, let (group, row) = matches.first, group.isEnabled, row.isEnabled, !row.supportsMacroSlotPreview,
+    guard matches.count == 1, let (group, row) = matches.first, group.isEnabled, row.isEnabled,
+          !row.supportsMacroSlotPreview,
           group.userModes == nil, row.keyboardModeActivation == nil,
           row.importedKeyboardRoute?.matchesScope(bundle) != false else { return nil }
 
@@ -114,8 +123,12 @@ public extension ConfigurationFile {
     guard scope.supported || scope.excluded != nil, scope.excluded?.contains(bundle) != true,
           scope.claims.contains(nil) || scope.claims.contains(bundle) else { return nil }
 
-    let bundles = [row.keyboardActivation?.bundleIdentifier, row.keyboardSequenceActivation?.bundleIdentifier,
-                   row.applicationActivationBundleID, row.applicationCompanionActivation?.bundleIdentifier]
+    let bundles = [
+      row.keyboardActivation?.bundleIdentifier,
+      row.keyboardSequenceActivation?.bundleIdentifier,
+      row.applicationActivationBundleID,
+      row.applicationCompanionActivation?.bundleIdentifier
+    ]
     guard bundles.compactMap(\.self).allSatisfy({ $0 == bundle }) else { return nil }
 
     return row
@@ -141,8 +154,12 @@ public extension ConfigurationFile {
   }
 
   /// Reports reservations, not just runnable winners. An empty result is not authorization to bind a key.
-  func previewMacroSlot(key: String, modifiers: [MacroSlotModifier], bundleIdentifier: String,
-                        layout: KeyCodeSystem.Layout.ShortcutLookup) -> MacroSlotPreview? {
+  func previewMacroSlot(
+    key: String,
+    modifiers: [MacroSlotModifier],
+    bundleIdentifier: String,
+    layout: KeyCodeSystem.Layout.ShortcutLookup
+  ) -> MacroSlotPreview? {
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     guard Self.isExactBundleID(bundleIdentifier), configurations.count == 1,
           let slot = compiler.signature(for: .init(key: key, modifiers: modifiers)) else { return nil }
@@ -152,7 +169,9 @@ public extension ConfigurationFile {
     let ordinary = slot.workflowSignature
     for group in applyingLayoutConversions(layout).configurations[0].groups where group.isEnabled {
       let scope = group.originalKeyboardScope
-      let inScope = scope.claims.contains(bundleIdentifier) || (scope.claims.contains(nil) && scope.excluded?.contains(bundleIdentifier) != true)
+      let inScope = scope.claims
+        .contains(bundleIdentifier) ||
+        (scope.claims.contains(nil) && scope.excluded?.contains(bundleIdentifier) != true)
       for row in group.workflows where row.isEnabled {
         var seen = Set<MacroSlotPreview.Claim.Kind>()
         func add(_ kind: MacroSlotPreview.Claim.Kind) {
@@ -170,15 +189,20 @@ public extension ConfigurationFile {
           if signature == ordinary || (row.keyboardPeek == nil && signature.keyCode == ordinary.keyCode &&
             signature.flags | CGEventFlags.maskSecondaryFn.rawValue == ordinary.flags) { add(.shortcut) }
         }
-        if let sequence = row.keyboardSequenceActivation, sequence.bundleIdentifier == nil || sequence.bundleIdentifier == bundleIdentifier {
-          for (index, chord) in sequence.chords.enumerated() where ordinary == .init(keyCode: chord.keyCode, workflowModifiers: chord.modifiers) {
+        if let sequence = row.keyboardSequenceActivation,
+           sequence.bundleIdentifier == nil || sequence.bundleIdentifier == bundleIdentifier {
+          for (index, chord) in sequence.chords.enumerated() where ordinary == .init(
+            keyCode: chord.keyCode,
+            workflowModifiers: chord.modifiers
+          ) {
             add(position(index, sequence.chords.count))
           }
         }
         guard inScope else { continue }
 
         if let route = row.importedKeyboardRoute, route.matchesScope(bundleIdentifier) {
-          for (index, stroke) in route.keys.enumerated() where stroke.signature == slot || slot.functionKeyFallbacks.contains(stroke.signature) {
+          for (index, stroke) in route.keys.enumerated()
+            where stroke.signature == slot || slot.functionKeyFallbacks.contains(stroke.signature) {
             add(position(index, route.keys.count))
           }
         }
@@ -186,11 +210,15 @@ public extension ConfigurationFile {
           guard let source else { continue }
 
           let data = Data(source.source.utf8)
-          guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { unresolved.insert(row.id); continue }
+          guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data)
+          else { unresolved.insert(row.id); continue }
 
           do {
             let decoder = JSONDecoder()
-            let keys = try wrapped ? decoder.decode(SlotTrigger.self, from: data).keyboardShortcuts : decoder.decode(SlotTrigger.Keys.self, from: data)
+            let keys = try wrapped ? decoder.decode(SlotTrigger.self, from: data).keyboardShortcuts : decoder.decode(
+              SlotTrigger.Keys.self,
+              from: data
+            )
             guard let shortcuts = keys?.shortcuts else { continue }
 
             for (index, shortcut) in shortcuts.enumerated() {
@@ -199,7 +227,8 @@ public extension ConfigurationFile {
 
               if stroke == slot || slot.functionKeyFallbacks.contains(stroke) { add(position(index, shortcuts.count)) }
               if index == shortcuts.count - 1, stroke.keyCode == slot.keyCode,
-                 row.workspaceToggleModifiers.contains(where: { stroke.flags | $0.flags.rawValue == slot.flags }) { add(.workspace) }
+                 row.workspaceToggleModifiers
+                   .contains(where: { stroke.flags | $0.flags.rawValue == slot.flags }) { add(.workspace) }
             }
           } catch { unresolved.insert(row.id) }
         }

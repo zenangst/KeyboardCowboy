@@ -86,10 +86,12 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     ["windowID": 1, "fields": ["title"], "workflowID": NSNull()],
     ["windowID": 1, "fields": ["title"], "unexpected": true],
   ] {
-    #expect(try selectorWireReply("window.details", version: version, fields: fields, at: endpoint).error == .invalidRequest)
+    #expect(try selectorWireReply("window.details", version: version, fields: fields, at: endpoint)
+      .error == .invalidRequest)
   }
   let valid: [String: Any] = ["windowID": 1, "fields": ["title"]]
-  #expect(try selectorWireReply("window.details", version: version + 1, fields: valid, at: endpoint).error == .protocolMismatch)
+  #expect(try selectorWireReply("window.details", version: version + 1, fields: valid, at: endpoint)
+    .error == .protocolMismatch)
   #expect(try selectorWireReply("window.get", version: version, fields: valid, at: endpoint).error == .invalidRequest)
 }
 
@@ -131,7 +133,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case 3: .init(id: id, fields: ["title": .null, "pid": .integer(42)])
     case 4: .init(id: id, fields: [:])
     default:
-      .init(id: id, fields: ["title": .string(String(repeating: "a", count: ServiceIPC.Method.windowDetails.responseLimit))])
+      .init(
+        id: id,
+        fields: ["title": .string(String(repeating: "a", count: ServiceIPC.Method.windowDetails.responseLimit))]
+      )
     }
   }) { status }
   defer { server.stop() }
@@ -151,7 +156,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case 2: .init(requestID: request.requestID, windowDetails: .init(id: 2, fields: ["id": .integer(1)]))
     case 3: .init(requestID: request.requestID, windowDetails: .init(id: 3, fields: ["id": .null]))
     case 4: .init(requestID: request.requestID, windowDetails: .init(id: 4, fields: ["pid": .integer(4)]))
-    case 5: .init(requestID: request.requestID, windowDetails: .init(id: 5, fields: ["id": .integer(5), "title": .null]))
+    case 5: .init(
+        requestID: request.requestID,
+        windowDetails: .init(id: 5, fields: ["id": .integer(5), "title": .null])
+      )
     case 6:
       .init(
         requestID: request.requestID, windowList: .init(windows: [], focusedWindowID: nil),
@@ -163,7 +171,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   defer { peer.cancel() }
 
   for id: UInt32 in [1, 2, 3, 4, 5, 6, 7] {
-    #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.windowDetails(id, fields: [.id], at: endpoint) }
+    #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.windowDetails(id, fields: [.id], at: endpoint)
+    }
   }
 }
 

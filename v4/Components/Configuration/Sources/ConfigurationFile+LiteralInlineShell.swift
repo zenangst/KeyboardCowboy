@@ -53,7 +53,8 @@ extension ConfigurationReader {
             let identity = Array(digest.prefix(16))
             let revision = UUID(uuid: (
               identity[0], identity[1], identity[2], identity[3], identity[4], identity[5], identity[6], identity[7],
-              identity[8], identity[9], identity[10], identity[11], identity[12], identity[13], identity[14], identity[15],
+              identity[8], identity[9], identity[10], identity[11], identity[12], identity[13], identity[14],
+              identity[15],
             ))
             var value = try encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))
             value.append(contentsOf: ",\"inlineShellRevision\":\"\(revision.uuidString)\"".utf8)
@@ -71,14 +72,24 @@ extension ConfigurationReader {
     return updated
   }
 
-  static func retainedUIElement(_ row: ConfigurationDocument.CommandRow, role: Command.UIElement.Role = .wildcard) -> Command.UIElement? {
+  static func retainedUIElement(
+    _ row: ConfigurationDocument.CommandRow,
+    role: Command.UIElement.Role = .wildcard
+  ) -> Command.UIElement? {
     guard row.kind == "uiElementCommand", let payload = row.legacyPayload else { return nil }
 
     let bytes = Data(payload.source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let envelope = try? jsonObject(bytes) as? [String: [String: Any]], envelope.count == 1,
           let fields = envelope["uiElementCommand"], Set(fields.keys) == ["meta", "predicates"],
-          let meta = fields["meta"] as? [String: Any], Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
+          let meta = fields["meta"] as? [String: Any], Set(meta.keys).isSubset(of: [
+            "id",
+            "name",
+            "enabled",
+            "delay",
+            "notification",
+            "variableName"
+          ]),
           let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
           Set(predicates[0].keys) == ["id", "kind", "compare", "properties", "value"],
           case let .uiElement(command) = parseCommandContent(kind: "uiElementCommand", payload: fields),

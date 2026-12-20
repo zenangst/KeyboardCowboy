@@ -20,7 +20,13 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     id: .max, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil,
   )
   let spaces = ServiceIPC.SpaceList(groups: [
-    .init(displayIdentifier: "Fixture", displayID: display.id, displayUUID: nil, currentSpaceID: space.id, spaces: [space]),
+    .init(
+      displayIdentifier: "Fixture",
+      displayID: display.id,
+      displayUUID: nil,
+      currentSpaceID: space.id,
+      spaces: [space]
+    ),
   ])
   let window = ServiceIPC.WindowList.Row(
     id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: true,

@@ -4,10 +4,15 @@ import Foundation
 import Testing
 
 @Test func peekReleasePolicyHandlesStageManagerAndHistory() throws {
-  let fixture = #"{"application":{"bundleIdentifier":"example.previous","bundleName":"Previous","path":"/Applications/Previous.app"},"action":"hide","modifiers":["background","hidden","onlyIfNotRunning","waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Old","enabled":false,"delay":2,"variableName":"result"}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.previous","bundleName":"Previous",\#
+  "path":"/Applications/Previous.app"},"action":"hide","modifiers":["background","hidden","onlyIfNotRunning",\#
+  "waitForAppToLaunch"],"meta":{"id":"saved-command","name":"Old","enabled":false,"delay":2,"variableName":"result"}}
+  """#
   let previous = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 
-  guard case .hide = Application.Executor.PeekReleaseAction.resolve(stageManagerEnabled: false, previous: previous) else {
+  guard case .hide = Application.Executor.PeekReleaseAction.resolve(stageManagerEnabled: false, previous: previous)
+  else {
     Issue.record("Disabled Stage Manager must hide")
     return
   }
@@ -19,7 +24,10 @@ import Testing
     Issue.record("Missing history must be a no-op")
     return
   }
-  guard case .open(let command) = Application.Executor.PeekReleaseAction.resolve(stageManagerEnabled: true, previous: previous) else {
+  guard case .open(let command) = Application.Executor.PeekReleaseAction.resolve(
+    stageManagerEnabled: true,
+    previous: previous
+  ) else {
     Issue.record("Enabled Stage Manager must open the supplied previous application")
     return
   }

@@ -5,11 +5,23 @@ private typealias Triggers = KeyboardTriggers
 private let app = "com.example.editor"
 private let shortcut = Triggers.Signature(keyCode: 12, flags: 0x100008)
 
-private func rule(_ id: String, apps: Set<String> = [], excluded: Set<String> = [], modes: Set<String> = [],
-                  groupEnabled: Bool = true, workflowEnabled: Bool = true) -> Triggers.Rule {
-  .init(workflowID: id, signature: shortcut, allowedBundleIdentifiers: apps,
-        disallowedBundleIdentifiers: excluded, modeIDs: modes,
-        isGroupEnabled: groupEnabled, isWorkflowEnabled: workflowEnabled)
+private func rule(
+  _ id: String,
+  apps: Set<String> = [],
+  excluded: Set<String> = [],
+  modes: Set<String> = [],
+  groupEnabled: Bool = true,
+  workflowEnabled: Bool = true
+) -> Triggers.Rule {
+  .init(
+    workflowID: id,
+    signature: shortcut,
+    allowedBundleIdentifiers: apps,
+    disallowedBundleIdentifiers: excluded,
+    modeIDs: modes,
+    isGroupEnabled: groupEnabled,
+    isWorkflowEnabled: workflowEnabled
+  )
 }
 
 @Test func matchesOnlyTheExactKeyCodeAndModifierBits() {
@@ -39,15 +51,20 @@ private func rule(_ id: String, apps: Set<String> = [], excluded: Set<String> = 
     rule("second-scoped", apps: [app], modes: ["second", "alternate"]),
     rule("second-global", modes: ["second"]),
   ])
-  #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["first", "second"]) == "second-scoped")
-  #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["second", "first"]) == "second-scoped")
+  #expect(matcher
+    .match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["first", "second"]) == "second-scoped")
+  #expect(matcher
+    .match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["second", "first"]) == "second-scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["alternate"]) == "second-scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["unrelated"]) == "ordinary")
 }
 
 @Test func lastEligibleRuleWinsAndDisabledRulesDoNotShadowIt() {
   let matcher = Triggers.Matcher(rules: [
-    rule("old"), rule("new"), rule("disabled-group", groupEnabled: false), rule("disabled-workflow", workflowEnabled: false),
+    rule("old"), rule("new"), rule("disabled-group", groupEnabled: false), rule(
+      "disabled-workflow",
+      workflowEnabled: false
+    ),
   ])
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app) == "new")
 }

@@ -46,7 +46,8 @@ func `App Focus creates the chosen target with supported window options`(bundleI
   }
 }
 
-@Test func `App Focus edits keep imported identity and hidden options and require review only for changes`() async throws {
+@Test func `App Focus edits keep imported identity and hidden options and require review only for changes`(
+) async throws {
   let imported = try await importAppFocus(adding: #""createNewWindow": false, "#)
   let approved = try await ConfigurationWriter.prepareEdit(in: imported) { file in
     try file.editWorkflow(at: address) {

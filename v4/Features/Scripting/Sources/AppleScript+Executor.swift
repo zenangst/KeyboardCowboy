@@ -46,7 +46,11 @@ public extension AppleScript {
 
       do {
         var errorDictionary: NSDictionary?
-        let appleScript = try AppleScriptRuntime.NSAppleScript(env, contentsOf: URL(filePath: filePath.path), error: &errorDictionary)
+        let appleScript = try AppleScriptRuntime.NSAppleScript(
+          env,
+          contentsOf: URL(filePath: filePath.path),
+          error: &errorDictionary
+        )
         try Task.checkCancellation()
         try appleScript.compileAndReturnError(&errorDictionary)
         try Task.checkCancellation()
@@ -96,8 +100,10 @@ public extension AppleScript {
       return result?.stringValue
     }
 
-    private func executeCached(_ script: AppleScriptRuntime.NSAppleScript,
-                               error: AutoreleasingUnsafeMutablePointer<NSDictionary?>?) throws -> String? {
+    private func executeCached(
+      _ script: AppleScriptRuntime.NSAppleScript,
+      error: AutoreleasingUnsafeMutablePointer<NSDictionary?>?
+    ) throws -> String? {
       let descriptor: AppleScriptRuntime.NSAppleEventDescriptor
       do {
         descriptor = try script.executeAndReturnError(error)

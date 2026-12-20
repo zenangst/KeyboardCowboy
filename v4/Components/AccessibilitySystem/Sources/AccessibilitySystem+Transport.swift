@@ -25,9 +25,15 @@ extension AccessibilitySystem {
 }
 
 extension AccessibilitySystem.Transport {
-  func roleAnd(_: String, of _: AccessibilitySystem.Handle) throws -> (AccessibilitySystem.Role, AccessibilitySystem.ReadValue)? { nil }
+  func roleAnd(
+    _: String,
+    of _: AccessibilitySystem.Handle
+  ) throws -> (AccessibilitySystem.Role, AccessibilitySystem.ReadValue)? { nil }
 
-  func readWithChildren(_: String, from _: AccessibilitySystem.Handle) throws -> (AccessibilitySystem.ReadValue?, [AccessibilitySystem.Handle])? {
+  func readWithChildren(
+    _: String,
+    from _: AccessibilitySystem.Handle
+  ) throws -> (AccessibilitySystem.ReadValue?, [AccessibilitySystem.Handle])? {
     nil
   }
 

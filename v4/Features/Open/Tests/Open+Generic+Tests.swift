@@ -12,7 +12,12 @@ private actor OpenRecorder {
   let recorder = OpenRecorder()
   let mock = Open.System.Mock(open: { await recorder.record($0, $1) })
   let generic = Open.Generic(environment: .testing)
-  let application = Open.TargetApplication(bundleIdentifier: "id", bundleName: "name", displayName: "display", path: "/Applications/Test.app")
+  let application = Open.TargetApplication(
+    bundleIdentifier: "id",
+    bundleName: "name",
+    displayName: "display",
+    path: "/Applications/Test.app"
+  )
   try await Open.System.Testing.$mock.withValue(mock) {
     try await generic.open("file:///tmp/a%20file", application: application)
     try await generic.open("https://example.com")

@@ -53,7 +53,13 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
     if variant == "ambiguousRow" {
       try workflow.commands.append(row(extra))
     } else {
-      workflow.commands.append(.init(id: "extra-step", name: "Extra step", isEnabled: nil, kind: nil, content: .application(extra)))
+      workflow.commands.append(.init(
+        id: "extra-step",
+        name: "Extra step",
+        isEnabled: nil,
+        kind: nil,
+        content: .application(extra)
+      ))
     }
   case "legacyPayload": workflow.commands[0].legacyPayload = .init(#"{"unknown":"value"}"#)
   default: break
@@ -61,7 +67,8 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
   file.configurations[0].groups[0].workflows = [workflow]
   if variant == "conflict" {
     file.configurations[0].groups[0].workflows.append(.init(
-      id: "conflict", name: "Conflict", isEnabled: true, commands: workflow.commands, keyboardActivation: workflow.keyboardActivation,
+      id: "conflict", name: "Conflict", isEnabled: true, commands: workflow.commands,
+      keyboardActivation: workflow.keyboardActivation,
     ))
   }
 
@@ -120,8 +127,14 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
     )
     workflow.commands = [
       .init(id: "peek", name: "Peek Row", isEnabled: true, kind: "applicationCommand", content: .application(peek)),
-      .init(id: "opaque", name: "Disabled legacy", isEnabled: false, kind: nil, content: .unsupported,
-            legacyPayload: .init(#"{"futureOption":true}"#)),
+      .init(
+        id: "opaque",
+        name: "Disabled legacy",
+        isEnabled: false,
+        kind: nil,
+        content: .unsupported,
+        legacyPayload: .init(#"{"futureOption":true}"#)
+      ),
     ]
   }
   let snapshot = try ConfigurationReader.parse(file.encoded())

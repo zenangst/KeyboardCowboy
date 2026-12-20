@@ -92,7 +92,12 @@ if revocationOnly {
   let stoppedCount = events
   driveRunLoop(seconds: 2)
   let passed = trustLost && status == .apiDisabled && !target.isTerminated && events == stoppedCount
-  report("Trust lost: \(trustLost); AX read status: \(status.rawValue); stop completed twice; callback quiet: \(events == stoppedCount)")
+  report(
+    """
+    Trust lost: \(trustLost); AX read status: \(status.rawValue); stop completed twice; callback quiet: \
+    \(events == stoppedCount)
+    """
+  )
   finish(passed ? 0 : 2)
 }
 
@@ -144,7 +149,8 @@ if terminationOnly {
   // Give the restored window and the spoken reopen cue time to settle.
   driveRunLoop(seconds: 5)
   let baselineStatus = AXUIElementGetAttributeValueCount(
-    replacementApp, kAXWindowsAttribute as CFString, &before)
+    replacementApp, kAXWindowsAttribute as CFString, &before
+  )
   guard baselineStatus == .success, before > 0 else {
     report("Inconclusive: the restored window is no longer readable.")
     finish(2)
@@ -156,7 +162,12 @@ if terminationOnly {
     report("Replacement callback: \(event)")
   }
   report("Observer restarted: TextEdit PID \(replacement.processIdentifier), \(before) AX windows.")
-  say("Observer restarted. Open a separate TextEdit window, switch focus to the original window, and leave both windows open.")
+  say(
+    """
+    Observer restarted. Open a separate TextEdit window, switch focus to the original window, and leave both windows \
+    open.
+    """
+  )
   driveRunLoop(seconds: 30)
   observer.stop()
   var after: CFIndex = 0

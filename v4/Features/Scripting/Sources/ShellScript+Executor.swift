@@ -26,7 +26,10 @@ extension ShellScript {
       for (index, process) in processes.enumerated() {
         try Task.checkCancellation()
         // A semicolon still launches the next command after a nonzero exit; the last status is reported.
-        if let pOutput = try execute(process, allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1) {
+        if let pOutput = try execute(
+          process,
+          allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1
+        ) {
           output.append(pOutput)
         }
       }

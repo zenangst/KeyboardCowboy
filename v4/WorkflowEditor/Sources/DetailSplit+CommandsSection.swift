@@ -71,7 +71,10 @@ extension DetailSplit {
     @State private var returnFocus: FocusTarget?
     @FocusState private var keyboardFocus: FocusTarget?
     @State private var removal: Removal?
-    @State private var notificationDraft: (revision: EditorConfiguration.RenameDraft, action: ConfigurationFile.NotificationAction)?
+    @State private var notificationDraft: (
+      revision: EditorConfiguration.RenameDraft,
+      action: ConfigurationFile.NotificationAction
+    )?
     @State private var kind: Command.WindowFocus.Kind = .moveFocusToNextWindowGlobal
     @State private var tiling: Command.WindowTiling.Kind = .left
     @State private var tidyRules: [WindowTidyFields.Item] = []
@@ -224,7 +227,10 @@ extension DetailSplit {
         self.returnFocus = nil
       }
       .task { refreshInputSources() }
-      .onReceive(DistributedNotificationCenter.default().publisher(for: .init(kTISNotifyEnabledKeyboardInputSourcesChanged as String))) { _ in
+      .onReceive(
+        DistributedNotificationCenter.default()
+          .publisher(for: .init(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
+      ) { _ in
         refreshInputSources()
       }
       .alert("Remove Command?", isPresented: Binding(
@@ -263,11 +269,13 @@ extension DetailSplit {
               if let action = editAction(command) {
                 editButton(for: command, action: action)
               }
-              if let shortcut = command.editableRunShortcut, UUID(uuidString: shortcut.shortcutIdentifier) != nil, command.legacyPayload != nil {
+              if let shortcut = command.editableRunShortcut, UUID(uuidString: shortcut.shortcutIdentifier) != nil,
+                 command.legacyPayload != nil {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               } else if case let .script(script) = command.content,
-                        (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil {
+                        (command.inlineShellRevision != nil && script.kind == .shellScript) || command
+                          .originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               }
@@ -357,7 +365,8 @@ extension DetailSplit {
         return { editOpen(command, commandID: row.id) }
       case let .application(command) where command.action == .peek:
         guard let draft = configuration.renameDraft(),
-              let peek = draft.snapshot.file?.editableKeyboardPeek(at: draft.address, commandID: row.id) else { return nil }
+              let peek = draft.snapshot.file?.editableKeyboardPeek(at: draft.address, commandID: row.id)
+        else { return nil }
 
         return { editApplication(.peek, command: peek, commandID: row.id) }
       case .application:
@@ -439,7 +448,9 @@ extension DetailSplit {
         Text("Read-only in Editor")
       case .dismissNotification: dismissNotificationDetails()
       case .openNotification: Text("Opens the first visible notification directly.")
-      case .openNotificationDetails: Text("Shows Options for the first visible notification, or opens it if there are no options.")
+      case .openNotificationDetails: Text(
+          "Shows Options for the first visible notification, or opens it if there are no options."
+        )
       case let .inputSource(value): commandDetails(value, inputSources: inputSources)
       case let .open(value): commandDetails(value)
       case let .application(value): commandDetails(value)
@@ -501,8 +512,17 @@ extension DetailSplit {
         case .windowManagement: WindowManagementFields(draft: $windowManagement, initialFocus: $keyboardFocus)
         case .windowSystem: WindowSystemFields(kind: $windowSystemKind, initialFocus: $keyboardFocus)
         case .text:
-          TextCommandFields(text: $input, mode: $textMode, insertsReturn: $textInsertsReturn, initialFocus: $keyboardFocus)
-        case .inputSource: inputSourceFields(selection: $inputSourceID, inputSources: inputSources, initialFocus: $keyboardFocus)
+          TextCommandFields(
+            text: $input,
+            mode: $textMode,
+            insertsReturn: $textInsertsReturn,
+            initialFocus: $keyboardFocus
+          )
+        case .inputSource: inputSourceFields(
+            selection: $inputSourceID,
+            inputSources: inputSources,
+            initialFocus: $keyboardFocus
+          )
         case .open:
           TextField("Destination", text: $input, prompt: Text("URL, file path, or $PASTEBOARD"))
             .focused($keyboardFocus, equals: .editor)
@@ -555,7 +575,8 @@ extension DetailSplit {
           UIElementButtonFields(property: $buttonProperty, value: $input, initialFocus: $keyboardFocus)
         case let .runShortcut(savedIdentifier):
           RunShortcutFields(
-            identifier: $input, variableName: $shortcutVariableName, savedIdentifier: savedIdentifier, initialFocus: $keyboardFocus,
+            identifier: $input, variableName: $shortcutVariableName, savedIdentifier: savedIdentifier,
+            initialFocus: $keyboardFocus,
           )
         case .repeatLastWorkflow:
           repeatLastWorkflowDetails()
@@ -810,7 +831,10 @@ extension DetailSplit {
       Task {
         defer { isReviewing = false }
         do {
-          let (revision, workflow) = try await configuration.reloadCommandDraft(draft.revision, commandID: draft.commandID)
+          let (revision, workflow) = try await configuration.reloadCommandDraft(
+            draft.revision,
+            commandID: draft.commandID
+          )
           guard let file = revision.snapshot.file else { throw ConfigurationWriter.SaveError.unsupportedSource }
 
           if draft.commandID == nil, hasStandaloneButton(workflow.commands) {
@@ -888,7 +912,11 @@ extension DetailSplit {
           case .windowManagement:
             guard let windowManagementKind else { throw ConfigurationWriter.SaveError.unsupportedWindowManagement }
 
-            try await configuration.saveWindowManagement(draft.revision, commandID: draft.commandID, kind: windowManagementKind)
+            try await configuration.saveWindowManagement(
+              draft.revision,
+              commandID: draft.commandID,
+              kind: windowManagementKind
+            )
           case .windowSystem:
             try await configuration.saveWindowSystem(draft.revision, commandID: draft.commandID, kind: windowSystemKind)
           case .text:
@@ -896,7 +924,11 @@ extension DetailSplit {
               draft.revision, commandID: draft.commandID, input: input, mode: textMode, actions: textActions,
             )
           case .inputSource:
-            try await configuration.saveInputSource(draft.revision, commandID: draft.commandID, inputSourceID: inputSourceID)
+            try await configuration.saveInputSource(
+              draft.revision,
+              commandID: draft.commandID,
+              inputSourceID: inputSourceID
+            )
           case let .open(savedReuse):
             try await configuration.saveOpenCommand(
               draft.revision, commandID: draft.commandID, path: input, application: application,
@@ -914,7 +946,8 @@ extension DetailSplit {
             guard let application else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
 
             try await configuration.saveApplicationCommand(
-              draft.revision, commandID: draft.commandID, action: action, application: application, modifiers: openAppModifiers,
+              draft.revision, commandID: draft.commandID, action: action, application: application,
+              modifiers: openAppModifiers,
             )
           case .appFocus:
             guard let bundleIdentifier = appFocus.bundleIdentifier else {
@@ -976,7 +1009,10 @@ extension DetailSplit {
       }
     }
 
-    private func addNotification(_ revision: EditorConfiguration.RenameDraft, action: ConfigurationFile.NotificationAction) {
+    private func addNotification(
+      _ revision: EditorConfiguration.RenameDraft,
+      action: ConfigurationFile.NotificationAction
+    ) {
       isSaving = true
       Task {
         defer { isSaving = false }

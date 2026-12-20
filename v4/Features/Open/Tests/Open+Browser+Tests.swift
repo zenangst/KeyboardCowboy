@@ -34,7 +34,12 @@ private final class BrowserRecorder: @unchecked Sendable {
     recorder.add("script:\(source.contains("tell application \"Display\"")):\(cancellation)")
     return "-1"
   }, raiseMatchingWindow: { _, _ in recorder.add("ax"); return false })
-  let app = Open.TargetApplication(bundleIdentifier: "browser.id", bundleName: "Name", displayName: "Display", path: "/Browser.app")
+  let app = Open.TargetApplication(
+    bundleIdentifier: "browser.id",
+    bundleName: "Name",
+    displayName: "Display",
+    path: "/Browser.app"
+  )
   await Open.System.Testing.$mock.withValue(mock) {
     await #expect(throws: Open.BrowserTabSearch.SearchError.couldNotFindOpenURL) {
       try await browser.open("https://example.com", application: app, checkCancellation: true)
@@ -58,7 +63,10 @@ private final class BrowserRecorder: @unchecked Sendable {
 
 @Test func browserLaunchesWhenApplicationIsNotRunning() async throws {
   let recorder = BrowserRecorder()
-  let mock = Open.System.Mock(openDefault: { recorder.add("default:\($0.absoluteString)"); return false }, firstRunningProcess: { _ in nil })
+  let mock = Open.System.Mock(
+    openDefault: { recorder.add("default:\($0.absoluteString)"); return false },
+    firstRunningProcess: { _ in nil }
+  )
   let browser = Open.Browser(environment: .testing, tabSearch: Open.BrowserTabSearch { _, _, _ in
     recorder.add("script"); return nil
   }, raiseMatchingWindow: { _, _ in recorder.add("ax"); return false })
@@ -77,7 +85,12 @@ private final class BrowserRecorder: @unchecked Sendable {
   let browser = Open.Browser(environment: .testing, tabSearch: Open.BrowserTabSearch { _, _, _ in
     recorder.add("script"); return nil
   }, raiseMatchingWindow: { _, _ in recorder.add("ax"); return false })
-  let app = Open.TargetApplication(bundleIdentifier: "browser.id", bundleName: "Browser", displayName: "Browser", path: "/Browser.app")
+  let app = Open.TargetApplication(
+    bundleIdentifier: "browser.id",
+    bundleName: "Browser",
+    displayName: "Browser",
+    path: "/Browser.app"
+  )
   try await Open.System.Testing.$mock.withValue(mock) {
     try await browser.open("https://example.com", application: app, checkCancellation: false)
   }

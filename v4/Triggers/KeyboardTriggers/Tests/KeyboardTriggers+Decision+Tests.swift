@@ -44,7 +44,13 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   ]
   var session = Triggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
   func down(_ key: Triggers.Signature, denying id: String? = nil) -> Triggers.Decision {
-    session.receiveDecision(key, at: .zero, frontmostBundleIdentifier: app, enabledModeIDs: ["m"], canRunWorkflow: { $0 != id })
+    session.receiveDecision(
+      key,
+      at: .zero,
+      frontmostBundleIdentifier: app,
+      enabledModeIDs: ["m"],
+      canRunWorkflow: { $0 != id }
+    )
   }
   #expect(down(a).match == .partial)
   #expect(down(b).match == .exact("app-leaf"))
@@ -65,16 +71,37 @@ func `retained global prefix follows focus only while its required modifier stay
   let x = Triggers.Signature(keyCode: 7, flags: fn)
   let apps: Set<String> = scoped ? ["first"] : []
   var session = Triggers.SequenceSession(matcher: .init(rules: [
-    .init(workflowID: "open", signature: root, allowedBundleIdentifiers: apps, continuation: [g], retainWhileModifierHeld: true),
-    .init(workflowID: "next", signature: root, allowedBundleIdentifiers: apps, continuation: [x], retainWhileModifierHeld: true),
-    .init(workflowID: "new-scope", signature: root, allowedBundleIdentifiers: ["second"], modeIDs: ["m"], continuation: [x], retainWhileModifierHeld: true),
+    .init(
+      workflowID: "open",
+      signature: root,
+      allowedBundleIdentifiers: apps,
+      continuation: [g],
+      retainWhileModifierHeld: true
+    ),
+    .init(
+      workflowID: "next",
+      signature: root,
+      allowedBundleIdentifiers: apps,
+      continuation: [x],
+      retainWhileModifierHeld: true
+    ),
+    .init(
+      workflowID: "new-scope",
+      signature: root,
+      allowedBundleIdentifiers: ["second"],
+      modeIDs: ["m"],
+      continuation: [x],
+      retainWhileModifierHeld: true
+    ),
     .init(workflowID: "standalone", signature: x),
   ]), timeout: .seconds(1))
   #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: "first") == .partial)
   #expect(session.receive(g, at: .zero, frontmostBundleIdentifier: "first") == .exact("open"))
   #expect(session.release(keyCode: g.keyCode) == .suppress)
   session.invalidateMatchingContext()
-  #expect(session.receive(x, at: .seconds(5), frontmostBundleIdentifier: "second", enabledModeIDs: ["m"]) == .exact(scoped ? "standalone" : "new-scope"))
+  #expect(session
+    .receive(x, at: .seconds(5), frontmostBundleIdentifier: "second", enabledModeIDs: ["m"]) ==
+    .exact(scoped ? "standalone" : "new-scope"))
   session.modifiersChanged(flags: 0)
   #expect(session.release(keyCode: x.keyCode) == .suppress)
   #expect(session.receive(x, at: .seconds(6), frontmostBundleIdentifier: "second") == .exact("standalone"))
@@ -92,8 +119,12 @@ func `a retained prefix ends on a miss or newly unavailable child`(revoke: Bool)
   ]), timeout: .seconds(1))
   #expect(session.receive(root, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   #expect(session.receive(leaf, at: .zero, frontmostBundleIdentifier: nil) == .exact("leaf"))
-  let next = session.receiveDecision(revoke ? leaf : other, at: .zero, frontmostBundleIdentifier: "changed",
-                                     canRunWorkflow: { $0 != "leaf" })
+  let next = session.receiveDecision(
+    revoke ? leaf : other,
+    at: .zero,
+    frontmostBundleIdentifier: "changed",
+    canRunWorkflow: { $0 != "leaf" }
+  )
   #expect(next.match == (revoke ? .unavailable : .exact("standalone")))
   #expect(next.disposition == .suppress && session.pendingChordCount == 0)
 }
@@ -120,17 +151,31 @@ func `a retained prefix ends on a miss or newly unavailable child`(revoke: Bool)
 
 @Test func `an owned prefix consumes an unavailable leaf but retries a genuine miss in root scope`() {
   let app = "example.editor"
-  let blocked = Triggers.Rule(workflowID: "unapproved", signature: a, allowedBundleIdentifiers: [app],
-                              continuation: [c], isAvailable: false)
-  let roots: [Triggers.Rule] = [.init(workflowID: "global", signature: c),
-                                .init(workflowID: "local", signature: c, allowedBundleIdentifiers: [app])]
+  let blocked = Triggers.Rule(
+    workflowID: "unapproved",
+    signature: a,
+    allowedBundleIdentifiers: [app],
+    continuation: [c],
+    isAvailable: false
+  )
+  let roots: [Triggers.Rule] = [
+    .init(workflowID: "global", signature: c),
+    .init(workflowID: "local", signature: c, allowedBundleIdentifiers: [app])
+  ]
   var session = Triggers.SequenceSession(matcher: .init(rules: roots + [blocked]), timeout: .seconds(1))
   #expect(session.receiveDecision(a, at: .zero, frontmostBundleIdentifier: app).disposition == .passThrough)
   let shadowed = Triggers.Rule(workflowID: "shadowed", signature: a, continuation: [c])
   session = .init(matcher: .init(rules: [shadowed, blocked]), timeout: .seconds(1))
   #expect(session.receiveDecision(a, at: .zero, frontmostBundleIdentifier: app).disposition == .passThrough)
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)
-  session = .init(matcher: .init(rules: roots + [shadowed, .init(workflowID: "available", signature: a, allowedBundleIdentifiers: [app], continuation: [b]), blocked]), timeout: .seconds(1))
+  session = .init(
+    matcher: .init(rules: roots + [
+      shadowed,
+      .init(workflowID: "available", signature: a, allowedBundleIdentifiers: [app], continuation: [b]),
+      blocked
+    ]),
+    timeout: .seconds(1)
+  )
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: app) == .partial)
   let leaf = session.receiveDecision(c, at: .zero, frontmostBundleIdentifier: app)
   #expect(leaf.match == .unavailable && leaf.disposition == .suppress && session.pendingChordCount == 0)
@@ -153,7 +198,10 @@ func `matched keys use the rule passthrough policy`(passthrough: Bool) {
   let completion = session.receiveDecision(b, at: .zero, frontmostBundleIdentifier: nil)
   #expect(prefix.match == .partial)
   #expect(completion.match == .exact("sequence"))
-  #expect([prefix.disposition, completion.disposition] == Array(repeating: passthrough ? .passThrough : .suppress, count: 2))
+  #expect([prefix.disposition, completion.disposition] == Array(
+    repeating: passthrough ? .passThrough : .suppress,
+    count: 2
+  ))
 }
 
 @Test func `each key uses the winning rule and mismatch uses the fresh match`() {

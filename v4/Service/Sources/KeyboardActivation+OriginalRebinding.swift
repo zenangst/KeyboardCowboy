@@ -45,13 +45,26 @@ extension KeyboardActivation {
 
     mutating func cancelRepeat() { repeating = nil }
 
-    mutating func observeInactivePress(_ key: PeekKey, mode: LegacyUserModeState.Key, generation: UUID, bundle: String) {
+    mutating func observeInactivePress(
+      _ key: PeekKey,
+      mode: LegacyUserModeState.Key,
+      generation: UUID,
+      bundle: String
+    ) {
       observed[key] = (mode, generation, bundle)
     }
 
-    mutating func observeForwardedPress(_ input: MachPortSystem.InterceptedEvent, bundle: String?, modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil, eligible: @autoclosure () -> Bool) {
+    mutating func observeForwardedPress(
+      _ input: MachPortSystem.InterceptedEvent,
+      bundle: String?,
+      modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil,
+      eligible: @autoclosure () -> Bool
+    ) {
       guard let physical = PeekKey(input), let bundle,
-            let signature = KeyboardTriggers.Signature(eventKeyCode: input.logicalKeyCode, flags: input.event.flags.rawValue),
+            let signature = KeyboardTriggers.Signature(
+              eventKeyCode: input.logicalKeyCode,
+              flags: input.event.flags.rawValue
+            ),
             let route = forwarded[signature], route.matchesScope(bundle), eligible() else { return }
 
       if let mode = inactive[signature] {
@@ -80,7 +93,10 @@ extension KeyboardActivation {
     }
 
     @MainActor mutating func receive(
-      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil, mayBegin: @autoclosure () -> Bool,
+      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, modeActivation: ((
+        LegacyUserModeState.Key,
+        Bool
+      ) -> UUID?)? = nil, mayBegin: @autoclosure () -> Bool,
     ) -> Disposition {
       guard !secure else {
         lostStream()
@@ -115,8 +131,16 @@ extension KeyboardActivation {
         }
 
         // v3 consumes the physical repeat and dispatches one tagged down, never a tap.
-        let poster = MachPortSystem.KeyboardEventPoster(eventSource: input.eventSource, syntheticSignature: KeyboardActivation.syntheticSignature)
-        guard let repeatDown = try? poster.createEvent(keyCode: key.code, action: .down, flags: .init(rawValue: key.flags), isRepeat: true) else { return .suppress }
+        let poster = MachPortSystem.KeyboardEventPoster(
+          eventSource: input.eventSource,
+          syntheticSignature: KeyboardActivation.syntheticSignature
+        )
+        guard let repeatDown = try? poster.createEvent(
+          keyCode: key.code,
+          action: .down,
+          flags: .init(rawValue: key.flags),
+          isRepeat: true
+        ) else { return .suppress }
 
         return .dispatchRepeat(repeatDown)
       }
@@ -124,12 +148,16 @@ extension KeyboardActivation {
       if held[physical]?.dispatchesRepeat == true { return .suppress }
       held.removeValue(forKey: physical)
       guard event.type == .keyDown, let bundle, !bundle.isEmpty,
-            let signature = KeyboardTriggers.Signature(eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags.rawValue) else { return .unhandled }
+            let signature = KeyboardTriggers.Signature(
+              eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode),
+              flags: event.flags.rawValue
+            ) else { return .unhandled }
 
       // A timed leader can stay down longer than the ordinary sequence timeout.
       if prefixKeys.contains(signature) { pressedPrefixes[physical] = (signature, bundle) }
       guard let matches = matchingRoutes(signature, bundle: bundle),
-            matches.count == 1, let route = matches.first, let replacement = route.replacement, mayBegin() else { return .unhandled }
+            matches.count == 1, let route = matches.first, let replacement = route.replacement,
+            mayBegin() else { return .unhandled }
 
       if let keys = route.guardedPrecedingKeys, pressedPrefixes.values.contains(where: { prefix in
         prefix.bundle == bundle && keys.contains { $0.signature == prefix.signature }

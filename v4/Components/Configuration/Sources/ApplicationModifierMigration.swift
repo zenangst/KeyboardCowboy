@@ -18,7 +18,12 @@ enum ApplicationModifierMigration {
     return LegacyJSON(String(decoding: updated, as: UTF8.self))
   }
 
-  private static func replacement(in application: Range<Int>, data: Data, scanner: inout Scanner, canonical: Bool) throws -> Replacement? {
+  private static func replacement(
+    in application: Range<Int>,
+    data: Data,
+    scanner: inout Scanner,
+    canonical: Bool
+  ) throws -> Replacement? {
     guard let fields = scanner.object(in: application), let range = fields["modifiers"],
           let names = try? JSONDecoder().decode([String].self, from: data.subdata(in: range)),
           names.contains("addToStage") else { return nil }
@@ -69,9 +74,14 @@ enum ApplicationModifierMigration {
                   let kinds = scanner.object(in: content), kinds.count == 1 else { continue }
 
             if let wrapper = kinds["application"], let app = scanner.object(in: wrapper)?["_0"],
-               let edit = try replacement(in: app, data: data, scanner: &scanner, canonical: true) { edits.append(edit) }
-            guard let kind = fields["kind"], (try? JSONDecoder().decode(String.self, from: data.subdata(in: kind))) == "applicationCommand",
-                  let raw = fields["legacyPayload"], let original = try? JSONDecoder().decode(LegacyJSON.self, from: data.subdata(in: raw)),
+               let edit = try replacement(in: app, data: data, scanner: &scanner, canonical: true) { edits.append(edit)
+            }
+            guard let kind = fields["kind"],
+                  (try? JSONDecoder().decode(String.self, from: data.subdata(in: kind))) == "applicationCommand",
+                  let raw = fields["legacyPayload"], let original = try? JSONDecoder().decode(
+                    LegacyJSON.self,
+                    from: data.subdata(in: raw)
+                  ),
                   let updated = try archive(original) else { continue }
 
             try edits.append((raw, JSONEncoder().encode(updated)))
@@ -79,13 +89,22 @@ enum ApplicationModifierMigration {
                Scanner.hasUniqueObjectKeys(in: Data(original.source.utf8)),
                let envelope = try? JSONSerialization.jsonObject(with: Data(updated.source.utf8)) as? [String: Any],
                let app = envelope["applicationCommand"] as? [String: Any], app["action"] as? String == "peek",
-               case let .application(peek) = ConfigurationReader.parseCommandContent(kind: "applicationCommand", payload: app) {
-              try edits.append((content, JSONEncoder().encode(ConfigurationDocument.CommandRow.Content.application(peek))))
+               case let .application(peek) = ConfigurationReader.parseCommandContent(
+                 kind: "applicationCommand",
+                 payload: app
+               ) {
+              try edits.append((
+                content,
+                JSONEncoder().encode(ConfigurationDocument.CommandRow.Content.application(peek))
+              ))
               needsReview = true
             }
           }
           if edits.count != initialCount,
-             let saved = try? JSONDecoder().decode(ConfigurationDocument.Workflow.self, from: data.subdata(in: workflow)),
+             let saved = try? JSONDecoder().decode(
+               ConfigurationDocument.Workflow.self,
+               from: data.subdata(in: workflow)
+             ),
              saved.hasExplicitActivation { needsReview = true }
         }
       }

@@ -89,7 +89,12 @@ struct ConfigurationUIElementButtonAuthoringTests {
     let command = try #require(row.editableUIElementButton)
     let unchanged = try await Self.saveButton(in: approved, commandID: row.id, value: command.value)
     #expect(unchanged.document.source == approved.source)
-    let edit = try await Self.saveButton(in: approved, commandID: row.id, property: .identifier, value: "button.confirm")
+    let edit = try await Self.saveButton(
+      in: approved,
+      commandID: row.id,
+      property: .identifier,
+      value: "button.confirm"
+    )
 
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }
@@ -121,7 +126,12 @@ struct ConfigurationUIElementButtonAuthoringTests {
   private static func snapshot(
     commands: [ConfigurationDocument.CommandRow] = [], assigned: Bool = false,
   ) throws -> ConfigurationDocument {
-    var workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Workflow", isEnabled: true, commands: commands)
+    var workflow = ConfigurationDocument.Workflow(
+      id: address.workflowID,
+      name: "Workflow",
+      isEnabled: true,
+      commands: commands
+    )
     if assigned {
       workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])
       workflow.applicationActivationBundleID = "com.example.App"
@@ -130,13 +140,15 @@ struct ConfigurationUIElementButtonAuthoringTests {
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
     let file = ConfigurationFile(
-      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])], requiresActivationReview: false,
+      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }
 
   private static func saveButton(
-    in snapshot: ConfigurationDocument, commandID: String? = nil, property: Command.UIElement.Property = .title, value: String,
+    in snapshot: ConfigurationDocument, commandID: String? = nil, property: Command.UIElement.Property = .title,
+    value: String,
   ) async throws -> ConfigurationWriter.Edit {
     try await ConfigurationWriter.prepareEdit(in: snapshot) {
       try $0.setUIElementButton(at: address, commandID: commandID, property: property, value: value)

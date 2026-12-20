@@ -38,7 +38,10 @@ import Testing
   let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
     if commandChanged {
       try file.setMenuBar(
-        at: draft.address, commandID: row.id, tokens: [.menuItem(name: "File"), .menuItems(name: "Open…", fallbackName: "Cafe\u{301}")],
+        at: draft.address, commandID: row.id, tokens: [
+          .menuItem(name: "File"),
+          .menuItems(name: "Open…", fallbackName: "Cafe\u{301}")
+        ],
         application: nil,
       )
     } else {
@@ -69,7 +72,10 @@ import Testing
   await observer.value
 }
 
-@MainActor private func waitForMenuBarRevision(_ revision: ConfigurationDocument, in configuration: EditorConfiguration) async throws {
+@MainActor private func waitForMenuBarRevision(
+  _ revision: ConfigurationDocument,
+  in configuration: EditorConfiguration
+) async throws {
   let deadline = ContinuousClock.now + .seconds(3)
   while configuration.document?.source != revision.source, ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(20))

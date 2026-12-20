@@ -3,7 +3,12 @@ import OpenFeature
 import Testing
 
 private func application(_ id: String) -> Open.TargetApplication {
-  Open.TargetApplication(bundleIdentifier: id, bundleName: "Name", displayName: "Display", path: "/Applications/App.app")
+  Open.TargetApplication(
+    bundleIdentifier: id,
+    bundleName: "Name",
+    displayName: "Display",
+    path: "/Applications/App.app"
+  )
 }
 
 @Test(arguments: [

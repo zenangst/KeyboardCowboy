@@ -4,7 +4,9 @@ import Testing
 import WorkspacesFeature
 
 private typealias Saved = Workspaces.SavedCommand
-private let metadata = #"{"id":"outer","name":"Layout","enabled":false,"delay":40,"notification":"capsule","variableName":"layout"}"#
+private let metadata = #"""
+{"id":"outer","name":"Layout","enabled":false,"delay":40,"notification":"capsule","variableName":"layout"}
+"""#
 private let workspace = """
 {"id":"target","applications":[{"bundleIdentifier":"com.example.one","options":["onlyWhenRunning"]},
   {"bundleIdentifier":"com.example.two"}],"tiling":"arrangeDynamicQuarters","hideOtherApps":true,
@@ -57,8 +59,14 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
     return
   }
 
-  #expect(saved.meta == .init(delay: 40, id: "outer", name: "Layout", isEnabled: false,
-                              notification: .capsule, variableName: "layout"))
+  #expect(saved.meta == .init(
+    delay: 40,
+    id: "outer",
+    name: "Layout",
+    isEnabled: false,
+    notification: .capsule,
+    variableName: "layout"
+  ))
   #expect(command.id == "target")
   #expect(command.appToggleModifiers == ["r@", "$"])
   #expect(command.defaultForDynamicWorkspace)

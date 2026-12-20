@@ -31,7 +31,8 @@ extension SidebarSplit {
         "Couldn’t import saved key bindings",
         isPresented: Binding(
           get: { importError != nil },
-          set: { if !$0 { importError = nil } }),
+          set: { if !$0 { importError = nil } }
+        ),
       ) {
         Button("OK") { importError = nil }
       } message: { Text(importError ?? "") }
@@ -78,9 +79,10 @@ extension SidebarSplit {
                 Task {
                   do {
                     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-                    try await configuration.saveRevision(draft.snapshot, while: { configuration.matches(draft) }) { file in
-                      try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
-                    }
+                    try await configuration
+                      .saveRevision(draft.snapshot, while: { configuration.matches(draft) }) { file in
+                        try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
+                      }
                     guard let before = draft.snapshot.file, let saved = configuration.groupEditingSnapshot,
                           saved.source != draft.snapshot.source, let after = saved.file else { return }
 
@@ -89,10 +91,26 @@ extension SidebarSplit {
 
                     var sections: [String] = []
                     if !groups.triggers.isEmpty {
-                      sections.append(String(localized: "Choose “Import Original Keyboard Triggers” in these groups:\n\(groups.triggers.joined(separator: "\n"))"))
+                      sections
+                        .append(
+                          String(
+                            localized: """
+                            Choose “Import Original Keyboard Triggers” in these \
+                            groups:\n\(groups.triggers.joined(separator: "\n"))
+                            """
+                          )
+                        )
                     }
                     if !groups.scripts.isEmpty {
-                      sections.append(String(localized: "After configuration approval, review keyboard access separately for scripts or Shortcuts in these groups:\n\(groups.scripts.joined(separator: "\n"))"))
+                      sections
+                        .append(
+                          String(
+                            localized: """
+                            After configuration approval, review keyboard access separately for scripts or Shortcuts \
+                            in these groups:\n\(groups.scripts.joined(separator: "\n"))
+                            """
+                          )
+                        )
                     }
                     if !sections.isEmpty { reviewMessage = sections.joined(separator: "\n\n") }
                   } catch { importError = error.localizedDescription }
@@ -115,8 +133,14 @@ extension SidebarSplit {
                     try await configuration.saveRevision(draft.snapshot, while: {
                       configuration.matches(draft) && (try? store.load(from: url)) == snapshot
                     }) { file in
-                      try file.importHeldKeyBindings(source: mapping.sourceKeyCode, bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
-                                                     enabled: mapping.isEnabled, in: draft.configurationID, groupID: group.id, layout: layout)
+                      try file.importHeldKeyBindings(
+                        source: mapping.sourceKeyCode,
+                        bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
+                        enabled: mapping.isEnabled,
+                        in: draft.configurationID,
+                        groupID: group.id,
+                        layout: layout
+                      )
                     }
                   } catch { importError = error.localizedDescription }
                 }

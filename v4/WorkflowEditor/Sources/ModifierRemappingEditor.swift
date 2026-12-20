@@ -36,15 +36,28 @@ struct ModifierRemappingEditor: View {
           Toggle("Use the Tab / Fn remap", isOn: rule.isEnabled)
           TextField("Tap output keycode (0–50)", value: rule.tapKeyCode, format: .number)
           TextField("Tap window (ms)", value: rule.tapMilliseconds, format: .number)
-          Text("Hold → Fn. Keyboard events are translated before workflows match, and unconsumed events reach the active app. The v3 hold value (\(rule.wrappedValue.holdMilliseconds) ms) is not a chord delay. Hardware or system-reserved keys that never reach the session tap cannot be remapped.")
+          Text(
+            """
+            Hold → Fn. Keyboard events are translated before workflows match, and unconsumed events reach the active \
+            app. The v3 hold value (\(rule.wrappedValue.holdMilliseconds) ms) is not a chord delay. Hardware or \
+            system-reserved keys that never reach the session tap cannot be remapped.
+            """
+          )
         } else {
           Button("Add Tab / Fn Remap") { workflowHold = .init() }
         }
-        Text("Save the rule and enable Remapping in the Service menu. Changes to the saved rule take effect automatically.")
-          .foregroundStyle(.secondary)
+        Text(
+          "Save the rule and enable Remapping in the Service menu. Changes to the saved rule take effect automatically."
+        )
+        .foregroundStyle(.secondary)
       }.disabled(saved == nil)
       Section("Supported remap") {
-        Text("Tap Escape to send Escape; hold it for Left Control. Caps Lock works only if macOS already sends Escape for it.")
+        Text(
+          """
+          Tap Escape to send Escape; hold it for Left Control. Caps Lock works only if macOS already sends Escape for \
+          it.
+          """
+        )
         if !hasMappingDraft || !hasSupportedKeys {
           Button(hasMappingDraft ? "Replace Draft with Escape Preset" : "Use Escape Preset") {
             draft = Self.escapePreset
@@ -67,16 +80,22 @@ struct ModifierRemappingEditor: View {
           }
         }
         HStack {
-          Text(destination == .tap ? "Choose a tap key" : destination == .hold ? "Choose a hold modifier" : "Choose a source key")
-            .font(.headline)
+          Text(
+            destination == .tap ? "Choose a tap key" : destination == .hold ? "Choose a hold modifier" :
+              "Choose a source key"
+          )
+          .font(.headline)
           Spacer()
           Button("Cancel") { destination = nil }
             .opacity(destination == nil ? 0 : 1)
             .disabled(destination == nil)
             .accessibilityHidden(destination == nil)
         }
-        Text(destination == nil ? "Select a key to inspect or edit its mapping." : "The keyboard shows original key legends while choosing.")
-          .foregroundStyle(.secondary)
+        Text(
+          destination == nil ? "Select a key to inspect or edit its mapping." :
+            "The keyboard shows original key legends while choosing."
+        )
+        .foregroundStyle(.secondary)
         ModifierKeyboardDiagram(
           geometry: geometryOverride ?? detectedGeometry ?? .ansi,
           layout: layout, selected: selectedKey,
@@ -96,7 +115,10 @@ struct ModifierRemappingEditor: View {
         Button("Reload from Disk") { reload(discardDraft: true) }
         Spacer()
         Button("Save") { save() }
-          .disabled(saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || workflowHold?.isValid == false || destination != nil)
+          .disabled(
+            saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || workflowHold?
+              .isValid == false || destination != nil
+          )
       }
     }
     .formStyle(.grouped)
@@ -127,13 +149,23 @@ struct ModifierRemappingEditor: View {
           .disabled(!hasSupportedKeys && !draft.isEnabled)
         if let window = Binding($draft.tapMilliseconds) {
           TextField("Tap window (ms)", value: window, format: .number)
-          Text("v3 schedules Control 10 ms before this window ends. Once Control is delivered, releasing Escape will not also tap. The declared hold value (\(draft.holdMilliseconds) ms) is preserved.")
+          Text(
+            """
+            v3 schedules Control 10 ms before this window ends. Once Control is delivered, releasing Escape will not \
+            also tap. The declared hold value (\(draft.holdMilliseconds) ms) is preserved.
+            """
+          )
         } else {
           TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
         }
         if hasSupportedKeys, draft.tapMilliseconds == nil {
-          Text("Release before the threshold to tap. Pressing another key starts the hold immediately. v3 used separate tap and hold timings.")
-            .foregroundStyle(.secondary)
+          Text(
+            """
+            Release before the threshold to tap. Pressing another key starts the hold immediately. v3 used separate \
+            tap and hold timings.
+            """
+          )
+          .foregroundStyle(.secondary)
           Button("Use v3 Escape Timings and Source Flags") {
             let enabled = draft.isEnabled
             draft = Self.escapePreset
@@ -164,7 +196,8 @@ struct ModifierRemappingEditor: View {
     }
   }
 
-  private var hasEdits: Bool { (hasMappingDraft ? draft : nil) != saved?.document.mapping || workflowHold != saved?.document.workflowHold }
+  private var hasEdits: Bool {
+    (hasMappingDraft ? draft : nil) != saved?.document.mapping || workflowHold != saved?.document.workflowHold }
   private var hasSupportedKeys: Bool {
     draft.source == Self.escapePreset.source && draft.tapKeyCode == Self.escapePreset.tapKeyCode
       && draft.resolvedHoldModifier == Self.escapePreset.resolvedHoldModifier
@@ -236,7 +269,11 @@ struct ModifierRemappingEditor: View {
     guard let saved, !changedOnDisk, loadError == nil else { return }
 
     do {
-      self.saved = try Store.save(Document(mapping: hasMappingDraft ? draft : nil, workflowHold: workflowHold), replacing: saved, at: url)
+      self.saved = try Store.save(
+        Document(mapping: hasMappingDraft ? draft : nil, workflowHold: workflowHold),
+        replacing: saved,
+        at: url
+      )
       saveError = nil
     } catch {
       saveError = error.localizedDescription
@@ -271,7 +308,12 @@ struct ModifierRemappingEditor: View {
       case .escape:
         draft = Self.escapePreset
       case let .modifier(modifier):
-        draft = Document.Mapping(isEnabled: false, modifier: modifier, tapKeyCode: Source.escape.keyCode, holdMilliseconds: 200)
+        draft = Document.Mapping(
+          isEnabled: false,
+          modifier: modifier,
+          tapKeyCode: Source.escape.keyCode,
+          holdMilliseconds: 200
+        )
       }
     }
     switch destination {

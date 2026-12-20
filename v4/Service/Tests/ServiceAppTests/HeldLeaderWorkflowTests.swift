@@ -14,7 +14,13 @@ struct HeldLeaderWorkflowTests {
     let root = KeyboardTriggers.Signature(keyCode: 32, flags: 0)
     let leaf = KeyboardTriggers.Signature(keyCode: 8, flags: 0)
     var matcher = KeyboardActivation.MatchingSession(rules: [
-      .init(workflowID: "row", signature: root, continuation: [leaf], holdDuration: .milliseconds(100), leaderKey: true),
+      .init(
+        workflowID: "row",
+        signature: root,
+        continuation: [leaf],
+        holdDuration: .milliseconds(100),
+        leaderKey: true
+      ),
     ])
     #expect(matcher.decide(root, at: .zero, pid: 42, bundleID: nil).match == .partial)
     #expect(matcher.decide(leaf, at: .milliseconds(99), pid: 42, bundleID: nil).match == .noMatch)
@@ -35,9 +41,17 @@ struct HeldLeaderWorkflowTests {
     let other = [("j", "j"), ("k", "k"), ("f", "0"), ("v", "0")]
     let archived = [(String(labels[0]), "2")] + other
     let workflows = archived.map { key, output in
-      #"{"id":"row-\#(key)","name":"Example","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"\#(leader)"},{"key":"\#(key)"}],"allowRepeat":false,"holdDuration":0.08,"keepLastPartialMatch":true}},"commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(output)"}]}}},"meta":{"id":"step-\#(key)","name":"Send","enabled":true}}}]}"#
+      #"""
+      {"id":"row-\#(key)","name":"Example","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"\#(leader)"},\#
+      {"key":"\#(key)"}],"allowRepeat":false,"holdDuration":0.08,"keepLastPartialMatch":true}},\#
+      "commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,\#
+      "keyboardShortcuts":[{"key":"\#(output)"}]}}},"meta":{"id":"step-\#(key)","name":"Send","enabled":true}}}]}
+      """#
     }
-    let source = #"[{"id":"c","name":"Example","userModes":[],"groups":[{"id":"original","name":"Original","workflows":[\#(workflows.joined(separator: ","))]},{"id":"more","name":"More","workflows":[]}]}]"#
+    let source = #"""
+    [{"id":"c","name":"Example","userModes":[],"groups":[{"id":"original","name":"Original",\#
+    "workflows":[\#(workflows.joined(separator: ","))]},{"id":"more","name":"More","workflows":[]}]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -54,44 +68,85 @@ struct HeldLeaderWorkflowTests {
         let (key, output) = archived[index]
         let code = try #require(layout.keyCode(for: key)), target = try #require(layout.keyCode(for: output))
         let flags = CGEventFlags.maskNonCoalesced.rawValue
-        let marker = #"{"keys":[{"display":"\#(leader)","code":\#(root),"flags":\#(flags)},{"display":"\#(key)","code":\#(code),"flags":\#(flags)}],"replacement":{"display":"\#(output)","code":\#(target),"flags":\#(flags)}}"#
-        file.configurations[0].groups[0].workflows[index].reviewedQuoteLayerTap = try JSONDecoder().decode(ConfigurationFile.ImportedKeyboardRoute.self, from: Data(marker.utf8))
+        let marker = #"""
+        {"keys":[{"display":"\#(leader)","code":\#(root),"flags":\#(flags)},{"display":"\#(key)","code":\#(code),\#
+        "flags":\#(flags)}],"replacement":{"display":"\#(output)","code":\#(target),"flags":\#(flags)}}
+        """#
+        file.configurations[0].groups[0].workflows[index].reviewedQuoteLayerTap = try JSONDecoder().decode(
+          ConfigurationFile.ImportedKeyboardRoute.self,
+          from: Data(marker.utf8)
+        )
       }
     }
     let layerURL = url.appendingPathExtension("layer.json")
-    let layer = ModifierRemapping.LayerDocument(mapping: .init(isEnabled: true, sourceKeyCode: root, holdMilliseconds: 200,
-                                                               bindings: zip(inputs, keypad).map { .init(sourceKeyCode: $0, targetKeyCode: $1) }))
+    let layer = ModifierRemapping.LayerDocument(mapping: .init(
+      isEnabled: true,
+      sourceKeyCode: root,
+      holdMilliseconds: 200,
+      bindings: zip(inputs, keypad).map { .init(sourceKeyCode: $0, targetKeyCode: $1) }
+    ))
     let archivedData = try JSONEncoder().encode(layer)
     try archivedData.write(to: layerURL, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: layerURL) }
     let mapping = try #require(try ModifierRemapping.LayerDocumentStore.load(from: layerURL).document.mapping)
-    try file.importHeldKeyBindings(source: mapping.sourceKeyCode, bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
-                                   enabled: mapping.isEnabled, in: "c", groupID: "more", layout: layout)
+    try file.importHeldKeyBindings(
+      source: mapping.sourceKeyCode,
+      bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
+      enabled: mapping.isEnabled,
+      in: "c",
+      groupID: "more",
+      layout: layout
+    )
     let rows = file.configurations[0].groups.flatMap(\.workflows)
     #expect(file.configurations[0].groups.map(\.workflows.count) == [5, 8])
-    #expect(rows[0].id == "row-\(labels[0])" && rows[0].commands[0].id == "step-\(labels[0])" && rows[0].commands[0].legacyPayload != nil)
+    #expect(rows[0].id == "row-\(labels[0])" && rows[0].commands[0].id == "step-\(labels[0])" && rows[0].commands[0]
+      .legacyPayload != nil)
     #expect(rows.compactMap { $0.commands.first?.editableKeyboardSequence?.keys.first?.keyCode } == keypad)
     #expect(file.requiresActivationReview && file.migratedLayerSource == root)
     #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardSequence) {
-      try file.importHeldKeyBindings(source: root, bindings: [(leaf, 83)], enabled: true, in: "c", groupID: "more", layout: layout)
+      try file.importHeldKeyBindings(
+        source: root,
+        bindings: [(leaf, 83)],
+        enabled: true,
+        in: "c",
+        groupID: "more",
+        layout: layout
+      )
     }
 
     file.requiresActivationReview = false
     let document = try ConfigurationReader.parse(JSONEncoder().encode(file))
-    let target = try #require(NSWorkspace.shared.runningApplications.first { $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
+    let target = try #require(NSWorkspace.shared.runningApplications
+      .first { $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
     var context: MachPortSystem.EventTap.Context?
     var replayed: [CGEventType] = []
     var secure = true
-    let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-            operations: .init(start: { _, _, tap in context = tap; return tap }, stop: { _, _, _ in }))
-    }, frontmost: { target }, canPost: { true }, hasAccess: { true }, secureInput: { secure }, postReplay: { event, pid in
-      #expect(event.getIntegerValueField(.keyboardEventKeycode) == root && pid == target.processIdentifier)
-      replayed.append(event.type)
-    })
-    let host = ModifierRemapRuntime.Host(hasAccess: { true }, secureInput: { false }, keyHeld: { _ in false },
-                                         frontmost: { ModifierRemapRuntime.target(for: target) }, notifications: .init(),
-                                         postSystem: { _, _ in Issue.record("Unexpected modifier output") })
+    let keyboard = KeyboardActivation(
+      makeRemapTap: { signature, handler, disrupted in
+        .init(
+          syntheticSignature: signature,
+          handler: handler,
+          onDisruption: disrupted,
+          operations: .init(start: { _, _, tap in context = tap; return tap }, stop: { _, _, _ in })
+        )
+      },
+      frontmost: { target },
+      canPost: { true },
+      hasAccess: { true },
+      secureInput: { secure },
+      postReplay: { event, pid in
+        #expect(event.getIntegerValueField(.keyboardEventKeycode) == root && pid == target.processIdentifier)
+        replayed.append(event.type)
+      }
+    )
+    let host = ModifierRemapRuntime.Host(
+      hasAccess: { true },
+      secureInput: { false },
+      keyHeld: { _ in false },
+      frontmost: { ModifierRemapRuntime.target(for: target) },
+      notifications: .init(),
+      postSystem: { _, _ in Issue.record("Unexpected modifier output") }
+    )
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     var rule = ModifierRemapping.Document.WorkflowHold()
     rule.isEnabled = true
@@ -99,24 +154,37 @@ struct HeldLeaderWorkflowTests {
     defer { keyboard.stop(); runtime.stop() }
     var outputs: [UInt16] = []
     var dispatched: [String] = []
-    let runner = ServiceRunner(frontmostApplication: { target }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
-      guard case let .keyboardSequence(sequence) = action else {
-        Issue.record("Expected ordinary sent keystrokes")
-        return
-      }
+    let runner = ServiceRunner(
+      frontmostApplication: { target },
+      hasAccessibility: { true },
+      canPost: { true },
+      recordAction: { action in
+        guard case let .keyboardSequence(sequence) = action else {
+          Issue.record("Expected ordinary sent keystrokes")
+          return
+        }
 
-      if let key = sequence.keys.first { outputs.append(key.keyCode) }
-      else if let label = sequence.layoutPlayback?.keys.first?.label, let code = layout.keyCode(for: label) { outputs.append(UInt16(code)) }
-      else { Issue.record("Missing key output") }
-    }, openEditor: { Issue.record("Unexpected editor launch") })
+        if let key = sequence.keys.first { outputs.append(key.keyCode) }
+        else if let label = sequence.layoutPlayback?.keys.first?.label,
+                let code = layout.keyCode(for: label) { outputs.append(UInt16(code)) }
+        else { Issue.record("Missing key output") }
+      },
+      openEditor: { Issue.record("Unexpected editor launch") }
+    )
     defer { runner.stop() }
     func bind(_ document: ConfigurationDocument) {
       runner.loadConfiguration(document)
-      keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in }, run: { id, pid in
-        dispatched.append(id)
-        do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
-        catch { Issue.record(error) }
-      })
+      keyboard.replace(
+        from: document,
+        activeModeID: nil,
+        pressPeek: { _, _ in nil },
+        releasePeek: { _, _ in },
+        run: { id, pid in
+          dispatched.append(id)
+          do { #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded) }
+          catch { Issue.record(error) }
+        }
+      )
     }
     bind(document)
     let tap = try #require(context)
@@ -173,8 +241,12 @@ struct HeldLeaderWorkflowTests {
 
     // Disable and delete one archived continuation and one keypad continuation each.
     let accepted = dispatched
-    for (group, id, remove) in [("original", "row-j", false), ("original", "row-f", true),
-                                ("original", rows[0].id, false), ("more", rows[5].id, true)] {
+    for (group, id, remove) in [
+      ("original", "row-j", false),
+      ("original", "row-f", true),
+      ("original", rows[0].id, false),
+      ("more", rows[5].id, true)
+    ] {
       let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: group, workflowID: id)
       if remove { try file.removeWorkflow(at: address) }
       else { try file.setWorkflowEnabled(false, at: address) }

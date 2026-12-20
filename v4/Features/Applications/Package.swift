@@ -43,7 +43,15 @@ let package = Package(
     ),
     .testTarget(
       name: "ApplicationsFeatureTests",
-      dependencies: ["Commands", "UserSpace", "ApplicationSystem", "AppleScriptRuntime", "FileSystem", "ProcessSystem", "ApplicationsFeature"],
+      dependencies: [
+        "Commands",
+        "UserSpace",
+        "ApplicationSystem",
+        "AppleScriptRuntime",
+        "FileSystem",
+        "ProcessSystem",
+        "ApplicationsFeature"
+      ],
       path: "Tests",
     ),
   ],

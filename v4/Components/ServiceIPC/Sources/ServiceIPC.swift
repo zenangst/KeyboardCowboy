@@ -19,14 +19,20 @@ public enum ServiceIPC {
       public let tabOptedIn: Bool
       public let tabInactiveReason: TabInactiveReason?
       public enum TabOutcome: String, Codable, Sendable {
-        case noTabCallback, noInitialDown, rejectedStale, rejectedModifiers, rejectedTarget, rejectedBlocker, rejectedOwnership
+        case noTabCallback, noInitialDown, rejectedStale, rejectedModifiers, rejectedTarget, rejectedBlocker,
+             rejectedOwnership
         case claimed, cancelled, queued, dispatched, launchFailed
       }
 
       public let tabLastOutcome: TabOutcome?
 
-      public init(requested: Bool, tapEnabled: Bool, tabOptedIn: Bool, tabInactiveReason: TabInactiveReason?,
-                  tabLastOutcome: TabOutcome? = nil) {
+      public init(
+        requested: Bool,
+        tapEnabled: Bool,
+        tabOptedIn: Bool,
+        tabInactiveReason: TabInactiveReason?,
+        tabLastOutcome: TabOutcome? = nil
+      ) {
         self.requested = requested
         self.tapEnabled = tapEnabled
         self.tabOptedIn = tabOptedIn
@@ -41,7 +47,12 @@ public enum ServiceIPC {
     public let keyboardModeID: String?
     public var remapping: Remapping?
 
-    public init(serviceVersion: String, configuration: Configuration, hasSnapshot: Bool, keyboardModeID: String? = nil) {
+    public init(
+      serviceVersion: String,
+      configuration: Configuration,
+      hasSnapshot: Bool,
+      keyboardModeID: String? = nil
+    ) {
       self.serviceVersion = serviceVersion
       self.configuration = configuration
       self.hasSnapshot = hasSnapshot
@@ -252,20 +263,26 @@ public enum ServiceIPC {
       case .noConfigurationSnapshot: "The Service has not loaded a workflow configuration."
       case .responseTooLarge: "The response exceeds the Service limit. A submitted command may already have run."
       case .staleConfiguration: "Fix the configuration reload error before running workflows."
-      case .configurationMismatch: "The Service is not using the same saved configuration as the Editor. Wait for it to reload or open it with the default configuration."
-      case .editorWorkflowRequiresExternalContext: "This workflow needs context the Editor can’t provide. Use kc workflow run with the intended app frontmost."
+      case .configurationMismatch: """
+        The Service is not using the same saved configuration as the Editor. Wait for it to reload or open it with the \
+        default configuration.
+        """
+      case .editorWorkflowRequiresExternalContext:
+        "This workflow needs context the Editor can’t provide. Use kc workflow run with the intended app frontmost."
       case .activationReviewRequired: "Use a v4 configuration that has been approved for activation."
       case .workflowNotFound: "No saved workflow has that ID."
       case .ambiguousWorkflowID: "More than one saved workflow has that ID."
       case .workflowDisabled: "The workflow or its group is disabled."
       case .workflowsPaused: "Workflows are paused. Turn Workflows back on in the Keyboard Cowboy menu bar."
       case .unsupportedWorkflow: "The workflow contains an enabled command that is unsupported or invalid."
-      case .inlineShellApprovalRequired: "Review and approve each enabled inline shell command before running this workflow."
+      case .inlineShellApprovalRequired:
+        "Review and approve each enabled inline shell command before running this workflow."
       case .keyboardScriptApprovalRequired: "Review and approve this script’s saved keyboard shortcut."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
       case .accessibilityRequired: "Grant the v4 Service Accessibility permission to control windows or post keys."
       case .workflowFailed: "The Service could not complete the workflow."
-      case .workflowOutcomeUnknown: "The workflow outcome is unknown. It may still have run; do not retry automatically."
+      case .workflowOutcomeUnknown:
+        "The workflow outcome is unknown. It may still have run; do not retry automatically."
       case .commandNotFound: "The Service does not support that command ID."
       case .commandQueueFull: "The command queue is full. This command did not run."
       case .commandQueueTimedOut: "The command waited too long in the queue and did not run."
@@ -285,7 +302,8 @@ public enum ServiceIPC {
       case .runCancelled: "The run was cancelled. Actions already taken were not undone."
       case .runIDAlreadyExists: "That run ID has already been used in this Service session."
       case .runCapacityReached: "The Service has reached its limit for active runs. This run did not start."
-      case .runIDCapacityReached: "The Service has reached its session limit for reserved run IDs. This run did not start."
+      case .runIDCapacityReached:
+        "The Service has reached its session limit for reserved run IDs. This run did not start."
       }
     }
   }

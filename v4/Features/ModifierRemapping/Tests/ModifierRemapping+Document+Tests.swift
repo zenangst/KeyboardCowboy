@@ -6,7 +6,12 @@ private typealias Document = ModifierRemapping.Document
 private typealias Store = ModifierRemapping.DocumentStore
 
 @Test func remapsUseAnIndependentVersionedDocumentAndRejectInvalidMappings() throws {
-  let data = Data(#"{"schemaVersion":1,"mapping":{"isEnabled":false,"modifier":"rightOption","tapKeyCode":53,"holdMilliseconds":200}}"#.utf8)
+  let data = Data(
+    #"""
+    {"schemaVersion":1,"mapping":{"isEnabled":false,"modifier":"rightOption","tapKeyCode":53,"holdMilliseconds":200}}
+    """#
+    .utf8
+  )
   let mapping = try #require(Store.parse(data).mapping)
   #expect(mapping.modifier == .rightOption)
   #expect(mapping.isValid && mapping.enabledRule == nil)
@@ -21,12 +26,27 @@ private typealias Store = ModifierRemapping.DocumentStore
     try Store.parse(Data(#"{"schemaVersion":1,"configurations":[]}"#.utf8))
   }
   #expect(throws: Store.Failure.invalidMapping) {
-    try Store.parse(Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightOption","tapKeyCode":54,"holdMilliseconds":200}}"#.utf8))
+    try Store
+      .parse(
+        Data(
+          #"""
+          {"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightOption","tapKeyCode":54,\#
+          "holdMilliseconds":200}}
+          """#
+          .utf8
+        )
+      )
   }
 }
 
 @Test func escapeSourceRoundTripsWithAnExplicitHoldModifier() throws {
-  let data = Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdModifier":"leftControl","holdMilliseconds":200}}"#.utf8)
+  let data = Data(
+    #"""
+    {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdModifier":"leftControl",\#
+    "holdMilliseconds":200}}
+    """#
+    .utf8
+  )
   let document = try Store.parse(data)
   let mapping = try #require(document.mapping)
   #expect(mapping.source == .escape)
@@ -34,7 +54,13 @@ private typealias Store = ModifierRemapping.DocumentStore
   #expect(mapping.enabledRule?.holdModifier == .leftControl)
   #expect(try Store.parse(JSONEncoder().encode(document)) == document)
   #expect(throws: Store.Failure.invalidMapping) {
-    try Store.parse(Data(#"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdMilliseconds":200}}"#.utf8))
+    try Store
+      .parse(
+        Data(
+          #"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdMilliseconds":200}}"#
+            .utf8
+        )
+      )
   }
 }
 

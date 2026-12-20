@@ -49,7 +49,11 @@ public extension Command {
       let playback = try container.decodeIfPresent(LayoutPlayback.self, forKey: .layoutPlayback)
       let oldPlayback = try container.decodeIfPresent(LayoutPlayback.self, forKey: .legacy)
       guard playback == nil || oldPlayback == nil else {
-        throw DecodingError.dataCorruptedError(forKey: .layoutPlayback, in: container, debugDescription: "Conflicting keyboard playback records")
+        throw DecodingError.dataCorruptedError(
+          forKey: .layoutPlayback,
+          in: container,
+          debugDescription: "Conflicting keyboard playback records"
+        )
       }
 
       layoutPlayback = playback ?? oldPlayback

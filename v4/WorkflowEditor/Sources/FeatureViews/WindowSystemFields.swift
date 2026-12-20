@@ -30,9 +30,15 @@ extension Command.WindowSystem.Kind {
   var scopeDescription: LocalizedStringResource {
     switch self {
     case .fillAllOpenWindows:
-      "Fills the usable area of the active display with each eligible visible window on that display, across apps. This can bring other apps to the front."
+      """
+      Fills the usable area of the active display with each eligible visible window on that display, across apps. This \
+      can bring other apps to the front.
+      """
     case .minimizeAllOpenWindows:
-      "Uses “Minimize All” in eligible apps with visible windows on any display. Apps without that menu action are skipped."
+      """
+      Uses “Minimize All” in eligible apps with visible windows on any display. Apps without that menu action are \
+      skipped.
+      """
     }
   }
 }

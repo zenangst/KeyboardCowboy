@@ -38,10 +38,13 @@ enum ExecutorTestError: Error {
           run: { results.didRun = true },
           waitUntilExit: {
             results.didWaitUntilExit = true
-          }), operation: {
+          }
+        ), operation: {
           try executor.execute(script)
-        })
-    })
+        }
+      )
+    }
+  )
 
   #expect(script.count == 1)
   #expect(script[0].arguments == ["-la"])
@@ -105,7 +108,10 @@ private func executePerl(_ source: String) throws -> String? {
 
   let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: pidFile) }
-  let source = "open(my $f, '>', $ARGV[0]) or die $!; print $f $$; close $f; print STDOUT 'valid'; while (1) { print STDERR 'e' x 65536 or die $! }"
+  let source = """
+  open(my $f, '>', $ARGV[0]) or die $!; print $f $$; close $f; print STDOUT 'valid'; while (1) { print STDERR 'e' x \
+  65536 or die $! }
+  """
   let process = ProcessSystem.Process(.production, launchStyle: .headless(source))
   process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
   process.arguments = ["-e", source, pidFile.path]
@@ -130,7 +136,10 @@ private func executePerl(_ source: String) throws -> String? {
 
   let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: pidFile) }
-  let source = "alarm 30; open(my $f, '>', $ARGV[0]) or die $!; print $f $$; close $f; binmode STDOUT; while (1) { print STDOUT 'x' x 65536 or die $! }"
+  let source = """
+  alarm 30; open(my $f, '>', $ARGV[0]) or die $!; print $f $$; close $f; binmode STDOUT; while (1) { print STDOUT \
+  'x' x 65536 or die $! }
+  """
   let process = ProcessSystem.Process(.production, launchStyle: .headless(source))
   process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
   process.arguments = ["-e", source, pidFile.path]
@@ -185,12 +194,15 @@ private func executePerl(_ source: String) throws -> String? {
           run: { results.didRun = true },
           waitUntilExit: {
             results.didWaitUntilExit = true
-          }), operation: {
+          }
+        ), operation: {
           try ProcessSystem.FileHandle.Testing.$mock.withValue(.init(readToEnd: data)) {
             output = try executor.execute(script)
           }
-        })
-    })
+        }
+      )
+    }
+  )
 
   #expect(output == "A,B,C")
 

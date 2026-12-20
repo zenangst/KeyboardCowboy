@@ -57,7 +57,13 @@ public extension MenuBar {
       },
       now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
       select: { target, verifyFocus in
-        try await executeSelection(command, target: target, using: accessibility, budget: budget, verifyFocus: verifyFocus)
+        try await executeSelection(
+          command,
+          target: target,
+          using: accessibility,
+          budget: budget,
+          verifyFocus: verifyFocus
+        )
       },
     )
   }
@@ -99,7 +105,8 @@ extension MenuBar {
       throw ManualSelectionError.savedApplicationDoesNotMatch
     }
 
-    // shortcut: v3 did not resolve the process after opening a saved path; require one running instance until launch can identify it.
+    // shortcut: v3 did not resolve the process after opening a saved path; require one running instance until
+    // launch can identify it.
     let matches = running(identifier)
     guard matches.count == 1, let target = matches.first, target.isVerifiable else {
       throw ManualSelectionError.namedApplicationNotUniquelyRunning
@@ -107,13 +114,15 @@ extension MenuBar {
 
     if frontmost() != target {
       try Task.checkCancellation()
-      guard try activate(target) else { throw TargetError.activationFailed(processIdentifier: target.processIdentifier) }
+      guard try activate(target)
+      else { throw TargetError.activationFailed(processIdentifier: target.processIdentifier) }
 
       let deadline = now() + .seconds(1)
       while true {
         try Task.checkCancellation()
         let instant = now()
-        guard instant < deadline else { throw TargetError.activationFailed(processIdentifier: target.processIdentifier) }
+        guard instant < deadline
+        else { throw TargetError.activationFailed(processIdentifier: target.processIdentifier) }
 
         if frontmost() == target { break }
 

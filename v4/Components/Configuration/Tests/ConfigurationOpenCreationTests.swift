@@ -4,7 +4,11 @@ import Commands
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let targetApp = ApplicationCatalog.Application(
   bundleIdentifier: "com.example.viewer", bundleName: "Viewer", displayName: "Example Viewer", path: "/Viewer.app",
 )
@@ -14,7 +18,10 @@ private let opaque = ConfigurationDocument.CommandRow(
 )
 
 @Test(arguments: ["https://example.com/a%20file?q=a%2Fb", "~/Documents/a file", "file:///tmp/a%20file"], [false, true])
-func `appending Open preserves the literal destination and follows activation review`(path: String, assigned: Bool) async throws {
+func `appending Open preserves the literal destination and follows activation review`(
+  path: String,
+  assigned: Bool
+) async throws {
   let application = assigned ? targetApp : nil
   let original = try snapshot(assigned: assigned)
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
@@ -79,7 +86,11 @@ func `Open authors exact saved context variables`(variable: Command.ContextVaria
 
 @Test func `appending Open rejects invalid application targets`() async throws {
   let original = try snapshot()
-  let invalidTarget = ApplicationCatalog.Application(bundleIdentifier: "com.example.*", bundleName: "App", path: "/App.app")
+  let invalidTarget = ApplicationCatalog.Application(
+    bundleIdentifier: "com.example.*",
+    bundleName: "App",
+    path: "/App.app"
+  )
   await #expect(throws: ConfigurationWriter.SaveError.invalidOpenApplication) {
     try await ConfigurationWriter.prepareEdit(in: original) {
       try $0.setOpenCommand(at: address, commandID: nil, path: "/tmp/file", application: invalidTarget)

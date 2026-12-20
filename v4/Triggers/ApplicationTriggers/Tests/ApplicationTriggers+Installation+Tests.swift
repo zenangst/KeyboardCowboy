@@ -23,8 +23,11 @@ private final class AppEvents {
 }
 
 private let app = "com.example.app"
-private let rule = ApplicationTriggers.Rule(workflowID: "workflow", bundleIdentifier: app,
-                                            contexts: Set(ApplicationTriggers.Context.allCases))
+private let rule = ApplicationTriggers.Rule(
+  workflowID: "workflow",
+  bundleIdentifier: app,
+  contexts: Set(ApplicationTriggers.Context.allCases)
+)
 
 private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   override var bundleIdentifier: String? { app }
@@ -80,10 +83,18 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
 @Test @MainActor func updatesRulesAndReadsModesWithoutResubscribing() {
   let events = AppEvents()
   var workflowIDs: [String] = []
-  let gatedRule = ApplicationTriggers.Rule(workflowID: "gated", bundleIdentifier: app,
-                                           contexts: [.launched], requiredModeIDs: ["mode"])
-  let installation = ApplicationTriggers.install(rules: [gatedRule], source: events.source,
-                                                 enabledModeIDs: { events.enabledModes }) { workflowIDs += $0.map(\.workflowID) }
+  let gatedRule = ApplicationTriggers.Rule(
+    workflowID: "gated",
+    bundleIdentifier: app,
+    contexts: [.launched],
+    requiredModeIDs: ["mode"]
+  )
+  let installation = ApplicationTriggers.install(
+    rules: [gatedRule],
+    source: events.source,
+    enabledModeIDs: { events.enabledModes }
+  ) {
+    workflowIDs += $0.map(\.workflowID) }
   events.handlers.last?(.runningApplications([app]))
   #expect(workflowIDs.isEmpty)
   events.enabledModes = ["mode"]
@@ -178,8 +189,11 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   let result = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: result) }
   var contexts: [ApplicationTriggers.Context] = []
-  let fixtureRule = ApplicationTriggers.Rule(workflowID: "fixture", bundleIdentifier: bundleID,
-                                             contexts: Set(ApplicationTriggers.Context.allCases))
+  let fixtureRule = ApplicationTriggers.Rule(
+    workflowID: "fixture",
+    bundleIdentifier: bundleID,
+    contexts: Set(ApplicationTriggers.Context.allCases)
+  )
   let installation = ApplicationTriggers.install(rules: [fixtureRule]) { contexts += $0.map(\.context) }
   defer { installation.stop() }
   #expect(contexts.isEmpty)

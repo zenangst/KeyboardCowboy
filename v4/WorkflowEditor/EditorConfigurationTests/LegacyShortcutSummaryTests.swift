@@ -7,12 +7,22 @@ import Testing
 struct LegacyShortcutSummaryTests {
   @Test(arguments: [
     (#""keyboardShortcuts":[{"key":"P","modifiers":["@","$"]}]"#, "Left Command + Left Shift + P"),
-    (#""trigger":{"keyboardShortcuts":[{"key":"é","modifiers":["r~"]},{"key":"⇥","modifiers":null}]}"#,
-     "Right Option + é, then Tab"),
-    (#""trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"←","modifiers":["fn"]}]}},"keyboardShortcuts":[{"key":"P"}]"#,
-     "Fn + Left Arrow"),
+    (
+      #""trigger":{"keyboardShortcuts":[{"key":"é","modifiers":["r~"]},{"key":"⇥","modifiers":null}]}"#,
+      "Right Option + é, then Tab"
+    ),
+    (
+      #"""
+      "trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"←","modifiers":["fn"]}]}},\#
+      "keyboardShortcuts":[{"key":"P"}]
+      """#,
+      "Fn + Left Arrow"
+    ),
   ])
-  func `Original shortcut uses retained v3 labels alongside a native shortcut`(fields: String, expected: String) async throws {
+  func `Original shortcut uses retained v3 labels alongside a native shortcut`(
+    fields: String,
+    expected: String
+  ) async throws {
     var workflow = try await importedWorkflow(fields)
     #expect(workflow.keyboardActivation == nil)
     #expect(LegacyShortcutSummary(workflow: workflow) == .chords(expected))
@@ -51,10 +61,14 @@ struct LegacyShortcutSummaryTests {
     let rawModes = #"[{"id":"mode","name":"Example Mode","isEnabled":true}]"#
     let rawTrigger = #"{"keyboardShortcuts":{"holdDuration":0.5,"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
     let rawShortcuts = #"[{"key":"P","modifiers":["@"]}]"#
-    let rawCommand = #"{"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window","enabled":true}}}"#
+    let rawCommand = #"""
+    {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window",\#
+    "enabled":true}}}
+    """#
     let data = Data("""
     [{"id":"config","name":"Config","userModes":\(rawModes),"groups":[{"id":"group","name":"Group","workflows":[
-      {"id":"workflow","name":"Workflow","trigger":\(rawTrigger),"keyboardShortcuts":\(rawShortcuts),"commands":[\(rawCommand)]}
+      {"id":"workflow","name":"Workflow","trigger":\(rawTrigger),"keyboardShortcuts":\(rawShortcuts),\
+    "commands":[\(rawCommand)]}
     ]}]}]
     """.utf8)
     try data.write(to: legacy, options: .withoutOverwriting)

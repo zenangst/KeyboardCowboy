@@ -7,8 +7,12 @@ import Foundation
 import Testing
 import UserSpace
 
-private func peekCommand(_ identifier: String = "example.target", action: String = "peek") throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"\#(identifier)","bundleName":"Target","path":"/Applications/Target.app"},"action":"\#(action)","meta":{"id":"saved-command","name":"Peek","enabled":true}}"#
+private func peekCommand(_ identifier: String = "example.target", action: String = "peek") throws -> Command
+  .Application {
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"\#(identifier)","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"\#(action)","meta":{"id":"saved-command","name":"Peek","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -56,7 +60,11 @@ private func peekCommand(_ identifier: String = "example.target", action: String
 @Test @MainActor func peekReleaseCanOpenHostProvidedPreviousApplication() async throws {
   let command = try peekCommand()
   var previous = try peekCommand("example.previous", action: "open")
-  previous.application = .init(bundleIdentifier: "example.previous", bundleName: "Previous", path: "/Applications/Previous.app")
+  previous.application = .init(
+    bundleIdentifier: "example.previous",
+    bundleName: "Previous",
+    path: "/Applications/Previous.app"
+  )
   let previousCommand = previous
   let snapshot = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()
@@ -99,7 +107,11 @@ private func peekCommand(_ identifier: String = "example.target", action: String
 @Test @MainActor func peekPolicyOpensPreviousWithoutInheritingItsModifiers() async throws {
   let command = try peekCommand()
   var previous = try peekCommand("example.previous", action: "hide")
-  previous.application = .init(bundleIdentifier: "example.previous", bundleName: "Previous", path: "/Applications/Previous.app")
+  previous.application = .init(
+    bundleIdentifier: "example.previous",
+    bundleName: "Previous",
+    path: "/Applications/Previous.app"
+  )
   previous.modifiers = [.background, .hidden, .onlyIfNotRunning, .waitForAppToLaunch]
   let suppliedPrevious = previous
   let snapshot = UserSpace.Snapshot(apps: .init())

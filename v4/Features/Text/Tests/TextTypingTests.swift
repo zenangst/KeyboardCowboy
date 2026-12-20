@@ -42,7 +42,11 @@ import TextFeature
 
 @Test @MainActor func typingEmptyInputIsNoOp() async throws {
   var called = false
-  let typing = TextTyping(lookup: { _, _, _ in called = true; return nil }, post: { _, _, _ in called = true }, observeReturn: { called = true })
+  let typing = TextTyping(
+    lookup: { _, _, _ in called = true; return nil },
+    post: { _, _, _ in called = true },
+    observeReturn: { called = true }
+  )
   try await typing.run(TextExecution(input: "", mode: .typing, actions: [.insertEnter]))
   #expect(!called)
 }

@@ -44,9 +44,14 @@ enum EditorChangeSimulation {
     case clickText(UUID, Item, CGPoint)
   }
 
-  static func simulate(_ workflow: ConfigurationDocument.Workflow, line: () -> Line?,
-                       hit: (CGPoint) -> Hit?, menu: () throws -> Menu?, query: (String) throws -> [Item]?,
-                       perform: (Effect) -> Bool) rethrows -> Bool {
+  static func simulate(
+    _ workflow: ConfigurationDocument.Workflow,
+    line: () -> Line?,
+    hit: (CGPoint) -> Hit?,
+    menu: () throws -> Menu?,
+    query: (String) throws -> [Item]?,
+    perform: (Effect) -> Bool
+  ) rethrows -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial" || workflow.execution == "concurrent",
           (2 ... 3).contains(commands.count), case let .mouse(mouse) = commands[0].content,
@@ -60,7 +65,8 @@ enum EditorChangeSimulation {
 
     var values = [String]()
     for row in commands.dropFirst() {
-      guard case let .uiElement(action) = row.content, action.role == .staticText, action.isValid, action.searchScope == nil,
+      guard case let .uiElement(action) = row.content, action.role == .staticText, action.isValid,
+            action.searchScope == nil,
             supported(action.meta) else { return false }
 
       values.append(action.value)
@@ -117,14 +123,21 @@ enum EditorChangeSimulation {
           source.selection.length >= 0, source.selection.length <= source.range.upperBound - source.selection.location,
           source.frame.width > 0, source.frame.height > 0,
           [source.frame, source.bounds].allSatisfy({ [$0.minX, $0.maxX, $0.minY, $0.maxY].allSatisfy(\.isFinite) }),
-          let frame = try? Mouse.textRangeFrame(at: anchor, applicationBundleIdentifier: source.bundleID,
-                                                selection: { source.selection }, bounds: { range in
-                                                  if range == source.selection { return source.bounds }
-                                                  return range.location == source.selection.location ? source.startCaret : source.endCaret
-                                                }, controlFrame: { source.frame }) else { return nil }
+          let frame = try? Mouse.textRangeFrame(
+            at: anchor,
+            applicationBundleIdentifier: source.bundleID,
+            selection: { source.selection },
+            bounds: { range in
+              if range == source.selection { return source.bounds }
+              return range.location == source.selection.location ? source
+                .startCaret : source.endCaret
+            },
+            controlFrame: { source.frame }
+          ) else { return nil }
 
     let point = anchor.point(in: frame)
-    guard point.x.isFinite, point.y.isFinite, let first = hit(point), first.point == point, first.line == source else { return nil }
+    guard point.x.isFinite, point.y.isFinite, let first = hit(point), first.point == point,
+          first.line == source else { return nil }
 
     return first
   }
@@ -144,8 +157,13 @@ enum EditorChangeSimulation {
     case delete(UUID, Item, bookmark: UUID)
   }
 
-  @MainActor static func simulateBookmark(_ workflow: ConfigurationDocument.Workflow, layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                          observe: () -> BookmarkState?, hit: (CGPoint) -> Hit?, perform: (BookmarkEffect) -> Bool) -> Bool {
+  @MainActor static func simulateBookmark(
+    _ workflow: ConfigurationDocument.Workflow,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+    observe: () -> BookmarkState?,
+    hit: (CGPoint) -> Hit?,
+    perform: (BookmarkEffect) -> Bool
+  ) -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     let tail = Array(commands.suffix(3))
     func plain(_ meta: Command.Metadata) -> Bool { meta.notification == nil && meta.variableName == nil }
@@ -157,10 +175,12 @@ enum EditorChangeSimulation {
           let playback = last.layoutPlayback, playback.iterations == 1, playback.keys.count == 1,
           playback.keys[0].expectedKeyCode == nil, !playback.keys[0].modifiers.isEmpty,
           let key = try? HostInput.resolveKeyboardSequence(last, lookup: { layout.keyCode(for: $0.label) }).first,
-          var source = observe(), source.layout == layout.fingerprint, source.panel == nil, source.deletionTargets.isEmpty,
+          var source = observe(), source.layout == layout.fingerprint, source.panel == nil,
+          source.deletionTargets.isEmpty,
           source.markersOnLine.count == 1, let (bookmark, marker) = source.markersOnLine.first,
           source.bookmarks.contains(bookmark), let target = verifiedHit(source.line, anchor: .trailing, hit: hit),
-          target.element == marker, observe() == source, hit(target.point) == target, !Task.isCancelled else { return false }
+          target.element == marker, observe() == source, hit(target.point) == target,
+          !Task.isCancelled else { return false }
 
     if commands.count == 4 {
       guard case let .keyboardSequence(escape) = commands[0].content, plain(escape.meta),
@@ -170,7 +190,8 @@ enum EditorChangeSimulation {
     }
     let click = UUID()
     guard observe() == source, hit(target.point) == target, !Task.isCancelled, perform(.click(click, target)),
-          let opened = observe(), let panel = opened.panel, panel.click == click, panel.owner == target else { return false }
+          let opened = observe(), let panel = opened.panel, panel.click == click,
+          panel.owner == target else { return false }
 
     let matches = panel.items.filter { $0.role == .button && $0.value == button.value }
     guard matches.count == 1, let item = matches.first, item.enabled, item.pressable else { return false }

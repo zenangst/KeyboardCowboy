@@ -13,7 +13,10 @@ extension Operation {
     }
 
     @discardableResult
-    func callAsFunction(_ bundleIdentifier: ApplicationSystem.BundleIdentifier, snapshot _: UserSpace.Snapshot) async -> Bool {
+    func callAsFunction(
+      _ bundleIdentifier: ApplicationSystem.BundleIdentifier,
+      snapshot _: UserSpace.Snapshot
+    ) async -> Bool {
       guard !Task.isCancelled else { return false }
       guard workspace.frontmostApplication?.bundleIdentifier != bundleIdentifier else { return false }
       guard let application = ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env) else {

@@ -26,7 +26,10 @@ private typealias Document = ModifierRemapping.Document
   #expect(session.receive(up, at: .milliseconds(125)).output == [down, up])
   _ = session.receive(down, at: .seconds(1))
   #expect(session.advance(to: .milliseconds(1115)).first?.phase == .down)
-  #expect(session.receive(up, at: .milliseconds(1120)).output == [.init(keyCode: rule.holdModifier.keyCode, phase: .up)])
+  #expect(session.receive(up, at: .milliseconds(1120)).output == [.init(
+    keyCode: rule.holdModifier.keyCode,
+    phase: .up
+  )])
 }
 
 @Test func `fn translation is one lookup and only adds numeric pad for the output`() throws {

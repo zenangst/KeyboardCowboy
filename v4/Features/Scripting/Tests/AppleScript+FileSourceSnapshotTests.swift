@@ -23,7 +23,8 @@ private typealias Snapshot = AppleScript.FileSourceSnapshot
 }
 
 @Test func `file source snapshot expands only the current user home marker`() throws {
-  #expect(try Snapshot.literalAbsolutePath("~/literal $name.applescript") == NSHomeDirectory() + "/literal $name.applescript")
+  #expect(try Snapshot
+    .literalAbsolutePath("~/literal $name.applescript") == NSHomeDirectory() + "/literal $name.applescript")
   #expect(try Snapshot.literalAbsolutePath("/synthetic/../literal.scpt") == "/synthetic/../literal.scpt")
 }
 

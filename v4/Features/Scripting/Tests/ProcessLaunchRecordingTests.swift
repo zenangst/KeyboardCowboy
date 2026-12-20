@@ -56,7 +56,9 @@ private final class LaunchRecorder: @unchecked Sendable {
 }
 
 @Test(arguments: [[:], ["USER": "fixture", "PATH": "/fixture/bin", "HOME": "/fixture/home"]])
-@MainActor func `reviewed legacy absolute commands launch directly in order`(environment: [String: String]) async throws {
+@MainActor func `reviewed legacy absolute commands launch directly in order`(
+  environment: [String: String]
+) async throws {
   let directory = Foundation.FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Foundation.FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
   defer { try? Foundation.FileManager.default.removeItem(at: directory) }
@@ -72,8 +74,14 @@ private final class LaunchRecorder: @unchecked Sendable {
   let recorder = LaunchRecorder()
   try await ProcessSystem.Process.Testing.$mock.withValue(.init(observeLaunch: { recorder.record($0) })) {
     try await ProcessSystem.ProcessInfo.Testing.$mock.withValue(environment) {
-      for rejected in ["\(client.path); \(directory.path)/missing", "\(nonExecutable.path)", "\(directory.path)", "\(client.path) | cat"] {
-        await #expect(throws: CocoaError.self) { try await dispatcher.executeReviewedInlineShell(usesLegacyDirectShell: true) { rejected } }
+      for rejected in [
+        "\(client.path); \(directory.path)/missing",
+        "\(nonExecutable.path)",
+        "\(directory.path)",
+        "\(client.path) | cat"
+      ] {
+        await #expect(throws: CocoaError.self) {
+          try await dispatcher.executeReviewedInlineShell(usesLegacyDirectShell: true) { rejected } }
       }
       #expect(recorder.launches.isEmpty)
       _ = try await dispatcher.executeReviewedInlineShell(usesLegacyDirectShell: true) { source }
@@ -85,20 +93,33 @@ private final class LaunchRecorder: @unchecked Sendable {
   #expect(launches.allSatisfy { $0.environment == environment && $0.currentDirectoryURL == nil })
 }
 
-@Test @MainActor func `executable shell file launches only the approved path and never retries a failed interpreter`() async throws {
+@Test @MainActor func `executable shell file launches only the approved path and never retries a failed interpreter`(
+) async throws {
   let helper = Foundation.FileManager.default.temporaryDirectory.appending(path: "fixture \(UUID())")
   try Data("#!/bin/sh\n# synthetic file\n".utf8).write(to: helper)
   defer { try? Foundation.FileManager.default.removeItem(at: helper) }
   let arguments = [helper.path, "one argument"]
   let dispatcher = ScriptCommandDispatcher(.testing)
   let recorder = LaunchRecorder()
-  await ProcessSystem.Process.Testing.$mock.withValue(.init(observeLaunch: { recorder.record($0) }, run: { throw CocoaError(.executableLoad) })) {
-    await #expect(throws: (any Error).self) { try await dispatcher.executeReviewedInlineShell(usesLegacyDirectShell: false, executableShellArguments: arguments) { helper.path } }
+  await ProcessSystem.Process.Testing.$mock.withValue(.init(
+    observeLaunch: { recorder.record($0) },
+    run: { throw CocoaError(.executableLoad) }
+  )) {
+    await #expect(throws: (any Error).self) { try await dispatcher.executeReviewedInlineShell(
+      usesLegacyDirectShell: false,
+      executableShellArguments: arguments
+    ) { helper.path } }
   }
   #expect(recorder.launches.isEmpty)
   try Foundation.FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-  await ProcessSystem.Process.Testing.$mock.withValue(.init(observeLaunch: { recorder.record($0) }, run: { throw CocoaError(.executableLoad) })) {
-    await #expect(throws: (any Error).self) { try await dispatcher.executeReviewedInlineShell(usesLegacyDirectShell: false, executableShellArguments: arguments) { helper.path } }
+  await ProcessSystem.Process.Testing.$mock.withValue(.init(
+    observeLaunch: { recorder.record($0) },
+    run: { throw CocoaError(.executableLoad) }
+  )) {
+    await #expect(throws: (any Error).self) { try await dispatcher.executeReviewedInlineShell(
+      usesLegacyDirectShell: false,
+      executableShellArguments: arguments
+    ) { helper.path } }
   }
   #expect(recorder.launches.map(\.executableURL) == [helper])
   #expect(recorder.launches.first?.arguments == ["one argument"])

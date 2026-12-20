@@ -40,7 +40,10 @@ func `imported menu paths prefer the exact top level title over an application p
     titles: [1: "Device Hub", 2: "Device", 5: "Enter Resize Mode", 6: "Enter Resize Mode"],
     disabled: scenario == "disabled" ? [6] : [],
   )
-  let picked = try fixture.execute([.menuItem(name: "Device"), .menuItem(name: "Enter Resize Mode")], firstChildFallbackOnly: true)
+  let picked = try fixture.execute(
+    [.menuItem(name: "Device"), .menuItem(name: "Enter Resize Mode")],
+    firstChildFallbackOnly: true
+  )
   #expect(picked == (scenario != "disabled"))
   #expect(fixture.picks == (scenario == "absent" ? [5] : scenario == "enabled" ? [6] : []))
 }
@@ -69,8 +72,10 @@ func `imported share picks only the first enabled prefix in the original branch`
 }
 
 @Test func directMatchBeatsDescendantAndDoesNotTryLaterMatchesAfterNestedMiss() throws {
-  let fixture = Fixture(children: [0: [1, 2, 3], 1: [4], 3: [5], 4: [6]],
-                        titles: [2: "File Actions", 3: "File", 4: "File", 5: "Open", 6: "Open"])
+  let fixture = Fixture(
+    children: [0: [1, 2, 3], 1: [4], 3: [5], 4: [6]],
+    titles: [2: "File Actions", 3: "File", 4: "File", 5: "Open", 6: "Open"]
+  )
   #expect(try !fixture.execute([.menuItem(name: "File"), .menuItem(name: "Open")]))
   #expect(fixture.childReads == [0, 2])
   #expect(fixture.picks.isEmpty)
@@ -176,25 +181,35 @@ private final class Fixture {
     self.disabled = disabled
   }
 
-  func execute(_ tokens: [MenuBar.Token], nodes: Int = 1000, depth: Int = 64, firstChildFallbackOnly: Bool = false) throws -> Bool {
-    try MenuBar.execute(tokens, budget: .init(maximumNodes: nodes, maximumDepth: depth), firstChildFallbackOnly: firstChildFallbackOnly, root: {
-      rootReads += 1
-      return hasRoot ? 0 : nil
-    }, children: {
-      childReads.append($0)
-      return children[$0, default: []]
-    }, enabled: {
-      !disabled.contains($0)
-    }, title: {
-      titleReads.append($0)
-      if $0 == unreadable { throw Failure.read }
-      if $0 == cancelAfterTitle { cancelled = true }
-      return titles[$0]
-    }, checkpoint: {
-      if cancelled { throw CancellationError() }
-    }, pick: {
-      picks.append($0)
-      if failPick { throw Failure.pick }
-    })
+  func execute(
+    _ tokens: [MenuBar.Token],
+    nodes: Int = 1000,
+    depth: Int = 64,
+    firstChildFallbackOnly: Bool = false
+  ) throws -> Bool {
+    try MenuBar.execute(
+      tokens,
+      budget: .init(maximumNodes: nodes, maximumDepth: depth),
+      firstChildFallbackOnly: firstChildFallbackOnly,
+      root: {
+        rootReads += 1
+        return hasRoot ? 0 : nil
+      }, children: {
+        childReads.append($0)
+        return children[$0, default: []]
+      }, enabled: {
+        !disabled.contains($0)
+      }, title: {
+        titleReads.append($0)
+        if $0 == unreadable { throw Failure.read }
+        if $0 == cancelAfterTitle { cancelled = true }
+        return titles[$0]
+      }, checkpoint: {
+        if cancelled { throw CancellationError() }
+      }, pick: {
+        picks.append($0)
+        if failPick { throw Failure.pick }
+      }
+    )
   }
 }

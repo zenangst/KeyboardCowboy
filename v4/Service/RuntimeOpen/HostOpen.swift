@@ -17,10 +17,11 @@ package struct HostOpen: Sendable {
     hostBundleIdentifier: String,
     hostBundleURL: URL,
     openHost: @escaping @Sendable () async -> Void,
-    openWebApp: @escaping @Sendable (String, Open.TargetApplication, Bool) async throws -> Void = { [webApp = Open.WebApp()]
-      path, application, _ in
-        try await webApp.open(path, application: application)
-    },
+    openWebApp: @escaping @Sendable (String, Open.TargetApplication, Bool) async throws
+      -> Void = { [webApp = Open.WebApp()]
+        path, application, _ in
+          try await webApp.open(path, application: application)
+      },
     record: @escaping @Sendable (Event) -> Void = { _ in },
   ) {
     let browser = Open.Browser(tabSearch: .init { _, source, checkCancellation in

@@ -52,8 +52,13 @@ public extension ModifierRemapping {
       public var sourceFlags: [UInt64]?
 
       public init(isEnabled: Bool, modifier: Modifier, tapKeyCode: UInt16, holdMilliseconds: Int) {
-        self.init(isEnabled: isEnabled, source: .modifier(modifier), tapKeyCode: tapKeyCode,
-                  holdModifier: nil, holdMilliseconds: holdMilliseconds)
+        self.init(
+          isEnabled: isEnabled,
+          source: .modifier(modifier),
+          tapKeyCode: tapKeyCode,
+          holdModifier: nil,
+          holdMilliseconds: holdMilliseconds
+        )
       }
 
       public init(isEnabled: Bool, source: Source, tapKeyCode: UInt16, holdModifier: Modifier?, holdMilliseconds: Int) {
@@ -95,11 +100,18 @@ public extension ModifierRemapping {
         else { return nil }
 
         if let tapMilliseconds, !(11 ... 2000).contains(tapMilliseconds) { return nil }
-        if let sourceFlags, source != .escape || sourceFlags.isEmpty || !Set(sourceFlags).isSubset(of: Document.legacyEscapeFlags) { return nil }
+        if let sourceFlags,
+           source != .escape || sourceFlags.isEmpty || !Set(sourceFlags)
+             .isSubset(of: Document.legacyEscapeFlags) { return nil }
         // v3 schedules the standalone hold from the tap threshold, not heldDown.threshold.
-        return Rule(source: source, tapKeyCode: tapKeyCode, holdModifier: hold,
-                    holdDuration: .milliseconds(tapMilliseconds.map { $0 - 10 } ?? holdMilliseconds),
-                    sourceFlags: sourceFlags, tapDuration: tapMilliseconds.map { .milliseconds($0) })
+        return Rule(
+          source: source,
+          tapKeyCode: tapKeyCode,
+          holdModifier: hold,
+          holdDuration: .milliseconds(tapMilliseconds.map { $0 - 10 } ?? holdMilliseconds),
+          sourceFlags: sourceFlags,
+          tapDuration: tapMilliseconds.map { .milliseconds($0) }
+        )
       }
     }
   }
@@ -126,7 +138,9 @@ public extension ModifierRemapping {
         switch self {
         case .unsupportedVersion: "Unsupported modifier remapping file version."
         case .unsupportedFields: "Unrecognized fields in the modifier remapping file."
-        case .invalidMapping: "Choose one source, a hold modifier, a non-modifier tap key code (0–127), and a hold duration of 1–2000 ms."
+        case .invalidMapping: """
+          Choose one source, a hold modifier, a non-modifier tap key code (0–127), and a hold duration of 1–2000 ms.
+          """
         }
       }
     }
@@ -140,15 +154,35 @@ public extension ModifierRemapping {
       let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
       let document = try JSONDecoder().decode(Document.self, from: data)
       guard document.schemaVersion == 1 else { throw Failure.unsupportedVersion }
-      guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping", "workflowHold"]) else { throw Failure.unsupportedFields }
+      guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping", "workflowHold"])
+      else { throw Failure.unsupportedFields }
 
       if let rule = fields["workflowHold"] as? [String: Any],
-         !Set(rule.keys).isSubset(of: ["isEnabled", "sourceKeyCode", "tapKeyCode", "holdModifier", "tapMilliseconds", "holdMilliseconds", "sourceFlags", "functionTranslations", "usePresetForUnmatchedChords"]) {
+         !Set(rule.keys).isSubset(of: [
+           "isEnabled",
+           "sourceKeyCode",
+           "tapKeyCode",
+           "holdModifier",
+           "tapMilliseconds",
+           "holdMilliseconds",
+           "sourceFlags",
+           "functionTranslations",
+           "usePresetForUnmatchedChords"
+         ]) {
         throw Failure.unsupportedFields
       }
 
       if let mapping = fields["mapping"] as? [String: Any],
-         !Set(mapping.keys).isSubset(of: ["isEnabled", "modifier", "sourceKeyCode", "tapKeyCode", "holdModifier", "holdMilliseconds", "sourceFlags", "tapMilliseconds"]) {
+         !Set(mapping.keys).isSubset(of: [
+           "isEnabled",
+           "modifier",
+           "sourceKeyCode",
+           "tapKeyCode",
+           "holdModifier",
+           "holdMilliseconds",
+           "sourceFlags",
+           "tapMilliseconds"
+         ]) {
         throw Failure.unsupportedFields
       }
       try validate(document)

@@ -4,10 +4,16 @@ import Foundation
 extension ConfigurationFile {
   mutating func migrateLegacyApplicationTriggers() {
     // v3 selects a configuration; the Service currently resolves one application rule per file.
-    guard configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil else { return }
+    guard configurations.count == 1, let configuration = configurations.first,
+          configuration.legacyFields == nil else { return }
 
     let counts = workflowIDCounts
-    var candidate: (group: Int, workflow: Int, bundle: String, companion: ConfigurationDocument.Workflow.ApplicationCompanionActivation?)?
+    var candidate: (
+      group: Int,
+      workflow: Int,
+      bundle: String,
+      companion: ConfigurationDocument.Workflow.ApplicationCompanionActivation?
+    )?
     for (groupIndex, group) in configuration.groups.enumerated()
       where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
       for (workflowIndex, workflow) in group.workflows.enumerated() {
@@ -17,7 +23,8 @@ extension ConfigurationFile {
               let trigger = workflow.legacyApplicationTrigger,
               Self.isExactBundleID(trigger.bundle), trigger.bundle != Self.serviceBundleIdentifier else { continue }
 
-        let windowFocus = if configuration.userModes == nil, trigger.contexts == ["frontMost"], workflow.commands.count == 1,
+        let windowFocus = if configuration.userModes == nil, trigger.contexts == ["frontMost"],
+                             workflow.commands.count == 1,
                              let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
                              let command = row.editableWindowFocus {
           (command.kind == .moveFocusToNextWindowGlobal || command.kind == .moveFocusToPreviousWindowGlobal)
@@ -32,9 +39,11 @@ extension ConfigurationFile {
     }
     if let candidate {
       if let companion = candidate.companion {
-        configurations[0].groups[candidate.group].workflows[candidate.workflow].applicationCompanionActivation = companion
+        configurations[0].groups[candidate.group].workflows[candidate.workflow]
+          .applicationCompanionActivation = companion
       } else {
-        configurations[0].groups[candidate.group].workflows[candidate.workflow].applicationActivationBundleID = candidate.bundle
+        configurations[0].groups[candidate.group].workflows[candidate.workflow]
+          .applicationActivationBundleID = candidate.bundle
       }
     }
   }
@@ -65,7 +74,10 @@ extension ConfigurationDocument.Workflow {
           let archived = row.legacyPayload,
           command.application.bundleIdentifier != trigger.bundle,
           command.application.bundleIdentifier != ConfigurationFile.serviceBundleIdentifier,
-          (try? JSONDecoder().decode([String: Command.Application].self, from: Data(archived.source.utf8)))?["applicationCommand"] == command
+          (try? JSONDecoder().decode(
+            [String: Command.Application].self,
+            from: Data(archived.source.utf8)
+          ))?["applicationCommand"] == command
     else { return nil }
 
     return .init(

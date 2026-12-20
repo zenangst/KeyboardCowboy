@@ -19,11 +19,13 @@ extension SidebarSplit {
               .font(.caption)
               .foregroundStyle(.secondary)
           } else {
-            Text(file?.requiresActivationReview == true
-              ? "Read-only · Pending activation review"
-              : "Read-only · Active keyboard set not shown")
-              .font(.caption)
-              .foregroundStyle(.secondary)
+            Text(
+              file?.requiresActivationReview == true
+                ? "Read-only · Pending activation review"
+                : "Read-only · Active keyboard set not shown"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
           }
           ForEach(modes) { mode in
             DisclosureGroup {
@@ -46,7 +48,10 @@ extension SidebarSplit {
           }
         }
         .onAppear { layout = try? KeyCodeSystem.Layout.current() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+        .onReceive(
+          DistributedNotificationCenter.default()
+            .publisher(for: EditorShortcutBadge.inputSourceChanged)
+        ) { _ in
           layout = try? KeyCodeSystem.Layout.current()
         }
       }

@@ -34,8 +34,11 @@ import WorkflowRuntime
 @Test(arguments: [Command.WindowFocus.Kind.moveFocusToNextWindow, .moveFocusToPreviousWindow])
 func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind) async throws {
   var file = try #require(applicationActivationDocument(requiresActivationReview: false).file)
-  try file.setWindowFocus(at: .init(configurationID: "fixture", groupID: "focus", workflowID: "window-stack"),
-                          commandID: "stack-command", kind: kind)
+  try file.setWindowFocus(
+    at: .init(configurationID: "fixture", groupID: "focus", workflowID: "window-stack"),
+    commandID: "stack-command",
+    kind: kind
+  )
   file.requiresActivationReview = false
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
   defer { runner.stop() }
@@ -45,7 +48,8 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
     .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
   ]
   for origin in origins {
-    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("window-stack", origin: origin) }
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("window-stack", origin: origin) }
   }
 }
 
@@ -99,15 +103,24 @@ private final class LaunchingApplication: NSRunningApplication, @unchecked Senda
   "stable", "terminated", "replaced", "replacedBeforeEffect",
   "replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity",
 ])
-func `approved companion rejects stale launches without startup replay or repeat launch`(_ scenario: String) async throws {
+func `approved companion rejects stale launches without startup replay or repeat launch`(
+  _ scenario: String
+) async throws {
   let foreground = LaunchingApplication()
   let triggerID = try #require(foreground.bundleIdentifier)
   let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   let json = #"""
-  [{"id":"config","name":"Test","userModes":[{"id":"mode","name":"Mode","isEnabled":true}],"groups":[{"id":"group","name":"Test","workflows":[
-    {"id":"companion","name":"Companion","trigger":{"application":[{"id":"trigger","contexts":["frontMost","launched"],"application":{"bundleIdentifier":"\#(triggerID)","bundleName":"Fixture","path":"/Fixture.app"}}]},"commands":[
-      {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.apple.calculator","bundleName":"Calculator","displayName":"Calculator","path":"/System/Applications/Calculator.app"},"meta":{"id":"open","name":"Open","enabled":true},"modifiers":["background","hidden","onlyIfNotRunning"]}},
-      {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.off","bundleName":"Off","displayName":"Off","path":"/Off.app"},"meta":{"id":"off","name":"Off","enabled":false},"modifiers":["background","hidden","onlyIfNotRunning"]}}
+  [{"id":"config","name":"Test","userModes":[{"id":"mode","name":"Mode","isEnabled":true}],"groups":[{"id":"group",\#
+  "name":"Test","workflows":[
+    {"id":"companion","name":"Companion","trigger":{"application":[{"id":"trigger","contexts":["frontMost",\#
+  "launched"],"application":{"bundleIdentifier":"\#(triggerID)","bundleName":"Fixture","path":"/Fixture.app"}}]},\#
+  "commands":[
+      {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.apple.calculator",\#
+  "bundleName":"Calculator","displayName":"Calculator","path":"/System/Applications/Calculator.app"},\#
+  "meta":{"id":"open","name":"Open","enabled":true},"modifiers":["background","hidden","onlyIfNotRunning"]}},
+      {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.off","bundleName":"Off",\#
+  "displayName":"Off","path":"/Off.app"},"meta":{"id":"off","name":"Off","enabled":false},"modifiers":["background",\#
+  "hidden","onlyIfNotRunning"]}}
     ]}
   ]}]}]
   """#
@@ -160,7 +173,10 @@ func `approved companion rejects stale launches without startup replay or repeat
     if scenario == "replacedBeforeEffect" { running = LaunchingApplication() }
     do {
       try await outcomes.append(runner.run(
-        match.workflowID, origin: .applicationTrigger(bundleIdentifier: match.bundleIdentifier, context: match.context.rawValue),
+        match.workflowID, origin: .applicationTrigger(
+          bundleIdentifier: match.bundleIdentifier,
+          context: match.context.rawValue
+        ),
         activationIsCurrent: isCurrent,
       ))
     } catch { Issue.record(error) }

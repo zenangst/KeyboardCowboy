@@ -11,9 +11,16 @@ import UserSpace
   let current = ApplicationSystem.RunningApplication(.testing(.init("example.current")))
   let snapshot = UserSpace.Snapshot(apps: .init(
     frontMost: .init(bundleIdentifier: .init("example.closed"), runningApplication: closed),
-    previous: .init(bundleIdentifier: .init("example.current"), runningApplication: current)))
-  let closeFixture = #"{"application":{"bundleIdentifier":"example.closed","bundleName":"Closed","path":"/Applications/Closed.app"},"action":"close","meta":{"id":"close","name":"Close","enabled":true}}"#
-  let hideFixture = #"{"application":{"bundleIdentifier":"*.*.previous","bundleName":"Previous","path":""},"action":"hide","meta":{"id":"hide","name":"Hide Previous","enabled":true}}"#
+    previous: .init(bundleIdentifier: .init("example.current"), runningApplication: current)
+  ))
+  let closeFixture = #"""
+  {"application":{"bundleIdentifier":"example.closed","bundleName":"Closed","path":"/Applications/Closed.app"},\#
+  "action":"close","meta":{"id":"close","name":"Close","enabled":true}}
+  """#
+  let hideFixture = #"""
+  {"application":{"bundleIdentifier":"*.*.previous","bundleName":"Previous","path":""},"action":"hide",\#
+  "meta":{"id":"hide","name":"Hide Previous","enabled":true}}
+  """#
   let close = try JSONDecoder().decode(Command.Application.self, from: Data(closeFixture.utf8))
   let hide = try JSONDecoder().decode(Command.Application.self, from: Data(hideFixture.utf8))
   let executor = Application.Executor(.testing)

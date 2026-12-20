@@ -33,7 +33,8 @@ enum ApplicationSpaceOpen {
     func matches(_ candidate: NSRunningApplication) -> Bool {
       !application.isTerminated && !candidate.isTerminated &&
         candidate == application && candidate.bundleIdentifier == bundleIdentifier &&
-        candidate.processIdentifier == processIdentifier && candidate.launchDate == launchDate && candidate.bundleURL == bundleURL
+        candidate.processIdentifier == processIdentifier && candidate.launchDate == launchDate && candidate
+        .bundleURL == bundleURL
     }
 
     func isCurrent(in running: [NSRunningApplication]) -> Bool {
@@ -82,7 +83,8 @@ enum ApplicationSpaceOpen {
     var target = history.lastWindow(in: app)
     if target == nil { target = try? await WindowFocusTarget.preferred(in: app, using: accessibility) }
     try Task.checkCancellation()
-    guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden, validate(app) else { return .unconfirmed }
+    guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden,
+          validate(app) else { return .unconfirmed }
 
     if let target, target.exists(onScreenOnly: true) {
       guard try await target.focus(using: accessibility), pinned.isCurrent(), validate(app) else { return .unconfirmed }

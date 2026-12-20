@@ -139,7 +139,10 @@ private enum ChildFailure: Error, Equatable { case script }
 }
 
 @Test(arguments: [WorkflowRuntime.ChildPolicy.laneDefault, .delayAfterSuccessAndAbortOnFailure])
-@MainActor func `aborted shared child reports partial completion without changing cause`(policy: WorkflowRuntime.ChildPolicy) async {
+@MainActor func `aborted shared child reports partial completion without changing cause`(
+  policy: WorkflowRuntime
+    .ChildPolicy
+) async {
   let child = request("child", step("opened"), step("resized"))
   let executor = Executor(
     failurePolicy: { _, _, _ in .abort },
@@ -165,11 +168,18 @@ private enum ChildFailure: Error, Equatable { case script }
 }
 
 @Test(arguments: [false, true], [false, true])
-@MainActor func bundledChildPolicyDelaysSuccessAndBubblesFailureInConcurrentLane(fails: Bool, shared: Bool) async throws {
+@MainActor func bundledChildPolicyDelaysSuccessAndBubblesFailureInConcurrentLane(
+  fails: Bool,
+  shared: Bool
+) async throws {
   var events: [String] = []
   var delays: [Duration] = []
-  let child = request("child", step("update", variable: "child value", delay: 5),
-                      step("finish", delay: 10), step("child tail"))
+  let child = request(
+    "child",
+    step("update", variable: "child value", delay: 5),
+    step("finish", delay: 10),
+    step("child tail")
+  )
   let executor = Executor(
     failurePolicy: { step, error, lane in
       #expect(lane == .concurrent && error as? ChildFailure == .script)
@@ -219,7 +229,9 @@ private enum ChildFailure: Error, Equatable { case script }
 }
 
 @Test(arguments: [false, true])
-@MainActor func schedulerCancellationDuringChildUnwindsParentWithoutDispatchingLaterSteps(onTeardown: Bool) async throws {
+@MainActor func schedulerCancellationDuringChildUnwindsParentWithoutDispatchingLaterSteps(
+  onTeardown: Bool
+) async throws {
   let gate = DispatchGate()
   var events: [String] = []
   let child = request("child", step("hold", delay: 5), step("unexpected child step"))

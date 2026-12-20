@@ -4,16 +4,22 @@ import Commands
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let target = ApplicationCatalog.Application(
-  bundleIdentifier: "com.example.Editor", bundleName: "Editor", displayName: "Example Editor", path: "/Missing/Editor.app",
+  bundleIdentifier: "com.example.Editor", bundleName: "Editor", displayName: "Example Editor",
+  path: "/Missing/Editor.app",
 )
 
 @Test(arguments: [false, true])
 func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throws {
   let original = try menuSnapshot([], assigned: assigned)
   let tokens: [Command.MenuBar.Token] = [
-    .menuItem(name: " File "), .menuItems(name: "Export › More…", fallbackName: " Save a Copy "), .menuItem(name: "File"),
+    .menuItem(name: " File "), .menuItems(name: "Export › More…", fallbackName: " Save a Copy "),
+    .menuItem(name: "File"),
   ]
   let application = assigned ? target : nil
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
@@ -44,7 +50,14 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
 @Test func `Menu Bar edits preserve metadata and opaque data across repeated saves`() async throws {
   let command = Command.MenuBar(
     application: target, tokens: [.menuItem(name: "File"), .menuItems(name: "Coffee", fallbackName: "Caf\u{e9}")],
-    meta: .init(delay: 12, id: "menu", name: "Custom Command", isEnabled: false, notification: .capsule, variableName: "picked"),
+    meta: .init(
+      delay: 12,
+      id: "menu",
+      name: "Custom Command",
+      isEnabled: false,
+      notification: .capsule,
+      variableName: "picked"
+    ),
   )
   let legacy = try legacyEnvelope(command)
   let row = menuRow(command, legacy: legacy)
@@ -60,9 +73,13 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
   #expect(noOp.document.source == original.source)
 
   let fallbackTitle = "Cafe\u{301}"
-  let tokens: [Command.MenuBar.Token] = [.menuItem(name: "File"), .menuItems(name: "Coffee", fallbackName: fallbackTitle)]
+  let tokens: [Command.MenuBar.Token] = [
+    .menuItem(name: "File"),
+    .menuItems(name: "Coffee", fallbackName: fallbackTitle)
+  ]
   let refreshedTarget = ApplicationCatalog.Application(
-    bundleIdentifier: target.bundleIdentifier, bundleName: target.bundleName, displayName: "Different Name", path: target.path,
+    bundleIdentifier: target.bundleIdentifier, bundleName: target.bundleName, displayName: "Different Name",
+    path: target.path,
   )
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
     try $0.setMenuBar(at: address, commandID: row.id, tokens: tokens, application: refreshedTarget)
@@ -81,7 +98,8 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
   #expect(fallback.utf8.elementsEqual(fallbackTitle.utf8))
   #expect(path.meta == command.meta)
   #expect(path.application?.displayName == target.displayName)
-  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
+  #expect(updated.id == row.id && updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row
+    .kind)
   #expect(updated.legacyPayload?.source == legacy.source)
   #expect(file.requiresActivationReview)
   let encoder = JSONEncoder()
@@ -116,7 +134,12 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
   for commands in rows {
     var file = try #require(menuSnapshot(commands).file)
     #expect(throws: ConfigurationWriter.SaveError.unsupportedMenuBarCommand) {
-      try file.setMenuBar(at: address, commandID: "menu", tokens: [.menuItem(name: "Edit"), .menuItem(name: "Copy")], application: nil)
+      try file.setMenuBar(
+        at: address,
+        commandID: "menu",
+        tokens: [.menuItem(name: "Edit"), .menuItem(name: "Copy")],
+        application: nil
+      )
     }
   }
 }
@@ -150,11 +173,20 @@ private func legacyEnvelope(_ command: Command.MenuBar) throws -> LegacyJSON {
 }
 
 private func menuRow(_ command: Command.MenuBar, legacy: LegacyJSON? = nil) -> ConfigurationDocument.CommandRow {
-  .init(id: "menu", name: "Saved Menu Bar", isEnabled: nil, kind: "menuBarCommand",
-        content: .menuBar(command), legacyPayload: legacy)
+  .init(
+    id: "menu",
+    name: "Saved Menu Bar",
+    isEnabled: nil,
+    kind: "menuBarCommand",
+    content: .menuBar(command),
+    legacyPayload: legacy
+  )
 }
 
-private func menuSnapshot(_ rows: [ConfigurationDocument.CommandRow], assigned: Bool = false) throws -> ConfigurationDocument {
+private func menuSnapshot(
+  _ rows: [ConfigurationDocument.CommandRow],
+  assigned: Bool = false
+) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

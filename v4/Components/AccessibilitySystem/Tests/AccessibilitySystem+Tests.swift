@@ -152,7 +152,8 @@ private final class Fixture: AX.Transport {
     }
     if name == kAXFocusedUIElementAttribute, handle == app, selectedFiles != nil { return .element(first) }
     if name == kAXSelectedRowsAttribute, handle == first, let selectedFiles { return .elements(selectedFiles) }
-    if name == kAXURLAttribute, handle == nested, selectedFiles != nil { return .url(URL(fileURLWithPath: "/tmp/a file.png")) }
+    if name == kAXURLAttribute, handle == nested,
+       selectedFiles != nil { return .url(URL(fileURLWithPath: "/tmp/a file.png")) }
     if name == kAXWindowAttribute, handle == first, hitHasWindow { return .element(second) }
     if name == kAXMenuBarAttribute, handle == app { return .element(first) }
     if name == kAXEnabledAttribute { return .bool(handle == nested) }
@@ -237,8 +238,11 @@ private final class Fixture: AX.Transport {
     switch action {
     case .raise:
       if failRaise {
-        throw AX.Failure(.actionUnsupported, operation: kAXRaiseAction,
-                         rawAXStatus: AXError.actionUnsupported.rawValue)
+        throw AX.Failure(
+          .actionUnsupported,
+          operation: kAXRaiseAction,
+          rawAXStatus: AXError.actionUnsupported.rawValue
+        )
       }
       raisedHandles.append(handle)
     case .press:
@@ -342,7 +346,10 @@ private func `frame write reports failed step without rollback`(step: AX.FrameWr
       #expect(cause.kind == (step == .readback ? .noValue : .cannotComplete))
       #expect(cause.rawAXStatus == (step == .readback ? nil : -25204))
     }
-    #expect(fixture.frameWrites == (step == .position ? [kAXPositionAttribute] : [kAXPositionAttribute, kAXSizeAttribute]))
+    #expect(fixture.frameWrites == (step == .position ? [kAXPositionAttribute] : [
+      kAXPositionAttribute,
+      kAXSizeAttribute
+    ]))
     #expect(fixture.framePosition.x == (step == .position ? -140 : 20))
     #expect(fixture.frameSize.width == (step == .readback ? 300 : 30))
   }
@@ -360,8 +367,30 @@ private func `frame write reports failed step without rollback`(step: AX.FrameWr
   }
 }
 
-@Test(arguments: ["selected", "batched", "changedParent", "wrongRole", "ignored", "unsupported", "unsupportedRead", "unsupportedAfterWrite", "foreign", "replaced", "cancelled", "multiple", "already", "focusLost", "offscreen", "scrolled", "reordered",
-                  "disabledOutline", "changedOutline", "malformedEnabled", "unreadableOutline", "cancelledBatch"])
+@Test(arguments: [
+  "selected",
+  "batched",
+  "changedParent",
+  "wrongRole",
+  "ignored",
+  "unsupported",
+  "unsupportedRead",
+  "unsupportedAfterWrite",
+  "foreign",
+  "replaced",
+  "cancelled",
+  "multiple",
+  "already",
+  "focusLost",
+  "offscreen",
+  "scrolled",
+  "reordered",
+  "disabledOutline",
+  "changedOutline",
+  "malformedEnabled",
+  "unreadableOutline",
+  "cancelledBatch"
+])
 func `sidebar selection requires one verified row and checks the result`(_ scenario: String) throws {
   let request = AX.Request()
   try withGeometryFixture(request: request) { fixture, session, outline in
@@ -404,7 +433,10 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
       switch name {
       case kAXRoleAttribute:
         if node != root { ancestryReads += 1 }
-        return .string(node == root ? kAXOutlineRole : node == row ? kAXRowRole : node == cell ? kAXCellRole : kAXStaticTextRole)
+        return .string(
+          node == root ? kAXOutlineRole : node == row ? kAXRowRole : node == cell ? kAXCellRole :
+            kAXStaticTextRole
+        )
       case kAXChildrenAttribute: return .elements([label])
       case kAXParentAttribute:
         ancestryReads += 1
@@ -433,10 +465,17 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
       #expect(try session.sidebarRow(at: 2, in: outline) == nil)
     }
     func select() throws -> AX.Session.SidebarSelectionResult {
-      try session.selectSidebarRow(containing: target, in: outline, requireOffscreen: offscreen, expectedRowIndex: offscreen ? 0 : nil, verify: {
-        verified = true
-        if scenario == "cancelled" { throw CancellationError() }
-      }, canSubmit: { scenario != "focusLost" })
+      try session.selectSidebarRow(
+        containing: target,
+        in: outline,
+        requireOffscreen: offscreen,
+        expectedRowIndex: offscreen ? 0 : nil,
+        verify: {
+          verified = true
+          if scenario == "cancelled" { throw CancellationError() }
+        },
+        canSubmit: { scenario != "focusLost" }
+      )
     }
     switch scenario {
     case "selected", "batched", "offscreen": #expect(try select() == .submitted)
@@ -453,11 +492,16 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
     }
     if scenario == "selected" { #expect(ancestryReads == 12) }
     if scenario == "batched" { #expect(ancestryReads == 6 && outlineReads == 2) }
-    #expect(fixture.selectedRowWrites == (["selected", "batched", "ignored", "offscreen", "unsupportedAfterWrite"].contains(scenario) ? [row] : []))
+    #expect(fixture
+      .selectedRowWrites ==
+      (["selected", "batched", "ignored", "offscreen", "unsupportedAfterWrite"].contains(scenario) ? [row] : []))
   }
 }
 
-private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture, AX.Session, AX.Element) throws -> Void) throws {
+private func withGeometryFixture(
+  request: AX.Request = .init(),
+  _ test: (Fixture, AX.Session, AX.Element) throws -> Void
+) throws {
   let queue = DispatchQueue(label: "GeometryFixture")
   try queue.sync {
     let fixture = Fixture()
@@ -474,8 +518,13 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
     fixture.attributeOverride = { name, _ in name == kAXSelectedRowsAttribute ? .elements([]) : nil }
     #expect(try session.supportsSidebarSelection(in: outline))
     fixture.settableAttributes[kAXSelectedRowsAttribute] = false
-    let result = try session.selectSidebarRow(containing: outline, in: outline, requireOffscreen: true,
-                                              verify: { Issue.record("Unexpected verification") }, canSubmit: { true })
+    let result = try session.selectSidebarRow(
+      containing: outline,
+      in: outline,
+      requireOffscreen: true,
+      verify: { Issue.record("Unexpected verification") },
+      canSubmit: { true }
+    )
     #expect(result == .unsupported && fixture.selectedRowWrites.isEmpty)
     fixture.settableError = AX.Failure(.cannotComplete, operation: kAXSelectedRowsAttribute)
     #expect(throws: AX.Failure.self) { try session.supportsSidebarSelection(in: outline) }
@@ -545,8 +594,14 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
         for _ in 0 ..< 2 {
           var observed = 0
           let scope = try preferred.map { index in try #require(try session.sidebarRow(at: index, in: root)) } ?? root
-          try session.scanLabels(under: scope, includingRoot: false, role: .staticText, attribute: .title,
-                                 budget: .controlSearch, visibleRowsOnly: visibleOnly) { _, _ in observed += 1 }
+          try session.scanLabels(
+            under: scope,
+            includingRoot: false,
+            role: .staticText,
+            attribute: .title,
+            budget: .controlSearch,
+            visibleRowsOnly: visibleOnly
+          ) { _, _ in observed += 1 }
           #expect(observed == expected)
         }
         counts.append(fixture.calls)
@@ -569,8 +624,14 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
       values = 0
       childLists = 0
       let start = fixture.calls
-      try session.scanLabels(under: scope, includingRoot: false, role: .staticText, attribute: .textValue,
-                             budget: visibleOnly ? .controlSearch : .sidebarSearch, visibleRowsOnly: visibleOnly) { element, text in
+      try session.scanLabels(
+        under: scope,
+        includingRoot: false,
+        role: .staticText,
+        attribute: .textValue,
+        budget: visibleOnly ? .controlSearch : .sidebarSearch,
+        visibleRowsOnly: visibleOnly
+      ) { element, text in
         if text == "Target" { matches.append(element) }
       }
       #expect(matches.count == (visibleOnly || hint == 11 ? 0 : 1))
@@ -598,10 +659,17 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
         let index = hint == 12 ? hint : nil
         let target = try findTarget(visibleOnly: false, hint: index)
         if let target {
-          let selected = try session.selectSidebarRow(containing: target, in: root, requireOffscreen: true, expectedRowIndex: index, verify: {
-            let verified = try findTarget(visibleOnly: false, hint: index)
-            try #require(verified == target)
-          }, canSubmit: { true })
+          let selected = try session.selectSidebarRow(
+            containing: target,
+            in: root,
+            requireOffscreen: true,
+            expectedRowIndex: index,
+            verify: {
+              let verified = try findTarget(visibleOnly: false, hint: index)
+              try #require(verified == target)
+            },
+            canSubmit: { true }
+          )
           #expect(selected == .submitted)
         }
         durations.append(start.duration(to: .now))
@@ -609,7 +677,13 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
         #expect((target != nil) == writable)
         #expect(fixture.selectedRowWrites == (writable ? [rows[12]] : []))
       }
-      print("AX selection ancestry=\(fixture.ancestry != nil) outlineBatch=\(fixture.outlineState != nil) scanBatch=\(fixture.batch != nil) hint=\(String(describing: hint)) writable=\(writable): \(counts.sorted()[2]) calls, \(durations.sorted()[2])")
+      print(
+        """
+        AX selection ancestry=\(fixture.ancestry != nil) outlineBatch=\(fixture.outlineState != nil) \
+        scanBatch=\(fixture.batch != nil) hint=\(String(describing: hint)) writable=\(writable): \(counts.sorted()[2]) \
+        calls, \(durations.sorted()[2])
+        """
+      )
       guard writable else { return counts.sorted()[2] }
 
       fixture.selectedRowWrites.removeAll()
@@ -617,9 +691,16 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
       let row = rows[12]
       defer { parents[row] = fixture.second }
       #expect(throws: AX.Failure.self) {
-        try session.selectSidebarRow(containing: target, in: root, requireOffscreen: true, expectedRowIndex: 12, verify: {
-          parents[row] = AX.Handle()
-        }, canSubmit: { true })
+        try session.selectSidebarRow(
+          containing: target,
+          in: root,
+          requireOffscreen: true,
+          expectedRowIndex: 12,
+          verify: {
+            parents[row] = AX.Handle()
+          },
+          canSubmit: { true }
+        )
       }
       #expect(fixture.selectedRowWrites.isEmpty)
       return counts.sorted()[2]
@@ -708,11 +789,17 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
 
           var matches: [AX.Element] = []
           do {
-            try session.scanLabels(under: outline, includingRoot: false, role: .staticText, attribute: .textValue,
-                                   budget: .controlSearch) { element, label in
+            try session.scanLabels(
+              under: outline,
+              includingRoot: false,
+              role: .staticText,
+              attribute: .textValue,
+              budget: .controlSearch
+            ) { element, label in
               if label == "Target" { matches.append(element) }
             }
-            if matches.count == 1, run == 0 || run == 1 && matches[0] == initialTarget || run == 2 && matches[0] != initialTarget {
+            if matches.count == 1,
+               run == 0 || run == 1 && matches[0] == initialTarget || run == 2 && matches[0] != initialTarget {
               successes += 1
               if run == 0 { initialTarget = matches[0] }
             } else {
@@ -729,7 +816,12 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
       callMedians.append(median.calls)
       #expect(successes == 15 && failures == 0)
       #expect(fixture.selectedRowWrites.isEmpty)
-      print("AX repeated lookup batch=\(batching): \(median.calls) calls, \(medianElapsed), successes=\(successes), failures=\(failures), writes=\(fixture.selectedRowWrites.count)")
+      print(
+        """
+        AX repeated lookup batch=\(batching): \(median.calls) calls, \(medianElapsed), successes=\(successes), \
+        failures=\(failures), writes=\(fixture.selectedRowWrites.count)
+        """
+      )
     }
     #expect(callMedians.count == 2 && callMedians[0] < callMedians[1])
   }
@@ -751,7 +843,13 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
     var visits = 0
     var effects = 0
     #expect(throws: AX.Failure.self) {
-      try session.scanLabels(under: outline, includingRoot: false, role: .staticText, attribute: .textValue, budget: budget) { _, _ in
+      try session.scanLabels(
+        under: outline,
+        includingRoot: false,
+        role: .staticText,
+        attribute: .textValue,
+        budget: budget
+      ) { _, _ in
         visits += 1
       }
       effects += 1
@@ -760,8 +858,23 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
   }
 }
 
-@Test(arguments: ["stable", "otherField", "otherWindow", "systemFocus", "foreignHit", "secure", "range", "scrolled", "role", "missingFocus", "lateFocus",
-                  "resized", "moved", "hitReplaced", "lateSystemFocus"])
+@Test(arguments: [
+  "stable",
+  "otherField",
+  "otherWindow",
+  "systemFocus",
+  "foreignHit",
+  "secure",
+  "range",
+  "scrolled",
+  "role",
+  "missingFocus",
+  "lateFocus",
+  "resized",
+  "moved",
+  "hitReplaced",
+  "lateSystemFocus"
+])
 func `relative click pins the focused element and editor range across resolution`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let field = fixture.first, other = fixture.nested
@@ -806,10 +919,36 @@ func `relative click pins the focused element and editor range across resolution
   }
 }
 
-@Test(arguments: ["stable", "existing", "unsupported", "duplicate", "foreignPlayer", "systemFocus", "appFocus",
-                  "document", "moved", "role", "description", "reparented", "sheet", "foreignHit", "lateHit", "outside",
-                  "reused", "foreignMenu", "otherWindow", "wrongParent", "missingLink", "twoMenus", "replaced", "unreadable",
-                  "cancelled", "finalHit", "emptyDocument", "foreignParent"])
+@Test(arguments: [
+  "stable",
+  "existing",
+  "unsupported",
+  "duplicate",
+  "foreignPlayer",
+  "systemFocus",
+  "appFocus",
+  "document",
+  "moved",
+  "role",
+  "description",
+  "reparented",
+  "sheet",
+  "foreignHit",
+  "lateHit",
+  "outside",
+  "reused",
+  "foreignMenu",
+  "otherWindow",
+  "wrongParent",
+  "missingLink",
+  "twoMenus",
+  "replaced",
+  "unreadable",
+  "cancelled",
+  "finalHit",
+  "emptyDocument",
+  "foreignParent"
+])
 func `read only player evidence pins focus hits and both menu transitions`(_ scenario: String) throws {
   let request = AX.Request()
   try withGeometryFixture(request: request) { fixture, session, _ in
@@ -847,7 +986,8 @@ func `read only player evidence pins focus hits and both menu transitions`(_ sce
       case kAXChildrenAttribute:
         if node == host { return .elements(changed && scenario == "sheet" ? [parent, other] : [parent]) }
         if node == parent { return .elements(scenario == "duplicate" ? [player, other] : [player]) }
-        if node == player, let active { return .elements(changed && scenario == "twoMenus" ? [first, second] : [active]) }
+        if node == player,
+           let active { return .elements(changed && scenario == "twoMenus" ? [first, second] : [active]) }
         return .elements([])
       case kAXParentAttribute:
         if node == player { return .element(changed && scenario == "reparented" ? other : parent) }
@@ -905,7 +1045,18 @@ func `read only player evidence pins focus hits and both menu transitions`(_ sce
   }
 }
 
-@Test(arguments: ["new", "reused", "otherOwner", "wrongWindow", "duplicate", "replaced", "both", "neither", "disabled", "swapped"])
+@Test(arguments: [
+  "new",
+  "reused",
+  "otherOwner",
+  "wrongWindow",
+  "duplicate",
+  "replaced",
+  "both",
+  "neither",
+  "disabled",
+  "swapped"
+])
 func `player menu needs a new reciprocal owner link and one unambiguous action`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let player = fixture.first, host = fixture.second, first = AX.Handle(), second = AX.Handle()
@@ -919,7 +1070,8 @@ func `player menu needs a new reciprocal owner link and one unambiguous action`(
       case kAXRoleAttribute: return .string(element == enter || element == exit ? kAXMenuItemRole : kAXMenuRole)
       case kAXParentAttribute: return .element(scenario == "otherOwner" && element == second ? host : player)
       case kAXChildrenAttribute:
-        if element == player { return .elements(scenario == "duplicate" && active == second ? [first, second] : [active]) }
+        if element ==
+          player { return .elements(scenario == "duplicate" && active == second ? [first, second] : [active]) }
         return .elements(scenario == "both" ? [enter, exit] : scenario == "neither" ? [] : [swapped ? exit : enter])
       case kAXTitleAttribute: return .string(element == enter ? "Enter" : "Exit")
       case kAXEnabledAttribute: return .bool(scenario != "disabled")
@@ -933,7 +1085,8 @@ func `player menu needs a new reciprocal owner link and one unambiguous action`(
     func transition() throws -> Bool {
       guard let next = try menu(), next != initial else { return false }
 
-      let actions = try session.children(of: next).filter { try ["Enter", "Exit"].contains(session.read(.title, of: $0)) }
+      let actions = try session.children(of: next)
+        .filter { try ["Enter", "Exit"].contains(session.read(.title, of: $0)) }
       guard actions.count == 1, let item = actions.first, try session.read(.enabled, of: item) else { return false }
 
       if scenario == "replaced" { active = first }
@@ -969,7 +1122,8 @@ func `new sheet and matching button identifier do not identify a rename session`
     let panel = try #require(try session.attachedSheets(of: window).first)
     let candidate = try #require(try session.children(of: panel).first)
     replaced = scenario == "replacement"
-    let matches = try empty && session.parent(of: candidate) == panel && session.read(.identifier, of: candidate) == "_NS:35" &&
+    let matches = try empty && session.parent(of: candidate) == panel && session
+      .read(.identifier, of: candidate) == "_NS:35" &&
       session.read(.enabled, of: candidate) && session.actionNames(on: candidate).contains(kAXPressAction) &&
       session.children(of: panel) == [candidate]
     #expect(matches == (scenario == "rename" || scenario == "unrelated"))
@@ -1012,10 +1166,38 @@ func `editor mode and document generation can change without changing AX selecti
   }
 }
 
-@Test(arguments: ["owned", "unsupported", "already", "existingChild", "otherLine", "otherEditor", "twoRows", "selection",
-                  "movedCaret", "reusedCoordinates", "noLink", "wrongParent", "wrongWindow", "foreignMenu", "twoMenus", "replacement", "sheet",
-                  "press", "duplicate", "otherRole", "otherText", "itemParent", "itemWindow", "disabled", "noPress", "foreignItem",
-                  "changedItem", "changedMenu", "staleRevision", "revoked"])
+@Test(arguments: [
+  "owned",
+  "unsupported",
+  "already",
+  "existingChild",
+  "otherLine",
+  "otherEditor",
+  "twoRows",
+  "selection",
+  "movedCaret",
+  "reusedCoordinates",
+  "noLink",
+  "wrongParent",
+  "wrongWindow",
+  "foreignMenu",
+  "twoMenus",
+  "replacement",
+  "sheet",
+  "press",
+  "duplicate",
+  "otherRole",
+  "otherText",
+  "itemParent",
+  "itemWindow",
+  "disabled",
+  "noPress",
+  "foreignItem",
+  "changedItem",
+  "changedMenu",
+  "staleRevision",
+  "revoked"
+])
 func `editor row menu requires reciprocal identity from caret and gutter through opening`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let editor = fixture.first, host = fixture.second, row = AX.Handle(), other = AX.Handle()
@@ -1031,7 +1213,8 @@ func `editor row menu requires reciprocal identity from caret and gutter through
       return opened && scenario == "reusedCoordinates" ? other : row
     }
     fixture.attributeOverride = { name, element in
-      let active = (scenario == "replacement" && links > 1) || (scenario == "changedMenu" && reads > 0) ? replacement : menu
+      let active = (scenario == "replacement" && links > 1) || (scenario == "changedMenu" && reads > 0) ? replacement :
+        menu
       let isItem = element == item || element == second
       switch name {
       case kAXEnabledAttribute: return .bool(scenario != "disabled")
@@ -1074,14 +1257,25 @@ func `editor row menu requires reciprocal identity from caret and gutter through
     }
     let source = try session.pendingRowMenu(at: gutter, in: window, owns: { _ in true })
     guard let source else {
-      #expect(["unsupported", "already", "existingChild", "otherLine", "otherEditor", "twoRows", "selection"].contains(scenario))
+      #expect(["unsupported", "already", "existingChild", "otherLine", "otherEditor", "twoRows", "selection"]
+        .contains(scenario))
       return
     }
 
     opened = true
     if scenario == "movedCaret" { fixture.selectedRange.location += 1 }
     let result = try session.shownRowMenu(after: source) { _ in scenario != "foreignMenu" || links == 0 }
-    let invalid = ["movedCaret", "reusedCoordinates", "noLink", "wrongParent", "wrongWindow", "foreignMenu", "twoMenus", "replacement", "sheet"]
+    let invalid = [
+      "movedCaret",
+      "reusedCoordinates",
+      "noLink",
+      "wrongParent",
+      "wrongWindow",
+      "foreignMenu",
+      "twoMenus",
+      "replacement",
+      "sheet"
+    ]
     #expect((result == nil) == invalid.contains(scenario))
     #expect(fixture.pressedHandles.isEmpty)
     guard let result, scenario != "owned" else { return }
@@ -1097,7 +1291,21 @@ func `editor row menu requires reciprocal identity from caret and gutter through
   }
 }
 
-@Test(arguments: ["success", "already", "wrongTab", "oldPane", "duplicate", "disabled", "foreign", "stale", "changed", "wrongParent", "wrongWindow", "menuItem", "noPress"])
+@Test(arguments: [
+  "success",
+  "already",
+  "wrongTab",
+  "oldPane",
+  "duplicate",
+  "disabled",
+  "foreign",
+  "stale",
+  "changed",
+  "wrongParent",
+  "wrongWindow",
+  "menuItem",
+  "noPress"
+])
 func `selected tab must own the new button`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let host = fixture.second, group = AX.Handle(), tab = AX.Handle(), other = AX.Handle()
@@ -1126,7 +1334,10 @@ func `selected tab must own the new button`(_ scenario: String) throws {
       case kAXContentsAttribute: return .elements([switched && scenario != "oldPane" ? pane : old])
       case kAXTitleAttribute: return .string(element == tab ? "Panel" : element == other ? "Other" : "Filter")
       case kAXWindowAttribute: return .element(scenario == "wrongWindow" && element == button ? old : host)
-      case kAXParentAttribute: return .element((element == button || element == replacement) && scenario != "wrongParent" ? pane : group)
+      case kAXParentAttribute: return .element(
+          (element == button || element == replacement) && scenario !=
+            "wrongParent" ? pane : group
+        )
       case kAXEnabledAttribute: return .bool(element != button || scenario != "disabled")
       default: return nil
       }
@@ -1137,7 +1348,12 @@ func `selected tab must own the new button`(_ scenario: String) throws {
     }
 
     switched = true
-    let pressed = try session.pressTabButton("Filter", after: transition, owns: { _ in scenario != "foreign" }, isCurrent: { scenario != "stale" })
+    let pressed = try session.pressTabButton(
+      "Filter",
+      after: transition,
+      owns: { _ in scenario != "foreign" },
+      isCurrent: { scenario != "stale" }
+    )
     #expect(pressed == (scenario == "success"))
     #expect(fixture.pressedHandles == (pressed ? [button] : []))
   }
@@ -1160,7 +1376,22 @@ func `selected tab must own the new button`(_ scenario: String) throws {
   }
 }
 
-@Test(arguments: ["empty", "same", "secure", "occupied", "readonly", "ordinary", "otherWindow", "newWindow", "lastField", "lastWindow", "lastText", "lastSecure", "afterWrite", "newline"])
+@Test(arguments: [
+  "empty",
+  "same",
+  "secure",
+  "occupied",
+  "readonly",
+  "ordinary",
+  "otherWindow",
+  "newWindow",
+  "lastField",
+  "lastWindow",
+  "lastText",
+  "lastSecure",
+  "afterWrite",
+  "newline"
+])
 func `search handoff requires changed empty writable search field`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     fixture.textField = fixture.nested
@@ -1197,9 +1428,29 @@ func `search handoff requires changed empty writable search field`(_ scenario: S
   }
 }
 
-@Test(arguments: ["owned", "noGrant", "wrongSession", "occupied", "selection", "secure", "readonly", "partial",
-                  "normalized", "extra", "caret", "field", "window", "systemFocus", "revoked", "reusedField", "lateEdit", "missingValue"],
-      [false, true])
+@Test(
+  arguments: [
+    "owned",
+    "noGrant",
+    "wrongSession",
+    "occupied",
+    "selection",
+    "secure",
+    "readonly",
+    "partial",
+    "normalized",
+    "extra",
+    "caret",
+    "field",
+    "window",
+    "systemFocus",
+    "revoked",
+    "reusedField",
+    "lateEdit",
+    "missingValue"
+  ],
+  [false, true]
+)
 func `insertion readback cannot authorize a Return or identify a prompt`(_ scenario: String, typing: Bool) throws {
   try withGeometryFixture { fixture, session, window in
     fixture.textField = fixture.first
@@ -1270,12 +1521,47 @@ func `insertion readback cannot authorize a Return or identify a prompt`(_ scena
   }
 }
 
-@Test(arguments: ["owned", "unknown", "wrongProfile", "ordinarySearch", "staleProfile", "selectionChanged", "sourceFocus",
-                  "duplicateSource", "reused", "extra", "closed", "duplicate", "sheet", "secure", "occupied", "readonly",
-                  "foreignWindow", "detached", "otherToolbar", "lateFocus", "lateWindow", "lateValue",
-                  "foreignPanel", "foreignToolbar", "foreignField", "lateOwner", "wrongProfileID", "lateProfileID",
-                  "priorTransition", "lateTransition", "panelPID", "toolbarPID", "fieldPID", "lateFieldPID", "movedRange", "sameLength"])
-func `profile handoff requires one new window and independent address identity without writing`(_ scenario: String) throws {
+@Test(arguments: [
+  "owned",
+  "unknown",
+  "wrongProfile",
+  "ordinarySearch",
+  "staleProfile",
+  "selectionChanged",
+  "sourceFocus",
+  "duplicateSource",
+  "reused",
+  "extra",
+  "closed",
+  "duplicate",
+  "sheet",
+  "secure",
+  "occupied",
+  "readonly",
+  "foreignWindow",
+  "detached",
+  "otherToolbar",
+  "lateFocus",
+  "lateWindow",
+  "lateValue",
+  "foreignPanel",
+  "foreignToolbar",
+  "foreignField",
+  "lateOwner",
+  "wrongProfileID",
+  "lateProfileID",
+  "priorTransition",
+  "lateTransition",
+  "panelPID",
+  "toolbarPID",
+  "fieldPID",
+  "lateFieldPID",
+  "movedRange",
+  "sameLength"
+])
+func `profile handoff requires one new window and independent address identity without writing`(
+  _ scenario: String
+) throws {
   try withGeometryFixture { fixture, session, window in
     let old = fixture.second, other = AX.Handle(), opened = AX.Handle(), toolbar = AX.Handle(), field = fixture.first
     let address = scenario == "ordinarySearch" ? AX.Handle() : field
@@ -1294,7 +1580,10 @@ func `profile handoff requires one new window and independent address identity w
       case kAXChildrenAttribute:
         if element == old { return .elements([]) }
         if element == opened { return .elements(scenario == "sheet" ? [toolbar, other] : [toolbar]) }
-        if element == toolbar { return .elements(scenario == "detached" ? [] : address == field ? [field] : [field, address]) }
+        if element == toolbar { return .elements(scenario == "detached" ? [] : address == field ? [field] : [
+          field,
+          address
+        ]) }
       case kAXParentAttribute:
         if element == field || element == address { return .element(toolbar) }
         if element == toolbar { return .element(scenario == "otherToolbar" ? old : opened) }
@@ -1390,7 +1679,27 @@ func `profile handoff requires one new window and independent address identity w
   }
 }
 
-@Test(arguments: ["success", "empty", "spaces", "newline", "tab", "secure", "changed", "same", "window", "newWindow", "occupied", "ordinary", "readonly", "lost", "uncaptured", "lateText", "lateField", "lateSecure", "lateLoss"])
+@Test(arguments: [
+  "success",
+  "empty",
+  "spaces",
+  "newline",
+  "tab",
+  "secure",
+  "changed",
+  "same",
+  "window",
+  "newWindow",
+  "occupied",
+  "ordinary",
+  "readonly",
+  "lost",
+  "uncaptured",
+  "lateText",
+  "lateField",
+  "lateSecure",
+  "lateLoss"
+])
 func `selection transfer writes once only in A new empty search field`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     fixture.textField = fixture.nested
@@ -1534,16 +1843,76 @@ func `search transition refuses an unstable destination baseline`(_ fault: Strin
   }
 }
 
-let searchHandoffFaults = ["stable", "unknown", "wrongCommand", "oldRequest", "wrongPID", "relaunch", "wrongGeneration", "unownedWindow",
-                           "unownedField", "oldField", "extraWindow", "duplicateWindow", "foreignWindow", "foreignParent", "foreignField",
-                           "detached", "cycle", "sheet", "secure", "occupied", "readonly", "systemFocus", "revoked", "lateCommand",
-                           "lateField", "lateLaunch", "lateWindow", "lateFocus", "lateParent", "cancelled", "denied", "lateRequest", "existing", "oversized",
-                           "sourceChanged", "rangeMoved", "sourceRevoked", "sourceRelaunch", "lateSourceRevoked", "lateSourceRelaunch", "lateMissing"]
+let searchHandoffFaults = [
+  "stable",
+  "unknown",
+  "wrongCommand",
+  "oldRequest",
+  "wrongPID",
+  "relaunch",
+  "wrongGeneration",
+  "unownedWindow",
+  "unownedField",
+  "oldField",
+  "extraWindow",
+  "duplicateWindow",
+  "foreignWindow",
+  "foreignParent",
+  "foreignField",
+  "detached",
+  "cycle",
+  "sheet",
+  "secure",
+  "occupied",
+  "readonly",
+  "systemFocus",
+  "revoked",
+  "lateCommand",
+  "lateField",
+  "lateLaunch",
+  "lateWindow",
+  "lateFocus",
+  "lateParent",
+  "cancelled",
+  "denied",
+  "lateRequest",
+  "existing",
+  "oversized",
+  "sourceChanged",
+  "rangeMoved",
+  "sourceRevoked",
+  "sourceRelaunch",
+  "lateSourceRevoked",
+  "lateSourceRelaunch",
+  "lateMissing"
+]
 
-let spotlightCopyFaults = ["stale", "skipped", "otherBoard", "missingReceipt", "otherRequest", "otherWriter", "staleWriter",
-                           "otherVersion", "unrelated", "normalized", "multiple", "unreadable", "duringRead", "revokedDuringRead",
-                           "lostReceipt", "lateReplacement", "lateBytes", "lateWriter", "lateDenied", "overflow", "baselineChanged",
-                           "changedBeforeCopy", "writerRelaunched", "deniedBeforeRead"]
+let spotlightCopyFaults = [
+  "stale",
+  "skipped",
+  "otherBoard",
+  "missingReceipt",
+  "otherRequest",
+  "otherWriter",
+  "staleWriter",
+  "otherVersion",
+  "unrelated",
+  "normalized",
+  "multiple",
+  "unreadable",
+  "duringRead",
+  "revokedDuringRead",
+  "lostReceipt",
+  "lateReplacement",
+  "lateBytes",
+  "lateWriter",
+  "lateDenied",
+  "overflow",
+  "baselineChanged",
+  "changedBeforeCopy",
+  "writerRelaunched",
+  "deniedBeforeRead"
+]
 
 @Test(arguments: spotlightCopyFaults)
 func `spotlight clipboard`(_ fault: String) throws {
@@ -1573,7 +1942,11 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
     var sourceProcess = generation, sourceAllowed = true
     func sourceCurrent() -> Bool { sourceAllowed && sourceProcess == generation }
     let sourceWindow = try #require(try source.focusedWindow())
-    let selection = try #require(try source.textFocus(in: sourceWindow, capturingSelection: true, isCurrent: sourceCurrent))
+    let selection = try #require(try source.textFocus(
+      in: sourceWindow,
+      capturingSelection: true,
+      isCurrent: sourceCurrent
+    ))
     typealias Copy = AX.Session.SpotlightCopy
     let board = UUID()
     var version: Copy.Version = (board, fault == "overflow" ? Int.max : 7)
@@ -1584,7 +1957,11 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
     if command == .spotlight {
       var samples = 0
       if fault == "changedBeforeCopy" { origin.sourceSelection = "a\u{301}😀" }
-      copy = try source.pendingSpotlightCopy(from: selection, currentProcess: { sourceProcess }, isCurrent: sourceCurrent) {
+      copy = try source.pendingSpotlightCopy(
+        from: selection,
+        currentProcess: { sourceProcess },
+        isCurrent: sourceCurrent
+      ) {
         samples += 1
         if fault == "baselineChanged", samples == 2 { version.changeCount += 1 }
         return version
@@ -1615,8 +1992,12 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
     func clipboardMatches() -> Bool {
       guard let copy else { return command == .openQuickly }
 
-      return copy.matches(currentProcess: { sourceProcess }, isCurrent: { sourceAllowed && clipboardAllowed },
-                          version: { version }, receipt: { copyReceipt }) {
+      return copy.matches(
+        currentProcess: { sourceProcess },
+        isCurrent: { sourceAllowed && clipboardAllowed },
+        version: { version },
+        receipt: { copyReceipt }
+      ) {
         clipboardReads += 1
         if fault == "duringRead" { version.changeCount += 1 }
         if fault == "writerRelaunched" { sourceProcess.launchDate = .distantFuture }
@@ -1627,7 +2008,17 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
     }
     let copied = clipboardMatches()
     #expect(copied == (!spotlightCopyFaults.contains(fault) || fault.hasPrefix("late")))
-    if ["stale", "skipped", "otherBoard", "missingReceipt", "otherRequest", "otherWriter", "staleWriter", "otherVersion", "deniedBeforeRead"].contains(fault) {
+    if [
+      "stale",
+      "skipped",
+      "otherBoard",
+      "missingReceipt",
+      "otherRequest",
+      "otherWriter",
+      "staleWriter",
+      "otherVersion",
+      "deniedBeforeRead"
+    ].contains(fault) {
       #expect(clipboardReads == 0)
     }
     guard copied else { return }
@@ -1654,7 +2045,10 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
         if node == field { return .element(container) }
         if node == container { return .element(fault == "cycle" ? field : panel) }
       case kAXChildrenAttribute:
-        if node == panel, fault == "oversized" { return .elements(Array(repeating: container, count: AX.TraversalBudget.controlSearch.maximumNodes)) }
+        if node == panel, fault == "oversized" { return .elements(Array(
+          repeating: container,
+          count: AX.TraversalBudget.controlSearch.maximumNodes
+        )) }
         if node == panel { return .elements(fault == "sheet" ? [container, other] : [container]) }
         if node == container { return .elements(fault == "detached" ? [] : [field]) }
       case kAXValueAttribute:
@@ -1725,7 +2119,11 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
     if fault == "foreignParent" { fixture.owners[container] = 43 }
     if fault == "foreignField" { fixture.owners[field] = 43 }
     func verify() throws -> Bool {
-      try session.matchesSearchDestination(after: pending, currentProcess: { process }, isCurrent: { permitted && sourceCurrent() }) { receipt }
+      try session.matchesSearchDestination(
+        after: pending,
+        currentProcess: { process },
+        isCurrent: { permitted && sourceCurrent() }
+      ) { receipt }
         && clipboardMatches()
     }
     if fault == "cancelled" {
@@ -1745,8 +2143,21 @@ func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransit
   }
 }
 
-@Test(arguments: ["stable", "sourceDenied", "sourceRevoked", "sourceChanged", "rangeMoved", "sourceRelaunch",
-                  "destinationDenied", "destinationRevoked", "destinationRelaunch", "wrongField", "swapped", "lateReadonly", "otherSource"])
+@Test(arguments: [
+  "stable",
+  "sourceDenied",
+  "sourceRevoked",
+  "sourceChanged",
+  "rangeMoved",
+  "sourceRelaunch",
+  "destinationDenied",
+  "destinationRevoked",
+  "destinationRelaunch",
+  "wrongField",
+  "swapped",
+  "lateReadonly",
+  "otherSource"
+])
 func `read only selection handoff keeps source and destination evidence independent`(_ fault: String) throws {
   let queue = DispatchQueue(label: "ReadOnlySearch")
   try queue.sync {
@@ -1788,12 +2199,14 @@ func `read only selection handoff keeps source and destination evidence independ
     }
     func sourceCurrent() -> Bool { sourceAllowed && sourceGeneration == 1 }
     func inspect() throws -> Bool {
-      guard let captured = try source.textFocus(in: sourceWindow, capturingSelection: true, isCurrent: sourceCurrent) else { return false }
+      guard let captured = try source.textFocus(in: sourceWindow, capturingSelection: true, isCurrent: sourceCurrent)
+      else { return false }
 
       if fault == "sourceChanged" { origin.sourceSelection = "a\u{301}😀" }
       if fault == "otherSource" { origin.textField = AX.Handle() }
       if fault == "rangeMoved" { origin.selectedRange.location += 1 }
-      guard try source.matchesSelectionSearch(after: captured, menuSucceeded: false, isCurrent: sourceCurrent) else { return false }
+      guard try source.matchesSelectionSearch(after: captured, menuSucceeded: false, isCurrent: sourceCurrent)
+      else { return false }
 
       target.textField = fault == "wrongField" ? AX.Handle() : target.first
       target.searchValue = ""
@@ -1807,17 +2220,36 @@ func `read only selection handoff keeps source and destination evidence independ
     if fault == "sourceDenied" { #expect(selectionReads == 0) }
     if fault == "sourceRevoked" { #expect(selectionReads == 1) }
     if fault == "otherSource" { #expect(selectionReads == 2 && valueReads == 0) }
-    if ["sourceDenied", "sourceRevoked", "sourceChanged", "rangeMoved", "destinationDenied", "wrongField"].contains(fault) {
+    if ["sourceDenied", "sourceRevoked", "sourceChanged", "rangeMoved", "destinationDenied", "wrongField"]
+      .contains(fault) {
       #expect(valueReads == 0)
     }
-    #expect(origin.searchWrites.isEmpty && target.searchWrites.isEmpty && origin.pressedHandles.isEmpty && target.pressedHandles.isEmpty)
+    #expect(origin.searchWrites.isEmpty && target.searchWrites.isEmpty && origin.pressedHandles.isEmpty && target
+      .pressedHandles.isEmpty)
   }
 }
 
-@Test(arguments: ["owned", "sourceChanged", "sourceRelaunch", "destinationRelaunch", "wrongPID", "noConsent",
-                  "foreignFieldPID", "foreignWindowPID", "readbackPID",
-                  "unownedSearch", "foreignSnapshot", "wrongWindow", "systemFocus", "occupied", "normalized",
-                  "readbackRelaunch", "readbackFocus", "revoked", "missingReadback"])
+@Test(arguments: [
+  "owned",
+  "sourceChanged",
+  "sourceRelaunch",
+  "destinationRelaunch",
+  "wrongPID",
+  "noConsent",
+  "foreignFieldPID",
+  "foreignWindowPID",
+  "readbackPID",
+  "unownedSearch",
+  "foreignSnapshot",
+  "wrongWindow",
+  "systemFocus",
+  "occupied",
+  "normalized",
+  "readbackRelaunch",
+  "readbackFocus",
+  "revoked",
+  "missingReadback"
+])
 func `cross application search requires independent destination evidence through readback`(_ scenario: String) throws {
   let queue = DispatchQueue(label: "HandoffFixture")
   try queue.sync {
@@ -1868,7 +2300,15 @@ func `cross application search requires independent destination evidence through
       stable && consent && owned && currentOrigin == origin && front == target
     }
     #expect((result != nil) == (scenario == "owned"))
-    let attempted = ["owned", "normalized", "readbackRelaunch", "readbackFocus", "readbackPID", "revoked", "missingReadback"].contains(scenario)
+    let attempted = [
+      "owned",
+      "normalized",
+      "readbackRelaunch",
+      "readbackFocus",
+      "readbackPID",
+      "revoked",
+      "missingReadback"
+    ].contains(scenario)
     #expect(fixture.searchWrites.map { Array($0.utf8) } == (attempted ? [Array(literal.utf8)] : []))
   }
 }
@@ -1885,7 +2325,13 @@ func `selection cannot follow another application on the same worker`(changeAppl
     let window = try #require(try source.focusedWindow())
     let focus = try #require(try source.textFocus(in: window, capturingSelection: true))
     source.invalidate()
-    let destination = try AX.Session(pid: changeApplication ? 43 : 42, transport: fixture, timeout: 1, queue: queue, request: .init())
+    let destination = try AX.Session(
+      pid: changeApplication ? 43 : 42,
+      transport: fixture,
+      timeout: 1,
+      queue: queue,
+      request: .init()
+    )
     defer { destination.invalidate() }
     #expect(try destination.matchesSelectionSearch(after: focus, menuSucceeded: false) == !changeApplication)
     fixture.textField = fixture.first
@@ -1910,7 +2356,8 @@ func `selection search verifies without writing`(_ scenario: String) throws {
     if scenario == "ordinary" { fixture.searchSubrole = "AXStandard" }
     fixture.secureField = scenario == "secure"
     fixture.searchValue = scenario == "normalized" ? "é" : "e\u{301}"
-    #expect(try session.matchesSelectionSearch(after: source, menuSucceeded: picked) == ["match", "miss"].contains(scenario))
+    #expect(try session.matchesSelectionSearch(after: source, menuSucceeded: picked) == ["match", "miss"]
+      .contains(scenario))
     #expect(fixture.searchWrites.isEmpty)
   }
 }
@@ -1929,7 +2376,20 @@ func `selection search verifies without writing`(_ scenario: String) throws {
   }
 }
 
-@Test(arguments: ["settings", "unrelated", "otherWindow", "foreign", "missing", "disabled", "wrongRole", "wrongSubrole", "noPress", "replaced", "lateSheet", "lostFocus"])
+@Test(arguments: [
+  "settings",
+  "unrelated",
+  "otherWindow",
+  "foreign",
+  "missing",
+  "disabled",
+  "wrongRole",
+  "wrongSubrole",
+  "noPress",
+  "replaced",
+  "lateSheet",
+  "lostFocus"
+])
 func `close control ownership does not establish Settings identity`(_ scenario: String) throws {
   try withGeometryFixture { fixture, session, window in
     let identity = try session.windowIdentity(window)
@@ -1948,7 +2408,10 @@ func `close control ownership does not establish Settings identity`(_ scenario: 
         reads += 1
         if scenario == "missing" { return nil }
         return .element(scenario == "replaced" && reads > 1 ? other : button)
-      case kAXSubroleAttribute: return .string(scenario == "wrongSubrole" ? kAXZoomButtonSubrole : kAXCloseButtonSubrole)
+      case kAXSubroleAttribute: return .string(
+          scenario == "wrongSubrole" ? kAXZoomButtonSubrole :
+            kAXCloseButtonSubrole
+        )
       case kAXWindowAttribute: return .element(scenario == "otherWindow" ? other : host)
       case kAXEnabledAttribute: return .bool(scenario != "disabled")
       default: return nil
@@ -1960,11 +2423,43 @@ func `close control ownership does not establish Settings identity`(_ scenario: 
   }
 }
 
-@Test(arguments: ["success", "existing", "miss", "unrelated", "extra", "wrongPane", "duplicatePane", "disabledPane",
-                  "sameContents", "detachedPane", "notSelected", "otherParent", "duplicateChoice", "wrongChoice", "foreign", "stale", "noSelection",
-                  "unconfirmed", "twoSelected", "replacedButton", "replacedPane", "replacedClose", "sheet", "lostFocus",
-                  "lostOwner", "stillOpen", "lostOriginal", "wrongReturn", "foreignActive", "detachedActive", "changedActive"], ["Day", "Night"])
-func `settings transition pins the pane choice and close control through restoration`(_ scenario: String, label: String) throws {
+@Test(arguments: [
+  "success",
+  "existing",
+  "miss",
+  "unrelated",
+  "extra",
+  "wrongPane",
+  "duplicatePane",
+  "disabledPane",
+  "sameContents",
+  "detachedPane",
+  "notSelected",
+  "otherParent",
+  "duplicateChoice",
+  "wrongChoice",
+  "foreign",
+  "stale",
+  "noSelection",
+  "unconfirmed",
+  "twoSelected",
+  "replacedButton",
+  "replacedPane",
+  "replacedClose",
+  "sheet",
+  "lostFocus",
+  "lostOwner",
+  "stillOpen",
+  "lostOriginal",
+  "wrongReturn",
+  "foreignActive",
+  "detachedActive",
+  "changedActive"
+], ["Day", "Night"])
+func `settings transition pins the pane choice and close control through restoration`(
+  _ scenario: String,
+  label: String
+) throws {
   try withGeometryFixture { fixture, session, original in
     let host = fixture.second, panel = AX.Handle(), close = AX.Handle(), selector = AX.Handle()
     let old = AX.Handle(), pane = AX.Handle(), button = AX.Handle(), other = AX.Handle(), replacement = AX.Handle()
@@ -2001,8 +2496,10 @@ func `settings transition pins the pane choice and close control through restora
         }
         if element == active {
           choiceReads += 1
-          return .elements([count == 2 && scenario == "replacedButton" ? replacement : button,
-                            scenario == "changedActive" && choiceReads > 1 ? replacement : other])
+          return .elements([
+            count == 2 && scenario == "replacedButton" ? replacement : button,
+            scenario == "changedActive" && choiceReads > 1 ? replacement : other
+          ])
         }
         return .elements([])
       case kAXContentsAttribute: return .elements([count == 0 || scenario == "sameContents" ? old : active])
@@ -2014,8 +2511,10 @@ func `settings transition pins the pane choice and close control through restora
       case kAXSubroleAttribute: return .string(kAXCloseButtonSubrole)
       case kAXValueAttribute: return .string(scenario == "wrongPane" ? "Other" : "Options")
       case kAXDescriptionAttribute:
-        return .string(scenario == "wrongChoice" || (element == other && scenario != "duplicateChoice") ||
-          (element == replacement && scenario == "changedActive") ? "Other" : label)
+        return .string(
+          scenario == "wrongChoice" || (element == other && scenario != "duplicateChoice") ||
+            (element == replacement && scenario == "changedActive") ? "Other" : label
+        )
       case kAXSelectedAttribute:
         if element == selector { return .bool(count > 0 && scenario != "notSelected") }
         if element == other || (element == replacement && scenario == "changedActive") {
@@ -2043,8 +2542,13 @@ func `settings transition pins the pane choice and close control through restora
     }, isCurrent: { scenario != "stale" || fixture.pressedHandles.isEmpty })
     let expected: [AX.Handle] = switch scenario {
     case "success", "stillOpen", "lostOriginal", "wrongReturn": [selector, button, close]
-    case "unconfirmed", "twoSelected", "replacedButton", "replacedPane", "replacedClose", "sheet", "lostFocus", "lostOwner": [selector, button]
-    case "sameContents", "detachedPane", "notSelected", "otherParent", "duplicateChoice", "wrongChoice", "stale", "noSelection",
+    case "unconfirmed", "twoSelected", "replacedButton", "replacedPane", "replacedClose", "sheet", "lostFocus",
+         "lostOwner": [
+        selector,
+        button
+      ]
+    case "sameContents", "detachedPane", "notSelected", "otherParent", "duplicateChoice", "wrongChoice", "stale",
+         "noSelection",
          "foreignActive", "detachedActive", "changedActive": [selector]
     default: []
     }
@@ -2202,8 +2706,13 @@ func `settings transition pins the pane choice and close control through restora
   let queue = DispatchQueue(label: "AccessibilitySystemTests.press")
   try queue.sync {
     let fixture = Fixture()
-    let session = try AX.Session(pid: 42, transport: fixture, timeout: 0.25,
-                                 queue: queue, request: AX.Request())
+    let session = try AX.Session(
+      pid: 42,
+      transport: fixture,
+      timeout: 0.25,
+      queue: queue,
+      request: AX.Request()
+    )
     defer { session.invalidate() }
     let target = try session.focusedElement()
     try session.perform(.press, on: target)
@@ -2439,10 +2948,20 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let client = AX.Client(makeTransport: { Fixture() })
   let values = try await client.withApplication(processIdentifier: 42) { session in
     let root = try session.windows()[0]
-    let included = try session.firstValue(of: .url, atRole: .webArea, under: root,
-                                          includingRoot: true, missingValue: .skipNoValueOrUnsupported)
-    let excluded = try session.firstValue(of: .url, atRole: .webArea, under: root,
-                                          includingRoot: false, missingValue: .skipNoValueOrUnsupported)
+    let included = try session.firstValue(
+      of: .url,
+      atRole: .webArea,
+      under: root,
+      includingRoot: true,
+      missingValue: .skipNoValueOrUnsupported
+    )
+    let excluded = try session.firstValue(
+      of: .url,
+      atRole: .webArea,
+      under: root,
+      includingRoot: false,
+      missingValue: .skipNoValueOrUnsupported
+    )
     return [included?.lastPathComponent, excluded?.lastPathComponent]
   }
   #expect(values == ["first", "nested"])
@@ -2455,8 +2974,13 @@ func `focused selection requires one file in the focused window`(count: Int) asy
     return fixture
   })
   let result = try await client.withApplication(processIdentifier: 42) { session in
-    try session.firstValue(of: .url, atRole: .webArea, under: session.application,
-                           includingRoot: true, missingValue: .skipNoValueOrUnsupported)
+    try session.firstValue(
+      of: .url,
+      atRole: .webArea,
+      under: session.application,
+      includingRoot: true,
+      missingValue: .skipNoValueOrUnsupported
+    )
   }
   #expect(result?.lastPathComponent == "second")
 }
@@ -2481,8 +3005,13 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   try queue.sync {
     let fixture = Fixture()
     let request = AX.Request()
-    let session = try AX.Session(pid: 42, transport: fixture, timeout: 0.25,
-                                 queue: queue, request: request)
+    let session = try AX.Session(
+      pid: 42,
+      transport: fixture,
+      timeout: 0.25,
+      queue: queue,
+      request: request
+    )
     defer { session.invalidate() }
     let window = try #require(session.windows().first)
 
@@ -2537,8 +3066,13 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   })
   do {
     _ = try await client.withApplication(processIdentifier: 42) { session in
-      try session.firstValue(of: .url, atRole: .webArea, under: session.application,
-                             includingRoot: true, missingValue: .skipNoValueOrUnsupported)
+      try session.firstValue(
+        of: .url,
+        atRole: .webArea,
+        under: session.application,
+        includingRoot: true,
+        missingValue: .skipNoValueOrUnsupported
+      )
     }
     Issue.record("Expected malformed value failure")
   } catch let failure as AX.Failure {
@@ -2553,8 +3087,13 @@ func `focused selection requires one file in the focused window`(count: Int) asy
     return fixture
   })
   let result = try await client.withApplication(processIdentifier: 42) { session in
-    try session.firstValue(of: .url, atRole: .button, under: session.application,
-                           includingRoot: true, missingValue: .skipNoValueOrUnsupported)
+    try session.firstValue(
+      of: .url,
+      atRole: .button,
+      under: session.application,
+      includingRoot: true,
+      missingValue: .skipNoValueOrUnsupported
+    )
   }
   #expect(result == nil)
 }
@@ -2563,9 +3102,14 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let client = AX.Client(makeTransport: { Fixture() })
   do {
     _ = try await client.withApplication(processIdentifier: 42) { session in
-      try session.firstValue(of: .url, atRole: .button, under: session.application,
-                             includingRoot: true, missingValue: .skipNoValueOrUnsupported,
-                             budget: .init(maximumNodes: 1))
+      try session.firstValue(
+        of: .url,
+        atRole: .button,
+        under: session.application,
+        includingRoot: true,
+        missingValue: .skipNoValueOrUnsupported,
+        budget: .init(maximumNodes: 1)
+      )
     }
     Issue.record("Expected budget failure")
   } catch let failure as AX.Failure {
@@ -2577,21 +3121,36 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let queue = DispatchQueue(label: "AccessibilitySystemTests.traversal")
   try queue.sync {
     let fixture = Fixture()
-    let session = try AX.Session(pid: 42, transport: fixture, timeout: 0.25,
-                                 queue: queue, request: AX.Request())
+    let session = try AX.Session(
+      pid: 42,
+      transport: fixture,
+      timeout: 0.25,
+      queue: queue,
+      request: AX.Request()
+    )
     defer { session.invalidate() }
 
     for budget in [AX.TraversalBudget(maximumNodes: 1), .init(maximumDepth: 0)] {
       #expect(throws: AX.Failure.self) {
-        try session.firstValue(of: .url, atRole: .webArea, under: session.application,
-                               includingRoot: true, missingValue: .skipNoValueOrUnsupported,
-                               budget: budget)
+        try session.firstValue(
+          of: .url,
+          atRole: .webArea,
+          under: session.application,
+          includingRoot: true,
+          missingValue: .skipNoValueOrUnsupported,
+          budget: budget
+        )
       }
       #expect(fixture.timeoutHandles == [fixture.app])
     }
-    let match = try session.firstValue(of: .url, atRole: .webArea, under: session.application,
-                                       includingRoot: true, missingValue: .skipNoValueOrUnsupported,
-                                       budget: .init(maximumNodes: 2))
+    let match = try session.firstValue(
+      of: .url,
+      atRole: .webArea,
+      under: session.application,
+      includingRoot: true,
+      missingValue: .skipNoValueOrUnsupported,
+      budget: .init(maximumNodes: 2)
+    )
     #expect(match?.lastPathComponent == "first")
     #expect(fixture.timeoutHandles == [fixture.app, fixture.first])
   }
@@ -2601,8 +3160,11 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let client = AX.Client(makeTransport: { Fixture() })
   let path = try await client.withApplication(processIdentifier: 42) { session in
     var visited: [String] = []
-    let result = try session.firstElement(under: session.application, includingRoot: false,
-                                          missingChildren: .skipNoValueOrUnsupported) { element in
+    let result = try session.firstElement(
+      under: session.application,
+      includingRoot: false,
+      missingChildren: .skipNoValueOrUnsupported
+    ) { element in
       let path = try session.read(.url, of: element).lastPathComponent
       visited.append(path)
       return path == "first" ? .prune : .match
@@ -2617,9 +3179,12 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let client = AX.Client(makeTransport: { Fixture() })
   do {
     _ = try await client.withApplication(processIdentifier: 42) { session in
-      let result = try session.firstElement(under: session.application, includingRoot: false,
-                                            missingChildren: .skipNoValueOrUnsupported,
-                                            budget: .init(maximumNodes: 1)) { _ in
+      let result = try session.firstElement(
+        under: session.application,
+        includingRoot: false,
+        missingChildren: .skipNoValueOrUnsupported,
+        budget: .init(maximumNodes: 1)
+      ) { _ in
         Issue.record("Visitor called beyond node budget")
         return .match
       }
@@ -2679,8 +3244,13 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   })
   do {
     _ = try await client.withApplication(processIdentifier: 42) { session in
-      try session.firstValue(of: .url, atRole: .webArea, under: session.application,
-                             includingRoot: true, missingValue: .fail)
+      try session.firstValue(
+        of: .url,
+        atRole: .webArea,
+        under: session.application,
+        includingRoot: true,
+        missingValue: .fail
+      )
     }
     Issue.record("Expected missing-value failure")
   } catch let failure as AX.Failure {
@@ -2722,8 +3292,14 @@ func `visible row scans require a stable subset and preserve nested duplicates`(
     }
     var matches = 0
     func scan() throws {
-      try session.scanLabels(under: root, includingRoot: false, role: .staticText, attribute: .textValue,
-                             budget: .controlSearch, visibleRowsOnly: scenario != "all") { _, _ in matches += 1 }
+      try session.scanLabels(
+        under: root,
+        includingRoot: false,
+        role: .staticText,
+        attribute: .textValue,
+        budget: .controlSearch,
+        visibleRowsOnly: scenario != "all"
+      ) { _, _ in matches += 1 }
     }
     if scenario == "visible" || scenario == "all" {
       try scan()
@@ -2750,7 +3326,13 @@ func `visible row scans require a stable subset and preserve nested duplicates`(
     fixture.attributeOverride = { name, _ in throw AX.Failure(.invalidConfiguration, operation: name) }
     var matches = 0
     func scan(_ budget: AX.TraversalBudget) throws {
-      try session.scanLabels(under: window, includingRoot: true, role: nil, attribute: .accessibilityDescription, budget: budget) { _, _ in
+      try session.scanLabels(
+        under: window,
+        includingRoot: true,
+        role: nil,
+        attribute: .accessibilityDescription,
+        budget: budget
+      ) { _, _ in
         matches += 1
       }
     }
@@ -2786,7 +3368,13 @@ func `role-filtered scans read values only on matching roles and descend through
       throw AX.Failure(.invalidConfiguration, operation: name)
     }
     var labels = [String]()
-    try session.scanLabels(under: window, includingRoot: true, role: .staticText, attribute: .textValue, budget: .controlSearch) { _, text in
+    try session.scanLabels(
+      under: window,
+      includingRoot: true,
+      role: .staticText,
+      attribute: .textValue,
+      budget: .controlSearch
+    ) { _, text in
       labels.append(text)
     }
     #expect(labels == ["Target"])
@@ -2829,8 +3417,13 @@ func `second scan recovers a boxed AXRole error only with complete subtree evide
       pass += 1
       visits = 0
       var matches: [AX.Element] = []
-      try session.scanLabels(under: window, includingRoot: false, role: .button, attribute: .accessibilityDescription,
-                             budget: .controlSearch) { node, text in
+      try session.scanLabels(
+        under: window,
+        includingRoot: false,
+        role: .button,
+        attribute: .accessibilityDescription,
+        budget: .controlSearch
+      ) { node, text in
         if text == "Issues" { matches.append(node) }
       }
       return matches
@@ -2857,7 +3450,8 @@ func `rejected attribute batch requires separate label and children reads`(unrea
     let root = fixture.second, child = fixture.first
     let filterRole = operation == kAXRoleAttribute
     fixture.batch = { _, handle in
-      if handle == root { throw AX.Failure(.other, operation: operation, rawAXStatus: AXError.illegalArgument.rawValue) }
+      if handle ==
+        root { throw AX.Failure(.other, operation: operation, rawAXStatus: AXError.illegalArgument.rawValue) }
       return (.string(filterRole ? kAXStaticTextRole : "Target"), [])
     }
     fixture.attributeOverride = { name, handle in
@@ -2868,7 +3462,13 @@ func `rejected attribute batch requires separate label and children reads`(unrea
     }
     var matches = 0
     do {
-      try session.scanLabels(under: window, includingRoot: true, role: filterRole ? .staticText : nil, attribute: .accessibilityDescription, budget: .controlSearch) { _, label in
+      try session.scanLabels(
+        under: window,
+        includingRoot: true,
+        role: filterRole ? .staticText : nil,
+        attribute: .accessibilityDescription,
+        budget: .controlSearch
+      ) { _, label in
         if label == "Target" { matches += 1 }
       }
       #expect(!unreadable && matches == 2)
@@ -2893,19 +3493,30 @@ func `rejected attribute batch requires separate label and children reads`(unrea
       #expect(failure.kind == .cannotComplete)
     }
   }
-  #expect(throws: AX.Failure.self) { try transport.decodePair(absent, "bad" as CFString, name: kAXDescriptionAttribute) }
+  #expect(throws: AX.Failure.self) { try transport.decodePair(absent, "bad" as CFString, name: kAXDescriptionAttribute)
+  }
 }
 
 @Test func `depth and elapsed budgets throw`() async throws {
-  for (budget, operation) in [(AX.TraversalBudget(maximumDepth: 0), "traversalDepth"),
-                              (AX.TraversalBudget(maximumNodes: 1), "traversalNodes"),
-                              (AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1)), "traversalDeadline")] {
+  for (budget, operation) in [
+    (AX.TraversalBudget(maximumDepth: 0), "traversalDepth"),
+    (AX.TraversalBudget(maximumNodes: 1), "traversalNodes"),
+    (
+      AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1)),
+      "traversalDeadline"
+    )
+  ] {
     let client = AX.Client(makeTransport: { Fixture() })
     do {
       _ = try await client.withApplication(processIdentifier: 42) { session in
-        try session.firstValue(of: .url, atRole: .button, under: session.application,
-                               includingRoot: true, missingValue: .skipNoValueOrUnsupported,
-                               budget: budget)
+        try session.firstValue(
+          of: .url,
+          atRole: .button,
+          under: session.application,
+          includingRoot: true,
+          missingValue: .skipNoValueOrUnsupported,
+          budget: budget
+        )
       }
       Issue.record("Expected budget exhaustion")
     } catch let failure as AX.Failure {

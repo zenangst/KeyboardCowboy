@@ -27,16 +27,30 @@ enum ModifierTapHoldProbe {
     let holdLabel = escapeSource ? "Control" : "Shift"
     let escape = UInt16(kVK_Escape)
     let letter = UInt16(kVK_ANSI_A)
-    guard let rule = Remap.Rule(source: source, tapKeyCode: escape, holdModifier: modifier, holdDuration: .milliseconds(350)),
-          let chordRule = Remap.Rule(source: source, tapKeyCode: escape, holdModifier: modifier, holdDuration: .seconds(3)) else {
+    guard let rule = Remap.Rule(
+            source: source,
+            tapKeyCode: escape,
+            holdModifier: modifier,
+            holdDuration: .milliseconds(350)
+          ),
+          let chordRule = Remap.Rule(
+            source: source,
+            tapKeyCode: escape,
+            holdModifier: modifier,
+            holdDuration: .seconds(3)
+          ) else {
       preconditionFailure("Probe rules must be valid")
     }
 
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     app.finishLaunching()
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 180),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 420, height: 180),
+      styleMask: [.titled, .closable],
+      backing: .buffered,
+      defer: false
+    )
     window.isReleasedWhenClosed = false
     window.title = "Keyboard Cowboy Modifier Probe"
     window.center()
@@ -110,8 +124,12 @@ enum ModifierTapHoldProbe {
       }
 
       // Post after HID ingress: these are replacements for session-level events.
-      try poster.post(keyCode: event.keyCode, action: event.phase == .up ? .up : .down,
-                      flags: projected, tapLocation: .cgSessionEventTap)
+      try poster.post(
+        keyCode: event.keyCode,
+        action: event.phase == .up ? .up : .down,
+        flags: projected,
+        tapLocation: .cgSessionEventTap
+      )
       record("submitted \(describe(event.keyCode, phase: event.phase))")
       logicalShift = nextShift
     }
@@ -174,7 +192,12 @@ enum ModifierTapHoldProbe {
       guard input.keyCode == Int64(escape) || input.keyCode == Int64(modifier.keyCode) else { return .passThrough }
 
       let tagged = input.event.getIntegerValueField(.eventSourceUserData) == signature
-      record("witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : holdLabel) type=\(input.type.rawValue)")
+      record(
+        """
+        witness \(tagged ? "tagged" : "untagged") \(input.keyCode == Int64(escape) ? "Escape" : holdLabel) \
+        type=\(input.type.rawValue)
+        """
+      )
       guard tagged else { return .passThrough }
 
       if input.type == .flagsChanged, input.keyCode == Int64(modifier.keyCode),
@@ -190,7 +213,12 @@ enum ModifierTapHoldProbe {
       tap.stop()
       _ = session.reset()
       do { try delivery.recover(using: submit) }
-      catch { ModifierFlagsProbe.say("Cleanup could not submit release. Release the source and press and release \(holdLabel) before continuing.") }
+      catch {
+        ModifierFlagsProbe
+          .say(
+            "Cleanup could not submit release. Release the source and press and release \(holdLabel) before continuing."
+          )
+      }
       witness.stop()
     }
     try tap.start()
@@ -251,13 +279,23 @@ enum ModifierTapHoldProbe {
       throw deliveryFailure("Early \(holdLabel)+A chord")
     }
 
-    print("Observed one Escape pair, logical \(holdLabel) cleanup before physical release, and one modified A pair from an early chord.")
+    print(
+      """
+      Observed one Escape pair, logical \(holdLabel) cleanup before physical release, and one modified A pair from an \
+      early chord.
+      """
+    )
   }
 
   static func wait(for duration: Duration, until ready: () -> Bool) -> Bool {
     let deadline = ContinuousClock.now + duration
     while !ready(), ContinuousClock.now < deadline {
-      if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.01), inMode: .default, dequeue: true) {
+      if let event = NSApp.nextEvent(
+        matching: .any,
+        until: Date(timeIntervalSinceNow: 0.01),
+        inMode: .default,
+        dequeue: true
+      ) {
         NSApp.sendEvent(event)
       }
     }

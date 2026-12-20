@@ -18,7 +18,9 @@ struct ServiceInlineShellTests {
     "printf '%s' $FILE\\\nPATH_SUFFIX \"$FILE\\\nPATH_SUFFIX\"",
     #"echo "`printf '%s' '$FILEPATH'`""#,
   ])
-  func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(literal: String) async throws {
+  func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(
+    literal: String
+  ) async throws {
     let pathSource = literal == Fixture.explicitPath
     let fixture = try await Fixture(source: literal, pathSource: pathSource)
     let expected = try fixture.review("child").source
@@ -166,7 +168,8 @@ struct ServiceInlineShellTests {
   static func shellDispatcher(
     _ inline: @escaping @Sendable (String) throws -> String?,
     legacyDirect: (@Sendable (String) throws -> String?)? = nil,
-    reviewedShellFile: @escaping @Sendable ([String]) throws -> String? = { _ in Issue.record("Unexpected executable-file route"); return nil },
+    reviewedShellFile: @escaping @Sendable ([String]) throws -> String? = { _ in
+      Issue.record("Unexpected executable-file route"); return nil },
   ) -> ScriptCommandDispatcher {
     ScriptCommandDispatcher(routes: .init(
       appleScriptInline: { _, _ in Issue.record("Unexpected AppleScript route"); return nil },
@@ -193,12 +196,16 @@ struct ServiceInlineShellTests {
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
-      let sourceJSON = try String(decoding: JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]]), as: UTF8.self)
+      let sourceJSON = try String(
+        decoding: JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]]),
+        as: UTF8.self
+      )
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"shells","name":"Shells","workflows":[
         {"id":"child","name":"Child","commands":[
           {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"Shell","enabled":true}}},
-          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"disabled","name":"Disabled","enabled":false}}}
+          {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"disabled","name":"Disabled",\#
+      "enabled":false}}}
         ]},
         {"id":"alternate","name":"Alternate","commands":[
           {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"Shell","enabled":true}}}

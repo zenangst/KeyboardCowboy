@@ -54,7 +54,8 @@ public extension WindowTiling {
     _ action: Action, in processIdentifier: pid_t, eligibleWindowCount: Int,
     dynamicSide: ArrangementSide? = nil, using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> Bool {
-    guard let resolved = resolvedAction(action, eligibleWindowCount: eligibleWindowCount, dynamicSide: dynamicSide) else {
+    guard let resolved = resolvedAction(action, eligibleWindowCount: eligibleWindowCount, dynamicSide: dynamicSide)
+    else {
       return false
     }
 

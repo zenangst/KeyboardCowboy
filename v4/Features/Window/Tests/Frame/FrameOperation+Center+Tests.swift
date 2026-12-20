@@ -71,11 +71,24 @@ private let secondary = WindowManagement.Display(
   let launch = Date(timeIntervalSince1970: 100)
   let original = CGRect(x: -800, y: -50, width: 400, height: 200)
   let centered = try #require(operation.requestedFrame(for: original))
-  let point = WindowManagement.CenterRestorePoint(pid: 42, launchDate: launch, id: 12, original: original, centered: centered)
+  let point = WindowManagement.CenterRestorePoint(
+    pid: 42,
+    launchDate: launch,
+    id: 12,
+    original: original,
+    centered: centered
+  )
   func target(
     pid: pid_t = 42, launched: Date? = launch, id: CGWindowID = 12, frame: CGRect = centered, cg: CGRect? = nil,
   ) -> WindowManagement.PlacementRequest? {
-    operation.togglePlacement(in: pid, launchDate: launched, id: id, current: frame, onScreen: cg ?? frame, point: point)
+    operation.togglePlacement(
+      in: pid,
+      launchDate: launched,
+      id: id,
+      current: frame,
+      onScreen: cg ?? frame,
+      point: point
+    )
   }
   #expect(target() == .restore(original))
   #expect(target(frame: centered.offsetBy(dx: 0, dy: 0.5)) == .restore(original))

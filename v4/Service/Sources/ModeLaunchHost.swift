@@ -8,7 +8,8 @@ struct ModeLaunchHost {
   typealias Launch = GuardedApplicationLaunch
   var registrations: (String) -> [Launch.Registration]
   var running: ([String]) -> [Launch.Process]?
-  var tap: (ConfigurationFile.ImportedKeyboardRoute.Key, NSRunningApplication, HostInput.KeystrokeDelivery) throws -> Void
+  var tap: (ConfigurationFile.ImportedKeyboardRoute.Key, NSRunningApplication, HostInput.KeystrokeDelivery) throws
+    -> Void
   var open: (URL, Bool, ContinuousClock.Instant) async throws -> Launch.Process?
 
   static func process(_ app: NSRunningApplication) -> Launch.Process? {
@@ -19,7 +20,10 @@ struct ModeLaunchHost {
   }
 
   static func native() -> Self {
-    let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature)
+    let poster = MachPortSystem.KeyboardEventPoster(
+      eventSource: nil,
+      syntheticSignature: KeyboardActivation.syntheticSignature
+    )
     return .init(registrations: { id in
       NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(Launch.Registration.init(url:))
     }, running: { ids in
@@ -33,7 +37,13 @@ struct ModeLaunchHost {
       }
       return result
     }, tap: { key, app, delivery in
-      try HostInput.postKeyboardPair(key.code, CGEventFlags(rawValue: key.flags), delivery: delivery, to: app, using: poster)
+      try HostInput.postKeyboardPair(
+        key.code,
+        CGEventFlags(rawValue: key.flags),
+        delivery: delivery,
+        to: app,
+        using: poster
+      )
     }, open: { url, activates, deadline in
       let options = NSWorkspace.OpenConfiguration()
       options.activates = activates

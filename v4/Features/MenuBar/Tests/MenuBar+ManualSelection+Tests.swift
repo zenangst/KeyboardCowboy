@@ -271,7 +271,11 @@ private final class NamedTargetFixture {
 
   func execute() async throws -> Bool {
     let command = Command.MenuBar(
-      application: .init(bundleIdentifier: "com.example.editor", bundleName: "Editor", path: "/Applications/Editor.app"),
+      application: .init(
+        bundleIdentifier: "com.example.editor",
+        bundleName: "Editor",
+        path: "/Applications/Editor.app"
+      ),
       tokens: [.menuItem(name: "File"), .menuItem(name: "Close")],
     )
     return try await MenuBar.executeManualInNamedApplication(

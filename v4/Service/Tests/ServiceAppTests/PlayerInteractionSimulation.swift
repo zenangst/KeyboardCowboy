@@ -37,8 +37,13 @@ enum PlayerInteractionSimulation {
     case press(Item)
   }
 
-  static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: (String) -> State?,
-                       focusedHit: (CGPoint) -> Player?, query: (String) -> [Item]?, perform: (Effect) -> Bool) -> Bool {
+  static func simulate(
+    _ workflow: ConfigurationDocument.Workflow,
+    observe: (String) -> State?,
+    focusedHit: (CGPoint) -> Player?,
+    query: (String) -> [Item]?,
+    perform: (Effect) -> Bool
+  ) -> Bool {
     let rows = workflow.commands
     guard workflow.isEnabled, workflow.execution == "serial", rows.count == 6, rows.allSatisfy(\.isEffectivelyEnabled),
           Set(rows.map(\.id)).count == rows.count,
@@ -54,9 +59,11 @@ enum PlayerInteractionSimulation {
           }),
           !Task.isCancelled, let initial = observe(source.value), initial.menu == nil, initial.players.count == 1,
           let player = initial.players.first, player.window.id != 0, player.window.pid > 0,
-          player.window.launchDate?.timeIntervalSinceReferenceDate.isFinite == true, initial.focusedPID == player.window.pid,
+          player.window.launchDate?.timeIntervalSinceReferenceDate.isFinite == true,
+          initial.focusedPID == player.window.pid,
           player.frame.width > 5, player.frame.height > 5,
-          [player.frame.minX, player.frame.minY, player.frame.maxX, player.frame.maxY].allSatisfy(\.isFinite) else { return false }
+          [player.frame.minX, player.frame.minY, player.frame.maxX, player.frame.maxY].allSatisfy(\.isFinite)
+    else { return false }
 
     func snapshot() -> State? {
       guard !Task.isCancelled, let state = observe(source.value), state.players == initial.players,
@@ -94,7 +101,8 @@ enum PlayerInteractionSimulation {
       // A press can dismiss the menu. Still run the next saved query, but never press a replacement.
       guard let state = snapshot(), state.menu == secondMenu || (pressed && state.menu == nil),
             current(state.menu), let matches = query(action.value), matches.count <= 1,
-            current(state.menu), let verified = query(action.value), verified == matches, current(state.menu) else { return false }
+            current(state.menu), let verified = query(action.value), verified == matches,
+            current(state.menu) else { return false }
 
       dismissed = state.menu == nil
       guard let item = matches.first else { continue }
@@ -104,7 +112,8 @@ enum PlayerInteractionSimulation {
 
       pressed = true
     }
-    guard pressed, let final = snapshot(), final.menu == nil || (!dismissed && final.menu == secondMenu) else { return false }
+    guard pressed, let final = snapshot(),
+          final.menu == nil || (!dismissed && final.menu == secondMenu) else { return false }
 
     return current(final.menu)
   }

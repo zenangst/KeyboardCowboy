@@ -11,7 +11,8 @@ package extension HostOpen {
   static func openLiteral(_ url: URL, in bundleID: String?, openEditor: () async throws -> Void) async throws -> Bool {
     try Task.checkCancellation()
     if isHost(bundleID) || (bundleID == nil && url.isFileURL
-      && url.resolvingSymlinksInPath().standardizedFileURL == Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL) {
+      && url.resolvingSymlinksInPath().standardizedFileURL == Bundle.main.bundleURL.resolvingSymlinksInPath()
+      .standardizedFileURL) {
       try await openEditor()
       return true
     }
@@ -87,7 +88,8 @@ package extension HostOpen {
 
       application = savedURL
     } else {
-      guard let found = workspace.urlForApplication(withBundleIdentifier: bundleID) else { throw LiteralError.applicationNotFound }
+      guard let found = workspace.urlForApplication(withBundleIdentifier: bundleID)
+      else { throw LiteralError.applicationNotFound }
 
       application = found
     }

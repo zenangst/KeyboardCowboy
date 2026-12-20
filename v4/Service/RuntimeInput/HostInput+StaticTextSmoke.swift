@@ -55,10 +55,25 @@ package extension HostInput {
         let expectedClickState = kind == .doubleClick ? 2 : 1
         let matchesKind = fixture.lastClickType == expectedType && fixture.lastClickState == expectedClickState
         let passed = activated && fixture.clickCount == 1 && restored && (kind == nil || matchesKind)
-        fixture.status.stringValue = passed ? "Passed: one click, pointer restored." : "Check failed. See the smoke log."
-        log.notice("Static-text activated: \(activated, privacy: .public); clicks: \(fixture.clickCount, privacy: .public); pointer restored: \(restored, privacy: .public)")
+        fixture.status.stringValue = passed
+          ? "Passed: one click, pointer restored."
+          : "Check failed. See the smoke log."
+        log
+          .notice(
+            """
+            Static-text activated: \(activated, privacy: .public); clicks: \(fixture.clickCount, privacy: .public); \
+            pointer restored: \(restored, privacy: .public)
+            """
+          )
         if let kind {
-          log.notice("Mouse post \(String(describing: kind), privacy: .public): passed=\(passed, privacy: .public); right mouse up=\(fixture.lastClickType == .rightMouseUp, privacy: .public); click state=\(fixture.lastClickState, privacy: .public)")
+          log
+            .notice(
+              """
+              Mouse post \(String(describing: kind), privacy: .public): passed=\(passed, privacy: .public); right \
+              mouse up=\(fixture.lastClickType == .rightMouseUp, privacy: .public); click \
+              state=\(fixture.lastClickState, privacy: .public)
+              """
+            )
         }
       } else {
         fixture.status.stringValue = "Skipped: keep this window focused and the pointer outside it."
@@ -75,8 +90,12 @@ package extension HostInput {
 @MainActor
 private final class StaticTextFixture: NSObject, NSWindowDelegate {
   let identifier = UUID().uuidString
-  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 160),
-                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 440, height: 160),
+    styleMask: [.titled, .closable],
+    backing: .buffered,
+    defer: false
+  )
   let status = NSTextField(labelWithString: "Move the pointer outside this window within five seconds.")
   private let counter = NSTextField(labelWithString: "Clicks: 0")
   private let target = NSTextField(labelWithString: "Static Text Test Target")

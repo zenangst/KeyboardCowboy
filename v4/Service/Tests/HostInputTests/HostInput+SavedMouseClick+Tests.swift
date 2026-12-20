@@ -47,7 +47,8 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
 @Test func `saved mouse click passes the final frontmost check to the poster`() async throws {
   var frontmost = true
   let posted = try await HostInput.postSavedMouseClick(
-    .init(kind: .doubleClick(.focused(.center))), isFrontmost: { frontmost }, focusedWindow: { 42 }, resolve: { _ in .zero },
+    .init(kind: .doubleClick(.focused(.center))), isFrontmost: { frontmost }, focusedWindow: { 42 },
+    resolve: { _ in .zero },
     matchesFocusedHit: { _, _ in true }, post: { kind, _, _, stillFrontmost in
       #expect(kind == .doubleClick)
       frontmost = false

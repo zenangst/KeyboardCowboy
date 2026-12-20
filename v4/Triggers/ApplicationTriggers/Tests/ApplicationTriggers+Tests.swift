@@ -51,13 +51,21 @@ private let currentApp = "com.example.current"
     .init(workflowID: "always", bundleIdentifier: currentApp, contexts: [.launched]),
     .init(workflowID: "both", bundleIdentifier: currentApp, contexts: [.launched], requiredModeIDs: ["one", "two"]),
     .init(workflowID: "disabled-group", bundleIdentifier: currentApp, contexts: [.launched], isGroupEnabled: false),
-    .init(workflowID: "disabled-workflow", bundleIdentifier: currentApp, contexts: [.launched], isWorkflowEnabled: false),
+    .init(
+      workflowID: "disabled-workflow",
+      bundleIdentifier: currentApp,
+      contexts: [.launched],
+      isWorkflowEnabled: false
+    ),
     .init(workflowID: "different-context", bundleIdentifier: currentApp, contexts: [.frontMost]),
   ]
   let event = Triggers.Transition.runningApplications(previous: [], current: [currentApp])
 
   #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["one"]).map(\.workflowID) == ["always"])
-  #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["one", "two", "extra"]).map(\.workflowID) == ["always", "both"])
+  #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["one", "two", "extra"]).map(\.workflowID) == [
+    "always",
+    "both"
+  ])
 }
 
 @Test func runningApplicationChangesMatchFirstLaunchAndLastExitOnly() {
@@ -68,13 +76,17 @@ private let currentApp = "com.example.current"
 
   #expect(Triggers.match(.runningApplications(previous: [], current: [currentApp, currentApp]), rules: rules)
     .map(\.workflowID) == ["launch"])
-  #expect(Triggers.match(.runningApplications(previous: [currentApp], current: [currentApp, currentApp]), rules: rules).isEmpty)
-  #expect(Triggers.match(.runningApplications(previous: [currentApp, currentApp], current: [currentApp]), rules: rules).isEmpty)
+  #expect(Triggers.match(.runningApplications(previous: [currentApp], current: [currentApp, currentApp]), rules: rules)
+    .isEmpty)
+  #expect(Triggers.match(.runningApplications(previous: [currentApp, currentApp], current: [currentApp]), rules: rules)
+    .isEmpty)
   #expect(Triggers.match(.runningApplications(previous: [currentApp, currentApp], current: []), rules: rules)
     .map(\.workflowID) == ["close"])
-  #expect(Triggers.match(.runningApplications(previous: [previousApp, currentApp], current: [currentApp, previousApp]),
-                         rules: rules)
-      .isEmpty)
+  #expect(Triggers.match(
+    .runningApplications(previous: [previousApp, currentApp], current: [currentApp, previousApp]),
+    rules: rules
+  )
+  .isEmpty)
 }
 
 @Test func runningChangesMatchOnlyEligibleLifecycleContexts() {

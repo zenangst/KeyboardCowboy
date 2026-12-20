@@ -23,8 +23,17 @@ struct OriginalRebindingTests {
     var notifications: [String] = []
     var modifier = SystemFunctionInput()
 
-    mutating func edge(_ type: CGEventType, physical: UInt16, flags: CGEventFlags, bundle: String?, repeatKey: Bool = false,
-                       secure: Bool = false, mayBegin: Bool = true, pid: Int64 = 0, transform: (CGEvent) -> Void = { _ in }) throws -> CGEvent? {
+    mutating func edge(
+      _ type: CGEventType,
+      physical: UInt16,
+      flags: CGEventFlags,
+      bundle: String?,
+      repeatKey: Bool = false,
+      secure: Bool = false,
+      mayBegin: Bool = true,
+      pid: Int64 = 0,
+      transform: (CGEvent) -> Void = { _ in }
+    ) throws -> CGEvent? {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: physical, keyDown: type == .keyDown))
       event.flags = flags
       event.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
@@ -60,23 +69,55 @@ struct OriginalRebindingTests {
     }
   }
 
-  @Test(arguments: ["bezel", "capsule", "commandPanel", "unknown", "bare", "letter", "submit", "noRepeat", "prefix", "extra"], [false, true])
-  func `notified function key rewrites edges and notifies only on initial press`(scenario: String, opaque: Bool) async throws {
+  @Test(
+    arguments: [
+      "bezel",
+      "capsule",
+      "commandPanel",
+      "unknown",
+      "bare",
+      "letter",
+      "submit",
+      "noRepeat",
+      "prefix",
+      "extra"
+    ],
+    [false, true]
+  )
+  func `notified function key rewrites edges and notifies only on initial press`(
+    scenario: String,
+    opaque: Bool
+  ) async throws {
     let notification = ["bezel", "commandPanel", "unknown"].contains(scenario) ? scenario : "capsule"
-    let prefix = #"{"id":"prefix","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"F3","modifiers":["@"]},{"key":"x"}]}},"commands":[]},"#
-    let draft = try await fixture(repeatField: scenario == "noRepeat" ? #""allowRepeat":false,"# : "",
-                                  output: #"{"key":"\#(scenario == "submit" ? "↩" : ".")","modifiers":["^","~","@"]}"#,
-                                  preceding: scenario == "prefix" ? prefix : "", rule: nil,
-                                  modifiers: scenario == "bare" ? "[]" : #"["@"]"#, key: scenario == "letter" ? "x" : "F3",
-                                  commandMeta: #""notification":"\#(notification)","#,
-                                  sibling: scenario == "extra" ? #"{"futureCommand":{"meta":{"id":"extra","enabled":false,"name":"Other"}}}"# : nil)
+    let prefix = #"""
+    {"id":"prefix","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"F3","modifiers":["@"]},\#
+    {"key":"x"}]}},"commands":[]},
+    """#
+    let draft = try await fixture(
+      repeatField: scenario == "noRepeat" ? #""allowRepeat":false,"# : "",
+      output: #"{"key":"\#(scenario == "submit" ? "↩" : ".")","modifiers":["^","~","@"]}"#,
+      preceding: scenario == "prefix" ? prefix : "",
+      rule: nil,
+      modifiers: scenario == "bare" ? "[]" : #"["@"]"#,
+      key: scenario == "letter" ? "x" : "F3",
+      commandMeta: #""notification":"\#(notification)","#,
+      sibling: scenario == "extra" ?
+        #"{"futureCommand":{"meta":{"id":"extra","enabled":false,"name":"Other"}}}"# : nil
+    )
     var file = try #require(draft.document.file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(!file.hasImportedKeyboardRoutes)
     let index = try #require(file.configurations[0].groups[0].workflows.firstIndex { $0.id == "w" })
     if opaque {
       let row = file.configurations[0].groups[0].workflows[index].commands[0]
-      file.configurations[0].groups[0].workflows[index].commands[0] = .init(id: row.id, name: row.name, isEnabled: true, kind: row.kind, content: .unsupported, legacyPayload: row.legacyPayload)
+      file.configurations[0].groups[0].workflows[index].commands[0] = .init(
+        id: row.id,
+        name: row.name,
+        isEnabled: true,
+        kind: row.kind,
+        content: .unsupported,
+        legacyPayload: row.legacyPayload
+      )
     }
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     guard ["bezel", "capsule", "commandPanel"].contains(scenario) else {
@@ -85,7 +126,8 @@ struct OriginalRebindingTests {
     }
 
     if opaque { #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["w"]) }
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let approved = try await ConfigurationWriter
+      .prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
     file = try #require(approved.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
     let route = try #require(routes["w"])
@@ -97,13 +139,16 @@ struct OriginalRebindingTests {
     input.rebind.replace(with: routes)
     for flags in [CGEventFlags(rawValue: key.flags), CGEventFlags(rawValue: key.flags).subtracting(.maskSecondaryFn)] {
       let down = try #require(try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle))
-      #expect(down.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code) && down.flags.rawValue == output.flags)
+      #expect(down.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code) && down.flags.rawValue == output
+        .flags)
       #expect(try input.edge(.keyDown, physical: key.code, flags: flags, bundle: bundle, repeatKey: true) == nil)
       let up = try #require(try input.edge(.keyUp, physical: key.code, flags: [], bundle: bundle))
       #expect(up.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code) && up.flags == down.flags)
     }
     #expect(input.repeats.count == 2 && input.ordinaryDowns == 0 && input.notifications == ["step", "step"])
-    #expect(input.repeats.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code) && $0.flags.rawValue == output.flags })
+    #expect(input.repeats
+      .allSatisfy {
+        $0.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code) && $0.flags.rawValue == output.flags })
     let app = try injectedKeyboardTarget()
     let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
     defer { keyboard.stop(); keyboard.stopRemapping() }
@@ -113,8 +158,13 @@ struct OriginalRebindingTests {
       presented.append(event)
       return true
     }
-    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { _, _ in Issue.record("Unexpected queued playback") })
+    keyboard.replace(
+      from: approved,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unexpected queued playback") }
+    )
     for type in [CGEventType.keyDown, .keyUp] {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: type == .keyDown))
       event.flags = .init(rawValue: key.flags)
@@ -167,12 +217,19 @@ struct OriginalRebindingTests {
     let scoped = """
     ,{"id":"local","name":"Local","rule":{"allowedBundleIdentifiers":["\(bundle)"]},"workflows":[
       {"id":"menu","name":"Show","execution":"serial","commands":[{"menuBarCommand":{
-        "meta":{"enabled":true,"id":"show","name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]
+        "meta":{"enabled":true,"id":"show","name":""},"tokens":[{"menuItem":{"name":"View"}},\
+    {"menuItem":{"name":"Show"}}]
       }}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"<","modifiers":["$","@"]}]}}}
     ]}
     """
-    let draft = try await fixture(competingGroup: scoped, repeatField: "", output: #"{"key":"⇥","modifiers":["r$","r@"]}"#,
-                                  rule: nil, modifiers: #"["$","@"]"#, key: "`")
+    let draft = try await fixture(
+      competingGroup: scoped,
+      repeatField: "",
+      output: #"{"key":"⇥","modifiers":["r$","r@"]}"#,
+      rule: nil,
+      modifiers: #"["$","@"]"#,
+      key: "`"
+    )
     let target = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
     let sourceID = "com.apple.keylayout.Swedish"
     let source = try KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
@@ -185,7 +242,8 @@ struct OriginalRebindingTests {
     #expect(preview.staged == nil && preview.conversion.globalFallback?.bundle == bundle)
     let staged = try #require(preview.scopedAlternative)
     #expect(staged.approvedImportedKeyboardRoutes(layout: target).isEmpty)
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
+    let approved = try await ConfigurationWriter
+      .prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
     var reviewed = try #require(approved.document.file)
     #expect(reviewed.configurations[0].groups[0].workflows[0].importedKeyboardRoute == global)
     let routes = reviewed.approvedImportedKeyboardRoutes(layout: target)
@@ -213,7 +271,8 @@ struct OriginalRebindingTests {
     #expect(reviewed.approvedImportedKeyboardRoutes(layout: target).isEmpty)
   }
 
-  @Test func `interrupted composed pair releases the actual replacement rather than its intermediate code`() async throws {
+  @Test func `interrupted composed pair releases the actual replacement rather than its intermediate code`(
+  ) async throws {
     let draft = try await fixture()
     let file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
     let routes = try file.approvedImportedKeyboardRoutes(layout: .current())
@@ -275,8 +334,15 @@ struct OriginalRebindingTests {
   }
 
   @Test func `a scoped prefix reserves its app even when the prefix cannot migrate`() async throws {
-    let prefix = #",{"id":"g2","name":"Shared leader","rule":{"allowedBundleIdentifiers":["org.example.Excluded","org.example.Leader"]},"workflows":[{"id":"leader","name":"Hold","trigger":{"keyboardShortcuts":{"holdDuration":0.08,"shortcuts":[{"key":"g","modifiers":["fn"]},{"key":"x"}]}}}]}"#
-    let draft = try await fixture(competingGroup: prefix, rule: #"{"disallowedBundleIdentifiers":["org.example.Excluded"]}"#)
+    let prefix = #"""
+    ,{"id":"g2","name":"Shared leader","rule":{"allowedBundleIdentifiers":["org.example.Excluded",\#
+    "org.example.Leader"]},"workflows":[{"id":"leader","name":"Hold",\#
+    "trigger":{"keyboardShortcuts":{"holdDuration":0.08,"shortcuts":[{"key":"g","modifiers":["fn"]},{"key":"x"}]}}}]}
+    """#
+    let draft = try await fixture(
+      competingGroup: prefix,
+      rule: #"{"disallowedBundleIdentifiers":["org.example.Excluded"]}"#
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
@@ -299,9 +365,14 @@ struct OriginalRebindingTests {
   }
 
   @Test func `fixed page output follows the last exact scoped row and releases in the original pair`() async throws {
-    let preceding = #"{"id":"older","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},"#
-    let draft = try await fixture(output: #"{"key":"⇞"}"#, preceding: preceding,
-                                  rule: #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Second"]}"#)
+    let preceding = #"""
+    {"id":"older","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},
+    """#
+    let draft = try await fixture(
+      output: #"{"key":"⇞"}"#,
+      preceding: preceding,
+      rule: #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Second"]}"#
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let pending = try #require(draft.document.file)
     #expect(pending.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
@@ -324,14 +395,33 @@ struct OriginalRebindingTests {
   }
 
   @Test(arguments: ["identity", "menu", "system"], ["valid", "unknown", "queued", "repeat", "release"])
-  func `inactive ownership pins a generation through dispatch and forwarded edges`(_ kind: String, _ invalidation: String) async throws {
+  func `inactive ownership pins a generation through dispatch and forwarded edges`(
+    _ kind: String,
+    _ invalidation: String
+  ) async throws {
     let app = try injectedKeyboardTarget()
     let bundle = try #require(app.bundleIdentifier)
-    let incoming = #",{"id":"incoming","name":"Other","workflows":[{"id":"path","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"g"}]}}}]}"#
-    let menu = #"{"id":"menu","name":"Choose","trigger":{"keyboardShortcuts":{"allowRepeat":false,"passthrough":true,"shortcuts":[{"key":"⎋"}]}},"commands":[{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},"tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}]},"#
-    let system = #"{"id":"system","name":"System","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"s","modifiers":["~","@"]}]}},"commands":[{"systemCommand":{"kind":"missionControl","meta":{"id":"s","name":"System","enabled":true}}}]},"#
-    let draft = try await fixture(competingGroup: incoming, output: #"{"key":"g"}"#, preceding: menu + system,
-                                  rule: #"{"allowedBundleIdentifiers":["\#(bundle)"]}"#, modifiers: "[]")
+    let incoming = #"""
+    ,{"id":"incoming","name":"Other","workflows":[{"id":"path","name":"Sequence",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"g"}]}}}]}
+    """#
+    let menu = #"""
+    {"id":"menu","name":"Choose","trigger":{"keyboardShortcuts":{"allowRepeat":false,"passthrough":true,\#
+    "shortcuts":[{"key":"⎋"}]}},"commands":[{"menuBarCommand":{"meta":{"id":"m","name":"Choose","enabled":true},\#
+    "tokens":[{"menuItem":{"name":"File"}},{"menuItem":{"name":"Choose"}}]}}]},
+    """#
+    let system = #"""
+    {"id":"system","name":"System","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"s","modifiers":["~",\#
+    "@"]}]}},"commands":[{"systemCommand":{"kind":"missionControl","meta":{"id":"s","name":"System",\#
+    "enabled":true}}}]},
+    """#
+    let draft = try await fixture(
+      competingGroup: incoming,
+      output: #"{"key":"g"}"#,
+      preceding: menu + system,
+      rule: #"{"allowedBundleIdentifiers":["\#(bundle)"]}"#,
+      modifiers: "[]"
+    )
     let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
     var file = try #require(draft.document.file)
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
@@ -342,8 +432,22 @@ struct OriginalRebindingTests {
     let definition = LegacyJSON(#"[{"id":"layer","name":"Layer","isEnabled":false}]"#)
     file.configurations[0].userModes = definition
     let trigger = try #require(file.configurations[0].groups[0].workflows.first { $0.id == id }?.trigger)
-    let claim = ConfigurationDocument.Workflow(id: "reserved", name: "Reserved", isEnabled: true, commands: [], trigger: trigger)
-    file.configurations[0].groups.append(.init(id: "layer-group", name: "Layer", symbol: "", color: "", isEnabled: true, workflows: [claim], userModes: definition))
+    let claim = ConfigurationDocument.Workflow(
+      id: "reserved",
+      name: "Reserved",
+      isEnabled: true,
+      commands: [],
+      trigger: trigger
+    )
+    file.configurations[0].groups.append(.init(
+      id: "layer-group",
+      name: "Layer",
+      symbol: "",
+      color: "",
+      isEnabled: true,
+      workflows: [claim],
+      userModes: definition
+    ))
     let blocked = file.approvedImportedKeyboardRoutes(layout: layout)
     #expect(blocked[id] == nil)
     #expect(file.inactiveModeFallbacks(layout: layout, approved: blocked)[id]?.route == original)
@@ -352,7 +456,13 @@ struct OriginalRebindingTests {
       unknown.configurations[0].userModes = nil
       #expect(unknown.inactiveModeFallbacks(layout: layout, approved: blocked).isEmpty)
       var ambiguous = file
-      ambiguous.configurations[0].groups[2].workflows.append(.init(id: "duplicate", name: "Other", isEnabled: true, commands: [], trigger: trigger))
+      ambiguous.configurations[0].groups[2].workflows.append(.init(
+        id: "duplicate",
+        name: "Other",
+        isEnabled: true,
+        commands: [],
+        trigger: trigger
+      ))
       #expect(ambiguous.inactiveModeFallbacks(layout: layout, approved: blocked).isEmpty)
       var pending = file
       pending.requiresActivationReview = true
@@ -370,13 +480,18 @@ struct OriginalRebindingTests {
       state.update(approvedModes: nil)
       state.update(approvedModes: [mode])
     }
-    keyboard.replace(from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { _, _ in Issue.record("Unconditional dispatch") },
-                     modeActivation: { state.generation($0, enabled: $1) },
-                     runInactive: { selected, target, generation in
-                       #expect(selected == id && target == app)
-                       calls.append(generation)
-                     })
+    keyboard.replace(
+      from: document,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unconditional dispatch") },
+      modeActivation: { state.generation($0, enabled: $1) },
+      runInactive: { selected, target, generation in
+        #expect(selected == id && target == app)
+        calls.append(generation)
+      }
+    )
     func forwards(_ type: CGEventType, repeating: Bool = false) throws -> Bool {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: type == .keyDown))
       event.flags = .init(rawValue: key.flags)
@@ -404,33 +519,72 @@ struct OriginalRebindingTests {
     #expect(state.enabledModes.isEmpty)
     if kind == "system", invalidation == "valid" {
       var effects = 0
-      let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true },
-                                 runSavedSystemAction: { _ in effects += 1; return .invoked },
-                                 secureInput: { false }, openEditor: {})
+      let runner = ServiceRunner(
+        frontmostApplication: { app },
+        hasAccessibility: { true },
+        canPost: { true },
+        runSavedSystemAction: { _ in effects += 1; return .invoked },
+        secureInput: { false },
+        openEditor: {}
+      )
       defer { runner.stop() }
       runner.loadConfiguration(document)
       let saved = try #require(runner.legacyUserModes.generation(mode, enabled: false))
       let pid = app.processIdentifier
-      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), matchedApplication: app, inactiveGeneration: saved) == .succeeded)
+      #expect(try await runner.run(
+        id,
+        origin: .keyboardTrigger(processIdentifier: pid),
+        matchedApplication: app,
+        inactiveGeneration: saved
+      ) == .succeeded)
       runner.configurationReloadFailed = true
       runner.configurationReloadFailed = false
-      #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), matchedApplication: app, inactiveGeneration: saved) == .noOp)
+      #expect(try await runner.run(
+        id,
+        origin: .keyboardTrigger(processIdentifier: pid),
+        matchedApplication: app,
+        inactiveGeneration: saved
+      ) == .noOp)
       #expect(effects == 1 && runner.legacyUserModes.enabledModes.isEmpty)
     }
   }
 
-  @Test(arguments: ["standalone", "outside", "synthetic", "modified", "otherKeyboard", "repeat", "different", "wildcard", "conflict", "continuation"])
+  @Test(arguments: [
+    "standalone",
+    "outside",
+    "synthetic",
+    "modified",
+    "otherKeyboard",
+    "repeat",
+    "different",
+    "wildcard",
+    "conflict",
+    "continuation"
+  ])
   func `reviewed identity suppresses only repeats of a forwarded physical press`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
     let bundle = scenario == "outside" ? "org.example.Outside" : try #require(app.bundleIdentifier)
     let leaf = scenario == "wildcard" ? "any" : "g"
-    let group = #",{"id":"other","name":"Global","workflows":[{"id":"incoming","name":"Incoming","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"\#(leaf)"}]}}}]}"#
+    let group = #"""
+    ,{"id":"other","name":"Global","workflows":[{"id":"incoming","name":"Incoming",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a","modifiers":["fn"]},{"key":"\#(leaf)"}]}}}]}
+    """#
     let conflict = #"{"id":"conflict","name":"Conflict","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g"}]}}},"#
-    let sequence = #"{"id":"open","name":"Open","commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"},"meta":{"id":"cmd","enabled":true,"name":"Open"}}}],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"/"},{"key":"g"}]}}},"#
-    let draft = try await fixture(competingGroup: group, repeatField: scenario == "repeat" ? "" : #""allowRepeat":false,"#,
-                                  output: scenario == "different" ? #"{"key":"b"}"# : #"{"key":"g"}"#,
-                                  preceding: scenario == "conflict" ? conflict : scenario == "continuation" ? sequence : "",
-                                  rule: scenario == "continuation" ? #"{"allowedBundleIdentifiers":["\#(bundle)"]}"# : #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#, modifiers: "[]")
+    let sequence = #"""
+    {"id":"open","name":"Open","commands":[{"applicationCommand":{"action":"open",\#
+    "application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder",\#
+    "path":"/System/Library/CoreServices/Finder.app"},"meta":{"id":"cmd","enabled":true,"name":"Open"}}}],\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"Space","modifiers":["fn"]},{"key":"/"},{"key":"g"}]}}},
+    """#
+    let draft = try await fixture(
+      competingGroup: group,
+      repeatField: scenario == "repeat" ? "" : #""allowRepeat":false,"#,
+      output: scenario == "different" ? #"{"key":"b"}"# : #"{"key":"g"}"#,
+      preceding: scenario == "conflict" ? conflict : scenario == "continuation" ? sequence : "",
+      rule: scenario == "continuation" ? #"{"allowedBundleIdentifiers":["\#(bundle)"]}"# :
+        #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#,
+      modifiers: "[]"
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(draft.document.file)
     #expect(file.configurations[0].groups[0].workflows.last?.importedKeyboardRoute == nil)
@@ -439,15 +593,21 @@ struct OriginalRebindingTests {
       #expect(!file.hasImportedKeyboardRoutes)
       return
     }
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    let approved = try await ConfigurationWriter
+      .prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
     let route = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["w"])
     let key = try #require(route.keys.first)
     #expect(route.suppressForwardedRepeats == true && route.replacement?.signature == key.signature)
     let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
     defer { keyboard.stop(); keyboard.stopRemapping() }
     var calls: [String] = []
-    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { id, _ in calls.append(id) })
+    keyboard.replace(
+      from: approved,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { id, _ in calls.append(id) }
+    )
     if scenario == "continuation" {
       let incoming = try #require(approved.file?.approvedImportedKeyboardRoutes(layout: layout)["open"])
       for stroke in incoming.keys {
@@ -486,7 +646,10 @@ struct OriginalRebindingTests {
 
   @Test(arguments: [#"{"key":"g","modifiers":["fn"]}"#, #"{"key":"any"}"#])
   func `global continuation vetoes an exact scoped fixed output`(continuation: String) async throws {
-    let group = #",{"id":"other","name":"Global","workflows":[{"id":"sequence","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a"},\#(continuation)]}}}]}"#
+    let group = #"""
+    ,{"id":"other","name":"Global","workflows":[{"id":"sequence","name":"Sequence",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"a"},\#(continuation)]}}}]}
+    """#
     let draft = try await fixture(competingGroup: group, output: #"{"key":"⇞"}"#)
     #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
   }
@@ -495,12 +658,19 @@ struct OriginalRebindingTests {
   func `a scoped rewrite leaves the second stroke of a global chord untouched`(fixed: Bool) async throws {
     let app = try #require(NSWorkspace.shared.frontmostApplication)
     let bundle = try #require(app.bundleIdentifier)
-    let sequence = #"{"id":"sequence","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"⇥","modifiers":["^"]},{"key":"g","modifiers":["^"]}]}}}"#
+    let sequence = #"""
+    {"id":"sequence","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"⇥","modifiers":["^"]},\#
+    {"key":"g","modifiers":["^"]}]}}}
+    """#
     let duplicate = sequence.replacingOccurrences(of: "sequence", with: "duplicate")
     let group = #",{"id":"other","name":"Global","workflows":[\#(sequence),\#(duplicate)]}"#
-    let draft = try await fixture(competingGroup: group, repeatField: fixed ? "" : #""allowRepeat":false,"#,
-                                  output: fixed ? #"{"key":"⇞"}"# : #"{"key":"d","modifiers":["@"]}"#,
-                                  rule: #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#, modifiers: #"["^"]"#)
+    let draft = try await fixture(
+      competingGroup: group,
+      repeatField: fixed ? "" : #""allowRepeat":false,"#,
+      output: fixed ? #"{"key":"⇞"}"# : #"{"key":"d","modifiers":["@"]}"#,
+      rule: #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#,
+      modifiers: #"["^"]"#
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(draft.document.file)
     #expect(!file.hasImportedKeyboardRoutes)
@@ -514,13 +684,22 @@ struct OriginalRebindingTests {
     #expect((route.dispatchesRepeat == true) == fixed)
     var tap: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disrupted,
-            operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disrupted,
+        operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in })
+      )
     }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
     try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
     defer { keyboard.stop(); keyboard.stopRemapping() }
-    keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                     run: { _, _ in Issue.record("Unexpected workflow dispatch") })
+    keyboard.replace(
+      from: approved,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unexpected workflow dispatch") }
+    )
     let context = try #require(tap)
     func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key, expecting code: UInt16) throws {
       for down in [true, false] {
@@ -570,7 +749,9 @@ struct OriginalRebindingTests {
 
   @Test func `timed replacement cannot claim an overlapping root or continuation`() async throws {
     for keys in [#"{"key":"g","modifiers":["fn"]},{"key":"x"}"#, #"{"key":"x"},{"key":"g","modifiers":["fn"]}"#] {
-      let competitor = #"{"id":"branch","name":"Branch","trigger":{"keyboardShortcuts":{"shortcuts":[\#(keys)]}},"commands":[]},"#
+      let competitor = #"""
+      {"id":"branch","name":"Branch","trigger":{"keyboardShortcuts":{"shortcuts":[\#(keys)]}},"commands":[]},
+      """#
       let draft = try await fixture(repeatField: #""holdDuration":0.08,"#, preceding: competitor)
       #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
     }
@@ -582,7 +763,8 @@ struct OriginalRebindingTests {
     let retained = try #require(env["KC_TIMED_REBINDING_BASELINE"])
     let source = try #require(env["KC_TEST_V3_EXPORT"])
     let file = try #require(ConfigurationReader.load(from: URL(fileURLWithPath: retained)).file)
-    let fresh = try #require(await ConfigurationWriter.prepareLegacyImport(from: URL(fileURLWithPath: source)).document.file)
+    let fresh = try #require(await ConfigurationWriter.prepareLegacyImport(from: URL(fileURLWithPath: source)).document
+      .file)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let active = file.approvedImportedKeyboardRoutes(layout: layout)
     var candidate = file
@@ -600,7 +782,8 @@ struct OriginalRebindingTests {
         let row = review.configurations[0].groups[g].workflows[w]
         guard let marker = row.importedKeyboardRoute, marker.replacement != nil else { continue }
 
-        let original = try #require(fresh.configurations.flatMap(\.groups).flatMap(\.workflows).first { $0.id == row.id })
+        let original = try #require(fresh.configurations.flatMap(\.groups).flatMap(\.workflows)
+          .first { $0.id == row.id })
         #expect(original.importedKeyboardRoute == marker && original.trigger?.source == row.trigger?.source)
         #expect(review.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
         candidate.configurations[0].groups[g].workflows[w] = row
@@ -617,18 +800,39 @@ struct OriginalRebindingTests {
       var input = Input()
       input.rebind.replace(with: routes)
       for type in [CGEventType.keyDown, .keyUp] {
-        let edge = try input.edge(type, physical: root.code, flags: .init(rawValue: root.flags), bundle: route.bundleIdentifier ?? bundle)
-        #expect(edge?.getIntegerValueField(.keyboardEventKeycode) == Int64(target.code) && edge?.flags.rawValue == target.flags)
+        let edge = try input.edge(
+          type,
+          physical: root.code,
+          flags: .init(rawValue: root.flags),
+          bundle: route.bundleIdentifier ?? bundle
+        )
+        #expect(edge?.getIntegerValueField(.keyboardEventKeycode) == Int64(target.code) && edge?.flags
+          .rawValue == target.flags)
       }
     }
   }
 
-  @Test func `workspace modifiers reserve their own side and concurrent replacements keep separate releases`() async throws {
-    let workspace = #",{"id":"space","name":"Workspace","workflows":[{"id":"space-key","name":"Toggle","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["r~"]}]}},"commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"id":"space","appToggleModifiers":["@"]}}},"meta":{"id":"ws","enabled":true,"name":""}}}]}]}"#
-    let second = #"{"id":"second","name":"Second","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"h"}]}},"commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"b"}]}}},"meta":{"id":"second-step","enabled":true,"name":""}}}]},"#
+  @Test func `workspace modifiers reserve their own side and concurrent replacements keep separate releases`(
+  ) async throws {
+    let workspace = #"""
+    ,{"id":"space","name":"Workspace","workflows":[{"id":"space-key","name":"Toggle",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["r~"]}]}},\#
+    "commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"id":"space","appToggleModifiers":["@"]}}},\#
+    "meta":{"id":"ws","enabled":true,"name":""}}}]}]}
+    """#
+    let second = #"""
+    {"id":"second","name":"Second","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"h"}]}},\#
+    "commands":[{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"b"}]}}},\#
+    "meta":{"id":"second-step","enabled":true,"name":""}}}]},
+    """#
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     for (modifier, allowed) in [("~", true), ("r~", false)] {
-      let draft = try await fixture(competingGroup: workspace, repeatField: "", preceding: second, modifiers: #"["\#(modifier)","@"]"#)
+      let draft = try await fixture(
+        competingGroup: workspace,
+        repeatField: "",
+        preceding: second,
+        modifiers: #"["\#(modifier)","@"]"#
+      )
       let file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
       let routes = file.approvedImportedKeyboardRoutes(layout: layout)
       #expect((routes["w"] != nil) == allowed)
@@ -653,18 +857,29 @@ struct OriginalRebindingTests {
   }
 
   @Test func `workspace sequence reserves its generated modified terminal`() async throws {
-    let group = #",{"id":"space","name":"Workspace","workflows":[{"id":"seq","name":"Toggle","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"x"},{"key":"g","modifiers":["r~"]}]}},"commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"id":"space","appToggleModifiers":["@"]}}},"meta":{"id":"ws","enabled":true,"name":""}}}]}]}"#
+    let group = #"""
+    ,{"id":"space","name":"Workspace","workflows":[{"id":"seq","name":"Toggle",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"x"},{"key":"g","modifiers":["r~"]}]}},\#
+    "commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"id":"space","appToggleModifiers":["@"]}}},\#
+    "meta":{"id":"ws","enabled":true,"name":""}}}]}]}
+    """#
     let draft = try await fixture(competingGroup: group, modifiers: #"["r~","@"]"#)
     #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
   }
 
   @Test func `last global replacement excludes the app owning a sequence prefix`() async throws {
-    let older = #"{"id":"old","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},"#
-    let scoped = #",{"id":"app","name":"Scoped","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[{"id":"seq","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]},{"key":"a"}]}}}]}"#
+    let older = #"""
+    {"id":"old","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},
+    """#
+    let scoped = #"""
+    ,{"id":"app","name":"Scoped","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[{"id":"seq",\#
+    "name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]},{"key":"a"}]}}}]}
+    """#
     let draft = try await fixture(competingGroup: scoped, preceding: older, rule: nil)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
-    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"]?.excludedBundleIdentifiers == ["org.example.Other"])
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"]?
+      .excludedBundleIdentifiers == ["org.example.Other"])
     file.configurations[0].groups[0].workflows.reverse()
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
@@ -673,7 +888,14 @@ struct OriginalRebindingTests {
     let chord = ##"{"key":"#2","modifiers":["r^"]}"##
     let older = #"{"id":"old","name":"Older","trigger":{"keyboardShortcuts":{"shortcuts":[\#(chord)]}}},"#
     let apps = #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Second"]}"#
-    let draft = try await fixture(repeatField: "", preceding: older, rule: apps, modifiers: #"["r^"]"#, key: "#2", commandMeta: #""delay":75,"#)
+    let draft = try await fixture(
+      repeatField: "",
+      preceding: older,
+      rule: apps,
+      modifiers: #"["r^"]"#,
+      key: "#2",
+      commandMeta: #""delay":75,"#
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
     let routes = file.approvedImportedKeyboardRoutes(layout: layout)
@@ -695,7 +917,10 @@ struct OriginalRebindingTests {
     #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_D) && !input.rebind.isDraining)
     file.configurations[0].groups[0].workflows.reverse()
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
-    let continuation = #",{"id":"other","name":"Sequence","workflows":[{"id":"seq","name":"Other","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"x"},\#(chord)]}}}]}"#
+    let continuation = #"""
+    ,{"id":"other","name":"Sequence","workflows":[{"id":"seq","name":"Other",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"x"},\#(chord)]}}}]}
+    """#
     let blocked = try await fixture(competingGroup: continuation, modifiers: #"["r^"]"#, key: "#2")
     #expect(blocked.document.file?.hasImportedKeyboardRoutes == false)
   }
@@ -711,8 +936,17 @@ struct OriginalRebindingTests {
     let extra = CGEventFlags(rawValue: 1 << 25)
     var input = Input()
     input.rebind.replace(with: routes)
-    for (app, flags, wins) in [(bundle, noFn, true), (bundle, canonical.union(extra), true),
-                               (bundle, noFn.union(extra), false), (bundle, noFn.union(.maskShift), false), ("other", noFn, false)] {
+    for (app, flags, wins) in [
+      (bundle, noFn, true),
+      (bundle, canonical.union(extra), true),
+      (bundle, noFn.union(extra), false),
+      (bundle, noFn.union(.maskShift), false),
+      (
+        "other",
+        noFn,
+        false
+      )
+    ] {
       let expected = wins ? Int64(kVK_ANSI_D) : Int64(key.code)
       let down = try input.edge(.keyDown, physical: key.code, flags: flags, bundle: app)
       #expect(down?.getIntegerValueField(.keyboardEventKeycode) == expected && input.rebind.isDraining == wins)
@@ -726,11 +960,23 @@ struct OriginalRebindingTests {
     let timed = incoming == "timed"
     let rule = timed ? #""rule":{"allowedBundleIdentifiers":["org.example.Source"]},"# : ""
     let delay = timed ? #""holdDuration":0.05,"# : ""
-    let group = #",{"id":"other","name":"Other",\#(rule)"workflows":[{"id":"seq","name":"Sequence","trigger":{"keyboardShortcuts":{\#(delay)"shortcuts":[{"key":"b","modifiers":["^"]},{"key":"g","modifiers":["^"]}]}}}]}"#
-    let unused = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"x"}]}}},"meta":{"id":"unused","enabled":false,"name":"Disabled"}}}"#
-    let draft = try await fixture(competingGroup: incoming == "plain" ? "" : group, repeatField: timed ? #""allowRepeat":true,"# : "",
-                                  output: timed ? #"{"key":"d","modifiers":["@"]}"# : #"{"key":"⇟"}"#,
-                                  modifiers: #"["^"]"#, sibling: unused, siblingFirst: !timed)
+    let group = #"""
+    ,{"id":"other","name":"Other",\#(rule)"workflows":[{"id":"seq","name":"Sequence",\#
+    "trigger":{"keyboardShortcuts":{\#(delay)"shortcuts":[{"key":"b","modifiers":["^"]},{"key":"g",\#
+    "modifiers":["^"]}]}}}]}
+    """#
+    let unused = #"""
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"x"}]}}},\#
+    "meta":{"id":"unused","enabled":false,"name":"Disabled"}}}
+    """#
+    let draft = try await fixture(
+      competingGroup: incoming == "plain" ? "" : group,
+      repeatField: timed ? #""allowRepeat":true,"# : "",
+      output: timed ? #"{"key":"d","modifiers":["@"]}"# : #"{"key":"⇟"}"#,
+      modifiers: #"["^"]"#,
+      sibling: unused,
+      siblingFirst: !timed
+    )
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(draft.document.file)
     #expect(!file.hasImportedKeyboardRoutes)
@@ -765,21 +1011,39 @@ struct OriginalRebindingTests {
     #expect(input.repeats.count == 1)
     let up = try input.edge(.keyUp, physical: key.code, flags: [], bundle: bundle)
     #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code))
-    try file.setCommandEnabled(true, commandID: "unused", at: .init(configurationID: "c", groupID: "g", workflowID: "w"))
+    try file.setCommandEnabled(
+      true,
+      commandID: "unused",
+      at: .init(configurationID: "c", groupID: "g", workflowID: "w")
+    )
     let edited = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let reapproved = try #require(await ConfigurationWriter.prepareActivationApproval(in: edited).document.file)
     #expect(reapproved.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
 
-  func fixture(competingGroup: String = "", repeatField: String = #""allowRepeat":false,"#,
-               output: String = #"{"key":"d","modifiers":["@"]}"#, preceding: String = "",
-               rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#, modifiers: String = #"["fn"]"#,
-               key: String = "g", commandMeta: String = "", sibling: String? = nil, siblingFirst: Bool = false) async throws -> ConfigurationWriter.LegacyImport {
+  func fixture(
+    competingGroup: String = "",
+    repeatField: String = #""allowRepeat":false,"#,
+    output: String = #"{"key":"d","modifiers":["@"]}"#,
+    preceding: String = "",
+    rule: String? = #"{"allowedBundleIdentifiers":["org.example.Source"]}"#,
+    modifiers: String = #"["fn"]"#,
+    key: String = "g",
+    commandMeta: String = "",
+    sibling: String? = nil,
+    siblingFirst: Bool = false
+  ) async throws -> ConfigurationWriter.LegacyImport {
     let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
-    let command = #"{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},"meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}"#
+    let command = #"""
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},\#
+    "meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}
+    """#
     let ruleField = rule.map { #""rule":\#($0),"# } ?? ""
     let commands = sibling.map { siblingFirst ? $0 + "," + command : command + "," + $0 } ?? command
-    let source = #"[{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",\#(ruleField)"workflows":[\#(preceding){"id":"w","name":"Replace","trigger":\#(trigger),"commands":[\#(commands)]}]}\#(competingGroup)]}]"#
+    let source = #"""
+    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",\#(ruleField)"workflows":[\#(preceding){"id":"w",\#
+    "name":"Replace","trigger":\#(trigger),"commands":[\#(commands)]}]}\#(competingGroup)]}]
+    """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -802,20 +1066,39 @@ struct OriginalRebindingTests {
       event.setIntegerValueField(.keyboardEventKeycode, value: Int64(source))
       event.flags = sourceFlags
     }
-    let down = try input.edge(.keyDown, physical: physical, flags: .maskNonCoalesced, bundle: bundle, transform: decorate)
+    let down = try input.edge(
+      .keyDown,
+      physical: physical,
+      flags: .maskNonCoalesced,
+      bundle: bundle,
+      transform: decorate
+    )
     #expect(down?.getIntegerValueField(.keyboardEventKeycode) == Int64(destination) && down?.flags == targetFlags)
     #expect(input.ordinaryDowns == 0)
     input.rebind.replace(with: [:])
-    #expect(try input.edge(.keyDown, physical: physical, flags: [], bundle: "org.example.Other", repeatKey: true) == nil)
+    #expect(try input
+      .edge(.keyDown, physical: physical, flags: [], bundle: "org.example.Other", repeatKey: true) == nil)
     let orphan = try input.edge(.keyUp, physical: source, flags: [], bundle: bundle)
     #expect(orphan?.getIntegerValueField(.keyboardEventKeycode) == Int64(source))
     let up = try input.edge(.keyUp, physical: physical, flags: [], bundle: "org.example.Other")
     #expect(up?.getIntegerValueField(.keyboardEventKeycode) == Int64(destination) && up?.flags == targetFlags)
     #expect(!input.rebind.isDraining && KeyboardActivation.importedSession(file: file, layout: layout) == nil)
     input.rebind.replace(with: routes)
-    for (scope, secure, eligible, pid) in [(bundle, true, true, 0), (bundle, false, false, 0), (bundle, false, true, 99),
-                                           ("org.example.Other", false, true, 0)] {
-      let miss = try input.edge(.keyDown, physical: source, flags: sourceFlags, bundle: scope, secure: secure, mayBegin: eligible, pid: Int64(pid))
+    for (scope, secure, eligible, pid) in [
+      (bundle, true, true, 0),
+      (bundle, false, false, 0),
+      (bundle, false, true, 99),
+      ("org.example.Other", false, true, 0)
+    ] {
+      let miss = try input.edge(
+        .keyDown,
+        physical: source,
+        flags: sourceFlags,
+        bundle: scope,
+        secure: secure,
+        mayBegin: eligible,
+        pid: Int64(pid)
+      )
       #expect(miss?.getIntegerValueField(.keyboardEventKeycode) == Int64(source) && !input.rebind.isDraining)
       #expect(try input.edge(.keyDown, physical: source, flags: [], bundle: scope, repeatKey: true) != nil)
     }
@@ -836,7 +1119,10 @@ struct OriginalRebindingTests {
     #""userModes":[{"id":"m","name":"Mode","isEnabled":false}]"#,
   ])
   func `an overlapping unsupported claim blocks rather than changing scope`(constraint: String) async throws {
-    let group = #",{"id":"g2","name":"Other",\#(constraint),"workflows":[{"id":"other","name":"Partial","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"G","modifiers":["fn"]},{"key":"a"}]}}}]}"#
+    let group = #"""
+    ,{"id":"g2","name":"Other",\#(constraint),"workflows":[{"id":"other","name":"Partial",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"G","modifiers":["fn"]},{"key":"a"}]}}}]}
+    """#
     let draft = try await fixture(competingGroup: group)
     #expect(draft.document.file?.hasImportedKeyboardRoutes == false)
   }
@@ -846,10 +1132,16 @@ struct OriginalRebindingTests {
     #"{"key":"a"},{"key":"G","modifiers":["fn"]}"#,
   ])
   func `a sequence in one named app blocks the multi-app replacement everywhere`(shortcuts: String) async throws {
-    let group = #",{"id":"g2","name":"Other","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[{"id":"seq","name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[\#(shortcuts)]}}}]}"#
+    let group = #"""
+    ,{"id":"g2","name":"Other","rule":{"allowedBundleIdentifiers":["org.example.Other"]},"workflows":[{"id":"seq",\#
+    "name":"Sequence","trigger":{"keyboardShortcuts":{"shortcuts":[\#(shortcuts)]}}}]}
+    """#
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     for competitor in ["", group] {
-      let draft = try await fixture(competingGroup: competitor, rule: #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Other"]}"#)
+      let draft = try await fixture(
+        competingGroup: competitor,
+        rule: #"{"allowedBundleIdentifiers":["org.example.Source","org.example.Other"]}"#
+      )
       let file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
       let route = file.approvedImportedKeyboardRoutes(layout: layout)["w"]
       #expect(route?.allowedBundles == (competitor.isEmpty ? ["org.example.Other", "org.example.Source"] : nil))
@@ -857,8 +1149,13 @@ struct OriginalRebindingTests {
   }
 
   @Test func `layout resolved app replacement outranks global and earlier app entries`() async throws {
-    let global = #",{"id":"global","name":"Global","workflows":[{"id":"other","name":"Other","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}}]}"#
-    let earlier = #"{"id":"earlier","name":"Earlier","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},"#
+    let global = #"""
+    ,{"id":"global","name":"Global","workflows":[{"id":"other","name":"Other",\#
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}}]}
+    """#
+    let earlier = #"""
+    {"id":"earlier","name":"Earlier","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["fn"]}]}}},
+    """#
     let draft = try await fixture(competingGroup: global, preceding: earlier)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     var file = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)

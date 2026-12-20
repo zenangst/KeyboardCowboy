@@ -22,7 +22,8 @@ enum KeyboardPlaybackMigration {
       let object = fields(sequence)
       guard object["layoutPlayback"] == nil, let value = object["legacy"],
             let key = data.range(of: oldKey, options: .backwards, in: sequence.lowerBound ..< value.lowerBound),
-            data[key.upperBound ..< value.lowerBound].filter({ ![9, 10, 13, 32].contains($0) }) == Data([58]) else { return nil }
+            data[key.upperBound ..< value.lowerBound].filter({ ![9, 10, 13, 32].contains($0) }) == Data([58])
+      else { return nil }
 
       return key
     }
@@ -32,7 +33,8 @@ enum KeyboardPlaybackMigration {
       for group in children(fields(configuration)["groups"]) {
         for workflow in children(fields(group)["workflows"]) {
           let object = fields(workflow)
-          if let marker = oldKeyRange(in: fields(object["importedKeyboardRoute"])["generatedKeyboardSequence"]) { edits.append(marker) }
+          if let marker = oldKeyRange(in: fields(object["importedKeyboardRoute"])["generatedKeyboardSequence"]) {
+            edits.append(marker) }
           for row in children(object["commands"]) {
             let wrapper = fields(fields(row)["content"])["keyboardSequence"]
             if let command = oldKeyRange(in: fields(wrapper)["_0"]) { edits.append(command) }

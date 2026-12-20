@@ -55,7 +55,10 @@ public extension AppleScriptRuntime {
       errorInfo?.pointee = creationError
       guard let mode else {
         if let creationError {
-          throw Error.unableToResolveAppleScriptWithError(path: url.absoluteString, underlyingError: Self.error(from: creationError))
+          throw Error.unableToResolveAppleScriptWithError(
+            path: url.absoluteString,
+            underlyingError: Self.error(from: creationError)
+          )
         }
         throw Error.unableToResolveAppleScript(path: url.absoluteString)
       }

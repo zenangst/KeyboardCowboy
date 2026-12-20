@@ -3,7 +3,8 @@ import Testing
 
 @Test func `direct open ignores details and response actions`() {
   let actions = ["Name:Options", "Name:Show Details", "AXShowMenu", "Name:Reply"]
-  #expect(Operation.Notification.directAction(subrole: "AXNotificationCenterAlert", names: actions + ["AXPress"]) == "AXPress")
+  #expect(Operation.Notification
+    .directAction(subrole: "AXNotificationCenterAlert", names: actions + ["AXPress"]) == "AXPress")
   #expect(Operation.Notification.directAction(subrole: "AXNotificationCenterBanner", names: actions) == nil)
   #expect(Operation.Notification.directAction(subrole: "AXNotificationCenterAlertStack", names: ["AXPress"]) == nil)
 }
@@ -13,7 +14,8 @@ import Testing
   let details = "Name:Show Details\nTarget:0x0\nSelector:(null)"
   let responses = ["AXPress", "Name:Reply", "Name:Delete", "Name:Close"]
   #expect(Operation.Notification.detailsAction(subrole: role, names: responses + [details]) == details)
-  #expect(Operation.Notification.detailsAction(subrole: role, names: responses + [details, "Name:Options"]) == "Name:Options")
+  #expect(Operation.Notification
+    .detailsAction(subrole: role, names: responses + [details, "Name:Options"]) == "Name:Options")
   #expect(Operation.Notification.detailsAction(subrole: role, names: responses + ["Name:Hide Details"]) == nil)
   #expect(Operation.Notification.detailsAction(subrole: role, names: ["AXPress", details, "Name:Close"]) == "AXPress")
 }

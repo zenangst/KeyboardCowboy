@@ -40,11 +40,30 @@ import Testing
   }, canPost: { true }, post: recorder.post)
 
   let flags: [CGEventFlags] = [
-    [.maskNonCoalesced, .maskCommand, .maskShift, .maskAlternate, .maskControl,
-     .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICERALTKEYMASK | NX_DEVICELCTLKEYMASK))],
-    [.maskNonCoalesced, .maskCommand, .maskShift, .maskAlternate, .maskControl, .maskAlphaShift,
-     .maskSecondaryFn,
-     .init(rawValue: UInt64(NX_DEVICERCMDKEYMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICERCTLKEYMASK))],
+    [
+      .maskNonCoalesced,
+      .maskCommand,
+      .maskShift,
+      .maskAlternate,
+      .maskControl,
+      .init(rawValue: UInt64(
+        NX_DEVICELCMDKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICERALTKEYMASK |
+          NX_DEVICELCTLKEYMASK
+      ))
+    ],
+    [
+      .maskNonCoalesced,
+      .maskCommand,
+      .maskShift,
+      .maskAlternate,
+      .maskControl,
+      .maskAlphaShift,
+      .maskSecondaryFn,
+      .init(rawValue: UInt64(
+        NX_DEVICERCMDKEYMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICELALTKEYMASK |
+          NX_DEVICERCTLKEYMASK
+      ))
+    ],
     [.maskNonCoalesced, .maskSecondaryFn, .init(rawValue: 8)],
     [.maskNonCoalesced, .maskNumericPad],
   ]
@@ -68,8 +87,13 @@ import Testing
 @Test(arguments: [0, -3])
 func clampsIterationsToOne(iterations: Int) throws {
   let recorder = Recorder()
-  let events = try Keyboard.execute([.init(key: "f")], iterations: iterations, lookup: { _ in kVK_ANSI_F },
-                                    canPost: { true }, post: recorder.post)
+  let events = try Keyboard.execute(
+    [.init(key: "f")],
+    iterations: iterations,
+    lookup: { _ in kVK_ANSI_F },
+    canPost: { true },
+    post: recorder.post
+  )
   #expect(events.map(\.type) == [.keyDown, .keyUp])
   #expect(events.map(\.flags) == [.maskNonCoalesced, .maskNonCoalesced])
 }

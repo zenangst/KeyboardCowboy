@@ -27,7 +27,10 @@ func movingTransfersAllOccurrencesAndTogglesOffTargetMembership(stageManagerEnab
   #expect(membership.moveOrRemove("moving", to: "destination", stageManagerEnabled: stageManagerEnabled) == .added)
   #expect(membership.bundleIdentifiers(for: "source") == ["keep"])
   #expect(membership.bundleIdentifiers(for: "other").isEmpty)
-  #expect(membership.bundleIdentifiers(for: "destination") == (stageManagerEnabled ? ["moving"] : ["moving", "resident"]))
+  #expect(membership.bundleIdentifiers(for: "destination") == (stageManagerEnabled ? ["moving"] : [
+    "moving",
+    "resident"
+  ]))
 
   membership.assign("moving", to: "other", stageManagerEnabled: false)
   #expect(membership.moveOrRemove("moving", to: "destination", stageManagerEnabled: stageManagerEnabled) == .removed)

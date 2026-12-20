@@ -48,7 +48,11 @@ public extension WindowFocus {
       }
       let changed = try await operation(command, processIdentifier, history, isAppActive)
       if changed, let after = try await focusedWindowID(), after != before {
-        app = (processIdentifier, launchDate, .init(processIdentifier: processIdentifier, current: after, previous: before))
+        app = (
+          processIdentifier,
+          launchDate,
+          .init(processIdentifier: processIdentifier, current: after, previous: before)
+        )
       }
 
       return changed

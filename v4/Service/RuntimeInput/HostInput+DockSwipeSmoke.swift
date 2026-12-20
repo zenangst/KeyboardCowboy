@@ -50,7 +50,11 @@ package extension HostInput {
 
       let changes = SpaceChanges()
       let center = NSWorkspace.shared.notificationCenter
-      let observer = center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
+      let observer = center.addObserver(
+        forName: NSWorkspace.activeSpaceDidChangeNotification,
+        object: nil,
+        queue: .main
+      ) { _ in
         MainActor.assumeIsolated { changes.count += 1 }
       }
       defer { center.removeObserver(observer) }
@@ -60,17 +64,29 @@ package extension HostInput {
       }
 
       try await Task.sleep(for: .seconds(2))
-      log.notice("Posted jump to ID \(expectedID, privacy: .public); observed \(changes.count, privacy: .public) Space change notifications")
+      log
+        .notice(
+          """
+          Posted jump to ID \(expectedID, privacy: .public); observed \(changes.count, privacy: .public) Space change \
+          notifications
+          """
+        )
       guard let end = Spaces.snapshot(displayID: start.displayID) else {
         log.error("Could not verify the destination on the original display")
         return nil
       }
       guard end.currentID == expectedID else {
-        log.error("Wrong destination: expected ID \(expectedID, privacy: .public), found \(end.currentID, privacy: .public)")
+        log
+          .error(
+            "Wrong destination: expected ID \(expectedID, privacy: .public), found \(end.currentID, privacy: .public)"
+          )
         return nil
       }
 
-      log.notice("Verified destination: Space \(end.currentIndex + 1, privacy: .public), ID \(end.currentID, privacy: .public)")
+      log
+        .notice(
+          "Verified destination: Space \(end.currentIndex + 1, privacy: .public), ID \(end.currentID, privacy: .public)"
+        )
       return end
     }
     do {
@@ -85,20 +101,38 @@ package extension HostInput {
         return
       }
 
-      log.notice("Gesture constructed with \(travel.rawValue, privacy: .public) travel; event posting allowed: \(permitted, privacy: .public)")
+      log
+        .notice(
+          """
+          Gesture constructed with \(travel.rawValue, privacy: .public) travel; event posting allowed: \
+          \(permitted, privacy: .public)
+          """
+        )
       guard let start = Spaces.snapshot() else {
         log.error("Could not read Spaces for the pointer's display. Nothing posted.")
         return
       }
 
-      log.notice("Current Space: \(start.currentIndex + 1, privacy: .public) of \(start.orderedIDs.count, privacy: .public), ID \(start.currentID, privacy: .public), display \(start.displayID, privacy: .public)")
+      log
+        .notice(
+          """
+          Current Space: \(start.currentIndex + 1, privacy: .public) of \(start.orderedIDs.count, privacy: .public), \
+          ID \(start.currentID, privacy: .public), display \(start.displayID, privacy: .public)
+          """
+        )
       if arguments.count == 2, let number = Int(arguments[1]) {
         guard let route = start.route(toDesktop: number) else {
           log.error("No Desktop \(number, privacy: .public) on this display")
           return
         }
 
-        log.notice("Desktop \(number, privacy: .public), ID \(route.id, privacy: .public), swipe distance \(route.steps, privacy: .public) (+next/-previous)")
+        log
+          .notice(
+            """
+            Desktop \(number, privacy: .public), ID \(route.id, privacy: .public), swipe distance \
+            \(route.steps, privacy: .public) (+next/-previous)
+            """
+          )
         guard option == "desktop", permitted else { return }
         guard abs(route.steps) > 1 else {
           log.notice("Choose a desktop at least two swipes away to test the burst. Nothing posted.")

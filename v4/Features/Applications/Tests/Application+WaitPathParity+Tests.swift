@@ -27,8 +27,12 @@ private struct WaitPathTrace: Sendable {
 
 private enum WaitPathError: Error { case reopenFailed }
 
-private func waitPathCommand(identifier: String = "example.target", name: String = "Target") throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"\#(identifier)","bundleName":"\#(name)","path":"/Applications/\#(name).app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-parity","name":"Open","enabled":true}}"#
+private func waitPathCommand(identifier: String = "example.target", name: String = "Target") throws -> Command
+  .Application {
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"\#(identifier)","bundleName":"\#(name)","path":"/Applications/\#(name).app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-parity","name":"Open","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -48,12 +52,15 @@ private func waitPathCommand(identifier: String = "example.target", name: String
     return route == "no-window" ? [] : ["Target"]
   }, willExecute: { _ in trace.record("hook") })
 
-  try await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: target, openApplication: { url, _ in
-    #expect(url.path() == "/Applications/Target.app")
-    trace.record("reopen")
-    if route == "failed-reopen" { throw WaitPathError.reopenFailed }
-    return target
-  })) {
+  try await Application.Workspace.Testing.$mock.withValue(.init(
+    frontmostApplication: target,
+    openApplication: { url, _ in
+      #expect(url.path() == "/Applications/Target.app")
+      trace.record("reopen")
+      if route == "failed-reopen" { throw WaitPathError.reopenFailed }
+      return target
+    }
+  )) {
     try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       activateFrom: { from, options in
         #expect(from === target)
@@ -81,7 +88,16 @@ private func waitPathCommand(identifier: String = "example.target", name: String
   var expected = ["hook", "owners", "lookup", "activate"]
   if route == "reopen" || route == "failed-reopen" { expected.append("reopen") }
   if route != "reopen" { expected.append("fallback") }
-  expected += ["lookup", "finished false", "lookup", "finished false", "poll sleep", "lookup", "finished false", "poll sleep"]
+  expected += [
+    "lookup",
+    "finished false",
+    "lookup",
+    "finished false",
+    "poll sleep",
+    "lookup",
+    "finished false",
+    "poll sleep"
+  ]
   #expect(await trace.finish() == expected)
 }
 
@@ -146,8 +162,11 @@ private func waitPathCommand(identifier: String = "example.target", name: String
   command.action = .peek
   command.modifiers = [.onlyIfNotRunning, .background]
   let trace = WaitPathTrace()
-  let executor = Application.Executor(.testing, wait: Operation.Wait(.testing, retries: 1, sleep: { _ in trace.record("wait") }),
-                                      peekRelease: { _ in Issue.record("Unexpected release"); return .none })
+  let executor = Application.Executor(
+    .testing,
+    wait: Operation.Wait(.testing, retries: 1, sleep: { _ in trace.record("wait") }),
+    peekRelease: { _ in Issue.record("Unexpected release"); return .none }
+  )
   await Application.Workspace.Testing.$mock.withValue(.init(openApplication: { _, configuration in
     #expect(!configuration.activates)
     trace.record("launch")
@@ -203,7 +222,13 @@ private func waitPathCommand(identifier: String = "example.target", name: String
       #expect(result !== initial)
     }
   }
-  #expect(await trace.finish() == (music ? ["hook", "launch"] : ["hook", "launch", "lookup", "finished true", "final sleep"]))
+  #expect(await trace.finish() == (music ? ["hook", "launch"] : [
+    "hook",
+    "launch",
+    "lookup",
+    "finished true",
+    "final sleep"
+  ]))
 }
 
 @Test(arguments: ["unavailable", "finished", "missing", "running-guard", "self", "peek-no-event"])
@@ -221,9 +246,12 @@ private func waitPathCommand(identifier: String = "example.target", name: String
   })
   let executor = Application.Executor(.testing, wait: wait, windowOwnerNames: {
     trace.record("owners"); return route == "missing" ? [] : ["Target"]
-  }, willExecute: { _ in trace.record("hook") }, selfApplication: route == "self" ? .init(bundleIdentifier: identifier, open: {
-    trace.record("self")
-  }) : nil)
+  }, willExecute: { _ in trace.record("hook") }, selfApplication: route == "self" ? .init(
+    bundleIdentifier: identifier,
+    open: {
+      trace.record("self")
+    }
+  ) : nil)
   try await Application.Workspace.Testing.$mock.withValue(.init(openApplication: { _, _ in
     trace.record("launch"); return target
   })) {

@@ -43,9 +43,15 @@ public extension WindowFocus {
       deadzoneSpacing: CGFloat? = nil,
       forwardOnly: Bool = false,
     ) async throws -> Bool {
-      try await operation(.directional(.init(direction: direction, visibleFrames: visibleFrames, tiling: tiling,
-                                             spacing: spacing, mainDisplayFrame: mainDisplayFrame,
-                                             deadzoneSpacing: deadzoneSpacing, forwardOnly: forwardOnly)))
+      try await operation(.directional(.init(
+        direction: direction,
+        visibleFrames: visibleFrames,
+        tiling: tiling,
+        spacing: spacing,
+        mainDisplayFrame: mainDisplayFrame,
+        deadzoneSpacing: deadzoneSpacing,
+        forwardOnly: forwardOnly
+      )))
     }
 
     /// Steps forward or backward through visible windows on the current Space.
@@ -54,11 +60,18 @@ public extension WindowFocus {
       try await operation(.spaceRing(direction))
     }
 
-    public func cycleInCurrentStage(_ direction: SpaceRing.Direction, from source: NSRunningApplication) async throws -> Bool {
+    public func cycleInCurrentStage(
+      _ direction: SpaceRing.Direction,
+      from source: NSRunningApplication
+    ) async throws -> Bool {
       try await operation(.savedCycle(direction, .stage, source))
     }
 
-    public func cycleSavedWindows(_ direction: SpaceRing.Direction, scope: SavedScope, from source: NSRunningApplication) async throws -> Bool {
+    public func cycleSavedWindows(
+      _ direction: SpaceRing.Direction,
+      scope: SavedScope,
+      from source: NSRunningApplication
+    ) async throws -> Bool {
       try await operation(.savedCycle(direction, scope, source))
     }
 

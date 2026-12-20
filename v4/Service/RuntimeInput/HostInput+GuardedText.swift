@@ -15,7 +15,8 @@ public extension HostInput {
   ) async throws -> Bool {
     func blocked(_ reason: GuardedTextFailure) -> Bool {
       if requireTextFocus {
-        Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "InsertText").debug("Insertion blocked: \(reason.rawValue, privacy: .public)")
+        Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "InsertText")
+          .debug("Insertion blocked: \(reason.rawValue, privacy: .public)")
       }
       return false
     }
@@ -30,14 +31,18 @@ public extension HostInput {
       return frontmost?.processIdentifier == pid && frontmost?.launchDate == launch
     }
     if requireTextFocus, IsSecureEventInputEnabled() { return blocked(.secureInput) }
-    guard isFrontmost(), let (windowID, focus) = try await ax.withApplication(processIdentifier: pid, { session -> (CGWindowID, AccessibilitySystem.Session.TextFocus?)? in
-      guard let window = try session.focusedWindow(), let id = try session.windowIDCandidate(for: window) else { return nil }
+    guard isFrontmost(), let (windowID, focus) = try await ax.withApplication(
+      processIdentifier: pid,
+      { session -> (CGWindowID, AccessibilitySystem.Session.TextFocus?)? in
+        guard let window = try session.focusedWindow(),
+              let id = try session.windowIDCandidate(for: window) else { return nil }
 
-      if !requireTextFocus { return (id, nil) }
-      guard !IsSecureEventInputEnabled(), let focus = try session.textFocus(in: window) else { return nil }
+        if !requireTextFocus { return (id, nil) }
+        guard !IsSecureEventInputEnabled(), let focus = try session.textFocus(in: window) else { return nil }
 
-      return (id, focus)
-    }) else { return blocked(.focusChanged) }
+        return (id, focus)
+      }
+    ) else { return blocked(.focusChanged) }
 
     let verify: @Sendable (AccessibilitySystem.Session) throws -> Void = { session in
       guard !IsSecureEventInputEnabled() else { throw GuardedTextFailure.secureInput }
@@ -142,7 +147,8 @@ public extension HostInput {
 }
 
 extension HostInput {
-  package enum GuardedTextFailure: String, Error { case emptyInput, unsafeInput, focusChanged, secureInput, postingDenied }
+  package enum GuardedTextFailure: String,
+    Error { case emptyInput, unsafeInput, focusChanged, secureInput, postingDenied }
 
   @MainActor
   static func insertInstantly(attempt: () async throws -> Bool, paste: () async throws -> Void) async throws {

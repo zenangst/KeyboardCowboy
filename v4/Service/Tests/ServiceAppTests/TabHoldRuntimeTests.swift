@@ -22,11 +22,23 @@ struct TabHoldRuntimeTests {
     var starts = 0
     var taps: [MachPortSystem.EventTap.Context] = []
     let keyboard = KeyboardActivation { signature, handler, disruption in
-      .init(syntheticSignature: signature, handler: handler, onDisruption: disruption,
-            operations: .init(start: { _, _, context in starts += 1; taps.append(context); return context }, stop: { _, _, _ in }))
+      .init(
+        syntheticSignature: signature,
+        handler: handler,
+        onDisruption: disruption,
+        operations: .init(
+          start: { _, _, context in starts += 1; taps.append(context); return context },
+          stop: { _, _, _ in }
+        )
+      )
     }
-    let host = ModifierRemapRuntime.Host(hasAccess: { access }, secureInput: { secure }, sessionActive: { unlocked },
-                                         keyHeld: { _ in false }, notifications: notifications)
+    let host = ModifierRemapRuntime.Host(
+      hasAccess: { access },
+      secureInput: { secure },
+      sessionActive: { unlocked },
+      keyHeld: { _ in false },
+      notifications: notifications
+    )
     let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     defer { runtime.stop() }
     func waitFor(_ condition: () -> Bool) async throws {
@@ -95,8 +107,13 @@ struct TabHoldRuntimeTests {
   @Test func `active workflow hold requires an enabled rule and an enabled shared tap`() {
     for optedIn in [false, true] {
       for tapEnabled in [false, true] {
-        let status = ModifierRemapRuntime.runtimeStatus(requested: true, tapEnabled: tapEnabled, optedIn: optedIn,
-                                                        draining: false, inactiveReason: .notOptedIn)
+        let status = ModifierRemapRuntime.runtimeStatus(
+          requested: true,
+          tapEnabled: tapEnabled,
+          optedIn: optedIn,
+          draining: false,
+          inactiveReason: .notOptedIn
+        )
         #expect(status.tabOptedIn == optedIn)
         #expect(status.tapEnabled == tapEnabled)
         #expect(status.tabInactiveReason == (!optedIn ? .notOptedIn : tapEnabled ? nil : .tapUnavailable))

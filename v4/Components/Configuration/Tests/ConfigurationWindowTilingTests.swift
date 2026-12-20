@@ -3,7 +3,11 @@ import Commands
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let metadata = Command.Metadata(
   delay: 0.5, id: "row", name: "Custom Tiling", isEnabled: false, notification: .capsule, variableName: "window",
 )
@@ -50,7 +54,8 @@ func `window tiling edit preserves metadata and safe legacy payload`(assigned: B
   let file = try #require(edit.document.file)
   let edited = try #require(file.workflow(at: address).commands.first)
   let command = try #require(edited.editableWindowTiling)
-  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row.kind)
+  #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == row.isEnabled && edited.kind == row
+    .kind)
   #expect(edited.legacyPayload?.source == row.legacyPayload?.source)
   #expect(command.kind == .arrangeDynamicQuarters && command.meta == metadata)
   #expect(file.requiresActivationReview == assigned)
@@ -58,7 +63,9 @@ func `window tiling edit preserves metadata and safe legacy payload`(assigned: B
 
 @Test func `window tiling edit rejects lossy legacy rows and ambiguous IDs`() async throws {
   let lossy = tilingRow(legacyPayload: LegacyJSON(
-    #"{"windowTilingCommand":{"kind":"fill","meta":{"id":"row","name":"Custom Tiling","enabled":false},"future":true}}"#,
+    #"""
+    {"windowTilingCommand":{"kind":"fill","meta":{"id":"row","name":"Custom Tiling","enabled":false},"future":true}}
+    """#,
   ))
   let future = ConfigurationDocument.CommandRow(
     id: "row", name: "Future", isEnabled: true, kind: "windowTilingCommand", content: .unsupported,
@@ -87,7 +94,10 @@ private func tilingRow(legacyPayload: LegacyJSON? = nil) -> ConfigurationDocumen
   )
 }
 
-private func snapshot(_ rows: [ConfigurationDocument.CommandRow], assigned: Bool = false) throws -> ConfigurationDocument {
+private func snapshot(
+  _ rows: [ConfigurationDocument.CommandRow],
+  assigned: Bool = false
+) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

@@ -2,7 +2,8 @@ import Commands
 
 public extension ConfigurationFile {
   mutating func setUIElementButton(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, property: Command.UIElement.Property, value: String,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, property: Command.UIElement.Property,
+    value: String,
   ) throws {
     guard property != .value, Command.UIElement.isValidMatchValue(value) else {
       throw ConfigurationWriter.SaveError.invalidUIElementMatch
@@ -17,7 +18,13 @@ public extension ConfigurationFile {
 
       let command = Command.UIElement(property: property, value: value, meta: previous.meta)
       try editWorkflow(at: address) {
-        $0.commands[0] = .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .uiElement(command))
+        $0.commands[0] = .init(
+          id: row.id,
+          name: row.name,
+          isEnabled: row.isEnabled,
+          kind: row.kind,
+          content: .uiElement(command)
+        )
       }
     } else {
       guard workflow.commands.isEmpty else { throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow }

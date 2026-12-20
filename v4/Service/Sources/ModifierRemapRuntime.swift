@@ -101,20 +101,37 @@ final class ModifierRemapRuntime {
   private var tabInactiveReason: TabReason = .notOptedIn
 
   func runtimeStatus(requested: Bool) -> ServiceIPC.Status.Remapping {
-    Self.runtimeStatus(requested: requested, tapEnabled: keyboard.isRemappingTapEnabled, optedIn: isWorkflowHoldActive,
-                       draining: isWorkflowHoldDraining, inactiveReason: tabInactiveReason, tabLastOutcome: tabOutcome)
+    Self.runtimeStatus(
+      requested: requested,
+      tapEnabled: keyboard.isRemappingTapEnabled,
+      optedIn: isWorkflowHoldActive,
+      draining: isWorkflowHoldDraining,
+      inactiveReason: tabInactiveReason,
+      tabLastOutcome: tabOutcome
+    )
   }
 
-  static func runtimeStatus(requested: Bool, tapEnabled: Bool, optedIn: Bool, draining: Bool,
-                            inactiveReason: ServiceIPC.Status.Remapping.TabInactiveReason,
-                            tabLastOutcome: ServiceIPC.Status.Remapping.TabOutcome? = nil) -> ServiceIPC.Status.Remapping {
+  static func runtimeStatus(
+    requested: Bool,
+    tapEnabled: Bool,
+    optedIn: Bool,
+    draining: Bool,
+    inactiveReason: ServiceIPC.Status.Remapping.TabInactiveReason,
+    tabLastOutcome: ServiceIPC.Status.Remapping.TabOutcome? = nil
+  ) -> ServiceIPC.Status
+    .Remapping {
     let reason: TabReason? = if draining, tapEnabled { .draining }
     else if !requested { .remappingOff }
     else if !optedIn { inactiveReason }
     else if !tapEnabled { .tapUnavailable }
     else { nil }
-    return .init(requested: requested, tapEnabled: tapEnabled, tabOptedIn: optedIn, tabInactiveReason: reason,
-                 tabLastOutcome: tabLastOutcome)
+    return .init(
+      requested: requested,
+      tapEnabled: tapEnabled,
+      tabOptedIn: optedIn,
+      tabInactiveReason: reason,
+      tabLastOutcome: tabLastOutcome
+    )
   }
 
   private var wantsTap: Bool { input.session.rule != nil || isWorkflowHoldActive }
@@ -122,8 +139,11 @@ final class ModifierRemapRuntime {
     input.session.awaitsSuppressedRelease || functionInput.awaitsRelease
   }
 
-  init(keyboard: KeyboardActivation, host: Host = .init(),
-       isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning }) {
+  init(
+    keyboard: KeyboardActivation,
+    host: Host = .init(),
+    isV3Running: @escaping () -> Bool = { ModifierRemapRuntime.v3IsRunning }
+  ) {
     self.keyboard = keyboard
     self.host = host
     self.isV3Running = isV3Running
@@ -228,8 +248,12 @@ final class ModifierRemapRuntime {
   private func observeBoundaries() {
     guard boundaries.isEmpty else { return }
 
-    let names = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
-                 NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification]
+    let names = [
+      NSWorkspace.willSleepNotification,
+      NSWorkspace.sessionDidResignActiveNotification,
+      NSWorkspace.didWakeNotification,
+      NSWorkspace.sessionDidBecomeActiveNotification
+    ]
     boundaries = names.map { name in
       host.notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
@@ -256,7 +280,10 @@ final class ModifierRemapRuntime {
       MainActor.assumeIsolated { self?.focusChanged(to: Self.target(for: app)) }
     })
     // App launch notifications omit LSUIElement apps such as v3.
-    runningApplications = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) { [weak self] _, _ in
+    runningApplications = NSWorkspace.shared.observe(\.runningApplications, options: [
+      .initial,
+      .new
+    ]) { [weak self] _, _ in
       Task { @MainActor in self?.checkForV3Launch() }
     }
   }
@@ -356,7 +383,8 @@ final class ModifierRemapRuntime {
         guard !Task.isCancelled, needsBindingRefresh, isOptedIn, let snapshot else { return }
 
         if !keyboard.isRemappingTapEnabled,
-           snapshot.document.workflowHold?.isEnabled == true || ModifierRemapInput.supportedRule(in: snapshot.document) != nil {
+           snapshot.document.workflowHold?.isEnabled == true || ModifierRemapInput
+             .supportedRule(in: snapshot.document) != nil {
           escapeSuspended = true
           continue
         }
@@ -546,8 +574,11 @@ final class ModifierRemapRuntime {
 
   /// A physical release can represent a complete tap. Offer its logical down
   /// to workflows first, then insert that down before the returned logical up.
-  nonisolated static func finishTap(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
-                                    emit: SystemFunctionInput.Emit) throws {
+  nonisolated static func finishTap(
+    _ input: MachPortSystem.InterceptedEvent,
+    forwards: Bool,
+    emit: SystemFunctionInput.Emit
+  ) throws {
     guard forwards, input.type == .keyUp, input.event.type == .keyDown,
           let key = UInt16(exactly: input.logicalKeyCode) else { return }
 
@@ -571,7 +602,8 @@ final class ModifierRemapRuntime {
     ) : nil
     if target != tabTarget { followFunctionFocus(to: target) }
     // A consumed digit's physical up can still carry the previous Space's target.
-    let currentTarget = target != nil && (tabTarget == nil || target == tabTarget) && event.event.timestamp >= tabArmedAt
+    let currentTarget = target != nil && (tabTarget == nil || target == tabTarget) && event.event
+      .timestamp >= tabArmedAt
     let eligible = (currentTarget || functionInput.drainsConsumedPair(event)) && isWorkflowHoldActive
       && activationBlocker == nil && !input.logicalControl
       && input.session.holdDeadline == nil
@@ -718,7 +750,8 @@ final class ModifierRemapRuntime {
   }
 
   private static func post(
-    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster, proxy: CGEventTapProxy? = nil,
+    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
+    proxy: CGEventTapProxy? = nil,
   ) throws {
     if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
     guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
@@ -748,8 +781,12 @@ final class ModifierRemapRuntime {
     let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
       $0 == arrivingUp || CGEventSource.keyState(.hidSystemState, key: $0)
     })
-    input.arm(held: held, flags: CGEventSource.flagsState(.hidSystemState),
-              at: DispatchTime.now().uptimeNanoseconds, streamGap: streamGap)
+    input.arm(
+      held: held,
+      flags: CGEventSource.flagsState(.hidSystemState),
+      at: DispatchTime.now().uptimeNanoseconds,
+      streamGap: streamGap
+    )
   }
 
   @discardableResult

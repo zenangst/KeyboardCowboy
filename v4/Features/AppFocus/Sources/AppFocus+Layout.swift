@@ -23,7 +23,11 @@ extension AppFocus {
         }
         .first
       let preferLeft = tile.map { [.left, .topLeft, .bottomLeft, .fill].contains($0) } ?? false
-      return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count, dynamicSide: preferLeft ? .left : .right)
+      return WindowFeature.Window.Tiling.resolvedAction(
+        action,
+        eligibleWindowCount: count,
+        dynamicSide: preferLeft ? .left : .right
+      )
     default:
       return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count)
     }

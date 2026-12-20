@@ -22,7 +22,8 @@ public extension ApplicationSystem.RunningApplication {
     var isHidden: Bool
     var isTerminated: Bool
     var runningApplications: [ApplicationSystem.RunningApplication]
-    var runningApplicationsLookup: (@Sendable (ApplicationSystem.BundleIdentifier) -> [ApplicationSystem.RunningApplication])?
+    var runningApplicationsLookup: (@Sendable (ApplicationSystem.BundleIdentifier)
+      -> [ApplicationSystem.RunningApplication])?
     var terminate: Bool
     var unhide: Bool
     var onHide: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)?
@@ -46,14 +47,16 @@ public extension ApplicationSystem.RunningApplication {
       isHidden: Bool = false,
       isTerminated: Bool = false,
       runningApplications: [ApplicationSystem.RunningApplication] = [],
-      runningApplicationsLookup: (@Sendable (ApplicationSystem.BundleIdentifier) -> [ApplicationSystem.RunningApplication])? = nil,
+      runningApplicationsLookup: (@Sendable (ApplicationSystem.BundleIdentifier)
+        -> [ApplicationSystem.RunningApplication])? = nil,
       unhide: Bool = false,
       terminate: Bool = false,
       onHide: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)? = nil,
       onTerminate: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)? = nil,
       onUnhide: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)? = nil,
       onActivate: (@Sendable (ApplicationSystem.RunningApplication, NSApplication.ActivationOptions) -> Bool)? = nil,
-      onIsTerminated: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)? = nil) {
+      onIsTerminated: (@Sendable (ApplicationSystem.RunningApplication) -> Bool)? = nil
+    ) {
       self.activate = activate
       self.activateFrom = activateFrom
       self.bundleIdentifier = bundleIdentifier

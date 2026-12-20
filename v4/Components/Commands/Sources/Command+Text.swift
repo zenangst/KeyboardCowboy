@@ -10,7 +10,8 @@ public extension Command {
     }
 
     public struct Insertion: MetaDataProviding {
-      public enum Mode: String, Codable, CaseIterable, Sendable { case instant = "Instant", paste = "Paste", typing = "Typing" }
+      public enum Mode: String, Codable, CaseIterable,
+        Sendable { case instant = "Instant", paste = "Paste", typing = "Typing" }
       public enum Action: String, Codable, Sendable { case insertEnter }
 
       public let input: String
@@ -39,7 +40,10 @@ public extension Command {
 
       /// TextTyping emits Return for Unicode line and paragraph separators as well as CR/LF.
       public var permitsKeyboardInsertion: Bool {
-        actions.isEmpty && (mode != .typing || !input.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains))
+        actions
+          .isEmpty &&
+          (mode != .typing || !input.unicodeScalars
+            .contains(where: CharacterSet.controlCharacters.union(.newlines).contains))
       }
     }
   }

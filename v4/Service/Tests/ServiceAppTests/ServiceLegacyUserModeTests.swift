@@ -38,7 +38,10 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
     try await runner.run("enable", origin: .keyboardTrigger(processIdentifier: 1))
   }
   await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-    try await runner.run("enable", origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"))
+    try await runner.run(
+      "enable",
+      origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated")
+    )
   }
   #expect(try await runner.run("disable") == .noOp)
   #expect(try await runner.run("enable") == .succeeded)
@@ -80,12 +83,16 @@ func `a reviewed isolated keyboard pair owns input only in its session mode`(rea
   let source = """
   [{"id":"c","name":"Config","userModes":[\(mode)],"groups":[
     {"id":"controls","name":"Controls","workflows":[{"id":"enable","name":"Enable","commands":[
-      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}]},
+      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable",\
+  "enabled":true}}}]}]},
     {"id":"conditional","name":"Conditional","userModes":[\(mode)],"workflows":[
-      {"id":"pair","name":"Keys","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"g","modifiers":["fn"]}]}},
+      {"id":"pair","name":"Keys","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":false,\
+  "shortcuts":[{"key":"g","modifiers":["fn"]}]}},
        "commands":[
-         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":["@"]}]}}},"meta":{"id":"a","name":"First","enabled":true}}},
-         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"b","modifiers":["@"]}]}}},"meta":{"id":"b","name":"Second","enabled":true}}}
+         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a",\
+  "modifiers":["@"]}]}}},"meta":{"id":"a","name":"First","enabled":true}}},
+         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"b",\
+  "modifiers":["@"]}]}}},"meta":{"id":"b","name":"Second","enabled":true}}}
        ]}]}]}]
   """
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -96,17 +103,24 @@ func `a reviewed isolated keyboard pair owns input only in its session mode`(rea
   var file = try #require(draft.file)
   #expect(!file.hasImportedKeyboardRoutes)
   try file.importOriginalKeyboardTriggers(in: "conditional", layout: layout)
-  let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+  let reviewed = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
   file = try #require(reviewed.file)
   let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["pair"])
   #expect(route.requiredModeID == "m" && route.dispatchesRepeat == nil)
   let key = try #require(route.keys.first)
   var posted: [String] = []
-  let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, postKeyboardSequence: { command, _, target in
-    #expect(target == app)
-    posted.append(command.meta.id)
-    return true
-  }, openEditor: { Issue.record("Unexpected editor") })
+  let runner = ServiceRunner(
+    frontmostApplication: { app },
+    hasAccessibility: { true },
+    canPost: { true },
+    postKeyboardSequence: { command, _, target in
+      #expect(target == app)
+      posted.append(command.meta.id)
+      return true
+    },
+    openEditor: { Issue.record("Unexpected editor") }
+  )
   let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
   defer { keyboard.stop(); keyboard.stopRemapping(); runner.stop() }
   runner.loadConfiguration(reviewed)
@@ -116,12 +130,19 @@ func `a reviewed isolated keyboard pair owns input only in its session mode`(rea
   var checks = 0
   var dispatches = 0
   let modeKey = LegacyUserModeState.Key(configurationID: "c", modeID: "m")
-  keyboard.replace(from: reviewed, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                   run: { _, _ in Issue.record("Missing target") }, runMatchedMenu: { id, target in
-                     dispatches += 1
-                     do { _ = try await runner.run(id, origin: origin, matchedApplication: target) }
-                     catch { Issue.record(error) }
-                   }, modeActivation: { checks += 1; return modes.generation($0, enabled: $1) })
+  keyboard.replace(
+    from: reviewed,
+    activeModeID: nil,
+    pressPeek: { _, _ in nil },
+    releasePeek: { _, _ in },
+    run: { _, _ in Issue.record("Missing target") },
+    runMatchedMenu: { id, target in
+      dispatches += 1
+      do { _ = try await runner.run(id, origin: origin, matchedApplication: target) }
+      catch { Issue.record(error) }
+    },
+    modeActivation: { checks += 1; return modes.generation($0, enabled: $1) }
+  )
   let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
   event.flags = .init(rawValue: key.flags)
   event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
@@ -154,13 +175,29 @@ func `a reviewed isolated keyboard pair owns input only in its session mode`(rea
 }
 
 @MainActor
-@Test(arguments: ["space.desktop", "window.move.to-desktop", "extra", "later", "unknown", "disabled", "repeat", "launch", "secure", "queued", "timeout"])
+@Test(arguments: [
+  "space.desktop",
+  "window.move.to-desktop",
+  "extra",
+  "later",
+  "unknown",
+  "disabled",
+  "repeat",
+  "launch",
+  "secure",
+  "queued",
+  "timeout"
+])
 func `reviewed Desktop fallback never executes a shell or overrides an active mode`(operation: String) async throws {
   let paired = ["launch", "secure", "queued", "timeout"].contains(operation)
   let commands = #"""
-  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"2","modifiers":["@","^"]}]}}},"meta":{"id":"a","name":"","enabled":true}}},
-  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"2","modifiers":["@","^"]}]}}},"meta":{"id":"b","name":"","enabled":true}}},
-  {"applicationCommand":{"action":"peek","application":{"bundleIdentifier":"example.test","bundleName":"Test","displayName":"Test","path":"/Applications/Test.app"},"meta":{"id":"p","name":"","enabled":true},"modifiers":["background","onlyIfNotRunning"]}}
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"2","modifiers":["@",\#
+  "^"]}]}}},"meta":{"id":"a","name":"","enabled":true}}},
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"2","modifiers":["@",\#
+  "^"]}]}}},"meta":{"id":"b","name":"","enabled":true}}},
+  {"applicationCommand":{"action":"peek","application":{"bundleIdentifier":"example.test","bundleName":"Test",\#
+  "displayName":"Test","path":"/Applications/Test.app"},"meta":{"id":"p","name":"","enabled":true},\#
+  "modifiers":["background","onlyIfNotRunning"]}}
   """#
   let mode = #"{"id":"m","name":"Example","isEnabled":false}"#
   let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"2","modifiers":["fn"]}]}}"#
@@ -168,13 +205,16 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   let source = #"""
   [{"id":"c","name":"Example","userModes":[\#(operation == "unknown" ? "" : mode)],"groups":[
     {"id":"mode","name":"Conditional","userModes":[\#(mode)],"workflows":[
-      {"id":"conditional","name":"Conditional","execution":"serial","trigger":\#(trigger),"commands":[\#(paired ? commands : "")]}]},
+      {"id":"conditional","name":"Conditional","execution":"serial","trigger":\#(trigger),\#
+  "commands":[\#(paired ? commands : "")]}]},
     {"id":"bridge","name":"Imported","workflows":[
       {"id":"desktop","name":"Desktop","execution":"serial","trigger":\#(trigger),"commands":[
         {"scriptCommand":{"kind":{"shellScript":{}},"meta":{"id":"s","name":"Desktop","enabled":true},
-          "source":{"inline":{"_0":"#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run \#(verb) 2\#(operation == "extra" ? "; false" : "")"}}}}]}]},
+          "source":{"inline":{"_0":"#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" \#
+  command run \#(verb) 2\#(operation == "extra" ? "; false" : "")"}}}}]}]},
     {"id":"control","name":"Control","workflows":[{"id":"enable","name":"Enable","commands":[
-      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\#(mode)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}]}]}]
+      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\#(mode)}},"meta":{"id":"on","name":"Enable",\#
+  "enabled":true}}}]}]}]}]
   """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
@@ -187,7 +227,10 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   if operation == "later" { file.configurations[0].groups[2].workflows[0].trigger = .init(trigger) }
   if operation == "disabled" { file.configurations[0].groups[1].workflows[0].isEnabled = false }
   if operation == "repeat" {
-    file.configurations[0].groups[1].workflows[0].trigger = .init(trigger.replacingOccurrences(of: "false", with: "true"))
+    file.configurations[0].groups[1].workflows[0].trigger = .init(trigger.replacingOccurrences(
+      of: "false",
+      with: "true"
+    ))
   }
   if paired {
     #expect(file.configurations[0].groups[0].workflows[0].importedKeyboardRoute == nil)
@@ -198,7 +241,8 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   }
   try file.importOriginalKeyboardTriggers(in: "bridge", layout: layout)
   #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded())).document
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(file.encoded()))
+    .document
   file = try #require(approved.file)
   let routes = file.approvedImportedKeyboardRoutes(layout: layout)
   if operation != verb, !paired {
@@ -209,7 +253,8 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   #expect(route.desktopFallback?.inactiveModeID == "m")
   #expect(file.configurations[0].preferredImportedKeyboardGroupIDs == nil)
   #expect(file.configurations[0].groups[1].workflows[0].commands[0].legacyPayload?.source == archive?.source)
-  #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == (paired ? ["conditional", "desktop"] : ["desktop"]))
+  #expect(file.activationReview().keyboardOnlyWorkflows
+    .map(\.id) == (paired ? ["conditional", "desktop"] : ["desktop"]))
   if paired {
     #expect(routes["conditional"]?.modeLaunch?.ownerID == "desktop")
     var changed = file
@@ -239,19 +284,39 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
     #expect(url == path && !activates)
     actions.append("open")
     if operation == "timeout" { return nil }
-    let process = GuardedApplicationLaunch.Process(pid: 123, launched: Date(), identifier: "example.test", wrapper: path, executable: executable)
+    let process = GuardedApplicationLaunch.Process(
+      pid: 123,
+      launched: Date(),
+      identifier: "example.test",
+      wrapper: path,
+      executable: executable
+    )
     processes.append(process)
     return process
   })
-  let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, secureInput: { secure }, modeHost: host, recordAction: {
-    switch $0 {
-    case .space(.desktop(2)): actions.append("space.desktop")
-    case .moveWindowToDesktop(2): actions.append("window.move.to-desktop")
-    default: Issue.record("Unexpected action")
-    }
-  }, openEditor: { Issue.record("Unexpected editor") })
-  let activeRunner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true },
-                                   secureInput: { secure }, modeHost: host, openEditor: { Issue.record("Unexpected editor") })
+  let runner = ServiceRunner(
+    frontmostApplication: { app },
+    hasAccessibility: { true },
+    canPost: { true },
+    secureInput: { secure },
+    modeHost: host,
+    recordAction: {
+      switch $0 {
+      case .space(.desktop(2)): actions.append("space.desktop")
+      case .moveWindowToDesktop(2): actions.append("window.move.to-desktop")
+      default: Issue.record("Unexpected action")
+      }
+    },
+    openEditor: { Issue.record("Unexpected editor") }
+  )
+  let activeRunner = ServiceRunner(
+    frontmostApplication: { app },
+    hasAccessibility: { true },
+    canPost: { true },
+    secureInput: { secure },
+    modeHost: host,
+    openEditor: { Issue.record("Unexpected editor") }
+  )
   defer { runner.stop(); activeRunner.stop() }
   runner.loadConfiguration(approved)
   activeRunner.loadConfiguration(approved)
@@ -266,14 +331,21 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   var modes = runner.legacyUserModes
   let key = LegacyUserModeState.Key(configurationID: "c", modeID: "m")
   var completed = false
-  keyboard.replace(from: approved, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                   run: { _, _ in Issue.record("Unexpected unconditional dispatch") }, runMatchedMenu: { id, target in
-                     let expected: ServiceIPC.RunOutcome = id == "desktop" || operation == "launch" ? .succeeded : .noOp
-                     let executor = id == "conditional" ? activeRunner : runner
-                     do { #expect(try await executor.run(id, origin: origin, matchedApplication: target) == expected) }
-                     catch { Issue.record(error) }
-                     completed = true
-                   }, modeActivation: { modes.generation($0, enabled: $1) })
+  keyboard.replace(
+    from: approved,
+    activeModeID: nil,
+    pressPeek: { _, _ in nil },
+    releasePeek: { _, _ in },
+    run: { _, _ in Issue.record("Unexpected unconditional dispatch") },
+    runMatchedMenu: { id, target in
+      let expected: ServiceIPC.RunOutcome = id == "desktop" || operation == "launch" ? .succeeded : .noOp
+      let executor = id == "conditional" ? activeRunner : runner
+      do { #expect(try await executor.run(id, origin: origin, matchedApplication: target) == expected) }
+      catch { Issue.record(error) }
+      completed = true
+    },
+    modeActivation: { modes.generation($0, enabled: $1) }
+  )
   let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: route.keys[0].code, keyDown: true))
   event.flags = .init(rawValue: route.keys[0].flags)
   event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
@@ -317,16 +389,22 @@ func `mode-gated passthrough Escape is not promoted to an unconditional disable`
   let bundle = try #require(app.bundleIdentifier)
   let mode = #"{"id":"m","name":"Mode","isEnabled":false}"#
   let entry = scenario == "direct" ? "" : #"""
-  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"never execute"}},"meta":{"id":"inactive","name":"Disabled","enabled":false}}},
-  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"inert fixture"}},"meta":{"id":"manual","name":"Manual","enabled":true}}},
+  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"never execute"}},\#
+  "meta":{"id":"inactive","name":"Disabled","enabled":false}}},
+  {"scriptCommand":{"kind":{"appleScript":{"variant":{"regular":{}}}},"source":{"inline":{"_0":"inert fixture"}},\#
+  "meta":{"id":"manual","name":"Manual","enabled":true}}},
   """#
   let source = """
   [{"id":"c","name":"Config","userModes":[\(mode)],"groups":[
-    {"id":"global","name":"Global","workflows":[{"id":"enable","name":"Enable","execution":"concurrent","commands":[\(entry)
-      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable","enabled":true}}}]}]},
+    {"id":"global","name":"Global","workflows":[{"id":"enable","name":"Enable","execution":"concurrent",\
+  "commands":[\(entry)
+      {"builtInCommand":{"kind":{"userMode":{"action":"enable","mode":\(mode)}},"meta":{"id":"on","name":"Enable",\
+  "enabled":true}}}]}]},
     {"id":"conditional","name":"Conditional","userModes":[\(mode)],"rule":{"allowedBundleIdentifiers":["\(bundle)"]},
-     "workflows":[{"id":"disable","name":"Disable","trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"⎋"}]}},
-       "commands":[{"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":\(mode)}},"meta":{"id":"off","name":"Disable","enabled":true}}}]}]}]}]
+     "workflows":[{"id":"disable","name":"Disable","trigger":{"keyboardShortcuts":{"passthrough":true,\
+  "shortcuts":[{"key":"⎋"}]}},
+       "commands":[{"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":\(mode)}},"meta":{"id":"off",\
+  "name":"Disable","enabled":true}}}]}]}]}]
   """
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
@@ -428,12 +506,19 @@ func `mode-gated passthrough Escape is not promoted to an unconditional disable`
   let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)
   defer { keyboard.stop(); keyboard.stopRemapping() }
   var calls = 0
-  keyboard.replace(from: reviewed, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
-                   run: { _, _ in Issue.record("Unpinned exit") }, runMatchedMenu: { id, target in
-                     do { #expect(try await runner.run(id, origin: origin, matchedApplication: target) == .succeeded) }
-                     catch { Issue.record(error) }
-                     calls += 1
-                   }, modeActivation: { runner.legacyUserModes.generation($0, enabled: $1) })
+  keyboard.replace(
+    from: reviewed,
+    activeModeID: nil,
+    pressPeek: { _, _ in nil },
+    releasePeek: { _, _ in },
+    run: { _, _ in Issue.record("Unpinned exit") },
+    runMatchedMenu: { id, target in
+      do { #expect(try await runner.run(id, origin: origin, matchedApplication: target) == .succeeded) }
+      catch { Issue.record(error) }
+      calls += 1
+    },
+    modeActivation: { runner.legacyUserModes.generation($0, enabled: $1) }
+  )
   let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
   event.flags = .init(rawValue: key.flags)
   event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
@@ -463,10 +548,12 @@ func `mode-gated passthrough Escape is not promoted to an unconditional disable`
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
   var file = try #require(approved.file)
   let dock = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
-  {"id":"probe","name":"Probe","content":{"dock":{"_0":"showDesktop","metadata":{"id":"probe","name":"Probe","enabled":true}}}}
+  {"id":"probe","name":"Probe","content":{"dock":{"_0":"showDesktop","metadata":{"id":"probe","name":"Probe",\#
+  "enabled":true}}}}
   """#.utf8))
   let call = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
-  {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"enable-second","meta":{"id":"call","name":"Call","enabled":true}}}}}
+  {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"enable-second","meta":{"id":"call",\#
+  "name":"Call","enabled":true}}}}}
   """#.utf8))
   file.configurations[0].groups[0].workflows[0].commands = [dock, call]
   let document = try ConfigurationReader.parse(JSONEncoder().encode(file))

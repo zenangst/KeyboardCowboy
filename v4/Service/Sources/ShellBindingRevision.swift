@@ -18,7 +18,15 @@ final class ShellBindingRevision {
       descriptors.append(fd)
       // Metadata-only events can outlive a byte-identical reload. Dispatch still verifies both files' bytes.
       let mask = NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE | (url == directory ? 0 : NOTE_WRITE | NOTE_EXTEND | NOTE_LINK)
-      var change = kevent64_s(ident: UInt64(fd), filter: Int16(EVFILT_VNODE), flags: UInt16(EV_ADD), fflags: UInt32(mask), data: 0, udata: 0, ext: (0, 0))
+      var change = kevent64_s(
+        ident: UInt64(fd),
+        filter: Int16(EVFILT_VNODE),
+        flags: UInt16(EV_ADD),
+        fflags: UInt32(mask),
+        data: 0,
+        udata: 0,
+        ext: (0, 0)
+      )
       var opened = stat(), current = stat()
       guard kevent64(queue, &change, 1, nil, 0, 0, nil) == 0,
             fstat(fd, &opened) == 0, lstat(url.path, &current) == 0,

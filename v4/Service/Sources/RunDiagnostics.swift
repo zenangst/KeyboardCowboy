@@ -40,7 +40,13 @@ final class RunDiagnostics: @unchecked Sendable {
     return try result.get()
   }
 
-  func record(_ event: String, workflow: String? = nil, step: String? = nil, since start: DispatchTime? = nil, at date: Date = Date()) {
+  func record(
+    _ event: String,
+    workflow: String? = nil,
+    step: String? = nil,
+    since start: DispatchTime? = nil,
+    at date: Date = Date()
+  ) {
     let run = Self.runID
     let elapsed = start.map { (DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1_000_000 }
     queue.async { [self] in
@@ -53,7 +59,8 @@ final class RunDiagnostics: @unchecked Sendable {
         try append(Data((line + "\n").utf8), day: Int(date.timeIntervalSince1970 / 86400))
       } catch {
         file = nil
-        Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Diagnostics").error("Could not write run diagnostics")
+        Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Diagnostics")
+          .error("Could not write run diagnostics")
       }
     }
   }
@@ -70,11 +77,16 @@ final class RunDiagnostics: @unchecked Sendable {
     let manager = FileManager.default
     if day != currentDay {
       file = nil
-      try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      try manager.createDirectory(
+        at: directory,
+        withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700]
+      )
       let attributes = try manager.attributesOfItem(atPath: directory.path)
       guard attributes[.type] as? FileAttributeType == .typeDirectory,
             attributes[.ownerAccountID] as? UInt32 == getuid(),
-            let mode = attributes[.posixPermissions] as? Int, mode & 0o077 == 0 else { throw CocoaError(.fileWriteNoPermission) }
+            let mode = attributes[.posixPermissions] as? Int,
+            mode & 0o077 == 0 else { throw CocoaError(.fileWriteNoPermission) }
 
       for name in try manager.contentsOfDirectory(atPath: directory.path) {
         guard let match = name.wholeMatch(of: /runs-([0-9]+)(?:-previous)?\.log/),

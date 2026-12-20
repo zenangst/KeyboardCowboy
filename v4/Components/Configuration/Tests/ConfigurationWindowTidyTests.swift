@@ -3,7 +3,11 @@ import Commands
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let savedRules = [
   Command.WindowTidy.Rule(bundleIdentifier: "com.example.one", tiling: .left),
   Command.WindowTidy.Rule(bundleIdentifier: "com.example.two", tiling: .bottomRight),
@@ -113,7 +117,10 @@ private func legacyPayload(extraField: String = "") -> LegacyJSON {
   """)
 }
 
-private func snapshot(_ rows: [ConfigurationDocument.CommandRow] = [], assigned: Bool = false) throws -> ConfigurationDocument {
+private func snapshot(
+  _ rows: [ConfigurationDocument.CommandRow] = [],
+  assigned: Bool = false
+) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

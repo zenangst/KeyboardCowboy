@@ -83,7 +83,8 @@ public extension ModifierRemapping {
         switch self {
         case .unsupportedVersion: "Unsupported momentary layer file version."
         case .unsupportedFields: "Unrecognized fields in the momentary layer file."
-        case .invalidMapping: "Choose a positive hold duration and distinct ordinary keys for the layer activator and bindings."
+        case .invalidMapping:
+          "Choose a positive hold duration and distinct ordinary keys for the layer activator and bindings."
         }
       }
     }

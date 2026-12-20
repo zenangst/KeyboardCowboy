@@ -111,7 +111,11 @@ func `input source unknown and selection failure propagate`(id: String) async th
   defer { selection.select = {} }
   await InputSource.Controller.Testing.$mock.withValue(selection.mock) {
     do {
-      _ = try await layouts.selectInputSource(.init(inputSourceID: Selection.targetID), using: .testing(), timeout: .zero)
+      _ = try await layouts.selectInputSource(
+        .init(inputSourceID: Selection.targetID),
+        using: .testing(),
+        timeout: .zero
+      )
       Issue.record("Expected unconfirmed selection to fail")
     } catch let InputSource.Error.failedToSelect(id) {
       #expect(id == Selection.targetID)

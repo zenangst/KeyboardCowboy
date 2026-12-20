@@ -35,8 +35,9 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .menuBar(command): command.meta
     case let .uiElement(command): command.meta
     case let .runWorkflow(command): command.meta
-    case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata), let .dismissNotification(metadata),
-         let .openNotification(metadata), let .openNotificationDetails(metadata), let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
+    case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata),
+         let .dismissNotification(metadata), let .openNotification(metadata), let .openNotificationDetails(metadata),
+         let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
       metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       nil
@@ -85,7 +86,11 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .menuBar(command): .menuBar(enable(command))
     case let .uiElement(command): .uiElement(enable(command))
     case let .activateLastApplication(metadata): .activateLastApplication(enable(metadata))
-    case let .legacyUserMode(action, modeID, metadata): .legacyUserMode(action, modeID: modeID, metadata: enable(metadata))
+    case let .legacyUserMode(action, modeID, metadata): .legacyUserMode(
+        action,
+        modeID: modeID,
+        metadata: enable(metadata)
+      )
     case let .repeatLastWorkflow(metadata): .repeatLastWorkflow(enable(metadata))
     case let .runWorkflow(command): .runWorkflow(enable(command))
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:

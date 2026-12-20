@@ -7,8 +7,14 @@ import Testing
 import UserSpace
 
 @Test @MainActor func hostSessionRoutesOnlyLongPeekReleases() async throws {
-  let peekFixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"peek","meta":{"id":"peek","name":"Peek","enabled":true}}"#
-  let previousFixture = #"{"application":{"bundleIdentifier":"example.previous","bundleName":"Previous","path":"/Applications/Previous.app"},"action":"open","meta":{"id":"previous","name":"Previous","enabled":true}}"#
+  let peekFixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"peek","meta":{"id":"peek","name":"Peek","enabled":true}}
+  """#
+  let previousFixture = #"""
+  {"application":{"bundleIdentifier":"example.previous","bundleName":"Previous",\#
+  "path":"/Applications/Previous.app"},"action":"open","meta":{"id":"previous","name":"Previous","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(peekFixture.utf8))
   let previous = try JSONDecoder().decode(Command.Application.self, from: Data(previousFixture.utf8))
 

@@ -100,18 +100,40 @@ import Testing
   let other = spaceGroup(displayID: 12, spaceIDs: [61], currentSpaceID: 61)
   let displayUUID = UUID()
   let spaceUUID = UUID()
-  let group = Spaces.SpaceGroup(displayIdentifier: displayUUID.uuidString, displayID: 30, displayUUID: displayUUID,
-                                spaces: [
-                                  .init(id: 52, uuid: nil, type: 0, desktopNumber: 1,
-                                        isFullscreen: false, isVisible: false),
-                                  .init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil,
-                                        isFullscreen: true, isVisible: true),
-                                ], currentSpaceID: .max)
+  let group = Spaces.SpaceGroup(
+    displayIdentifier: displayUUID.uuidString,
+    displayID: 30,
+    displayUUID: displayUUID,
+    spaces: [
+      .init(
+        id: 52,
+        uuid: nil,
+        type: 0,
+        desktopNumber: 1,
+        isFullscreen: false,
+        isVisible: false
+      ),
+      .init(
+        id: .max,
+        uuid: spaceUUID,
+        type: 4,
+        desktopNumber: nil,
+        isFullscreen: true,
+        isVisible: true
+      ),
+    ],
+    currentSpaceID: .max
+  )
   let inventory = spaceInventory(displays: [12, 30], groups: [other, group])
 
   #expect(try InventoryQuery.currentSpace(.max, in: inventory).groups == [
-    .init(displayIdentifier: displayUUID.uuidString, displayID: 30, displayUUID: displayUUID, currentSpaceID: .max,
-          spaces: [.init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil, isFullscreen: true, isVisible: true)]),
+    .init(
+      displayIdentifier: displayUUID.uuidString,
+      displayID: 30,
+      displayUUID: displayUUID,
+      currentSpaceID: .max,
+      spaces: [.init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil, isFullscreen: true, isVisible: true)]
+    ),
   ])
 }
 
@@ -166,8 +188,10 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let mirror = Spaces.Display(id: 3, uuid: nil, frame: left.frame)
   let point = CGPoint(x: -10, y: 20)
   let displays = [left, right]
-  let groups = [spaceGroup(displayID: 2, spaceIDs: [30], currentSpaceID: 30),
-                spaceGroup(displayID: 1, spaceIDs: [10, 20], currentSpaceID: 20)]
+  let groups = [
+    spaceGroup(displayID: 2, spaceIDs: [30], currentSpaceID: 30),
+    spaceGroup(displayID: 1, spaceIDs: [10, 20], currentSpaceID: 20)
+  ]
   let inventory = Spaces.Inventory(displays: displays, spaceGroups: groups)
 
   #expect(try InventoryQuery.mouseDisplay(at: point, in: displays).displays.map(\.id) == [1])
@@ -251,8 +275,13 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     .init(id: 30, uuid: displayUUID, frame: .init(x: -100, y: 20, width: 100, height: 200)),
   ])
   #expect(try InventoryQuery.spaceAtIndex(2, in: snapshot).groups == [
-    .init(displayIdentifier: displayUUID.uuidString, displayID: 30, displayUUID: displayUUID, currentSpaceID: .max,
-          spaces: [.init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil, isFullscreen: true, isVisible: true)]),
+    .init(
+      displayIdentifier: displayUUID.uuidString,
+      displayID: 30,
+      displayUUID: displayUUID,
+      currentSpaceID: .max,
+      spaces: [.init(id: .max, uuid: spaceUUID, type: 4, desktopNumber: nil, isFullscreen: true, isVisible: true)]
+    ),
   ])
   #expect(try InventoryQuery.display(1, in: inventory.displays).displays.map(\.id) == [1])
   #expect(try InventoryQuery.spaces(.id(2), in: inventory).groups.flatMap(\.spaces).map(\.id) == [2])
@@ -341,8 +370,14 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
 }
 
 @Test func orderedSpaceNeighborsIncludeFullscreenAndCrossDisplaysWithoutWrapping() throws {
-  let fullscreen = Spaces.Space(id: .max, uuid: UUID(), type: 4, desktopNumber: nil,
-                                isFullscreen: true, isVisible: false)
+  let fullscreen = Spaces.Space(
+    id: .max,
+    uuid: UUID(),
+    type: 4,
+    desktopNumber: nil,
+    isFullscreen: true,
+    isVisible: false
+  )
   let first = Spaces.SpaceGroup(displayIdentifier: "display-30", displayID: 30, displayUUID: nil, spaces: [
     .init(id: 52, uuid: nil, type: 0, desktopNumber: 1, isFullscreen: false, isVisible: true),
     fullscreen,
@@ -354,8 +389,14 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let next = try InventoryQuery.spaceOrdered(.next, in: snapshot, currentID: 52)
   #expect(next.groups == [.init(
     displayIdentifier: first.displayIdentifier, displayID: 30, displayUUID: nil, currentSpaceID: 52,
-    spaces: [.init(id: .max, uuid: fullscreen.uuid, type: 4, desktopNumber: nil,
-                   isFullscreen: true, isVisible: false)],
+    spaces: [.init(
+      id: .max,
+      uuid: fullscreen.uuid,
+      type: 4,
+      desktopNumber: nil,
+      isFullscreen: true,
+      isVisible: false
+    )],
   )])
   #expect(try InventoryQuery.spaceOrdered(.prev, in: snapshot, currentID: 61) == next)
   let across = try InventoryQuery.spaceOrdered(.next, in: snapshot, currentID: .max)
@@ -385,8 +426,11 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     }
   }
 
-  let empty = Spaces.OrderedInventory(inventory: spaceInventory(displays: [], groups: []),
-                                      displayIDs: [], spaceIDs: [])
+  let empty = Spaces.OrderedInventory(
+    inventory: spaceInventory(displays: [], groups: []),
+    displayIDs: [],
+    spaceIDs: []
+  )
   let unavailable: [Spaces.OrderedInventory] = [
     .init(inventory: inventory, displayIDs: nil, spaceIDs: nil),
     .init(inventory: inventory, displayIDs: [30, 30], spaceIDs: [52, 52]),
@@ -419,8 +463,13 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let all = try InventoryQuery.spaces(inventory.spaceGroups)
   let selected = try InventoryQuery.spaces(.id(52), in: inventory)
   #expect(selected.groups == [
-    .init(displayIdentifier: group.displayIdentifier, displayID: 30, displayUUID: nil, currentSpaceID: 53,
-          spaces: [all.groups[0].spaces[0]]),
+    .init(
+      displayIdentifier: group.displayIdentifier,
+      displayID: 30,
+      displayUUID: nil,
+      currentSpaceID: 53,
+      spaces: [all.groups[0].spaces[0]]
+    ),
   ])
   #expect(try InventoryQuery.spaces(.display(30), in: inventory).groups == [all.groups[0]])
   #expect(try InventoryQuery.spaces(.display(12), in: inventory).groups == [all.groups[1]])
@@ -458,11 +507,21 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     try await InventoryQuery.displayOwner(.space(99), inventory: { known })
   }
 
-  let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                 spaces: group.spaces, currentSpaceID: 53)
+  let shared = Spaces.SpaceGroup(
+    displayIdentifier: "Main",
+    displayID: nil,
+    displayUUID: nil,
+    spaces: group.spaces,
+    currentSpaceID: 53
+  )
   let uuid = UUID()
-  let previous = Spaces.SpaceGroup(displayIdentifier: uuid.uuidString, displayID: 30, displayUUID: uuid,
-                                   spaces: group.spaces, currentSpaceID: 53)
+  let previous = Spaces.SpaceGroup(
+    displayIdentifier: uuid.uuidString,
+    displayID: 30,
+    displayUUID: uuid,
+    spaces: group.spaces,
+    currentSpaceID: 53
+  )
   let unavailable = [
     spaceInventory(displays: [30], groups: nil),
     spaceInventory(displays: [12, 30], groups: [shared]),
@@ -484,17 +543,32 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let first = spaceGroup(displayID: 30, spaceIDs: [54, 53, 52], currentSpaceID: 53)
   let second = spaceGroup(displayID: 12, spaceIDs: [62, 61], currentSpaceID: 61)
   let unrelated = spaceGroup(displayID: 25, spaceIDs: [70])
-  let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                 spaces: second.spaces, currentSpaceID: second.currentSpaceID)
+  let shared = Spaces.SpaceGroup(
+    displayIdentifier: "Main",
+    displayID: nil,
+    displayUUID: nil,
+    spaces: second.spaces,
+    currentSpaceID: second.currentSpaceID
+  )
   let sources = relationshipSources(spaceIDs: [62, 52, 54])
   let topology = spaceInventory(displays: [12, 30, 25], groups: [first, unrelated, shared])
   let spaces = try await InventoryQuery.spaces(forWindow: 31, using: sources, inventory: { topology })
   let all = try InventoryQuery.spaces(topology.spaceGroups)
   #expect(spaces.groups == [
-    .init(displayIdentifier: first.displayIdentifier, displayID: 30, displayUUID: nil, currentSpaceID: 53,
-          spaces: [all.groups[0].spaces[0], all.groups[0].spaces[2]]),
-    .init(displayIdentifier: "Main", displayID: nil, displayUUID: nil, currentSpaceID: 61,
-          spaces: [all.groups[2].spaces[0]]),
+    .init(
+      displayIdentifier: first.displayIdentifier,
+      displayID: 30,
+      displayUUID: nil,
+      currentSpaceID: 53,
+      spaces: [all.groups[0].spaces[0], all.groups[0].spaces[2]]
+    ),
+    .init(
+      displayIdentifier: "Main",
+      displayID: nil,
+      displayUUID: nil,
+      currentSpaceID: 61,
+      spaces: [all.groups[2].spaces[0]]
+    ),
   ])
 }
 
@@ -513,7 +587,12 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
     return topology
   }
 
-  let details = try await WindowDetailsQuery.query(31, fields: [.spaceIDs, .displayID], using: sources, inventory: inventory)
+  let details = try await WindowDetailsQuery.query(
+    31,
+    fields: [.spaceIDs, .displayID],
+    using: sources,
+    inventory: inventory
+  )
   #expect(details.fields == ["spaceIDs": .spaceIDs([.max, 52, .max]), "displayID": .integer(Int64(UInt32.max))])
   #expect(membershipReads == 2)
 
@@ -531,8 +610,13 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   let owner = try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: { known })
   #expect(owner.displays.map(\.id) == [30])
 
-  let shared = Spaces.SpaceGroup(displayIdentifier: "Main", displayID: nil, displayUUID: nil,
-                                 spaces: [first.spaces[1]], currentSpaceID: nil)
+  let shared = Spaces.SpaceGroup(
+    displayIdentifier: "Main",
+    displayID: nil,
+    displayUUID: nil,
+    spaces: [first.spaces[1]],
+    currentSpaceID: nil
+  )
   let partial = spaceGroup(displayID: 30, spaceIDs: [52])
   let unavailable = [
     spaceInventory(displays: [30, 12], groups: [partial, spaceGroup(displayID: 12, spaceIDs: [53])]),
@@ -596,7 +680,12 @@ func directionalDisplayUsesAxisOverlapEdgeGapAndNativeTieOrder(
   await #expect(throws: ServiceIPC.Failure.queryMembershipUnavailable) {
     try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: inventory)
   }
-  let details = try await WindowDetailsQuery.query(31, fields: [.displayID, .spaceIDs], using: sources, inventory: inventory)
+  let details = try await WindowDetailsQuery.query(
+    31,
+    fields: [.displayID, .spaceIDs],
+    using: sources,
+    inventory: inventory
+  )
   #expect(details.fields == ["displayID": .null, "spaceIDs": .null])
   sources.spaceIDs = { _ in
     Issue.record("Membership should only be read for a verified window")
@@ -641,7 +730,12 @@ func reverseQueriesRejectWindowChangesAcrossTopologyRead(ownerChanged: Bool) asy
     try await InventoryQuery.displayOwner(.window(31), using: sources, inventory: topology)
   }
   changed = false
-  let details = try await WindowDetailsQuery.query(31, fields: [.displayID, .spaceIDs], using: sources, inventory: topology)
+  let details = try await WindowDetailsQuery.query(
+    31,
+    fields: [.displayID, .spaceIDs],
+    using: sources,
+    inventory: topology
+  )
   #expect(details.fields == ["displayID": .null, "spaceIDs": .spaceIDs([52])])
 }
 
@@ -896,7 +990,10 @@ func displayProjectionSpaceIDsShareTheSelectionSnapshot(
     ([display, duplicateUUID], overlapping, [.null, .null]),
   ]
   for (displays, rows, expected) in cases {
-    let inventory = Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))
+    let inventory = Spaces.Inventory(
+      displays: displays,
+      spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays)
+    )
     let result = try await InventoryProjectionQuery.project(.displays, fields: ["spaceIDs"], inventory: { inventory })
     #expect(result.rows == expected.map { ["spaceIDs": $0] })
   }
@@ -931,11 +1028,24 @@ func displayProjectionSpaceIDsShareTheSelectionSnapshot(
     inventory: { topology },
   )
   #expect(byDisplay.rows == [
-    ["uuid": .string(uuid.uuidString), "type": .unsigned(.max - 1), "desktopNumber": .integer(3),
-     "isFullscreen": .bool(false), "isVisible": .bool(true),
-     "displayIdentifier": .string(displayUUID.uuidString), "displayUUID": .string(displayUUID.uuidString)],
-    ["uuid": .null, "type": .null, "desktopNumber": .null, "isFullscreen": .null, "isVisible": .null,
-     "displayIdentifier": .string(displayUUID.uuidString), "displayUUID": .string(displayUUID.uuidString)],
+    [
+      "uuid": .string(uuid.uuidString),
+      "type": .unsigned(.max - 1),
+      "desktopNumber": .integer(3),
+      "isFullscreen": .bool(false),
+      "isVisible": .bool(true),
+      "displayIdentifier": .string(displayUUID.uuidString),
+      "displayUUID": .string(displayUUID.uuidString)
+    ],
+    [
+      "uuid": .null,
+      "type": .null,
+      "desktopNumber": .null,
+      "isFullscreen": .null,
+      "isVisible": .null,
+      "displayIdentifier": .string(displayUUID.uuidString),
+      "displayUUID": .string(displayUUID.uuidString)
+    ],
   ])
 
   let byWindow = try await InventoryProjectionQuery.project(
@@ -1001,7 +1111,8 @@ func inventoryProjectionsUseOneVerifiedSnapshotWithoutRenumbering(
       }, orderedInventory: {
         reads += 1
         return snapshot
-      }, currentInventory: unexpectedCurrent, relativeInventory: unexpectedRelative, windowDetailsSources: windowSources,
+      }, currentInventory: unexpectedCurrent, relativeInventory: unexpectedRelative,
+      windowDetailsSources: windowSources,
     )
     #expect(reads == 1)
     #expect(projected.rows == zip(plain.rows, expected).map { row, index in
@@ -1035,7 +1146,8 @@ func inventoryProjectionsVerifyGlobalFocusOnOneSnapshot(
     let displayID: UInt32? = focusAvailable ? 30 : nil
     let spaceID: UInt64? = focusAvailable ? 53 : nil
     let ordered = Spaces.OrderedInventory(
-      inventory: topology, displayIDs: orderAvailable ? [12, 30] : nil, spaceIDs: orderAvailable ? [52, 53, 61, 62] : nil,
+      inventory: topology, displayIDs: orderAvailable ? [12, 30] : nil,
+      spaceIDs: orderAvailable ? [52, 53, 61, 62] : nil,
     )
     var currentReads = 0
     var relativeReads = 0
@@ -1113,8 +1225,13 @@ func inventoryProjectionsVerifyGlobalFocusOnOneSnapshot(
     inventory: { topology }, windowSources: sources,
   )
   #expect(bySpace.rows == [
-    ["pid": .integer(Int64(Int32.max)), "app": .string("Example"), "bundleID": .null,
-     "frame": .frame(.init(x: -100, y: 20, width: 90, height: 120)), "layer": .integer(-1)],
+    [
+      "pid": .integer(Int64(Int32.max)),
+      "app": .string("Example"),
+      "bundleID": .null,
+      "frame": .frame(.init(x: -100, y: 20, width: 90, height: 120)),
+      "layer": .integer(-1)
+    ],
   ])
   let empty = try await InventoryProjectionQuery.project(
     .windowsOnSpace(53), fields: ["id"], inventory: { topology }, windowSources: sources,
@@ -1135,8 +1252,14 @@ func inventoryProjectionsVerifyGlobalFocusOnOneSnapshot(
 
 private func spaceGroup(displayID: UInt32, spaceIDs: [UInt64], currentSpaceID: UInt64? = nil) -> Spaces.SpaceGroup {
   .init(displayIdentifier: "display-\(displayID)", displayID: displayID, displayUUID: nil, spaces: spaceIDs.map { id in
-    .init(id: id, uuid: nil, type: 0, desktopNumber: nil, isFullscreen: false,
-          isVisible: currentSpaceID.map { $0 == id })
+    .init(
+      id: id,
+      uuid: nil,
+      type: 0,
+      desktopNumber: nil,
+      isFullscreen: false,
+      isVisible: currentSpaceID.map { $0 == id }
+    )
   }, currentSpaceID: currentSpaceID)
 }
 
@@ -1165,6 +1288,14 @@ private func relationshipSources(spaceIDs: [UInt64]?) -> WindowDetailsQuery.Sour
 }
 
 private func windowRow(_ id: UInt32, onScreen: Bool, spaceIDs: [UInt64]?) -> ServiceIPC.WindowList.Row {
-  .init(id: id, pid: 42, app: "Example", bundleID: nil, layer: 0, isOnScreen: onScreen,
-        frame: .init(x: 0, y: 0, width: 100, height: 100), spaceIDs: spaceIDs)
+  .init(
+    id: id,
+    pid: 42,
+    app: "Example",
+    bundleID: nil,
+    layer: 0,
+    isOnScreen: onScreen,
+    frame: .init(x: 0, y: 0, width: 100, height: 100),
+    spaceIDs: spaceIDs
+  )
 }

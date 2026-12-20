@@ -75,7 +75,13 @@ public extension KeyboardTriggers {
       return .noMatch
     }
 
-    public mutating func keyDown(_ signature: Signature, isRepeat: Bool, bundle: String?, at time: Duration? = nil, mayBeginHold: Bool = true) -> Decision {
+    public mutating func keyDown(
+      _ signature: Signature,
+      isRepeat: Bool,
+      bundle: String?,
+      at time: Duration? = nil,
+      mayBeginHold: Bool = true
+    ) -> Decision {
       if bundle != lastBundle {
         reset()
         lastBundle = bundle
@@ -87,7 +93,11 @@ public extension KeyboardTriggers {
         case .rolledOver:
           held = nil
           // After rollover v3 still looks up the next repeat against the old partial.
-          if isRepeat, case .exact = matcher.matchSequence([current.root, signature], frontmostBundleIdentifier: bundle, enabledModeIDs: []).decision.match {
+          if isRepeat, case .exact = matcher.matchSequence(
+            [current.root, signature],
+            frontmostBundleIdentifier: bundle,
+            enabledModeIDs: []
+          ).decision.match {
             previousExact = true
             return Decision(match: .noMatch, disposition: .suppress)
           }
@@ -133,7 +143,11 @@ public extension KeyboardTriggers {
         if let duration = result.rule?.holdDuration {
           guard mayBeginHold, let time, !isRepeat else { reset(); return .noMatch }
 
-          held = Held(root: signature, keepLastPartialMatch: result.rule?.keepLastPartialMatch == true, phase: .waiting(time + duration))
+          held = Held(
+            root: signature,
+            keepLastPartialMatch: result.rule?.keepLastPartialMatch == true,
+            phase: .waiting(time + duration)
+          )
         }
       case .exact:
         if held?.phase == .held, prefix.count == 2 { prefix.removeLast() }

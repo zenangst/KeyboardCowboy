@@ -22,7 +22,10 @@ public extension WindowTiling {
       guard let window = try session.focusedWindow(), let id = try session.windowIDCandidate(for: window),
             expectedWindowID == nil || id == expectedWindowID,
             let frame = onScreenFrame(id: id, pid: pid), frame.intersects(visibleBounds),
-            let action = dynamicAction(count: eligibleWindowCount, layout: classify(frame, in: visibleBounds, margin: margin))
+            let action = dynamicAction(
+              count: eligibleWindowCount,
+              layout: classify(frame, in: visibleBounds, margin: margin)
+            )
       else { return nil }
 
       let accepted = try execute(action, in: session) {

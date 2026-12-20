@@ -9,8 +9,10 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0x100008)
 
 @Test func compilesOnlyUnmodifiedTerminalAnyAfterResolvedPrefix() throws {
   let compiler = Triggers.Compiler { key, _ in key == "a" ? 0 : key == "b" ? 1 : nil }
-  let saved = try JSONDecoder().decode([Triggers.SavedShortcut].self,
-                                       from: Data(#"[{"key":"a"},{"key":"b"},{"key":"any"}]"#.utf8))
+  let saved = try JSONDecoder().decode(
+    [Triggers.SavedShortcut].self,
+    from: Data(#"[{"key":"a"},{"key":"b"},{"key":"any"}]"#.utf8)
+  )
   let compiled = try #require(compiler.sequence(for: saved))
   #expect(compiled.signature.keyCode == 0)
   #expect(compiled.continuation.map(\.keyCode) == [1])
@@ -23,7 +25,12 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0x100008)
 }
 
 @Test func anyKeyConsumesOneInputOnlyAfterItsEntirePrefix() {
-  let matcher = Triggers.Matcher(rules: [.init(workflowID: "any", signature: a, continuation: [b], endsWithAnyKey: true)])
+  let matcher = Triggers.Matcher(rules: [.init(
+    workflowID: "any",
+    signature: a,
+    continuation: [b],
+    endsWithAnyKey: true
+  )])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(c, at: .zero, frontmostBundleIdentifier: nil) == .noMatch)
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)

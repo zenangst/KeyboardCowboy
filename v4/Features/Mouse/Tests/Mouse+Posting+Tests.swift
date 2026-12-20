@@ -93,15 +93,26 @@ func `saved click sends matching up when cancelled during down`(
   let point = CGPoint(x: 50, y: 80)
   let task = Task {
     var events: [CGEvent] = []
-    let posted = try Mouse.postClick(kind, at: point, canPost: { true }, stillVerified: { true }, makeEvent: { type, point, eventButton in
-      #expect(eventButton == button)
-      let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: eventButton)
-      event?.flags = .maskCommand
-      return event
-    }, send: { event in
-      events.append(event)
-      if event.type == down { withUnsafeCurrentTask { $0?.cancel() } }
-    })
+    let posted = try Mouse.postClick(
+      kind,
+      at: point,
+      canPost: { true },
+      stillVerified: { true },
+      makeEvent: { type, point, eventButton in
+        #expect(eventButton == button)
+        let event = CGEvent(
+          mouseEventSource: nil,
+          mouseType: type,
+          mouseCursorPosition: point,
+          mouseButton: eventButton
+        )
+        event?.flags = .maskCommand
+        return event
+      }, send: { event in
+        events.append(event)
+        if event.type == down { withUnsafeCurrentTask { $0?.cancel() } }
+      }
+    )
     #expect(posted)
     #expect(Task.isCancelled)
     #expect(events.map(\.type) == [down, up])

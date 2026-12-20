@@ -28,7 +28,8 @@ func legacyWorkspaceImportPreservesUnsupportedCommands(_ name: String) async thr
 }
 
 @Test func savedV4WorkspaceCommandsStillDecodeButCannotRunOrBind() async throws {
-  let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixtures.appending(path: "LegacyWorkspaceWorkflows.json"))
+  let preview = try await ConfigurationWriter
+    .prepareLegacyImport(from: fixtures.appending(path: "LegacyWorkspaceWorkflows.json"))
   var file = try #require(preview.document.file)
   let metadata = Command.Metadata(id: "command", name: "Retired Workspace")
   let commands: [ConfigurationDocument.CommandRow.Content] = [

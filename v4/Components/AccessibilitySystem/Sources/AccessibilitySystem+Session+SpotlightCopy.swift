@@ -11,8 +11,13 @@ extension AccessibilitySystem.Session {
     let selection: String
 
     /// A change count and matching bytes alone cannot identify the writer.
-    func matches(currentProcess: () -> SearchTransition.Process?, isCurrent: () -> Bool,
-                 version: () -> Version?, receipt: () -> Receipt?, utf8Items: () -> [Data]?) -> Bool {
+    func matches(
+      currentProcess: () -> SearchTransition.Process?,
+      isCurrent: () -> Bool,
+      version: () -> Version?,
+      receipt: () -> Receipt?,
+      utf8Items: () -> [Data]?
+    ) -> Bool {
       func owned() -> Bool {
         guard isCurrent(), let process = currentProcess(), process == source,
               let evidence = receipt(), evidence.request == id, evidence.writer == source, evidence.version == expected,
@@ -20,7 +25,8 @@ extension AccessibilitySystem.Session {
 
         return isCurrent()
       }
-      guard owned(), let items = utf8Items(), items.count == 1, items[0].elementsEqual(selection.utf8) else { return false }
+      guard owned(), let items = utf8Items(), items.count == 1,
+            items[0].elementsEqual(selection.utf8) else { return false }
 
       return owned()
     }

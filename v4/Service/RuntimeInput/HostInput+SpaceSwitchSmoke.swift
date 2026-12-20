@@ -50,11 +50,12 @@ package extension HostInput {
     // Track the round trip without resetting the session under test.
     let changes = SpaceChanges()
     let center = NSWorkspace.shared.notificationCenter
-    let observer = center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated {
-        changes.count += 1
+    let observer = center
+      .addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated {
+          changes.count += 1
+        }
       }
-    }
     defer { center.removeObserver(observer) }
 
     try speak("Space switch test ready. Switch to an empty desktop on this display. Wait for the next instruction.")
@@ -65,7 +66,13 @@ package extension HostInput {
     }) else {
       let visible = visibleFixtureWindows()
       let remaining = visible.map { current in baseline.keys.filter { current[$0] != nil }.count } ?? -1
-      log.error("Space departure timed out: \(changes.count) notifications, \(remaining) of 3 tracked windows still on-screen (-1 means inventory unavailable)")
+      log
+        .error(
+          """
+          Space departure timed out: \(changes.count) notifications, \(remaining) of 3 tracked windows still on-screen \
+          (-1 means inventory unavailable)
+          """
+        )
       return
     }
     guard try await !session.cycleInCurrentSpace(.next) else {
@@ -82,7 +89,13 @@ package extension HostInput {
       let visible = visibleFixtureWindows()
       let restored = visible.map { current in baseline.filter { current[$0.key] == $0.value }.count } ?? -1
       let sourceActive = NSWorkspace.shared.frontmostApplication?.processIdentifier == source
-      log.error("Space return timed out: \(changes.count - afterLeaving) notifications, \(restored) of 3 tracked windows restored, source active: \(sourceActive)")
+      log
+        .error(
+          """
+          Space return timed out: \(changes.count - afterLeaving) notifications, \(restored) of 3 tracked windows \
+          restored, source active: \(sourceActive)
+          """
+        )
       return
     }
 

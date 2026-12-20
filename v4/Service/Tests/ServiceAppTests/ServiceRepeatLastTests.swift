@@ -19,7 +19,8 @@ final class RepeatTestApplication: NSRunningApplication, @unchecked Sendable {
 struct ServiceRepeatLastTests {
   private enum TestFailure: Error { case stopped }
 
-  @Test func `imported Repeat Last Workflow keeps the scheduled destination rather than resolving a chord`() async throws {
+  @Test func `imported Repeat Last Workflow keeps the scheduled destination rather than resolving a chord`(
+  ) async throws {
     let document = try await ConfigurationWriter.prepareEdit(in: snapshot()) { file in
       for (index, name) in ["first", "second"].enumerated() {
         let app = Command.Application(id: name, application: .init(
@@ -106,7 +107,10 @@ struct ServiceRepeatLastTests {
       try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: -1))
     }
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-      try await runner.run("repeat", origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"))
+      try await runner.run(
+        "repeat",
+        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated")
+      )
     }
     // This action schedules but has no predecessor because the history monitor was not started.
     #expect(try await runner.run("last-app") == .noOp)
@@ -120,10 +124,14 @@ struct ServiceRepeatLastTests {
   @Test func `direct and application trigger runs do not record`() async throws {
     let runner = ServiceRunner(captureContext: { _, _ in ["PASTEBOARD": Bundle.main.bundleURL.path] }, openEditor: {})
     try await runner.loadConfiguration(snapshot())
-    #expect(try await runner.run(.openFile, argument: Bundle.main.bundleURL.path, includeOutput: false).outcome == .succeeded)
+    #expect(try await runner.run(.openFile, argument: Bundle.main.bundleURL.path, includeOutput: false)
+      .outcome == .succeeded)
     #expect(try await runner.run("repeat") == .noOp)
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-      try await runner.run("open", origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated"))
+      try await runner.run(
+        "open",
+        origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated")
+      )
     }
     #expect(try await runner.run("repeat") == .noOp)
   }
@@ -159,7 +167,10 @@ struct ServiceRepeatLastTests {
       try await runner.run("open", origin: .keyboardTrigger(processIdentifier: -1))
     }
     await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
-      try await runner.run("open", origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"))
+      try await runner.run(
+        "open",
+        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated")
+      )
     }
     try await Task.detached { () throws in
       #expect(try ServiceIPC.runWorkflow("open", at: endpoint).error == .workflowsPaused)
@@ -264,7 +275,10 @@ struct ServiceRepeatLastTests {
   }
 
   @Test(arguments: [false, true], [false, true])
-  func `pausing during context capture rejects the pending run`(replaying: Bool, resumeBeforeCaptureEnds: Bool) async throws {
+  func `pausing during context capture rejects the pending run`(
+    replaying: Bool,
+    resumeBeforeCaptureEnds: Bool
+  ) async throws {
     let (captureStarted, started) = AsyncStream<Void>.makeStream()
     let (captureRelease, release) = AsyncStream<Void>.makeStream()
     var captures = 0

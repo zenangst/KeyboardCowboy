@@ -44,8 +44,12 @@ final class ServiceWindowCommands {
 
     let displays = Self.displays()
     func directional(_ direction: WindowFocus.DirectionalSearch.Direction) async throws -> Bool {
-      try await focus.directional(direction, visibleFrames: displays.map(\.visibleBounds),
-                                  mainDisplayFrame: displays.first?.bounds, forwardOnly: true)
+      try await focus.directional(
+        direction,
+        visibleFrames: displays.map(\.visibleBounds),
+        mainDisplayFrame: displays.first?.bounds,
+        forwardOnly: true
+      )
     }
     switch kind {
     case .moveFocusToNextWindowOnLeft: return try await directional(.left)
@@ -121,8 +125,11 @@ final class ServiceWindowCommands {
     )
   }
 
-  func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?,
-                 expectedWindowID: CGWindowID? = nil) async throws -> Bool {
+  func runTiling(
+    _ kind: Command.WindowTiling.Kind,
+    in app: NSRunningApplication?,
+    expectedWindowID: CGWindowID? = nil
+  ) async throws -> Bool {
     switch kind {
     case .fill: return try await runManagement(.fullscreen(padding: 0), in: app, expectedWindowID: expectedWindowID)
     case .center: return try await runManagement(.center, in: app, expectedWindowID: expectedWindowID)
@@ -130,7 +137,8 @@ final class ServiceWindowCommands {
     }
     guard let app, let action = WindowTiling.Action(rawValue: kind.rawValue),
           let window = try await focusedWindow(in: app),
-          Window.ExecutionContext(processIdentifier: app.processIdentifier, expectedWindowID: expectedWindowID).accepts(window.id)
+          Window.ExecutionContext(processIdentifier: app.processIdentifier, expectedWindowID: expectedWindowID)
+            .accepts(window.id)
     else { return false }
 
     if kind.rawValue.hasPrefix("arrange") {
@@ -153,8 +161,11 @@ final class ServiceWindowCommands {
     return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
   }
 
-  func resizeChain(_ kinds: [Command.WindowManagement.Kind], in app: NSRunningApplication,
-                   windowID: CGWindowID) async throws -> Bool {
+  func resizeChain(
+    _ kinds: [Command.WindowManagement.Kind],
+    in app: NSRunningApplication,
+    windowID: CGWindowID
+  ) async throws -> Bool {
     guard Self.isFrontmost(app) else { return false }
 
     let steps: [WindowManagement.ResizeStep] = kinds.compactMap { kind in
@@ -168,11 +179,20 @@ final class ServiceWindowCommands {
     }
     guard steps.count == kinds.count else { return false }
 
-    return try await WindowManagement.resizeChain(in: app.processIdentifier, windowID: windowID,
-                                                  steps: steps, displays: Self.displays(), using: accessibility) != nil
+    return try await WindowManagement.resizeChain(
+      in: app.processIdentifier,
+      windowID: windowID,
+      steps: steps,
+      displays: Self.displays(),
+      using: accessibility
+    ) != nil
   }
 
-  func runManagement(_ kind: Command.WindowManagement.Kind, in app: NSRunningApplication?, expectedWindowID: CGWindowID? = nil) async throws -> Bool {
+  func runManagement(
+    _ kind: Command.WindowManagement.Kind,
+    in app: NSRunningApplication?,
+    expectedWindowID: CGWindowID? = nil
+  ) async throws -> Bool {
     guard let app, Self.isFrontmost(app) else { return false }
 
     let pid = app.processIdentifier
@@ -181,8 +201,13 @@ final class ServiceWindowCommands {
     switch kind {
     case let .fullscreen(padding):
       // Legacy Window Management fullscreen means filling the usable display, not entering a full-screen Space.
-      frame = try await WindowManagement.fillFocusedWindow(in: pid, displays: displays, padding: CGFloat(padding),
-                                                           expectedWindowID: expectedWindowID, using: accessibility)
+      frame = try await WindowManagement.fillFocusedWindow(
+        in: pid,
+        displays: displays,
+        padding: CGFloat(padding),
+        expectedWindowID: expectedWindowID,
+        using: accessibility
+      )
     case .center:
       guard case let .centered(centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
         in: pid, displays: displays, expectedWindowID: expectedWindowID, using: accessibility,
@@ -226,7 +251,11 @@ final class ServiceWindowCommands {
     return frame.original != frame.observed
   }
 
-  func runTidy(_ command: Command.WindowTidy, in app: NSRunningApplication?, expectedWindowID: CGWindowID?) async throws -> Bool {
+  func runTidy(
+    _ command: Command.WindowTidy,
+    in app: NSRunningApplication?,
+    expectedWindowID: CGWindowID?
+  ) async throws -> Bool {
     guard let app else { return false }
 
     let context = Window.ExecutionContext(processIdentifier: app.processIdentifier, expectedWindowID: expectedWindowID)
@@ -243,7 +272,8 @@ final class ServiceWindowCommands {
       guard Self.isFrontmost(app) else { return [] }
 
       let windows = Self.inventory()
-      guard let current = windows.first(where: { $0.id == anchor.id && $0.owner == context.processIdentifier }) else { return [] }
+      guard let current = windows.first(where: { $0.id == anchor.id && $0.owner == context.processIdentifier })
+      else { return [] }
 
       return [current] + windows.filter { $0.id != anchor.id }
     }, visibleFrame: display.visibleBounds, using: accessibility)
@@ -283,8 +313,10 @@ final class ServiceWindowCommands {
   private static func inventory() -> [WindowTidy.Window] {
     let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]] ?? []
-    let bundles = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0.bundleIdentifier) },
-                             uniquingKeysWith: { first, _ in first })
+    let bundles = Dictionary(
+      NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0.bundleIdentifier) },
+      uniquingKeysWith: { first, _ in first }
+    )
     return rows.compactMap { row in
       let ownerName = row[kCGWindowOwnerName as String] as? String ?? ""
       guard row[kCGWindowLayer as String] as? Int == 0,
@@ -296,8 +328,14 @@ final class ServiceWindowCommands {
             let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 0, frame.height > 0
       else { return nil }
 
-      return .init(id: id, owner: owner, frame: frame, bundleIdentifier: bundles[owner] ?? nil,
-                   ownerName: ownerName, alpha: alpha)
+      return .init(
+        id: id,
+        owner: owner,
+        frame: frame,
+        bundleIdentifier: bundles[owner] ?? nil,
+        ownerName: ownerName,
+        alpha: alpha
+      )
     }
   }
 
@@ -342,7 +380,8 @@ final class ServiceWindowCommands {
     return display
   }
 
-  static func originalShrinkEdge(_ direction: Command.WindowManagement.Direction) -> Command.WindowManagement.Direction {
+  static func originalShrinkEdge(_ direction: Command.WindowManagement.Direction) -> Command.WindowManagement
+    .Direction {
     switch direction {
     case .top: .bottom
     case .bottom: .top

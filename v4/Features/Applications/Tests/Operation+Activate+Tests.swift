@@ -11,18 +11,19 @@ let activateBundleIdentifier = ApplicationSystem.BundleIdentifier("activate.me.p
     Application.Workspace.Testing.$mock.withValue(.init(
       frontmostApplication: ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),
     )) {
-      ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
-        activateFrom: { frontmost, options in
-          #expect(frontmost.bundleIdentifier == frontmostBundleIdentifier)
-          #expect(options == [])
-          activated()
-          return true
-        },
-        bundleIdentifier: activateBundleIdentifier,
-        runningApplications: [
-          ApplicationSystem.RunningApplication(.testing(activateBundleIdentifier)),
-        ],
-      ),
+      ApplicationSystem.RunningApplication.Testing.$mock.withValue(
+        .init(
+          activateFrom: { frontmost, options in
+            #expect(frontmost.bundleIdentifier == frontmostBundleIdentifier)
+            #expect(options == [])
+            activated()
+            return true
+          },
+          bundleIdentifier: activateBundleIdentifier,
+          runningApplications: [
+            ApplicationSystem.RunningApplication(.testing(activateBundleIdentifier)),
+          ],
+        ),
       ) {
         let activate = Operation.Activate(.testing)
         #expect(activate(activateBundleIdentifier) == .activated)
@@ -36,18 +37,19 @@ let activateBundleIdentifier = ApplicationSystem.BundleIdentifier("activate.me.p
     Application.Workspace.Testing.$mock.withValue(.init(
       frontmostApplication: ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),
     )) {
-      ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
-        activateFrom: { frontmost, options in
-          #expect(frontmost.bundleIdentifier == frontmostBundleIdentifier)
-          #expect(options == [.activateAllWindows])
-          activated()
-          return true
-        },
-        bundleIdentifier: frontmostBundleIdentifier,
-        runningApplications: [
-          ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),
-        ],
-      ),
+      ApplicationSystem.RunningApplication.Testing.$mock.withValue(
+        .init(
+          activateFrom: { frontmost, options in
+            #expect(frontmost.bundleIdentifier == frontmostBundleIdentifier)
+            #expect(options == [.activateAllWindows])
+            activated()
+            return true
+          },
+          bundleIdentifier: frontmostBundleIdentifier,
+          runningApplications: [
+            ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),
+          ],
+        ),
       ) {
         let activate = Operation.Activate(.testing)
         #expect(activate(frontmostBundleIdentifier) == .activated)
@@ -81,10 +83,11 @@ let activateBundleIdentifier = ApplicationSystem.BundleIdentifier("activate.me.p
   Application.Workspace.Testing.$mock.withValue(.init(
     frontmostApplication: ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),
   )) {
-    ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
-      bundleIdentifier: frontmostBundleIdentifier,
-      runningApplications: [],
-    ),
+    ApplicationSystem.RunningApplication.Testing.$mock.withValue(
+      .init(
+        bundleIdentifier: frontmostBundleIdentifier,
+        runningApplications: [],
+      ),
     ) {
       let activate = Operation.Activate(.testing)
       #expect(activate(activateBundleIdentifier) == .missingTarget)
@@ -111,7 +114,10 @@ let activateBundleIdentifier = ApplicationSystem.BundleIdentifier("activate.me.p
 
 @Test func testActivateCancellationDuringLookupPreventsActivation() async {
   let target = ApplicationSystem.RunningApplication(.testing(activateBundleIdentifier))
-  let result = await withTaskGroup(of: Operation.Activate.Result.self, returning: Operation.Activate.Result.self) { group in
+  let result = await withTaskGroup(
+    of: Operation.Activate.Result.self,
+    returning: Operation.Activate.Result.self
+  ) { group in
     group.addTask {
       Application.Workspace.Testing.$mock.withValue(.init(
         frontmostApplication: ApplicationSystem.RunningApplication(.testing(frontmostBundleIdentifier)),

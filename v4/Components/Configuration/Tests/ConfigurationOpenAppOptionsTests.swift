@@ -11,14 +11,20 @@ struct ConfigurationOpenAppOptionsTests {
   private static let application = ApplicationCatalog.Application(
     bundleIdentifier: "com.example.App", bundleName: "Example", displayName: "Saved Display Name", path: "/Example.app",
   )
-  private static let legacy = #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.App","bundleName":"Example","displayName":"Saved Display Name","path":"/Example.app"},"meta":{"id":"app","enabled":false,"name":"Saved Name","notification":"capsule","delay":0.5,"variableName":"result"},"modifiers":["background","hidden","waitForAppToLaunch"]}}"#
+  private static let legacy = #"""
+  {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.App","bundleName":"Example",\#
+  "displayName":"Saved Display Name","path":"/Example.app"},"meta":{"id":"app","enabled":false,"name":"Saved Name",\#
+  "notification":"capsule","delay":0.5,"variableName":"result"},"modifiers":["background","hidden",\#
+  "waitForAppToLaunch"]}}
+  """#
   private static let opaque = #"{"future":[123456789012345678901234567890,1]}"#
 
   @Test(arguments: [
     Set<Command.Application.Modifier>(), [.background, .hidden, .waitForAppToLaunch], [.onlyIfNotRunning],
     [.switchSpace, .waitForAppToLaunch],
   ])
-  func `Open App option edits replace the flags without changing metadata`(modifiers: Set<Command.Application.Modifier>) async throws {
+  func `Open App option edits replace the flags without changing metadata`(modifiers: Set<Command.Application
+      .Modifier>) async throws {
     let command = try JSONDecoder().decode([String: Command.Application].self, from: Data(Self.legacy.utf8))
     let previous = try #require(command["applicationCommand"])
     let original = try Self.snapshot(previous, legacy: Self.legacy)
@@ -35,14 +41,19 @@ struct ConfigurationOpenAppOptionsTests {
     #expect(updated.legacyPayload?.source == Self.legacy)
     #expect(updated.name == row.name && updated.isEnabled == row.isEnabled && updated.kind == row.kind)
     #expect(result.action == .open && result.meta == previous.meta)
-    #expect(result.application == previous.application && result.application.displayName == previous.application.displayName)
+    #expect(result.application == previous.application && result.application.displayName == previous.application
+      .displayName)
     #expect(result.modifiers == modifiers)
     #expect(!file.requiresActivationReview)
     #expect((edit.document.source == original.source) == (modifiers == previous.modifiers))
   }
 
   @Test func `Open App option edits validate Switch Space combinations`() async throws {
-    let command = Command.Application(id: "app", application: Self.application, modifiers: [.switchSpace, .waitForAppToLaunch])
+    let command = Command.Application(
+      id: "app",
+      application: Self.application,
+      modifiers: [.switchSpace, .waitForAppToLaunch]
+    )
     let original = try Self.snapshot(command)
     for invalid: Set<Command.Application.Modifier> in [[.background, .switchSpace], [.hidden, .switchSpace]] {
       await #expect(throws: ConfigurationWriter.SaveError.invalidOpenAppModifiers) {
@@ -70,7 +81,8 @@ struct ConfigurationOpenAppOptionsTests {
     let second = try await ConfigurationWriter.prepareEdit(in: noOp.document) { _ in }
     #expect(second.document.source == noOp.document.source)
     let edited = try await Self.edit(noOp.document, modifiers: [.onlyIfNotRunning])
-    #expect(try edited.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand?.modifiers == [.onlyIfNotRunning])
+    #expect(try edited.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand?
+      .modifiers == [.onlyIfNotRunning])
   }
 
   @Test func `a native application with old options saves canonically and reviews assigned triggers`() async throws {
@@ -100,16 +112,35 @@ struct ConfigurationOpenAppOptionsTests {
 
   private static func snapshot(_ command: Command.Application, legacy: String? = nil) throws -> ConfigurationDocument {
     let rows: [ConfigurationDocument.CommandRow] = [
-      .init(id: "opaque", name: "Opaque", isEnabled: false, kind: "future", content: .unsupported, legacyPayload: LegacyJSON(opaque)),
-      .init(id: "app", name: "App Row", isEnabled: nil, kind: "applicationCommand",
-            content: .application(command), legacyPayload: legacy.map(LegacyJSON.init)),
+      .init(
+        id: "opaque",
+        name: "Opaque",
+        isEnabled: false,
+        kind: "future",
+        content: .unsupported,
+        legacyPayload: LegacyJSON(opaque)
+      ),
+      .init(
+        id: "app",
+        name: "App Row",
+        isEnabled: nil,
+        kind: "applicationCommand",
+        content: .application(command),
+        legacyPayload: legacy.map(LegacyJSON.init)
+      ),
     ]
-    let workflow = ConfigurationDocument.Workflow(id: address.workflowID, name: "Workflow", isEnabled: true, commands: rows)
+    let workflow = ConfigurationDocument.Workflow(
+      id: address.workflowID,
+      name: "Workflow",
+      isEnabled: true,
+      commands: rows
+    )
     let group = ConfigurationDocument.Group(
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],
     )
     let file = ConfigurationFile(
-      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])], requiresActivationReview: false,
+      configurations: [.init(id: address.configurationID, name: "Config", groups: [group])],
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }

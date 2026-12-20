@@ -9,7 +9,12 @@ import Testing
   route.routes = [.init(id: "open", code: 5, bundle: "com.example.Source"), .init(id: "repeat", code: 47, bundle: nil)]
   // A v3 KeyShortcut's complete event signature: non-coalesced, four modifiers, all left.
   let flags = CGEventFlags(rawValue: 0x001E_012B)
-  func claim(code: Int64 = 5, with flags: CGEventFlags, app: String = "com.example.Source", current: Bool = true) -> Bool {
+  func claim(
+    code: Int64 = 5,
+    with flags: CGEventFlags,
+    app: String = "com.example.Source",
+    current: Bool = true
+  ) -> Bool {
     route.claim(code: code, flags: flags, bundleID: app, layoutIsCurrent: current) == "open"
   }
   #expect(!claim(with: flags, app: "com.example.Other"))
@@ -23,7 +28,12 @@ import Testing
   let released = route.suppressRepeat(.keyUp, isRepeat: false)
   let unrelatedRepeat = route.suppressRepeat(.keyDown, isRepeat: true)
   #expect(repeated && !released && !unrelatedRepeat)
-  let repeatID = route.claim(code: 47, flags: [.maskNonCoalesced, .maskSecondaryFn], bundleID: "com.example.Other", layoutIsCurrent: true)
+  let repeatID = route.claim(
+    code: 47,
+    flags: [.maskNonCoalesced, .maskSecondaryFn],
+    bundleID: "com.example.Other",
+    layoutIsCurrent: true
+  )
   #expect(repeatID == "repeat")
 }
 
@@ -34,11 +44,14 @@ import Testing
   [{"id":"c","name":"Config","groups":[{"id":"g","name":"Scoped",
     "rule":{"allowedBundleIdentifiers":["com.example.Source"]},"workflows":[
       {"id":"w","name":"Open","commands":[{"applicationCommand":{"action":"open",
-        "application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder","path":"/System/Library/CoreServices/Finder.app"},
+        "application":{"bundleIdentifier":"com.apple.finder","bundleName":"Finder","displayName":"Finder",\#
+  "path":"/System/Library/CoreServices/Finder.app"},
         "meta":{"enabled":true,"id":"cmd","name":"Open"}}}],
         "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"g","modifiers":["$","^","~","@"]}]}}}
-    ]},{"id":"global","name":"Global","workflows":[{"id":"unrelated","name":"Unmarked","commands":[]},{"id":"repeat","name":"Repeat",
-      "commands":[{"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"step","name":"Repeat","enabled":true}}}],
+    ]},{"id":"global","name":"Global","workflows":[{"id":"unrelated","name":"Unmarked","commands":[]},{"id":"repeat",\#
+  "name":"Repeat",
+      "commands":[{"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"step","name":"Repeat",\#
+  "enabled":true}}}],
       "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":".","modifiers":["fn"]}]}}}]}]}]
   """#.utf8)
   try source.write(to: url, options: .withoutOverwriting)

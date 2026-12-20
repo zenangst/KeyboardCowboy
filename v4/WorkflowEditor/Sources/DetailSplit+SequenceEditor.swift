@@ -96,9 +96,12 @@ extension DetailSplit {
 
     @ViewBuilder
     private var chordFields: some View {
-      Text(heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." : "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      Text(
+        heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." :
+          "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
       ForEach($chords) { $chord in
         let id = chord.id
         let position = (chords.firstIndex { $0.id == id } ?? 0) + 1
@@ -111,8 +114,13 @@ extension DetailSplit {
                 .accessibilityLabel("Remove Chord \(position)")
             }
           }
-          ChordPicker(title: "Key for chord \(position)", keys: keys, layout: layout,
-                      keyCode: $chord.keyCode, modifiers: $chord.modifiers)
+          ChordPicker(
+            title: "Key for chord \(position)",
+            keys: keys,
+            layout: layout,
+            keyCode: $chord.keyCode,
+            modifiers: $chord.modifiers
+          )
         }
       }
       Button("Add Chord") { chords.append(ChordDraft()) }
@@ -129,11 +137,13 @@ extension DetailSplit {
         Toggle("Repeat when the second key repeats", isOn: $allowRepeat)
       }
       if !heldLeader { Toggle("Suppress keystrokes (leader key)", isOn: $suppressesInput) }
-      Text(heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
-        ? "Enter an exact bundle ID. A match consumes the keys; an unused prefix is replayed."
-        : "Keystrokes pass through. Leave the bundle ID blank for a global chain.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      Text(
+        heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
+          ? "Enter an exact bundle ID. A match consumes the keys; an unused prefix is replayed."
+          : "Keystrokes pass through. Leave the bundle ID blank for a global chain."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
     }
 
     private var proposedSequence: Sequence? {
@@ -147,10 +157,14 @@ extension DetailSplit {
       }
       guard selectedChords.count == chords.count else { return nil }
 
-      return .init(chords: selectedChords, bundleIdentifier: bundleIdentifier.isEmpty ? nil : bundleIdentifier,
-                   leaderKey: !heldLeader && suppressesInput ? true : nil, heldLeader: heldLeader ? true : nil,
-                   minimumHoldMilliseconds: heldLeader && minimumHold != 0 ? minimumHold : nil,
-                   allowRepeat: heldLeader && allowRepeat ? true : nil)
+      return .init(
+        chords: selectedChords,
+        bundleIdentifier: bundleIdentifier.isEmpty ? nil : bundleIdentifier,
+        leaderKey: !heldLeader && suppressesInput ? true : nil,
+        heldLeader: heldLeader ? true : nil,
+        minimumHoldMilliseconds: heldLeader && minimumHold != 0 ? minimumHold : nil,
+        allowRepeat: heldLeader && allowRepeat ? true : nil
+      )
     }
   }
 }

@@ -106,16 +106,28 @@ extension Operation {
         return !app.isHidden && !app.isTerminated
       }
       var selected: CGWindowID?
-      let stackDirection: WindowFocus.StackCycle.Direction? = if case let .stack(direction) = selection { direction } else { nil }
-      let ringDirection: WindowFocus.SpaceRing.Direction? = if case let .spaceRing(direction) = selection { direction } else { nil }
+      let stackDirection: WindowFocus.StackCycle.Direction? = if case let .stack(direction) = selection { direction }
+      else { nil }
+      let ringDirection: WindowFocus.SpaceRing.Direction? = if case let .spaceRing(direction) = selection { direction }
+      else { nil }
       switch selection {
       case let .center(display, visibleFrame, spacing):
-        selected = center.select(in: display, visibleFrame: visibleFrame, spacing: spacing, windows: eligible.map(\.spatialWindow),
-                                 focusedWindowID: focused)
+        selected = center.select(
+          in: display,
+          visibleFrame: visibleFrame,
+          spacing: spacing,
+          windows: eligible.map(\.spatialWindow),
+          focusedWindowID: focused
+        )
       case let .quarter(region, display, spacing):
         center.reset()
-        selected = quarter.select(region, in: display, spacing: spacing, windows: eligible.map(\.spatialWindow),
-                                  focusedWindowID: focused)
+        selected = quarter.select(
+          region,
+          in: display,
+          spacing: spacing,
+          windows: eligible.map(\.spatialWindow),
+          focusedWindowID: focused
+        )
       case let .directional(operation):
         resetCycles()
         let candidates = eligible.map { (id: $0.id, owner: $0.owner, frame: $0.frame) }
@@ -140,7 +152,11 @@ extension Operation {
         selected = stack.select(direction, windows: eligible.map(\.spatialWindow), focusedWindowID: focused)
       case let .savedCycle(direction, scope, _):
         center.reset()
-        savedRings[scope, default: .init()].observe(.init(windowID: focused, owner: source.processIdentifier), in: eligible, scope: scope)
+        savedRings[scope, default: .init()].observe(
+          .init(windowID: focused, owner: source.processIdentifier),
+          in: eligible,
+          scope: scope
+        )
         selected = savedRings[scope]?.select(direction)
       }
 
@@ -148,7 +164,8 @@ extension Operation {
       while let id = selected, let candidate = eligible.first(where: { $0.id == id }),
             let target = NSRunningApplication(processIdentifier: candidate.owner) {
         guard try await focusedID(of: source.processIdentifier) == focused,
-              revision.withLock({ $0 }) == stamp, NSWorkspace.shared.frontmostApplication == source else { return false }
+              revision.withLock({ $0 }) == stamp,
+              NSWorkspace.shared.frontmostApplication == source else { return false }
 
         let result = try await accessibility.withApplication(processIdentifier: candidate.owner) { [revision] session in
           try RaiseVerifiedWindow.run(
@@ -160,8 +177,12 @@ extension Operation {
               }
               let fresh = Self.inventory(filter: filter)
               return !target.isHidden && !target.isTerminated && !source.isHidden && !source.isTerminated
-                && Self.isSelectionCurrent(anchor: anchor, target: candidate, in: fresh,
-                                           originalAppIsFrontmost: NSWorkspace.shared.frontmostApplication == source)
+                && Self.isSelectionCurrent(
+                  anchor: anchor,
+                  target: candidate,
+                  in: fresh,
+                  originalAppIsFrontmost: NSWorkspace.shared.frontmostApplication == source
+                )
                 && revision.withLock { $0 } == stamp
             },
             isEligible: {
@@ -196,7 +217,8 @@ extension Operation {
           if let stackDirection {
             selected = stack.target(stackDirection, from: focused, excluding: excluded)
           } else if let ringDirection {
-            selected = spaceRing.select(ringDirection, frontmostOwner: source.processIdentifier, excluding: excluded)?.id
+            selected = spaceRing.select(ringDirection, frontmostOwner: source.processIdentifier, excluding: excluded)?
+              .id
           } else {
             return false
           }
@@ -272,11 +294,18 @@ extension Operation {
         let name = row[kCGWindowOwnerName as String] as? String
         guard filter == .stage || filter == .savedInventory || name != nil else { return nil }
 
-        let window = WindowFocus.SpaceRing.Window(id: id, owner: owner, frame: frame, alpha: alpha, ownerName: name ?? "")
+        let window = WindowFocus.SpaceRing.Window(
+          id: id,
+          owner: owner,
+          frame: frame,
+          alpha: alpha,
+          ownerName: name ?? ""
+        )
         switch filter {
         case .space: return window.isEligible ? window : nil
         case .spatial: return window.isSpatiallyEligible ? window : nil
-        case .savedInventory: return row[kCGWindowIsOnscreen as String] as? Bool == true && window.isEligible ? window : nil
+        case .savedInventory: return row[kCGWindowIsOnscreen as String] as? Bool == true && window
+          .isEligible ? window : nil
         case .stage:
           guard row[kCGWindowIsOnscreen as String] as? Bool == true else { return nil }
 

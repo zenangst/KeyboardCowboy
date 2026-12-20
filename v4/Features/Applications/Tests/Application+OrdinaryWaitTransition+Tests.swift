@@ -28,7 +28,10 @@ private struct OrdinaryWaitTrace: Sendable {
 private enum OrdinaryOpenFailure: Error { case launch }
 
 private func ordinaryWaitCommand() throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-transition","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","modifiers":["waitForAppToLaunch"],"meta":{"id":"wait-transition","name":"Open","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 
@@ -43,22 +46,30 @@ private func ordinaryWaitCommand() throws -> Command.Application {
   // The synchronous finished-launching callback cannot await an actor. A bounded
   // stream supplies two unfinished reads before subsequent reads report finished.
   let (unfinishedReads, readContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(2))
-  let wait = Operation.Wait(.testing, retries: 3, finalSleepDuration: .milliseconds(37),
-                            pollingInterval: .milliseconds(11), sleep: { duration in
-                              if duration == .milliseconds(11) { trace.record("poll sleep") }
-                              else if duration == .milliseconds(37) { trace.record("settle sleep") }
-                              else { trace.record("unexpected sleep \(duration)") }
-                            })
+  let wait = Operation.Wait(
+    .testing,
+    retries: 3,
+    finalSleepDuration: .milliseconds(37),
+    pollingInterval: .milliseconds(11),
+    sleep: { duration in
+      if duration == .milliseconds(11) { trace.record("poll sleep") }
+      else if duration == .milliseconds(37) { trace.record("settle sleep") }
+      else { trace.record("unexpected sleep \(duration)") }
+    }
+  )
   let executor = Application.Executor(.testing, wait: wait, windowOwnerNames: {
     trace.record("owners")
     return route == "fallback" ? [] : ["Target"]
   })
 
-  try await Application.Workspace.Testing.$mock.withValue(.init(frontmostApplication: frontmost, openApplication: { url, _ in
-    #expect(url.path() == "/Applications/Target.app")
-    trace.record(route == "post-launch-rejected" ? "launch" : "reopen")
-    return target
-  })) {
+  try await Application.Workspace.Testing.$mock.withValue(.init(
+    frontmostApplication: frontmost,
+    openApplication: { url, _ in
+      #expect(url.path() == "/Applications/Target.app")
+      trace.record(route == "post-launch-rejected" ? "launch" : "reopen")
+      return target
+    }
+  )) {
     try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
       activateFrom: { from, options in
         #expect(from === frontmost)

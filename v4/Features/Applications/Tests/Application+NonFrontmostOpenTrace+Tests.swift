@@ -13,7 +13,10 @@ import UserSpace
   let frontmost = ApplicationSystem.RunningApplication(.testing(.init("example.frontmost")))
   let launched = ApplicationSystem.RunningApplication(.testing(.init("example.launched")))
   let target = ApplicationSystem.RunningApplication(.testing(identifier))
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"trace","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"trace","name":"Open","enabled":true}}
+  """#
   let command = try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
   let initial = UserSpace.Snapshot(apps: .init())
   let (events, continuation) = AsyncStream<String>.makeStream()

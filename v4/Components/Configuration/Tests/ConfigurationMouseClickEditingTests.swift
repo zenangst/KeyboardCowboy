@@ -5,7 +5,11 @@ import Testing
 
 struct ConfigurationMouseClickEditingTests {
   private typealias Writer = ConfigurationWriter
-  private static let address = Writer.WorkflowAddress(configurationID: "fixture", groupID: "manual", workflowID: "saved-mouse")
+  private static let address = Writer.WorkflowAddress(
+    configurationID: "fixture",
+    groupID: "manual",
+    workflowID: "saved-mouse"
+  )
 
   @Test(arguments: [
     Command.Mouse.Anchor.topLeading, .top, .topTrailing,
@@ -53,8 +57,13 @@ struct ConfigurationMouseClickEditingTests {
     let command = Command.Mouse(kind: kind, meta: .init(id: "unsupported", name: "Unsupported Click"))
     let unsupported = try await Writer.prepareEdit(in: source) { file in
       try file.editWorkflow(at: Self.address) {
-        $0.commands.append(.init(id: command.meta.id, name: command.meta.name, isEnabled: true, kind: "mouseCommand",
-                                 content: .mouse(command)))
+        $0.commands.append(.init(
+          id: command.meta.id,
+          name: command.meta.name,
+          isEnabled: true,
+          kind: "mouseCommand",
+          content: .mouse(command)
+        ))
       }
     }.document
     let file = try #require(unsupported.file)
@@ -91,7 +100,8 @@ struct ConfigurationMouseClickEditingTests {
     let file = try #require(edited.file)
     let workflow = try file.workflow(at: Self.address)
     let row = try #require(workflow.commands.first)
-    #expect(row.id == original.id && row.name == original.name && row.isEnabled == original.isEnabled && row.kind == original.kind)
+    #expect(row.id == original.id && row.name == original.name && row.isEnabled == original.isEnabled && row
+      .kind == original.kind)
     #expect(row.editableMouseClick?.kind == .click(.focused(.bottomTrailing)))
     #expect(row.editableMouseClick?.meta == originalCommand.meta)
     #expect(row.legacyPayload?.source == originalPayload.source)
@@ -109,7 +119,10 @@ struct ConfigurationMouseClickEditingTests {
     let opaque = try await Writer.prepareEdit(in: source) {
       try $0.editWorkflow(at: Self.address) {
         let payload = try #require($0.commands[0].legacyPayload)
-        $0.commands[0].legacyPayload = LegacyJSON(payload.source.replacingOccurrences(of: #""kind":"#, with: #""future":true,"kind":"#))
+        $0.commands[0].legacyPayload = LegacyJSON(payload.source.replacingOccurrences(
+          of: #""kind":"#,
+          with: #""future":true,"kind":"#
+        ))
       }
     }.document
     let file = try #require(opaque.file)

@@ -85,6 +85,11 @@ func `only expanding bodies join continued terminators`(_ end: String) {
   printf '%s' '$FILEPATH' "$FILE" \$DIRECTORY "\\$FILENAME" # $SELECTED_TEXT
   printf '%s' "'$EXTENSION'" \\'$PASTEBOARD' $CURRENT_WORKING_DIRECTORY
   """#
-  #expect(Command.ContextVariable.referenced(inShell: source) == [.file, .filename, .fileExtension, .currentWorkingDirectory])
+  #expect(Command.ContextVariable.referenced(inShell: source) == [
+    .file,
+    .filename,
+    .fileExtension,
+    .currentWorkingDirectory
+  ])
   #expect(Command.ContextVariable.referenced(in: #"'$FILEPATH' \$DIRECTORY"#) == [.filePath, .directory])
 }

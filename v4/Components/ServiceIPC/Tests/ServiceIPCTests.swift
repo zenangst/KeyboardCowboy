@@ -113,7 +113,8 @@ func rejectsSocketDirectoriesWithExtendedACLs(_ entry: String) throws {
       protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "workflow.list", commandID: "window.fill",
     ),
     ServiceIPC.Request(
-      protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "command.list", commandArgument: "unexpected",
+      protocolVersion: ServiceIPC.protocolVersion, requestID: UUID(), method: "command.list",
+      commandArgument: "unexpected",
     ),
   ]
   for request in requests {
@@ -240,7 +241,8 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
       .init(requestID: request.requestID, spaceList: .init(groups: []), error: .spaceQueryUnavailable)
     case "workflow.list":
       .init(
-        requestID: request.requestID, workflowList: .init(workflows: [], isStale: false), displayList: .init(displays: []),
+        requestID: request.requestID, workflowList: .init(workflows: [], isStale: false),
+        displayList: .init(displays: []),
       )
     case "status":
       .init(requestID: request.requestID, status: status)
@@ -331,22 +333,25 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
 @Test @MainActor func listsAndRunsOnlyAllowlistedCommands() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let server = try ServiceIPC.Server(at: endpoint, runCommand: { id, argument, bundleID, _ async throws(ServiceIPC.Failure) in
-    switch id {
-    case .nextWindowInSpace: return .init(.noOp)
-    case .previousWindowInSpace: throw .commandFailed
-    case .lastFocusedWindow: return .init(argument == "--across-spaces" ? .succeeded : .noOp)
-    case .openApp, .openAppInSpace: return .init(argument == "com.example.fixture" ? .succeeded : .noOp)
-    case .openURL, .openFile:
-      let expected = id == .openURL ? "https://example.com/" : "/tmp/a file.txt"
-      return .init(argument == expected && bundleID == "com.example.fixture" ? .succeeded : .noOp)
-    case .typeText: return .init(argument == "one two" ? .succeeded : .noOp)
-    case .runShortcut: return .init(argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp)
-    case .desktopSpace, .moveWindowToDesktop: return .init(argument == "3" ? .succeeded : .noOp)
-    case .nextSpace, .previousSpace: return .init(argument == "--wrap" ? .noOp : .succeeded)
-    default: return .init(.succeeded)
+  let server = try ServiceIPC.Server(
+    at: endpoint,
+    runCommand: { id, argument, bundleID, _ async throws(ServiceIPC.Failure) in
+      switch id {
+      case .nextWindowInSpace: return .init(.noOp)
+      case .previousWindowInSpace: throw .commandFailed
+      case .lastFocusedWindow: return .init(argument == "--across-spaces" ? .succeeded : .noOp)
+      case .openApp, .openAppInSpace: return .init(argument == "com.example.fixture" ? .succeeded : .noOp)
+      case .openURL, .openFile:
+        let expected = id == .openURL ? "https://example.com/" : "/tmp/a file.txt"
+        return .init(argument == expected && bundleID == "com.example.fixture" ? .succeeded : .noOp)
+      case .typeText: return .init(argument == "one two" ? .succeeded : .noOp)
+      case .runShortcut: return .init(argument == "00000000-0000-0000-0000-000000000000" ? .succeeded : .noOp)
+      case .desktopSpace, .moveWindowToDesktop: return .init(argument == "3" ? .succeeded : .noOp)
+      case .nextSpace, .previousSpace: return .init(argument == "--wrap" ? .noOp : .succeeded)
+      default: return .init(.succeeded)
+      }
     }
-  }) { status }
+  ) { status }
   defer { server.stop() }
 
   let id = "window.focus.cycle-stack"
@@ -359,8 +364,15 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   let listed = try #require(try ServiceIPC.commandList(at: endpoint).commandList)
   #expect(listed == ServiceIPC.CommandID.allCases.map(\.rawValue))
   #expect(Array(listed.prefix(7)) == [id, next, previous, last, previousInStack, fill, center])
-  #expect(["window.focus.left", "window.tile.top-left", "window.arrange.quarters", "window.move.next-display",
-           "window.tidy", "window.fill-all", "window.minimize-all"].allSatisfy(listed.contains))
+  #expect([
+    "window.focus.left",
+    "window.tile.top-left",
+    "window.arrange.quarters",
+    "window.move.next-display",
+    "window.tidy",
+    "window.fill-all",
+    "window.minimize-all"
+  ].allSatisfy(listed.contains))
   let reply = try ServiceIPC.runCommand(id, at: endpoint)
   #expect(reply.commandRun == .succeeded)
   #expect(reply.workflowRun == nil)
@@ -376,7 +388,8 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   #expect(try ServiceIPC.runCommand("", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.app", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("open.app", at: endpoint).error == .invalidRequest)
-  #expect(try ServiceIPC.runCommand("open.app.in-space", argument: "com.example.fixture", at: endpoint).commandRun == .succeeded)
+  #expect(try ServiceIPC.runCommand("open.app.in-space", argument: "com.example.fixture", at: endpoint)
+    .commandRun == .succeeded)
   #expect(try ServiceIPC.runCommand("open.app.in-space", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.url", argument: "", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("open.file", at: endpoint).error == .invalidRequest)
@@ -386,9 +399,11 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
       id, argument: destination, applicationBundleID: "com.example.fixture", at: endpoint,
     )
     .commandRun == .succeeded)
-    #expect(try ServiceIPC.runCommand(id, argument: destination, applicationBundleID: "", at: endpoint).error == .invalidRequest)
+    #expect(try ServiceIPC.runCommand(id, argument: destination, applicationBundleID: "", at: endpoint)
+      .error == .invalidRequest)
   }
-  #expect(try ServiceIPC.runCommand(fill, applicationBundleID: "com.example.fixture", at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand(fill, applicationBundleID: "com.example.fixture", at: endpoint)
+    .error == .invalidRequest)
   #expect(try ServiceIPC.runCommand(fill, argument: "unexpected", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("text.type", argument: "one two", at: endpoint).commandRun == .succeeded)
   let oversizedText = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)
@@ -396,7 +411,8 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
     try ServiceIPC.runCommand("text.type", argument: oversizedText, at: endpoint)
   }
   #expect(try ServiceIPC.runCommand("text.paste", at: endpoint).error == .invalidRequest)
-  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "00000000-0000-0000-0000-000000000000", at: endpoint).commandRun
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "00000000-0000-0000-0000-000000000000", at: endpoint)
+    .commandRun
     == .succeeded)
   #expect(try ServiceIPC.runCommand("shortcut.run", at: endpoint).error == .invalidRequest)
   #expect(try ServiceIPC.runCommand("mode.set", argument: "layout", at: endpoint).commandRun == .succeeded)
@@ -484,16 +500,22 @@ func inventoryQueriesRejectUnexpectedArguments(_ method: String) throws {
   let text = String(repeating: "x", count: ServiceIPC.Socket.defaultFrameLimit + 1)
   let server = try ServiceIPC.Server(at: endpoint, runCommand: { _, argument, _, _ throws(ServiceIPC.Failure) in
     switch argument {
-    case "over": .init(.succeeded, output: String(repeating: "x", count: ServiceIPC.Method.commandRunWithOutput.responseLimit))
+    case "over": .init(
+        .succeeded,
+        output: String(repeating: "x", count: ServiceIPC.Method.commandRunWithOutput.responseLimit)
+      )
     default: .init(.succeeded, output: text)
     }
   }) { status }
   defer { server.stop() }
 
   #expect(try ServiceIPC.runCommand("shortcut.run", argument: "any", at: endpoint).commandOutput == nil)
-  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "any", includeOutput: true, at: endpoint).commandOutput == text)
-  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "over", includeOutput: true, at: endpoint).error == .responseTooLarge)
-  #expect(try ServiceIPC.runCommand("window.focus.cycle-stack", includeOutput: true, at: endpoint).error == .invalidRequest)
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "any", includeOutput: true, at: endpoint)
+    .commandOutput == text)
+  #expect(try ServiceIPC.runCommand("shortcut.run", argument: "over", includeOutput: true, at: endpoint)
+    .error == .responseTooLarge)
+  #expect(try ServiceIPC.runCommand("window.focus.cycle-stack", includeOutput: true, at: endpoint)
+    .error == .invalidRequest)
 }
 
 func temporaryEndpoint() -> ServiceIPC.Endpoint {

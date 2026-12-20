@@ -18,7 +18,10 @@ public extension KeyCodeSystem {
       let states: [CGEventFlags] = [[], .maskShift, .maskAlternate, [.maskShift, .maskAlternate]]
       indexes = Dictionary(uniqueKeysWithValues: states.map { flags in
         let state = Self.carbonState(flags)
-        return (state, Index(values: (0 ..< 128).map { Self.translate($0, state: state, data: data, keyboardType: keyboardType) }))
+        return (
+          state,
+          Index(values: (0 ..< 128).map { Self.translate($0, state: state, data: data, keyboardType: keyboardType) })
+        )
       })
     }
 
@@ -35,10 +38,12 @@ public extension KeyCodeSystem {
     }
 
     @MainActor public static var availableLayoutIDs: [String] {
-      guard let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] else { return [] }
+      guard let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource]
+      else { return [] }
 
       return sources.compactMap { source -> String? in
-        guard layoutData(source) != nil, let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        guard layoutData(source) != nil,
+              let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
 
         return Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String
       }
@@ -50,7 +55,8 @@ public extension KeyCodeSystem {
     public init(inputSourceID: String) throws {
       let filter = [kTISPropertyInputSourceID: inputSourceID] as CFDictionary
       guard let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
-            sources.count == 1, let source = sources.first else { throw LookupError.inputSourceUnavailable(inputSourceID) }
+            sources.count == 1,
+            let source = sources.first else { throw LookupError.inputSourceUnavailable(inputSourceID) }
       guard let data = Self.layoutData(source) else { throw LookupError.layoutUnavailable }
 
       self.init(data: data, keyboardType: UInt32(LMGetKbdType()))
@@ -112,8 +118,14 @@ public extension KeyCodeSystem {
         var displayCodes: [String: Int] = [:]
         // v3 visits codes in numeric order and normally skips a duplicate raw translation.
         for code in 0 ..< 128 {
-          guard let raw = Layout.translatedString(code, state: 0, data: data, keyboardType: keyboardType,
-                                                  options: OptionBits(kUCKeyTranslateNoDeadKeysBit), capacity: 4)
+          guard let raw = Layout.translatedString(
+            code,
+            state: 0,
+            data: data,
+            keyboardType: keyboardType,
+            options: OptionBits(kUCKeyTranslateNoDeadKeysBit),
+            capacity: 4
+          )
           else { throw LookupError.layoutUnavailable }
 
           let display = (KeyCodeSystem.specialKeys[code] ?? raw).trimmingCharacters(in: .controlCharacters)
@@ -192,8 +204,14 @@ public extension KeyCodeSystem {
     }
 
     private static func translate(_ code: Int, state: UInt32, data: Data, keyboardType: UInt32) -> String? {
-      let value = translatedString(code, state: state, data: data, keyboardType: keyboardType,
-                                   options: OptionBits(kUCKeyTranslateNoDeadKeysMask), capacity: 255)
+      let value = translatedString(
+        code,
+        state: state,
+        data: data,
+        keyboardType: keyboardType,
+        options: OptionBits(kUCKeyTranslateNoDeadKeysMask),
+        capacity: 255
+      )
       return value?.isEmpty == false ? value : nil
     }
 

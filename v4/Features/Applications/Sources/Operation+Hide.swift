@@ -13,7 +13,10 @@ extension Operation {
     }
 
     @discardableResult
-    func callAsFunction(_ bundleIdentifier: ApplicationSystem.BundleIdentifier, snapshot: UserSpace.Snapshot) async -> Bool {
+    func callAsFunction(
+      _ bundleIdentifier: ApplicationSystem.BundleIdentifier,
+      snapshot: UserSpace.Snapshot
+    ) async -> Bool {
       guard !Task.isCancelled else { return false }
 
       if bundleIdentifier == ApplicationSystem.BundleIdentifier.WildCard.previous {

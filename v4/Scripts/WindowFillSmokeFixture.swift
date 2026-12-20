@@ -18,8 +18,13 @@ struct WindowFillSmokeFixture {
 
     let area = screen.visibleFrame
     let style: NSWindow.StyleMask = minimizing ? [.titled, .resizable, .miniaturizable] : [.titled, .resizable]
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
-                          styleMask: style, backing: .buffered, defer: false, screen: screen)
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
+      styleMask: style,
+      backing: .buffered,
+      defer: false,
+      screen: screen
+    )
     window.setFrameOrigin(CGPoint(x: area.minX + 200, y: area.minY + 100))
     window.title = "Window Management Fill Fixture"
     window.minSize = CGSize(width: 200, height: 150)
@@ -28,8 +33,13 @@ struct WindowFillSmokeFixture {
     }
     let replacement: NSWindow?
     if mode == "switch-focus" || mode == "system-fill" || minimizing {
-      let other = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
-                           styleMask: style, backing: .buffered, defer: false, screen: screen)
+      let other = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
+        styleMask: style,
+        backing: .buffered,
+        defer: false,
+        screen: screen
+      )
       other.title = "Window Management Fill Replacement"
       other.setFrameOrigin(CGPoint(x: area.minX + 310, y: area.minY + 140))
       other.orderFront(nil)
@@ -47,13 +57,21 @@ struct WindowFillSmokeFixture {
       app.mainMenu = menu
       app.windowsMenu = windowMenu
       if minimizing {
-        let item = windowMenu.addItem(withTitle: "Minimize All", action: #selector(NSApplication.miniaturizeAll(_:)),
-                                      keyEquivalent: "")
+        let item = windowMenu.addItem(
+          withTitle: "Minimize All",
+          action: #selector(NSApplication.miniaturizeAll(_:)),
+          keyEquivalent: ""
+        )
         item.target = app
       } else if let secondary = NSScreen.screens.first(where: { $0 != screen }) {
         let frame = secondary.visibleFrame
-        let other = NSWindow(contentRect: CGRect(x: frame.minX + 200, y: frame.minY + 100, width: 420, height: 250),
-                             styleMask: [.titled, .resizable], backing: .buffered, defer: false, screen: secondary)
+        let other = NSWindow(
+          contentRect: CGRect(x: frame.minX + 200, y: frame.minY + 100, width: 420, height: 250),
+          styleMask: [.titled, .resizable],
+          backing: .buffered,
+          defer: false,
+          screen: secondary
+        )
         other.title = "Window Management Fill Control"
         other.orderFront(nil)
         control = other
@@ -74,7 +92,11 @@ struct WindowFillSmokeFixture {
     defer { NotificationCenter.default.removeObserver(observer) }
     do {
       let numbers = [window, replacement, control].compactMap { $0?.windowNumber }
-      try numbers.map(String.init).joined(separator: " ").write(toFile: CommandLine.arguments[2], atomically: true, encoding: .utf8)
+      try numbers.map(String.init).joined(separator: " ").write(
+        toFile: CommandLine.arguments[2],
+        atomically: true,
+        encoding: .utf8
+      )
     } catch {
       exit(1)
     }

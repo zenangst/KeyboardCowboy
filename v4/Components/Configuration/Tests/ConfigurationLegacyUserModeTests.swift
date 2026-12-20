@@ -11,7 +11,12 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: legacyUserModesFixture).document
   let pendingFile = try #require(pending.file)
   #expect(throws: ConfigurationFile.RunBlocker.pendingReview) { try pendingFile.workflowForRun("enable") }
-  #expect(pendingFile.activationReview().runnableWorkflows.map(\.id) == ["enable", "disable", "toggle", "enable-second"])
+  #expect(pendingFile.activationReview().runnableWorkflows.map(\.id) == [
+    "enable",
+    "disable",
+    "toggle",
+    "enable-second"
+  ])
   #expect(pendingFile.activationReview().legacyTriggerWorkflows.map(\.id) == ["enable"])
 
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
@@ -47,7 +52,10 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   ])
   #expect(file.keyboardSequenceActivations().isEmpty)
 
-  let opaqueJSON = try #"{"id":"enable-mode","name":"Enable Shared","kind":"builtInCommand","content":{"unsupported":{}},"legacyPayload":\#(String(decoding: JSONEncoder().encode(raw), as: UTF8.self))}"#
+  let opaqueJSON = try #"""
+  {"id":"enable-mode","name":"Enable Shared","kind":"builtInCommand","content":{"unsupported":{}},\#
+  "legacyPayload":\#(String(decoding: JSONEncoder().encode(raw), as: UTF8.self))}
+  """#
   file.configurations[0].groups[0].workflows[0].commands = try [
     JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(opaqueJSON.utf8)),
   ]
@@ -68,11 +76,17 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   (#""delay":0"#, #""notification":"unknown""#),
   (#""id": "second", "name": "Second Configuration""#, #""id": "first", "name": "Second Configuration""#),
 ])
-func `invalid User Mode definitions, targets and metadata stay unrunnable`(original: String, replacement: String) async throws {
+func `invalid User Mode definitions, targets and metadata stay unrunnable`(
+  original: String,
+  replacement: String
+) async throws {
   let source = try String(contentsOf: legacyUserModesFixture, encoding: .utf8)
   try #require(source.contains(original))
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  try Data(source.replacingOccurrences(of: original, with: replacement).utf8).write(to: url, options: .withoutOverwriting)
+  try Data(source.replacingOccurrences(of: original, with: replacement).utf8).write(
+    to: url,
+    options: .withoutOverwriting
+  )
   defer { try? FileManager.default.removeItem(at: url) }
 
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document

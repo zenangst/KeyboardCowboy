@@ -32,8 +32,12 @@ private actor SleepRecorder {
 @Test func testOperationWaitTimeOut() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("current.app")
   let recorder = SleepRecorder()
-  let wait = Operation.Wait(.testing, retries: 3, pollingInterval: .milliseconds(10),
-                            sleep: { await recorder.recordSleep($0) })
+  let wait = Operation.Wait(
+    .testing,
+    retries: 3,
+    pollingInterval: .milliseconds(10),
+    sleep: { await recorder.recordSleep($0) }
+  )
   let result = try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
     isFinishedLaunching: { false },
     runningApplications: [.init(.testing(identifier))],
@@ -96,8 +100,11 @@ private actor SleepRecorder {
   let identifier = ApplicationSystem.BundleIdentifier("com.starting.app")
   let (unfinishedReads, responses) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(2))
   let recorder = SleepRecorder()
-  let wait = Operation.Wait(.testing, pollingInterval: .milliseconds(10),
-                            sleep: { await recorder.recordSleep($0) })
+  let wait = Operation.Wait(
+    .testing,
+    pollingInterval: .milliseconds(10),
+    sleep: { await recorder.recordSleep($0) }
+  )
   let result = try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
     isFinishedLaunching: {
       switch responses.yield(()) {
@@ -132,8 +139,12 @@ private actor SleepRecorder {
 @Test func testWaitForMissingApplicationSleepsAndTimesOut() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("missing.app")
   let recorder = SleepRecorder()
-  let wait = Operation.Wait(.testing, retries: 3, pollingInterval: .milliseconds(10),
-                            sleep: { await recorder.recordSleep($0) })
+  let wait = Operation.Wait(
+    .testing,
+    retries: 3,
+    pollingInterval: .milliseconds(10),
+    sleep: { await recorder.recordSleep($0) }
+  )
   let result = try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init()) {
     try await wait(for: identifier)
   }
@@ -146,8 +157,12 @@ private actor SleepRecorder {
   let application = ApplicationSystem.RunningApplication(.testing(identifier))
   let (missingLookups, responses) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
   let (events, continuation) = AsyncStream<String>.makeStream()
-  let wait = Operation.Wait(.testing, retries: 3, pollingInterval: .milliseconds(10),
-                            sleep: { continuation.yield("sleep \($0)") })
+  let wait = Operation.Wait(
+    .testing,
+    retries: 3,
+    pollingInterval: .milliseconds(10),
+    sleep: { continuation.yield("sleep \($0)") }
+  )
   let result = try await ApplicationSystem.RunningApplication.Testing.$mock.withValue(.init(
     isFinishedLaunching: { continuation.yield("finished"); return true },
     runningApplicationsLookup: { requested in
@@ -166,7 +181,13 @@ private actor SleepRecorder {
   var recorded: [String] = []
   for await event in events { recorded.append(event) }
   #expect(result == .success)
-  #expect(recorded == ["lookup target", "sleep \(Duration.milliseconds(10))", "lookup target", "finished", "sleep \(Duration.milliseconds(50))"])
+  #expect(recorded == [
+    "lookup target",
+    "sleep \(Duration.milliseconds(10))",
+    "lookup target",
+    "finished",
+    "sleep \(Duration.milliseconds(50))"
+  ])
   responses.finish()
   var missingCount = 0
   for await _ in missingLookups { missingCount += 1 }

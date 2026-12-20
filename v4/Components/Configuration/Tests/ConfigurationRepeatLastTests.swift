@@ -56,7 +56,8 @@ private let fixture = URL(filePath: #filePath)
   workflows[0].keyboardModeActivation = nil
   workflows[0].keyboardActivation = .init(keyCode: 1, modifiers: [.control])
   let call = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
-  {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"repeat","meta":{"id":"call","name":"Call","enabled":true}}}}}
+  {"id":"call","name":"Call","content":{"runWorkflow":{"_0":{"workflowID":"repeat","meta":{"id":"call","name":"Call",\#
+  "enabled":true}}}}}
   """#.utf8))
   workflows[1].commands = [call]
   file.configurations[0].groups[0].workflows = workflows

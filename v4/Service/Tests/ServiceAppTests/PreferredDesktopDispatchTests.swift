@@ -10,9 +10,13 @@ import Testing
 
 @MainActor
 struct PreferredDesktopDispatchTests {
-  private func tabChord(_ key: KeyboardTriggers.Signature, rule: SystemFunctionInput.Rule,
-                        session: KeyboardTriggers.OriginalKeyboardSession, bundle: String?,
-                        routes: [String: ConfigurationFile.ImportedKeyboardRoute]) throws -> String {
+  private func tabChord(
+    _ key: KeyboardTriggers.Signature,
+    rule: SystemFunctionInput.Rule,
+    session: KeyboardTriggers.OriginalKeyboardSession,
+    bundle: String?,
+    routes: [String: ConfigurationFile.ImportedKeyboardRoute]
+  ) throws -> String {
     var function = SystemFunctionInput(), matcher = session, replacements = KeyboardActivation.OriginalRebinding()
     function.rule = rule
     replacements.replace(with: routes)
@@ -34,12 +38,19 @@ struct PreferredDesktopDispatchTests {
           Issue.record("A replacement intercepted a preferred desktop chord")
           return false
         }, match: { raw in
-          guard let signature = KeyboardTriggers.Signature(eventKeyCode: raw.logicalKeyCode, flags: raw.event.flags.rawValue) else { return }
+          guard let signature = KeyboardTriggers.Signature(
+            eventKeyCode: raw.logicalKeyCode,
+            flags: raw.event.flags.rawValue
+          ) else { return }
 
           let decision = matcher.keyDown(signature, isRepeat: raw.isRepeat, bundle: bundle)
           if case let .exact(id) = decision.match { matches.append(id) }
           do {
-            forwards = try function.finishMatch(raw, forwards: decision.disposition == .passThrough, emit: { _, _, _, _ in })
+            forwards = try function.finishMatch(
+              raw,
+              forwards: decision.disposition == .passThrough,
+              emit: { _, _, _, _ in }
+            )
           } catch { Issue.record(error) }
         })
         return pass && forwards ? .passThrough : .suppress
@@ -68,8 +79,14 @@ struct PreferredDesktopDispatchTests {
     defer { try? FileManager.default.removeItem(at: url) }
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
     var file = try #require(draft.document.file)
-    let row = #"{"id":"step","name":"Desktop","content":{"navigation":{"_0":{"desktop":{"_0":2}},"metadata":{"id":"step","name":"Desktop","enabled":true}}}}"#
-    file.configurations[0].groups[0].workflows[0].commands = try [JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(row.utf8))]
+    let row = #"""
+    {"id":"step","name":"Desktop","content":{"navigation":{"_0":{"desktop":{"_0":2}},"metadata":{"id":"step",\#
+    "name":"Desktop","enabled":true}}}}
+    """#
+    file.configurations[0].groups[0].workflows[0].commands = try [JSONDecoder().decode(
+      ConfigurationDocument.CommandRow.self,
+      from: Data(row.utf8)
+    )]
     file.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop"]
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
@@ -87,7 +104,8 @@ struct PreferredDesktopDispatchTests {
     }, openEditor: {})
     defer { runner.stop() }
     runner.loadConfiguration(approved)
-    #expect(try await runner.run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+    #expect(try await runner
+      .run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
     #expect(desktops == [2])
     active.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop", "unknown"]
     #expect(active.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
@@ -100,10 +118,12 @@ struct PreferredDesktopDispatchTests {
     let rule = scoped ? #""rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"# : ""
     let source = #"""
     [{"id":"config","name":"Example","groups":[{"id":"group","name":"Keys",\#(rule)"workflows":[{
-      "id":"tap","name":"Send shortcut","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"d","modifiers":["fn"]}]}},
+      "id":"tap","name":"Send shortcut","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"d",\#
+    "modifiers":["fn"]}]}},
       "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"enabled":false,"id":"unused","name":"Unused"},
       "source":{"inline":{"_0":"echo unused"}}}},{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,
-      "keyboardShortcuts":[{"key":"Space","modifiers":["@"]}]}}},"meta":{"id":"send","enabled":true,"name":"","delay":50}}}]}]}]}]
+      "keyboardShortcuts":[{"key":"Space","modifiers":["@"]}]}}},"meta":{"id":"send","enabled":true,"name":"",\#
+    "delay":50}}}]}]}]}]
     """#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
@@ -122,10 +142,20 @@ struct PreferredDesktopDispatchTests {
       #expect(marker == nil)
       // Global taps require an exact prior review.
       let sourceCode = try #require(layout.keyCode(for: "d"))
-      let trigger = ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn d", code: UInt16(sourceCode),
-                                                                flags: CGEventFlags([.maskNonCoalesced, .maskSecondaryFn]).rawValue)
+      let trigger = ConfigurationFile.ImportedKeyboardRoute.Key(
+        display: "fn d",
+        code: UInt16(sourceCode),
+        flags: CGEventFlags([
+          .maskNonCoalesced,
+          .maskSecondaryFn
+        ]).rawValue
+      )
       let output = try #require(workflow.originalKeyTap(layout: layout))
-      file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(keys: [trigger], bundleIdentifier: nil, keyTap: output)
+      file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(
+        keys: [trigger],
+        bundleIdentifier: nil,
+        keyTap: output
+      )
     }
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
@@ -135,12 +165,21 @@ struct PreferredDesktopDispatchTests {
     let session = try #require(KeyboardActivation.importedSession(file: active, layout: layout))
     let winner = try tabChord(key, rule: .init(), session: session, bundle: bundle, routes: routes)
     var taps: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
-    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, recordAction: { action in
-      if case let .originalKeyTap(key) = action { taps.append(key) } else { Issue.record("Unexpected workflow action") }
-    }, openEditor: {})
+    let runner = ServiceRunner(
+      frontmostApplication: { app },
+      hasAccessibility: { true },
+      canPost: { true },
+      recordAction: { action in
+        if case let .originalKeyTap(key) = action { taps.append(key) }
+        else { Issue.record("Unexpected workflow action") }
+      },
+      openEditor: {}
+    )
     defer { runner.stop() }
     runner.loadConfiguration(approved)
-    #expect(try await runner.run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
-    #expect(taps.count == 1 && taps[0].code == kVK_Space && CGEventFlags(rawValue: taps[0].flags).contains(.maskCommand))
+    #expect(try await runner
+      .run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+    #expect(taps.count == 1 && taps[0].code == kVK_Space && CGEventFlags(rawValue: taps[0].flags)
+      .contains(.maskCommand))
   }
 }

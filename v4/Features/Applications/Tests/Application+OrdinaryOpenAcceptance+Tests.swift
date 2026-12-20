@@ -8,7 +8,10 @@ import Testing
 import UserSpace
 
 private func ordinaryAcceptanceCommand() throws -> Command.Application {
-  let fixture = #"{"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},"action":"open","meta":{"id":"ordinary-acceptance","name":"Open","enabled":true}}"#
+  let fixture = #"""
+  {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
+  "action":"open","meta":{"id":"ordinary-acceptance","name":"Open","enabled":true}}
+  """#
   return try JSONDecoder().decode(Command.Application.self, from: Data(fixture.utf8))
 }
 

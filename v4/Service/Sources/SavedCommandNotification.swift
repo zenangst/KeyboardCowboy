@@ -32,7 +32,12 @@ final class SavedCommandNotification {
     case .dismiss: return false
     }
 
-    let panel = panel ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    let panel = panel ?? NSPanel(
+      contentRect: .zero,
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: true
+    )
     self.panel = panel
     panel.level = .statusBar
     panel.hidesOnDeactivate = false
@@ -46,7 +51,10 @@ final class SavedCommandNotification {
     label.alignment = .center
     let visible = screen.visibleFrame
     let width = min(max(128, label.fittingSize.width + 32), visible.width / 2)
-    let height = min(max(38, label.sizeThatFits(.init(width: width - 32, height: .greatestFiniteMagnitude)).height + 16), visible.height / 2)
+    let height = min(
+      max(38, label.sizeThatFits(.init(width: width - 32, height: .greatestFiniteMagnitude)).height + 16),
+      visible.height / 2
+    )
     let content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
     content.wantsLayer = true
     content.layer?.backgroundColor = (color.blended(withFraction: 0.5, of: .black) ?? color).cgColor
@@ -55,8 +63,12 @@ final class SavedCommandNotification {
     content.addSubview(label)
     panel.contentView = content
     panel.alphaValue = 1
-    panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.minY + visible.width / 8 + height,
-                          width: width, height: height), display: true)
+    panel.setFrame(NSRect(
+      x: visible.midX - width / 2,
+      y: visible.minY + visible.width / 8 + height,
+      width: width,
+      height: height
+    ), display: true)
     panel.orderFrontRegardless()
     if event != .running {
       finishedCommandID = id

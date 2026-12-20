@@ -32,10 +32,13 @@ public extension Command.KeyboardSequence {
 
         if expectedKeyCode != nil { return true }
 
-        // shortcut: Only printable labels and the known fixed keys are imported; other named keys need explicit support.
+        // shortcut: Only printable labels and the known fixed keys are imported; other named keys need explicit
+        // support.
         return label.utf16.count <= 4 && label.count == 1
           && !["⇪", "⌘", "⌥", "⌃", "⇧", "ƒ"].contains(label)
-          && label.unicodeScalars.allSatisfy { !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) }
+          && label.unicodeScalars
+          .allSatisfy {
+            !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) }
       }
 
       private static let fixedKeyCodes = [

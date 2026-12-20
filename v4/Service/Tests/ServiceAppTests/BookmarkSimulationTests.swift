@@ -11,19 +11,58 @@ import Testing
 struct BookmarkSimulationTests {
   private typealias Sim = EditorChangeSimulation
 
-  @Test(arguments: [false, true], ["complete", "ambiguous", "hit", "bounds", "invalidTail", "document", "line", "panel", "button",
-                                   "duplicate", "disabled", "target", "refused", "unchanged", "other", "extra", "layout", "focus", "firstEffect"])
-  func `only the exact bookmarked line and confirmed deletion permit the final key`(_ escape: Bool, _ change: String) throws {
+  @Test(
+    arguments: [false, true],
+    [
+      "complete",
+      "ambiguous",
+      "hit",
+      "bounds",
+      "invalidTail",
+      "document",
+      "line",
+      "panel",
+      "button",
+      "duplicate",
+      "disabled",
+      "target",
+      "refused",
+      "unchanged",
+      "other",
+      "extra",
+      "layout",
+      "focus",
+      "firstEffect"
+    ]
+  )
+  func `only the exact bookmarked line and confirmed deletion permit the final key`(
+    _ escape: Bool,
+    _ change: String
+  ) throws {
     let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
     let rect = CGRect(x: 80, y: 50, width: change == "bounds" ? 30 : 0, height: 20)
-    let line = Sim.Line(bundleID: "com.apple.dt.Xcode", systemFocusedPID: 100,
-                        target: .init(id: 42, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
-                        document: UUID(), revision: UUID(), editor: UUID(),
-                        range: NSRange(location: 10, length: 20), selection: NSRange(location: 12, length: 0),
-                        frame: CGRect(x: 20, y: 20, width: 300, height: 200), bounds: rect, startCaret: rect, endCaret: rect)
+    let line = Sim.Line(
+      bundleID: "com.apple.dt.Xcode",
+      systemFocusedPID: 100,
+      target: .init(id: 42, pid: 100, launchDate: Date(timeIntervalSince1970: 10)),
+      document: UUID(),
+      revision: UUID(),
+      editor: UUID(),
+      range: NSRange(location: 10, length: 20),
+      selection: NSRange(location: 12, length: 0),
+      frame: CGRect(x: 20, y: 20, width: 300, height: 200),
+      bounds: rect,
+      startCaret: rect,
+      endCaret: rect
+    )
     let bookmark = UUID(), other = UUID(), marker = UUID()
-    var state = Sim.BookmarkState(line: line, layout: layout.fingerprint, bookmarks: [bookmark, other],
-                                  markersOnLine: [bookmark: marker], deletionTargets: [:])
+    var state = Sim.BookmarkState(
+      line: line,
+      layout: layout.fingerprint,
+      bookmarks: [bookmark, other],
+      markersOnLine: [bookmark: marker],
+      deletionTargets: [:]
+    )
     if change == "ambiguous" { state.markersOnLine[other] = UUID() }
     var rows = [ConfigurationDocument.CommandRow]()
     func append(_ content: ConfigurationDocument.CommandRow.Content) {
@@ -32,9 +71,17 @@ struct BookmarkSimulationTests {
     if escape { append(.keyboardSequence(.init(keys: [.init(keyCode: 53)]))) }
     append(.mouse(.init(kind: .click(.focused(.trailing)))))
     append(.uiElement(.init(role: .button, property: .description, value: "trash", meta: .init())))
-    append(.keyboardSequence(.init(layoutPlayback: .init(keys: [.init(label: "\\", modifiers: [.option])],
-                                                         iterations: change == "invalidTail" ? 2 : 1), meta: .init())))
-    let workflow = ConfigurationDocument.Workflow(id: "bookmark", name: "", isEnabled: true, commands: rows, execution: "concurrent")
+    append(.keyboardSequence(.init(layoutPlayback: .init(
+      keys: [.init(label: "\\", modifiers: [.option])],
+      iterations: change == "invalidTail" ? 2 : 1
+    ), meta: .init())))
+    let workflow = ConfigurationDocument.Workflow(
+      id: "bookmark",
+      name: "",
+      isEnabled: true,
+      commands: rows,
+      execution: "concurrent"
+    )
     var trace = [String]()
     func simulate() -> Bool {
       Sim.simulateBookmark(workflow, layout: layout, observe: { state }, hit: { point in
@@ -55,10 +102,19 @@ struct BookmarkSimulationTests {
         case let .click(id, owner):
           trace.append("click")
           if change == "firstEffect" { state.line.editor = UUID() }
-          let item = Sim.Item(element: UUID(), role: change == "button" ? .staticText : .button,
-                              value: "trash", enabled: change != "disabled", pressable: true)
-          state.panel = .init(generation: UUID(), click: change == "panel" ? UUID() : id,
-                              owner: owner, items: change == "duplicate" ? [item, item] : [item])
+          let item = Sim.Item(
+            element: UUID(),
+            role: change == "button" ? .staticText : .button,
+            value: "trash",
+            enabled: change != "disabled",
+            pressable: true
+          )
+          state.panel = .init(
+            generation: UUID(),
+            click: change == "panel" ? UUID() : id,
+            owner: owner,
+            items: change == "duplicate" ? [item, item] : [item]
+          )
           state.deletionTargets[item.element] = change == "target" ? other : bookmark
           if change == "document" { state.line.document = UUID() }
           if change == "line" { state.line.range.location += 1 }

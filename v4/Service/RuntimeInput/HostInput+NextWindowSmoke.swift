@@ -16,7 +16,8 @@ package extension HostInput {
 
     var history: WindowFocus.History?
     if arguments.count == 3 {
-      guard let current = CGWindowID(arguments[1]), let prior = CGWindowID(arguments[2]), current != 0, prior != 0 else {
+      guard let current = CGWindowID(arguments[1]), let prior = CGWindowID(arguments[2]), current != 0,
+            prior != 0 else {
         log.notice("Expected nonzero current and previous window IDs")
         return
       }

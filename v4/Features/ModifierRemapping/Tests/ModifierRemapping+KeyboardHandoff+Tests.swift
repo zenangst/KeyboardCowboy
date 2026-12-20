@@ -75,7 +75,11 @@ private final class KeyboardHandoff {
   private(set) var taggedFlags: [CGEventFlags] = []
 
   init() throws {
-    let rule = try #require(ModifierRemapping.Rule(modifier: .leftControl, tapKeyCode: escape, holdDuration: .milliseconds(200)))
+    let rule = try #require(ModifierRemapping.Rule(
+      modifier: .leftControl,
+      tapKeyCode: escape,
+      holdDuration: .milliseconds(200)
+    ))
     remapper = .init(rule: rule)
   }
 

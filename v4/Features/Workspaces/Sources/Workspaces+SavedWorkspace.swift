@@ -39,7 +39,8 @@ public extension Workspaces {
       tiling = try container.decodeIfPresent(Tiling.self, forKey: .tiling)
       hideOtherApps = try container.decode(Bool.self, forKey: .hideOtherApps)
       appToggleModifiers = try container.decodeIfPresent([String].self, forKey: .appToggleModifiers) ?? []
-      defaultForDynamicWorkspace = try container.decodeIfPresent(Bool.self, forKey: .defaultForDynamicWorkspace) ?? false
+      defaultForDynamicWorkspace = try container
+        .decodeIfPresent(Bool.self, forKey: .defaultForDynamicWorkspace) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {

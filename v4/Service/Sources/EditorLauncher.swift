@@ -20,7 +20,9 @@ enum EditorLauncher {
     }
 
     guard FileManager.default.fileExists(atPath: editor.path) else {
-      throw missingEditor("Editor not found at \(editor.path). For development, run v4/WorkflowEditor/Scripts/build-app.sh first.")
+      throw missingEditor(
+        "Editor not found at \(editor.path). For development, run v4/WorkflowEditor/Scripts/build-app.sh first."
+      )
     }
 
     let configuration = NSWorkspace.OpenConfiguration()

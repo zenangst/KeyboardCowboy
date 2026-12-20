@@ -47,7 +47,8 @@ public extension ConfigurationDocument.Workflow {
           let source = row.legacyPayload?.source, case let .application(command) = row.content,
           command.action == .open, command.supportsManualExecution,
           ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
-          command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil else { return nil }
+          command.meta.delay == nil, command.meta.notification == nil,
+          command.meta.variableName == nil else { return nil }
 
     let data = Data(source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
@@ -55,7 +56,8 @@ public extension ConfigurationDocument.Workflow {
           let body = envelope["applicationCommand"] as? [String: Any],
           Set(body.keys).isSubset(of: ["action", "application", "meta", "modifiers"]),
           let metadata = body["meta"] as? [String: Any], Set(metadata.keys).isSubset(of: ["id", "name", "enabled"]),
-          let archived = try? JSONDecoder().decode([String: Command.Application].self, from: data)["applicationCommand"],
+          let archived = try? JSONDecoder()
+            .decode([String: Command.Application].self, from: data)["applicationCommand"],
           archived.application == command.application, archived.meta == command.meta else { return nil }
 
     // Reviewed v4 Open + Switch Space is intentional even when the archive

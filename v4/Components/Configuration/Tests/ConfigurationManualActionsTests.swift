@@ -16,7 +16,8 @@ func `archived exact UI Element becomes manual-only without changing its saved r
   [{"id":"config","name":"Example","groups":[{"id":"group","name":"Group","workflows":[{
     "id":"workflow","name":"Target","commands":[{"uiElementCommand":{
       "meta":{"id":"button","name":"Select","enabled":true},
-      "predicates":[{"id":"predicate","kind":"*","compare":{"equals":{}},"properties":["description"],"value":"Fixture"}]
+      "predicates":[{"id":"predicate","kind":"*","compare":{"equals":{}},"properties":["description"],\#
+  "value":"Fixture"}]
     }}]
   }]}]}]
   """#
@@ -24,7 +25,8 @@ func `archived exact UI Element becomes manual-only without changing its saved r
   var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: path).document.file)
   let row = file.configurations[0].groups[0].workflows[0].commands[0]
   file.configurations[0].groups[0].workflows[0].commands[0] = .init(
-    id: row.id, name: row.name, isEnabled: sameEnabled, kind: row.kind, content: .unsupported, legacyPayload: row.legacyPayload,
+    id: row.id, name: row.name, isEnabled: sameEnabled, kind: row.kind, content: .unsupported,
+    legacyPayload: row.legacyPayload,
   )
   let opaque = try JSONEncoder().encode(file)
   let restored = try ConfigurationReader.parse(opaque)
@@ -41,7 +43,8 @@ func `archived exact UI Element becomes manual-only without changing its saved r
 
     #expect(actual == expected)
   } else {
-    guard case .unsupported = workflow.commands[0].content else { Issue.record("Changed enable state must remain opaque"); return }
+    guard case .unsupported = workflow.commands[0].content
+    else { Issue.record("Changed enable state must remain opaque"); return }
   }
 }
 
@@ -82,7 +85,12 @@ func `archived exact UI Element becomes manual-only without changing its saved r
       keyCode: UInt16(index), modifiers: [.control], consumesInput: true,
     )
   }
-  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["saved-mouse", "saved-menu", "saved-last-app", "saved-ui-element"])
+  #expect(file.activationReview().runnableWorkflows.map(\.id) == [
+    "saved-mouse",
+    "saved-menu",
+    "saved-last-app",
+    "saved-ui-element"
+  ])
   #expect(file.applicationActivation() == nil)
   #expect(file.keyboardActivations().isEmpty)
 }
@@ -127,7 +135,10 @@ func `legacy absolute mouse clicks import as read-only manual actions`(kind: Str
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #""click""#, with: "\"\(kind)\"")
     .replacingOccurrences(of: #""center": {}"#, with: #""custom": {"x": -50, "y": 60}"#)
-    .replacingOccurrences(of: #""mouseCommand": {"#, with: #""mouseCommand": {"future": 123456789012345678901234567890,"#)
+    .replacingOccurrences(
+      of: #""mouseCommand": {"#,
+      with: #""mouseCommand": {"future": 123456789012345678901234567890,"#
+    )
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -157,7 +168,8 @@ func `legacy absolute mouse clicks import as read-only manual actions`(kind: Str
   #expect(saved == command)
   #expect(command.meta.variableName == "clicked")
   #expect(row.legacyPayload?.source.contains(#""future": 123456789012345678901234567890"#) == true)
-  #expect(row.legacyPayload?.source == pending.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?.source)
+  #expect(row.legacyPayload?.source == pending.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?
+    .source)
   #expect(row.editableMouseClick == nil)
   #expect(!workflow.hasOnlyRepeatableCommands)
   #expect(file.activationReview().runnableWorkflows.contains { $0.id == workflow.id })
@@ -192,7 +204,8 @@ func `legacy manual actions reject unsupported variants`(id: String, original: S
   let rows = [
     #"""
     {"id":"mouse","name":"Double","kind":"mouseCommand","content":{"unsupported":{}},
-      "legacyPayload":"{\"mouseCommand\":{\"kind\":{\"doubleClick\":{\"_0\":{\"focused\":{\"_0\":{\"custom\":{\"x\":50,\"y\":50}}}}}},\"meta\":{\"id\":\"mouse\",\"name\":\"Double\",\"enabled\":true}}}"}
+      "legacyPayload":"{\"mouseCommand\":{\"kind\":{\"doubleClick\":{\"_0\":{\"focused\":{\"_0\":{\"custom\":{\"x\":\#
+    50,\"y\":50}}}}}},\"meta\":{\"id\":\"mouse\",\"name\":\"Double\",\"enabled\":true}}}"}
     """#,
     #"""
     {"id":"menu","name":"Empty","content":{"menuBar":{"_0":{
@@ -201,11 +214,14 @@ func `legacy manual actions reject unsupported variants`(id: String, original: S
     """#,
     #"""
     {"id":"last-app","name":"Last App","kind":"systemCommand","content":{"unsupported":{}},
-      "legacyPayload":"{\"systemCommand\":{\"kind\":\"activateLastApplication\",\"meta\":{\"id\":\"last-app\",\"name\":\"Last App\",\"enabled\":true}}}"}
+      "legacyPayload":"{\"systemCommand\":{\"kind\":\"activateLastApplication\",\"meta\":{\"id\":\"last-app\",\#
+    \"name\":\"Last App\",\"enabled\":true}}}"}
     """#,
     #"""
     {"id":"ui-element","name":"Press Continue","kind":"uiElementCommand","content":{"unsupported":{}},
-      "legacyPayload":"{\"uiElementCommand\":{\"meta\":{\"id\":\"ui-element\",\"name\":\"Press Continue\",\"enabled\":true},\"predicates\":[{\"id\":\"predicate\",\"kind\":\"button\",\"compare\":{\"equals\":{}},\"properties\":[\"title\"],\"value\":\"Continue\"}]}}"}
+      "legacyPayload":"{\"uiElementCommand\":{\"meta\":{\"id\":\"ui-element\",\"name\":\"Press Continue\",\#
+    \"enabled\":true},\"predicates\":[{\"id\":\"predicate\",\"kind\":\"button\",\"compare\":{\"equals\":{}},\#
+    \"properties\":[\"title\"],\"value\":\"Continue\"}]}}"}
     """#,
   ]
   let commands = try rows.map {
@@ -291,7 +307,11 @@ func `legacy exact AX matches round trip as standalone manual steps`(
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
   var file = try #require(ConfigurationReader.parse(approved.source).file)
   #expect(!file.requiresActivationReview)
-  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 12, modifiers: [.command], consumesInput: true)
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(
+    keyCode: 12,
+    modifiers: [.command],
+    consumesInput: true
+  )
   file.configurations[0].groups[0].workflows[0].applicationActivationBundleID = "com.example.fixture"
   var workflow = file.configurations[0].groups[0].workflows[0]
   #expect(workflow.commands.first?.legacyPayload?.source == payload)
@@ -324,7 +344,10 @@ func `legacy exact AX matches round trip as standalone manual steps`(
   #"{"kind":"*","compare":{"hasSuffix":{}},"properties":["title"],"value":"Target"}"#,
   #"{"kind":"menuButton","compare":{"hasSuffix":{}},"properties":["description"],"value":"Target"}"#,
   #"{"kind":"*","compare":{"equals":{}},"properties":["title","description"],"value":"Target"}"#,
-  #"{"kind":"*","compare":{"equals":{}},"properties":["title"],"value":"First"},{"id":"other","kind":"*","compare":{"equals":{}},"properties":["title"],"value":"Second"}"#,
+  #"""
+  {"kind":"*","compare":{"equals":{}},"properties":["title"],"value":"First"},{"id":"other","kind":"*",\#
+  "compare":{"equals":{}},"properties":["title"],"value":"Second"}
+  """#,
 ])
 func `legacy UI Elements reject unsupported roles and predicate shapes`(predicate: String) throws {
   let source = Data("""
@@ -364,7 +387,13 @@ func `UI Element identifiers allow button chains but not mixed or nested effects
     return
   }
 
-  sequence.commands[1] = .init(id: "disabled", name: "Archived", isEnabled: false, kind: "future", content: .unsupported)
+  sequence.commands[1] = .init(
+    id: "disabled",
+    name: "Archived",
+    isEnabled: false,
+    kind: "future",
+    content: .unsupported
+  )
   guard case let .steps(single) = sequence.executionSupport else {
     Issue.record("Disabled siblings must not block the only enabled button")
     return
@@ -372,7 +401,13 @@ func `UI Element identifiers allow button chains but not mixed or nested effects
 
   #expect(single.count == 1)
   let next = Command.UIElement(property: .title, value: "Next", meta: .init(id: "next", name: "Next"))
-  sequence.commands.append(.init(id: next.id, name: next.name, isEnabled: true, kind: "uiElementCommand", content: .uiElement(next)))
+  sequence.commands.append(.init(
+    id: next.id,
+    name: next.name,
+    isEnabled: true,
+    kind: "uiElementCommand",
+    content: .uiElement(next)
+  ))
   guard case let .steps(chain) = sequence.executionSupport else {
     Issue.record("Expected a manual button chain")
     return

@@ -69,7 +69,8 @@ public enum Spaces {
     ) as? Bool ?? true
     var phases: [[CGEvent]] = []
     for _ in 0 ..< count {
-      guard let swipe = events(direction: direction, naturalScrolling: naturalScrolling, travel: travel) else { return nil }
+      guard let swipe = events(direction: direction, naturalScrolling: naturalScrolling, travel: travel)
+      else { return nil }
 
       phases.append(contentsOf: swipe)
     }

@@ -17,7 +17,12 @@ private final class LaunchRecorder: @unchecked Sendable {
     openDefault: { url in recorder.record("default:\(url.absoluteString)"); return false },
   )
   let launch = Open.BrowserLaunch(environment: .testing)
-  let application = Open.TargetApplication(bundleIdentifier: "id", bundleName: "name", displayName: "display", path: "/Applications/Test.app")
+  let application = Open.TargetApplication(
+    bundleIdentifier: "id",
+    bundleName: "name",
+    displayName: "display",
+    path: "/Applications/Test.app"
+  )
   try await Open.System.Testing.$mock.withValue(mock) {
     try await launch.open("https://example.com", application: application)
     try await launch.open("https://example.com")
@@ -30,7 +35,12 @@ private final class LaunchRecorder: @unchecked Sendable {
   enum Failure: Error { case open }
   let mock = Open.System.Mock(open: { _, _ in throw Failure.open })
   let launch = Open.BrowserLaunch(environment: .testing)
-  let application = Open.TargetApplication(bundleIdentifier: "id", bundleName: "name", displayName: "display", path: "/app")
+  let application = Open.TargetApplication(
+    bundleIdentifier: "id",
+    bundleName: "name",
+    displayName: "display",
+    path: "/app"
+  )
   await Open.System.Testing.$mock.withValue(mock) {
     await #expect(throws: Failure.self) { try await launch.open("https://example.com", application: application) }
   }

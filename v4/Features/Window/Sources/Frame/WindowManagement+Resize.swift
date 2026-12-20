@@ -49,22 +49,24 @@ public extension WindowManagement {
       return nil
     }
 
-    return try await FrameOperation.FrameSettling(origin: frame.requested.origin, size: frame.requested.size).whenSettled(
-      sample: { compositorFrame(id: windowID, owner: pid) },
-      apply: {
-        try await accessibility.withApplication(processIdentifier: pid) { session in
-          guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == windowID,
-                try session.frame(of: window) == frame.requested, compositorFrame(id: windowID, owner: pid) == frame.requested
-          else {
-            log.notice("Resize chain: final window or frame verification failed")
-            return nil
-          }
+    return try await FrameOperation.FrameSettling(origin: frame.requested.origin, size: frame.requested.size)
+      .whenSettled(
+        sample: { compositorFrame(id: windowID, owner: pid) },
+        apply: {
+          try await accessibility.withApplication(processIdentifier: pid) { session in
+            guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == windowID,
+                  try session.frame(of: window) == frame.requested,
+                  compositorFrame(id: windowID, owner: pid) == frame.requested
+            else {
+              log.notice("Resize chain: final window or frame verification failed")
+              return nil
+            }
 
-          log.notice("Resize chain: final frame verified")
-          return frame.requested
-        }
-      },
-    )
+            log.notice("Resize chain: final frame verified")
+            return frame.requested
+          }
+        },
+      )
   }
 
   /// Resizes the specified edges of the active app's focused window by points
@@ -78,7 +80,12 @@ public extension WindowManagement {
     expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
-    let operation = try FrameOperation.Resize(change: change, direction: direction, distance: distance, constraint: constraint)
+    let operation = try FrameOperation.Resize(
+      change: change,
+      direction: direction,
+      distance: distance,
+      constraint: constraint
+    )
     return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility) { id, original, _ in
       guard expectedWindowID == nil || id == expectedWindowID else { return nil }
 
@@ -93,10 +100,14 @@ extension WindowManagement {
 
     var current = original
     for step in steps {
-      guard let operation = try? FrameOperation.Resize(change: step.change, direction: step.direction, distance: step.distance,
-                                                       constraint: .visibleArea(displays: displays, padding: step.padding)),
-        let next = operation.requestedFrame(for: current),
-        abs(next.width - current.width) + abs(next.height - current.height) == step.distance else { return nil }
+      guard let operation = try? FrameOperation.Resize(
+              change: step.change,
+              direction: step.direction,
+              distance: step.distance,
+              constraint: .visibleArea(displays: displays, padding: step.padding)
+            ),
+            let next = operation.requestedFrame(for: current),
+            abs(next.width - current.width) + abs(next.height - current.height) == step.distance else { return nil }
 
       current = next
     }

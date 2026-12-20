@@ -7,13 +7,22 @@ import Testing
 
 @MainActor
 struct LegacySystemKeyboardMigrationTests {
-  @Test(arguments: ["applicationWindows", "missionControl", "showDesktop", "showNotificationCenter", "fillAllOpenWindows", "minimizeAllOpenWindows"])
+  @Test(arguments: [
+    "applicationWindows",
+    "missionControl",
+    "showDesktop",
+    "showNotificationCenter",
+    "fillAllOpenWindows",
+    "minimizeAllOpenWindows"
+  ])
   func `reviewed system shortcut`(_ action: String) async throws {
     let app = try #require(NSWorkspace.shared.frontmostApplication)
     let bundle = try #require(app.bundleIdentifier)
     let json = """
-    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\(bundle)"]},"workflows":[
-      {"id":"w","name":"Action","commands":[{"systemCommand":{"kind":"\(action)","meta":{"id":"s","name":"Action","enabled":true}}}],
+    [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\(bundle)"]},\
+    "workflows":[
+      {"id":"w","name":"Action","commands":[{"systemCommand":{"kind":"\(action)","meta":{"id":"s","name":"Action",\
+    "enabled":true}}}],
        "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"d","modifiers":["@"]}]}}}
     ]}]}]
     """
@@ -59,9 +68,11 @@ struct LegacySystemKeyboardMigrationTests {
       """
     }
     let scoped = #""rule":{"allowedBundleIdentifiers":["org.example.Scoped"]},"#
-    let groups = [group("global", rule: "", action: "missionControl"),
-                  group("scoped", rule: scoped, action: "showDesktop"),
-                  group("peek", rule: "", action: "activateLastApplication", key: "a")]
+    let groups = [
+      group("global", rule: "", action: "missionControl"),
+      group("scoped", rule: scoped, action: "showDesktop"),
+      group("peek", rule: "", action: "activateLastApplication", key: "a")
+    ]
     let json = #"[{"id":"c","name":"Config","groups":[\#(groups.joined(separator: ","))]}]"#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }

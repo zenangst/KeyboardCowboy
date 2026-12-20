@@ -2,7 +2,11 @@
 import Foundation
 import Testing
 
-private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
+private let address = ConfigurationWriter.WorkflowAddress(
+  configurationID: "config",
+  groupID: "group",
+  workflowID: "workflow"
+)
 private let originalCommand = ConfigurationDocument.CommandRow(
   id: "existing", name: "Existing", isEnabled: false, kind: "future", content: .unsupported,
   legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#),
@@ -86,7 +90,12 @@ func `appending Dismiss Notification creates a manual step and follows activatio
 }
 
 private func snapshot(assigned: Bool = false) throws -> ConfigurationDocument {
-  var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: [originalCommand])
+  var workflow = ConfigurationDocument.Workflow(
+    id: "workflow",
+    name: "Workflow",
+    isEnabled: true,
+    commands: [originalCommand]
+  )
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])
   }

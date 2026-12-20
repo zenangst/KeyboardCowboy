@@ -21,7 +21,11 @@ import Testing
 @Test func previousAppTracksDistinctActivationsWithoutWindowHistory() {
   var history = PreviousWindowFocus.ApplicationHistory()
   let editor = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.editor", pid: 11, launchDate: Date())
-  let browser = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.browser", pid: 22, launchDate: Date())
+  let browser = PreviousWindowFocus.ApplicationHistory.Entry(
+    bundleID: "com.example.browser",
+    pid: 22,
+    launchDate: Date()
+  )
   #expect(history.previous == nil)
   history.record(editor)
   history.record(editor)

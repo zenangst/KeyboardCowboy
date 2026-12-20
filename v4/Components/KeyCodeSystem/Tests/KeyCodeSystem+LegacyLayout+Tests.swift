@@ -13,7 +13,11 @@ private struct LayoutRow: Decodable {
   ("ABC", 101), ("US", 101), ("Swedish-Pro", 103), ("Norwegian", 103),
 ])
 func matchesLegacyLayoutLabels(name: String, expectedRows: Int) throws {
-  let url = try #require(Bundle.module.url(forResource: "LegacyLayouts", withExtension: "json", subdirectory: "Fixtures"))
+  let url = try #require(Bundle.module.url(
+    forResource: "LegacyLayouts",
+    withExtension: "json",
+    subdirectory: "Fixtures"
+  ))
   let fixture = try JSONDecoder().decode([String: [LayoutRow]].self, from: Data(contentsOf: url))
   let rows = try #require(fixture[name])
   try #require(rows.count == expectedRows)
@@ -27,8 +31,10 @@ func matchesLegacyLayoutLabels(name: String, expectedRows: Int) throws {
     for (flags, label) in zip(modifiers, row.labels) {
       // v4 represents a key with no displayable translation as nil.
       let expected: String? = label.isEmpty ? nil : label
-      #expect(layout.displayValue(for: row.code, modifiers: flags) == expected,
-              "\(id), key code \(row.code), modifier flags \(flags.rawValue)")
+      #expect(
+        layout.displayValue(for: row.code, modifiers: flags) == expected,
+        "\(id), key code \(row.code), modifier flags \(flags.rawValue)"
+      )
     }
   }
 }
