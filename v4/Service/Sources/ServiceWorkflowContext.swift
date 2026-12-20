@@ -7,8 +7,7 @@ enum ServiceWorkflowContext {
   enum Failure: Error { case sourceChanged, secureSelection }
 
   static func documentVariables(_ value: String, references: Set<Command.ContextVariable>,
-                                selectedFile: () -> URL? = { nil }) -> [String: String]
-  {
+                                selectedFile: () -> URL? = { nil }) -> [String: String] {
     guard var url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
 
     let isDirectory = url.hasDirectoryPath || value.hasSuffix("/")
@@ -78,8 +77,7 @@ enum ServiceWorkflowContext {
         values[Command.ContextVariable.selectedText.rawValue] = selection
       }
       if references.contains(where: \.usesDocument), let window = try session.focusedWindow(),
-         let document = try? session.read(.document, of: window)
-      {
+         let document = try? session.read(.document, of: window) {
         let variables = documentVariables(document, references: references) {
           try? session.selectedFileURL(in: window)
         }

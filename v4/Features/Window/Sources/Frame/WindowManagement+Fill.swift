@@ -63,8 +63,7 @@ public extension WindowManagement {
 
     do {
       return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility,
-                                                    expectedWindowID: expectedWindowID)
-      { id, original, onScreen in
+                                                    expectedWindowID: expectedWindowID) { id, original, onScreen in
         let launchDate = point == nil ? nil : NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
         return fill.placement(in: processIdentifier, launchDate: launchDate, id: id, current: original, onScreen: onScreen, point: point)
       }

@@ -66,8 +66,7 @@ public extension ConfigurationFile {
 
   func stagingWrapperOpen(at address: ConfigurationWriter.WorkflowAddress, destination: URL,
                           layout: KeyCodeSystem.Layout.ShortcutLookup,
-                          registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self
-  {
+                          registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self {
     let workflow = try workflow(at: address)
     guard !workflow.hasExplicitActivation, let id = workflow.wrapperOpenIdentifier,
           let target = GuardedApplicationLaunch(identifier: id, savedURL: destination, registrations: registrations)
@@ -96,8 +95,7 @@ public extension ConfigurationFile {
     }
 
     public func isCurrent(registrations: (String) -> [GuardedApplicationLaunch.Registration],
-                          running: ([String]) -> [GuardedApplicationLaunch.Process]?) -> Bool
-    {
+                          running: ([String]) -> [GuardedApplicationLaunch.Process]?) -> Bool {
       let app = command.application
       let matches = registrations(app.bundleIdentifier)
       guard !FileManager.default.fileExists(atPath: original), let url = matches.first?.url, url.path == app.path,
@@ -110,8 +108,7 @@ public extension ConfigurationFile {
 
   func stagingRelocatedOpen(at address: ConfigurationWriter.WorkflowAddress, destination: URL,
                             layout: KeyCodeSystem.Layout.ShortcutLookup,
-                            registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self
-  {
+                            registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self {
     let workflow = try workflow(at: address)
     guard !workflow.hasExplicitActivation, let command = workflow.missingOrdinaryOpen,
           destination.isFileURL, GuardedApplicationLaunch(identifier: command.application.bundleIdentifier, savedURL: destination,
@@ -122,8 +119,7 @@ public extension ConfigurationFile {
   }
 
   private func stagingDestination(at address: ConfigurationWriter.WorkflowAddress, layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                  seed: ImportedKeyboardRoute) throws -> Self
-  {
+                                  seed: ImportedKeyboardRoute) throws -> Self {
     let id = address.workflowID
     var baseline = self
     baseline.requiresActivationReview = false
@@ -240,8 +236,7 @@ public extension ConfigurationDocument.CommandRow {
 
 extension ConfigurationDocument.Configuration {
   func modeLaunchRoute(_ id: String, mode: String, ownerID: String, owner: ConfigurationFile.ImportedKeyboardRoute,
-                       layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> ConfigurationFile.ImportedKeyboardRoute?
-  {
+                       layout: KeyCodeSystem.Layout.LegacyShortcutLookup) -> ConfigurationFile.ImportedKeyboardRoute? {
     let workflows = groups.lazy.flatMap(\.workflows)
     guard let workflow = workflows.first(where: { $0.id == id }), workflow.keyboardActivation == nil,
           workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
@@ -328,8 +323,7 @@ public struct GuardedApplicationLaunch: Equatable {
 
     /// A bundle-only scope names the wrapper, never the shared Safari host.
     public func matchesWebAppScope(_ route: ConfigurationFile.ImportedKeyboardRoute,
-                                   registrations: (String) -> [Registration], running: ([String]) -> [Process]?) -> Bool
-    {
+                                   registrations: (String) -> [Registration], running: ([String]) -> [Process]?) -> Bool {
       guard !route.allowedBundles.isEmpty, route.matchesScope(identifier),
             let target = GuardedApplicationLaunch(identifier: identifier, savedURL: nil, registrations: registrations),
             let snapshot = running([identifier]) else { return false }
@@ -397,8 +391,7 @@ public struct GuardedApplicationLaunch: Equatable {
   func press(_ command: Command.Application, generation: UUID, current: () -> UUID?,
              registrations: (String) -> [Registration], running: () -> [Process]?,
              deadline: ContinuousClock.Instant,
-             launchAndWait: (URL, Bool, ContinuousClock.Instant) async throws -> Process?) async throws -> Bool
-  {
+             launchAndWait: (URL, Bool, ContinuousClock.Instant) async throws -> Process?) async throws -> Bool {
     guard Self.supported(command), command.application.bundleIdentifier == identifier,
           URL(fileURLWithPath: command.application.path, isDirectory: true) == wrapper else { return false }
 
@@ -429,8 +422,7 @@ public struct GuardedApplicationLaunch: Equatable {
                               registrations: (String) -> [Registration], running: ([String]) -> [Process]?,
                               deadline: ContinuousClock.Instant,
                               tap: (ConfigurationFile.ImportedKeyboardRoute.Key) async throws -> Bool,
-                              launchAndWait: (URL, Bool, ContinuousClock.Instant) async throws -> Process?) async throws -> Outcome
-  {
+                              launchAndWait: (URL, Bool, ContinuousClock.Instant) async throws -> Process?) async throws -> Outcome {
     func valid() -> Bool { !Task.isCancelled && current(enabled) == generation && ContinuousClock.now < deadline }
     guard valid() else { return .stopped }
     guard enabled else { return .desktop }
@@ -460,8 +452,7 @@ public struct GuardedApplicationLaunch: Equatable {
   }
 
   static func plan(_ workflow: ConfigurationDocument.Workflow, layout: KeyCodeSystem.Layout.LegacyShortcutLookup)
-    -> (key: ConfigurationFile.ImportedKeyboardRoute.Key, apps: [Command.Application])?
-  {
+    -> (key: ConfigurationFile.ImportedKeyboardRoute.Key, apps: [Command.Application])? {
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial", [3, 5].contains(rows.count),
           Set(rows.map(\.id)).count == rows.count, !rows.contains(where: \.id.isEmpty) else { return nil }

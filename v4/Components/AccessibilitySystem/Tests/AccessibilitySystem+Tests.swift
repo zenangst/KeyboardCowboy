@@ -709,8 +709,7 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
           var matches: [AX.Element] = []
           do {
             try session.scanLabels(under: outline, includingRoot: false, role: .staticText, attribute: .textValue,
-                                   budget: .controlSearch)
-            { element, label in
+                                   budget: .controlSearch) { element, label in
               if label == "Target" { matches.append(element) }
             }
             if matches.count == 1, run == 0 || run == 1 && matches[0] == initialTarget || run == 2 && matches[0] != initialTarget {
@@ -2603,8 +2602,7 @@ func `focused selection requires one file in the focused window`(count: Int) asy
   let path = try await client.withApplication(processIdentifier: 42) { session in
     var visited: [String] = []
     let result = try session.firstElement(under: session.application, includingRoot: false,
-                                          missingChildren: .skipNoValueOrUnsupported)
-    { element in
+                                          missingChildren: .skipNoValueOrUnsupported) { element in
       let path = try session.read(.url, of: element).lastPathComponent
       visited.append(path)
       return path == "first" ? .prune : .match
@@ -2621,8 +2619,7 @@ func `focused selection requires one file in the focused window`(count: Int) asy
     _ = try await client.withApplication(processIdentifier: 42) { session in
       let result = try session.firstElement(under: session.application, includingRoot: false,
                                             missingChildren: .skipNoValueOrUnsupported,
-                                            budget: .init(maximumNodes: 1))
-      { _ in
+                                            budget: .init(maximumNodes: 1)) { _ in
         Issue.record("Visitor called beyond node budget")
         return .match
       }
@@ -2902,8 +2899,7 @@ func `rejected attribute batch requires separate label and children reads`(unrea
 @Test func `depth and elapsed budgets throw`() async throws {
   for (budget, operation) in [(AX.TraversalBudget(maximumDepth: 0), "traversalDepth"),
                               (AX.TraversalBudget(maximumNodes: 1), "traversalNodes"),
-                              (AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1)), "traversalDeadline")]
-  {
+                              (AX.TraversalBudget(elapsedLimit: .init(secondsComponent: 0, attosecondsComponent: 1)), "traversalDeadline")] {
     let client = AX.Client(makeTransport: { Fixture() })
     do {
       _ = try await client.withApplication(processIdentifier: 42) { session in

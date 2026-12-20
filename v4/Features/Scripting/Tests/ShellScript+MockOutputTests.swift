@@ -6,24 +6,24 @@ import Testing
 #if DEBUG
 private enum MockReadError: Error { case failed }
 
-  @Test func `nonzero exit preserves both streams and stops the next command`() throws {
-    let process = ShellScript.Builder(.testing).buildExecutable(at: URL(fileURLWithPath: "/fixture"), arguments: [])
-    let stdout = Data("output".utf8), stderr = Data("diagnostic".utf8)
-    let calls = TestResults()
-    let mock = ProcessSystem.Process.Mock(run: {
-      #expect(!calls.didRun)
-      calls.didRun = true
-    }, waitUntilExit: {}, terminationStatus: 23, readStandardOutput: { stdout }, readStandardError: { stderr })
-    do {
-      _ = try ProcessSystem.Process.Testing.$mock.withValue(mock) {
-        try ShellScript.Executor(.testing).execute([process, process])
-      }
-      Issue.record("Expected a nonzero exit")
-    } catch let error as ScriptProcessError {
-      #expect(error.status == 23 && error.stdout == stdout && error.stderr == stderr)
+@Test func `nonzero exit preserves both streams and stops the next command`() throws {
+  let process = ShellScript.Builder(.testing).buildExecutable(at: URL(fileURLWithPath: "/fixture"), arguments: [])
+  let stdout = Data("output".utf8), stderr = Data("diagnostic".utf8)
+  let calls = TestResults()
+  let mock = ProcessSystem.Process.Mock(run: {
+    #expect(!calls.didRun)
+    calls.didRun = true
+  }, waitUntilExit: {}, terminationStatus: 23, readStandardOutput: { stdout }, readStandardError: { stderr })
+  do {
+    _ = try ProcessSystem.Process.Testing.$mock.withValue(mock) {
+      try ShellScript.Executor(.testing).execute([process, process])
     }
-    #expect(calls.didRun)
+    Issue.record("Expected a nonzero exit")
+  } catch let error as ScriptProcessError {
+    #expect(error.status == 23 && error.stdout == stdout && error.stderr == stderr)
   }
+  #expect(calls.didRun)
+}
 
 @Test(arguments: ["empty", "invalid", "nil", "failure"])
 func scriptedProcessStreamsAreIndependent(route: String) async throws {

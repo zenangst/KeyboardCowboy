@@ -209,14 +209,12 @@ public enum InlineShellApproval {
 
       // A newly guardable continuation may expand eligibility, never an existing grant.
       if let prefixes = route.scopedScriptPrefixes, let excluded = entry.excludedBundles,
-         Set(excluded) == Set(route.excludedBundleIdentifiers ?? []).union(prefixes.keys)
-      {
+         Set(excluded) == Set(route.excludedBundleIdentifiers ?? []).union(prefixes.keys) {
         route.scopedScriptPrefixes = nil
         route.excludedBundleIdentifiers = excluded
       }
       if entry.fingerprint != nil, route.allowedBundles.isEmpty, route.guardedPrecedingKeys != nil,
-         let excluded = entry.excludedBundles, Set(excluded).isStrictSuperset(of: route.excludedBundleIdentifiers ?? [])
-      {
+         let excluded = entry.excludedBundles, Set(excluded).isStrictSuperset(of: route.excludedBundleIdentifiers ?? []) {
         route.excludedBundleIdentifiers = excluded
       }
       guard var review = keyboardReview(manual, route: route, routes: routes, document: document, address: address) else { continue }
@@ -287,15 +285,13 @@ public enum InlineShellApproval {
         usesLegacyDirectShell = false
         executableShellArguments = [path]
       } else if let payload = row.legacyPayload, let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
-                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8)
-      {
+                case let .inline(archivedSource) = archived.source, archivedSource.utf8.elementsEqual(source.utf8) {
         usesLegacyDirectShell = Command.Script.legacyDirectInlineArguments(source) != nil
       } else {
         usesLegacyDirectShell = false
       }
     } else if workflow.commands.count == 1, let script = row.reviewedAppleScriptFile,
-              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path)
-    {
+              case let .path(path) = script.source, let snapshot = try? AppleScript.CompiledFileSnapshot(at: path) {
       compiled = snapshot
       source = snapshot.path
       nonce = nil

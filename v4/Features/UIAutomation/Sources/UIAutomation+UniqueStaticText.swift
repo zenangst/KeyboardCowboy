@@ -46,8 +46,7 @@ public extension UIAutomation {
 
           if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
           if let focus = try session.focusedElementInApplication(),
-             try optional({ try session.read(.subrole, of: focus) }) == kAXSecureTextFieldSubrole as String
-          {
+             try optional({ try session.read(.subrole, of: focus) }) == kAXSecureTextFieldSubrole as String {
             return nil
           }
 

@@ -18,8 +18,7 @@ public extension AccessibilitySystem {
     public let application: Element
 
     convenience init(pid: Int32, transport: any Transport, timeout: Float,
-                     queue: DispatchQueue, request: Request) throws
-    {
+                     queue: DispatchQueue, request: Request) throws {
       try self.init(
         root: transport.application(pid),
         transport: transport,
@@ -30,8 +29,7 @@ public extension AccessibilitySystem {
     }
 
     init(root handle: Handle, transport: any Transport, timeout: Float,
-         queue: DispatchQueue, request: Request) throws
-    {
+         queue: DispatchQueue, request: Request) throws {
       self.transport = transport
       self.timeout = timeout
       self.queue = queue
@@ -116,27 +114,27 @@ public extension AccessibilitySystem {
     }
 
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      /// Diagnostic candidates only, not verified CG associations. A nil array
-      /// means the bridge is unavailable; nil entries mean individual lookups failed.
-      public func debugWindowIDCandidates() throws -> [CGWindowID?]? {
-        try debugWindowIDCandidates(resolving: windows)
-      }
+    /// Diagnostic candidates only, not verified CG associations. A nil array
+    /// means the bridge is unavailable; nil entries mean individual lookups failed.
+    public func debugWindowIDCandidates() throws -> [CGWindowID?]? {
+      try debugWindowIDCandidates(resolving: windows)
+    }
 
-      /// Returns unverified candidates in the supplied elements' order.
-      public func debugWindowIDCandidates(for windows: [Element]) throws -> [CGWindowID?]? {
-        try debugWindowIDCandidates(resolving: { windows })
-      }
+    /// Returns unverified candidates in the supplied elements' order.
+    public func debugWindowIDCandidates(for windows: [Element]) throws -> [CGWindowID?]? {
+      try debugWindowIDCandidates(resolving: { windows })
+    }
 
-      private func debugWindowIDCandidates(resolving windows: () throws -> [Element]) throws -> [CGWindowID?]? {
-        try checkpoint()
-        return try WindowID.withLookup { lookup in
-          try windows().map { window in
-            let id = try handle(for: window).native.flatMap(lookup)
-            try checkpoint()
-            return id
-          }
+    private func debugWindowIDCandidates(resolving windows: () throws -> [Element]) throws -> [CGWindowID?]? {
+      try checkpoint()
+      return try WindowID.withLookup { lookup in
+        try windows().map { window in
+          let id = try handle(for: window).native.flatMap(lookup)
+          try checkpoint()
+          return id
         }
       }
+    }
     #endif
 
     public func children(of element: Element) throws -> [Element] {
@@ -200,8 +198,7 @@ public extension AccessibilitySystem {
     /// `.submittedUnconfirmed` means the write may have taken effect but readback failed.
     public func selectSidebarRow(containing label: Element, in outline: Element, requireOffscreen: Bool = false,
                                  expectedRowIndex: Int? = nil, verify: () throws -> Void,
-                                 canSubmit: () throws -> Bool) throws -> SidebarSelectionResult
-    {
+                                 canSubmit: () throws -> Bool) throws -> SidebarSelectionResult {
       let list = try handle(for: outline)
       let name = kAXSelectedRowsAttribute
       guard let selection = try sidebarSelection(in: list) else { return .unsupported }
@@ -467,8 +464,7 @@ public extension AccessibilitySystem {
 
     /// The caller must independently verify the original document revision and authorization for this single effect.
     public func pressRowMenuText(_ value: String, in menu: Element, after source: RowMenuSource,
-                                 owns: (Element) throws -> Bool, isCurrent: () throws -> Bool) throws -> Bool
-    {
+                                 owns: (Element) throws -> Bool, isCurrent: () throws -> Bool) throws -> Bool {
       func target() throws -> Element? {
         guard try isCurrent(), try shownRowMenu(after: source, owns: owns) == menu else { return nil }
 
@@ -505,8 +501,7 @@ public extension AccessibilitySystem {
     /// The independent provider must throw on uncertainty; nil means confirmed absence. Never retry a partial change.
     func selectSettingsChoice(_ description: String, pane title: String, open: () throws -> Bool,
                               settingsWindow: () throws -> Element?, owns: (Element) throws -> Bool,
-                              isCurrent: () -> Bool) throws -> Bool
-    {
+                              isCurrent: () -> Bool) throws -> Bool {
       guard !title.isEmpty, !description.isEmpty, isCurrent(), let original = try focusedWindow(), try owns(original),
             try attachedSheets(of: original).isEmpty, let before = try uniqueWindowHandles(),
             try before.contains(handle(for: original)), try settingsWindow() == nil,
@@ -784,8 +779,7 @@ public extension AccessibilitySystem {
 
     /// Read-only. The provider must independently identify the requested profile's window and address field.
     public func matchesNewAddressField(after transition: AddressTransition, owns: (Element) throws -> Bool,
-                                       destination: () throws -> (transition: UUID, profile: UUID, window: Element, field: Element)?) throws -> Bool
-    {
+                                       destination: () throws -> (transition: UUID, profile: UUID, window: Element, field: Element)?) throws -> Bool {
       guard transition.source.queue === queue, try handle(for: application) == transition.source.application,
             let expected = try destination(), expected.transition == transition.id, expected.profile == transition.profile,
             let toolbar = try parent(of: expected.field) else { return false }
@@ -903,8 +897,7 @@ public extension AccessibilitySystem {
 
       var file: URL?
       _ = try firstElement(under: item, includingRoot: true, missingChildren: .skipNoValueOrUnsupported,
-                           budget: .init(maximumNodes: 32, maximumDepth: 5))
-      { node in
+                           budget: .init(maximumNodes: 32, maximumDepth: 5)) { node in
         guard let url = try toleratingMissing(.skipNoValueOrUnsupported, { try read(.url, of: node) }) else { return .descend }
         guard url.isFileURL, file == nil || file == url else {
           file = nil
@@ -1039,16 +1032,14 @@ public extension AccessibilitySystem {
       under root: Element, budget: TraversalBudget, matches: (Element) throws -> Bool,
     ) throws -> Element? {
       try traverse(under: root, includingRoot: true, missingValue: .fail, budget: budget,
-                   readChildrenBeforeVisit: .skipUnreadable)
-      { node, _ in
+                   readChildrenBeforeVisit: .skipUnreadable) { node, _ in
         try matches(node) ? .match(node) : .descend
       }
     }
 
     func firstLeaf(under root: Element, budget: TraversalBudget, matches: (Element) throws -> Bool) throws -> Element? {
       try traverse(under: root, includingRoot: true, missingValue: .fail, budget: budget,
-                   readChildrenBeforeVisit: .fail)
-      { node, isLeaf in
+                   readChildrenBeforeVisit: .fail) { node, isLeaf in
         try isLeaf && matches(node) ? .match(node) : .descend
       }
     }
@@ -1059,8 +1050,7 @@ public extension AccessibilitySystem {
 
     /// Batch the first required attribute with children. Never request AXValue on unrelated roles.
     public func scanLabels(under root: Element, includingRoot: Bool, role: Role?, attribute: Attribute<String>,
-                           budget: TraversalBudget, visibleRowsOnly: Bool = false, visit: (Element, String) throws -> Void) throws
-    {
+                           budget: TraversalBudget, visibleRowsOnly: Bool = false, visit: (Element, String) throws -> Void) throws {
       let started = ContinuousClock.now
       var count = 0
       let name = role == nil ? attribute.name : kAXRoleAttribute
@@ -1168,8 +1158,7 @@ public extension AccessibilitySystem {
             prefetched = try elementHandles(kAXChildrenAttribute, of: node)
           } catch let failure as Failure
             where readChildrenBeforeVisit == .skipUnreadable
-            && failure.kind != .traversalLimitReached && failure.kind != .expiredScope
-          {
+            && failure.kind != .traversalLimitReached && failure.kind != .expiredScope {
             try checkpoint()
             continue
           }

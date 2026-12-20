@@ -357,8 +357,7 @@ func `scoped web app checks the pinned instance again after the menu`(_ scenario
   var launches = 0
   let deadline = ContinuousClock.now + .seconds(scenario == "expired" ? -1 : 5)
   let accepted = try await app.press(command, generation: generation, current: { active }, registrations: registrations,
-                                     running: { scenario == "unavailable" ? nil : processes }, deadline: deadline)
-  { url, activates, limit in
+                                     running: { scenario == "unavailable" ? nil : processes }, deadline: deadline) { url, activates, limit in
     launches += 1
     #expect(url == wrapper && activates == !background && limit == deadline)
     if scenario == "reenabled" { active = UUID() }

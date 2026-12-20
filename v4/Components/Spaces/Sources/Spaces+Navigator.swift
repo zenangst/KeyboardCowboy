@@ -87,8 +87,7 @@ public extension Spaces {
 
     /// Dock moves require target validation but no pointer hit test.
     public func moveWindow(_ window: CGWindowID, toDesktop number: Int,
-                           dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil) async throws -> Bool
-    {
+                           dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil) async throws -> Bool {
       guard !moving else { throw Failure.busy }
       guard Spaces.compatibility.windowMove != .unsupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
       guard let destination = start.route(toDesktop: number)?.id else { throw Failure.desktopNotFound }
@@ -103,6 +102,7 @@ public extension Spaces {
 
         return try await moveByDragging(window, from: start, to: destination, dragPoint: dragPoint)
       }
+
       // A timeout after submission is not permission to drag the window again.
       moving = true
       defer { moving = false }
@@ -139,8 +139,7 @@ public extension Spaces {
     }
 
     private func moveByDragging(_ window: CGWindowID, from start: Snapshot, to destination: UInt64,
-                                dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?) async throws -> Bool
-    {
+                                dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?) async throws -> Bool {
       moving = true
       defer { moving = false }
       try Task.checkCancellation()
@@ -185,8 +184,7 @@ public extension Spaces {
     }
 
     private func moveByPointer(_ window: CGWindowID, at point: CGPoint, frame: CGRect, gesture: Bool, keys: [CGEvent],
-                               from start: Snapshot, to destination: UInt64) async throws
-    {
+                               from start: Snapshot, to destination: UInt64) async throws {
       var display = CGDirectDisplayID()
       var count: UInt32 = 0
       guard CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count == 1 else { throw Failure.dragPointUnavailable }
@@ -248,6 +246,7 @@ public extension Spaces {
       }
       try Task.checkCancellation()
       guard end.displayID == start.displayID, end.currentID == destination else { throw Failure.destinationNotReached }
+
       return !recordsHistory || history.recordJump(from: start, to: end, expectedID: destination)
     }
 

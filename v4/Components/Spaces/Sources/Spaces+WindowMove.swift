@@ -23,8 +23,7 @@ extension Spaces.Navigator {
   }
 
   static func withDockDrag(_ window: CGWindowID, send: @escaping (Int32, CGWindowID) -> Void,
-                           jump: () async throws -> Void) async throws
-  {
+                           jump: () async throws -> Void) async throws {
     try Task.checkCancellation()
     guard releaseDockDrag == nil else { throw Failure.busy }
 
@@ -54,8 +53,7 @@ extension Spaces.Navigator {
   }
 
   static func dragWindow(at point: CGPoint, dx: CGFloat, gesture: Bool = false, signature: Int64, pointer: () -> CGPoint?, post: (CGEvent) -> Void,
-                         grabbed: (CGFloat) -> Bool, jump: () async throws -> Void) async throws
-  {
+                         grabbed: (CGFloat) -> Bool, jump: () async throws -> Void) async throws {
     func mouse(_ type: CGEventType, _ position: CGPoint) throws -> CGEvent {
       guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: position, mouseButton: .left)
       else { throw Failure.unavailable }

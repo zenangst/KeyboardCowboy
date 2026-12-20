@@ -20,8 +20,7 @@ final class NavigationMacroPanel: NSPanel {
   var onDismiss: (() -> Void)?
 
   static func present(_ controls: NavigationMacros, remove: Bool, app: NSRunningApplication,
-                      windowID: CGWindowID, current: @escaping () -> Bool) async throws -> NavigationMacroPanel?
-  {
+                      windowID: CGWindowID, current: @escaping () -> Bool) async throws -> NavigationMacroPanel? {
     guard let bundle = app.bundleIdentifier, let date = app.launchDate, current() else { return nil }
 
     let target = WindowFocusTarget(id: windowID, pid: app.processIdentifier, launchDate: date)

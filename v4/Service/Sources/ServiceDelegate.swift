@@ -76,7 +76,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      if runSmokeIfRequested(arguments) { return }
+    if runSmokeIfRequested(arguments) { return }
     #endif
     RunDiagnostics.active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))
     let version = ipcState.withLock { $0.status.serviceVersion }

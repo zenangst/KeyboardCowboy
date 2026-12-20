@@ -356,8 +356,7 @@ final class ModifierRemapRuntime {
         guard !Task.isCancelled, needsBindingRefresh, isOptedIn, let snapshot else { return }
 
         if !keyboard.isRemappingTapEnabled,
-           snapshot.document.workflowHold?.isEnabled == true || ModifierRemapInput.supportedRule(in: snapshot.document) != nil
-        {
+           snapshot.document.workflowHold?.isEnabled == true || ModifierRemapInput.supportedRule(in: snapshot.document) != nil {
           escapeSuspended = true
           continue
         }
@@ -406,8 +405,7 @@ final class ModifierRemapRuntime {
       pauseAndDrain("Could not apply the saved modifier remap")
     }
     if needsBindingRefresh, sessionReady, activationBlocker == nil,
-       keyboard.isRemappingTapEnabled || (rule == nil && latest.document.workflowHold?.isEnabled != true)
-    {
+       keyboard.isRemappingTapEnabled || (rule == nil && latest.document.workflowHold?.isEnabled != true) {
       needsBindingRefresh = false
       restoreKeyboardBindings?()
     }

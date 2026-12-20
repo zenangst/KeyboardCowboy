@@ -172,8 +172,7 @@ final class PhysicalMacroDrafts {
 
   init(current: @escaping () -> Context?, observeFocus: @escaping () -> FocusObservation?,
        observedTermination: @escaping () -> ProcessTermination? = { nil },
-       commandPermissions: @escaping () -> Permissions = { [:] })
-  {
+       commandPermissions: @escaping () -> Permissions = { [:] }) {
     self.observeFocus = observeFocus
     self.observedTermination = observedTermination
     self.commandPermissions = commandPermissions
@@ -390,8 +389,7 @@ final class PhysicalMacroDrafts {
   }
 
   func simulate(_ authorization: Authorization, wait: (Duration) async throws -> Void,
-                perform: (Effect) async throws -> Bool) async throws -> Bool
-  {
+                perform: (Effect) async throws -> Bool) async throws -> Bool {
     guard let plan = playback, plan.phase == .authorized(authorization) else { return false }
 
     func pair(_ stroke: MacroSession.Stroke, from request: CommandRequest?) async throws -> Bool {

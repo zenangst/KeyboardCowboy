@@ -103,6 +103,7 @@ enum ApplicationSpaceOpen {
     try Task.checkCancellation()
     let current = NSWorkspace.shared.frontmostApplication
     guard current == source || current == app else { return .unconfirmed }
+
     log.info("Reached application window's Space before activation.")
 
     if let target {

@@ -267,8 +267,7 @@ extension DetailSplit {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               } else if case let .script(script) = command.content,
-                        (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil
-              {
+                        (command.inlineShellRevision != nil && script.kind == .shellScript) || command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil {
                 ShellReviewButton(revision: revision, command: command)
                   .disabled(draft != nil || isSaving)
               }

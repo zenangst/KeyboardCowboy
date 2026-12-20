@@ -47,8 +47,7 @@ public extension HostInput {
       if let focus {
         guard try session.matchesTextFocus(focus, in: window) else { throw GuardedTextFailure.focusChanged }
       } else if let field = try session.focusedElementInApplication(),
-                (try? session.read(.subrole, of: field)) == kAXSecureTextFieldSubrole as String
-      {
+                (try? session.read(.subrole, of: field)) == kAXSecureTextFieldSubrole as String {
         throw GuardedTextFailure.secureInput
       }
     }

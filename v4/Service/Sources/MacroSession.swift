@@ -116,8 +116,7 @@ final class MacroSession {
   }
 
   func play(_ stroke: Stroke, iterations: Int = 1, wait: (Duration) async throws -> Void,
-            perform: (Step) async throws -> Bool) async throws -> Bool
-  {
+            perform: (Step) async throws -> Bool) async throws -> Bool {
     guard let id = start(.playing) else { return false }
 
     defer { if token == id { cancel() } }

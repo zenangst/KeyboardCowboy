@@ -12,8 +12,7 @@ extension AccessibilitySystem.Session {
 
     /// A change count and matching bytes alone cannot identify the writer.
     func matches(currentProcess: () -> SearchTransition.Process?, isCurrent: () -> Bool,
-                 version: () -> Version?, receipt: () -> Receipt?, utf8Items: () -> [Data]?) -> Bool
-    {
+                 version: () -> Version?, receipt: () -> Receipt?, utf8Items: () -> [Data]?) -> Bool {
       func owned() -> Bool {
         guard isCurrent(), let process = currentProcess(), process == source,
               let evidence = receipt(), evidence.request == id, evidence.writer == source, evidence.version == expected,

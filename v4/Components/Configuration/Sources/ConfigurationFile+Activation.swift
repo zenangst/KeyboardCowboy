@@ -163,8 +163,7 @@ public extension ConfigurationFile {
             reviewedLayoutConversion: workflow.reviewedLayoutConversion,
           )
           if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
-             !workflow.commands.contains(where: \.hasConflictingIdentity)
-          {
+             !workflow.commands.contains(where: \.hasConflictingIdentity) {
             let support = executionSupport(for: workflow)
             if workflow.importedKeyboardRoute?.modeLaunch != nil {
               keyboardOnly.append(row)

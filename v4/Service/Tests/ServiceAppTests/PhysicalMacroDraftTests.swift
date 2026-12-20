@@ -899,8 +899,7 @@ struct PhysicalMacroDraftTests {
     let drafts = fixture.makeDrafts()
     let origin = fixture.target
     for invalid in [origin.replacingWindow(with: 0), .init(id: origin.id, pid: 0, launchDate: origin.launchDate),
-                    .init(id: origin.id, pid: origin.pid, launchDate: nil)]
-    {
+                    .init(id: origin.id, pid: origin.pid, launchDate: nil)] {
       fixture.target = invalid
       #expect(drafts.stage(.create(original), at: right) == nil)
     }

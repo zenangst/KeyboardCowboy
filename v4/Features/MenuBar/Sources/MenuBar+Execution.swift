@@ -158,8 +158,7 @@ public enum MenuBar {
             if let value, token.matches(value) {
               // An app menu can start with the complete name of a later top-level menu.
               if firstChildFallbackOnly, ancestors.isEmpty, tokens.count > 1,
-                 case let .menuItem(name) = token, value != name
-              {
+                 case let .menuItem(name) = token, value != name {
                 if firstPrefix == nil { firstPrefix = item }
                 continue
               }

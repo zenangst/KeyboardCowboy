@@ -24,8 +24,7 @@ extension ConfigurationFile {
     let workflowDigest: Data
 
     init(globalFallback: GlobalFallback?, sourceID: String, original: String, destination: String, code: Int,
-         output: Bool, layoutDigest: Data, workflowDigest: Data)
-    {
+         output: Bool, layoutDigest: Data, workflowDigest: Data) {
       self.globalFallback = globalFallback
       self.sourceID = sourceID
       self.original = original
@@ -45,8 +44,7 @@ extension ConfigurationFile {
   }
 
   public func previewLayoutConversion(at address: ConfigurationWriter.WorkflowAddress, sourceID: String,
-                                      source: KeyCodeSystem.Layout.ShortcutLookup, target: KeyCodeSystem.Layout.ShortcutLookup) throws -> LayoutPreview
-  {
+                                      source: KeyCodeSystem.Layout.ShortcutLookup, target: KeyCodeSystem.Layout.ShortcutLookup) throws -> LayoutPreview {
     let before = legacyKeyboardRoutes(layout: target, requireMarker: true)
     let (conversion, signature, bundle) = try layoutCandidate(at: address, sourceID: sourceID, source: source, target: target, before: before)
     let fallback = conversion.globalFallback
@@ -88,8 +86,7 @@ extension ConfigurationFile {
   /// Keep large workflow and route temporaries out of the compiler's call stack.
   @inline(never) private func layoutCandidate(at address: ConfigurationWriter.WorkflowAddress, sourceID: String,
                                               source: KeyCodeSystem.Layout.ShortcutLookup, target: KeyCodeSystem.Layout.ShortcutLookup,
-                                              before: [String: ImportedKeyboardRoute]) throws -> (LayoutConversion, KeyboardTriggers.Signature?, String?)
-  {
+                                              before: [String: ImportedKeyboardRoute]) throws -> (LayoutConversion, KeyboardTriggers.Signature?, String?) {
     let workflow = try workflow(at: address)
     guard workflow.reviewedLayoutConversion == nil, workflow.importedKeyboardRoute == nil,
           let input = workflow.singleInput, !sourceID.isEmpty else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
@@ -122,8 +119,7 @@ extension ConfigurationFile {
        let owner = before.first(where: { _, route in
          route.replacement != nil && route.keys.count == 1 && route.keys.first?.signature == signature &&
            route.allowedBundles.isEmpty && route.excludedBundleIdentifiers == nil
-       }), let global = configurations.first?.groups.flatMap(\.workflows).first(where: { $0.id == owner.key })
-    {
+       }), let global = configurations.first?.groups.flatMap(\.workflows).first(where: { $0.id == owner.key }) {
       fallback = try .init(id: global.id, name: global.name, bundle: bundle, digest: global.conversionDigest())
     }
     let conversion = try LayoutConversion(globalFallback: fallback, sourceID: sourceID, original: label, destination: destination, code: code, output: output,
@@ -132,8 +128,7 @@ extension ConfigurationFile {
   }
 
   @inline(never) private func expectedLayoutRoutes(at address: ConfigurationWriter.WorkflowAddress, conversion: LayoutConversion,
-                                                   before: [String: ImportedKeyboardRoute], blockers: inout [String]) throws -> [String: ImportedKeyboardRoute]
-  {
+                                                   before: [String: ImportedKeyboardRoute], blockers: inout [String]) throws -> [String: ImportedKeyboardRoute] {
     let workflow = try workflow(at: address)
     let route = workflow.importedKeyboardRoute
     if route?.allowedBundles.count != 1 || (conversion.output ? route?.usesPlaybackEdges != true : workflow.originalMenuBar == nil) {
@@ -146,8 +141,7 @@ extension ConfigurationFile {
   }
 
   @inline(never) private func archivedConflicts(at address: ConfigurationWriter.WorkflowAddress, target: KeyCodeSystem.Layout.ShortcutLookup,
-                                                signature: KeyboardTriggers.Signature?, bundle: String?, fallback: LayoutConversion.GlobalFallback?) -> Set<String>
-  {
+                                                signature: KeyboardTriggers.Signature?, bundle: String?, fallback: LayoutConversion.GlobalFallback?) -> Set<String> {
     let compiler = KeyboardTriggers.Compiler(lookup: target.triggerKeyCode)
     var conflicts = Set<String>()
     // A losing archived claim may not appear in either proposal map.

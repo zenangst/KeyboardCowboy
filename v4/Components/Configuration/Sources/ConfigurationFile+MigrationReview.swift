@@ -58,8 +58,7 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress, commandID: String,
     registrations: (String) -> [GuardedApplicationLaunch.Registration] = { _ in [] },
   ) throws
-    -> ConfigurationDocument.CommandRow.MigrationReview?
-  {
+    -> ConfigurationDocument.CommandRow.MigrationReview? {
     guard Self.hasUniqueWorkflow(at: address, in: self) else { throw MigrationReviewError.ambiguousIdentity }
 
     let commands = try workflow(at: address).commands

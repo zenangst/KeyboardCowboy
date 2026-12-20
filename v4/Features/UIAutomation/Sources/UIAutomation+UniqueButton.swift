@@ -126,8 +126,7 @@ extension UIAutomation {
   static let controlLog = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
 
   static func controlSearch(_ client: AccessibilitySystem.Client, pid: pid_t,
-                            operation: @escaping @Sendable (AccessibilitySystem.Session) throws -> Bool) async throws -> Bool
-  {
+                            operation: @escaping @Sendable (AccessibilitySystem.Session) throws -> Bool) async throws -> Bool {
     do {
       return try await client.withApplication(processIdentifier: pid, operation)
     } catch let error as ButtonFailure {

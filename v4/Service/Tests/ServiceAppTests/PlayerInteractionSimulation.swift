@@ -38,8 +38,7 @@ enum PlayerInteractionSimulation {
   }
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, observe: (String) -> State?,
-                       focusedHit: (CGPoint) -> Player?, query: (String) -> [Item]?, perform: (Effect) -> Bool) -> Bool
-  {
+                       focusedHit: (CGPoint) -> Player?, query: (String) -> [Item]?, perform: (Effect) -> Bool) -> Bool {
     let rows = workflow.commands
     guard workflow.isEnabled, workflow.execution == "serial", rows.count == 6, rows.allSatisfy(\.isEffectivelyEnabled),
           Set(rows.map(\.id)).count == rows.count,

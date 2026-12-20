@@ -41,8 +41,7 @@ public extension Command {
             quote = next
             quoted = true
           } else if next == "\\", quote != "'", let escaped = input.first,
-                    quote == nil || "\\\"$`\n".contains(escaped)
-          {
+                    quote == nil || "\\\"$`\n".contains(escaped) {
             input.removeFirst()
             if escaped == "\n" { continue }
             quoted = true

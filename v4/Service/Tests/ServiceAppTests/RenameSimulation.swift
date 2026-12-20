@@ -41,8 +41,7 @@ final class RenameSimulation {
   init(review: Review) { self.review = review }
 
   func run(_ workflow: ConfigurationDocument.Workflow, current: () -> Review?, observe: () -> Observation?,
-           now: () -> Duration, approvedSession: () -> Session?, perform: (Effect) -> Bool) -> Bool
-  {
+           now: () -> Duration, approvedSession: () -> Session?, perform: (Effect) -> Bool) -> Bool {
     guard let review else { return false }
 
     self.review = nil

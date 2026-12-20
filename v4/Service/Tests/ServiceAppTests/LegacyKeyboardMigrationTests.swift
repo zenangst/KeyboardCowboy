@@ -4254,8 +4254,7 @@ struct LegacyKeyboardMigrationTests {
                      run: { _, _ in Issue.record("Unexpected queued playback") },
                      runMatchedMenu: { _, _ in Issue.record("Unexpected queued playback") })
     for (key, type, repeating) in [(first, CGEventType.keyDown, false), (first, .keyUp, false),
-                                   (last, .keyDown, false), (last, .keyDown, true), (last, .keyUp, false)]
-    {
+                                   (last, .keyDown, false), (last, .keyDown, true), (last, .keyUp, false)] {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.keyCode, keyDown: type == .keyDown))
       event.flags = .init(rawValue: key.flags)
       event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)

@@ -46,8 +46,7 @@ enum EditorChangeSimulation {
 
   static func simulate(_ workflow: ConfigurationDocument.Workflow, line: () -> Line?,
                        hit: (CGPoint) -> Hit?, menu: () throws -> Menu?, query: (String) throws -> [Item]?,
-                       perform: (Effect) -> Bool) rethrows -> Bool
-  {
+                       perform: (Effect) -> Bool) rethrows -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial" || workflow.execution == "concurrent",
           (2 ... 3).contains(commands.count), case let .mouse(mouse) = commands[0].content,
@@ -146,8 +145,7 @@ enum EditorChangeSimulation {
   }
 
   @MainActor static func simulateBookmark(_ workflow: ConfigurationDocument.Workflow, layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                          observe: () -> BookmarkState?, hit: (CGPoint) -> Hit?, perform: (BookmarkEffect) -> Bool) -> Bool
-  {
+                                          observe: () -> BookmarkState?, hit: (CGPoint) -> Hit?, perform: (BookmarkEffect) -> Bool) -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     let tail = Array(commands.suffix(3))
     func plain(_ meta: Command.Metadata) -> Bool { meta.notification == nil && meta.variableName == nil }

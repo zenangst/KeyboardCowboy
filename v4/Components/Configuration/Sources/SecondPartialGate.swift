@@ -21,8 +21,7 @@ final class SecondPartialGate {
   private var finished = false
 
   init?(_ workflow: ConfigurationDocument.Workflow, rules: [KeyboardTriggers.Rule],
-        layout: KeyCodeSystem.Layout.ShortcutLookup, review: Review)
-  {
+        layout: KeyCodeSystem.Layout.ShortcutLookup, review: Review) {
     guard workflow.isEnabled, review.workflowID == workflow.id, review.layout == layout.fingerprint,
           let trigger = workflow.trigger, let milliseconds = workflow.legacyLeaderDelay, milliseconds > 0 else { return nil }
 
@@ -62,8 +61,7 @@ final class SecondPartialGate {
   }
 
   func receive(_ key: KeyboardTriggers.Signature, at time: Duration, review current: Review?,
-               repeating: Bool = false) -> KeyboardTriggers.SequenceMatch
-  {
+               repeating: Bool = false) -> KeyboardTriggers.SequenceMatch {
     let index = session.pendingChordCount
     guard !finished, !Task.isCancelled, current == review, !repeating, time >= .zero,
           index < path.count, key == path[index]

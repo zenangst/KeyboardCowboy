@@ -19,8 +19,7 @@ public struct ConfigurationFile: Codable, Sendable {
   public private(set) var migratedLayerSource: UInt16?
 
   public mutating func importHeldKeyBindings(source: UInt16, bindings: [(input: UInt16, output: UInt16)], enabled: Bool,
-                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws
-  {
+                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws {
     guard migratedLayerSource == nil, !bindings.isEmpty,
           let configuration = Self.uniqueIndex(configurationID, in: configurations),
           let group = Self.uniqueIndex(groupID, in: configurations[configuration].groups)

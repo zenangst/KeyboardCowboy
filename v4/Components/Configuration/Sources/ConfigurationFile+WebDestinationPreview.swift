@@ -51,16 +51,14 @@ extension ConfigurationFile {
   /// Preview never returns a savable configuration.
   public func previewWebDestination(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL,
                                     layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                    registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> WebDestinationPreview
-  {
+                                    registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> WebDestinationPreview {
     try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations).preview
   }
 
   /// Recheck the selected wrapper and all owners on confirmation. Keep the original workflow intact.
   public func stagingWebShortcutCopy(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL, expectedHandler: String,
                                      layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                     registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self
-  {
+                                     registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> Self {
     let review = try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
     guard review.preview.candidate == expectedHandler, let staged = review.staged else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
@@ -69,8 +67,7 @@ extension ConfigurationFile {
 
   private func webCopyReview(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL,
                              layout: KeyCodeSystem.Layout.ShortcutLookup,
-                             registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> (preview: WebDestinationPreview, staged: Self?)
-  {
+                             registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> (preview: WebDestinationPreview, staged: Self?) {
     var result = try webClaims(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
     guard result.matchesManifest, result.exactClaims.isEmpty, result.unresolved == 0,
           var probe = try replacementCopy(at: address, wrapper: wrapper, id: result.candidate),
@@ -94,8 +91,7 @@ extension ConfigurationFile {
   /// Release the large workflow and route temporaries before entering the compiler on a worker stack.
   @inline(never) private func webClaims(at address: ConfigurationWriter.WorkflowAddress, wrapper: URL,
                                         layout: KeyCodeSystem.Layout.ShortcutLookup,
-                                        registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> WebDestinationPreview
-  {
+                                        registrations: (String) -> [GuardedApplicationLaunch.Registration]) throws -> WebDestinationPreview {
     let workflow = try workflow(at: address)
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     guard let config = configurations.first(where: { $0.id == address.configurationID }),
@@ -174,8 +170,7 @@ extension ConfigurationFile {
   }
 
   @inline(never) private mutating func stageJointRoute(_ workflowID: String, id: String, proposals: [String: ImportedKeyboardRoute],
-                                                       expected: inout [String: ImportedKeyboardRoute]) -> Bool
-  {
+                                                       expected: inout [String: ImportedKeyboardRoute]) -> Bool {
     guard let route = proposals[workflowID], route.leaderKey == true, route.keys.count == 2,
           expected.values.contains(where: { $0.leaderKey == true && $0.allowedBundles.contains(id) && $0.matchesScope(id) &&
               $0.keys.first?.signature == route.keys[0].signature && $0.requiredSharedPrecedingKey == route.requiredSharedPrecedingKey

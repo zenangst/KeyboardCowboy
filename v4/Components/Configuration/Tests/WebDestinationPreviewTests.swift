@@ -10,8 +10,7 @@ import Testing
   #expect(app.coversHTTPS("https://example.invalid/inbox/items?q=1"))
   for value in ["http://example.invalid/inbox/", "https://example.invalid.other/inbox/", "https://www.example.invalid/inbox/",
                 "https://example.invalid:8080/inbox/", "https://user@example.invalid/inbox/", "https://example.invalid/inbox2/",
-                "https://example.invalid/inbox/../other", "https://example.invalid/inbox/%2E%2e/other"]
-  {
+                "https://example.invalid/inbox/../other", "https://example.invalid/inbox/%2E%2e/other"] {
     #expect(!app.coversHTTPS(value))
   }
 }

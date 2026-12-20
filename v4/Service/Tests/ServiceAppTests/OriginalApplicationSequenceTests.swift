@@ -12,64 +12,63 @@ import Testing
 
 @MainActor
 struct OriginalApplicationSequenceTests {
-    @Test(arguments: ["same", "changed", "repeat", "scope", "submit"])
-    func `reopen and key requires the same focused window`(scenario: String) async throws {
-      let app = try #require(NSWorkspace.shared.runningApplications.first { app in
-        guard let id = app.bundleIdentifier, app.launchDate != nil, app.isFinishedLaunching,
-              app.bundleURL?.pathExtension == "app", app.processIdentifier != getpid() else { return false }
+  @Test(arguments: ["same", "changed", "repeat", "scope", "submit"])
+  func `reopen and key requires the same focused window`(scenario: String) async throws {
+    let app = try #require(NSWorkspace.shared.runningApplications.first { app in
+      guard let id = app.bundleIdentifier, app.launchDate != nil, app.isFinishedLaunching,
+            app.bundleURL?.pathExtension == "app", app.processIdentifier != getpid() else { return false }
 
-        return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1
-      })
-      let id = try #require(app.bundleIdentifier)
-      let path = try #require(app.bundleURL?.path)
-      let encoded = try String(decoding: JSONEncoder().encode(path), as: UTF8.self)
-      let json = #"""
-      [{"id":"c","name":"Test","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(scenario == "scope" ? "org.example.Other" : id)"]},"workflows":[
-        {"id":"pair","name":"Reopen","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":\#(scenario == "repeat"),"shortcuts":[{"key":"1","modifiers":["~"]}]}},
-         "commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"\#(id)","bundleName":"Target","displayName":"Target","path":\#(encoded)},"meta":{"id":"open","name":"Open","enabled":true}}},
-         {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(scenario == "submit" ? "↩" : "1")","modifiers":["r$"]}]}}},"meta":{"id":"key","name":"","enabled":true}}}]}
-      ]}]}]
-      """#
-      let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-      try Data(json.utf8).write(to: url, options: .withoutOverwriting)
-      defer { try? FileManager.default.removeItem(at: url) }
-      let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-      var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+      return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1
+    })
+    let id = try #require(app.bundleIdentifier)
+    let path = try #require(app.bundleURL?.path)
+    let encoded = try String(decoding: JSONEncoder().encode(path), as: UTF8.self)
+    let json = #"""
+    [{"id":"c","name":"Test","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["\#(scenario == "scope" ? "org.example.Other" : id)"]},"workflows":[
+      {"id":"pair","name":"Reopen","execution":"serial","trigger":{"keyboardShortcuts":{"allowRepeat":\#(scenario == "repeat"),"shortcuts":[{"key":"1","modifiers":["~"]}]}},
+       "commands":[{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"\#(id)","bundleName":"Target","displayName":"Target","path":\#(encoded)},"meta":{"id":"open","name":"Open","enabled":true}}},
+       {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"\#(scenario == "submit" ? "↩" : "1")","modifiers":["r$"]}]}}},"meta":{"id":"key","name":"","enabled":true}}}]}
+    ]}]}]
+    """#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(json.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    if !["same", "changed"].contains(scenario) {
       #expect(!file.hasImportedKeyboardRoutes)
-      try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
-      if !["same", "changed"].contains(scenario) {
-        #expect(!file.hasImportedKeyboardRoutes)
-        return
-      }
-      let doc = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
-      #expect(doc.file?.approvedImportedKeyboardRoutes(layout: layout)["pair"]?.reopenPath == path)
-      var calls: [String] = []
-      let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, focusedButtonWindow: { target in
-        .init(id: scenario == "changed" && !calls.isEmpty ? 2 : 1, pid: target.processIdentifier, launchDate: target.launchDate)
-      }, postKeyboardSequence: { sequence, _, target in
-        #expect(target == app)
-        calls.append(sequence.meta.id)
-        return true
-      }, launchForMenu: { command in
-        calls.append(command.meta.id)
-        return app
-      }, openEditor: { Issue.record("Unexpected editor") })
-      defer { runner.stop() }
-      runner.loadConfiguration(doc)
-      do {
-        _ = try await runner.run("pair", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
-      } catch {
-        #expect(scenario == "changed")
-      }
-      #expect(calls == (scenario == "changed" ? ["open"] : ["open", "key"]))
+      return
     }
+    let doc = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(JSONEncoder().encode(file))).document
+    #expect(doc.file?.approvedImportedKeyboardRoutes(layout: layout)["pair"]?.reopenPath == path)
+    var calls: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, canPost: { true }, focusedButtonWindow: { target in
+      .init(id: scenario == "changed" && !calls.isEmpty ? 2 : 1, pid: target.processIdentifier, launchDate: target.launchDate)
+    }, postKeyboardSequence: { sequence, _, target in
+      #expect(target == app)
+      calls.append(sequence.meta.id)
+      return true
+    }, launchForMenu: { command in
+      calls.append(command.meta.id)
+      return app
+    }, openEditor: { Issue.record("Unexpected editor") })
+    defer { runner.stop() }
+    runner.loadConfiguration(doc)
+    do {
+      _ = try await runner.run("pair", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), matchedApplication: app)
+    } catch {
+      #expect(scenario == "changed")
+    }
+    #expect(calls == (scenario == "changed" ? ["open"] : ["open", "key"]))
+  }
 
-    @Test(arguments: ["switchSpace", "waitForAppToLaunch"], ["fn", "^"])
-    func `shared open then menu requires a serial handoff to the saved application`(modifier: String, prefix: String) async throws
-    {
-      let apps = NSWorkspace.shared.runningApplications.filter { $0.launchDate != nil && $0.bundleURL?.pathExtension == "app" && $0.processIdentifier != getpid() }
-      let target = try #require(apps.first { app in
-        guard let id = app.bundleIdentifier else { return false }
+  @Test(arguments: ["switchSpace", "waitForAppToLaunch"], ["fn", "^"])
+  func `shared open then menu requires a serial handoff to the saved application`(modifier: String, prefix: String) async throws {
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.launchDate != nil && $0.bundleURL?.pathExtension == "app" && $0.processIdentifier != getpid() }
+    let target = try #require(apps.first { app in
+      guard let id = app.bundleIdentifier else { return false }
 
       return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1 && app.isFinishedLaunching
     })
@@ -202,6 +201,7 @@ struct OriginalApplicationSequenceTests {
     var calls = 0
     let runner = ServiceRunner(frontmostApplication: { app }, recordAction: { action in
       guard case let .originalApplicationOpen(saved, _) = action else { Issue.record("Unexpected action"); return }
+
       #expect(saved.application.path == path && saved.modifiers == [.switchSpace])
       calls += 1
     }, openEditor: { Issue.record("Unexpected editor") })

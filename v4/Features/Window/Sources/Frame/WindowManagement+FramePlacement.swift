@@ -59,8 +59,7 @@ extension WindowManagement {
       // AX may already report a pending destination.
       let needsMove = !FrameOperation.FrameSettling.matchesOrigin(onScreen, requested.origin)
       if case .restore = request, needsMove, requested.size != original.size,
-         requested.width <= original.width, requested.height <= original.height
-      {
+         requested.width <= original.width, requested.height <= original.height {
         // Moving the still-large filled window can span displays and affect
         // the size the window server allows at the restore position.
         try session.write(.size, value: requested.size, to: window)

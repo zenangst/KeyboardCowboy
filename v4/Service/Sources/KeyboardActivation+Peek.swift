@@ -58,8 +58,7 @@ extension KeyboardActivation {
     }
 
     private init(key: PeekKey, at timestamp: UInt64, source: NSRunningApplication, command: Command.Application?,
-                 perform: @escaping @MainActor () async -> Pressed?, returnToSource: (@MainActor (Pressed) async -> Void)? = nil)
-    {
+                 perform: @escaping @MainActor () async -> Pressed?, returnToSource: (@MainActor (Pressed) async -> Void)? = nil) {
       self.key = key
       self.command = command
       self.returnToSource = returnToSource

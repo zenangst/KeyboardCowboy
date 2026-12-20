@@ -127,8 +127,7 @@ public extension KeyboardTriggers {
       if let lastInput {
         if replayEarlyRollover, let heldPrefix, time >= lastInput, time < heldPrefix.readyAt,
            app == frontmostBundleIdentifier, modes == enabledModeIDs,
-           signature != heldPrefix.signature, signature.flags == heldPrefix.signature.flags
-        {
+           signature != heldPrefix.signature, signature.flags == heldPrefix.signature.flags {
           clearPrefix()
           suppressedKeyCodes.insert(signature.keyCode)
           return Decision(match: .noMatch, disposition: .suppress, replayTaps: [heldPrefix.signature, signature])

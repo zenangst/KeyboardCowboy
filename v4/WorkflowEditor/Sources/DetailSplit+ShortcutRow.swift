@@ -120,8 +120,7 @@ extension DetailSplit {
               }
               if draft == nil, workflow.isEnabled, workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
                  workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
-                 let revision = configuration.renameDraft(), revision.address.workflowID == workflow.id
-              {
+                 let revision = configuration.renameDraft(), revision.address.workflowID == workflow.id {
                 Button("Import This Shortcut…") { previewImport(revision) }
                   .disabled(isSaving)
                 if workflow.missingWebHandler != nil {
@@ -351,8 +350,7 @@ extension DetailSplit {
             return (preview.file, [revision.name], preview.newShellProposals, String?.none)
           } catch ConfigurationWriter.SaveError.keyboardShortcutConflict {
             if let limited = try? file.previewUnreservedTextOwner(at: address, layout: lookup),
-               let route = try limited.workflow(at: address).importedKeyboardRoute
-            {
+               let route = try limited.workflow(at: address).importedKeyboardRoute {
               return (limited, [revision.name], [], route.scopeDescription)
             }
             do {

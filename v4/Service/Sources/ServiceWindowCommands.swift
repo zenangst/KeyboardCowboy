@@ -122,8 +122,7 @@ final class ServiceWindowCommands {
   }
 
   func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?,
-                 expectedWindowID: CGWindowID? = nil) async throws -> Bool
-  {
+                 expectedWindowID: CGWindowID? = nil) async throws -> Bool {
     switch kind {
     case .fill: return try await runManagement(.fullscreen(padding: 0), in: app, expectedWindowID: expectedWindowID)
     case .center: return try await runManagement(.center, in: app, expectedWindowID: expectedWindowID)
@@ -155,8 +154,7 @@ final class ServiceWindowCommands {
   }
 
   func resizeChain(_ kinds: [Command.WindowManagement.Kind], in app: NSRunningApplication,
-                   windowID: CGWindowID) async throws -> Bool
-  {
+                   windowID: CGWindowID) async throws -> Bool {
     guard Self.isFrontmost(app) else { return false }
 
     let steps: [WindowManagement.ResizeStep] = kinds.compactMap { kind in

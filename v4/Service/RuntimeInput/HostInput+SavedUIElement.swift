@@ -23,8 +23,7 @@ public extension HostInput {
 
   /// Executes the saved UI Element step; static text uses a PID-directed click.
   static func pressSavedUIElement(_ command: Command.UIElement, in application: NSRunningApplication?, expectedWindowID: CGWindowID? = nil,
-                                  inAttachedSheet: Bool = false, claimEffect: @escaping @Sendable () -> Bool = { true }) async throws -> Bool
-  {
+                                  inAttachedSheet: Bool = false, claimEffect: @escaping @Sendable () -> Bool = { true }) async throws -> Bool {
     guard !inAttachedSheet || (command.role == .button || command.role == .radioButton) else { return false }
 
     return try await runSavedUIElement(command, clickStaticText: { value in
@@ -38,8 +37,7 @@ public extension HostInput {
                                                                  scope: scope,
                                                                  preferredSidebarRow: command.preferredSidebarRow,
                                                                  claimEffect: claimEffect,
-                                                                 budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch)
-      { pid, point, verify in
+                                                                 budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch) { pid, point, verify in
         try Mouse.postClick(at: point, to: pid) {
           try verify()
           return true

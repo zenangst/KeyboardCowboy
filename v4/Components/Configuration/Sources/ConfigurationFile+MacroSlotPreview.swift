@@ -91,8 +91,7 @@ public extension ConfigurationFile {
         }
         // The caller's delay follows the entire child, even when the child uses another mode.
         if serial, let delay = command.content.commandMetadata?.delay,
-           delay > 0, delay < Double(Int64.max)
-        {
+           delay > 0, delay < Double(Int64.max) {
           steps.append(.delay(.milliseconds(delay)))
         }
       }
@@ -143,8 +142,7 @@ public extension ConfigurationFile {
 
   /// Reports reservations, not just runnable winners. An empty result is not authorization to bind a key.
   func previewMacroSlot(key: String, modifiers: [MacroSlotModifier], bundleIdentifier: String,
-                        layout: KeyCodeSystem.Layout.ShortcutLookup) -> MacroSlotPreview?
-  {
+                        layout: KeyCodeSystem.Layout.ShortcutLookup) -> MacroSlotPreview? {
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     guard Self.isExactBundleID(bundleIdentifier), configurations.count == 1,
           let slot = compiler.signature(for: .init(key: key, modifiers: modifiers)) else { return nil }
@@ -167,8 +165,7 @@ public extension ConfigurationFile {
         }
         // Only v4-authored chords deliberately match either side.
         for chord in [row.keyboardActivation, row.keyboardModeActivation].compactMap(\.self)
-          where chord.bundleIdentifier == nil || chord.bundleIdentifier == bundleIdentifier
-        {
+          where chord.bundleIdentifier == nil || chord.bundleIdentifier == bundleIdentifier {
           let signature = KeyboardTriggers.Signature(keyCode: chord.keyCode, workflowModifiers: chord.modifiers)
           if signature == ordinary || (row.keyboardPeek == nil && signature.keyCode == ordinary.keyCode &&
             signature.flags | CGEventFlags.maskSecondaryFn.rawValue == ordinary.flags) { add(.shortcut) }

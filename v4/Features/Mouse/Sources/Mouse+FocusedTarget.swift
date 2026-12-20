@@ -57,8 +57,7 @@ public enum Mouse {
           return try child.map { try CGRect(origin: $0.read(.position), size: $0.read(.size)) }
         }, textBounds: {
           try textRangeFrame(at: anchor, applicationBundleIdentifier: kind == .textRange ? applicationBundleIdentifier : nil,
-                             selection: { try element.read(.selectedTextRange) }, bounds: element.bounds)
-          {
+                             selection: { try element.read(.selectedTextRange) }, bounds: element.bounds) {
             try CGRect(origin: element.read(.position), size: element.read(.size))
           }
         }, frame: {

@@ -15,8 +15,7 @@ final class ApplicationActivation {
 
   init(source: ApplicationTriggers.Source = .workspace(),
        frontmost: @escaping @MainActor @Sendable () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
-       running: @escaping @MainActor @Sendable (String) -> [NSRunningApplication] = { NSRunningApplication.runningApplications(withBundleIdentifier: $0) })
-  {
+       running: @escaping @MainActor @Sendable (String) -> [NSRunningApplication] = { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }) {
     self.source = source
     self.frontmost = frontmost
     self.running = running
