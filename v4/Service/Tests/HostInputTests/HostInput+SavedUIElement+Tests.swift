@@ -3,6 +3,23 @@ import Commands
 import Testing
 
 @MainActor
+@Test func `unconfirmed sidebar write stops dependent work without fallback`() async {
+  let command = Command.UIElement(role: .staticText, property: .value, value: "Target", meta: .init(name: "Fixture"))
+  var submissions = 0
+  await #expect(throws: HostInput.StaticTextFailure.submittedUnconfirmed) {
+    _ = try await HostInput.runSavedUIElement(command, clickStaticText: { _ in
+      submissions += 1
+      throw HostInput.StaticTextFailure.submittedUnconfirmed
+    }, pressButton: { _, _, _ in
+      Issue.record("Unexpected fallback")
+      return true
+    })
+    Issue.record("Unexpected dependent action")
+  }
+  #expect(submissions == 1)
+}
+
+@MainActor
 @Test(arguments: [
   (Command.UIElement.Role.staticText, Command.UIElement.Property.value, nil as String?, true),
   (.staticText, .title, nil, false),

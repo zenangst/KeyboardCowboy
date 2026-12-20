@@ -51,7 +51,7 @@ struct ConfigurationWindowSystemTests {
 
   @Test(arguments: [false, true])
   func `Window System preserves imported identity, status, metadata and payload when edited`(assigned: Bool) async throws {
-    let metadata = Command.Metadata(delay: 125, id: "inner", name: "Custom Window Action", variableName: "result")
+    let metadata = Command.Metadata(delay: 125, id: "window-system", name: "Custom Window Action", variableName: "result")
     let payload = try JSONEncoder().encode([
       "systemCommand": Command.WindowSystem(kind: .fillAllOpenWindows, meta: metadata),
     ])

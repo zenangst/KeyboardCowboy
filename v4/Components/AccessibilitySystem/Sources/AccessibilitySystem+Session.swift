@@ -193,13 +193,18 @@ public extension AccessibilitySystem {
       }
     }
 
-    /// nil means selection isn't supported and no write was attempted.
+    public enum SidebarSelectionResult: Equatable, Sendable {
+      case unsupported, unchanged, submitted, submittedUnconfirmed
+    }
+
+    /// `.submittedUnconfirmed` means the write may have taken effect but readback failed.
     public func selectSidebarRow(containing label: Element, in outline: Element, requireOffscreen: Bool = false,
                                  expectedRowIndex: Int? = nil, verify: () throws -> Void,
-                                 canSubmit: () throws -> Bool) throws -> Bool? {
+                                 canSubmit: () throws -> Bool) throws -> SidebarSelectionResult
+    {
       let list = try handle(for: outline)
       let name = kAXSelectedRowsAttribute
-      guard let selection = try sidebarSelection(in: list) else { return nil }
+      guard let selection = try sidebarSelection(in: list) else { return .unsupported }
 
       let pid = try processIdentifier(of: outline)
       func resolve() throws -> Handle {
@@ -236,7 +241,7 @@ public extension AccessibilitySystem {
         return candidate
       }
       let row = try resolve()
-      guard selection != [row] else { return false }
+      guard selection != [row] else { return .unchanged }
 
       try verify()
       guard try resolve() == row, try transport.readElements(name, from: list, limit: 1) == selection,
@@ -248,14 +253,20 @@ public extension AccessibilitySystem {
       let written = ContinuousClock.now
       let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "UIElement")
       log.info("Sidebar write returned in \(String(describing: started.duration(to: written)), privacy: .public)")
-      try checkpoint()
-      guard try transport.readElements(name, from: list, limit: 1) == [row] else {
-        throw Failure(.cannotComplete, operation: "sidebarSelection")
+      do {
+        try checkpoint()
+        guard try transport.readElements(name, from: list, limit: 1) == [row] else {
+          return .submittedUnconfirmed
+        }
+
+        try checkpoint()
+      } catch {
+        return .submittedUnconfirmed
       }
 
       log.info("Sidebar readback in \(String(describing: written.duration(to: .now)), privacy: .public)")
 
-      return true
+      return .submitted
     }
 
     public func attachedSheets(of window: Element) throws -> [Element] {

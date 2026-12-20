@@ -69,18 +69,16 @@ final class ServiceWindowCommands {
   }
 
   enum SavedFocus: Equatable {
-    case cycle(WindowFocus.SpaceRing.Direction, WindowFocus.SavedScope)
+    case cycle(Command.WindowFocus.Kind)
     case center
     case quarter(WindowFocus.Quarter)
 
     init?(_ kind: Command.WindowFocus.Kind) {
       switch kind {
-      case .moveFocusToNextWindow: self = .cycle(.next, .stage)
-      case .moveFocusToPreviousWindow: self = .cycle(.previous, .stage)
-      case .moveFocusToNextWindowFront: self = .cycle(.next, .app)
-      case .moveFocusToPreviousWindowFront: self = .cycle(.previous, .app)
-      case .moveFocusToNextWindowGlobal: self = .cycle(.next, .space)
-      case .moveFocusToPreviousWindowGlobal: self = .cycle(.previous, .space)
+      case .moveFocusToNextWindow, .moveFocusToPreviousWindow,
+           .moveFocusToNextWindowFront, .moveFocusToPreviousWindowFront,
+           .moveFocusToNextWindowGlobal, .moveFocusToPreviousWindowGlobal:
+        self = .cycle(kind)
       case .moveFocusToNextWindowCenter: self = .center
       case .moveFocusToNextWindowUpperLeftQuarter: self = .quarter(.topLeft)
       case .moveFocusToNextWindowUpperRightQuarter: self = .quarter(.topRight)
@@ -94,8 +92,8 @@ final class ServiceWindowCommands {
   func runOriginalWindowFocus(_ selection: SavedFocus, from app: NSRunningApplication) async throws -> Bool {
     guard Self.isFrontmost(app) else { return false }
 
-    if case let .cycle(direction, scope) = selection {
-      return try await focus.cycleSavedWindows(direction, scope: scope, from: app)
+    if case let .cycle(kind) = selection {
+      return try await runFocus(kind, in: app)
     }
     guard let screen = NSScreen.main, let index = NSScreen.screens.firstIndex(of: screen),
           let display = Self.displays().dropFirst(index).first else { return false }
@@ -119,14 +117,18 @@ final class ServiceWindowCommands {
     )
   }
 
-  func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?) async throws -> Bool {
+  func runTiling(_ kind: Command.WindowTiling.Kind, in app: NSRunningApplication?,
+                 expectedWindowID: CGWindowID? = nil) async throws -> Bool
+  {
     switch kind {
-    case .fill: return try await runManagement(.fullscreen(padding: 0), in: app)
-    case .center: return try await runManagement(.center, in: app)
+    case .fill: return try await runManagement(.fullscreen(padding: 0), in: app, expectedWindowID: expectedWindowID)
+    case .center: return try await runManagement(.center, in: app, expectedWindowID: expectedWindowID)
     default: break
     }
     guard let app, let action = WindowTiling.Action(rawValue: kind.rawValue),
-          let window = try await focusedWindow(in: app) else { return false }
+          let window = try await focusedWindow(in: app),
+          Window.ExecutionContext(processIdentifier: app.processIdentifier, expectedWindowID: expectedWindowID).accepts(window.id)
+    else { return false }
 
     if kind.rawValue.hasPrefix("arrange") {
       guard let display = Self.display(for: window.frame, in: Self.displays()) else { return false }
@@ -138,7 +140,7 @@ final class ServiceWindowCommands {
 
         return try await WindowTiling.arrangeDynamicQuarters(
           in: app.processIdentifier, eligibleWindowCount: count, visibleBounds: display.visibleBounds,
-          margin: margin, using: accessibility,
+          margin: margin, expectedWindowID: window.id, using: accessibility,
         ) != nil
       }
       guard let resolved = WindowTiling.resolvedAction(action, eligibleWindowCount: count) else { return false }
@@ -178,10 +180,10 @@ final class ServiceWindowCommands {
     case let .fullscreen(padding):
       // Legacy Window Management fullscreen means filling the usable display, not entering a full-screen Space.
       frame = try await WindowManagement.fillFocusedWindow(in: pid, displays: displays, padding: CGFloat(padding),
-                                                           using: accessibility)
+                                                           expectedWindowID: expectedWindowID, using: accessibility)
     case .center:
       guard case let .centered(centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
-        in: pid, displays: displays, using: accessibility,
+        in: pid, displays: displays, expectedWindowID: expectedWindowID, using: accessibility,
       ) else { return false }
 
       frame = centered
@@ -189,6 +191,7 @@ final class ServiceWindowCommands {
       frame = try await WindowManagement.moveFocusedWindow(
         in: pid, direction: Self.direction(direction), distance: CGFloat(distance),
         constraint: constrained ? .visibleArea(displays: displays, padding: CGFloat(padding)) : .unconstrained,
+        expectedWindowID: expectedWindowID,
         using: accessibility,
       )
     case let .increaseSize(distance, direction, padding, constrained):
@@ -207,11 +210,13 @@ final class ServiceWindowCommands {
       )
     case let .anchor(direction, padding):
       frame = try await WindowManagement.anchorFocusedWindow(
-        in: pid, direction: Self.direction(direction), displays: displays, padding: CGFloat(padding), using: accessibility,
+        in: pid, direction: Self.direction(direction), displays: displays, padding: CGFloat(padding),
+        expectedWindowID: expectedWindowID, using: accessibility,
       )
     case let .moveToNextDisplay(mode):
       frame = try await WindowManagement.moveFocusedWindowToNextDisplay(
-        in: pid, displays: displays, mode: mode == .center ? .center : .relative, using: accessibility,
+        in: pid, displays: displays, mode: mode == .center ? .center : .relative,
+        expectedWindowID: expectedWindowID, using: accessibility,
       )
     }
     guard let frame else { return false }
@@ -220,8 +225,11 @@ final class ServiceWindowCommands {
   }
 
   func runTidy(_ command: Command.WindowTidy, in app: NSRunningApplication?, expectedWindowID: CGWindowID?) async throws -> Bool {
-    guard let app, let anchor = try await focusedWindow(in: app),
-          expectedWindowID == nil || anchor.id == expectedWindowID,
+    guard let app else { return false }
+
+    let context = Window.ExecutionContext(processIdentifier: app.processIdentifier, expectedWindowID: expectedWindowID)
+    guard let anchor = try await focusedWindow(in: app),
+          context.accepts(anchor.id),
           let display = Self.display(for: anchor.frame, in: Self.displays()) else { return false }
 
     let rules = command.rules.compactMap { rule in
@@ -233,7 +241,7 @@ final class ServiceWindowCommands {
       guard Self.isFrontmost(app) else { return [] }
 
       let windows = Self.inventory()
-      guard let current = windows.first(where: { $0.id == anchor.id && $0.owner == anchor.owner }) else { return [] }
+      guard let current = windows.first(where: { $0.id == anchor.id && $0.owner == context.processIdentifier }) else { return [] }
 
       return [current] + windows.filter { $0.id != anchor.id }
     }, visibleFrame: display.visibleBounds, using: accessibility)

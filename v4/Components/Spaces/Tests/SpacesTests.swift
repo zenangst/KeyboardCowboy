@@ -213,7 +213,110 @@ func `desktop drag requires window movement and always releases`(grabbed: Bool) 
   #expect(Spaces.Snapshot(row: changed) == nil)
 }
 
-@Test func `navigation snapshot rejects invalid Space IDs and conflicting aliases`() {
+@MainActor
+@Test func `navigator injected effects exercise confirmed history and boundaries`() async throws {
+  func snapshot(_ current: Int, ids: [Int] = [10, 20, 30]) throws -> Spaces.Snapshot {
+    try #require(Spaces.Snapshot(row: [
+      "Display Identifier": "Main", "Current Space": ["id64": current],
+      "Spaces": ids.map { ["id64": $0, "type": 0] },
+    ]))
+  }
+  let first = try snapshot(10)
+  let middle = try snapshot(20)
+  let last = try snapshot(30)
+  var current = first
+  var jumps: [(UInt64, UInt64)] = []
+  let navigator = Spaces.Navigator(snapshot: { current }, jump: { start, destination in
+    jumps.append((start.currentID, destination))
+    current = try #require([first, middle, last].first { $0.currentID == destination })
+    return current
+  })
+
+  #expect(try await navigator.move(.adjacent(.next)))
+  #expect(try await navigator.move(.adjacent(.next)))
+  #expect(try await navigator.move(.back))
+  #expect(try await navigator.move(.back))
+  #expect(jumps.map(\.0) == [10, 20, 30, 20])
+  #expect(jumps.map(\.1) == [20, 30, 20, 30])
+  #expect(try await !(navigator.move(.adjacent(.next))))
+  #expect(jumps.count == 4)
+
+  let unavailableNavigator = Spaces.Navigator(snapshot: { nil }, jump: { _, _ in
+    Issue.record("Unavailable topology must not jump")
+    return first
+  })
+  await #expect(throws: Spaces.Navigator.Failure.unavailable) {
+    try await unavailableNavigator.move(.adjacent(.next))
+  }
+  let boundary = try snapshot(10, ids: [10])
+  let boundaryNavigator = Spaces.Navigator(snapshot: { boundary }, jump: { _, _ in
+    Issue.record("A known boundary must not jump")
+    return boundary
+  })
+  #expect(try await !(boundaryNavigator.move(.adjacent(.next))))
+}
+
+@MainActor
+@Test func `navigator does not record unconfirmed jump and rejects busy or unpermitted work`() async throws {
+  func snapshot(_ current: Int) throws -> Spaces.Snapshot {
+    try #require(Spaces.Snapshot(row: [
+      "Display Identifier": "Main", "Current Space": ["id64": current],
+      "Spaces": [10, 20, 30].map { ["id64": $0, "type": 0] },
+    ]))
+  }
+  let first = try snapshot(10)
+  let middle = try snapshot(20)
+  var current = first
+  var finishJump: (@MainActor () -> Void)?
+  let navigator = Spaces.Navigator(snapshot: { current }, jump: { _, _ in
+    await withCheckedContinuation { continuation in
+      finishJump = { continuation.resume() }
+    }
+    current = middle
+    return middle
+  })
+  let task = Task { try await navigator.move(.adjacent(.next)) }
+  while finishJump == nil { await Task.yield() }
+  await #expect(throws: Spaces.Navigator.Failure.busy) {
+    try await navigator.move(.adjacent(.next))
+  }
+  finishJump?()
+  #expect(try await task.value)
+
+  current = first
+  var submitted = 0
+  let unexpected = try snapshot(30)
+  let unconfirmed = Spaces.Navigator(snapshot: { current }, jump: { _, _ in
+    submitted += 1
+    return unexpected
+  })
+  await #expect(throws: Spaces.Navigator.Failure.destinationNotReached) {
+    try await unconfirmed.move(.adjacent(.next))
+  }
+  #expect(submitted == 1)
+  await #expect(throws: Spaces.Navigator.Failure.destinationNotReached) {
+    try await unconfirmed.reveal(20, from: first)
+  }
+  #expect(submitted == 2)
+  #expect(try await !(unconfirmed.move(.back)))
+  await #expect(throws: Spaces.Navigator.Failure.permissionRequired) {
+    try await Spaces.Navigator(snapshot: { current }, canPostSwipe: { false }, jump: { _, _ in
+      Issue.record("Permission failure must not jump")
+      return middle
+    })
+    .move(.adjacent(.next))
+  }
+  let cancelled = Spaces.Navigator(snapshot: { current }, jump: { _, _ in
+    throw CancellationError()
+  })
+  await #expect(throws: CancellationError.self) {
+    try await cancelled.move(.adjacent(.next))
+  }
+  #expect(try await !(cancelled.move(.back)))
+  #expect(submitted == 2)
+}
+
+@Test func navigationSnapshotRejectsInvalidSpaceIDsAndConflictingAliases() {
   let invalidRows: [[String: Any]] = [
     ["id64": 0], ["id64": -1], ["id64": 2.5], ["id64": true],
     ["id64": 2, "ManagedSpaceID": 3],

@@ -155,7 +155,7 @@ extension MenuBar {
       }
 
       try verifyInSession()
-      let selected = try execute(command.tokens, in: session, budget: budget) { item in
+      return try execute(command.tokens, in: session, budget: budget, verifyMiss: verifyInSession) { item in
         try pressManualItem(
           isMenuItem: session.read(.role, of: item).rawValue == kAXMenuItemRole,
           isLeaf: (optional { try session.children(of: item) } ?? []).isEmpty,
@@ -164,8 +164,6 @@ extension MenuBar {
           perform: { try session.perform($0, on: item) },
         )
       }
-      if !selected { try verifyInSession() }
-      return selected
     }
   }
 

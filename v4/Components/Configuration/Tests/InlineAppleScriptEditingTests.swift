@@ -10,7 +10,7 @@ struct InlineAppleScriptEditingTests {
   private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
   private static let source = "  -- inert \"fixture\"\r\n\t-- cafe\u{301}  \n"
   private static let metadata = Command.Metadata(
-    delay: 20, id: "inner", name: "Custom Script", isEnabled: false, notification: .capsule, variableName: "result",
+    delay: 20, id: "script", name: "Custom Script", isEnabled: false, notification: .capsule, variableName: "result",
   )
 
   @Test func `adding source preserves its bytes and requires review for a manual-only workflow`() async throws {
@@ -76,7 +76,7 @@ struct InlineAppleScriptEditingTests {
     let row = Self.row(script)
     var lossy = row
     lossy.legacyPayload = LegacyJSON(
-      #"{"scriptCommand":{"kind":"scpt","source":{"inline":{"_0":"-- archival fixture"}},"meta":{"id":"inner","name":"Custom Script","enabled":false},"future":true}}"#,
+      #"{"scriptCommand":{"kind":"scpt","source":{"inline":{"_0":"-- archival fixture"}},"meta":{"id":"script","name":"Custom Script","enabled":false},"future":true}}"#,
     )
     let readOnly = [
       lossy,

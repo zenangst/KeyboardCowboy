@@ -432,18 +432,22 @@ func `sidebar selection requires one verified row and checks the result`(_ scena
       #expect(try session.sidebarRow(at: 0, in: outline) != nil)
       #expect(try session.sidebarRow(at: 2, in: outline) == nil)
     }
-    func select() throws -> Bool? {
+    func select() throws -> AX.Session.SidebarSelectionResult {
       try session.selectSidebarRow(containing: target, in: outline, requireOffscreen: offscreen, expectedRowIndex: offscreen ? 0 : nil, verify: {
         verified = true
         if scenario == "cancelled" { throw CancellationError() }
       }, canSubmit: { scenario != "focusLost" })
     }
     switch scenario {
-    case "selected", "batched", "offscreen": #expect(try select() == true)
-    case "already": #expect(try select() == false)
+    case "selected", "batched", "offscreen": #expect(try select() == .submitted)
+    case "already": #expect(try select() == .unchanged)
     case "unsupported", "unsupportedRead":
-      #expect(try select() == nil)
+      #expect(try select() == .unsupported)
       #expect(rowReads == 0 && !verified)
+    case "unsupportedAfterWrite":
+      #expect(try select() == .submittedUnconfirmed)
+    case "ignored":
+      #expect(try select() == .submittedUnconfirmed)
     case "cancelled", "cancelledBatch": #expect(throws: CancellationError.self) { try select() }
     default: #expect(throws: AX.Failure.self) { try select() }
     }
@@ -472,7 +476,7 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
     fixture.settableAttributes[kAXSelectedRowsAttribute] = false
     let result = try session.selectSidebarRow(containing: outline, in: outline, requireOffscreen: true,
                                               verify: { Issue.record("Unexpected verification") }, canSubmit: { true })
-    #expect(result == nil && fixture.selectedRowWrites.isEmpty)
+    #expect(result == .unsupported && fixture.selectedRowWrites.isEmpty)
     fixture.settableError = AX.Failure(.cannotComplete, operation: kAXSelectedRowsAttribute)
     #expect(throws: AX.Failure.self) { try session.supportsSidebarSelection(in: outline) }
   }
@@ -598,7 +602,7 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
             let verified = try findTarget(visibleOnly: false, hint: index)
             try #require(verified == target)
           }, canSubmit: { true })
-          #expect(selected == true)
+          #expect(selected == .submitted)
         }
         durations.append(start.duration(to: .now))
         counts.append(fixture.calls)
@@ -640,6 +644,120 @@ private func withGeometryFixture(request: AX.Request = .init(), _ test: (Fixture
     fixture.batch = nil
     let individual = try selection(hint: 11)
     #expect(individual > stale)
+  }
+}
+
+@Test func `offline repeated lookup survives outline replacement and batch rejection`() throws {
+  let queue = DispatchQueue(label: "AXReplacementBenchmarkFixture")
+  try queue.sync {
+    var callMedians: [Int] = []
+    for batching in [true, false] {
+      let fixture = Fixture()
+      fixture.artificialLatencyNanoseconds = 100_000
+      let session = try AX.Session(pid: 42, transport: fixture, timeout: 1, queue: queue, request: .init())
+      defer { session.invalidate() }
+
+      let outlines = [AX.Handle(), AX.Handle()]
+      var children: [AX.Handle: [AX.Handle]] = [:]
+      var roles: [AX.Handle: String] = [:]
+      var values: [AX.Handle: String] = [:]
+      for outline in outlines {
+        let rows = (0 ..< 120).map { _ in AX.Handle() }
+        children[outline] = rows
+        roles[outline] = kAXOutlineRole
+        for (index, row) in rows.enumerated() {
+          let cell = AX.Handle(), label = AX.Handle()
+          children[row] = [cell]
+          children[cell] = [label]
+          children[label] = []
+          roles[row] = kAXRowRole
+          roles[cell] = kAXCellRole
+          roles[label] = kAXStaticTextRole
+          values[label] = index == 12 ? "Target" : "item"
+        }
+      }
+      fixture.focusedWindow = outlines[0]
+      fixture.attributeOverride = { name, handle in
+        switch name {
+        case kAXChildrenAttribute: .elements(children[handle] ?? [])
+        case kAXRoleAttribute: .string(roles[handle] ?? kAXGroupRole)
+        case kAXValueAttribute: values[handle].map(AX.ReadValue.string)
+        default: nil
+        }
+      }
+      if batching {
+        fixture.batch = { name, handle in
+          let value: AX.ReadValue? = name == kAXRoleAttribute ? roles[handle].map(AX.ReadValue.string) : nil
+          return (value, children[handle] ?? [])
+        }
+      }
+
+      var samples: [(calls: Int, elapsed: Duration)] = []
+      var successes = 0, failures = 0
+      for _ in 0 ..< 5 {
+        fixture.focusedWindow = outlines[0]
+        fixture.calls = 0
+        let start = ContinuousClock.now
+        var initialTarget: AX.Element?
+        for run in 0 ..< 3 {
+          if run == 2 { fixture.focusedWindow = outlines[1] }
+          guard let outline = try session.focusedWindow() else {
+            failures += 1
+            continue
+          }
+
+          var matches: [AX.Element] = []
+          do {
+            try session.scanLabels(under: outline, includingRoot: false, role: .staticText, attribute: .textValue,
+                                   budget: .controlSearch)
+            { element, label in
+              if label == "Target" { matches.append(element) }
+            }
+            if matches.count == 1, run == 0 || run == 1 && matches[0] == initialTarget || run == 2 && matches[0] != initialTarget {
+              successes += 1
+              if run == 0 { initialTarget = matches[0] }
+            } else {
+              failures += 1
+            }
+          } catch {
+            failures += 1
+          }
+        }
+        samples.append((fixture.calls, start.duration(to: .now)))
+      }
+      let median = samples.sorted { $0.calls < $1.calls }[2]
+      let medianElapsed = samples.map(\.elapsed).sorted()[2]
+      callMedians.append(median.calls)
+      #expect(successes == 15 && failures == 0)
+      #expect(fixture.selectedRowWrites.isEmpty)
+      print("AX repeated lookup batch=\(batching): \(median.calls) calls, \(medianElapsed), successes=\(successes), failures=\(failures), writes=\(fixture.selectedRowWrites.count)")
+    }
+    #expect(callMedians.count == 2 && callMedians[0] < callMedians[1])
+  }
+}
+
+@Test func `existing traversal budget is checked after blocking AX returns before effect`() throws {
+  let queue = DispatchQueue(label: "AXPostIPCDeadlineFixture")
+  try queue.sync {
+    let fixture = Fixture()
+    let budget = AX.TraversalBudget.controlSearch
+    let components = budget.elapsedLimit.components
+    fixture.artificialLatencyNanoseconds = Int(
+      components.seconds * 1_000_000_000 + components.attoseconds / 1_000_000_000 + 100_000_000,
+    )
+    let session = try AX.Session(pid: 42, transport: fixture, timeout: 1, queue: queue, request: .init())
+    defer { session.invalidate() }
+    let outline = try #require(try session.focusedWindow())
+    fixture.batch = { _, _ in (.string(kAXOutlineRole), []) }
+    var visits = 0
+    var effects = 0
+    #expect(throws: AX.Failure.self) {
+      try session.scanLabels(under: outline, includingRoot: false, role: .staticText, attribute: .textValue, budget: budget) { _, _ in
+        visits += 1
+      }
+      effects += 1
+    }
+    #expect(visits == 0 && effects == 0 && fixture.selectedRowWrites.isEmpty)
   }
 }
 
@@ -1429,12 +1547,12 @@ let spotlightCopyFaults = ["stale", "skipped", "otherBoard", "missingReceipt", "
                            "changedBeforeCopy", "writerRelaunched", "deniedBeforeRead"]
 
 @Test(arguments: spotlightCopyFaults)
-func spotlightClipboard(_ fault: String) throws {
-  try checkSearchHandoff(.spotlight, fault)
+func `spotlight clipboard`(_ fault: String) throws {
+  try `check search handoff`(.spotlight, fault)
 }
 
 @Test(arguments: [AX.Session.SearchTransition.Command.openQuickly, .spotlight], searchHandoffFaults)
-func checkSearchHandoff(_ command: AccessibilitySystem.Session.SearchTransition.Command, _ fault: String) throws {
+func `check search handoff`(_ command: AccessibilitySystem.Session.SearchTransition.Command, _ fault: String) throws {
   typealias Transition = AX.Session.SearchTransition
   let request = AX.Request()
   let queue = DispatchQueue(label: "SelectionTransition")

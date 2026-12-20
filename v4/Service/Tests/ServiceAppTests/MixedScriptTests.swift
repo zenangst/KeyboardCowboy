@@ -447,7 +447,14 @@ struct MixedScriptTests {
         #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).count == 3)
       }
       let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
-      if scenario == "family revoked" { try InlineShellApproval.revoke(siblings[0], at: fixture.location) }
+      if scenario == "family revoked" {
+        let preview = try #require(InlineShellApproval.keyboardRevocationPreview(
+          siblings[0], in: fixture.document, at: fixture.location,
+        ))
+        #expect(preview.affectedRoutes.map { $0.prefix { $0 != ":" } } == ["compiled", "w3"])
+        #expect(InlineShellApproval.isApproved(receipt, at: fixture.location))
+        try InlineShellApproval.revoke(siblings[0], at: fixture.location)
+      }
       if scenario == "family changed" { try Data("FasdUAS changed".utf8).write(to: fixture.home.appending(path: "3.scpt")) }
       if family && scenario != "family" {
         #expect(InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location).isEmpty)

@@ -22,15 +22,17 @@ extension WindowManagement {
 
   static func placeFocusedWindow(
     in pid: pid_t, using accessibility: AccessibilitySystem.Client,
+    expectedWindowID: CGWindowID? = nil,
     requestedFrame: @escaping @Sendable (CGRect) -> CGRect?,
   ) async throws -> FrameResult? {
-    try await placeIdentifiedFocusedWindow(in: pid, using: accessibility) { _, original, _ in
+    try await placeIdentifiedFocusedWindow(in: pid, using: accessibility, expectedWindowID: expectedWindowID) { _, original, _ in
       requestedFrame(original).map(PlacementRequest.place)
     }?.frame
   }
 
   static func placeIdentifiedFocusedWindow(
     in pid: pid_t, using accessibility: AccessibilitySystem.Client,
+    expectedWindowID: CGWindowID? = nil,
     request: @escaping @Sendable (CGWindowID, CGRect, CGRect) -> PlacementRequest?,
   ) async throws -> (id: CGWindowID, request: PlacementRequest, frame: FrameResult)? {
     let isAppActive: @Sendable () -> Bool = {
@@ -40,7 +42,8 @@ extension WindowManagement {
 
     let placement = try await accessibility.withApplication(processIdentifier: pid) { session -> Placement? in
       guard let window = try session.focusedWindow(),
-            let id = try session.windowIDCandidate(for: window) else { return nil }
+            let id = try session.windowIDCandidate(for: window),
+            expectedWindowID == nil || id == expectedWindowID else { return nil }
 
       let original = try session.frame(of: window)
       guard let onScreen = compositorFrame(id: id, owner: pid),
@@ -56,7 +59,8 @@ extension WindowManagement {
       // AX may already report a pending destination.
       let needsMove = !FrameOperation.FrameSettling.matchesOrigin(onScreen, requested.origin)
       if case .restore = request, needsMove, requested.size != original.size,
-         requested.width <= original.width, requested.height <= original.height {
+         requested.width <= original.width, requested.height <= original.height
+      {
         // Moving the still-large filled window can span displays and affect
         // the size the window server allows at the restore position.
         try session.write(.size, value: requested.size, to: window)
@@ -69,6 +73,7 @@ extension WindowManagement {
       return Placement(id: id, original: original, request: request, resized: nil)
     }
     guard let placement else { return nil }
+
     if case .combinedResize = placement.request, let observed = placement.resized {
       let frame = FrameResult(original: placement.original, requested: placement.requested, observed: observed)
       return (placement.id, placement.request, frame)

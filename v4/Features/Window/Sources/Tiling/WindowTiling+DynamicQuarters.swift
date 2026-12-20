@@ -12,6 +12,7 @@ public extension WindowTiling {
   @discardableResult
   static func arrangeDynamicQuarters(
     in pid: pid_t, eligibleWindowCount: Int, visibleBounds: CGRect, margin: CGFloat,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> Action? {
     guard pid > 0, pid != getpid(), eligibleWindowCount > 0, validLayout(visibleBounds, margin: margin),
@@ -19,6 +20,7 @@ public extension WindowTiling {
 
     return try await accessibility.withApplication(processIdentifier: pid) { session in
       guard let window = try session.focusedWindow(), let id = try session.windowIDCandidate(for: window),
+            expectedWindowID == nil || id == expectedWindowID,
             let frame = onScreenFrame(id: id, pid: pid), frame.intersects(visibleBounds),
             let action = dynamicAction(count: eligibleWindowCount, layout: classify(frame, in: visibleBounds, margin: margin))
       else { return nil }

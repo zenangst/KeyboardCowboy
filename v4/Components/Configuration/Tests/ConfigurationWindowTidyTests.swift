@@ -93,7 +93,7 @@ func `tidy windows rejects unsupported rules`(rule: Command.WindowTidy.Rule) asy
 }
 
 private let tidyMetadata = Command.Metadata(
-  delay: 0.5, id: "command", name: "Custom Tidy", isEnabled: false, notification: .capsule, variableName: "window",
+  delay: 0.5, id: "row", name: "Custom Tidy", isEnabled: false, notification: .capsule, variableName: "window",
 )
 
 private func tidyRow(

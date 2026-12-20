@@ -16,11 +16,13 @@ public extension WindowManagement {
   static func toggleFocusedWindowFill(
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat = 0,
     restoringFrom point: FillRestorePoint? = nil,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FillToggleResult? {
     let launchDate = NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
     guard let result = try await fillIdentifiedFocusedWindow(
-      in: processIdentifier, displays: displays, padding: padding, using: accessibility, restoringFrom: point,
+      in: processIdentifier, displays: displays, padding: padding, using: accessibility,
+      expectedWindowID: expectedWindowID, restoringFrom: point,
     ) else { return nil }
 
     if case .restore = result.request { return .restored(result.frame) }
@@ -33,11 +35,13 @@ public extension WindowManagement {
   /// Fill or an unavailable process launch date yields no restore point.
   static func fillFocusedWindowRecordingRestore(
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat = 0,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> (frame: FrameResult, restorePoint: FillRestorePoint?)? {
     let launchDate = NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
     guard let result = try await fillIdentifiedFocusedWindow(
       in: processIdentifier, displays: displays, padding: padding, using: accessibility,
+      expectedWindowID: expectedWindowID,
     ) else { return nil }
 
     return (result.frame, makeFillRestorePoint(pid: processIdentifier, launchDate: launchDate, id: result.id, frame: result.frame))

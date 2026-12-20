@@ -7,6 +7,25 @@ import Testing
 import TextFeature
 
 @MainActor
+@Test(arguments: [false, true])
+func `lost field or uncertain write never falls back to paste`(writeAttempted: Bool) async {
+  enum Failure: Error { case unconfirmed }
+  var writes = 0
+  do {
+    try await HostInput.insertInstantly(attempt: {
+      guard writeAttempted else { throw HostInput.GuardedTextFailure.focusChanged }
+
+      writes += 1
+      throw Failure.unconfirmed
+    }, paste: { Issue.record("Unexpected paste") })
+    Issue.record("Expected insertion to stop")
+  } catch {
+    #expect(writeAttempted ? error is Failure : error as? HostInput.GuardedTextFailure == .focusChanged)
+  }
+  #expect(writes == (writeAttempted ? 1 : 0))
+}
+
+@MainActor
 @Test(arguments: ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"])
 func `keyboard text rejects every newline that typing records as Return before any output`(_ separator: String) async throws {
   var edges: [TextTyping.KeyEvent] = []

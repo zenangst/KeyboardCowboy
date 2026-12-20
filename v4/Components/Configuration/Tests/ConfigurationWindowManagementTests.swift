@@ -9,7 +9,7 @@ private typealias Writer = ConfigurationWriter
 
 private let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
 private let metadata = Command.Metadata(
-  delay: 125, id: "inner", name: "Custom Window Action", notification: .capsule, variableName: "result",
+  delay: 125, id: "window", name: "Custom Window Action", notification: .capsule, variableName: "result",
 )
 private let supportedKinds: [Kind] = [
   .center,
@@ -120,7 +120,7 @@ private func `window management edits preserve metadata and revision`(hasActivat
     "windowManagementCommand": {
       "animationDuration": 0.2,
       "kind": {"anchor": {"position": "leading", "padding": 0}},
-      "meta": {"id": "inner", "name": "Custom Window Action", "enabled": true}
+      "meta": {"id": "window", "name": "Custom Window Action", "enabled": true}
     }
   }
   """#)

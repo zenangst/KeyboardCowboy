@@ -8,6 +8,39 @@ struct WindowFocusEditingTests {
   private typealias Writer = ConfigurationWriter
   private static let address = Writer.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "focus")
 
+  @Test(arguments: [true, false])
+  func `conflicting command IDs survive a rename but block dispatch and targeted edits`(enabled: Bool) async throws {
+    let command = Command.WindowFocus(kind: .moveFocusToNextWindowGlobal, meta: .init(id: "metadata", name: "Next"))
+    let row = ConfigurationDocument.CommandRow(id: "row", name: "Next", isEnabled: enabled, kind: "windowFocusCommand", content: .windowFocus(command))
+    let source = try snapshot(existing: row, assigned: true)
+    let renamed = try await Writer.prepareEdit(in: source) {
+      try $0.editWorkflow(at: Self.address) { $0.name = "Renamed" }
+    }
+    var file = try #require(renamed.document.file)
+    let workflow = try file.workflow(at: Self.address)
+    #expect(workflow.name == "Renamed")
+    #expect(workflow.commands.first?.id == "row")
+    #expect(workflow.commands.first?.content.commandMetadata?.id == "metadata")
+    #expect(!workflow.executionSupport.isRunnable)
+    #expect(file.activationReview().keyboardActivations.isEmpty)
+    #expect(file.applicationActivation() == nil)
+    #expect(throws: ConfigurationFile.RunBlocker.unsupported) { try file.workflowForRun(workflow.id) }
+    #expect(throws: Writer.SaveError.unsupportedWorkflowDuplication) {
+      try file.duplicateWorkflow(at: Self.address, withID: "copy")
+    }
+    #expect(throws: Writer.SaveError.commandNotFound) {
+      try file.setWindowFocus(at: Self.address, commandID: row.id, kind: .moveFocusToNextWindowOnLeft)
+    }
+    let competitor = ConfigurationDocument.Workflow(
+      id: "other", name: "Other", isEnabled: true, commands: [focusRow(.moveFocusToNextWindowGlobal)],
+      keyboardActivation: workflow.keyboardActivation,
+    )
+    file.configurations[0].groups[0].workflows.append(competitor)
+    #expect(file.keyboardActivations().isEmpty)
+    file.configurations[0].groups[0].workflows.removeFirst()
+    #expect(file.keyboardActivations().map(\.workflowID) == ["other"])
+  }
+
   @Test(arguments: Kind.allCases.filter(\.isSupportedManually))
   func `supported action can be added and edited`(_ kind: Kind) async throws {
     let source = try snapshot()

@@ -98,24 +98,23 @@ public extension UIAutomation {
         },
         checkpoint: session.checkpoint,
         effect: { match, point, verify, recheck in
+          var selection = AccessibilitySystem.Session.SidebarSelectionResult.unsupported
           if let sidebar {
             controlLog.notice("Static text: checking native selection")
-            let selected = try session.selectSidebarRow(containing: match, in: sidebar, requireOffscreen: point == nil,
-                                                        expectedRowIndex: pinnedRow == nil ? nil : preferred, verify: verify, canSubmit: {
-                                                          try recheck()
-                                                          return !IsSecureEventInputEnabled() && CGPreflightPostEventAccess() && AXIsProcessTrusted() && claimEffect()
-                                                        })
-            if let selected {
-              controlLog.notice("Static text: native selection changed: \(selected, privacy: .public)")
-              return selected
-            }
+            selection = try session.selectSidebarRow(containing: match, in: sidebar, requireOffscreen: point == nil,
+                                                     expectedRowIndex: pinnedRow == nil ? nil : preferred, verify: verify, canSubmit: {
+                                                       try recheck()
+                                                       return !IsSecureEventInputEnabled() && CGPreflightPostEventAccess() && AXIsProcessTrusted() && claimEffect()
+                                                     })
           }
-          guard let point else { return false }
+          return try resolveSidebarSelection(selection) {
+            guard let point else { return false }
 
-          controlLog.notice("Static text: checking click fallback")
-          return try effect(pid, point) {
-            try verify()
-            guard claimEffect() else { throw CancellationError() }
+            controlLog.notice("Static text: checking click fallback")
+            return try effect(pid, point) {
+              try verify()
+              guard claimEffect() else { throw CancellationError() }
+            }
           }
         },
       )
@@ -124,8 +123,20 @@ public extension UIAutomation {
 }
 
 extension UIAutomation {
-  enum StaticTextFailure: String, Error {
-    case targetChanged, ambiguousMatch, unverifiedHit, sidebarUnavailable
+  static func resolveSidebarSelection(
+    _ selection: AccessibilitySystem.Session.SidebarSelectionResult,
+    click: () throws -> Bool,
+  ) throws -> Bool {
+    switch selection {
+    case .submitted: true
+    case .submittedUnconfirmed: throw StaticTextFailure.submittedUnconfirmed
+    case .unchanged: false
+    case .unsupported: try click()
+    }
+  }
+
+  public enum StaticTextFailure: String, Error {
+    case targetChanged, ambiguousMatch, unverifiedHit, sidebarUnavailable, submittedUnconfirmed
   }
 
   static func matchingSidebarRow<Element: Equatable>(

@@ -10,11 +10,13 @@ public extension WindowManagement {
   @discardableResult
   static func fillFocusedWindow(
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat = 0,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
     let pid = processIdentifier
     guard let result = try await fillIdentifiedFocusedWindow(in: pid, displays: displays, padding: padding,
-                                                             using: accessibility) else { return nil }
+                                                             using: accessibility, expectedWindowID: expectedWindowID)
+    else { return nil }
 
     func currentFrame() -> CGRect? {
       guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
@@ -53,13 +55,16 @@ public extension WindowManagement {
 
   internal static func fillIdentifiedFocusedWindow(
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat, using accessibility: AccessibilitySystem.Client,
+    expectedWindowID: CGWindowID? = nil,
     restoringFrom point: FillRestorePoint? = nil,
   ) async throws -> (id: CGWindowID, request: PlacementRequest, frame: FrameResult)? {
     let fill = try FrameOperation.Fill(displays: displays, padding: padding)
     guard !displays.isEmpty else { return nil }
 
     do {
-      return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility) { id, original, onScreen in
+      return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility,
+                                                    expectedWindowID: expectedWindowID)
+      { id, original, onScreen in
         let launchDate = point == nil ? nil : NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
         return fill.placement(in: processIdentifier, launchDate: launchDate, id: id, current: original, onScreen: onScreen, point: point)
       }

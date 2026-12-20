@@ -19,14 +19,22 @@ public extension WindowManagement {
   static func moveFocusedWindow(
     in processIdentifier: pid_t, direction: Direction, distance: CGFloat,
     constraint: MoveConstraint = .unconstrained,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
     let operation = try FrameOperation.Move(direction: direction, distance: distance, constraint: constraint)
     guard processIdentifier > 0, processIdentifier != getpid() else { return nil }
 
     return try await accessibility.withApplication(processIdentifier: processIdentifier) { session in
-      try FrameOperation.moveFocusedWindow(
-        focusedWindow: session.focusedWindow,
+      func focusedWindow() throws -> AccessibilitySystem.Element? {
+        guard let window = try session.focusedWindow() else { return nil }
+
+        if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
+
+        return window
+      }
+      return try FrameOperation.moveFocusedWindow(
+        focusedWindow: focusedWindow,
         frame: { try session.frame(of: $0) },
         requested: operation.requestedFrame,
         move: { try session.write(.position, value: $0, to: $1) },

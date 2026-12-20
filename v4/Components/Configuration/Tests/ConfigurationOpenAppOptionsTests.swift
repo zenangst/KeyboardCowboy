@@ -11,7 +11,7 @@ struct ConfigurationOpenAppOptionsTests {
   private static let application = ApplicationCatalog.Application(
     bundleIdentifier: "com.example.App", bundleName: "Example", displayName: "Saved Display Name", path: "/Example.app",
   )
-  private static let legacy = #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.App","bundleName":"Example","displayName":"Saved Display Name","path":"/Example.app"},"meta":{"id":"inner","enabled":false,"name":"Saved Name","notification":"capsule","delay":0.5,"variableName":"result"},"modifiers":["background","hidden","waitForAppToLaunch"]}}"#
+  private static let legacy = #"{"applicationCommand":{"action":"open","application":{"bundleIdentifier":"com.example.App","bundleName":"Example","displayName":"Saved Display Name","path":"/Example.app"},"meta":{"id":"app","enabled":false,"name":"Saved Name","notification":"capsule","delay":0.5,"variableName":"result"},"modifiers":["background","hidden","waitForAppToLaunch"]}}"#
   private static let opaque = #"{"future":[123456789012345678901234567890,1]}"#
 
   @Test(arguments: [
@@ -42,7 +42,7 @@ struct ConfigurationOpenAppOptionsTests {
   }
 
   @Test func `Open App option edits validate Switch Space combinations`() async throws {
-    let command = Command.Application(application: Self.application, modifiers: [.switchSpace, .waitForAppToLaunch])
+    let command = Command.Application(id: "app", application: Self.application, modifiers: [.switchSpace, .waitForAppToLaunch])
     let original = try Self.snapshot(command)
     for invalid: Set<Command.Application.Modifier> in [[.background, .switchSpace], [.hidden, .switchSpace]] {
       await #expect(throws: ConfigurationWriter.SaveError.invalidOpenAppModifiers) {

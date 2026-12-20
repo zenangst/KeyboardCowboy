@@ -55,7 +55,7 @@ struct ContextualApplicationRouteTests {
       case let .application(.open, target, modifiers):
         #expect(target == bundle && modifiers == [.switchSpace])
         actions.append("open")
-      case .originalWindowFocus(.cycle(.next, .app)): actions.append("cycle")
+      case .originalWindowFocus(.cycle(.moveFocusToNextWindowFront)): actions.append("cycle")
       default: Issue.record("Unexpected action")
       }
     }, openEditor: {})

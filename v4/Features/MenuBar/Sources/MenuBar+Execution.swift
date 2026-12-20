@@ -41,7 +41,9 @@ public enum MenuBar {
     try target.verify(frontmost: ManualTarget.frontmost())
 
     return try await accessibility.withApplication(processIdentifier: target.processIdentifier) { session in
-      try execute(tokens, in: session, budget: .init(), firstChildFallbackOnly: true) {
+      try execute(tokens, in: session, budget: .init(), firstChildFallbackOnly: true, verifyMiss: {
+        try target.verify(frontmost: ManualTarget.frontmost())
+      }) {
         try target.verify(frontmost: ManualTarget.frontmost())
         guard !IsSecureEventInputEnabled() else { throw ManualSelectionError.frontmostTargetChanged }
 
@@ -75,6 +77,7 @@ public enum MenuBar {
   static func execute(
     _ tokens: [Token], in session: AccessibilitySystem.Session, budget: AccessibilitySystem.TraversalBudget,
     firstChildFallbackOnly: Bool = false,
+    verifyMiss: () throws -> Void = {},
     select: (AccessibilitySystem.Element) throws -> Void,
     mapReadError: (any Error) -> any Error = { $0 },
   ) throws -> Bool {
@@ -83,7 +86,7 @@ public enum MenuBar {
       children: { element in try optional { try session.children(of: element) } ?? [] },
       enabled: { element in try optional { try session.read(.enabled, of: element) } ?? false },
       title: { element in try optional { try session.read(.title, of: element) } },
-      checkpoint: session.checkpoint, pick: select, mapReadError: mapReadError,
+      checkpoint: session.checkpoint, verifyMiss: verifyMiss, pick: select, mapReadError: mapReadError,
     )
   }
 
@@ -95,7 +98,7 @@ public enum MenuBar {
     children: (Node) throws -> [Node],
     enabled: (Node) throws -> Bool,
     title: (Node) throws -> String?,
-    checkpoint: () throws -> Void, pick: (Node) throws -> Void,
+    checkpoint: () throws -> Void, verifyMiss: () throws -> Void = {}, pick: (Node) throws -> Void,
     mapReadError: (any Error) -> any Error = { $0 },
   ) throws -> Bool {
     guard !tokens.isEmpty else { throw ExecutionError.emptyTokens }
@@ -117,7 +120,10 @@ public enum MenuBar {
     }
 
     try check()
-    guard var current = try read(root) else { throw ExecutionError.menuBarUnavailable }
+    guard var current = try read(root) else {
+      try verifyMiss()
+      throw ExecutionError.menuBarUnavailable
+    }
 
     var path: Set<Node> = []
     var examined = 1
@@ -169,7 +175,10 @@ public enum MenuBar {
     }
 
     for token in tokens {
-      guard let match = try firstMatch(token) else { return false }
+      guard let match = try firstMatch(token) else {
+        try verifyMiss()
+        return false
+      }
 
       // Once a token matches, commit to that branch for the remaining tokens.
       (current, path) = match

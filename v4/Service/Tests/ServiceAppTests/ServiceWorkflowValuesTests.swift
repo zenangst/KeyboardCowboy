@@ -103,6 +103,14 @@ func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
   #expect(try ServiceWorkflowValues.resolve(text, variables: [:]) == text)
 }
 
+@Test(arguments: ["\r", "\n", "\u{85}", "\u{2028}", "\u{2029}"])
+func `keyboard typing checks the expanded value before posting`(separator: String) throws {
+  let template = Command.Text.Insertion(input: "$value", mode: .typing)
+  #expect(template.permitsKeyboardInsertion)
+  let resolved = try ServiceWorkflowValues.resolve(template, variables: ["value": "a\(separator)b"])
+  #expect(!resolved.permitsKeyboardInsertion)
+}
+
 @Test func savedTextExpansionEnforcesLimitsBeforeInsertion() throws {
   let typing = Command.Text.Insertion(input: "$value", mode: .typing)
   let paste = Command.Text.Insertion(input: "$value$value", mode: .paste)

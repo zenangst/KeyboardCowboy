@@ -11,7 +11,7 @@ struct RunShortcutEditingTests {
   private static let selection = "51BB4E48-3F92-420E-87EE-B458FDF3231C"
   private static let legacyName = "Legacy Shortcut (name)"
   private static let metadata = Command.Metadata(
-    delay: 20, id: "inner", name: "Custom Shortcut", notification: .capsule, variableName: "result",
+    delay: 20, id: "shortcut", name: "Custom Shortcut", notification: .capsule, variableName: "result",
   )
 
   @Test func `legacy import pins only unique shortcut names and retains the original command`() async throws {
@@ -123,7 +123,7 @@ struct RunShortcutEditingTests {
     let row = Self.shortcutRow()
     var lossy = row
     lossy.legacyPayload = LegacyJSON(
-      #"{"runShortcut":{"shortcutIdentifier":"Old","meta":{"id":"inner","name":"Old","enabled":true},"future":true}}"#,
+      #"{"runShortcut":{"shortcutIdentifier":"Old","meta":{"id":"shortcut","name":"Old","enabled":true},"future":true}}"#,
     )
     #expect(lossy.editableRunShortcut == nil)
     for commands in [[lossy], [row, row]] {

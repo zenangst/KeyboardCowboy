@@ -8,9 +8,11 @@ extension DetailSplit.CommandsSection {
       VStack(alignment: .leading) {
         Text(insertion.input)
           .lineLimit(2)
-        Text(insertion.mode.rawValue)
+        Text("Insert Text · \(insertion.mode.rawValue)")
         if insertion.actions.contains(.insertEnter) {
-          Text("Press Return after inserting text")
+          Text("Return may submit input · review required")
+          Text("Unavailable for keyboard execution.")
+            .foregroundStyle(.secondary)
         }
       }
     }
@@ -35,7 +37,7 @@ struct TextCommandFields: View {
   }
 
   var content: some View {
-    GroupBox("Text") {
+    GroupBox("Insert Text") {
       VStack(alignment: .leading) {
         TextField("Text to Insert", text: $text, axis: .vertical)
           .lineLimit(3 ... 6)
@@ -48,6 +50,10 @@ struct TextCommandFields: View {
         }
         .pickerStyle(.menu)
         Toggle("Press Return after inserting text", isOn: $insertsReturn)
+        if insertsReturn {
+          Text("Return may submit input. This command cannot run from a keyboard trigger.")
+            .font(.caption)
+        }
       }
     }
   }

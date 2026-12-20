@@ -687,7 +687,7 @@ final class ServiceRunner {
             guard let app = state.originalFrontmostApplication else { throw RunFailure.keyboardTargetChanged }
 
             changed = try await runOriginalWindowFocus(kind, app)
-          case let .tiling(kind): changed = try await windows.runTiling(kind, in: frontmost)
+          case let .tiling(kind): changed = try await windows.runTiling(kind, in: frontmost, expectedWindowID: state.matchedWindowID)
           case let .management(kind):
             changed = try await windows.runManagement(kind, in: frontmost, expectedWindowID: state.matchedWindowID)
           case let .resizeChain(kinds):
@@ -795,10 +795,14 @@ final class ServiceRunner {
             changed = try await review.perform(registrations: modeHost.registrations, running: modeHost.running, current: {
               current() && hasAccessibility() && canPost() && !secureInput()
             }, sourceFocused: { source.matches(frontmostApplication()) }, focus: { process in
-              try await ApplicationSpaceOpen.focusExistingWindow(
+              switch try await ApplicationSpaceOpen.focusExistingWindowOutcome(
                 bundleID: review.identifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
                 validate: { ModeLaunchHost.process($0) == process && current() && hasAccessibility() && canPost() && !secureInput() },
-              )
+              ) {
+              case .confirmed: return true
+              case .notAttempted: return nil
+              case .unconfirmed: throw ApplicationSpaceOpen.Failure.windowNotFocused
+              }
             }, open: modeHost.open)
           case let .relocatedOpen(review):
             guard review.isCurrent(registrations: modeHost.registrations, running: modeHost.running),
@@ -824,17 +828,28 @@ final class ServiceRunner {
             let opened: NSRunningApplication
             if let launchForMenu {
               opened = try await launchForMenu(command)
-            } else if command.modifiers.contains(.switchSpace), let existing = running.first,
-                      let focused = try await ApplicationSpaceOpen.focusExistingWindow(
-                        bundleID: id, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-                      )
-            {
-              guard focused else { throw RunFailure.keyboardTargetChanged }
-
-              opened = existing
             } else {
-              opened = try await HostOpen.launchApplication(bundleID: id, modifiers: command.modifiers,
-                                                            savedURL: URL(filePath: command.application.path))
+              let outcome: ApplicationSpaceOpen.FocusOutcome = if command.modifiers.contains(.switchSpace), let existing = running.first {
+                try await ApplicationSpaceOpen.focusExistingWindowOutcome(
+                  bundleID: id, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+                  validate: { KeyboardActivation.Peek.sameApplication(existing, $0) && Self.hasSavedApplication(command, requiresRegisteredURL: false) },
+                )
+              } else { .notAttempted }
+              switch outcome {
+              case .confirmed:
+                guard let existing = running.first else { throw RunFailure.keyboardTargetChanged }
+
+                opened = existing
+              case .unconfirmed: throw ApplicationSpaceOpen.Failure.windowNotFocused
+              case .notAttempted:
+                try Task.checkCancellation()
+                try state.validateRun()
+                guard state.keyboardTarget?.matches(frontmostApplication()) == true,
+                      Self.hasSavedApplication(command, requiresRegisteredURL: false) else { throw RunFailure.keyboardTargetChanged }
+
+                opened = try await HostOpen.launchApplication(bundleID: id, modifiers: command.modifiers,
+                                                              savedURL: URL(filePath: command.application.path))
+              }
             }
             guard opened.bundleIdentifier == id, opened.launchDate != nil,
                   running.first.map({ KeyboardActivation.Peek.sameApplication($0, opened) }) ?? true else { throw RunFailure.keyboardTargetChanged }
@@ -861,25 +876,31 @@ final class ServiceRunner {
 
             let target = command.application
             let url = URL(filePath: target.path)
-            if command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning]),
-               let focused = try await ApplicationSpaceOpen.focusExistingWindow(
-                 bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               )
-            {
-              changed = focused
-            } else if command.modifiers == [.switchSpace] {
-              changed = try await openOriginalApplication(url, target.bundleIdentifier)
-            } else {
-              changed = try await openSavedApplication(command)
+            changed = try await ApplicationSpaceOpen.perform(focus: {
+              guard command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning]) else { return .notAttempted }
+
+              return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
+                bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+                validate: { _ in Self.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) },
+              )
+            }, fallbackAuthorized: command.action == .open) {
+              try state.validateRun()
+              guard Self.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) else { throw RunFailure.keyboardTargetChanged }
+
+              if command.modifiers == [.switchSpace] { return try await openOriginalApplication(url, target.bundleIdentifier) }
+              return try await openSavedApplication(command)
             }
           case let .application(action, bundleID, modifiers):
-            if action == .open, modifiers.contains(.switchSpace), !modifiers.contains(.onlyIfNotRunning),
-               modifiers.isDisjoint(with: [.background, .hidden]),
-               let focused = try await ApplicationSpaceOpen.focusExistingWindow(
-                 bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
-               )
+            if action == .open, modifiers.contains(.switchSpace), modifiers.isDisjoint(with: [.background, .hidden, .onlyIfNotRunning])
             {
-              changed = focused
+              changed = try await ApplicationSpaceOpen.perform(focus: {
+                try await ApplicationSpaceOpen.focusExistingWindowOutcome(
+                  bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus, accessibility: accessibility,
+                )
+              }, fallbackAuthorized: true) {
+                try state.validateRun()
+                return try await runApplication(action, bundleID, modifiers)
+              }
             } else {
               changed = try await runApplication(action, bundleID, modifiers)
             }
@@ -934,8 +955,9 @@ final class ServiceRunner {
 
                 case (.keyboardTrigger, .some):
                   try Task.checkCancellation()
+                  guard state.keyboardTarget?.matches(frontmostApplication()) == true else { throw RunFailure.keyboardTargetChanged }
                   guard approval.review.shortcutLayout?.isCurrent == true, !secureInput(), hasAccessibility(),
-                        state.handoffIsCurrent?() == true, state.keyboardTarget?.matches(frontmostApplication()) == true
+                        state.handoffIsCurrent?() == true
                   else { throw RunFailure.staleConfiguration }
 
                 default: throw ServiceIPC.Failure.unsupportedWorkflow
@@ -964,8 +986,9 @@ final class ServiceRunner {
 
             if approval.review.requiresPinnedKeyboardTarget {
               try Task.checkCancellation()
+              guard state.keyboardTarget?.matches(frontmostApplication()) == true else { throw RunFailure.keyboardTargetChanged }
               guard approval.review.shortcutLayout?.isCurrent == true, !secureInput(), hasAccessibility(),
-                    state.handoffIsCurrent?() == true, state.keyboardTarget?.matches(frontmostApplication()) == true
+                    state.handoffIsCurrent?() == true
               else { throw RunFailure.staleConfiguration }
             }
             let result: String?
@@ -1014,9 +1037,7 @@ final class ServiceRunner {
               }
             }
             guard let target = state.keyboardTarget, target.matches(frontmostApplication()) else {
-              changed = false
-              output = command.name
-              break
+              throw MenuBar.ManualSelectionError.frontmostTargetChanged
             }
 
             let searchStep = request.steps.count == 4 ? request.steps[2] : request.steps.last
@@ -1121,6 +1142,12 @@ final class ServiceRunner {
             output = step.metadata.name
           }
           // A missing path is not a failed pick. Require at least one successful menu before the final key.
+          if !changed {
+            switch step.payload {
+            case .menuBar, .originalMenuBar: runLog.debug("Menu item unavailable")
+            default: break
+            }
+          }
           state.lastStepChanged = changed || (state.checkSelectionSearch != nil && state.changed)
           state.changed = state.changed || changed
           return .init(snapshot: state, output: output)
@@ -1147,6 +1174,14 @@ final class ServiceRunner {
       try context.snapshot.validateRun()
       let metadata = step.metadata
       guard metadata.notification != nil else { return try await dispatch(step, request, context, runChild) }
+
+      if case .keyboardTrigger = request.origin, case .text = step.payload {
+        let result = try await dispatch(step, request, context, runChild)
+        try Task.checkCancellation()
+        try context.snapshot.validateRun()
+        if result.snapshot.lastStepChanged { _ = present(metadata.id, .success(metadata.name)) }
+        return result
+      }
 
       var showedRunning = false
       let pending = Task { @MainActor in
@@ -2195,7 +2230,11 @@ final class ServiceRunner {
     if case let .keyboardTrigger(pid) = origin {
       let app = matchedApplication ?? originalFrontmostApplication
       guard let current = originalFrontmostApplication, current == app, let app,
-            app.processIdentifier == pid, isApplicationRunning(app) else { return .init(.noOp) }
+            app.processIdentifier == pid, isApplicationRunning(app)
+      else {
+        log.debug("Not run: matched application changed or exited before scheduling")
+        return .init(.noOp)
+      }
 
       state.keyboardTarget = .init(application: app)
     }
@@ -2263,12 +2302,24 @@ final class ServiceRunner {
       throw .staleConfiguration
     } catch RunFailure.serviceStopped, ServiceIPC.Failure.unavailable {
       throw .unavailable
+    } catch RunFailure.keyboardTargetChanged {
+      log.debug("Not run: keyboard target or input conditions changed before dispatch")
+      throw direct ? .commandFailed : .workflowFailed
     } catch let InlineShellLaunchFailure.authorization(failure) {
       throw failure
     } catch InlineShellLaunchFailure.dispatch {
       throw .workflowFailed
     } catch {
-      if let failure = error as? AccessibilitySystem.Failure {
+      if case HostInput.StaticTextFailure.submittedUnconfirmed = error {
+        log.error("Sidebar selection submitted but not confirmed; stopped without retry")
+      } else if let failure = error as? HostInput.GuardedTextFailure {
+        log.debug("Insertion blocked: \(failure.rawValue, privacy: .public)")
+      } else if let failure = error as? MenuBar.ManualSelectionError {
+        switch failure {
+        case .frontmostTargetChanged, .focusedWindowChanged: log.debug("Menu target changed")
+        default: log.debug("Menu selection blocked: \(String(describing: failure), privacy: .public)")
+        }
+      } else if let failure = error as? AccessibilitySystem.Failure {
         log.error("Accessibility \(String(describing: failure.kind), privacy: .public) in \(failure.operation, privacy: .public); status \(failure.rawAXStatus ?? 0, privacy: .public)")
       } else if let failure = error as? Spaces.Navigator.Failure {
         if steps.contains(where: { if case .moveWindowToDesktop = $0.payload { true } else { false } }) {

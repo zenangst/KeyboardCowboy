@@ -14,7 +14,7 @@ private let app = "com.example.Editor"
 
 @Test func `window focus edit changes only the addressed kind and can append`() async throws {
   var workflow = Workflow.nextWindow
-  let meta = Command.Metadata(delay: 0.5, id: "inner", name: "Custom", isEnabled: false, variableName: "window")
+  let meta = Command.Metadata(delay: 0.5, id: "row", name: "Custom", isEnabled: false, variableName: "window")
   let command = Command.WindowFocus(kind: .moveFocusToNextWindowGlobal, meta: meta)
   let legacy = try JSONEncoder().encode(["windowFocusCommand": command])
   let row = ConfigurationDocument.CommandRow(
@@ -79,7 +79,7 @@ private let app = "com.example.Editor"
 
 @Test func `changing Text preserves insertion settings and metadata and requires review`() async throws {
   let insertion = Command.Text.Insertion(
-    input: "before", mode: .typing, actions: [.insertEnter], meta: .init(delay: 0.5, name: "Custom Text"),
+    input: "before", mode: .typing, actions: [.insertEnter], meta: .init(delay: 0.5, id: "text", name: "Custom Text"),
   )
   let row = ConfigurationDocument.CommandRow(
     id: "text", name: "Text Row", isEnabled: nil, kind: "textCommand",
@@ -149,7 +149,7 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
 @Test func `changing Return alone preserves legacy data and requires activation review`() async throws {
   let insertion = Command.Text.Insertion(
     input: "unchanged", mode: .paste, actions: [.insertEnter],
-    meta: .init(delay: 0.5, id: "inner", name: "Custom Text", isEnabled: false, notification: .capsule),
+    meta: .init(delay: 0.5, id: "text", name: "Custom Text", isEnabled: false, notification: .capsule),
   )
   let row = ConfigurationDocument.CommandRow(
     id: "text", name: "Text Row", isEnabled: nil, kind: "textCommand",
@@ -215,7 +215,7 @@ func `new Insert Text options round trip`(mode: Command.Text.Insertion.Mode, ins
                        displayName: "Saved Safari", path: "/Apps/Safari.app"),
     path: "https://example.com/original",
     reuseBrowserTab: true,
-    meta: .init(delay: 0.5, id: "inner", name: "Original Open", isEnabled: false, notification: .capsule, variableName: "url"),
+    meta: .init(delay: 0.5, id: "open", name: "Original Open", isEnabled: false, notification: .capsule, variableName: "url"),
   )
   let envelope = try JSONEncoder().encode(["openCommand": command])
   let row = ConfigurationDocument.CommandRow(
@@ -383,7 +383,7 @@ func `Open destinations use only earlier valid output producers`(producer: Strin
 func `input source edit preserves an unavailable saved ID until explicitly replaced`(kind: String?) async throws {
   let missingID = "com.example.Missing:en-US"
   let newID = "com.example.Layout:fr"
-  let meta = Command.Metadata(delay: 0.5, id: "inner", name: "Custom Source", isEnabled: false, variableName: "source")
+  let meta = Command.Metadata(delay: 0.5, id: "source", name: "Custom Source", isEnabled: false, variableName: "source")
   let row = ConfigurationDocument.CommandRow(
     id: "source", name: "Source Row", isEnabled: nil, kind: kind,
     content: .inputSource(.init(inputSourceID: missingID, meta: meta)),
@@ -460,7 +460,7 @@ func `input source edit preserves an unavailable saved ID until explicitly repla
 }
 
 @Test func `retargeting a workflow call preserves row metadata and unsupported payloads`() async throws {
-  let meta = Command.Metadata(delay: 0.5, id: "inner", name: "Custom Call", isEnabled: false, variableName: "result")
+  let meta = Command.Metadata(delay: 0.5, id: "call", name: "Custom Call", isEnabled: false, variableName: "result")
   let row = ConfigurationDocument.CommandRow(
     id: "call", name: "Call Row", isEnabled: nil, kind: "runWorkflow",
     content: .runWorkflow(.init(workflowID: "first", meta: meta)), legacyPayload: LegacyJSON(#"{"call":true}"#),
@@ -663,7 +663,7 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
     id: "focus", name: "Custom Window", isEnabled: nil, kind: "windowFocusCommand",
     content: .windowFocus(.init(
       kind: .moveFocusToPreviousWindowGlobal,
-      meta: .init(delay: 0.5, id: "inner", name: "Previous", variableName: "window"),
+      meta: .init(delay: 0.5, id: "focus", name: "Previous", variableName: "window"),
     )),
   )
   let opaque = ConfigurationDocument.CommandRow(
@@ -718,7 +718,9 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
   let first = Workflow.nextWindow.commands[0]
   let second = ConfigurationDocument.CommandRow(
     id: "previous", name: "Previous Window", isEnabled: true, kind: "windowFocusCommand",
-    content: .windowFocus(.init(kind: .moveFocusToPreviousWindowGlobal, meta: .init(name: "Previous Window"))),
+    content: .windowFocus(.init(
+      kind: .moveFocusToPreviousWindowGlobal, meta: .init(id: "previous", name: "Previous Window"),
+    )),
   )
   let original = try snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [first, second])
   let boundary = try await Writer.prepareEdit(in: original) {
@@ -749,7 +751,7 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
 
 @Test func `duplicating preserves typed commands while leaving the copy unbound`() async throws {
   let focus = Workflow.nextWindow.commands[0]
-  let meta = Command.Metadata(delay: 0.5, id: "inner", name: "Insertion", isEnabled: false, notification: .bezel,
+  let meta = Command.Metadata(delay: 0.5, id: "row", name: "Insertion", isEnabled: false, notification: .bezel,
                               variableName: "result")
   let text = ConfigurationDocument.CommandRow(
     id: "row", name: "Insert text", isEnabled: nil, kind: "textCommand",
@@ -801,7 +803,7 @@ func `creating Run Workflow appends an exact saved target and stays manual only`
   }
 
   #expect(copiedFocus.kind == .moveFocusToNextWindowGlobal && copiedFocus.meta.id == copy.commands[0].id)
-  #expect(insertion.meta.id != meta.id && insertion.meta.id != copy.commands[1].id)
+  #expect(insertion.meta.id != meta.id && insertion.meta.id == copy.commands[1].id)
   var restored = insertion.meta
   restored.id = meta.id
   #expect(restored == meta)
@@ -1217,7 +1219,7 @@ private func snapshot(
 private func workflowCall(to workflowID: String, kind: String = "runWorkflow") -> ConfigurationDocument.CommandRow {
   .init(
     id: "call", name: "Run Workflow", isEnabled: false, kind: kind,
-    content: .runWorkflow(.init(workflowID: workflowID)),
+    content: .runWorkflow(.init(workflowID: workflowID, meta: .init(id: "call", name: "Run Workflow", isEnabled: false))),
   )
 }
 

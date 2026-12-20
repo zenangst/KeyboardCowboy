@@ -6,6 +6,8 @@ import UIAutomationFeature
 
 @MainActor
 public extension HostInput {
+  package typealias StaticTextFailure = UIAutomation.StaticTextFailure
+
   static func pressButtonPredicate(_ predicate: Command.UIElement.ButtonPredicate, in app: NSRunningApplication, window: CGWindowID) async throws -> Bool {
     switch predicate {
     case let .menuDescriptionSuffix(suffix):

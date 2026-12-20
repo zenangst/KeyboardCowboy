@@ -5,7 +5,7 @@ import Testing
 
 private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
 private let metadata = Command.Metadata(
-  delay: 0.5, id: "inner", name: "Custom Tiling", isEnabled: false, notification: .capsule, variableName: "window",
+  delay: 0.5, id: "row", name: "Custom Tiling", isEnabled: false, notification: .capsule, variableName: "window",
 )
 
 @Test(arguments: Command.WindowTiling.Kind.allCases)
@@ -58,7 +58,7 @@ func `window tiling edit preserves metadata and safe legacy payload`(assigned: B
 
 @Test func `window tiling edit rejects lossy legacy rows and ambiguous IDs`() async throws {
   let lossy = tilingRow(legacyPayload: LegacyJSON(
-    #"{"windowTilingCommand":{"kind":"fill","meta":{"id":"inner","name":"Custom Tiling","enabled":false},"future":true}}"#,
+    #"{"windowTilingCommand":{"kind":"fill","meta":{"id":"row","name":"Custom Tiling","enabled":false},"future":true}}"#,
   ))
   let future = ConfigurationDocument.CommandRow(
     id: "row", name: "Future", isEnabled: true, kind: "windowTilingCommand", content: .unsupported,

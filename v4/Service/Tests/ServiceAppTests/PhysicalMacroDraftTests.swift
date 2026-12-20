@@ -553,7 +553,7 @@ struct PhysicalMacroDraftTests {
     fixture.reserve(#"{"key":"a"}"#)
     fixture.file.configurations[0].groups[0].workflows[0].commands = [
       .init(id: "keys", name: "", isEnabled: true, kind: "keyboardCommand",
-            content: .keyboardSequence(.init(keys: [.init(keyCode: 123, modifiers: [.shift]), .init(keyCode: 124)]))),
+            content: .keyboardSequence(.init(keys: [.init(keyCode: 123, modifiers: [.shift]), .init(keyCode: 124)], meta: .init(id: "keys")))),
     ]
     let direct = try #require(KeyboardTriggers.Compiler(lookup: fixture.layout.triggerKeyCode).signature(for: left))
     let steps: [MacroSession.Step] = keyboard ? [.workflow("owner")] : [.tap(direct), .workflow("owner")]

@@ -84,6 +84,7 @@ public extension ConfigurationFile {
     guard let (groupEnabled, workflow) = matches.first else { throw .notFound }
     guard matches.count == 1 else { throw .ambiguousID }
     guard groupEnabled, workflow.isEnabled else { throw .disabled }
+    guard !workflow.commands.contains(where: \.hasConflictingIdentity) else { throw .unsupported }
 
     return workflow
   }
@@ -161,7 +162,9 @@ public extension ConfigurationFile {
             importedKeyboardRoute: workflow.importedKeyboardRoute,
             reviewedLayoutConversion: workflow.reviewedLayoutConversion,
           )
-          if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1 {
+          if group.isEnabled, workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
+             !workflow.commands.contains(where: \.hasConflictingIdentity)
+          {
             let support = executionSupport(for: workflow)
             if workflow.importedKeyboardRoute?.modeLaunch != nil {
               keyboardOnly.append(row)
@@ -399,13 +402,18 @@ public extension ConfigurationFile {
     let counts = workflowIDCounts
     let chords = keyboardCandidates()
     var candidates: [KeyboardSequenceActivation] = []
-    for workflow in explicitKeyboardWorkflows + heldWorkflowsInImportedConfigurations.filter({ $0.keyboardSequenceActivation?.heldLeader == true }) {
+    var blocked: Set<String> = []
+    for workflow in explicitActivationWorkflows + heldWorkflowsInImportedConfigurations.filter({ $0.keyboardSequenceActivation?.heldLeader == true }) {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
             let sequence = workflow.keyboardSequenceActivation, Self.isValidKeyboardSequence(sequence),
-            sequence.heldLeader == true || workflow.executionSupport.supportsKeyboardActivation,
             let first = sequence.chords.first,
             !importedKeyboardRootIsReserved(.init(code: first.keyCode, modifiers: first.modifiers, bundle: sequence.bundleIdentifier, acceptsFnAlias: false)) else { continue }
 
+      if workflow.commands.contains(where: \.hasConflictingIdentity) {
+        blocked.insert(workflow.id)
+      } else if !(sequence.heldLeader == true ? workflow.supportsSequenceActivation : workflow.executionSupport.supportsKeyboardActivation) {
+        continue
+      }
       let prefix = Set(first.modifiers)
       let scope = sequence.bundleIdentifier
       guard !chords.contains(where: { route in
@@ -465,7 +473,7 @@ public extension ConfigurationFile {
       reachable.append(route)
     }
     let routesByID = Dictionary(uniqueKeysWithValues: reachable.map { ($0.workflowID, $0) })
-    return resolved.compactMap { routesByID[$0.workflowID] }
+    return resolved.compactMap { blocked.contains($0.workflowID) ? nil : routesByID[$0.workflowID] }
   }
 
   private var explicitActivationWorkflows: [ConfigurationDocument.Workflow] {
@@ -525,7 +533,9 @@ public extension ConfigurationFile {
             chord.modeID.map(Self.isModeID) ?? true else { return nil }
 
       let peek = workflow.keyboardActivation?.consumesInput == true ? workflow.keyboardPeek : nil
-      guard !importedKeyboardRootIsReserved(.init(code: chord.keyCode, modifiers: chord.modifiers, bundle: chord.bundleIdentifier, acceptsFnAlias: peek == nil)), peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) else { return nil }
+      guard !importedKeyboardRootIsReserved(.init(code: chord.keyCode, modifiers: chord.modifiers, bundle: chord.bundleIdentifier, acceptsFnAlias: peek == nil)),
+            peek != nil || workflow.supportsExplicitChord(allowsRepeatLast: workflow.keyboardActivation != nil) ||
+            workflow.commands.contains(where: \.hasConflictingIdentity) else { return nil }
 
       return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
@@ -535,6 +545,7 @@ public extension ConfigurationFile {
     _ candidates: [KeyboardActivation], activeModeID: String?, preview: Bool = false,
   ) -> [KeyboardActivation] {
     let counts = workflowIDCounts
+    let blocked = Set(explicitActivationWorkflows.lazy.filter { $0.commands.contains(where: \.hasConflictingIdentity) }.map(\.id))
     let scopeCounts = candidates.reduce(into: [KeyboardActivation.Layer: [String?: Int]]()) {
       $0[$1.layer, default: [:]][$1.chord.bundleIdentifier, default: 0] += 1
     }
@@ -543,7 +554,7 @@ public extension ConfigurationFile {
       let modeID = candidate.chord.modeID
       guard preview || modeID == nil || modeID == activeModeID,
             let scopes = scopeCounts[candidate.layer], scopes[scope] == 1,
-            counts[candidate.workflowID] == 1 else { return nil }
+            counts[candidate.workflowID] == 1, !blocked.contains(candidate.workflowID) else { return nil }
 
       var route = candidate
       var exclusions = scope == nil ? Set(scopes.keys.compactMap(\.self)) : []
@@ -627,7 +638,8 @@ public extension ConfigurationFile {
     if configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil {
       for group in configuration.groups where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
-          guard let activation = workflow.applicationCompanionActivation, workflow.applicationActivationBundleID == nil,
+          guard !workflow.commands.contains(where: \.hasConflictingIdentity),
+                let activation = workflow.applicationCompanionActivation, workflow.applicationActivationBundleID == nil,
                 activation.bundleIdentifier != serviceID, Self.isExactBundleID(activation.bundleIdentifier),
                 !activation.contexts.isEmpty, Set(activation.contexts).count == activation.contexts.count,
                 let companion = workflow.applicationCompanionCommand, companion == activation.command,
@@ -845,7 +857,7 @@ public extension ConfigurationDocument.Workflow {
     legacyUserModeOwner: (id: String, modeIDs: Set<String>)? = nil,
     resolveChild: (String, inout Set<String>) -> [ExecutionStep]?,
   ) -> ExecutionSupport {
-    guard importedKeyboardRoute?.modeLaunch == nil else { return .unsupported }
+    guard importedKeyboardRoute?.modeLaunch == nil, !commands.contains(where: \.hasConflictingIdentity) else { return .unsupported }
 
     var steps: [ExecutionStep] = []
     func append(_ step: ExecutionStep, metadata: Command.Metadata) {

@@ -232,7 +232,7 @@ struct SavedCommandNotificationTests {
       if scenario == "bezel" { script.meta.notification = .bezel }
       if scenario == "commandPanel" { script.meta.notification = .commandPanel }
       workflow.commands[0] = .init(id: row.id, name: row.name, isEnabled: true, kind: nil, content: scenario == "website"
-        ? .open(.init(path: "https://example.invalid/", meta: .init(name: "", notification: .capsule))) : .script(script))
+        ? .open(.init(path: "https://example.invalid/", meta: .init(id: row.id, name: "", notification: .capsule))) : .script(script))
       file.configurations[0].groups[0].workflows[0] = workflow
     }.document
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document

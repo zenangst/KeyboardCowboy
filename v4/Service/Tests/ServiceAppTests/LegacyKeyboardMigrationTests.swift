@@ -4791,13 +4791,31 @@ struct LegacyKeyboardMigrationTests {
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, runOriginalWindowFocus: { selection, source in
       #expect(source == app)
       calls.append(selection)
-      if case let .cycle(direction, scope) = selection {
+      if case let .cycle(kind) = selection {
         let rows = [(1, 10, 400), (4, 20, 400), (2, 20, 200), (3, 10, 400)].map { id, owner, width in
           WindowFocus.SpaceRing.Window(id: UInt32(id), owner: Int32(owner), frame: CGRect(x: 0, y: id, width: width, height: 300))
         }
-        var ring = WindowFocus.StageRing()
-        ring.observe(.init(windowID: 1, owner: 10), in: rows, scope: scope)
-        guard let id = ring.select(direction) else { return false }
+        let selected: CGWindowID?
+        switch kind {
+        case .moveFocusToPreviousWindowFront:
+          return try Operation.Cycle.run(
+            .previous(nil), in: 10, isAppActive: { true }, focusedWindow: { 1 as CGWindowID },
+            windows: { rows.map(\.id) }, candidates: { $0.map(Optional.some) },
+            onScreenOwners: { Dictionary(uniqueKeysWithValues: rows.map { ($0.id, [$0.owner]) }) },
+            raise: { raised.append($0) },
+          ) != nil
+        case .moveFocusToNextWindowGlobal:
+          var ring = WindowFocus.SpaceRing()
+          ring.update(rows)
+          ring.observeFocus(windowID: 1, owner: 10)
+          selected = ring.select(.next)?.id
+        case .moveFocusToNextWindow:
+          var ring = WindowFocus.StageRing()
+          ring.observe(.init(windowID: 1, owner: 10), in: rows, scope: .stage)
+          selected = ring.select(.next)
+        default: return false
+        }
+        guard let id = selected else { return false }
 
         return try Operation.RaiseVerifiedWindow.run(id: id, windows: { rows }, identity: { $0.id }, isCurrent: { true },
                                                      raise: { raised.append($0.id) }) == .raised
@@ -4826,7 +4844,9 @@ struct LegacyKeyboardMigrationTests {
         #expect(try await runner.run(kind.rawValue, origin: .keyboardTrigger(processIdentifier: origin)) == .succeeded)
       }
     }
-    let expected: [ServiceWindowCommands.SavedFocus] = [.cycle(.previous, .app), .cycle(.next, .space), .cycle(.next, .stage), .center, .quarter(.topLeft)]
+    let expected: [ServiceWindowCommands.SavedFocus] = [
+      .cycle(.moveFocusToPreviousWindowFront), .cycle(.moveFocusToNextWindowGlobal), .cycle(.moveFocusToNextWindow), .center, .quarter(.topLeft),
+    ]
     #expect(calls == expected + expected)
     #expect(raised == [3, 2, 4, 3, 2, 4])
   }

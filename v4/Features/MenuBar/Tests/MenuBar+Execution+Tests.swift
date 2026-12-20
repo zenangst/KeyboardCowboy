@@ -2,6 +2,25 @@ import Foundation
 @testable import MenuBarFeature
 import Testing
 
+@Test(arguments: [false, true])
+func `a lost target during a menu miss is not an unavailable item`(missingRoot: Bool) {
+  var current = true
+  var reads = 0
+  #expect(throws: MenuBar.ManualSelectionError.frontmostTargetChanged) {
+    try MenuBar.execute([.menuItem(name: "Export")], firstChildFallbackOnly: true, root: {
+      reads += 1
+      if missingRoot { current = false }
+      return missingRoot ? nil : 0
+    }, children: { $0 == 0 ? [1] : [] }, enabled: { _ in true }, title: { _ in
+      current = false
+      return "Other"
+    }, checkpoint: {}, verifyMiss: {
+      if !current { throw MenuBar.ManualSelectionError.frontmostTargetChanged }
+    }, pick: { _ in Issue.record("Unexpected pick") })
+  }
+  #expect(reads == 1)
+}
+
 @Test func picksFirstEnabledPrefixAheadOfExactAndSupportsAlternateNestedTitle() throws {
   let fixture = Fixture(
     children: [0: [1, 2, 3, 4], 3: [5], 5: [6]],

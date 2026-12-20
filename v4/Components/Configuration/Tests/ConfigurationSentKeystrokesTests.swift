@@ -11,7 +11,7 @@ private let address = Writer.WorkflowAddress(configurationID: "config", groupID:
 private let originalKeys: [Key] = [.init(keyCode: 0, modifiers: [.shift, .control]), .init(keyCode: 11)]
 private let proposedKeys: [Key] = [.init(keyCode: 11), .init(keyCode: 0, modifiers: [.option]), .init(keyCode: 11)]
 private let metadata = Command.Metadata(
-  delay: 125, id: "command-meta", name: "Playback", notification: .capsule, variableName: "result",
+  delay: 125, id: "playback", name: "Playback", notification: .capsule, variableName: "result",
 )
 
 @Test(arguments: [false, true])
@@ -27,7 +27,7 @@ func `creating sent keystrokes appends runnable playback without changing activa
   #expect(workflow.commands.count == 2)
   #expect(UUID(uuidString: added.id) != nil)
   #expect(added.id == command.meta.id)
-  #expect(added.name == "Send Keystrokes")
+  #expect(added.name == "Play Keyboard Shortcuts")
   #expect(added.name == command.meta.name)
   #expect(added.isEnabled == true)
   #expect(added.kind == "keyboardSequence")

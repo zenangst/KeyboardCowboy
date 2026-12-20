@@ -78,12 +78,10 @@ enum ExternalCommandChange: CaseIterable {
         try file.editWorkflow(at: draft.address) { $0.commands.append($0.commands[1]) }
       case .replaced:
         try file.editWorkflow(at: draft.address) { workflow in
-          let other = try JSONEncoder().encode(workflow.commands[0])
-          let object = try JSONSerialization.jsonObject(with: other)
-          var fields = try #require(object as? [String: Any])
-          fields["id"] = commandID
-          let replacement = try JSONSerialization.data(withJSONObject: fields)
-          workflow.commands[1] = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: replacement)
+          let other = workflow.commands[0]
+          let encoded = try JSONEncoder().encode(other)
+          let replacement = String(decoding: encoded, as: UTF8.self).replacingOccurrences(of: other.id, with: commandID)
+          workflow.commands[1] = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(replacement.utf8))
         }
       }
     }

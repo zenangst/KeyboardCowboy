@@ -249,7 +249,7 @@ public extension ConfigurationFile {
 
     var candidates: [String: KeyboardTriggers.Signature] = [:]
     for row in configuration.groups.filter({ $0.isEnabled && $0.userModes == nil }).flatMap(\.workflows) {
-      guard row.isEnabled, approved[row.id] == nil, let route = row.importedKeyboardRoute, route.keys.count == 1,
+      guard row.isEnabled, !row.commands.contains(where: \.hasConflictingIdentity), approved[row.id] == nil, let route = row.importedKeyboardRoute, route.keys.count == 1,
             route.claimsSharedPrefix != true, route.leaderKey != true, route.dispatchesRepeat != true,
             route.guardedIncomingPaths == nil, route.prefixHoldMilliseconds == nil, route.menuHoldDuration == nil,
             !route.peeksLastApplication, route.systemAction != nil || route.menuPassthrough == true || route.suppressForwardedRepeats == true else { continue }
@@ -2721,7 +2721,19 @@ extension ConfigurationFile {
         result[conditional.id] = paired
       }
     }
+    // Resolve ownership first: a conflicting winner must not release its shortcut to a competitor.
+    configuration.removeConflictingRoutes(from: &result)
     return result
+  }
+}
+
+private extension ConfigurationDocument.Configuration {
+  func removeConflictingRoutes(from routes: inout [String: ConfigurationFile.ImportedKeyboardRoute]) {
+    for group in groups {
+      for workflow in group.workflows where routes[workflow.id] != nil && workflow.commands.contains(where: \.hasConflictingIdentity) {
+        routes.removeValue(forKey: workflow.id)
+      }
+    }
   }
 }
 

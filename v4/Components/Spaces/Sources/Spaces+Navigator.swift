@@ -28,15 +28,37 @@ public extension Spaces {
     private var history = History()
     private var moving = false
     private let syntheticSignature: Int64
+    private let snapshotEffect: @MainActor () -> Snapshot?
+    private let supportedEffect: @MainActor () -> Bool
+    private let permissionEffect: @MainActor () -> Bool
+    private let jumpEffect: (@MainActor (Snapshot, UInt64) async throws -> Snapshot)?
 
     public init(syntheticSignature: Int64 = 0) {
       self.syntheticSignature = syntheticSignature
+      snapshotEffect = { Spaces.snapshot() }
+      supportedEffect = { Spaces.isSupported }
+      permissionEffect = { Spaces.canPostSwipe }
+      jumpEffect = nil
+    }
+
+    /// Test seam for the navigation state machine; production callers use native effects.
+    init(
+      snapshot: @escaping @MainActor () -> Snapshot?,
+      isSupported: @escaping @MainActor () -> Bool = { true },
+      canPostSwipe: @escaping @MainActor () -> Bool = { true },
+      jump: @escaping @MainActor (Snapshot, UInt64) async throws -> Snapshot,
+    ) {
+      syntheticSignature = 0
+      snapshotEffect = snapshot
+      supportedEffect = isSupported
+      permissionEffect = canPostSwipe
+      jumpEffect = jump
     }
 
     /// Reads a fresh starting point and updates Back history only on confirmed arrival.
     public func move(_ navigation: Navigation) async throws -> Bool {
       guard !moving else { throw Failure.busy }
-      guard Spaces.isSupported, let start = Spaces.snapshot() else { throw Failure.unavailable }
+      guard supportedEffect(), let start = snapshotEffect() else { throw Failure.unavailable }
 
       let destination: UInt64?
       switch navigation {
@@ -75,25 +97,19 @@ public extension Spaces {
       guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
 
       let wasVisible = Self.visibleFrame(window) != nil
-      do {
-        try await confirmWindowMove(window, to: destination)
-      } catch let failure as Failure where failure == .unavailable || failure == .windowMoveNotConfirmed {
-        guard let dragPoint, wasVisible else { throw failure }
+      try Task.checkCancellation()
+      guard Spaces.submitWindowMove(window, to: destination) else {
+        guard let dragPoint, wasVisible else { throw Failure.unavailable }
 
         return try await moveByDragging(window, from: start, to: destination, dragPoint: dragPoint)
       }
+      // A timeout after submission is not permission to drag the window again.
+      moving = true
+      defer { moving = false }
+      try await waitForMembership(window, on: destination)
       guard let fresh = freshSnapshot(matching: start) else { throw Failure.sourceChangedAfterWindowMove }
 
       return try await jump(from: fresh, to: destination, recordsHistory: true)
-    }
-
-    private func confirmWindowMove(_ window: CGWindowID, to destination: UInt64) async throws {
-      try Task.checkCancellation()
-      moving = true
-      defer { moving = false }
-      guard Spaces.submitWindowMove(window, to: destination) else { throw Failure.unavailable }
-
-      try await waitForMembership(window, on: destination)
     }
 
     private func waitForMembership(_ window: CGWindowID, on destination: UInt64) async throws {
@@ -205,20 +221,22 @@ public extension Spaces {
     }
 
     private func freshSnapshot(matching start: Snapshot) -> Snapshot? {
-      guard let fresh = Spaces.snapshot(), fresh.displayID == start.displayID, fresh.currentID == start.currentID,
+      guard let fresh = snapshotEffect(), fresh.displayID == start.displayID, fresh.currentID == start.currentID,
             fresh.orderedIDs == start.orderedIDs else { return nil }
 
       return fresh
     }
 
     private func jump(from start: Snapshot, to destination: UInt64, recordsHistory: Bool) async throws -> Bool {
-      guard Spaces.canPostSwipe else { throw Failure.permissionRequired }
+      guard permissionEffect() else { throw Failure.permissionRequired }
 
       try Task.checkCancellation()
       moving = true
       defer { moving = false }
       let end: Snapshot
-      if Self.isDragging {
+      if let jumpEffect {
+        end = try await jumpEffect(start, destination)
+      } else if Self.isDragging {
         end = try await jumpDuringDrag(from: start, to: destination)
       } else {
         guard let swipe = Spaces.prepareJump(from: start, toSpace: destination, travel: .commit) else {
@@ -228,6 +246,8 @@ public extension Spaces {
 
         end = try await waitForArrival(on: start.displayID, at: destination)
       }
+      try Task.checkCancellation()
+      guard end.displayID == start.displayID, end.currentID == destination else { throw Failure.destinationNotReached }
       return !recordsHistory || history.recordJump(from: start, to: end, expectedID: destination)
     }
 

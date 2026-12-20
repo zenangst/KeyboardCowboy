@@ -158,6 +158,15 @@ struct InlineShellApprovalTests {
     ]))
 
     try InlineShellApproval.approve(review, at: fixture.location)
+    let storeBeforePreview = try Data(contentsOf: InlineShellApproval.keyboardApprovalURL(at: fixture.location))
+    let configurationBeforePreview = try Data(contentsOf: fixture.location.url)
+    let impact = try #require(InlineShellApproval.keyboardRevocationPreview(review, in: document, at: fixture.location))
+    #expect(impact.commandID == "first")
+    #expect(impact.route == first.display)
+    #expect(impact.scope == "All applications")
+    #expect(impact.affectedRoutes.isEmpty)
+    #expect(try Data(contentsOf: InlineShellApproval.keyboardApprovalURL(at: fixture.location)) == storeBeforePreview)
+    #expect(try Data(contentsOf: fixture.location.url) == configurationBeforePreview)
     try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
     let url = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
     var store = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -461,7 +470,7 @@ struct InlineShellApprovalTests {
     let parent = ConfigurationDocument.Workflow(
       id: "parent", name: "Parent", isEnabled: true,
       commands: [.init(
-        id: "call", name: "Call", isEnabled: true, kind: nil, content: .runWorkflow(.init(workflowID: workflow.id)),
+        id: "call", name: "Call", isEnabled: true, kind: nil, content: .runWorkflow(.init(workflowID: workflow.id, meta: .init(id: "call"))),
       )],
     )
     file.configurations[0].groups[0].workflows.append(parent)
@@ -594,7 +603,7 @@ struct InlineShellApprovalTests {
       let rows = ids.map { id in
         ConfigurationDocument.CommandRow(
           id: id, name: "Shell", isEnabled: true, kind: "scriptCommand",
-          content: .script(.init(kind: .shellScript, source: .inline(Self.source))),
+          content: .script(.init(kind: .shellScript, source: .inline(Self.source), meta: .init(id: id))),
         )
       }
       let workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)

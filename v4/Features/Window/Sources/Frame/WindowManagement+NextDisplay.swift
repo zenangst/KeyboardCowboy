@@ -1,4 +1,5 @@
 import AccessibilitySystem
+import CoreGraphics
 import Darwin
 
 public extension WindowManagement {
@@ -18,17 +19,26 @@ public extension WindowManagement {
   @discardableResult
   static func moveFocusedWindowToNextDisplay(
     in processIdentifier: pid_t, displays: [Display], mode: DisplayTransferMode = .center,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> FrameResult? {
     guard processIdentifier > 0, processIdentifier != getpid(), displays.count > 1 else { return nil }
 
     let operation = FrameOperation.NextDisplay(displays: displays, mode: mode)
     if case .relative = mode {
-      return try await placeFocusedWindow(in: processIdentifier, using: accessibility, requestedFrame: operation.requestedFrame)
+      return try await placeFocusedWindow(in: processIdentifier, using: accessibility, expectedWindowID: expectedWindowID,
+                                          requestedFrame: operation.requestedFrame)
     }
     return try await accessibility.withApplication(processIdentifier: processIdentifier) { session in
-      try FrameOperation.moveFocusedWindow(
-        focusedWindow: session.focusedWindow,
+      func focusedWindow() throws -> AccessibilitySystem.Element? {
+        guard let window = try session.focusedWindow() else { return nil }
+
+        if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
+
+        return window
+      }
+      return try FrameOperation.moveFocusedWindow(
+        focusedWindow: focusedWindow,
         frame: { try session.frame(of: $0) },
         requested: operation.requestedFrame,
         move: { try session.write(.position, value: $0, to: $1) },

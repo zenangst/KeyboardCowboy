@@ -11,16 +11,18 @@ struct CommandEnabledTests {
   @Test(arguments: [false, true])
   func `toggle changes only the selected command and reviews assigned activation`(hasActivation: Bool) async throws {
     let metadata = Command.Metadata(
-      delay: 20, id: "inner", name: "Typed name", isEnabled: false, notification: .capsule, variableName: "result",
+      delay: 20, id: "target", name: "Typed name", isEnabled: false, notification: .capsule, variableName: "result",
     )
     let payload = LegacyJSON(#"{"textCommand":{"meta":{"enabled":false},"future":[123456789012345678901234567890]}}"#)
     let target = Row(
       id: "target", name: "Row name", isEnabled: nil, kind: "textCommand",
       content: Self.text("chosen", metadata: metadata), legacyPayload: payload,
     )
+    var metadataDisabledMeta = metadata
+    metadataDisabledMeta.id = "metadata-disabled"
     let metadataDisabled = Row(
       id: "metadata-disabled", name: "Metadata disabled", isEnabled: true, kind: nil,
-      content: Self.text("metadata disabled", metadata: metadata),
+      content: Self.text("metadata disabled", metadata: metadataDisabledMeta),
     )
     let rowDisabled = Row(
       id: "row-disabled", name: "Row disabled", isEnabled: false, kind: "future", content: .unsupported, legacyPayload: payload,
@@ -102,7 +104,7 @@ struct CommandEnabledTests {
   @Test func `enabling the only runnable step restores its route pending review`() async throws {
     let row = Row(
       id: "focus", name: "Next Window", isEnabled: false, kind: nil,
-      content: .windowFocus(.init(kind: .moveFocusToNextWindowGlobal)),
+      content: .windowFocus(.init(kind: .moveFocusToNextWindowGlobal, meta: .init(id: "focus"))),
     )
     let original = try Self.snapshot([row], hasActivation: true)
     #expect(original.file?.keyboardActivations().isEmpty == true)

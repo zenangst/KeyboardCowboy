@@ -2,6 +2,25 @@ import Commands
 import Foundation
 import WorkspacesFeature
 
+public extension ConfigurationDocument.CommandRow {
+  init(from decoder: any Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    id = try fields.decode(String.self, forKey: .id)
+    name = try fields.decode(String.self, forKey: .name)
+    isEnabled = try fields.decodeIfPresent(Bool.self, forKey: .isEnabled)
+    kind = try fields.decodeIfPresent(String.self, forKey: .kind)
+    legacyPayload = try fields.decodeIfPresent(LegacyJSON.self, forKey: .legacyPayload)
+    migrationReview = try fields.decodeIfPresent(MigrationReview.self, forKey: .migrationReview)
+    inlineShellRevision = try fields.decodeIfPresent(UUID.self, forKey: .inlineShellRevision)
+    do {
+      content = try fields.decode(Content.self, forKey: .content)
+    } catch is DecodingError where fields.contains(.content) {
+      // Preserve the original document bytes; the round-trip guard refuses a lossy save.
+      content = .invalid("Unsupported or invalid command payload.")
+    }
+  }
+}
+
 public struct ConfigurationDocument: Sendable {
   /// The bytes read from disk, used as the optimistic save revision.
   public let source: Data
@@ -167,6 +186,8 @@ public struct ConfigurationDocument: Sendable {
     public let kind: String?
     public let content: Content
     public var legacyPayload: LegacyJSON?
+    /// Migration-only review state. It never changes execution or activation eligibility.
+    public var migrationReview: MigrationReview? = nil
     /// Identity of this native inline shell source revision; this is not consent.
     public internal(set) var inlineShellRevision: UUID?
 
@@ -229,6 +250,44 @@ public struct ConfigurationDocument: Sendable {
       case runWorkflow(Command.WorkflowCall)
       case unsupported
       case invalid(String)
+    }
+
+    public struct MigrationReview: Codable, Equatable, Sendable {
+      public enum Status: String, Codable, Sendable {
+        case unresolved
+        case verified
+      }
+
+      /// SHA-256 of row identity, exact archive, kind and typed native intent.
+      public let sourceDigest: Data
+      public var status: Status
+      public var accepted: Bool
+      public var evidence: [String]
+
+      public init(sourceDigest: Data, status: Status = .unresolved, accepted: Bool = false, evidence: [String] = []) {
+        self.sourceDigest = sourceDigest
+        self.status = status
+        self.accepted = accepted && status == .verified
+        self.evidence = evidence
+      }
+
+      private enum CodingKeys: String, CodingKey { case sourceDigest, status, accepted, evidence }
+
+      public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sourceDigest = try values.decode(Data.self, forKey: .sourceDigest)
+        status = try values.decode(Status.self, forKey: .status)
+        accepted = try values.decode(Bool.self, forKey: .accepted) && status == .verified
+        evidence = try values.decodeIfPresent([String].self, forKey: .evidence) ?? []
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(sourceDigest, forKey: .sourceDigest)
+        try values.encode(status, forKey: .status)
+        try values.encode(accepted && status == .verified, forKey: .accepted)
+        try values.encode(evidence, forKey: .evidence)
+      }
     }
   }
 }

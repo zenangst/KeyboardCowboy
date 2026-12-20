@@ -34,6 +34,7 @@ private struct ShellReviewSheet: View {
   @FocusState private var closeFocused: Bool
   @State private var updateFailed = false
   @State private var becameStale = false
+  @State private var pendingRevocation: Bool?
 
   let draft: EditorConfiguration.ShellReviewDraft
 
@@ -120,7 +121,7 @@ private struct ShellReviewSheet: View {
         .frame(maxHeight: 84)
         .textSelection(.enabled)
         HStack {
-          Button("Revoke Keyboard Shortcut") { updateApproval(false, keyboard: true) }
+          Button("Revoke Keyboard Shortcut") { pendingRevocation = true }
           Button("Approve Keyboard Shortcut") { updateApproval(true, keyboard: true) }
         }
         .disabled(isStale || updateFailed)
@@ -128,6 +129,9 @@ private struct ShellReviewSheet: View {
       if draft.review.binding == nil {
         Text(draft.isManuallyApproved ? "Manual approval: Approved" : "Manual approval: Not approved")
           .font(.subheadline.weight(.medium))
+        Text("Manual route · this command only")
+          .font(.caption)
+          .foregroundStyle(.secondary)
       }
       if isStale {
         Text("The configuration changed. Close and reopen this review to see the current saved command.")
@@ -142,7 +146,7 @@ private struct ShellReviewSheet: View {
           .keyboardShortcut(.cancelAction)
           .focused($closeFocused)
         if draft.review.binding == nil {
-          Button("Revoke Manual Approval") { updateApproval(false) }
+          Button("Revoke Manual Approval") { pendingRevocation = false }
             .disabled(isStale || updateFailed)
           Button("Approve Manual Run") { updateApproval(true) }
             .disabled(isStale || updateFailed)
@@ -152,9 +156,43 @@ private struct ShellReviewSheet: View {
     .padding(20)
     .frame(width: 560)
     .defaultFocus($closeFocused, true)
+    .confirmationDialog(
+      "Revoke \(pendingRevocation == true ? "Keyboard Shortcut" : "Manual Run") Grant?",
+      isPresented: Binding(get: { pendingRevocation != nil }, set: { if !$0 { pendingRevocation = nil } }),
+      titleVisibility: .visible,
+    ) {
+      Button("Revoke Grant", role: .destructive) {
+        guard let keyboard = pendingRevocation else { return }
+
+        pendingRevocation = nil
+        updateApproval(false, keyboard: keyboard)
+      }
+      Button("Cancel", role: .cancel) { pendingRevocation = nil }
+    } message: {
+      Text(revocationDescription)
+    }
     .onChange(of: isCurrent) { _, isCurrent in
       if !isCurrent { becameStale = true }
     }
+  }
+
+  private var revocationDescription: String {
+    guard pendingRevocation == true else {
+      return "Command “\(draft.name)” · Manual run · manual invocation only. Keyboard grants and configuration activation are unchanged."
+    }
+    guard let impact = draft.keyboardRevocationPreview else {
+      let binding = draft.keyboardReview?.binding
+      let route = binding?.keys.map(\.display).joined(separator: " → ") ?? "this keyboard route"
+      let scope = binding?.allowedBundles.isEmpty == false
+        ? "Only \(binding?.allowedBundles.joined(separator: ", ") ?? "")"
+        : "All applications"
+      return "Remove the keyboard grant for command “\(draft.name)” · \(route) · \(scope). Shared route impact could not be verified."
+    }
+
+    let affected = impact.affectedRoutes.isEmpty
+      ? "No other approved routes become inactive."
+      : "Also becomes inactive: \(impact.affectedRoutes.joined(separator: "; "))."
+    return "Command “\(draft.name)” · \(impact.route) · \(impact.scope). \(affected)"
   }
 
   private func updateApproval(_ approve: Bool, keyboard: Bool = false) {

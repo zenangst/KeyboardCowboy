@@ -209,16 +209,19 @@ extension ConfigurationDocument.Workflow {
 
 public extension ConfigurationDocument.CommandRow {
   /// Import preview only. A matching bundle ID at a new path is not permission to retarget.
-  func applicationDestinationIssue(registrations: (String) -> [GuardedApplicationLaunch.Registration]) -> String? {
-    guard isEffectivelyEnabled else { return nil }
+  func applicationDestinationIssue(
+    includeDisabled: Bool = false, registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) -> String? {
+    guard includeDisabled || isEffectivelyEnabled else { return nil }
 
     let destination: ApplicationCatalog.Application? = switch content {
     case let .application(command): command.application
     case let .open(command): command.application
     default: nil
     }
-    guard let destination, !destination.bundleIdentifier.isEmpty, destination.path.hasPrefix("/"),
-          destination.path.hasSuffix(".app") else { return nil }
+    guard let destination else { return nil }
+    guard !destination.bundleIdentifier.isEmpty, destination.path.hasPrefix("/"),
+          destination.path.hasSuffix(".app") else { return "The saved application destination is incomplete. Review it before activation." }
 
     let id = destination.bundleIdentifier
     let matches = registrations(id)

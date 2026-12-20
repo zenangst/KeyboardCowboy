@@ -57,6 +57,47 @@ private let source = #"""
   }
 }
 
+@Test(arguments: [true, false])
+func failedWorkflowEditLeavesTheFileUnchanged(throwsDuringEdit: Bool) async throws {
+  let snapshot = try await imported(source)
+  var file = try #require(snapshot.file)
+  let original = file
+  #expect(throws: ConfigurationWriter.SaveError.invalidName) {
+    try file.editWorkflow(at: address) { workflow in
+      workflow.name = " "
+      workflow.commands = []
+      if throwsDuringEdit { throw ConfigurationWriter.SaveError.invalidName }
+    }
+  }
+  let unchanged = try #require(file.configurations.first?.groups.first?.workflows.last)
+  let before = try #require(original.configurations.first?.groups.first?.workflows.last)
+  #expect(unchanged.name == before.name)
+  #expect(unchanged.commands.count == before.commands.count)
+}
+
+@Test func `a future command payload does not hide other workflows or allow a lossy save`() async throws {
+  let snapshot = try await imported(source)
+  let text = String(decoding: snapshot.source, as: UTF8.self)
+  let future = text.replacingOccurrences(of: #""unsupported" : {"#, with: #""futureResize" : {"edge":"diagonal""#)
+  try #require(future != text)
+  let document = try ConfigurationReader.parse(Data(future.utf8))
+  let workflows = try #require(document.configurations.first?.groups.first?.workflows)
+  #expect(workflows.map(\.id) == ["first", "second"])
+  guard case .invalid = workflows.last?.commands.first?.content else {
+    Issue.record("Expected an unresolved command")
+    return
+  }
+  guard case .unsupported = workflows.last?.executionSupport else {
+    Issue.record("Future commands must not run")
+    return
+  }
+
+  #expect(document.source == Data(future.utf8))
+  await #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try await renamed(document, to: "After")
+  }
+}
+
 @Test func applicationActivationIsExplicitlyVersionedAndNeverPromotedFromLegacyJSON() async throws {
   let legacy = source.replacingOccurrences(
     of: #""id":"first""#, with: #""id":"first","applicationActivationBundleID":"com.example.fixture""#,

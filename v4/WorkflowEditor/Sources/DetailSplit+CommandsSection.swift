@@ -31,14 +31,14 @@ extension DetailSplit {
         case .windowTidy: commandID == nil ? "New Tidy Windows Command" : "Edit Tidy Windows Command"
         case .windowManagement: commandID == nil ? "New Window Management Command" : "Edit Window Management Command"
         case .windowSystem: commandID == nil ? "New Window System Command" : "Edit Window System Command"
-        case .text: commandID == nil ? "New Text Command" : "Edit Text Command"
+        case .text: commandID == nil ? "New Insert Text Command" : "Edit Insert Text"
         case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
         case .open: commandID == nil ? "New Open Command" : "Edit Open Command"
         case let .application(action): "\(commandID == nil ? "New" : "Edit") \(action.displayValue) App"
         case .appFocus: "Edit App Focus (Deprecated)"
         case .inlineAppleScript: commandID == nil ? "New Inline AppleScript" : "Edit Inline AppleScript"
         case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
-        case .sentKeystrokes: commandID == nil ? "New Send Keystrokes Command" : "Edit Sent Keystrokes"
+        case .sentKeystrokes: commandID == nil ? "New Play Keyboard Shortcuts Command" : "Edit Play Keyboard Shortcuts"
         case .menuBar: commandID == nil ? "New Menu Bar Command" : "Edit Menu Bar Command"
         case .mouseClick: commandID == nil ? "New Mouse Click" : "Edit Mouse Click"
         case .uiElementButton: commandID == nil ? "New UI Element Button" : "Edit UI Element Button"
@@ -138,7 +138,7 @@ extension DetailSplit {
               }
               Menu("Input") {
                 Button("Insert Text") { editText() }
-                Button("Send Keystrokes") { editSentKeystrokes() }
+                Button("Play Keyboard Shortcuts") { editSentKeystrokes() }
                 Button("Change Input Source") { editInputSource() }
                 Button("Mouse Click") { editMouseClick() }
               }
@@ -246,6 +246,10 @@ extension DetailSplit {
         HStack(alignment: .top) {
           VStack(alignment: .leading, spacing: 2) {
             Text(command.name).font(.subheadline.weight(.medium))
+            if command.hasConflictingIdentity {
+              Text("Conflicting command IDs. This workflow cannot run until repaired.")
+                .font(.caption)
+            }
             if !command.isEffectivelyEnabled {
               Text("Disabled").font(.caption).foregroundStyle(.secondary)
             }
@@ -253,7 +257,7 @@ extension DetailSplit {
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
 
-          if let revision, hasUniqueID {
+          if let revision, hasUniqueID, !command.hasConflictingIdentity {
             HStack {
               if let action = editAction(command) {
                 editButton(for: command, action: action)

@@ -6,7 +6,7 @@ import Testing
 
 private let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "workflow")
 private let command = Command.Application(
-  id: "inner", name: "Custom App", application: .init(
+  id: "app", name: "Custom App", application: .init(
     bundleIdentifier: "com.example.Missing", bundleName: "Example", displayName: "Example App", path: "/Missing/Example.app",
   ), modifiers: [.background, .onlyIfNotRunning, .waitForAppToLaunch], notification: .capsule,
 )

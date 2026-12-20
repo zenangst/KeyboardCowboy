@@ -41,6 +41,16 @@ public enum InlineShellApproval {
     public func authorizesKeyboardCommand(_ command: String, workflow: String, in document: ConfigurationDocument) -> Bool {
       keyboardStoreRevision != nil && binding != nil && grant.key.command == command && grant.key.workflow == workflow && revision == document.source
     }
+
+    public var commandID: String { grant.key.command }
+    public var workflowID: String { grant.key.workflow }
+  }
+
+  public struct RevocationPreview: Sendable {
+    public let commandID: String
+    public let route: String
+    public let scope: String
+    public let affectedRoutes: [String]
   }
 
   @MainActor public static func keyboardReview(
@@ -144,6 +154,45 @@ public enum InlineShellApproval {
   @MainActor public static func approvedKeyboardReviews(
     in document: ConfigurationDocument, at location: ConfigurationLocation,
   ) -> [String: Review] {
+    completeFamilies(in: keyboardGrants(in: document, at: location))
+  }
+
+  /// Simulate removing one keyboard grant through the same review and route resolution used for live grants.
+  @MainActor public static func keyboardRevocationPreview(
+    _ review: Review, in document: ConfigurationDocument, at location: ConfigurationLocation,
+  ) -> RevocationPreview? {
+    guard let binding = review.binding, review.revision == document.source, isApproved(review, at: location) else { return nil }
+
+    let grants = keyboardGrants(in: document, at: location)
+    let before = completeFamilies(in: grants)
+    let after = completeFamilies(in: grants.filter { $0.value.grant.key != review.grant.key })
+    let affected: [String] = before.compactMap { id, approved in
+      guard id != review.workflowID, after[id] == nil else { return nil }
+
+      return "\(id): \(approved.binding?.keys.map(\.display).joined(separator: " → ") ?? "Keyboard route")"
+    }
+    var scope = if !binding.allowedBundles.isEmpty {
+      "Only \(binding.allowedBundles.joined(separator: ", "))"
+    } else {
+      "All applications"
+    }
+    if let excluded = binding.excludedBundleIdentifiers, !excluded.isEmpty {
+      scope += " except \(excluded.sorted().joined(separator: ", "))"
+    }
+    for (bundle, prefix) in (binding.scopedScriptPrefixes ?? [:]).sorted(by: { $0.key < $1.key }) {
+      scope += "; \(bundle): not after \(prefix.display)"
+    }
+    return RevocationPreview(
+      commandID: review.commandID,
+      route: binding.keys.map(\.display).joined(separator: " → "),
+      scope: scope,
+      affectedRoutes: affected.sorted(),
+    )
+  }
+
+  @MainActor private static func keyboardGrants(
+    in document: ConfigurationDocument, at location: ConfigurationLocation,
+  ) -> [String: Review] {
     guard location.isDefault, let bytes = try? FileSystem.RevisionedFile.read(at: keyboardApprovalURL(at: location)),
           let entries = try? grants(from: bytes), !entries.isEmpty, let file = document.file,
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: document.source),
@@ -185,7 +234,11 @@ public enum InlineShellApproval {
       review.keyboardStoreRevision = bytes
       result[key.workflow] = review
     }
-    // Keep partial grants individually revocable in the editor, but never arm a partial family.
+    return result
+  }
+
+  /// Keep partial grants individually revocable in the editor, but never arm a partial family.
+  private static func completeFamilies(in result: [String: Review]) -> [String: Review] {
     return result.compactMapValues { review in
       guard review.requiresPinnedKeyboardTarget, let keys = review.binding?.keys, !review.reservedLeaves.isEmpty else { return review }
 
@@ -216,6 +269,7 @@ public enum InlineShellApproval {
     guard location.isDefault, let file = document.file,
           !address.configurationID.isEmpty, !address.groupID.isEmpty, !address.workflowID.isEmpty, !commandID.isEmpty,
           let workflow = try? file.workflow(at: address),
+          !workflow.commands.contains(where: \.hasConflictingIdentity),
           let index = ConfigurationFile.uniqueIndex(commandID, in: workflow.commands)
     else { return nil }
 

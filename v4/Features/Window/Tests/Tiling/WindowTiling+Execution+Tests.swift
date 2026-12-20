@@ -1,8 +1,9 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import WindowFeature
 
-@Test func nativeActionsPreserveAllV3RawValuesAndIdentifiers() throws {
+@Test func `native actions preserve all V 3 raw values and identifiers`() throws {
   let rawValues = """
   left right top bottom topLeft topRight bottomLeft bottomRight center fill zoom \
   arrangeLeftRight arrangeRightLeft arrangeTopBottom arrangeBottomTop arrangeLeftQuarters \
@@ -47,7 +48,7 @@ private struct MenuFixture {
   }
 }
 
-@Test func selectsDirectAndSubmenuItemsInTheRightmostMatchingWindowMenu() throws {
+@Test func `selects direct and submenu items in the rightmost matching window menu`() throws {
   var menu = MenuFixture()
   for action in [WindowTiling.Action.center, .fill, .zoom, .right, .arrangeQuarters, .previousSize] {
     let picked = try menu.execute(action)
@@ -56,7 +57,7 @@ private struct MenuFixture {
   #expect(menu.picks == ["center", "fill", "zoom", "right", "arrange", "previous"])
 }
 
-@Test func missingOrDisabledMenuItemsAreNotPicked() throws {
+@Test func `missing or disabled menu items are not picked`() throws {
   var menu = MenuFixture()
   menu.disabled.formUnion(["right", "fill"])
   for action in [WindowTiling.Action.right, .fill, .top] {
@@ -72,7 +73,7 @@ private struct MenuFixture {
   #expect(menu.picks.isEmpty)
 }
 
-@Test func pickFailurePropagatesWithoutRetry() {
+@Test func `pick failure propagates without retry`() {
   enum Failure: Error { case rejected }
   let menu = MenuFixture()
   var attempts = 0
@@ -84,12 +85,14 @@ private struct MenuFixture {
   #expect(attempts == 1)
 }
 
-@Test func failedRevalidationSkipsAnEnabledPick() throws {
+@Test func `failed revalidation skips an enabled pick`() throws {
   let menu = MenuFixture()
+  let context = Window.ExecutionContext(processIdentifier: 42, expectedWindowID: 100)
+  let focusedWindowID: CGWindowID = 101
   let accepted = try WindowTiling.execute(
     .fill, root: "bar", children: { menu.children[$0, default: []] },
     identifier: { menu.identifiers[$0] }, enabled: { !menu.disabled.contains($0) },
-    canPick: { false }, pick: { _ in Issue.record("Unexpected menu pick") },
+    canPick: { context.accepts(focusedWindowID) }, pick: { _ in Issue.record("Unexpected menu pick") },
   )
   #expect(!accepted)
 }

@@ -32,6 +32,7 @@ final class EditorConfiguration {
     let isManuallyApproved: Bool
     let isKeyboardApproved: Bool
     let hasNarrowerKeyboardApproval: Bool
+    let keyboardRevocationPreview: InlineShellApproval.RevocationPreview?
   }
 
   enum ShellReviewError: Error {
@@ -263,10 +264,13 @@ final class EditorConfiguration {
     let approved = keyboard.map { InlineShellApproval.isApproved($0, at: location) } ?? false
     let narrower = !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
       InlineShellApproval.approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
+    let impact = keyboard.flatMap {
+      InlineShellApproval.keyboardRevocationPreview($0, in: revision.snapshot, at: location)
+    }
     return ShellReviewDraft(
       revision: revision, name: row.name, review: review, keyboardReview: keyboard,
       isManuallyApproved: InlineShellApproval.approvedSource(for: review, at: location) != nil,
-      isKeyboardApproved: approved, hasNarrowerKeyboardApproval: narrower,
+      isKeyboardApproved: approved, hasNarrowerKeyboardApproval: narrower, keyboardRevocationPreview: impact,
     )
   }
 

@@ -69,3 +69,50 @@ import Testing
   ))
   #expect(receivedHistory == nil)
 }
+
+@Test @MainActor func `app cycle history prefers a live predecessor then falls back by window ID`() async throws {
+  let launch = Date(timeIntervalSince1970: 100)
+  var focused: CGWindowID? = 10
+  var live: Set<CGWindowID> = [10, 30]
+  let executor = WindowFocus.AppCycleExecutor(operation: { command, pid, history, active in
+    try Operation.Cycle.run(
+      command == .nextWindowInApp ? .next : .previous(history), in: pid, isAppActive: active,
+      focusedWindow: { focused }, windows: { Array(live) }, candidates: { $0.map(Optional.some) },
+      onScreenOwners: { Dictionary(uniqueKeysWithValues: live.map { ($0, [pid]) }) },
+      raise: { focused = $0 },
+    ) != nil
+  })
+
+  #expect(try await executor.execute(
+    .nextWindowInApp, in: 42, launchDate: launch, focusedWindowID: { focused }, isAppActive: { true },
+  ))
+  #expect(focused == 30)
+  live.insert(20)
+  #expect(try await executor.execute(
+    .previousWindowInApp, in: 42, launchDate: launch, focusedWindowID: { focused }, isAppActive: { true },
+  ))
+  #expect(focused == 10)
+
+  live.remove(20)
+  #expect(try await executor.execute(
+    .nextWindowInApp, in: 42, launchDate: launch, focusedWindowID: { focused }, isAppActive: { true },
+  ))
+  #expect(focused == 30)
+  live.insert(20)
+  live.remove(10)
+  #expect(try await executor.execute(
+    .previousWindowInApp, in: 42, launchDate: launch, focusedWindowID: { focused }, isAppActive: { true },
+  ))
+  #expect(focused == 20)
+  focused = 30
+  live = [10, 20, 30]
+  #expect(try await executor.execute(
+    .previousWindowInApp, in: 42, launchDate: launch.addingTimeInterval(1),
+    focusedWindowID: { focused }, isAppActive: { true },
+  ))
+  #expect(focused == 20)
+  focused = nil
+  #expect(try await !executor.execute(
+    .previousWindowInApp, in: 42, launchDate: launch, focusedWindowID: { focused }, isAppActive: { true },
+  ))
+}

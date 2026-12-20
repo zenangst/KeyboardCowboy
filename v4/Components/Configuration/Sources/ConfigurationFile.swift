@@ -19,7 +19,8 @@ public struct ConfigurationFile: Codable, Sendable {
   public private(set) var migratedLayerSource: UInt16?
 
   public mutating func importHeldKeyBindings(source: UInt16, bindings: [(input: UInt16, output: UInt16)], enabled: Bool,
-                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws {
+                                             in configurationID: String, groupID: String, layout: KeyCodeSystem.Layout.LegacyShortcutLookup) throws
+  {
     guard migratedLayerSource == nil, !bindings.isEmpty,
           let configuration = Self.uniqueIndex(configurationID, in: configurations),
           let group = Self.uniqueIndex(groupID, in: configurations[configuration].groups)
@@ -111,12 +112,24 @@ public struct ConfigurationFile: Codable, Sendable {
     _ edit: (inout ConfigurationDocument.Workflow) throws -> Void,
   ) throws {
     let (configuration, group, workflow) = try workflowIndices(at: address)
-    let originalName = configurations[configuration].groups[group].workflows[workflow].name
-    try edit(&configurations[configuration].groups[group].workflows[workflow])
-    let updatedName = configurations[configuration].groups[group].workflows[workflow].name
+    var candidate = configurations[configuration].groups[group].workflows[workflow]
+    let originalName = candidate.name
+    try edit(&candidate)
+    let updatedName = candidate.name
     if updatedName != originalName, updatedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       throw ConfigurationWriter.SaveError.invalidName
     }
+    let original = configurations[configuration].groups[group].workflows[workflow]
+    let conflicts = original.commands.filter(\.hasConflictingIdentity)
+    let updatedConflicts = candidate.commands.filter(\.hasConflictingIdentity)
+    if !conflicts.isEmpty || !updatedConflicts.isEmpty {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = .sortedKeys
+      guard try encoder.encode(conflicts) == encoder.encode(updatedConflicts) else {
+        throw ConfigurationWriter.SaveError.commandNotFound
+      }
+    }
+    configurations[configuration].groups[group].workflows[workflow] = candidate
   }
 
   public func workflow(at address: ConfigurationWriter.WorkflowAddress) throws -> ConfigurationDocument.Workflow {
@@ -138,7 +151,9 @@ public struct ConfigurationFile: Codable, Sendable {
     let source = configurations[configuration].groups[group].workflows[index]
     let counts = workflowIDCounts
     guard !source.id.isEmpty, counts[source.id] == 1 else { throw ConfigurationWriter.SaveError.workflowNotFound }
-    guard !id.isEmpty, counts[id] == nil, source.metadata == nil, source.legacyFields == nil else {
+    guard !id.isEmpty, counts[id] == nil, source.metadata == nil, source.legacyFields == nil,
+          !source.commands.contains(where: \.hasConflictingIdentity)
+    else {
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     }
 
@@ -389,7 +404,7 @@ public struct ConfigurationFile: Codable, Sendable {
   ) throws {
     let workflow = try workflow(at: address)
     guard let commandID else {
-      let name = "Send Keystrokes"
+      let name = "Play Keyboard Shortcuts"
       let command = Command.KeyboardSequence(keys: keys, meta: .init(name: name))
       guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
 
@@ -672,8 +687,8 @@ private extension ConfigurationDocument.CommandRow {
 
     let rowID = UUID().uuidString
     func rekey(_ metadata: Command.Metadata) -> Command.Metadata {
-      var copy = metadata.copy()
-      if metadata.id == id { copy.id = rowID }
+      var copy = metadata
+      copy.id = rowID
       return copy
     }
 

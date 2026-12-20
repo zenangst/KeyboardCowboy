@@ -6,47 +6,112 @@ import Spaces
 @MainActor
 enum ApplicationSpaceOpen {
   enum Failure: Error { case windowNotFocused }
+  enum FocusOutcome: Equatable {
+    case notAttempted
+    case confirmed
+    case unconfirmed
+  }
+
+  struct PinnedApplication {
+    let application: NSRunningApplication
+    let bundleIdentifier: String
+    let processIdentifier: pid_t
+    let launchDate: Date
+    let bundleURL: URL?
+
+    init?(_ application: NSRunningApplication) {
+      guard let bundleIdentifier = application.bundleIdentifier, let launchDate = application.launchDate,
+            application.processIdentifier > 0, !application.isTerminated else { return nil }
+
+      self.application = application
+      self.bundleIdentifier = bundleIdentifier
+      processIdentifier = application.processIdentifier
+      self.launchDate = launchDate
+      bundleURL = application.bundleURL
+    }
+
+    func matches(_ candidate: NSRunningApplication) -> Bool {
+      !application.isTerminated && !candidate.isTerminated &&
+        candidate == application && candidate.bundleIdentifier == bundleIdentifier &&
+        candidate.processIdentifier == processIdentifier && candidate.launchDate == launchDate && candidate.bundleURL == bundleURL
+    }
+
+    func isCurrent(in running: [NSRunningApplication]) -> Bool {
+      let live = running.filter { !$0.isTerminated && $0.bundleIdentifier == bundleIdentifier }
+      return live.count == 1 && matches(live[0])
+    }
+
+    func isCurrent() -> Bool {
+      isCurrent(in: NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier))
+    }
+  }
+
   private static let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "ApplicationSpaceOpen")
 
-  /// Nil requests ordinary Launch Services behavior. Never activate an app before the fast jump.
-  static func focusExistingWindow(
+  /// A fallback is safe only when focus was not submitted at all.
+  static func perform(
+    focus: () async throws -> FocusOutcome,
+    fallbackAuthorized: Bool,
+    fallback: () async throws -> Bool,
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    switch try await focus() {
+    case .confirmed: return true
+    case .unconfirmed: throw Failure.windowNotFocused
+    case .notAttempted:
+      try Task.checkCancellation()
+      guard fallbackAuthorized else { return false }
+
+      return try await fallback()
+    }
+  }
+
+  /// Never activate an app before the fast jump; once focus is attempted, failure is final.
+  static func focusExistingWindowOutcome(
     bundleID: String, from source: NSRunningApplication?, using spaces: Spaces.Navigator,
     history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
     validate: (NSRunningApplication) -> Bool = { _ in true },
-  ) async throws -> Bool? {
-    guard Spaces.canPostSwipe else { return nil }
+  ) async throws -> FocusOutcome {
+    guard Spaces.canPostSwipe else { return .notAttempted }
 
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
-    guard apps.count == 1, let app = apps.first, !app.isHidden else { return nil }
-    guard validate(app) else { return false }
+    guard apps.count <= 1 else { return .unconfirmed }
+    guard let app = apps.first, !app.isHidden else { return .notAttempted }
+    guard let pinned = PinnedApplication(app), validate(app) else { return .unconfirmed }
 
     var target = history.lastWindow(in: app)
     if target == nil { target = try? await WindowFocusTarget.preferred(in: app, using: accessibility) }
     try Task.checkCancellation()
-    guard NSWorkspace.shared.frontmostApplication == source, !app.isTerminated, !app.isHidden, validate(app) else { return false }
+    guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden, validate(app) else { return .unconfirmed }
 
     if let target, target.exists(onScreenOnly: true) {
-      return try await target.focus(using: accessibility) ? true : nil
+      guard try await target.focus(using: accessibility), pinned.isCurrent(), validate(app) else { return .unconfirmed }
+
+      return .confirmed
     }
-    guard let start = Spaces.snapshot() else { return nil }
+    guard let start = Spaces.snapshot() else { return .notAttempted }
 
     let destination = if let target {
       Spaces.destination(for: target.id, in: start)
     } else {
-      singleWindowSpace(of: app.processIdentifier, on: start)
+      singleWindowSpace(of: pinned.processIdentifier, on: start)
     }
-    guard let destination, destination != start.currentID else { return nil }
-    guard validate(app), try await spaces.reveal(destination, from: start), validate(app) else { return false }
+    guard let destination, destination != start.currentID else { return .notAttempted }
+    guard pinned.isCurrent(), validate(app), try await spaces.reveal(destination, from: start),
+          pinned.isCurrent(), validate(app) else { return .unconfirmed }
 
+    try Task.checkCancellation()
+    let current = NSWorkspace.shared.frontmostApplication
+    guard current == source || current == app else { return .unconfirmed }
     log.info("Reached application window's Space before activation.")
 
     if let target {
-      guard try await target.focus(using: accessibility) else { throw Failure.windowNotFocused }
+      guard try await target.focus(using: accessibility), pinned.isCurrent(), validate(app) else { return .unconfirmed }
 
-      return true
+      return .confirmed
     }
     // With no trusted AX window ID, let the app choose its window after landing.
-    return nil
+    return .notAttempted
   }
 
   private static func singleWindowSpace(of pid: pid_t, on start: Spaces.Snapshot) -> UInt64? {

@@ -1,6 +1,12 @@
 import Commands
 
 public extension ConfigurationDocument.CommandRow {
+  var hasConflictingIdentity: Bool {
+    guard let metadata = content.commandMetadata else { return false }
+
+    return metadata.id != id
+  }
+
   var isEffectivelyEnabled: Bool {
     isEnabled != false && content.commandMetadata?.isEnabled != false
   }

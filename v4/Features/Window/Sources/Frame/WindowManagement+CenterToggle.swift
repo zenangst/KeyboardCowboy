@@ -15,6 +15,7 @@ public extension WindowManagement {
   /// cannot be verified or AX and Core Graphics disagree about its frame.
   static func toggleFocusedWindowCenter(
     in processIdentifier: pid_t, displays: [Display], restoringFrom point: CenterRestorePoint? = nil,
+    expectedWindowID: CGWindowID? = nil,
     using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> CenterToggleResult? {
     let pid = processIdentifier
@@ -24,7 +25,8 @@ public extension WindowManagement {
     let center = FrameOperation.Center(displays: displays)
     return try await accessibility.withApplication(processIdentifier: pid) { session in
       guard let window = try session.focusedWindow(),
-            let id = try session.windowIDCandidate(for: window) else { return nil }
+            let id = try session.windowIDCandidate(for: window),
+            expectedWindowID == nil || id == expectedWindowID else { return nil }
 
       let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
       let original = try session.frame(of: window)
@@ -45,7 +47,8 @@ public extension WindowManagement {
       if case .restore = placement { return .restored(result) }
       guard let launchDate, !FrameOperation.FrameSettling.matchesOrigin(observed, original.origin),
             observed.size == original.size,
-            NSRunningApplication(processIdentifier: pid)?.launchDate == launchDate else {
+            NSRunningApplication(processIdentifier: pid)?.launchDate == launchDate
+      else {
         return .centered(frame: result, restorePoint: nil)
       }
 

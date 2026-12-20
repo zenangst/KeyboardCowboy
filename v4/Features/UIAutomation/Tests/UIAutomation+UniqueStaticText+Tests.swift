@@ -65,6 +65,23 @@ private enum StaticTextScenario: CaseIterable {
   case missingParent, reparented, replacedMenuBeforeSend, duplicateBeforeSend
 }
 
+@Test func `unconfirmed native selection never clicks as fallback`() throws {
+  var clicks = 0
+
+  #expect(throws: UIAutomation.StaticTextFailure.submittedUnconfirmed) {
+    try UIAutomation.resolveSidebarSelection(.submittedUnconfirmed) {
+      clicks += 1
+      return true
+    }
+  }
+  #expect(clicks == 0)
+  #expect(try UIAutomation.resolveSidebarSelection(.submitted) { clicks += 1; return true })
+  #expect(try !UIAutomation.resolveSidebarSelection(.unchanged) { clicks += 1; return true })
+  #expect(clicks == 0)
+  #expect(try UIAutomation.resolveSidebarSelection(.unsupported) { clicks += 1; return true })
+  #expect(clicks == 1)
+}
+
 private enum StaticTextFixtureError: Error { case traversalLimit, noHit }
 
 @Test(arguments: StaticTextScenario.allCases)

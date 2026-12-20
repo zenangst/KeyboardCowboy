@@ -44,7 +44,7 @@ func `new Menu Bar paths round trip as manual steps`(assigned: Bool) async throw
 @Test func `Menu Bar edits preserve metadata and opaque data across repeated saves`() async throws {
   let command = Command.MenuBar(
     application: target, tokens: [.menuItem(name: "File"), .menuItems(name: "Coffee", fallbackName: "Caf\u{e9}")],
-    meta: .init(delay: 12, id: "inner", name: "Custom Command", isEnabled: false, notification: .capsule, variableName: "picked"),
+    meta: .init(delay: 12, id: "menu", name: "Custom Command", isEnabled: false, notification: .capsule, variableName: "picked"),
   )
   let legacy = try legacyEnvelope(command)
   let row = menuRow(command, legacy: legacy)

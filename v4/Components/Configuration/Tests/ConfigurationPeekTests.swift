@@ -20,9 +20,10 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
   case "self": ConfigurationFile.serviceBundleIdentifier.uppercased()
   default: "com.apple.calculator"
   }
-  let command = Command.Application(action: .peek, application: .init(
+  var command = Command.Application(action: .peek, application: .init(
     bundleIdentifier: target, bundleName: "Calculator", path: "/System/Applications/Calculator.app",
   ))
+  command.meta.id = "step"
   func row(_ command: Command.Application) throws -> ConfigurationDocument.CommandRow {
     let payload = try String(decoding: JSONEncoder().encode(command), as: UTF8.self)
     return try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data("""
@@ -46,6 +47,7 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
     ])
   case "extraStep", "extraDisabled", "ambiguousRow":
     var extra = command
+    extra.meta.id = variant == "ambiguousRow" ? "step" : "extra-step"
     extra.action = .open
     extra.meta.isEnabled = variant == "extraStep"
     if variant == "ambiguousRow" {
@@ -109,7 +111,7 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
   )
   let original = try file.workflow(at: address)
   let chord = try #require(original.keyboardActivation)
-  let peek = Command.Application(id: "command-meta", name: "Peek Metadata", action: .peek, application: .init(
+  let peek = Command.Application(id: "peek", name: "Peek Metadata", action: .peek, application: .init(
     bundleIdentifier: "com.apple.calculator", bundleName: "Calculator", path: "",
   ))
   try file.editWorkflow(at: address) { workflow in
