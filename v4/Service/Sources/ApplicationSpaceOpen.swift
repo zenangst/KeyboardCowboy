@@ -86,35 +86,41 @@ enum ApplicationSpaceOpen {
     guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden,
           validate(app) else { return .unconfirmed }
 
-    if let target, target.exists(onScreenOnly: true) {
-      guard try await target.focus(using: accessibility), pinned.isCurrent(), validate(app) else { return .unconfirmed }
+    if target?.exists(onScreenOnly: true) != true {
+      guard let start = Spaces.snapshot(),
+            let destination = destination(for: target, app: pinned, on: start),
+            destination != start.currentID else { return .notAttempted }
+      guard pinned.isCurrent(), validate(app), try await spaces.reveal(destination, from: start),
+            pinned.isCurrent(), validate(app) else { return .unconfirmed }
 
-      return .confirmed
+      try Task.checkCancellation()
+      let current = NSWorkspace.shared.frontmostApplication
+      guard current == source || current == app else { return .unconfirmed }
+
+      log.info("Reached application window's Space before activation.")
     }
-    guard let start = Spaces.snapshot() else { return .notAttempted }
 
-    let destination = if let target {
-      Spaces.destination(for: target.id, in: start)
-    } else {
-      singleWindowSpace(of: pinned.processIdentifier, on: start)
-    }
-    guard let destination, destination != start.currentID else { return .notAttempted }
-    guard pinned.isCurrent(), validate(app), try await spaces.reveal(destination, from: start),
-          pinned.isCurrent(), validate(app) else { return .unconfirmed }
+    return try await focus(target, in: pinned, using: accessibility, validate: validate)
+  }
 
-    try Task.checkCancellation()
-    let current = NSWorkspace.shared.frontmostApplication
-    guard current == source || current == app else { return .unconfirmed }
-
-    log.info("Reached application window's Space before activation.")
-
-    if let target {
-      guard try await target.focus(using: accessibility), pinned.isCurrent(), validate(app) else { return .unconfirmed }
-
-      return .confirmed
-    }
+  private static func focus(
+    _ target: WindowFocusTarget?, in pinned: PinnedApplication, using accessibility: AccessibilitySystem.Client,
+    validate: (NSRunningApplication) -> Bool
+  ) async throws -> FocusOutcome {
     // With no trusted AX window ID, let the app choose its window after landing.
-    return .notAttempted
+    guard let target else { return .notAttempted }
+    guard try await target.focus(using: accessibility), pinned.isCurrent(),
+          validate(pinned.application) else { return .unconfirmed }
+
+    return .confirmed
+  }
+
+  private static func destination(
+    for target: WindowFocusTarget?, app: PinnedApplication, on start: Spaces.Snapshot
+  ) -> UInt64? {
+    if let target { return Spaces.destination(for: target.id, in: start) }
+
+    return singleWindowSpace(of: app.processIdentifier, on: start)
   }
 
   private static func singleWindowSpace(of pid: pid_t, on start: Spaces.Snapshot) -> UInt64? {

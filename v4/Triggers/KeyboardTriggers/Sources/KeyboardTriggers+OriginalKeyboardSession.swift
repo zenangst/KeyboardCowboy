@@ -86,36 +86,10 @@ public extension KeyboardTriggers {
         reset()
         lastBundle = bundle
       }
-      var suppressEdge = false
       if let time { held?.observeEdge(at: time) }
-      if let current = held {
-        switch current.phase {
-        case .rolledOver:
-          held = nil
-          // After rollover v3 still looks up the next repeat against the old partial.
-          if isRepeat, case .exact = matcher.matchSequence(
-            [current.root, signature],
-            frontmostBundleIdentifier: bundle,
-            enabledModeIDs: []
-          ).decision.match {
-            previousExact = true
-            return Decision(match: .noMatch, disposition: .suppress)
-          }
-        case .interrupted: held = nil
-        case _ where signature == current.root && isRepeat && !previousMiss:
-          return Decision(match: .noMatch, disposition: .suppress)
-        case .waiting where !isRepeat && signature != current.root:
-          if signature.flags == current.root.flags {
-            // The v3 tap coordinator swaps the early edge; the outer lookup re-enters
-            // the root partial and emits both complete taps in typing order.
-            reset()
-            held = Held(root: current.root, keepLastPartialMatch: false, phase: .rolledOver)
-            return Decision(match: .noMatch, disposition: .suppress, replayTaps: [current.root, signature])
-          }
-          held = nil
-          suppressEdge = true
-        default: break
-        }
+      var suppressEdge = false
+      if let held, let decision = handleHeld(held, signature, isRepeat: isRepeat, suppressEdge: &suppressEdge) {
+        return decision
       }
       if !prefix.isEmpty, signature.keyCode == kVK_Escape, signature.flags == CGEventFlags.maskNonCoalesced.rawValue {
         reset()
@@ -125,10 +99,47 @@ public extension KeyboardTriggers {
       if isRepeat, previousMiss { return .noMatch }
       previousExact = false
       previousMiss = false
+      return resolve(signature, isRepeat: isRepeat, at: time, mayBeginHold: mayBeginHold, suppressEdge: suppressEdge)
+    }
+
+    private mutating func handleHeld(
+      _ current: Held, _ signature: Signature, isRepeat: Bool, suppressEdge: inout Bool
+    ) -> Decision? {
+      switch current.phase {
+      case .rolledOver:
+        held = nil
+        // After rollover v3 still looks up the next repeat against the old partial.
+        guard isRepeat, case .exact = matcher.matchSequence(
+          [current.root, signature], frontmostBundleIdentifier: lastBundle, enabledModeIDs: []
+        ).decision.match else { return nil }
+
+        previousExact = true
+        return Decision(match: .noMatch, disposition: .suppress)
+      case .interrupted:
+        held = nil
+      case _ where signature == current.root && isRepeat && !previousMiss:
+        return Decision(match: .noMatch, disposition: .suppress)
+      case .waiting where !isRepeat && signature != current.root:
+        guard signature.flags == current.root.flags else {
+          held = nil
+          suppressEdge = true
+          return nil
+        }
+
+        // Replay both early taps in typing order, retaining the root for the next repeat.
+        reset()
+        held = Held(root: current.root, keepLastPartialMatch: false, phase: .rolledOver)
+        return Decision(match: .noMatch, disposition: .suppress, replayTaps: [current.root, signature])
+      default: break
+      }
+      return nil
+    }
+
+    private mutating func matchNext(_ signature: Signature) -> (decision: Decision, rule: Rule?) {
       prefix.append(signature)
       func match(_ keys: [Signature]) -> (decision: Decision, rule: Rule?) {
-        let result = matcher.matchSequence(keys, frontmostBundleIdentifier: bundle, enabledModeIDs: [])
-        if bundle == nil, result.rule?.disallowedBundleIdentifiers.isEmpty == false { return (.noMatch, nil) }
+        let result = matcher.matchSequence(keys, frontmostBundleIdentifier: lastBundle, enabledModeIDs: [])
+        if lastBundle == nil, result.rule?.disallowedBundleIdentifiers.isEmpty == false { return (.noMatch, nil) }
         return result
       }
       var result = match(prefix)
@@ -137,15 +148,21 @@ public extension KeyboardTriggers {
         result = match([signature])
         prefix.removeAll()
       }
-      let decision = result.decision
+      return result
+    }
+
+    private mutating func resolve(
+      _ signature: Signature, isRepeat: Bool, at time: Duration?, mayBeginHold: Bool, suppressEdge: Bool
+    ) -> Decision {
+      let (decision, rule) = matchNext(signature)
       switch decision.match {
       case .partial:
-        if let duration = result.rule?.holdDuration {
+        if let duration = rule?.holdDuration {
           guard mayBeginHold, let time, !isRepeat else { reset(); return .noMatch }
 
           held = Held(
             root: signature,
-            keepLastPartialMatch: result.rule?.keepLastPartialMatch == true,
+            keepLastPartialMatch: rule?.keepLastPartialMatch == true,
             phase: .waiting(time + duration)
           )
         }

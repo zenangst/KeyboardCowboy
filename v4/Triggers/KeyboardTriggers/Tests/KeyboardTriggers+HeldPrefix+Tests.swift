@@ -7,6 +7,24 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
+@Test(arguments: [false, true])
+func `early modifier change retries at the root but suppresses only in the original app`(switchApp: Bool) {
+  let shifted = Triggers.Signature(keyCode: c.keyCode, flags: CGEventFlags.maskShift.rawValue)
+  var session = Triggers.OriginalKeyboardSession(rules: [
+    .init(workflowID: "held", signature: a, continuation: [b], allowRepeat: false, holdDuration: .milliseconds(100)),
+    .init(workflowID: "root", signature: shifted, passthrough: true, allowRepeat: false),
+  ])
+  #expect(session.keyDown(a, isRepeat: false, bundle: "first", at: .zero).match == .partial)
+
+  let decision = session.keyDown(
+    shifted, isRepeat: false, bundle: switchApp ? "second" : "first", at: .milliseconds(50)
+  )
+  #expect(decision.match == .exact("root"))
+  #expect(decision.disposition == (switchApp ? .passThrough : .suppress))
+  #expect(decision.replayTaps.isEmpty)
+  #expect(!session.hasHeldPrefix && !session.hasPendingPrefix)
+}
+
 @Test func `review requires a suppressing owner in the winning scope and an exact ending`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "owner", signature: a, disallowedBundleIdentifiers: ["excluded"], continuation: [c]),
