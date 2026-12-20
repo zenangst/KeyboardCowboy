@@ -68,6 +68,31 @@ func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
   #expect(effects == 3)
 }
 
+@Test @MainActor func `diagnostics correlate nested commands and preflight failures without private values`() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let log = RunDiagnostics(directory: directory)
+  RunDiagnostics.active = log
+  defer { RunDiagnostics.active = nil }
+  let runner = ServiceRunner {}
+  defer { runner.stop() }
+  try runner.loadConfiguration(nestedWorkflow(opening: Bundle.main.bundleURL.path))
+  #expect(try await runner.run("parent") == .succeeded)
+  await #expect(throws: ServiceIPC.Failure.workflowNotFound) { try await runner.run("private-missing") }
+  log.close()
+  let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+  let text = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+  #expect(!text.contains("private-missing") && !text.contains("parent") && !text.contains(Bundle.main.bundleURL.path))
+  #expect(text.contains("finish error=workflowNotFound"))
+  let lines = text.split(separator: "\n")
+  let dispatch = try #require(lines.first { $0.contains("dispatch action=childWorkflow") })
+  let run = try #require(dispatch.split(separator: " ").first { $0.hasPrefix("run=") })
+  let related = lines.filter { $0.contains(run) }
+  #expect(related.count { $0.contains("dispatch action=open") } == 2)
+  #expect(related.contains { $0.contains("finish outcome=succeeded") && $0.contains(" ms=") })
+  #expect(ServiceRunner.Action.searchFieldText("private-text").diagnosticName == "searchFieldText")
+}
+
 private func nestedWorkflow(opening path: String) throws -> ConfigurationDocument {
   let fixture = URL(filePath: #filePath)
     .deletingLastPathComponent()

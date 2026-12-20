@@ -112,7 +112,11 @@ final class ServiceWindowCommands {
       previous ? .previousWindowInApp : .nextWindowInApp,
       in: app.processIdentifier,
       launchDate: app.launchDate,
-      focusedWindowID: { try await self.focusedWindow(in: app)?.id },
+      focusedWindowID: {
+        let id = try await self.focusedWindow(in: app)?.id
+        RunDiagnostics.active?.record("appCycle observedWindow=\(id ?? 0)")
+        return id
+      },
       isAppActive: active,
     )
   }

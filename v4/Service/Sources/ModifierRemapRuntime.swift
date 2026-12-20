@@ -235,6 +235,7 @@ final class ModifierRemapRuntime {
         MainActor.assumeIsolated {
           guard let self else { return }
 
+          RunDiagnostics.active?.record("session event=\(name.rawValue)")
           switch name {
           case NSWorkspace.didWakeNotification: self.sleeping = false; return
           case NSWorkspace.sessionDidBecomeActiveNotification: self.inactive = false; return
@@ -480,6 +481,7 @@ final class ModifierRemapRuntime {
     )
     if functionInput.awaitsRelease { rebaseTab() }
     log.info("Shared keyboard remapping tap installed.")
+    RunDiagnostics.active?.record("remap tapInstalled")
   }
 
   private func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
@@ -837,6 +839,7 @@ final class ModifierRemapRuntime {
     } else {
       needsBindingRefresh = true
       log.info("Modifier remap tap interrupted: \(String(describing: reason), privacy: .public)")
+      RunDiagnostics.active?.record("remap interrupted")
       suspendForDiscontinuity("Remapping interrupted; waiting to reconnect", code: .interrupted)
       scheduleRecovery()
     }

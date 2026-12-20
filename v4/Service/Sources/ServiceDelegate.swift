@@ -78,6 +78,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG || WINDOW_FOCUS_VALIDATION
       if runSmokeIfRequested(arguments) { return }
     #endif
+    RunDiagnostics.active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))
+    let version = ipcState.withLock { $0.status.serviceVersion }
+    RunDiagnostics.active?.record("launch version=\(version) workflows=\(preferences.workflowsEnabled) remapping=\(preferences.remappingRequested)")
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
     if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
@@ -239,6 +242,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_: Notification) {
     stopWork()
     modifierRemaps.stop()
+    RunDiagnostics.active?.record("terminate")
+    RunDiagnostics.active?.close()
+    RunDiagnostics.active = nil
   }
 
   private func stopWork() {
@@ -268,6 +274,14 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func runCommand(
+    _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
+    try await RunDiagnostics.trace("cli command=\(id.rawValue)") { () async throws(ServiceIPC.Failure) in
+      try await self.dispatchCommand(id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput)
+    }
+  }
+
+  private func dispatchCommand(
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     guard !isQuitting else { throw .unavailable }
@@ -336,9 +350,17 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
         _ = try? await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid), keyboardShell: (location, review))
       },
-      pressPeek: { [weak self] command, source in await self?.runner.pressPeek(command, from: source) },
+      pressPeek: { [weak self] command, source in
+        let pressed = await self?.runner.pressPeek(command, from: source)
+        RunDiagnostics.active?.record(pressed == nil ? "peek notConfirmed" : "peek focused")
+        return pressed
+      },
       releasePeek: { [weak self] command, pressed in await self?.runner.releasePeek(command, pressed: pressed) },
-      switchLastApp: { [weak self] id, source, expected in await self?.runner.switchLastApp(id, from: source, expected: expected) },
+      switchLastApp: { [weak self] id, source, expected in
+        let pressed = await self?.runner.switchLastApp(id, from: source, expected: expected)
+        RunDiagnostics.active?.record(pressed == nil ? "lastApplication notConfirmed" : "lastApplication activated", workflow: id)
+        return pressed
+      },
       run: { [weak self] id, pid in
         guard let self else { return }
 
@@ -404,6 +426,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let commands = workflows.flatMap(\.commands)
       let unsupported = commands.count { if case .unsupported = $0.content { true } else { false } }
       let invalid = commands.count { if case .invalid = $0.content { true } else { false } }
+      RunDiagnostics.active?.record("configuration loaded workflows=\(workflows.count) unsupported=\(unsupported) invalid=\(invalid)")
       log.notice("""
       Configuration snapshot loaded: \(document.configurations.count, privacy: .public) configurations, \
       \(groups.count, privacy: .public) groups, \(workflows.count, privacy: .public) workflows, \
@@ -423,6 +446,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       refreshActivation()
       publishStatus(.loaded)
       log.notice("Configuration recovered with the same snapshot")
+      RunDiagnostics.active?.record("configuration recovered")
     }
   }
 
@@ -434,6 +458,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     activation.stop()
     keyboard.stop()
     publishStatus(state)
+    RunDiagnostics.active?.record("configuration unavailable")
     log.error("Configuration reload failed; previous snapshot unchanged: \(message, privacy: .private)")
   }
 

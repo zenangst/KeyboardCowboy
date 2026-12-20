@@ -42,6 +42,7 @@ extension KeyboardActivation {
     cancelTextSearch()
     playbackEdges[key] = .init(target: target, launchDate: launchDate, flags: flags, delivery: delivery, outputs: outputs, ups: edges.ups)
     edges.downs.forEach { postPlaybackEvent($0, target, delivery) }
+    RunDiagnostics.active?.record("playback pressed")
     return true
   }
 
@@ -83,6 +84,7 @@ extension KeyboardActivation {
 
     let delivery: HostInput.KeystrokeDelivery = frontmost() == held.target ? held.delivery : .originalApp
     held.ups.forEach { postPlaybackEvent($0, held.target, delivery) }
+    RunDiagnostics.active?.record("playback released")
   }
 
   func releasePlaybackEdges() {

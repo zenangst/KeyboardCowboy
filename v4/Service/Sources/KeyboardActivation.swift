@@ -17,6 +17,7 @@ final class KeyboardActivation {
   private let startedAt = ContinuousClock.now
   private var tap: MachPortSystem.EventTap?
   private var tapGeneration: UInt64 = 0
+  private var matchedForDiagnostics: String?
   private var bindingRecovery: Task<Void, Never>?
   var restoreKeyboardBindings: (() -> Void)?
   var sessionActive: () -> Bool = { false }
@@ -562,10 +563,12 @@ final class KeyboardActivation {
       self.tap = tap
       tapIntercepts = intercepts
       log.info("Keyboard activation trigger installed.")
+      RunDiagnostics.active?.record("keyboard tapInstalled")
     } catch {
       leader = .init()
       resetPeek()
       log.error("Keyboard observation could not start.")
+      RunDiagnostics.active?.record("keyboard tapFailed")
       if binding != nil { scheduleBindingRecovery() }
     }
   }
@@ -690,6 +693,7 @@ final class KeyboardActivation {
       if decision.match == .partial || session.heldPrefixSignature != nil, session.pendingChordCount == 1 || sameTarget {
         sharedShellTarget = (app, keyboardType, decision.match == .partial ? buttonWindow : incomingTarget?.window)
       }
+      if case let .exact(id) = decision.match { matchedForDiagnostics = id }
       if case let .exact(id) = decision.match, let route = playbackRoutes[id], sameTarget,
          beginPlaybackEdges(route: route, event: event, target: app, physicalFlags: physicalFlags) { return true }
 
@@ -790,6 +794,7 @@ final class KeyboardActivation {
             if let route = sharedDestinations[repeatBinding.id]?.importedKeyboardRoute, route.menuHoldDuration != nil,
                route.keys.last?.flags != event.event.flags.rawValue { return false }
 
+            matchedForDiagnostics = repeatBinding.id
             if guarded || sharedDestinations[repeatBinding.id]?.importedKeyboardRoute?.dispatchesRepeat == true {
               // Busy repeats are dropped, not queued past key-up.
               let available = guarded ? pending == nil && canPost() : canRunSharedDestination(repeatBinding.id)
@@ -930,6 +935,7 @@ final class KeyboardActivation {
           }
 
           let pid = app.processIdentifier
+          matchedForDiagnostics = id
           shellPress = PeekKey(event)
           if review.isKeyboardAppleScript, review.compiledAppleScript == nil {
             // Let the workflow scheduler apply the saved execution lane to successive presses.
@@ -988,6 +994,10 @@ final class KeyboardActivation {
           _ = original.suppressRepeat(.keyUp, isRepeat: false)
         }
       }
+    }
+    if let id = matchedForDiagnostics {
+      matchedForDiagnostics = nil
+      RunDiagnostics.active?.record(forwards && matchesForward ? "matched forwarded" : "matched suppressed", workflow: id)
     }
     return forwards && matchesForward
   }
@@ -1106,6 +1116,8 @@ final class KeyboardActivation {
          !pinnedWindowIDs.contains(id) || binding?.runWindow != nil,
          !guardedInputIDs.contains(id) || pinnedWindowIDs.contains(id) || (binding?.runMatchedMenu != nil && canPost()),
          Self.trustedModifiers(physicalFlags, mapped: event.event.flags), isPhysicalPrefixEvent(event, app: app), hasAccess() {
+        matchedForDiagnostics = id
+        RunDiagnostics.active?.record("busy dropped", workflow: id)
         leader.own(keyCode: key.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
         return false
       }
@@ -1119,6 +1131,7 @@ final class KeyboardActivation {
          desktopIDs.contains(id) || heldFocusPending && tabDecorated && heldFocusIDs.contains(id)
       {
         importedSession = session
+        matchedForDiagnostics = id
         nextDesktops.append(id)
         if let code = UInt16(exactly: event.keyCode) {
           leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
@@ -1132,6 +1145,8 @@ final class KeyboardActivation {
          case let .exact(id) = session.keyDown(key, isRepeat: false, bundle: app.bundleIdentifier).match,
          heldFocusIDs.contains(id)
       {
+        matchedForDiagnostics = id
+        RunDiagnostics.active?.record("busy dropped", workflow: id)
         importedSession = session
         if let code = UInt16(exactly: event.keyCode) {
           leader.own(keyCode: code, keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: 0)
@@ -1176,6 +1191,7 @@ final class KeyboardActivation {
     leaderTimeout = nil
     leaderDeadline = nil
     leaderTarget = nil
+    if case let .exact(id) = decision.match { matchedForDiagnostics = id }
     if case let .exact(id) = decision.match, let binding, let command = binding.peeks[id] {
       replay(leader.takePrefix(), to: previousTarget)
       guard peek == nil, event.type == .keyDown, signature == rawSignature, let key = PeekKey(event), !secureInput() else {
@@ -1245,6 +1261,7 @@ final class KeyboardActivation {
     } else { importedHoldTarget = nil }
     if let decision { replay(decision.replayTaps, to: app) }
     if case let .exact(id) = decision?.match, let run = binding?.run {
+      matchedForDiagnostics = id
       if lastAppIDs.contains(id) {
         guard !isContinuation, let physicalFlags, Self.trustedModifiers(physicalFlags, mapped: event.event.flags),
               beginLastApplication(id, event: event, app: app) else { return .passThrough }
@@ -1540,6 +1557,7 @@ final class KeyboardActivation {
   }
 
   private func stopAfterDisruption() {
+    RunDiagnostics.active?.record("keyboard disrupted")
     let shouldRestore = !isRemapping && binding != nil
     clearBinding(replayLeader: false)
     leader = .init()
@@ -1601,7 +1619,11 @@ final class KeyboardActivation {
   }
 
   private func replay(_ signatures: [KeyboardTriggers.Signature], to target: NSRunningApplication?) {
-    guard !signatures.isEmpty, let target, let launchDate = target.launchDate, !target.isTerminated,
+    guard !signatures.isEmpty else { return }
+
+    var posted = 0
+    defer { RunDiagnostics.active?.record("leader replay posted=\(posted) requested=\(signatures.count)") }
+    guard let target, let launchDate = target.launchDate, !target.isTerminated,
           frontmost() == target, canPost(), !secureInput() else { return }
 
     do {
@@ -1617,6 +1639,7 @@ final class KeyboardActivation {
 
         postReplay(down, target.processIdentifier)
         postReplay(up, target.processIdentifier)
+        posted += 1
       }
     } catch {
       log.error("Could not prepare unused leader key pairs for replay")
@@ -1712,6 +1735,7 @@ final class KeyboardActivation {
       stopAfterDisruption()
       remapDisruption?(.userInput)
       log.info("Keyboard activation inactive: Input Monitoring or Accessibility permission is missing.")
+      RunDiagnostics.active?.record("keyboard permissionMissing")
       return false
     }
 

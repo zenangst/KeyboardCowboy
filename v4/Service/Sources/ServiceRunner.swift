@@ -79,6 +79,45 @@ final class ServiceRunner {
     case lastFocusedWindow(acrossSpaces: Bool)
     indirect case runWorkflow(String, steps: [WorkflowRuntime.Step<Action>])
 
+    var diagnosticName: String {
+      switch self {
+      case let .focus(kind), let .originalWindowFocus(.cycle(kind)): "focus.\(kind.rawValue)"
+      case .originalWindowFocus: "focus.position"
+      case let .tiling(kind): "tile.\(kind.rawValue)"
+      case .management: "windowManagement"
+      case .resizeChain: "resizeChain"
+      case .tidy: "tidy"
+      case let .bulk(kind): kind.rawValue
+      case .keyboardSequence: "keyboardSequence"
+      case .openAndTileNewWindow: "openAndTile"
+      case .menuAndTileNewWindow: "menuAndTile"
+      case let .savedSystem(action), let .originalSystem(action), let .notification(action): action.rawValue
+      case .originalHide: "hide"
+      case .originalApplication, .originalApplicationOpen, .launchForHandoff: "openApplication"
+      case let .application(action, _, _): "application.\(action.rawValue)"
+      case .relocatedOpen, .wrapperOpen, .originalOpen, .open, .openDestination: "open"
+      case .originalMenuBar, .menuBar: "menu"
+      case .originalKeyTap: "keyTap"
+      case .inputSource: "inputSource"
+      case .text: "insertText"
+      case .searchFieldText: "searchFieldText"
+      case .shortcut, .keyboardShortcut: "shortcut"
+      case .appleScript: "appleScript"
+      case .literalInlineShell: "shell"
+      case .mouseClick: "mouseClick"
+      case .uiElement: "uiElement"
+      case .buttonPredicate: "button"
+      case .activateLastApplication: "lastApplication"
+      case .legacyUserMode: "userMode"
+      case let .space(.adjacent(direction, _)): "space.\(direction.rawValue)"
+      case .space(.desktop): "space.desktop"
+      case .space(.back): "space.back"
+      case .moveWindowToDesktop: "moveWindowToDesktop"
+      case let .lastFocusedWindow(acrossSpaces): acrossSpaces ? "lastFocusedWindow.acrossSpaces" : "lastFocusedWindow"
+      case .runWorkflow: "childWorkflow"
+      }
+    }
+
     var needsAccessibility: Bool {
       switch self {
       case .open, .literalInlineShell: contextReferences.contains(where: \.usesAccessibility)
@@ -1166,11 +1205,40 @@ final class ServiceRunner {
 
   private typealias DispatchStep = WorkflowRuntime.Executor<Action, RunState>.NestedDispatch
 
+  private static func traced(_ dispatch: @escaping DispatchStep) -> DispatchStep {
+    { step, request, context, runChild in
+      guard let log = RunDiagnostics.active else { return try await dispatch(step, request, context, runChild) }
+
+      let start = DispatchTime.now()
+      let action = step.payload.diagnosticName
+      log.record("dispatch action=\(action)", workflow: request.workflowID, step: step.metadata.id)
+      do {
+        let result = try await dispatch(step, request, context, runChild)
+        log.record("returned action=\(action) changed=\(result.snapshot.lastStepChanged)", step: step.metadata.id, since: start)
+        return result
+      } catch {
+        let reason: String = switch error {
+        case is CancellationError: "cancelled"
+        case RunFailure.keyboardTargetChanged: "targetChanged"
+        case RunFailure.staleConfiguration: "staleConfiguration"
+        case HostInput.StaticTextFailure.submittedUnconfirmed: "submittedUnconfirmed"
+        case let failure as HostInput.GuardedTextFailure: failure.rawValue
+        case let failure as Spaces.Navigator.Failure: String(describing: failure)
+        case let failure as ServiceIPC.Failure: failure.rawValue
+        case let failure as AccessibilitySystem.Failure: "accessibility.\(failure.rawAXStatus ?? 0)"
+        default: String(describing: type(of: error))
+        }
+        log.record("failed action=\(action) reason=\(reason)", step: step.metadata.id, since: start)
+        throw error
+      }
+    }
+  }
+
   private static func notifying(
     using present: @escaping @MainActor (String, SavedCommandNotification.Event) -> Bool,
     dispatch: @escaping DispatchStep,
   ) -> DispatchStep {
-    { step, request, context, runChild in
+    traced { step, request, context, runChild in
       try context.snapshot.validateRun()
       let metadata = step.metadata
       guard metadata.notification != nil else { return try await dispatch(step, request, context, runChild) }
@@ -1243,6 +1311,25 @@ final class ServiceRunner {
     matchedWindowID: CGWindowID? = nil,
     inactiveGeneration: UUID? = nil,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    let source = switch origin {
+    case .manual: editorSnapshot == nil ? "manual" : "editor"
+    case .keyboardTrigger: "keyboard"
+    case .applicationTrigger: "application"
+    }
+    return try await RunDiagnostics.trace(source, workflow: id) { () async throws(ServiceIPC.Failure) in
+      try await .init(self.runWorkflow(
+        id, origin: origin, activationIsCurrent: activationIsCurrent, editorSnapshot: editorSnapshot, cliLocation: cliLocation,
+        keyboardShell: keyboardShell, matchedApplication: matchedApplication, matchedWindowID: matchedWindowID, inactiveGeneration: inactiveGeneration,
+      ))
+    }.outcome
+  }
+
+  private func runWorkflow(
+    _ id: String, origin: WorkflowRuntime.Origin, activationIsCurrent: ApplicationActivation.TargetCheck?,
+    editorSnapshot: (ConfigurationLocation, Data)?, cliLocation: ConfigurationLocation?,
+    keyboardShell: (ConfigurationLocation, InlineShellApproval.Review)?, matchedApplication: NSRunningApplication?,
+    matchedWindowID: CGWindowID?, inactiveGeneration: UUID?,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     if origin == .manual, Task.isCancelled { throw .runCancelled }
     guard let workflowSession else { throw .workflowsPaused }
     guard let configuration else { throw .noConfigurationSnapshot }
@@ -1304,7 +1391,12 @@ final class ServiceRunner {
       case .keyboardTrigger where fromOriginalBinding: break
       default: throw .unsupportedWorkflow
       }
-      guard let lastWorkflowID = repeatHistory.workflowID else { return .noOp }
+      guard let lastWorkflowID = repeatHistory.workflowID else {
+        RunDiagnostics.active?.record("repeat empty")
+        return .noOp
+      }
+
+      RunDiagnostics.active?.record("repeat target", workflow: lastWorkflowID)
 
       workflow = try savedWorkflow(lastWorkflowID)
       support = file.executionSupport(for: workflow)
@@ -2233,6 +2325,7 @@ final class ServiceRunner {
             app.processIdentifier == pid, isApplicationRunning(app)
       else {
         log.debug("Not run: matched application changed or exited before scheduling")
+        RunDiagnostics.active?.record("blocked targetChangedBeforeScheduling")
         return .init(.noOp)
       }
 
@@ -2304,6 +2397,7 @@ final class ServiceRunner {
       throw .unavailable
     } catch RunFailure.keyboardTargetChanged {
       log.debug("Not run: keyboard target or input conditions changed before dispatch")
+      RunDiagnostics.active?.record("blocked targetOrInputChanged")
       throw direct ? .commandFailed : .workflowFailed
     } catch let InlineShellLaunchFailure.authorization(failure) {
       throw failure
