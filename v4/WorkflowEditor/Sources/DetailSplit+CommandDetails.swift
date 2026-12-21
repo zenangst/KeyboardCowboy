@@ -7,6 +7,34 @@ import InputSourceSystem
 import SwiftUI
 
 extension DetailSplit.CommandsSection {
+  enum RowID: Hashable {
+    case saved(String)
+    case ambiguous(Int)
+  }
+
+  struct Row: Identifiable {
+    let command: ConfigurationDocument.CommandRow
+    let offset: Int
+    let unique: Bool
+    var id: RowID { unique ? .saved(command.id) : .ambiguous(offset) }
+  }
+
+  var rows: [Row] {
+    let commandsByID = Dictionary(grouping: commands, by: \.id)
+    return commands.enumerated().map { index, command in
+      let unique = !command.id.isEmpty && commandsByID[command.id]?.count == 1
+      return Row(command: command, offset: index, unique: unique)
+    }
+  }
+
+  static func hasStandaloneButton(_ commands: [ConfigurationDocument.CommandRow]) -> Bool {
+    guard commands.count == 1, let row = commands.first, row.isEnabled != false,
+          case let .uiElement(command) = row.content
+    else { return false }
+
+    return command.meta.isEnabled && command.isValid
+  }
+
   func canReview(_ command: ConfigurationDocument.CommandRow) -> Bool {
     if let shortcut = command.editableRunShortcut, UUID(uuidString: shortcut.shortcutIdentifier) != nil {
       if command.legacyPayload != nil { return true }

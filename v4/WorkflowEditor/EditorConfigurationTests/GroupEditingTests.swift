@@ -26,6 +26,34 @@ private let renamedSource = Data(sourceJSON
   .replacingOccurrences(of: #""Original""#, with: #""Renamed""#)
   .utf8)
 
+@Test @MainActor func `multiple workflows move in order without enabling single workflow actions`() async throws {
+  try await withGroupEditor(source) { editor, location in
+    editor.selectConfiguration("config")
+    for _ in 0 ..< 3 { try await editor.addNextWindowWorkflow() }
+    let ids = try #require(editor.selectedGroup?.workflows.map(\.id))
+    try #require(ids.count == 4)
+    let selected: Set = [ids[0], ids[2]]
+    editor.selectWorkflows(selected)
+    #expect(editor.selectedWorkflow == nil)
+    #expect(editor.workflowAddress == nil)
+    #expect(editor.renameDraft() == nil)
+    let draft = try #require(editor.renameGroupDraft())
+    try await editor.moveWorkflows(draft, fromOffsets: IndexSet([0, 2]), toOffset: 4)
+    let saved = try ConfigurationReader.load(from: location.url)
+    let workflows = saved.configurations[1].groups[0].workflows
+    #expect(workflows.map(\.id) == [ids[1], ids[3], ids[0], ids[2]])
+    #expect(editor.selectedWorkflowIDs == selected)
+    #expect(workflows[2].commands.first?.legacyPayload?.source == #"{"unknown":[1,2]}"#)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.moveWorkflows(draft, fromOffsets: IndexSet(integer: 0), toOffset: 4)
+    }
+    editor.selectWorkflow(ids[2])
+    #expect(editor.selectedWorkflowID == ids[2])
+    editor.selectGroup("sibling")
+    #expect(editor.selectedWorkflowIDs.isEmpty)
+  }
+}
+
 @Test @MainActor func `group saves preserve identifiers selection and opaque data`() async throws {
   try await withGroupEditor(source) { editor, location in
     editor.selectConfiguration("config")

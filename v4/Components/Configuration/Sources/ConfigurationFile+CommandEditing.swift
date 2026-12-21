@@ -4,6 +4,20 @@ import Foundation
 import KeyCodeSystem
 
 public extension ConfigurationFile {
+  mutating func duplicateCommand(_ commandID: String, at address: ConfigurationWriter.WorkflowAddress) throws {
+    let workflow = try workflow(at: address)
+    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands),
+          !workflow.commands[index].hasConflictingIdentity else { throw ConfigurationWriter.SaveError.commandNotFound }
+
+    if case .uiElement = workflow.commands[index].content {
+      throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
+    }
+
+    let copy = try workflow.commands[index].duplicate(from: workflow.id)
+    try editWorkflow(at: address) { $0.commands.insert(copy, at: index + 1) }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
   mutating func removeCommand(_ commandID: String, at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
     guard let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
@@ -51,6 +65,26 @@ public extension ConfigurationFile {
     guard workflow.commands.indices.contains(destination) else { return }
 
     try editWorkflow(at: address) { $0.commands.swapAt(index, destination) }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  mutating func moveCommand(
+    _ commandID: String, toOffset offset: Int, at address: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    let workflow = try reorderableWorkflow(at: address)
+    guard let index = workflow.commands.firstIndex(where: { $0.id == commandID }),
+          (0 ... workflow.commands.count).contains(offset)
+    else {
+      throw ConfigurationWriter.SaveError.commandNotFound
+    }
+
+    let destination = offset > index ? offset - 1 : offset
+    guard index != destination else { return }
+
+    try editWorkflow(at: address) {
+      let command = $0.commands.remove(at: index)
+      $0.commands.insert(command, at: destination)
+    }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
 

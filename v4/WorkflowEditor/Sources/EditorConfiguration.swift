@@ -25,7 +25,7 @@ final class EditorConfiguration {
   private(set) var state = State.loading
   private(set) var selectedConfigurationID: String?
   private(set) var selectedGroupID: String?
-  private(set) var selectedWorkflowID: String?
+  private(set) var selectedWorkflowIDs: Set<String> = []
   private(set) var reloadError: String?
   private(set) var isRunningWorkflow = false
   private struct RunStatus {
@@ -300,7 +300,7 @@ extension EditorConfiguration {
 
     selectedConfigurationID = id
     selectedGroupID = configuration.groups.first?.id
-    selectedWorkflowID = nil
+    selectedWorkflowIDs = []
   }
 
   func selectGroup(_ id: String) {
@@ -308,13 +308,11 @@ extension EditorConfiguration {
           selectedConfiguration?.groups.contains(where: { $0.id == id }) == true else { return }
 
     selectedGroupID = id
-    selectedWorkflowID = nil
+    selectedWorkflowIDs = []
   }
 
-  func selectWorkflow(_ id: String) {
-    guard selectedGroup?.workflows.contains(where: { $0.id == id }) == true else { return }
-
-    selectedWorkflowID = id
+  func selectWorkflows(_ ids: Set<String>) {
+    selectedWorkflowIDs = ids.intersection(selectedGroup?.workflows.map(\.id) ?? [])
   }
 
   private func loadSampleIfNeeded() {
@@ -375,13 +373,13 @@ extension EditorConfiguration {
     if selectedConfiguration == nil {
       selectedConfigurationID = configurations.first?.id
       selectedGroupID = nil
-      selectedWorkflowID = nil
+      selectedWorkflowIDs = []
     }
     if selectedGroup == nil {
       selectedGroupID = selectedConfiguration?.groups.first?.id
-      selectedWorkflowID = nil
+      selectedWorkflowIDs = []
     }
-    if selectedWorkflow == nil { selectedWorkflowID = nil }
+    selectWorkflows(selectedWorkflowIDs)
   }
 
   private func reportError(_ message: String) {

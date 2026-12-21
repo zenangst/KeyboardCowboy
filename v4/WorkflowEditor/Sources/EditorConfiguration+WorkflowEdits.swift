@@ -63,6 +63,12 @@ extension EditorConfiguration {
     }
   }
 
+  func duplicateCommand(_ draft: RenameDraft, commandID: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.duplicateCommand(commandID, at: draft.address)
+    }
+  }
+
   func removeCommand(_ draft: RenameDraft, commandID: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.removeCommand(commandID, at: draft.address)
@@ -82,6 +88,12 @@ extension EditorConfiguration {
   ) async throws {
     try await saveWorkflow(draft) { file in
       try file.moveCommand(commandID, direction: direction, at: draft.address)
+    }
+  }
+
+  func moveCommand(_ draft: RenameDraft, commandID: String, toOffset offset: Int) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.moveCommand(commandID, toOffset: offset, at: draft.address)
     }
   }
 

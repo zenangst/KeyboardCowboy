@@ -101,7 +101,7 @@ extension ConfigurationDocument.Workflow {
 }
 
 extension ConfigurationDocument.CommandRow {
-  func duplicate(from workflowID: String) throws -> Self {
+  func duplicate(from workflowID: String, workflowIDs: [String: String] = [:]) throws -> Self {
     // Legacy payloads may contain identities outside the typed command.
     let isLiteralShell = editableLiteralInlineShell != nil
     guard legacyPayload == nil || isLiteralShell
@@ -121,7 +121,10 @@ extension ConfigurationDocument.CommandRow {
     }
 
     metadata.id = rowID
-    let copy = content.replacingMetadata(metadata)
+    var copy = content.replacingMetadata(metadata)
+    if case let .runWorkflow(call) = copy, let target = workflowIDs[call.workflowID] {
+      copy = .runWorkflow(.init(workflowID: target, meta: metadata))
+    }
     return .init(
       id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy,
       legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell ? UUID() : nil,

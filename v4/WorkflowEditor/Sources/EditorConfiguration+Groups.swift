@@ -15,6 +15,26 @@ extension EditorConfiguration {
   var canAddGroup: Bool { groupEditingSnapshot != nil && selectedConfiguration != nil }
   var canRenameGroup: Bool { canAddGroup && selectedGroup != nil }
 
+  var selectedWorkflowID: String? {
+    selectedWorkflowIDs.count == 1 ? selectedWorkflowIDs.first : nil
+  }
+
+  func selectWorkflow(_ id: String) {
+    guard selectedGroup?.workflows.contains(where: { $0.id == id }) == true else { return }
+
+    selectWorkflows([id])
+  }
+
+  func moveWorkflows(_ draft: GroupNameDraft, fromOffsets offsets: IndexSet, toOffset destination: Int) async throws {
+    guard let groupID = draft.groupID else { throw ConfigurationWriter.SaveError.groupNotFound }
+
+    try await saveRevision(draft.snapshot, while: { matches(draft) }, update: { file in
+      try file.moveWorkflows(
+        fromOffsets: offsets, toOffset: destination, groupID: groupID, configurationID: draft.configurationID,
+      )
+    })
+  }
+
   func addGroupDraft() -> GroupNameDraft? {
     guard let snapshot = groupEditingSnapshot, let configuration = selectedConfiguration else { return nil }
 

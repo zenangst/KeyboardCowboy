@@ -29,37 +29,41 @@ extension DetailSplit {
 
     let workflow: ConfigurationDocument.Workflow
 
+    private func header(canClear: Bool, canClearSequence: Bool) -> some View {
+      HStack {
+        Label("Keyboard Shortcut", systemImage: "keyboard")
+        Spacer()
+        if let activation = workflow.keyboardActivation ?? workflow.keyboardModeActivation {
+          EditorShortcutBadge(activation: activation, layout: layout)
+        } else if workflow.keyboardSequenceActivation != nil {
+          Text("Chord Chain").foregroundStyle(.secondary)
+        } else if workflow.importedKeyboardRoute != nil || workflow.reviewedOriginalKeyCode != nil {
+          Text("Original v3 Shortcut").foregroundStyle(.secondary)
+        } else {
+          Text("None").foregroundStyle(.secondary)
+        }
+        if draft == nil, canClear || configuration.canEditKeyboardShortcut {
+          let title: LocalizedStringKey = if canClear || workflow.keyboardActivation != nil {
+            "Edit Shortcut…"
+          } else if workflow.needsConsumingPeekShortcut {
+            "Add Peek Shortcut…"
+          } else {
+            "Add Shortcut…"
+          }
+          Button(title) { edit(sequence: false) }
+        }
+        if draft == nil, canClearSequence || configuration.canEditKeyboardSequence {
+          let title = canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
+          Button(title) { edit(sequence: true) }
+        }
+      }
+    }
+
     var body: some View {
       let canClear = configuration.canClearKeyboardShortcut
       let canClearSequence = configuration.canClearKeyboardSequence
       VStack {
-        HStack {
-          Label("Keyboard Shortcut", systemImage: "keyboard")
-          Spacer()
-          if let activation = workflow.keyboardActivation ?? workflow.keyboardModeActivation {
-            EditorShortcutBadge(activation: activation, layout: layout)
-          } else if workflow.keyboardSequenceActivation != nil {
-            Text("Chord Chain").foregroundStyle(.secondary)
-          } else if workflow.importedKeyboardRoute != nil || workflow.reviewedOriginalKeyCode != nil {
-            Text("Original v3 Shortcut").foregroundStyle(.secondary)
-          } else {
-            Text("None").foregroundStyle(.secondary)
-          }
-          if draft == nil, canClear || configuration.canEditKeyboardShortcut {
-            let title: LocalizedStringKey = if canClear || workflow.keyboardActivation != nil {
-              "Edit Shortcut…"
-            } else if workflow.needsConsumingPeekShortcut {
-              "Add Peek Shortcut…"
-            } else {
-              "Add Shortcut…"
-            }
-            Button(title) { edit(sequence: false) }
-          }
-          if draft == nil, canClearSequence || configuration.canEditKeyboardSequence {
-            let title = canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
-            Button(title) { edit(sequence: true) }
-          }
-        }
+        header(canClear: canClear, canClearSequence: canClearSequence)
         if let sequence = workflow.keyboardSequenceActivation {
           sequenceSummary(sequence, layout: layout)
         }
@@ -93,9 +97,16 @@ extension DetailSplit {
             } else {
               Text("Original v3 Shortcut (Inactive)")
             }
-            switch legacy {
-            case let .chords(summary):
-              Text(verbatim: summary)
+            if case let .chords(chords) = legacy, let summary = legacy.text {
+              EditorChordChain(chords: chords) { keys in
+                HStack(spacing: 3) {
+                  ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                    EditorKeycap(legend: key)
+                  }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(keys.joined(separator: " + "))
+              }
               if workflow.supportsMacroSlotPreview, let file = configuration.document?.file {
                 Button("Check Macro Slot…") { previewingMacroSlot = true }
                   .sheet(isPresented: $previewingMacroSlot) { MacroSlotCheck(file: file) }
@@ -133,7 +144,7 @@ extension DetailSplit {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
               }
-            case .unavailable:
+            } else {
               Text("Could not display the saved shortcut.")
             }
           }
@@ -320,6 +331,7 @@ extension DetailSplit.ShortcutRow {
 
             save { try await configuration.saveKeyboardShortcut(draft, keyCode: keyCode, modifiers: modifiers) }
           }
+          .buttonStyle(EditorButtonStyle(positive: true))
           .disabled(keyCode == nil || issue != nil)
         }
       }

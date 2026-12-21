@@ -211,8 +211,2957 @@
               ]
             }
           ]
+        },
+        {
+          "id": "shortcuts",
+          "name": "Shortcut Widths",
+          "symbol": "command",
+          "color": "#D04964",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "mod-1",
+              "name": "1 modifier",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 16, "modifiers": ["command"]},
+              "commands": [
+                {
+                  "id": "mod-1-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mod-1-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mod-2",
+              "name": "2 modifiers",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 16, "modifiers": ["command", "option"]},
+              "commands": [
+                {
+                  "id": "mod-2-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mod-2-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mod-3",
+              "name": "3 modifiers",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 16, "modifiers": ["command", "option", "control"]},
+              "commands": [
+                {
+                  "id": "mod-3-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mod-3-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mod-4",
+              "name": "4 modifiers",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 16, "modifiers": ["command", "option", "control", "shift"]},
+              "commands": [
+                {
+                  "id": "mod-4-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mod-4-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mod-5",
+              "name": "5 modifiers",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 16, "modifiers": ["command", "option", "control", "shift", "function"]},
+              "commands": [
+                {
+                  "id": "mod-5-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mod-5-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "fn-only",
+              "name": "Function + Arrow",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 124, "modifiers": ["function"]},
+              "commands": [
+                {
+                  "id": "fn-only-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "fn-only-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "scopes",
+          "name": "App-specific Shortcuts",
+          "symbol": "scope",
+          "color": "#EB8745",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "scope-global",
+              "name": "Global Fallback",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 14, "modifiers": ["function"]},
+              "commands": [
+                {
+                  "id": "scope-global-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "scope-global-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "scope-notes",
+              "name": "Notes Override",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 14, "modifiers": ["function"], "bundleIdentifier": "com.apple.Notes"},
+              "commands": [
+                {
+                  "id": "scope-notes-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "scope-notes-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "scope-textedit",
+              "name": "TextEdit Override",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 14, "modifiers": ["function"], "bundleIdentifier": "com.apple.TextEdit"},
+              "commands": [
+                {
+                  "id": "scope-textedit-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "scope-textedit-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "peek",
+              "name": "Hold to Peek at Notes",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 35, "modifiers": ["control", "option"], "consumesInput": true},
+              "commands": [
+                {
+                  "id": "peek-1",
+                  "name": "Peek at Notes",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "action": "peek",
+                        "application": {
+                          "bundleIdentifier": "com.apple.Notes",
+                          "bundleName": "Notes",
+                          "displayName": "Notes",
+                          "path": "/System/Applications/Notes.app"
+                        },
+                        "meta": {"id": "peek-1", "name": "Peek at Notes", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "chains",
+          "name": "Chord Chains",
+          "symbol": "link",
+          "color": "#259BDA",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "chain-2",
+              "name": "2 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {"chords": [{"keyCode": 2, "modifiers": ["command", "control"]}, {"keyCode": 1, "modifiers": []}]},
+              "commands": [
+                {
+                  "id": "chain-2-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-2-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-3",
+              "name": "3 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 3, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-3-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-3-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-4",
+              "name": "4 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 4, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-4-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-4-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-5",
+              "name": "5 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 5, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-5-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-5-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-8",
+              "name": "8 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 8, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-8-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-8-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-16",
+              "name": "16 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 16, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-16-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-16-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-32",
+              "name": "32 chords · maximum length",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 32, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": ["shift"]},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": []},
+                  {"keyCode": 5, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-32-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-32-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "leaders",
+          "name": "Leaders & Repeat",
+          "symbol": "keyboard.badge.ellipsis",
+          "color": "#A852BF",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "leader",
+              "name": "Leader in Notes",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [{"keyCode": 37, "modifiers": ["control"]}, {"keyCode": 6, "modifiers": []}],
+                "leaderKey": true,
+                "bundleIdentifier": "com.apple.Notes"
+              },
+              "commands": [
+                {
+                  "id": "leader-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "leader-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "held",
+              "name": "Held Leader",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {"chords": [{"keyCode": 38, "modifiers": []}, {"keyCode": 6, "modifiers": []}], "heldLeader": true},
+              "commands": [
+                {
+                  "id": "held-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "held-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "timed",
+              "name": "Hold for 300 ms · Repeat",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [{"keyCode": 40, "modifiers": []}, {"keyCode": 6, "modifiers": []}],
+                "heldLeader": true,
+                "minimumHoldMilliseconds": 300,
+                "allowRepeat": true,
+                "bundleIdentifier": "com.apple.TextEdit"
+              },
+              "commands": [
+                {
+                  "id": "timed-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "timed-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "app-events",
+          "name": "Application Triggers",
+          "symbol": "app.badge",
+          "color": "#2A9C66",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "notes-front",
+              "name": "Notes Becomes Frontmost",
+              "isEnabled": true,
+              "applicationActivationBundleID": "com.apple.Notes",
+              "trigger": "{\"application\":[{\"id\":\"watch-notes\",\"contexts\":[\"frontMost\"],\"application\":{\"bundleIdentifier\":\"com.apple.Notes\",\"bundleName\":\"Notes\",\"displayName\":\"Notes\",\"path\":\"/System/Applications/Notes.app\"}}]}",
+              "commands": [
+                {
+                  "id": "notes-front-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "notes-front-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "notes-launch",
+              "name": "Notes Launches",
+              "isEnabled": true,
+              "trigger": "{\"application\":[{\"id\":\"watch-notes\",\"contexts\":[\"launched\"],\"application\":{\"bundleIdentifier\":\"com.apple.Notes\",\"bundleName\":\"Notes\",\"displayName\":\"Notes\",\"path\":\"/System/Applications/Notes.app\"}}]}",
+              "applicationCompanionActivation": {
+                "bundleIdentifier": "com.apple.Notes",
+                "contexts": ["launched"],
+                "command": {
+                  "action": "open",
+                  "application": {
+                    "bundleIdentifier": "com.apple.TextEdit",
+                    "bundleName": "TextEdit",
+                    "displayName": "TextEdit",
+                    "path": "/System/Applications/TextEdit.app"
+                  },
+                  "modifiers": ["background", "hidden", "onlyIfNotRunning"],
+                  "meta": {"id": "notes-launch-1", "name": "Open Companion", "enabled": true}
+                }
+              },
+              "commands": [
+                {
+                  "id": "notes-launch-1",
+                  "name": "Open Companion",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "action": "open",
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "modifiers": ["background", "hidden", "onlyIfNotRunning"],
+                        "meta": {"id": "notes-launch-1", "name": "Open Companion", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "notes-both",
+              "name": "Notes Launches or Becomes Frontmost",
+              "isEnabled": true,
+              "trigger": "{\"application\":[{\"id\":\"watch-notes\",\"contexts\":[\"launched\",\"frontMost\"],\"application\":{\"bundleIdentifier\":\"com.apple.Notes\",\"bundleName\":\"Notes\",\"displayName\":\"Notes\",\"path\":\"/System/Applications/Notes.app\"}}]}",
+              "applicationCompanionActivation": {
+                "bundleIdentifier": "com.apple.Notes",
+                "contexts": ["launched", "frontMost"],
+                "command": {
+                  "action": "open",
+                  "application": {
+                    "bundleIdentifier": "com.apple.TextEdit",
+                    "bundleName": "TextEdit",
+                    "displayName": "TextEdit",
+                    "path": "/System/Applications/TextEdit.app"
+                  },
+                  "modifiers": ["background", "hidden", "onlyIfNotRunning"],
+                  "meta": {"id": "notes-both-1", "name": "Open Companion", "enabled": true}
+                }
+              },
+              "commands": [
+                {
+                  "id": "notes-both-1",
+                  "name": "Open Companion",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "action": "open",
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "modifiers": ["background", "hidden", "onlyIfNotRunning"],
+                        "meta": {"id": "notes-both-1", "name": "Open Companion", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sets",
+          "name": "Keyboard Sets",
+          "symbol": "rectangle.3.group",
+          "color": "#7466D9",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "mode-writing",
+              "name": "Writing Set",
+              "isEnabled": true,
+              "keyboardModeActivation": {"keyCode": 17, "modifiers": ["option"], "modeID": "writing"},
+              "commands": [
+                {
+                  "id": "mode-writing-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mode-writing-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mode-navigation",
+              "name": "Navigation Set",
+              "isEnabled": true,
+              "keyboardModeActivation": {"keyCode": 17, "modifiers": ["option"], "modeID": "navigation"},
+              "commands": [
+                {
+                  "id": "mode-navigation-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "mode-navigation-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "geometry",
+          "name": "Position & Size",
+          "symbol": "rectangle.on.rectangle",
+          "color": "#F0AE35",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "position-center",
+              "name": "Center",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-center-1",
+                  "name": "Center",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {"kind": {"center": {}}, "meta": {"id": "position-center-1", "name": "Center", "enabled": true}}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-anchor",
+              "name": "Anchor",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-anchor-1",
+                  "name": "Anchor",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"anchor": {"position": "bottomTrailing", "padding": 12}},
+                        "meta": {"id": "position-anchor-1", "name": "Anchor", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-move",
+              "name": "Move",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-move-1",
+                  "name": "Move",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"move": {"direction": "leading", "by": 40, "padding": 10, "constrainedToScreen": true}},
+                        "meta": {"id": "position-move-1", "name": "Move", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-fullscreen",
+              "name": "Fullscreen",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-fullscreen-1",
+                  "name": "Fullscreen",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"fullscreen": {"padding": 8}},
+                        "meta": {"id": "position-fullscreen-1", "name": "Fullscreen", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-increaseSize",
+              "name": "Grow Down",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-increaseSize-1",
+                  "name": "Grow Down",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"increaseSize": {"by": 60, "direction": "bottom", "padding": 12, "constrainedToScreen": false}},
+                        "meta": {"id": "position-increaseSize-1", "name": "Grow Down", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-decreaseSize",
+              "name": "Shrink Right",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-decreaseSize-1",
+                  "name": "Shrink Right",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"decreaseSize": {"by": 40, "direction": "trailing", "constrainedToScreen": true}},
+                        "meta": {"id": "position-decreaseSize-1", "name": "Shrink Right", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "position-moveToNextDisplay",
+              "name": "Next Display",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "position-moveToNextDisplay-1",
+                  "name": "Next Display",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"moveToNextDisplay": {"mode": "relative"}},
+                        "meta": {"id": "position-moveToNextDisplay-1", "name": "Next Display", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "layout",
+          "name": "Layouts & Displays",
+          "symbol": "rectangle.split.2x2",
+          "color": "#4673A6",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "layout-two",
+              "name": "Editor and Notes Side by Side",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "layout-two-1",
+                  "name": "Tidy Windows",
+                  "kind": "bundledCommand",
+                  "content": {
+                    "windowTidy": {
+                      "_0": {
+                        "rules": [
+                          {"bundleIdentifier": "com.apple.TextEdit", "tiling": "left"},
+                          {"bundleIdentifier": "com.apple.Notes", "tiling": "right"}
+                        ],
+                        "meta": {"id": "layout-two-1", "name": "Tidy Windows", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "layout-empty",
+              "name": "No Tidy Rules",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "layout-empty-1",
+                  "name": "Tidy Windows",
+                  "kind": "bundledCommand",
+                  "content": {
+                    "windowTidy": {"_0": {"rules": [], "meta": {"id": "layout-empty-1", "name": "Tidy Windows", "enabled": true}}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "layout-all",
+              "name": "All Windows",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "layout-all-1",
+                  "name": "Fill All",
+                  "kind": "systemCommand",
+                  "content": {
+                    "windowSystem": {
+                      "_0": {
+                        "kind": "fillAllOpenWindows",
+                        "meta": {"id": "layout-all-1", "name": "Fill All", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "layout-all-2",
+                  "name": "Minimize All",
+                  "kind": "systemCommand",
+                  "content": {
+                    "windowSystem": {
+                      "_0": {
+                        "kind": "minimizeAllOpenWindows",
+                        "meta": {"id": "layout-all-2", "name": "Minimize All", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "accessibility",
+          "name": "Menus & Accessibility",
+          "symbol": "menubar.rectangle",
+          "color": "#E16C94",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "menu",
+              "name": "Nested Menu Path",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "menu-1",
+                  "name": "Format › Font › Bold",
+                  "kind": "menuBarCommand",
+                  "content": {
+                    "menuBar": {
+                      "_0": {
+                        "tokens": [
+                          {"menuItem": {"name": "Format"}},
+                          {"menuItem": {"name": "Font"}},
+                          {"menuItem": {"name": "Bold"}}
+                        ],
+                        "meta": {"id": "menu-1", "name": "Format › Font › Bold", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "button-title",
+              "name": "Button by Title",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "button-title-1",
+                  "name": "UI Element Button",
+                  "kind": "uiElementCommand",
+                  "content": {
+                    "uiElement": {
+                      "_0": {
+                        "property": "title",
+                        "value": "Show Sidebar",
+                        "meta": {"id": "button-title-1", "name": "UI Element Button", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "button-identifier",
+              "name": "Button by Identifier",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "button-identifier-1",
+                  "name": "UI Element Button",
+                  "kind": "uiElementCommand",
+                  "content": {
+                    "uiElement": {
+                      "_0": {
+                        "property": "identifier",
+                        "value": "sample.toolbar.inspect",
+                        "meta": {"id": "button-identifier-1", "name": "UI Element Button", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "button-description",
+              "name": "Button by Description",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "button-description-1",
+                  "name": "UI Element Button",
+                  "kind": "uiElementCommand",
+                  "content": {
+                    "uiElement": {
+                      "_0": {
+                        "property": "description",
+                        "value": "Show information about this item",
+                        "meta": {"id": "button-description-1", "name": "UI Element Button", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "mouse",
+              "name": "Click Window Anchors",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "mouse-1",
+                  "name": "Click topLeading",
+                  "kind": "mouseCommand",
+                  "content": {
+                    "mouse": {
+                      "_0": {
+                        "kind": {"click": {"_0": {"focused": {"_0": {"topLeading": {}}}}}},
+                        "meta": {"id": "mouse-1", "name": "Click topLeading", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "mouse-2",
+                  "name": "Click center",
+                  "kind": "mouseCommand",
+                  "content": {
+                    "mouse": {
+                      "_0": {
+                        "kind": {"click": {"_0": {"focused": {"_0": {"center": {}}}}}},
+                        "meta": {"id": "mouse-2", "name": "Click center", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "mouse-3",
+                  "name": "Click bottomTrailing",
+                  "kind": "mouseCommand",
+                  "content": {
+                    "mouse": {
+                      "_0": {
+                        "kind": {"click": {"_0": {"focused": {"_0": {"bottomTrailing": {}}}}}},
+                        "meta": {"id": "mouse-3", "name": "Click bottomTrailing", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "notifications",
+          "name": "Notifications",
+          "symbol": "bell.fill",
+          "color": "#DE534A",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "notice-showNotificationCenter",
+              "name": "Show Notification Center",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "notice-showNotificationCenter-1",
+                  "name": "Show Notification Center",
+                  "kind": "systemCommand",
+                  "content": {
+                    "showNotificationCenter": {
+                      "_0": {"id": "notice-showNotificationCenter-1", "name": "Show Notification Center", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "notice-openNotification",
+              "name": "Open Notification",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "notice-openNotification-1",
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotification": {"_0": {"id": "notice-openNotification-1", "name": "Open Notification", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "notice-openNotificationDetails",
+              "name": "Show Options",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "notice-openNotificationDetails-1",
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotificationDetails": {"_0": {"id": "notice-openNotificationDetails-1", "name": "Show Options", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "notice-dismissNotification",
+              "name": "Dismiss Notification",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "notice-dismissNotification-1",
+                  "name": "Dismiss Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dismissNotification": {"_0": {"id": "notice-dismissNotification-1", "name": "Dismiss Notification", "enabled": true}}
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "automation",
+          "name": "Scripts & Shortcuts",
+          "symbol": "applescript",
+          "color": "#648699",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "script-apple",
+              "name": "AppleScript",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "script-apple-1",
+                  "name": "AppleScript",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"appleScript": {"variant": {"regular": {}}}},
+                        "source": {"inline": {"_0": "set greeting to \"Hello\"\nreturn greeting"}},
+                        "meta": {"id": "script-apple-1", "name": "AppleScript", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "script-file",
+              "name": "Compiled AppleScript · Missing File",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "script-file-1",
+                  "name": "Compiled AppleScript · Missing File",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"appleScript": {"variant": {"regular": {}}}},
+                        "source": {"path": {"_0": "/Example/Missing.scpt"}},
+                        "meta": {"id": "script-file-1", "name": "Compiled AppleScript · Missing File", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "script-jxa",
+              "name": "JavaScript for Automation",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "script-jxa-1",
+                  "name": "JavaScript for Automation",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"appleScript": {"variant": {"jxa": {}}}},
+                        "source": {"inline": {"_0": "\"Hello\""}},
+                        "meta": {"id": "script-jxa-1", "name": "JavaScript for Automation", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "script-shell",
+              "name": "Shell Script",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "script-shell-1",
+                  "name": "Shell Script",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"shellScript": {}},
+                        "source": {"inline": {"_0": "printf 'Example'"}},
+                        "meta": {"id": "script-shell-1", "name": "Shell Script", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "shortcut-example",
+              "name": "Shortcut by Identifier",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "shortcut-example-1",
+                  "name": "Sample Shortcut",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": {
+                      "_0": {
+                        "shortcutIdentifier": "11111111-1111-4111-8111-111111111111",
+                        "meta": {"id": "shortcut-example-1", "name": "Sample Shortcut", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "flow",
+          "name": "Workflow Control",
+          "symbol": "arrow.triangle.branch",
+          "color": "#259AAB",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "call-window",
+              "name": "Nested Workflow",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "call-window-1",
+                  "name": "Run Fill Window",
+                  "kind": "runWorkflow",
+                  "content": {
+                    "runWorkflow": {
+                      "_0": {
+                        "workflowID": "fill-window",
+                        "meta": {"id": "call-window-1", "name": "Run Fill Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "repeat",
+              "name": "Repeat Last Workflow",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "repeat-1",
+                  "name": "Repeat Last Workflow",
+                  "kind": "repeatLastWorkflow",
+                  "content": {"repeatLastWorkflow": {"_0": {"id": "repeat-1", "name": "Repeat Last Workflow", "enabled": true}}}
+                }
+              ]
+            },
+            {
+              "id": "previous",
+              "name": "Previous Application",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "previous-1",
+                  "name": "Previous Application",
+                  "kind": "systemCommand",
+                  "content": {
+                    "activateLastApplication": {"_0": {"id": "previous-1", "name": "Previous Application", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "parallel",
+              "name": "Concurrent Actions",
+              "isEnabled": true,
+              "execution": "concurrent",
+              "commands": [
+                {
+                  "id": "parallel-1",
+                  "name": "First URL",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": {
+                      "_0": {
+                        "path": "https://example.com/first",
+                        "meta": {"id": "parallel-1", "name": "First URL", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "parallel-2",
+                  "name": "Second URL",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": {
+                      "_0": {
+                        "path": "https://example.com/second",
+                        "meta": {"id": "parallel-2", "name": "Second URL", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "editor",
+          "name": "Editing & Reordering",
+          "symbol": "pencil.and.list.clipboard",
+          "color": "#A18469",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "long-list",
+              "name": "Drag Commands Across a Long List",
+              "isEnabled": true,
+              "execution": "serial",
+              "commands": [
+                {
+                  "id": "long-list-1",
+                  "name": "01 · Instant",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Instant",
+                              "input": "Sample 1 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-1", "name": "01 · Instant", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-2",
+                  "name": "02 · Paste",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Paste",
+                              "input": "Sample 2 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-2", "name": "02 · Paste", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-3",
+                  "name": "03 · Typing",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Typing",
+                              "input": "Sample 3 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-3", "name": "03 · Typing", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-4",
+                  "name": "04 · Instant",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Instant",
+                              "input": "Sample 4 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-4", "name": "04 · Instant", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-5",
+                  "name": "05 · Paste",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Paste",
+                              "input": "Sample 5 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-5", "name": "05 · Paste", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-6",
+                  "name": "06 · Typing",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Typing",
+                              "input": "Sample 6 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-6", "name": "06 · Typing", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-7",
+                  "name": "07 · Instant",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Instant",
+                              "input": "Sample 7 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-7", "name": "07 · Instant", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-8",
+                  "name": "08 · Paste",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Paste",
+                              "input": "Sample 8 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-8", "name": "08 · Paste", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-9",
+                  "name": "09 · Typing",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Typing",
+                              "input": "Sample 9 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-9", "name": "09 · Typing", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-10",
+                  "name": "10 · Instant",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Instant",
+                              "input": "Sample 10 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-10", "name": "10 · Instant", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-11",
+                  "name": "11 · Paste",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Paste",
+                              "input": "Sample 11 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-11", "name": "11 · Paste", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "long-list-12",
+                  "name": "12 · Typing",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "mode": "Typing",
+                              "input": "Sample 12 — café ☕",
+                              "actions": [],
+                              "meta": {"id": "long-list-12", "name": "12 · Typing", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {"id": "empty-workflow", "name": "Empty Workflow", "isEnabled": true, "commands": []}
+          ]
+        },
+        {
+          "id": "archive",
+          "name": "Archived Shortcuts & Disabled Workflows",
+          "symbol": "archivebox",
+          "color": "#777B8F",
+          "isEnabled": false,
+          "workflows": [
+            {
+              "id": "disabled-group",
+              "name": "Enabled in a Disabled Group",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 36, "modifiers": ["command"]},
+              "commands": [
+                {
+                  "id": "disabled-group-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "disabled-group-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "empty",
+          "name": "Empty Group",
+          "symbol": "folder",
+          "color": "#52B788",
+          "isEnabled": true,
+          "workflows": []
         }
       ]
-    }
+    },
+    {
+      "id": "edge-cases",
+      "name": "Review & Edge Cases",
+      "groups": [
+        {
+          "id": "conflicts",
+          "name": "Shortcut Conflicts",
+          "symbol": "exclamationmark.triangle",
+          "color": "#D48334",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "conflict-1",
+              "name": "Competing Owner 1",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 19, "modifiers": ["command", "option"]},
+              "commands": [
+                {
+                  "id": "conflict-1-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "conflict-1-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "conflict-2",
+              "name": "Competing Owner 2",
+              "isEnabled": true,
+              "keyboardActivation": {"keyCode": 19, "modifiers": ["command", "option"]},
+              "commands": [
+                {
+                  "id": "conflict-2-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "conflict-2-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "disabled-shortcut",
+              "name": "Disabled Shortcut",
+              "isEnabled": false,
+              "keyboardActivation": {"keyCode": 11, "modifiers": ["command"]},
+              "commands": [
+                {
+                  "id": "disabled-shortcut-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "disabled-shortcut-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "legacy",
+          "name": "Imported & Read-Only",
+          "symbol": "tray.and.arrow.down",
+          "color": "#7C70BD",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "legacy-keys",
+              "name": "Preserved Key Sequence",
+              "isEnabled": true,
+              "trigger": "{\"keyboardShortcuts\": {\"shortcuts\": [{\"key\": \"K\", \"modifiers\": [\"@\"]}, {\"key\": \"L\", \"modifiers\": [\"$\"]}]}}",
+              "commands": [
+                {
+                  "id": "legacy-keys-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "legacy-keys-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "legacy-unknown",
+              "name": "Unrecognized Legacy Shortcut",
+              "isEnabled": true,
+              "keyboardShortcuts": "[{\"keyCode\":99}]",
+              "commands": [
+                {
+                  "id": "legacy-unknown-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "legacy-unknown-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "retired",
+              "name": "Deprecated App Focus",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "retired-1",
+                  "name": "Focus Notes",
+                  "kind": "appFocusCommand",
+                  "content": {
+                    "appFocus": {
+                      "_0": {
+                        "bundleIdentifier": "com.apple.Notes",
+                        "meta": {"id": "retired-1", "name": "Focus Notes", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "dock",
+              "name": "Desktop & Spaces",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "dock-1",
+                  "name": "Mission Control",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dock": {"_0": "missionControl", "metadata": {"id": "dock-1", "name": "Mission Control", "enabled": true}}
+                  }
+                },
+                {
+                  "id": "dock-2",
+                  "name": "Next Space",
+                  "kind": "systemCommand",
+                  "content": {
+                    "navigation": {
+                      "_0": {"nextSpace": {"wrap": true}},
+                      "metadata": {"id": "dock-2", "name": "Next Space", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "invalid",
+              "name": "Invalid Command",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "invalid-1",
+                  "name": "Malformed Example",
+                  "kind": "futureCommand",
+                  "content": {"invalid": {"_0": "Example of an invalid saved command."}}
+                }
+              ]
+            },
+            {
+              "id": "retired-workspaces",
+              "name": "Archived Workspaces & Modes",
+              "isEnabled": false,
+              "commands": [
+                {
+                  "id": "legacy-space", "name": "Saved Workspace",
+                  "content": {"workspace": {
+                    "_0": {"id": "desk", "hideOtherApps": false},
+                    "metadata": {"id": "legacy-space", "name": "Saved Workspace", "enabled": true}
+                  }}
+                },
+                {
+                  "id": "legacy-assign", "name": "Assign Workspace",
+                  "content": {"assignWorkspace": {
+                    "workspaceID": "desk",
+                    "metadata": {"id": "legacy-assign", "name": "Assign Workspace", "enabled": true}
+                  }}
+                },
+                {
+                  "id": "legacy-move", "name": "Move Workspace",
+                  "content": {"moveWorkspace": {
+                    "_0": {"id": "desk", "hideOtherApps": false},
+                    "metadata": {"id": "legacy-move", "name": "Move Workspace", "enabled": true}
+                  }}
+                },
+                {
+                  "id": "legacy-previous", "name": "Previous Workspace",
+                  "content": {"previousWorkspace": {
+                    "_0": {"id": "legacy-previous", "name": "Previous Workspace", "enabled": true}
+                  }}
+                },
+                {
+                  "id": "legacy-mode", "name": "Toggle Mode",
+                  "content": {"legacyUserMode": {
+                    "_0": "toggle", "modeID": "writing",
+                    "metadata": {"id": "legacy-mode", "name": "Toggle Mode", "enabled": true}
+                  }}
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "more-chains",
+          "name": "Other Chain Lengths",
+          "symbol": "link.circle",
+          "color": "#339BB1",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "chain-6",
+              "name": "6 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 6, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-6-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-6-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-7",
+              "name": "7 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 7, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-7-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-7-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-9",
+              "name": "9 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 9, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-9-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-9-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-10",
+              "name": "10 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 10, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-10-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-10-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-11",
+              "name": "11 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 11, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-11-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-11-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-12",
+              "name": "12 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 12, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-12-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-12-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-13",
+              "name": "13 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 13, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-13-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-13-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-14",
+              "name": "14 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 14, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-14-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-14-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-15",
+              "name": "15 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 15, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-15-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-15-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-17",
+              "name": "17 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 17, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-17-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-17-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-18",
+              "name": "18 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 18, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-18-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-18-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-19",
+              "name": "19 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 19, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-19-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-19-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-20",
+              "name": "20 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 20, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-20-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-20-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-21",
+              "name": "21 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 21, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-21-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-21-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-22",
+              "name": "22 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 22, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-22-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-22-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-23",
+              "name": "23 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 23, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-23-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-23-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-24",
+              "name": "24 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 24, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-24-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-24-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-25",
+              "name": "25 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 25, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-25-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-25-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-26",
+              "name": "26 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 26, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-26-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-26-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-27",
+              "name": "27 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 27, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-27-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-27-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-28",
+              "name": "28 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 28, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []},
+                  {"keyCode": 1, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-28-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-28-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-29",
+              "name": "29 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 29, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": ["shift"]}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-29-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-29-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-30",
+              "name": "30 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 30, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": ["shift"]},
+                  {"keyCode": 3, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-30-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-30-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "chain-31",
+              "name": "31 chords",
+              "isEnabled": true,
+              "keyboardSequenceActivation": {
+                "chords": [
+                  {"keyCode": 31, "modifiers": ["command", "control"]},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": []},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": ["shift"]},
+                  {"keyCode": 5, "modifiers": []},
+                  {"keyCode": 6, "modifiers": []},
+                  {"keyCode": 7, "modifiers": []},
+                  {"keyCode": 8, "modifiers": ["shift"]},
+                  {"keyCode": 9, "modifiers": []},
+                  {"keyCode": 10, "modifiers": []},
+                  {"keyCode": 11, "modifiers": []},
+                  {"keyCode": 12, "modifiers": ["shift"]},
+                  {"keyCode": 13, "modifiers": []},
+                  {"keyCode": 14, "modifiers": []},
+                  {"keyCode": 15, "modifiers": []},
+                  {"keyCode": 16, "modifiers": ["shift"]},
+                  {"keyCode": 17, "modifiers": []},
+                  {"keyCode": 18, "modifiers": []},
+                  {"keyCode": 19, "modifiers": []},
+                  {"keyCode": 20, "modifiers": ["shift"]},
+                  {"keyCode": 21, "modifiers": []},
+                  {"keyCode": 22, "modifiers": []},
+                  {"keyCode": 23, "modifiers": []},
+                  {"keyCode": 24, "modifiers": ["shift"]},
+                  {"keyCode": 25, "modifiers": []},
+                  {"keyCode": 0, "modifiers": []},
+                  {"keyCode": 1, "modifiers": []},
+                  {"keyCode": 2, "modifiers": ["shift"]},
+                  {"keyCode": 3, "modifiers": []},
+                  {"keyCode": 4, "modifiers": []}
+                ]
+              },
+              "commands": [
+                {
+                  "id": "chain-31-1",
+                  "name": "Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "chain-31-1", "name": "Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {"id": "blank", "name": "Empty Configuration", "groups": []}
   ]
 }

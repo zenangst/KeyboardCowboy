@@ -31,6 +31,26 @@ import Testing
   }
   #expect(workflows.first { $0.id == address.workflowID }?.name == "Renamed Unsupported Workflow")
   let review = file.activationReview()
-  #expect(review.runnableWorkflows.map(\.id) == ["next-window", "fill-window", "meeting-notes", "open-examples"])
-  #expect(review.keyboardActivations.map(\.workflowID) == ["next-window"])
+  let runnable = Set(review.runnableWorkflows.map(\.id))
+  #expect(runnable.isSuperset(of: ["next-window", "fill-window", "meeting-notes", "open-examples"]))
+  #expect(runnable.isDisjoint(with: ["missing-targets", "unsupported-command", "disabled-group", "disabled-shortcut"]))
+  #expect(review.applicationActivation?.workflowID == "notes-front")
+  let shortcuts = review.keyboardActivations
+  #expect(shortcuts.contains { $0.workflowID == "next-window" })
+  #expect(Set(shortcuts.map(\.chord.modifiers.count)) == Set(1 ... 5))
+  #expect(shortcuts.first { $0.workflowID == "scope-global" }?.excludedBundleIdentifiers == [
+    "com.apple.Notes", "com.apple.TextEdit",
+  ])
+  #expect(!shortcuts.contains { $0.workflowID.hasPrefix("conflict-") })
+  let chains = review.keyboardSequenceActivations
+  let lengths = ConfigurationDocument.Workflow.KeyboardSequenceActivation.supportedLengths
+  #expect(Set(chains.map(\.sequence.chords.count)) == Set(lengths))
+  #expect(chains.contains { $0.sequence.leaderKey == true })
+  #expect(chains.contains { $0.sequence.heldLeader == true && $0.sequence.allowRepeat == true })
+  #expect(file.configuredKeyboardModes(in: "editor-dev").count == 2)
+  let groups = file.configurations.flatMap(\.groups)
+  #expect(file.configurations.contains { $0.groups.isEmpty })
+  #expect(groups.contains { $0.workflows.isEmpty })
+  #expect(Set(groups.map(\.color)).count >= 16)
+  #expect(Set(workflows.map(\.id)).count == workflows.count)
 }

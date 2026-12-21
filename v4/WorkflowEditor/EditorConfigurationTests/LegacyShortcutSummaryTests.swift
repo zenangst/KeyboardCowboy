@@ -25,11 +25,11 @@ struct LegacyShortcutSummaryTests {
   ) async throws {
     var workflow = try await importedWorkflow(fields)
     #expect(workflow.keyboardActivation == nil)
-    #expect(LegacyShortcutSummary(workflow: workflow) == .chords(expected))
+    #expect(LegacyShortcutSummary(workflow: workflow)?.text == expected)
 
     let native = ConfigurationDocument.Workflow.KeyboardActivation(keyCode: 0, modifiers: [.control])
     workflow.keyboardActivation = native
-    #expect(LegacyShortcutSummary(workflow: workflow) == .chords(expected))
+    #expect(LegacyShortcutSummary(workflow: workflow)?.text == expected)
     #expect(workflow.keyboardActivation?.keyCode == native.keyCode)
     #expect(workflow.keyboardActivation?.modifiers == native.modifiers)
   }
@@ -75,7 +75,7 @@ struct LegacyShortcutSummaryTests {
     let pending = try #require(editor.selectedWorkflow)
     #expect(editor.canEditKeyboardShortcut && editor.canClearKeyboardShortcut)
     #expect(editor.keyboardShortcutStatus(for: pending) == "Pending activation review.")
-    #expect(LegacyShortcutSummary(workflow: pending) == .chords("Left Command + P"))
+    #expect(LegacyShortcutSummary(workflow: pending) == .chords([["Left Command", "P"]]))
     let review = try #require(editor.activationDraft())
     let route = try #require(review.review.keyboardActivations.first)
     #expect(route.workflowID == "workflow" && route.chord.isImportedWorkflowShortcut == true)
@@ -102,7 +102,7 @@ struct LegacyShortcutSummaryTests {
     #expect(editor.canEditKeyboardShortcut)
     #expect(!editor.canClearKeyboardShortcut && !editor.canReviewActivation)
     #expect(initial.keyboardActivation == nil)
-    #expect(LegacyShortcutSummary(workflow: initial) == .chords("Left Command + P"))
+    #expect(LegacyShortcutSummary(workflow: initial) == .chords([["Left Command", "P"]]))
   }
 
   private func approveAndClear(
@@ -120,7 +120,7 @@ struct LegacyShortcutSummaryTests {
     try await editor.clearKeyboardShortcut(removal)
     let cleared = try #require(editor.selectedWorkflow)
     #expect(cleared.keyboardActivation == nil && editor.canEditKeyboardShortcut && !editor.canClearKeyboardShortcut)
-    #expect(LegacyShortcutSummary(workflow: cleared) == .chords("Left Command + P"))
+    #expect(LegacyShortcutSummary(workflow: cleared) == .chords([["Left Command", "P"]]))
     let clearedReview = try #require(editor.activationDraft())
     #expect(clearedReview.review.keyboardActivations.isEmpty)
     #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == true)

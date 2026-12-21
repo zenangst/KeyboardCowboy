@@ -35,6 +35,7 @@ struct V4App: App {
   var body: some Scene {
     WindowGroup(windowTitle) {
       content
+        .buttonStyle(EditorButtonStyle())
     }
     .commands {
       CommandGroup(replacing: .appInfo) {

@@ -36,6 +36,8 @@ extension DetailSplit {
             workflowDetail(workflow)
               .padding(\.large)
               .id(configuration.workflowAddress)
+          } else if configuration.selectedWorkflowIDs.count > 1 {
+            Text("\(configuration.selectedWorkflowIDs.count) workflows selected").foregroundStyle(.secondary)
           } else {
             Text("Select a workflow").foregroundStyle(.secondary)
           }
@@ -46,6 +48,7 @@ extension DetailSplit {
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
       }
+      .tint(configuration.selectedGroup.map { Color(hex: $0.color) })
       .sheet(item: $rename) { draft in
         WorkflowName(draft: draft)
           .padding(\.large)

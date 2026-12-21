@@ -197,19 +197,25 @@ public struct ConfigurationFile: Codable, Sendable {
   public mutating func duplicateWorkflow(at address: ConfigurationWriter.WorkflowAddress, withID id: String) throws {
     let indices = try workflowIndices(at: address)
     let source = configurations[indices.configuration].groups[indices.group].workflows[indices.workflow]
-    let counts = workflowIDCounts
+    var copy = try Self.workflowCopy(source, ids: [source.id: id], counts: workflowIDCounts)
+    copy.name += " Copy"
+    configurations[indices.configuration].groups[indices.group].workflows.append(copy)
+  }
+
+  static func workflowCopy(
+    _ source: ConfigurationDocument.Workflow, ids: [String: String], counts: [String: Int],
+  ) throws -> ConfigurationDocument.Workflow {
     guard !source.id.isEmpty, counts[source.id] == 1 else { throw ConfigurationWriter.SaveError.workflowNotFound }
-    guard !id.isEmpty, counts[id] == nil, source.metadata == nil, source.legacyFields == nil,
+    guard let id = ids[source.id], !id.isEmpty, counts[id] == nil, source.metadata == nil, source.legacyFields == nil,
           !source.commands.contains(where: \.hasConflictingIdentity)
     else {
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     }
 
-    let commands = try source.commands.map { try $0.duplicate(from: source.id) }
-    let copy = ConfigurationDocument.Workflow(
-      id: id, name: "\(source.name) Copy", isEnabled: source.isEnabled, commands: commands, execution: source.execution,
+    let commands = try source.commands.map { try $0.duplicate(from: source.id, workflowIDs: ids) }
+    return .init(
+      id: id, name: source.name, isEnabled: source.isEnabled, commands: commands, execution: source.execution,
     )
-    configurations[indices.configuration].groups[indices.group].workflows.append(copy)
   }
 
   public mutating func setWorkflowEnabled(_ isEnabled: Bool, at address: ConfigurationWriter.WorkflowAddress) throws {
@@ -221,13 +227,17 @@ public struct ConfigurationFile: Codable, Sendable {
   }
 
   public func workflowCallers(of workflowID: String) -> [String] {
+    workflowCallers(ofAny: [workflowID])
+  }
+
+  func workflowCallers(ofAny ids: Set<String>) -> [String] {
     var callers: [String] = []
     for configuration in configurations {
       for group in configuration.groups {
         for workflow in group.workflows where workflow.commands.contains(where: { row in
           guard case let .runWorkflow(call) = row.content else { return false }
 
-          return call.workflowID == workflowID
+          return ids.contains(call.workflowID)
         }) {
           callers.append("\(configuration.name) › \(group.name) › \(workflow.name) (\(workflow.id))")
         }

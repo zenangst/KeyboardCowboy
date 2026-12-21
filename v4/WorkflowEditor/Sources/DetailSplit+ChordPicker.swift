@@ -24,24 +24,24 @@ extension DetailSplit {
         }
       }
       ViewThatFits(in: .horizontal) {
-        HStack { modifierToggles }
-        VStack(alignment: .leading) { modifierToggles }
+        HStack(spacing: 5) { modifierKeys }
+        VStack(alignment: .leading, spacing: 5) { modifierKeys }
       }
     }
 
-    private var modifierToggles: some View {
+    private var modifierKeys: some View {
       ForEach(EditorShortcutBadge.modifiers, id: \.self) { modifier in
-        Toggle(modifier.rawValue.capitalized, isOn: Binding(
-          get: { modifiers.contains(modifier) },
-          set: { enabled in
-            if enabled {
-              modifiers.insert(modifier)
-            } else {
-              modifiers.remove(modifier)
-            }
-          },
-        ))
-        .toggleStyle(.checkbox)
+        let selected = modifiers.contains(modifier)
+        Button {
+          modifiers.formSymmetricDifference([modifier])
+        } label: {
+          EditorKeycap(
+            legend: EditorShortcutBadge.symbol(modifier), modifierName: modifier.rawValue, selected: selected,
+          )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(modifier.rawValue.capitalized)
+        .accessibilityAddTraits(selected ? .isSelected : [])
       }
     }
   }
@@ -49,15 +49,10 @@ extension DetailSplit {
 
 extension DetailSplit.ShortcutRow {
   func sequenceSummary(_ sequence: DetailSplit.SequenceEditor.Sequence, layout: KeyCodeSystem.Layout?) -> some View {
-    let chords = sequence.chords.map { chord in
-      let modifiers = EditorShortcutBadge.modifiers.filter { modifier in
-        chord.modifiers.contains { $0.rawValue == modifier.rawValue }
+    VStack(alignment: .leading) {
+      EditorChordChain(chords: sequence.chords) { chord in
+        EditorShortcutBadge(activation: .init(keyCode: chord.keyCode, modifiers: chord.modifiers), layout: layout)
       }
-      let key = EditorShortcutBadge.keyName(chord.keyCode, layout: layout)
-      return (modifiers.map(\.rawValue.capitalized) + [key]).joined(separator: " + ")
-    }
-    return VStack(alignment: .leading) {
-      Text(chords.joined(separator: ", then "))
       Text(sequence.bundleIdentifier.map { "Only when \($0) is frontmost." } ?? "Global")
       if sequence.heldLeader == true {
         Text("Hold the first key across matches. Tap it alone to send it normally.")

@@ -7,8 +7,14 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum LegacyShortcutSummary: Equatable {
-  case chords(String)
+  case chords([[String]])
   case unavailable
+
+  var text: String? {
+    guard case let .chords(chords) = self else { return nil }
+
+    return chords.map { $0.joined(separator: " + ") }.joined(separator: ", then ")
+  }
 
   private typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
 
@@ -25,7 +31,7 @@ enum LegacyShortcutSummary: Equatable {
     }
 
     let labels = chords.compactMap(Self.chordLabel)
-    self = labels.count == chords.count ? .chords(labels.joined(separator: ", then ")) : .unavailable
+    self = labels.count == chords.count ? .chords(labels) : .unavailable
   }
 
   private static func json(_ legacy: LegacyJSON?) -> Any? {
@@ -34,7 +40,7 @@ enum LegacyShortcutSummary: Equatable {
     return try? JSONSerialization.jsonObject(with: Data(bytes), options: .fragmentsAllowed)
   }
 
-  private static func chordLabel(_ chord: [String: Any]) -> String? {
+  private static func chordLabel(_ chord: [String: Any]) -> [String]? {
     guard let key = chord["key"] as? String, key.utf8.count <= 32,
           key == " " || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           key.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
@@ -55,7 +61,7 @@ enum LegacyShortcutSummary: Equatable {
     default:
       Key(label: key).expectedKeyCode.map { EditorShortcutBadge.keyName($0, layout: nil) } ?? key
     }
-    return (modifiers.map(Self.modifierName) + [keyName]).joined(separator: " + ")
+    return modifiers.map(Self.modifierName) + [keyName]
   }
 
   private static func modifierName(_ modifier: Key.Modifier) -> String {

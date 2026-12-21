@@ -11,15 +11,10 @@ extension SidebarSplit {
         Configurations()
           .padding()
           .surface()
-        ScrollView {
-          VStack(spacing: \.extraLarge) {
-            Groups { groupNameDraft = configuration.renameGroupDraft() }
-            UserModes()
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding()
+        Groups { groupNameDraft = configuration.renameGroupDraft() }
+          .padding(.vertical)
+          .padding(.horizontal, \.small)
           .surface()
-        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .toolbar { Toolbar { groupNameDraft = configuration.addGroupDraft() } }

@@ -8,15 +8,10 @@ import SwiftUI
 
 extension DetailSplit {
   struct CommandsSection: View {
-    private struct Removal {
+    struct Removal {
       let revision: EditorConfiguration.RenameDraft
       let commandID: String
       let name: String
-    }
-
-    private enum RowID: Hashable {
-      case saved(String)
-      case ambiguous(Int)
     }
 
     enum FocusTarget: Hashable {
@@ -24,42 +19,30 @@ extension DetailSplit {
       case edit(String), actions(String)
     }
 
-    @Environment(EditorConfiguration.self) private var configuration
+    @Environment(EditorConfiguration.self) var configuration
     @Environment(\.brand) private var brand
-    @State private var draft: Draft?
+    @State var draft: Draft?
     @State private var returnFocus: FocusTarget?
-    @FocusState private var keyboardFocus: FocusTarget?
-    @State private var removal: Removal?
+    @FocusState var keyboardFocus: FocusTarget?
+    @State var removal: Removal?
     @State private var notificationDraft: (
       revision: EditorConfiguration.RenameDraft,
       action: ConfigurationFile.NotificationAction,
     )?
     @State private var values = Values()
-    @State private var isSaving = false
+    @State private var dragToken = UUID().uuidString
+    @State var isSaving = false
     @State private var isReviewing = false
     @State private var requiresReview = false
     @State private var error: String?
 
     let commands: [ConfigurationDocument.CommandRow]
 
-    private var editing: Editing {
+    var editing: Editing {
       Editing(configuration: configuration, commands: commands, values: $values, draft: $draft, error: $error)
     }
 
-    static func hasStandaloneButton(_ commands: [ConfigurationDocument.CommandRow]) -> Bool {
-      guard commands.count == 1, let row = commands.first, row.isEnabled != false,
-            case let .uiElement(command) = row.content
-      else { return false }
-
-      return command.meta.isEnabled && command.isValid
-    }
-
     var body: some View {
-      let commandsByID = Dictionary(grouping: commands, by: \.id)
-      let rows = commands.enumerated().map { index, command in
-        let unique = !command.id.isEmpty && commandsByID[command.id]?.count == 1
-        return (id: unique ? RowID.saved(command.id) : .ambiguous(index), command: command, unique: unique)
-      }
       let revision = configuration.renameDraft()
       let canReorder = revision.flatMap { $0.snapshot.file?.canReorderCommands(at: $0.address) } == true
       let matchesRevision = draft.map { configuration.matches($0.revision) }
@@ -107,11 +90,14 @@ extension DetailSplit {
         if let draft, isStale {
           editor(draft, title: draft.title, isStale: true)
         }
-        ForEach(rows, id: \.id) { row in
+        ForEach(rows) { row in
           if let draft, !isStale, row.unique, draft.commandID == row.command.id {
             editor(draft, title: row.command.name, isStale: false)
           } else {
-            commandRow(row.command, hasUniqueID: row.unique, revision: revision, canReorder: canReorder)
+            commandRow(
+              row.command, hasUniqueID: row.unique, revision: revision, canReorder: canReorder,
+              offset: row.offset,
+            )
           }
         }
         if let draft, !isStale, draft.commandID == nil {
@@ -157,7 +143,7 @@ extension DetailSplit {
 extension DetailSplit.CommandsSection {
   private func commandRow(
     _ command: ConfigurationDocument.CommandRow, hasUniqueID: Bool,
-    revision: EditorConfiguration.RenameDraft?, canReorder: Bool,
+    revision: EditorConfiguration.RenameDraft?, canReorder: Bool, offset: Int,
   ) -> some View {
     VStack(alignment: .leading) {
       HStack(alignment: .top) {
@@ -184,61 +170,36 @@ extension DetailSplit.CommandsSection {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .surface(brand.card)
-  }
+    .contextMenu {
+      if let revision, hasUniqueID, !command.hasConflictingIdentity, draft == nil, !isSaving {
+        commandEdits(command, revision: revision, canReorder: canReorder)
+      }
+    }
+    .draggable(canReorder && hasUniqueID && draft == nil && !isSaving ? "\(dragToken)|\(command.id)" : "")
+    .background {
+      GeometryReader { geometry in
+        Color.clear
+          .contentShape(Rectangle())
+          .dropDestination(for: String.self) { payloads, location in
+            guard canReorder, hasUniqueID, draft == nil, !isSaving, payloads.count == 1,
+                  let revision, let payload = payloads.first,
+                  payload.hasPrefix("\(dragToken)|")
+            else { return false }
 
-  private func rowActions(
-    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft, canReorder: Bool,
-  ) -> some View {
-    HStack {
-      if let action = editing.editAction(command) {
-        editButton(for: command, action: action)
-      }
-      if canReview(command) {
-        ShellReviewButton(revision: revision, command: command)
-          .disabled(draft != nil || isSaving)
-      }
-      Menu {
-        if case .unsupported = command.content, let shell = command.editableLiteralInlineShell {
-          Button("Restore Imported Shell Script") {
-            restoreShell(shell.source, commandID: command.id, revision: revision)
+            let draggedID = String(payload.dropFirst(dragToken.count + 1))
+            guard draggedID != command.id, !command.hasConflictingIdentity,
+                  commands.contains(where: { $0.id == draggedID && !$0.hasConflictingIdentity })
+            else { return false }
+
+            let insertionOffset = offset + (location.y > geometry.size.height / 2 ? 1 : 0)
+            update { try await configuration.moveCommand(revision, commandID: draggedID, toOffset: insertionOffset) }
+            return true
           }
-        }
-        Button(command.isEffectivelyEnabled ? "Disable" : "Enable") {
-          setEnabled(!command.isEffectivelyEnabled, commandID: command.id, revision: revision)
-        }
-        if canReorder {
-          moveButton(.up, command: command, revision: revision, atBoundary: command.id == commands.first?.id)
-          moveButton(.down, command: command, revision: revision, atBoundary: command.id == commands.last?.id)
-        }
-        Divider()
-        Button("Remove…", role: .destructive) {
-          guard let revision = configuration.renameDraft() else { return }
-
-          removal = Removal(revision: revision, commandID: command.id, name: command.name)
-        }
-      } label: {
-        Label("Actions for \(command.name)", systemImage: "ellipsis")
-          .labelStyle(.iconOnly)
       }
-      .accessibilityLabel("Actions for \(command.name)")
-      .help("Actions for \(command.name)")
-      .focused($keyboardFocus, equals: .actions(command.id))
-      .disabled(draft != nil || isSaving)
     }
-    .fixedSize()
   }
 
-  private func moveButton(
-    _ direction: ConfigurationFile.CommandMoveDirection, command: ConfigurationDocument.CommandRow,
-    revision: EditorConfiguration.RenameDraft, atBoundary: Bool,
-  ) -> some View {
-    Button(direction == .up ? "Move Up" : "Move Down") {
-      move(command.id, direction: direction, revision: revision)
-    }
-    .disabled(atBoundary)
-  }
-
-  private func editButton(for row: ConfigurationDocument.CommandRow, action: @escaping () -> Void) -> some View {
+  func editButton(for row: ConfigurationDocument.CommandRow, action: @escaping () -> Void) -> some View {
     let address = configuration.workflowAddress
     return Button("Edit…") {
       guard configuration.workflowAddress == address, configuration.canStartCommandDraft(for: row) else { return }
@@ -273,6 +234,7 @@ extension DetailSplit.CommandsSection {
         Button("Cancel", role: .cancel) { closeEditor(draft) }
           .focused($keyboardFocus, equals: .cancel)
         Button("Save") { save(draft) }
+          .buttonStyle(EditorButtonStyle(positive: true))
           .disabled(isStale || !values.canSave(draft.kind))
       }
     }
@@ -351,7 +313,7 @@ extension DetailSplit.CommandsSection {
     }
   }
 
-  private func update(_ operation: @escaping @MainActor () async throws -> Void) {
+  func update(_ operation: @escaping @MainActor () async throws -> Void) {
     isSaving = true
     error = nil
     Task {
@@ -379,11 +341,11 @@ extension DetailSplit.CommandsSection {
     }
   }
 
-  private func setEnabled(_ isEnabled: Bool, commandID: String, revision: EditorConfiguration.RenameDraft) {
+  func setEnabled(_ isEnabled: Bool, commandID: String, revision: EditorConfiguration.RenameDraft) {
     update { try await configuration.saveCommandEnabled(revision, commandID: commandID, isEnabled: isEnabled) }
   }
 
-  private func restoreShell(_ source: String, commandID: String, revision: EditorConfiguration.RenameDraft) {
+  func restoreShell(_ source: String, commandID: String, revision: EditorConfiguration.RenameDraft) {
     update {
       try await configuration.saveRevision(revision.snapshot, while: { configuration.matches(revision) }, update: {
         try $0.setLiteralInlineShellSource(source, commandID: commandID, at: revision.address)
@@ -391,7 +353,7 @@ extension DetailSplit.CommandsSection {
     }
   }
 
-  private func move(
+  func move(
     _ commandID: String, direction: ConfigurationFile.CommandMoveDirection, revision: EditorConfiguration.RenameDraft,
   ) {
     update { try await configuration.moveCommand(revision, commandID: commandID, direction: direction) }

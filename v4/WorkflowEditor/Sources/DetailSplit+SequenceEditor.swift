@@ -80,6 +80,7 @@ extension DetailSplit {
             Button("Save") {
               if let sequence { commit(sequence) }
             }
+            .buttonStyle(EditorButtonStyle(positive: true))
             .disabled(sequence == nil || issue != nil)
           }
         }

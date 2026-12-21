@@ -18,12 +18,14 @@ struct EditorShortcutBadge: View {
     let key = Self.keyLegend(activation.keyCode, layout: layout) ?? "Key \(activation.keyCode)"
     let spoken = modifiers.map(\.rawValue.capitalized) + [Self.keyName(activation.keyCode, layout: layout)]
 
-    Text(modifiers.map(Self.symbol).joined() + key)
-      .font(.caption.monospaced())
-      .padding(.horizontal, 6)
-      .padding(.vertical, 3)
-      .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-      .accessibilityLabel(spoken.joined(separator: " + "))
+    HStack(spacing: 3) {
+      ForEach(modifiers, id: \.self) { modifier in
+        EditorKeycap(legend: Self.symbol(modifier))
+      }
+      EditorKeycap(legend: key)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(spoken.joined(separator: " + "))
   }
 
   static func keyLegend(_ code: UInt16, layout: KeyCodeSystem.Layout?) -> String? {
@@ -54,13 +56,13 @@ struct EditorShortcutBadge: View {
     kVK_Help: "Help",
   ]
 
-  private static func symbol(_ modifier: Modifier) -> String {
+  static func symbol(_ modifier: Modifier) -> String {
     switch modifier {
     case .control: "⌃"
     case .option: "⌥"
     case .shift: "⇧"
     case .command: "⌘"
-    case .function: "fn "
+    case .function: "fn"
     }
   }
 }
