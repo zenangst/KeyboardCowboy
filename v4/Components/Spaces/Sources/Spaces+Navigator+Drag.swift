@@ -185,7 +185,7 @@ extension Spaces.Navigator {
     to destination: UInt64,
   ) async throws -> Spaces.Snapshot {
     for key in keys { key.post(tap: .cghidEventTap) }
-    return try await waitForArrival(on: displayID, at: destination, failure: .dragDestinationNotReached)
+    return try await Self.waitForArrival(on: displayID, at: destination, failure: .dragDestinationNotReached)
   }
 
   /// Dock swipe gestures are rejected during a drag; Mission Control's shortcuts preserve the grab.

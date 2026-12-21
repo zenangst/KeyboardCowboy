@@ -92,6 +92,6 @@ extension ServiceRunner {
     let runLog: Logger
     let layouts = HostInput.KeyboardLayoutSession()
     let shortcuts = Shortcuts.Executor()
-    let spaces = Spaces.Navigator(syntheticSignature: KeyboardActivation.syntheticSignature)
+    let spaces: Spaces.Navigator
   }
 }

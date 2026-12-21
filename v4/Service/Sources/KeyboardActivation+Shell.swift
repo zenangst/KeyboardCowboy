@@ -76,7 +76,10 @@ extension KeyboardActivation {
     if blockedByPrefix(route, app: app, bundle: bundle) { return nil }
     if pending != nil, matches.count == 1, directPresses?.id == id, directPresses?.app == app {
       // Distinct taps may arrive before the previous serial process has exited.
-      if let queued = directPresses?.queued, queued < 16 { directPresses?.queued += 1 }
+      if let queued = directPresses?.queued, queued < 16 {
+        directPresses?.queued += 1
+        RunDiagnostics.active?.record("physical press queued", workflow: id)
+      }
       shellPress = physical
       return .consume
     }

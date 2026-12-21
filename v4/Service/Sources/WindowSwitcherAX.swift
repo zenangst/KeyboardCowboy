@@ -58,27 +58,36 @@ final class WindowSwitcherAX {
     pid: pid_t, launch: Date, name: String, ids: Set<CGWindowID>, previous: [CGWindowID: Item],
   ) async throws -> [Item] {
     try await client.withApplication(processIdentifier: pid) { session -> [Item] in
-      var seen = Set<CGWindowID>()
-      var items: [Item] = []
-      for window in try session.windows(limit: 128) {
-        guard let id = try session.windowIDCandidate(for: window), ids.contains(id) else { continue }
-        guard seen.insert(id).inserted else { return [] }
-        guard try session.processIdentifier(of: window) == pid,
-              try session.read(.subrole, of: window) == kAXStandardWindowSubrole else { continue }
+      try WindowFocusTarget.readCandidates { incomplete in
+        var seen = Set<CGWindowID>()
+        var items: [Item] = []
+        for window in try session.windows(limit: 128) {
+          guard let id = try session.windowIDCandidate(for: window), ids.contains(id) else { continue }
+          guard seen.insert(id).inserted else { return [] }
+          guard try session.processIdentifier(of: window) == pid,
+                try session.read(.subrole, of: window) == kAXStandardWindowSubrole else { continue }
 
-        let target = WindowFocusTarget(id: id, pid: pid, launchDate: launch)
-        if let old = previous[id] {
-          if old.target == target, try session.matchesWindow(old.element.identity, window) { items.append(old) }
-        } else {
-          let title = (try? session.read(.title, of: window)) ?? ""
-          let entry = try Entry(
-            identity: session.windowIdentity(window),
-            title: title.isEmpty ? name : "\(name) — \(title)",
-          )
-          items.append(Item(target: target, element: entry))
+          let target = WindowFocusTarget(id: id, pid: pid, launchDate: launch)
+          if let old = previous[id] {
+            guard old.target == target else { continue }
+            guard try session.matchesWindow(old.element.identity, window) else {
+              incomplete = true
+              continue
+            }
+
+            items.append(old)
+          } else {
+            let title = (try? session.read(.title, of: window)) ?? ""
+            let entry = try Entry(
+              identity: session.windowIdentity(window),
+              title: title.isEmpty ? name : "\(name) — \(title)",
+            )
+            items.append(Item(target: target, element: entry))
+          }
         }
+        if ids.contains(where: { previous[$0] != nil && !seen.contains($0) }) { incomplete = true }
+        return items
       }
-      return items
     }
   }
 

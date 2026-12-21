@@ -122,6 +122,20 @@ private func navigationSnapshot(_ current: Int, ids: [Int] = [10, 20, 30]) throw
 }
 
 @MainActor
+@Test func `desktop cancelled before submission never posts a swipe`() async throws {
+  let first = try navigationSnapshot(10)
+  let navigator = Spaces.Navigator(snapshot: { first }, jump: { _, _ in
+    Issue.record("Unexpected jump")
+    return first
+  })
+  let cancelled = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try await navigator.move(.desktop(2)) { Issue.record("Unexpected submission") }
+  }
+  await #expect(throws: CancellationError.self) { try await cancelled.value }
+}
+
+@MainActor
 @Test func `navigator does not record unconfirmed jump and rejects busy or unpermitted work`() async throws {
   let first = try navigationSnapshot(10)
   let middle = try navigationSnapshot(20)

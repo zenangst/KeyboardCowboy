@@ -56,7 +56,7 @@ public extension Spaces {
     }
 
     /// Reads a fresh starting point and updates Back history only on confirmed arrival.
-    public func move(_ navigation: Navigation) async throws -> Bool {
+    public func move(_ navigation: Navigation, onSwipePosted: () -> Void = {}) async throws -> Bool {
       guard !moving else { throw Failure.busy }
       guard supportedEffect(), let start = snapshotEffect() else { throw Failure.unavailable }
 
@@ -71,7 +71,7 @@ public extension Spaces {
       }
       guard let destination, destination != start.currentID else { return false }
 
-      return try await jump(from: start, to: destination, recordsHistory: true)
+      return try await jump(from: start, to: destination, recordsHistory: true, onSwipePosted: onSwipePosted)
     }
 
     /// Reveals a specific Space without changing the independent Space Back history.
@@ -134,7 +134,9 @@ public extension Spaces {
       return fresh
     }
 
-    private func jump(from start: Snapshot, to destination: UInt64, recordsHistory: Bool) async throws -> Bool {
+    private func jump(
+      from start: Snapshot, to destination: UInt64, recordsHistory: Bool, onSwipePosted: () -> Void = {},
+    ) async throws -> Bool {
       guard permissionEffect() else { throw Failure.permissionRequired }
 
       try Task.checkCancellation()
@@ -142,6 +144,7 @@ public extension Spaces {
       defer { moving = false }
       let end: Snapshot
       if let jumpEffect {
+        onSwipePosted()
         end = try await jumpEffect(start, destination)
       } else if Self.isDragging {
         end = try await jumpDuringDrag(from: start, to: destination)
@@ -151,7 +154,8 @@ public extension Spaces {
         }
         guard swipe.post() else { throw Failure.permissionRequired }
 
-        end = try await waitForArrival(on: start.displayID, at: destination)
+        onSwipePosted()
+        end = try await Self.waitForArrival(on: start.displayID, at: destination)
       }
       try Task.checkCancellation()
       guard end.displayID == start.displayID, end.currentID == destination else { throw Failure.destinationNotReached }
@@ -159,14 +163,15 @@ public extension Spaces {
       return !recordsHistory || history.recordJump(from: start, to: end, expectedID: destination)
     }
 
-    func waitForArrival(
+    static func waitForArrival(
       on displayID: String, at destination: UInt64, failure: Failure = .destinationNotReached,
+      sample: @MainActor (String) async -> Snapshot? = { Spaces.snapshot(displayID: $0) },
     ) async throws -> Snapshot {
       let clock = ContinuousClock()
       let deadline = clock.now + .seconds(2)
       var arrival: ContinuousClock.Instant?
       while clock.now < deadline {
-        if let end = Spaces.snapshot(displayID: displayID), end.currentID == destination {
+        if let end = await sample(displayID), end.currentID == destination {
           let now = clock.now
           if let arrival, now - arrival >= Self.arrivalStability { return end }
 

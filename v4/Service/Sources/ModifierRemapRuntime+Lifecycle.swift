@@ -196,7 +196,7 @@ extension ModifierRemapRuntime {
     } else {
       needsBindingRefresh = true
       log.info("Modifier remap tap interrupted: \(String(describing: reason), privacy: .public)")
-      RunDiagnostics.active?.record("remap interrupted")
+      RunDiagnostics.active?.record("remap interrupted reason=\(reason)")
       suspendForDiscontinuity("Remapping interrupted; waiting to reconnect", code: .interrupted)
       scheduleRecovery()
     }

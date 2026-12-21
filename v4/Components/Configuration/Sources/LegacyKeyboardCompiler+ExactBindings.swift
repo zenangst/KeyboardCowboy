@@ -31,7 +31,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     // A mode, dynamic workspace, or unresolved continuation can change that answer.
     let exactGlobals = globals.allSatisfy(\.eligibleScope)
     let workspace = workspaceRootFlags[root.keyCode]?.contains { root.flags & $0 == $0 } == true
-    if !heldOnly, !family.contains(where: \.preferred), !workspace, family.allSatisfy(\.unconditional) {
+    if !heldOnly, !workspace, family.allSatisfy(\.unconditional) {
       let continuations = blockedScopes.union(wildcardContinuationScopes)
       let byBundle = Dictionary(grouping: family, by: \.bundle)
       let context = TerminalContext(
@@ -44,17 +44,26 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
         replacementGuard: replacementGuard,
         byBundle: byBundle,
       )
-      resolveRepeatingBindings(
-        root,
-        family: family,
-        globals: globals,
-        byBundle: byBundle,
-        replacementGuard: replacementGuard,
-      )
+      // A preferred global wins among globals, not over an exact application binding.
+      // Both must reach the ordinary matcher; rewrites run before it.
+      let hasPreference = family.contains(where: \.preferred)
+      if hasPreference {
+        guard exactGlobals, family.allSatisfy({ $0.path == [root] && $0.plainPrefix }),
+              family.allSatisfy({ !$0.preferred || ($0.bundle == nil && $0.snapshots.proposed?.replacement == nil) })
+        else { return }
+      } else {
+        resolveRepeatingBindings(
+          root,
+          family: family,
+          globals: globals,
+          byBundle: byBundle,
+          replacementGuard: replacementGuard,
+        )
+      }
       for claim in family where claim.scopedTerminal && claim.bundle != nil {
         resolveScopedTerminal(claim, context: context)
       }
-      resolveGlobalTerminal(context)
+      if !hasPreference { resolveGlobalTerminal(context) }
     }
   }
 

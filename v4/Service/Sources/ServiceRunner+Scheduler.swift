@@ -32,7 +32,9 @@ extension ServiceRunner {
       onFinish: { id, diagnostics in
         switch diagnostics.terminalOutcome {
         case .completed: runLog.debug("Run \(id) completed")
-        case .cancelled: runLog.debug("Run \(id) cancelled")
+        case .cancelled:
+          RunDiagnostics.active?.record("scheduler cancelled")
+          runLog.debug("Run \(id) cancelled")
         case .aborted: runLog.debug("Run \(id) aborted")
         case let .failed(stepID): runLog.debug("Run \(id) failed at \(stepID, privacy: .private)")
         }
@@ -65,17 +67,37 @@ extension ServiceRunner {
     }
   }
 
-  private static func failureReason(_ error: Error) -> String {
+  static func failureReason(_ error: Error) -> String {
     switch error {
     case is CancellationError: "cancelled"
+    case let InlineShellLaunchFailure.authorization(failure): "authorization.\(failure.rawValue)"
+    case InlineShellLaunchFailure.dispatch: "execution.shell"
     case RunFailure.keyboardTargetChanged: "targetChanged"
     case RunFailure.staleConfiguration: "staleConfiguration"
+    case let failure as ServiceIPC.Failure: failure.rawValue
+    default: effectFailureReason(error)
+    }
+  }
+
+  private static func effectFailureReason(_ error: Error) -> String {
+    switch error {
+    case ApplicationSpaceOpen.Failure.windowNotFocused: "verification.windowNotFocused"
+    case RunFailure.movedWindowNotFocused: "verification.movedWindowNotFocused"
+    case let failure as HostOpen.LiteralError: "execution.\(failure)"
     case HostInput.StaticTextFailure.submittedUnconfirmed: "submittedUnconfirmed"
     case let failure as HostInput.GuardedTextFailure: failure.rawValue
-    case let failure as Spaces.Navigator.Failure: String(describing: failure)
-    case let failure as ServiceIPC.Failure: failure.rawValue
+    case let failure as Spaces.Navigator.Failure: spaceFailureReason(failure)
     case let failure as AccessibilitySystem.Failure: "accessibility.\(failure.rawAXStatus ?? 0)"
     default: String(describing: type(of: error))
+    }
+  }
+
+  private static func spaceFailureReason(_ failure: Spaces.Navigator.Failure) -> String {
+    switch failure {
+    case .destinationNotReached, .windowMoveNotConfirmed, .dragDestinationNotReached, .dragGrabNotConfirmed:
+      "verification.\(failure)"
+    case .permissionRequired: "authorization.permissionRequired"
+    default: String(describing: failure)
     }
   }
 

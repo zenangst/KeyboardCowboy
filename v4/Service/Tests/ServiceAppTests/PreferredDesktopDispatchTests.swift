@@ -6,6 +6,7 @@ import KeyCodeSystem
 import MachPortSystem
 import ModifierRemappingFeature
 @testable import ServiceApp
+import ServiceIPC
 import Testing
 
 @MainActor
@@ -66,6 +67,54 @@ struct PreferredDesktopDispatchTests {
     return try #require(matches.first)
   }
 
+  private func desktopCommand() throws -> ConfigurationDocument.CommandRow {
+    let row = #"""
+    {"id":"step","name":"Desktop","content":{"navigation":{"_0":{"desktop":{"_0":2}},"metadata":{"id":"step",\#
+    "name":"Desktop","enabled":true}}}}
+    """#
+    return try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(row.utf8))
+  }
+
+  @Test(arguments: [false, true])
+  func `scoped actions precede preferred globals after review`(globalFirst: Bool) async throws {
+    let fixture = LegacyKeyboardMigrationTests()
+    let chord = #"{"key":"g","modifiers":["fn"]}"#
+    let cycle = #"""
+    {"windowFocusCommand":{"kind":"moveFocusToNextWindowFront","meta":{"id":"step","name":"Cycle","enabled":true}}}
+    """#
+    let local = try await fixture.imported([fixture.row("cycle", chord, command: cycle)])
+    let global = try await fixture.imported([fixture.row("switch", chord)], groupID: "desktop")
+    var file = try #require(local.document.file)
+    var group = try #require(global.document.file?.configurations[0].groups.first)
+    group.rule = nil
+    group.workflows[0].commands = try [desktopCommand()]
+    file.configurations[0].groups.insert(group, at: globalFirst ? 0 : 1)
+    file.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop"]
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    await file.migrateLegacyKeyboardTriggers()
+    let index = globalFirst ? 1 : 0
+    file.configurations[0].groups[index].workflows[0].importedKeyboardRoute = nil
+    file.requiresActivationReview = false
+    let before = file.approvedImportedKeyboardRoutes(layout: layout)
+    try #require(Set(before.keys) == ["switch"])
+    let preview = try file.previewOriginalKeyboardTrigger(
+      at: .init(configurationID: "c", groupID: "g", workflowID: "cycle"), layout: layout,
+    )
+    #expect(preview.newShellProposals.isEmpty)
+    #expect(preview.file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: ConfigurationReader.parse(
+      preview.file.encoded(),
+    ))
+    .document
+    let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["switch"] == before["switch"])
+    let key = try #require(routes["cycle"]?.keys.first?.signature)
+    let session = try #require(KeyboardActivation.importedSession(routes: routes))
+    for (bundle, expected) in [(fixture.scope, "cycle"), ("org.example.Other", "switch")] {
+      #expect(try tabChord(key, rule: .init(), session: session, bundle: bundle, routes: routes) == expected)
+    }
+  }
+
   @Test func `preferred desktop action dispatches once after Tab remapping`() async throws {
     let source = #"""
     [{"id":"config","name":"Example","groups":[{"id":"desktop","name":"Desktop","workflows":[{
@@ -79,14 +128,7 @@ struct PreferredDesktopDispatchTests {
     defer { try? FileManager.default.removeItem(at: url) }
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
     var file = try #require(draft.document.file)
-    let row = #"""
-    {"id":"step","name":"Desktop","content":{"navigation":{"_0":{"desktop":{"_0":2}},"metadata":{"id":"step",\#
-    "name":"Desktop","enabled":true}}}}
-    """#
-    file.configurations[0].groups[0].workflows[0].commands = try [JSONDecoder().decode(
-      ConfigurationDocument.CommandRow.self,
-      from: Data(row.utf8),
-    )]
+    file.configurations[0].groups[0].workflows[0].commands = try [desktopCommand()]
     file.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop"]
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
@@ -189,6 +231,13 @@ struct PreferredDesktopDispatchTests {
       .run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
     #expect(taps.count == 1 && taps[0].code == kVK_Space && CGEventFlags(rawValue: taps[0].flags)
       .contains(.maskCommand))
+    #expect(runner.originalRoutes?.routes[winner]?.keyTap == taps.first)
+    runner.loadConfiguration(pending)
+    #expect(runner.originalRoutes == nil)
+    await #expect(throws: ServiceIPC.Failure.self) {
+      try await runner.run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
+    }
+    #expect(taps.count == 1)
   }
 
   private func disabledSiblingSource(

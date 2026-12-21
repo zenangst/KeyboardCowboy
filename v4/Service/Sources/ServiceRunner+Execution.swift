@@ -247,7 +247,12 @@ extension ServiceRunner {
       workflowID: plan.id, origin: origin, steps: plan.steps,
     )
     do {
-      guard try await capture(plan, state: &state) else { return .init(.noOp) }
+      do {
+        guard try await capture(plan, state: &state) else { return .init(.noOp) }
+      } catch {
+        RunDiagnostics.active?.record("preflight failed reason=\(Self.failureReason(error))")
+        throw error
+      }
 
       return try await start(plan, request: request, state: &state, search: &search)
     } catch is CancellationError where origin == .manual {
@@ -320,7 +325,10 @@ extension ServiceRunner {
     }
     try state.validateRun()
     if origin == .manual { try Task.checkCancellation() }
-    if case .keyboardTrigger = origin, Task.isCancelled { return false }
+    if case .keyboardTrigger = origin, Task.isCancelled {
+      RunDiagnostics.active?.record("blocked cancelledBeforeScheduling")
+      return false
+    }
     if !references.isEmpty {
       for approval in plan.inlineShellApprovals { _ = try approval.approvedSource() }
     }

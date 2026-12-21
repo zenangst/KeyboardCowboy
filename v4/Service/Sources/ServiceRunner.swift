@@ -168,6 +168,7 @@ final class ServiceRunner {
     openOriginalDestination: (@MainActor (Command.Open) async throws -> Void)? = nil,
     openSavedApplication: (@MainActor (Command.Application) async throws -> Bool)? = nil,
     launchForMenu: (@MainActor (Command.Application) async throws -> NSRunningApplication)? = nil,
+    spaces: Spaces.Navigator = .init(syntheticSignature: KeyboardActivation.syntheticSignature),
     recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
     openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
       guard Bundle(url: url)?.bundleIdentifier == id else { throw ServiceIPC.Failure.unsupportedWorkflow }
@@ -220,7 +221,7 @@ final class ServiceRunner {
       recordAction: recordAction, openOriginalApplication: openOriginalApplication,
       previousWindowFocus: previousWindowFocus,
       poster: native.poster, accessibility: native.accessibility,
-      runLog: log,
+      runLog: log, spaces: spaces,
     )
     scheduler = Self.makeScheduler(dispatcher, present: presentNotification, runLog: log)
   }

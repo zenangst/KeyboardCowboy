@@ -42,6 +42,7 @@ struct MixedScriptTests {
         #expect(references == [.currentWorkingDirectory])
         return ServiceWorkflowContext.documentVariables(document, references: references)
       },
+      modeHost: .installedFixture("org.example.terminal", path: "/Applications/Fixture.app"),
       openSavedDestination: { url, bundle in
         #expect(bundle == "org.example.terminal" && url.isFileURL)
         opened.append(url.path)

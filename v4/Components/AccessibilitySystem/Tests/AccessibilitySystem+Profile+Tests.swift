@@ -129,6 +129,8 @@ private func changeReadback(_ fixture: Fixture, scenario: String, literal: Strin
   "lateOwner",
   "wrongProfileID",
   "lateProfileID",
+  "profileLostDuringRead",
+  "detachedDuringRead",
   "priorTransition",
   "lateTransition",
   "panelPID",
@@ -154,6 +156,7 @@ private final class ProfileHandoff {
   let other = AXS.Handle(), opened = AXS.Handle(), toolbar = AXS.Handle()
   var windows: [AXS.Handle]
   var checks = 0
+  var valueReads = 0
 
   init(_ fixture: Fixture, scenario: String) {
     self.fixture = fixture
@@ -195,7 +198,9 @@ private final class ProfileHandoff {
       if scenario == "unknown" || (checks == 2 && scenario == "staleProfile") { return nil }
       if checks == 2 { changeDestination() }
       let request = scenario == "priorTransition" || (checks == 2 && scenario == "lateTransition") ? UUID() : pending.id
-      let observed = scenario == "wrongProfileID" || (checks == 2 && scenario == "lateProfileID") ? UUID() : profile
+      let lost = scenario == "profileLostDuringRead" && valueReads == 2
+      let observed = scenario == "wrongProfileID" || (checks == 2 && scenario == "lateProfileID") || lost ?
+        UUID() : profile
       return AXS.Session.AddressDestination(
         transition: request,
         profile: observed,
@@ -204,10 +209,12 @@ private final class ProfileHandoff {
       )
     })
     #expect(matched == (scenario == "owned"))
+    if ["detached", "otherToolbar"].contains(scenario) { #expect(valueReads == 0) }
     #expect(fixture.searchWrites.isEmpty && fixture.pressedHandles.isEmpty)
   }
 
   func attribute(_ name: String, element: AXS.Handle) -> AXS.ReadValue? {
+    if name == kAXValueAttribute, element == field { valueReads += 1 }
     switch name {
     case kAXWindowsAttribute: return .elements(windows)
     case kAXRoleAttribute:
@@ -226,6 +233,7 @@ private final class ProfileHandoff {
   func children(_ element: AXS.Handle) -> AXS.ReadValue? {
     if element == old { return .elements([]) }
     if element == opened { return .elements(scenario == "sheet" ? [toolbar, other] : [toolbar]) }
+    if element == toolbar, scenario == "detachedDuringRead", valueReads == 2 { return .elements([]) }
     if element == toolbar { return .elements(scenario == "detached" ? [] : address == field ? [field] : [
       field,
       address,

@@ -21,24 +21,24 @@ struct ContextualApplicationRouteTests {
     defer { try? FileManager.default.removeItem(at: url) }
     let doc = try await approveContextualRoutes(url: url)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    let routes = try #require(doc.file).approvedImportedKeyboardRoutes(layout: layout)
-    try #require(Set(routes.keys) == ["open", "cycle"])
-    var changed = try #require(doc.file)
-    changed.configurations[0].groups[0].workflows[2].isEnabled = false
-    #expect(changed.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    try verifyContextualRoutes(doc, layout: layout)
     let (keyboard, tap) = try contextualKeyboard(frontmost: { app })
     defer { keyboard.stop(); keyboard.stopRemapping() }
     var actions: [String] = []
     var completed = 0
-    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, recordAction: { action in
-      switch action {
-      case let .application(.open, target, modifiers):
-        #expect(target == bundle && modifiers == [.switchSpace])
-        actions.append("open")
-      case .originalWindowFocus(.cycle(.moveFocusToNextWindowFront)): actions.append("cycle")
-      default: Issue.record("Unexpected action")
-      }
-    }, openEditor: {})
+    let runner = ServiceRunner(
+      frontmostApplication: { app }, hasAccessibility: { true },
+      modeHost: .installedFixture(bundle, path: "/Applications/App.app"),
+      recordAction: { action in
+        switch action {
+        case let .application(.open, target, modifiers):
+          #expect(target == bundle && modifiers == [.switchSpace])
+          actions.append("open")
+        case .originalWindowFocus(.cycle(.moveFocusToNextWindowFront)): actions.append("cycle")
+        default: Issue.record("Unexpected action")
+        }
+      }, openEditor: {},
+    )
     runner.loadConfiguration(doc)
     defer { runner.stop() }
     keyboard.replace(
@@ -61,6 +61,15 @@ struct ContextualApplicationRouteTests {
       while completed <= index, ContinuousClock.now < deadline { await Task.yield() }
     }
     #expect(actions == ["open", "cycle"])
+  }
+
+  private func verifyContextualRoutes(
+    _ doc: ConfigurationDocument, layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
+  ) throws {
+    var changed = try #require(doc.file)
+    try #require(Set(changed.approvedImportedKeyboardRoutes(layout: layout).keys) == ["open", "cycle"])
+    changed.configurations[0].groups[0].workflows[2].isEnabled = false
+    #expect(changed.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
   }
 
   private func press(
@@ -239,6 +248,7 @@ extension ContextualApplicationRouteTests {
     let runner = ServiceRunner(
       hasAccessibility: { true },
       canPost: { true },
+      modeHost: .installedFixture("org.example.Browser", path: "/Applications/Browser.app"),
       recordAction: { recorded.append($0) },
       openEditor: { Issue.record("Unexpected editor launch") },
     )

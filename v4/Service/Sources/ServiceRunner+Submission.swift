@@ -55,6 +55,11 @@ extension ServiceRunner {
       requiredMode = .init(configurationID: configurationID, modeID: mode)
     }
     try authorizeOriginal(plan)
+    // A reviewed relocation checks its replacement at dispatch, not the missing original.
+    guard (fromOriginalBinding && workflow.importedKeyboardRoute?.relocatedOpen != nil) ||
+      workflow.commands.allSatisfy({ $0.importedApplicationIsAvailable(registrations: modeHost.registrations) })
+    else { throw .unsupportedWorkflow }
+
     let steps: Steps
     if let companion = plan.companion {
       steps = [.init(metadata: companion.meta, payload: .originalApplicationOpen(companion))]
@@ -140,7 +145,7 @@ extension ServiceRunner {
 
     let routeMatches = if inactiveGeneration != nil {
       originalRoutes?.inactive[id]?.route == route
-    } else if keyboardPair || route.generatedKeyboardSequence != nil || route.textDigest != nil {
+    } else if playback || route.textDigest != nil {
       cachedOriginalRoute(id, in: file) == route
     } else {
       (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())

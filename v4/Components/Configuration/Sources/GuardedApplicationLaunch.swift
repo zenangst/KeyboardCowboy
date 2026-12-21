@@ -260,12 +260,25 @@ extension ConfigurationDocument.Workflow {
 }
 
 public extension ConfigurationDocument.CommandRow {
-  /// Import preview only. A matching bundle ID at a new path is not permission to retarget.
+  func importedApplicationIsAvailable(
+    registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) -> Bool {
+    legacyPayload == nil || !isEffectivelyEnabled ||
+      destinationIssue(resolveAliases: true, registrations: registrations) == nil
+  }
+
+  /// A matching bundle ID at a new path is not permission to retarget.
   func applicationDestinationIssue(
     includeDisabled: Bool = false, registrations: (String) -> [GuardedApplicationLaunch.Registration],
   ) -> String? {
     guard includeDisabled || isEffectivelyEnabled else { return nil }
 
+    return destinationIssue(resolveAliases: false, registrations: registrations)
+  }
+
+  private func destinationIssue(
+    resolveAliases: Bool, registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) -> String? {
     let destination: ApplicationCatalog.Application? = switch content {
     case let .application(command): command.application
     case let .open(command): command.application
@@ -278,6 +291,12 @@ public extension ConfigurationDocument.CommandRow {
 
     let id = destination.bundleIdentifier
     let matches = registrations(id)
+    if matches.isEmpty {
+      return """
+      This workflow will be imported but cannot run until you reinstall \(id) at \(destination.path) or \
+      choose another application for this command.
+      """
+    }
     guard matches.count == 1, let candidate = matches.first,
           GuardedApplicationLaunch(identifier: id, savedURL: candidate.url, registrations: {
             $0 == id ? matches : registrations($0)
@@ -289,6 +308,10 @@ public extension ConfigurationDocument.CommandRow {
       """
     }
     guard candidate.url.path != destination.path else { return nil }
+
+    // A system app's saved symlink can resolve to its registered bundle on a different volume.
+    if resolveAliases, candidate.url.resolvingSymlinksInPath().path ==
+      URL(filePath: destination.path).resolvingSymlinksInPath().path { return nil }
 
     return """
     Saved app: \(destination.path). Registered app with the same identifier (\(id)): \(candidate.url.path). The \

@@ -99,7 +99,10 @@ extension ServiceRunner.Dispatcher {
     let state = input.context.snapshot
     let changed: Bool
     switch step.payload {
-    case let .space(navigation): changed = try await spaces.move(navigation)
+    case let .space(navigation):
+      changed = try await spaces.move(navigation) {
+        RunDiagnostics.active?.record("space swipePosted")
+      }
     case let .moveWindowToDesktop(number):
       guard let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
             try await spaces.moveWindow(target.id, toDesktop: number, dragPoint: { frame, mode in

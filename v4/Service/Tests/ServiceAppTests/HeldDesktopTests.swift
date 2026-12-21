@@ -10,8 +10,8 @@
 
   @MainActor
   struct HeldDesktopTests {
-    enum Transition: CaseIterable { case sameApp, otherApp, reload, disable, secure, lostTab, disruption, configuredApp,
-                                         timeout, userInput
+    enum Transition: CaseIterable {
+      case sameApp, otherApp, focusLost, reload, disable, secure, lostTab, disruption, configuredApp, timeout, userInput
     }
 
     @Test(arguments: Transition.allCases)
@@ -20,6 +20,7 @@
       defer { try? FileManager.default.removeItem(at: url) }
       let document = try await approveDesktopKeys(keys: keys, url: url)
       let input = try DesktopInput()
+      input.holdFirstAction = transition == .focusLost
       let keyboard = input.makeKeyboard()
       let runtime = input.makeRuntime(keyboard)
       defer { keyboard.stop(); runtime.stop() }
@@ -32,7 +33,9 @@
       defer { input.firstCompletion?.resume() }
       try await input.run(transition, tap: tap, runtime: runtime, bind: bind)
     }
+  }
 
+  extension HeldDesktopTests {
     @MainActor final class DesktopInput {
       var app: NSRunningApplication
       let other: NSRunningApplication
@@ -52,6 +55,8 @@
       var launches: [String] = []
       var effects: [Int] = []
       var firstCompletion: CheckedContinuation<Void, Never>?
+      var actionObservedCancellation = false
+      var holdFirstAction = false
       func makeKeyboard() -> KeyboardActivation {
         KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
           .init(
@@ -96,10 +101,18 @@
           pressPeek: { _, _ in nil },
           releasePeek: { _, _ in },
           run: { [self] id, pid in
+            if id == "key-1", holdFirstAction {
+              await withCheckedContinuation { firstCompletion = $0 }
+              actionObservedCancellation = Task.isCancelled
+              guard !Task.isCancelled else { return }
+            }
             do {
               _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid))
             } catch { Issue.record(error) }
-            if effects == [1] { await withCheckedContinuation { firstCompletion = $0 } }
+            if id == "key-1", !holdFirstAction {
+              await withCheckedContinuation { firstCompletion = $0 }
+              actionObservedCancellation = Task.isCancelled
+            }
           },
         )
       }
@@ -165,7 +178,18 @@
           #expect(try edge(tap, key, true, repeat: true) == nil)
           if index == 4 { #expect(try edge(tap, kVK_Tab, false)?.type == .flagsChanged) }
           let downPID = app.processIdentifier
-          if index == 0 { try await changeSpace(transition) }
+          if index == 0 {
+            try await changeSpace(transition)
+            if transition == .focusLost {
+              firstCompletion?.resume()
+              firstCompletion = nil
+              let deadline = ContinuousClock.now + .seconds(1)
+              while !actionObservedCancellation, ContinuousClock.now < deadline { await Task.yield() }
+              #expect(actionObservedCancellation)
+              #expect(effects.isEmpty)
+              return
+            }
+          }
           #expect(try edge(tap, key, false, pid: downPID) == nil)
           if index == 1, transition != .sameApp, transition != .otherApp {
             try await interrupt(transition, tap: tap, runtime: runtime, bind: bind)
@@ -178,6 +202,7 @@
         while effects.count < 5, ContinuousClock.now < deadline { await Task.yield() }
         #expect(effects == [1, 2, 3, 4, 4])
         #expect(system == [.flagsChanged])
+        #expect(!actionObservedCancellation)
       }
 
       func changeSpace(_ transition: Transition) async throws {
@@ -185,7 +210,10 @@
         while firstCompletion == nil, ContinuousClock.now < deadline { await Task.yield() }
         try #require(firstCompletion != nil)
         notifications.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        if transition == .otherApp { app = other }
+        if transition == .otherApp || transition == .focusLost {
+          app = other
+          if transition == .focusLost { held.remove(UInt16(kVK_Tab)) }
+        }
         notifications.post(
           name: NSWorkspace.didActivateApplicationNotification,
           object: nil,
@@ -217,7 +245,10 @@
         #expect(effects == [1])
       }
     }
+  }
 
+  @MainActor
+  extension HeldDesktopTests {
     func writeDesktopKeys() throws -> ([String], URL) {
       let keys = ["1", "2", "3", "4", "e"]
       let rows = keys.map { key in

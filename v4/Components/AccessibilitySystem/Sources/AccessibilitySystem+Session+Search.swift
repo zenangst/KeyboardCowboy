@@ -150,7 +150,7 @@ public extension AccessibilitySystem.Session {
           expected.profile == transition.profile,
           let toolbar = try parent(of: expected.field) else { return false }
 
-    func matches() throws -> Bool {
+    func ownsAddress() throws -> Bool {
       let window = expected.window, field = expected.field
       let id = try handle(for: window)
       guard try owns(window), try owns(toolbar), try owns(field), try ownsTextFocus(field, in: window),
@@ -158,18 +158,20 @@ public extension AccessibilitySystem.Session {
             !transition.windows.contains(id), try uniqueWindowHandles() == transition.windows.union([id]),
             try focusedWindow() == window, try read(.role, of: window) == .window,
             try attachedSheets(of: window).isEmpty, try handle(for: field) != transition.field,
-            try isEmptySearchField(field, in: window),
             try parent(of: field) == toolbar, try read(.role, of: toolbar).rawValue == kAXToolbarRole,
             try parent(of: toolbar) == window, try self.window(containing: toolbar) == window,
             try children(of: window).filter({ $0 == toolbar }).count == 1,
             try children(of: toolbar).filter({ $0 == field }).count == 1 else { return false }
 
       return try ownsTextFocus(field, in: window) && processIdentifier(of: toolbar) ==
-        processIdentifier(of: application)
+        processIdentifier(of: application) && destination() == expected
     }
-    guard try matches(), let current = try destination(), current == expected else { return false }
+    guard try ownsAddress(), try isEmptySearchField(expected.field, in: expected.window),
+          try ownsAddress(), try isEmptySearchField(expected.field, in: expected.window),
+          try ownsAddress() else { return false }
 
-    return try matches()
+    try checkpoint()
+    return true
   }
 
   internal func ownsSearchField(

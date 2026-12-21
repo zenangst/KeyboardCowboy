@@ -181,6 +181,21 @@ struct WindowFocusTarget: Equatable, Sendable {
     }
   }
 
+  /// AXWindows can lag a Space transition. Refresh only reads, never a raise.
+  static func readCandidates<Value>(_ read: (inout Bool) throws -> Value) throws -> Value {
+    var incomplete = false
+    do {
+      let first = try read(&incomplete)
+      guard incomplete else { return first }
+    } catch let failure as AccessibilitySystem.Failure {
+      guard failure.kind == .noValue || failure.kind == .invalidElement else { throw failure }
+    }
+
+    try Task.checkCancellation()
+    incomplete = false
+    return try read(&incomplete)
+  }
+
   @MainActor
   func focus(using accessibility: AccessibilitySystem.Client) async throws -> Bool {
     guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
@@ -190,10 +205,17 @@ struct WindowFocusTarget: Equatable, Sendable {
     if frontmost == app, try await Self.focused(in: app, using: accessibility) == self { return true }
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
-      let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
-      guard matches.count == 1, let window = matches.first,
-            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
-            self.matches(app), !app.isHidden,
+      let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
+        let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
+        incomplete = matches.isEmpty
+        guard matches.count == 1, let window = matches.first,
+              try session.processIdentifier(of: window) == pid,
+              try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue
+        else { return nil }
+
+        return window
+      }
+      guard let window = candidate, matches(app), !app.isHidden,
             exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost
       else { return false }
 

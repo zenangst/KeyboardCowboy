@@ -373,12 +373,13 @@
       input.addedFlags = CGEventFlags(rawValue: commandFlags)
       #expect(try !press())
       input.addedFlags = .maskSecondaryFn
-      for _ in 0 ..< 3 {
-        #expect(try press(flags: commandFlags & ~CGEventFlags.maskSecondaryFn.rawValue))
+      let before = completed.count
+      for index in 0 ..< 6 {
+        #expect(try press(flags: commandFlags & ~CGEventFlags.maskSecondaryFn.rawValue, stroke: .held))
+        #expect(keyboard.directPresses?.queued == index)
       }
-      let burstDeadline = ContinuousClock.now + .seconds(1)
-      while completed.count < 10, ContinuousClock.now < burstDeadline { await Task.yield() }
-      #expect(completed.count == 10 && completed.suffix(3) == ["second", "second", "second"])
+      await keyboard.pending?.value
+      #expect(completed.dropFirst(before).elementsEqual(Array(repeating: "second", count: 6)))
       input.addedFlags = []
       bind()
       var disabled = try #require(document.file)
@@ -393,7 +394,7 @@
       #expect(surviving["w"] == nil && surviving["second"] != nil)
       bind(disabledDocument)
       #expect(try !press())
-      #expect(dispatches == 10)
+      #expect(dispatches == before + 6)
     }
   }
 #endif

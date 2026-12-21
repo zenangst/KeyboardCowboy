@@ -9,6 +9,45 @@ private func item(_ id: CGWindowID, pid: pid_t = 10, launch: Date? = .distantPas
 }
 
 @MainActor @Test
+private func `switcher refreshes incomplete candidates once and never raises a replacement`() async throws {
+  for replacement in [false, true] {
+    let selected = item(2)
+    var reads = 0
+    var attempts = 0
+    let session = Picker(enumerate: {
+      try WindowFocusTarget.readCandidates { incomplete in
+        reads += 1
+        if reads == 1 { return [selected] }
+        incomplete = reads == 2 || replacement
+        return incomplete ? [] : [selected]
+      }
+    }, ownsFocus: { true })
+    try await session.open()
+    let result = try await session.confirm(activate: { _ in
+      attempts += 1
+      return true
+    }, focused: { selected })
+    #expect(reads == 3)
+    #expect(result == !replacement)
+    #expect(attempts == (replacement ? 0 : 1))
+  }
+}
+
+@MainActor @Test
+private func `switcher never refreshes after cancellation`() async {
+  let read = Task {
+    var reads = 0
+    defer { #expect(reads == 1) }
+    try WindowFocusTarget.readCandidates { incomplete in
+      reads += 1
+      incomplete = true
+      withUnsafeCurrentTask { $0?.cancel() }
+    }
+  }
+  await #expect(throws: CancellationError.self) { try await read.value }
+}
+
+@MainActor @Test
 private func `switcher selection wraps and cancellation is final`() async throws {
   for rows in [[], [item(1)], [item(1), item(2), item(3)]] {
     let session = Picker(enumerate: { rows }, ownsFocus: { true })

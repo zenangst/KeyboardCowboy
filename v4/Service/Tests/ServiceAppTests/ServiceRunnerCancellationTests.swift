@@ -2,6 +2,7 @@ import Configuration
 import Foundation
 @testable import ServiceApp
 import ServiceIPC
+import Spaces
 import Testing
 
 @MainActor
@@ -92,6 +93,45 @@ func `cancelling manual runs reaches the scheduler`(nested: Bool) async throws {
   #expect(related.count { $0.contains("dispatch action=open") } == 2)
   #expect(related.contains { $0.contains("finish outcome=succeeded") && $0.contains(" ms=") })
   #expect(ServiceRunner.Action.searchFieldText("private-text").diagnosticName == "searchFieldText")
+
+  let cancelled = ServiceRunner(captureContext: { _, _ in throw CancellationError() },
+                                openEditor: { Issue.record("Unexpected dispatch") })
+  defer { cancelled.stop() }
+  try cancelled.loadConfiguration(nestedWorkflow(opening: "$PASTEBOARD"))
+  await #expect(throws: ServiceIPC.Failure.runCancelled) { try await cancelled.run("child") }
+  log.close()
+  let updated = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+  #expect(updated.contains("preflight failed reason=cancelled"))
+  #expect(!updated.contains("PASTEBOARD"))
+}
+
+@Test @MainActor func `diagnostics separate action failures without recording error payloads`() async throws {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let log = RunDiagnostics(directory: directory)
+  RunDiagnostics.active = log
+  defer { RunDiagnostics.active = nil }
+  let document = try nestedWorkflow(opening: Bundle.main.bundleURL.path)
+  let cases: [(any Error, String)] = [
+    (CancellationError(), "cancelled"),
+    (InlineShellLaunchFailure.authorization(.inlineShellApprovalRequired), "authorization.inlineShellApprovalRequired"),
+    (InlineShellLaunchFailure.dispatch, "execution.shell"),
+    (ApplicationSpaceOpen.Failure.windowNotFocused, "verification.windowNotFocused"),
+    (Spaces.Navigator.Failure.destinationNotReached, "verification.destinationNotReached"),
+    (Spaces.Navigator.Failure.permissionRequired, "authorization.permissionRequired"),
+    (NSError(domain: "private-domain", code: 1, userInfo: [NSLocalizedDescriptionKey: "private-output"]), "NSError"),
+  ]
+  for (failure, reason) in cases {
+    let runner = ServiceRunner { throw failure }
+    defer { runner.stop() }
+    runner.loadConfiguration(document)
+    await #expect(throws: ServiceIPC.Failure.self) { try await runner.run("parent") }
+    log.close()
+    let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    let text = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+    #expect(text.contains("failed action=open reason=\(reason) "))
+    #expect(!text.contains("private-"))
+  }
 }
 
 private func nestedWorkflow(opening path: String) throws -> ConfigurationDocument {
