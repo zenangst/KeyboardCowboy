@@ -9,7 +9,8 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
   let point = CGPoint(x: -30, y: 40)
   var submissions = 0
   let posted = try await HostInput.postSavedMouseClick(
-    .init(kind: .rightClick(.focused(.center))), isFrontmost: { true }, focusedWindow: { 42 }, resolve: { _ in point },
+    .init(kind: .rightClick(.focused(.center))), focus: .init(isFrontmost: { true }, focusedWindow: { 42 }),
+    resolve: { _ in point },
     matchesFocusedHit: { location, id in
       #expect(location == point)
       #expect(id == 42)
@@ -31,7 +32,7 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
 @Test func `saved mouse click stops when the original application leaves during hit verification`() async throws {
   var frontmost = true
   let posted = try await HostInput.postSavedMouseClick(
-    .init(), isFrontmost: { frontmost }, focusedWindow: { 42 }, resolve: { _ in .zero },
+    .init(), focus: .init(isFrontmost: { frontmost }, focusedWindow: { 42 }), resolve: { _ in .zero },
     matchesFocusedHit: { _, _ in
       frontmost = false
       return true
@@ -47,7 +48,7 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
 @Test func `saved mouse click passes the final frontmost check to the poster`() async throws {
   var frontmost = true
   let posted = try await HostInput.postSavedMouseClick(
-    .init(kind: .doubleClick(.focused(.center))), isFrontmost: { frontmost }, focusedWindow: { 42 },
+    .init(kind: .doubleClick(.focused(.center))), focus: .init(isFrontmost: { frontmost }, focusedWindow: { 42 }),
     resolve: { _ in .zero },
     matchesFocusedHit: { _, _ in true }, post: { kind, _, _, stillFrontmost in
       #expect(kind == .doubleClick)
@@ -65,8 +66,8 @@ func `saved absolute click passes unchanged coordinates only to the absolute ver
   var submissions = 0
   let posted = try await HostInput.postSavedMouseClick(
     command,
-    isFrontmost: { Issue.record("Unexpected relative focus check"); return false },
-    focusedWindow: { Issue.record("Unexpected relative window lookup"); return nil },
+    focus: .init(isFrontmost: { Issue.record("Unexpected relative focus check"); return false },
+                 focusedWindow: { Issue.record("Unexpected relative window lookup"); return nil }),
     resolve: { _ in Issue.record("Unexpected relative anchor resolution"); return nil },
     matchesFocusedHit: { _, _ in Issue.record("Unexpected relative hit check"); return false },
     post: { _, _, _, _ in Issue.record("Unexpected relative post"); return false },

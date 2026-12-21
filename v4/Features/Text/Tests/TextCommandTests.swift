@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import TextFeature
 
-@Test func legacyTextEnvelopeRoundTripsMetadataAndActions() throws {
+@Test func `legacy text envelope round trips metadata and actions`() throws {
   let json = #"""
   {"textCommand":{"kind":{"insertText":{"_0":{"input":"Hello $name","mode":"Typing","actions":["insertEnter"],\#
   "meta":{"delay":0.5,"id":"abc","name":"Example","enabled":false,"notification":"commandPanel",\#
@@ -20,12 +20,12 @@ import TextFeature
     name: "Example",
     isEnabled: false,
     notification: .commandPanel,
-    variableName: "result"
+    variableName: "result",
   ))
   #expect(command.execution(resolvedInput: "Hello Ada") == TextExecution(
     input: "Hello Ada",
     mode: .typing,
-    actions: [.insertEnter]
+    actions: [.insertEnter],
   ))
 
   let encoded = try JSONEncoder().encode(decoded)
@@ -34,7 +34,7 @@ import TextFeature
   #expect(encodedObject == originalObject)
 }
 
-@Test func legacyDefaultsAndInstantEncoding() throws {
+@Test func `legacy defaults and instant encoding`() throws {
   let json = #"""
   {"textCommand":{"kind":{"insertText":{"_0":{"input":"x","meta":{"id":"id","name":"","enabled":true,\#
   "notification":"unknown"}}}}}}

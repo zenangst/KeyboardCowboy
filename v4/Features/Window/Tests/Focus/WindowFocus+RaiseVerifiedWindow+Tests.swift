@@ -3,7 +3,7 @@ import CoreGraphics
 import Testing
 @testable import WindowFeature
 
-@Test func verifiedRaisePerformsOnlyTheExactTargetAfterRevalidation() throws {
+@Test func `verified raise performs only the exact target after revalidation`() throws {
   var calls: [String] = []
   let accepted = try Operation.RaiseVerifiedWindow.run(
     id: 42, windows: { ["other", "target"] },
@@ -21,9 +21,15 @@ import Testing
   #expect(calls == ["other", "target", "target", "revalidate", "raise:target"])
 }
 
-@Test func verifiedRaiseDoesNothingForMissingDuplicateStaleOrChangedIdentity() throws {
-  let cases: [(count: Int, ids: [CGWindowID], current: Bool)] = [
-    (1, [12], true), (2, [42, 42], true), (1, [42, 12], true), (1, [42, 42], false),
+@Test func `verified raise does nothing for missing duplicate stale or changed identity`() throws {
+  struct Fixture {
+    let count: Int
+    let ids: [CGWindowID]
+    let current: Bool
+  }
+  let cases: [Fixture] = [
+    .init(count: 1, ids: [12], current: true), .init(count: 2, ids: [42, 42], current: true),
+    .init(count: 1, ids: [42, 12], current: true), .init(count: 1, ids: [42, 42], current: false),
   ]
   for fixture in cases {
     var reads = 0
@@ -40,7 +46,7 @@ import Testing
   }
 }
 
-@Test func verifiedRaiseDistinguishesAnIneligibleTargetFromAStaleSelection() throws {
+@Test func `verified raise distinguishes an ineligible target from A stale selection`() throws {
   for current in [true, false] {
     let result = try Operation.RaiseVerifiedWindow.run(
       id: 42, windows: { [42] }, identity: { _ in 42 }, isCurrent: { current },
@@ -92,7 +98,7 @@ func `fallback activation revalidates the selected window`(_ stillCurrent: Bool)
   #expect(activated == (stillCurrent ? [42] : []))
 }
 
-@Test func verifiedRaiseChecksCancellationAfterRevalidation() async {
+@Test func `verified raise checks cancellation after revalidation`() async {
   let task = Task {
     try Operation.RaiseVerifiedWindow.run(
       id: 42, windows: { [42] }, identity: { _ in 42 },

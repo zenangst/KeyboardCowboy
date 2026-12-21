@@ -6,7 +6,7 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 
 @Test(arguments: [false, true])
-func singleShortcutHoldFiresOnceAtItsDeadline(passthrough: Bool) {
+func `single shortcut hold fires once at its deadline`(passthrough: Bool) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "hold", signature: a, passthrough: passthrough, holdDuration: .milliseconds(200)),
   ])
@@ -25,7 +25,7 @@ func singleShortcutHoldFiresOnceAtItsDeadline(passthrough: Bool) {
 }
 
 @Test(arguments: ["release", "new press", "app", "mode", "clock", "modifier change", "context change", "reset"])
-func cancelledHoldCannotFireLater(reason: String) {
+func `cancelled hold cannot fire later`(reason: String) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "hold", signature: a, holdDuration: .milliseconds(200)),
   ])
@@ -38,7 +38,7 @@ func cancelledHoldCannotFireLater(reason: String) {
   case "mode": #expect(session.completeHold(
       at: .milliseconds(1100),
       frontmostBundleIdentifier: nil,
-      enabledModeIDs: ["mode"]
+      enabledModeIDs: ["mode"],
     ) == nil)
   case "clock": #expect(session.completeHold(at: .zero, frontmostBundleIdentifier: nil) == nil)
   case "modifier change": session.cancelHold()
@@ -51,7 +51,7 @@ func cancelledHoldCannotFireLater(reason: String) {
   }
 }
 
-@Test func nonpositiveAndMultiKeyHoldsDoNotScheduleSingleShortcutTimers() {
+@Test func `nonpositive and multi key holds do not schedule single shortcut timers`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "immediate", signature: b, holdDuration: .zero),
     .init(workflowID: "sequence", signature: a, continuation: [b], holdDuration: .seconds(1)),

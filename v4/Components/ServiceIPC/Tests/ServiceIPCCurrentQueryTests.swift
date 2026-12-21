@@ -4,7 +4,7 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test @MainActor func currentQueriesReturnInventoryEnvelopesWithoutRegisteringRuns() throws {
+@Test @MainActor func `current queries return inventory envelopes without registering runs`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let frame = ServiceIPC.WindowList.Row.Frame(x: 0, y: 0, width: 640, height: 480)
@@ -24,12 +24,13 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
       layer: 0,
       isOnScreen: true,
       frame: frame,
-      spaceIDs: [space.id]
+      spaceIDs: [space.id],
     ),
   ], focusedWindowID: 2)
   let server = try ServiceIPC.Server(
     at: endpoint, currentDisplay: { displays }, currentSpace: { spaces }, currentWindow: { windows },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   let displayReply = try ServiceIPC.displayCurrent(at: endpoint)
@@ -40,13 +41,13 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(windowReply.windowList == windows)
   for reply in [displayReply, spaceReply, windowReply] {
     #expect(reply.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   }
 }
 
 @Test(arguments: ["display.current", "space.current", "window.current"])
 @MainActor
-func currentQueriesRejectArguments(method: String) throws {
+func `current queries reject arguments`(method: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, currentDisplay: { () throws(ServiceIPC.Failure) in
@@ -58,7 +59,7 @@ func currentQueriesRejectArguments(method: String) throws {
   }, currentWindow: { () throws(ServiceIPC.Failure) in
     Issue.record("Malformed request invoked the current window query")
     throw .queryCurrentUnavailable
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let version = ServiceIPC.protocolVersion
@@ -77,7 +78,7 @@ func currentQueriesRejectArguments(method: String) throws {
   #expect(try selectorWireReply(method, version: version + 1, fields: [:], at: endpoint).error == .protocolMismatch)
 }
 
-@Test @MainActor func currentQueriesReportUnavailableState() throws {
+@Test @MainActor func `current queries report unavailable state`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, currentDisplay: { () throws(ServiceIPC.Failure) in
@@ -86,7 +87,7 @@ func currentQueriesRejectArguments(method: String) throws {
     throw .queryCurrentUnavailable
   }, currentWindow: { () throws(ServiceIPC.Failure) in
     throw .queryCurrentUnavailable
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   #expect(try ServiceIPC.displayCurrent(at: endpoint).error == .queryCurrentUnavailable)
@@ -94,7 +95,7 @@ func currentQueriesRejectArguments(method: String) throws {
   #expect(try ServiceIPC.windowCurrent(at: endpoint).error == .queryCurrentUnavailable)
 }
 
-@Test @MainActor func oldPeerRefusesCurrentQueriesWithoutFallback() throws {
+@Test @MainActor func `old peer refuses current queries without fallback`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -116,13 +117,14 @@ func currentQueriesRejectArguments(method: String) throws {
   #expect(try ServiceIPC.windowCurrent(at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func currentQueriesRequireExplicitHostCallbacks() throws {
+@Test @MainActor func `current queries require explicit host callbacks`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(
     at: endpoint, listWindows: { _ in .init(windows: [], focusedWindowID: nil) },
     listDisplays: { .init(displays: []) }, listSpaces: { .init(groups: []) },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(try ServiceIPC.displayCurrent(at: endpoint).error == .unsupportedMethod)
@@ -130,7 +132,7 @@ func currentQueriesRejectArguments(method: String) throws {
   #expect(try ServiceIPC.windowCurrent(at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func currentQueriesRejectWrongAndMixedResponsePayloads() throws {
+@Test @MainActor func `current queries reject wrong and mixed response payloads`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -146,7 +148,7 @@ func currentQueriesRejectArguments(method: String) throws {
   #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.windowCurrent(at: endpoint) }
 }
 
-@Test @MainActor func currentQueriesUseBoundedInventoryFrames() throws {
+@Test @MainActor func `current queries use bounded inventory frames`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let app = String(repeating: "a", count: ServiceIPC.Socket.defaultFrameLimit)
@@ -159,7 +161,12 @@ func currentQueriesRejectArguments(method: String) throws {
   let spaces = ServiceIPC.SpaceList(groups: [
     .init(displayIdentifier: displayIdentifier, displayID: 1, displayUUID: nil, currentSpaceID: nil, spaces: []),
   ])
-  let server = try ServiceIPC.Server(at: endpoint, currentSpace: { spaces }, currentWindow: { windows }) { status }
+  let server = try ServiceIPC.Server(
+    at: endpoint,
+    currentSpace: { spaces },
+    currentWindow: { windows },
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(try ServiceIPC.windowCurrent(at: endpoint).windowList == windows)

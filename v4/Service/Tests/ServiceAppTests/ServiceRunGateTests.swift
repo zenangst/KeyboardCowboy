@@ -45,7 +45,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func directCommandsWaitInOrderWithoutOvertaking() async throws {
+@Test func `direct commands wait in order without overtaking`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
   var order: [Int] = []
@@ -77,7 +77,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func onlyTheLatestNavigationWaitsBehindAnActiveRun() async throws {
+@Test func `only the latest navigation waits behind an active run`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.latestNavigation)
   defer { gate.stop() }
@@ -110,7 +110,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func queuedCommandsExpireWithoutTakingTheSlot() async throws {
+@Test func `queued commands expire without taking the slot`() async throws {
   let gate = ServiceRunGate(queueTimeout: .milliseconds(30))
   try await gate.acquire(.rejectIfBusy)
   await #expect(throws: ServiceIPC.Failure.commandQueueTimedOut) { try await gate.acquire(.enqueue) }
@@ -122,7 +122,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func cancellingAQueuedCommandRemovesOnlyItsWaiter() async throws {
+@Test func `cancelling A queued command removes only its waiter`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
   defer { gate.stop() }
@@ -144,7 +144,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func cancellingBeforeNavigationReplacementReportsCancellation() async throws {
+@Test func `cancelling before navigation replacement reports cancellation`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
   defer { gate.stop() }
@@ -164,7 +164,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func cancellingAfterHandoffReturnsTheSlot() async throws {
+@Test func `cancelling after handoff returns the slot`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
   defer { gate.stop() }
@@ -179,7 +179,7 @@ func `only an uncommitted search can give up its slot`(committed: Bool) async th
 }
 
 @MainActor
-@Test func stoppingRejectsQueuedCommands() async throws {
+@Test func `stopping rejects queued commands`() async throws {
   let gate = ServiceRunGate()
   try await gate.acquire(.rejectIfBusy)
   let queued = Task { try await gate.acquire(.enqueue) }

@@ -9,7 +9,7 @@ private let first = WindowFocus.SpatialWindow(id: 1, frame: frame)
 private let second = WindowFocus.SpatialWindow(id: 2, frame: frame)
 private let third = WindowFocus.SpatialWindow(id: 3, frame: frame)
 
-@Test func centerCyclesInCapturedOrderDespiteRaisesAndWraps() {
+@Test func `center cycles in captured order despite raises and wraps`() {
   var cycle = WindowFocus.CenterCycle()
   let selections: [CGWindowID?] = [
     cycle.select(in: display, visibleFrame: visible, windows: [first, second, third], focusedWindowID: 9),
@@ -20,7 +20,7 @@ private let third = WindowFocus.SpatialWindow(id: 3, frame: frame)
   #expect(selections == [1, 2, 3, 1])
 }
 
-@Test func centerUsesFullDisplayProbeAndStrictVisibleHorizontalInsets() {
+@Test func `center uses full display probe and strict visible horizontal insets`() {
   let leftBoundary = WindowFocus.SpatialWindow(id: 4, frame: CGRect(x: -970, y: 300, width: 500, height: 350))
   let rightBoundary = WindowFocus.SpatialWindow(id: 5, frame: CGRect(x: -600, y: 300, width: 540, height: 350))
   let edgeTouch = WindowFocus.SpatialWindow(id: 6, frame: CGRect(x: -850, y: 250, width: 400, height: 248))
@@ -32,7 +32,7 @@ private let third = WindowFocus.SpatialWindow(id: 3, frame: frame)
   #expect(cycle.select(in: display, visibleFrame: visible, windows: windows, focusedWindowID: 9) == 4)
 }
 
-@Test func centerRetriesUnconfirmedTargetsAndSkipsVanishedWindows() {
+@Test func `center retries unconfirmed targets and skips vanished windows`() {
   var cycle = WindowFocus.CenterCycle()
   #expect(cycle.select(in: display, visibleFrame: visible, windows: [first, second, third], focusedWindowID: nil) == 2)
   #expect(cycle.select(in: display, visibleFrame: visible, windows: [second, first, third], focusedWindowID: 1) == 2)
@@ -40,7 +40,7 @@ private let third = WindowFocus.SpatialWindow(id: 3, frame: frame)
   #expect(cycle.select(in: display, visibleFrame: visible, windows: [first], focusedWindowID: 1) == nil)
 }
 
-@Test func centerResetsOnGeometryChangeAndRejectsInvalidGeometry() {
+@Test func `center resets on geometry change and rejects invalid geometry`() {
   var cycle = WindowFocus.CenterCycle()
   #expect(cycle.select(in: display, visibleFrame: visible, windows: [first, second], focusedWindowID: 9) == 1)
   let changed = visible.insetBy(dx: 4, dy: 4)

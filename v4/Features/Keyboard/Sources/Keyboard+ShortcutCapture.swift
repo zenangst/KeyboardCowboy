@@ -27,8 +27,8 @@ public extension Keyboard {
     append(.maskAlternate, NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK, .leftOption, .rightOption)
     append(.maskCommand, NX_DEVICELCMDKEYMASK, NX_DEVICERCMDKEYMASK, .leftCommand, .rightCommand)
     if flags.contains(.maskAlphaShift) { modifiers.append(.capsLock) }
-    if flags.contains(.maskSecondaryFn),
-       KeyCodeSystem.specialKeys[code] == nil || code == kVK_Space || code == kVK_Tab || code == kVK_Escape {
+    let explicitFn = code == kVK_Space || code == kVK_Tab || code == kVK_Escape
+    if flags.contains(.maskSecondaryFn), explicitFn || KeyCodeSystem.specialKeys[code] == nil {
       modifiers.append(.function)
     }
     return Shortcut(key: label, modifiers: modifiers)

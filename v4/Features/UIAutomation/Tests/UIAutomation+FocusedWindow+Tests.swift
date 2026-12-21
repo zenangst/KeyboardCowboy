@@ -1,7 +1,7 @@
 import Testing
 @testable import UIAutomationFeature
 
-@Test func focusedElementWindowDoesNotUseApplicationFallback() throws {
+@Test func `focused element window does not use application fallback`() throws {
   let window = try UIAutomation.resolveWindow(focus: { 1 }, ancestor: { $0 + 1 }, fallback: {
     Issue.record("Unexpected fallback")
     return 3
@@ -9,7 +9,7 @@ import Testing
   #expect(window == 2)
 }
 
-@Test func nilAncestorDoesNotUseApplicationFallback() throws {
+@Test func `nil ancestor does not use application fallback`() throws {
   let window = try UIAutomation.resolveWindow(focus: { 1 }, ancestor: { _ in nil }, fallback: {
     Issue.record("Unexpected fallback")
     return 3
@@ -17,7 +17,7 @@ import Testing
   #expect(window == nil)
 }
 
-@Test func failedFocusUsesApplicationFallback() throws {
+@Test func `failed focus uses application fallback`() throws {
   enum Failure: Error { case focus }
   let window = try UIAutomation.resolveWindow(focus: { throw Failure.focus }, ancestor: { (_: Int) in
     Issue.record("Unexpected ancestor lookup")
@@ -26,7 +26,7 @@ import Testing
   #expect(window == 3)
 }
 
-@Test func cancelledFocusDoesNotUseApplicationFallback() {
+@Test func `cancelled focus does not use application fallback`() {
   #expect(throws: CancellationError.self) {
     try UIAutomation.resolveWindow(focus: { throw CancellationError() }, ancestor: { (_: Int) in nil }, fallback: {
       Issue.record("Unexpected fallback")

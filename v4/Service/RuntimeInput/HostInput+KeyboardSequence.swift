@@ -22,7 +22,7 @@ public extension HostInput {
       let focusPolicy: KeystrokeDelivery = requireOriginalFocus ? .originalApp : delivery
       return focusPolicy.destination(
         original: target,
-        frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication)
+        frontmost: KeyboardProcess(NSWorkspace.shared.frontmostApplication),
       ) != nil
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
@@ -96,27 +96,37 @@ extension HostInput {
   package static func resolveLayoutKeys(
     _ playback: Command.KeyboardSequence.LayoutPlayback, lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
   ) throws -> [(code: UInt16, flags: CGEventFlags)] {
-    try playback.keys.map { key in
-      guard let code = lookup(key).flatMap(UInt16.init(exactly:)),
-            Command.KeyboardSequence.Key(keyCode: code).isValid else {
-        throw SequenceFailure.unresolvedKey(key.label)
-      }
+    try playback.keys.map { key in try resolveLayoutKey(key, lookup: lookup) }
+  }
 
-      let modifiers: [Keyboard.Modifier] = key.modifiers.map {
-        switch $0 {
-        case .command: .leftCommand
-        case .control: .leftControl
-        case .option: .leftOption
-        case .shift: .leftShift
-        case .rightCommand: .rightCommand
-        case .rightControl: .rightControl
-        case .rightOption: .rightOption
-        case .rightShift: .rightShift
-        case .function: .function
-        case .capsLock: .capsLock
-        }
-      }
-      return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
+  private static func resolveLayoutKey(
+    _ key: Command.KeyboardSequence.LayoutPlayback.Key,
+    lookup: (Command.KeyboardSequence.LayoutPlayback.Key) -> Int?,
+  ) throws -> (code: UInt16, flags: CGEventFlags) {
+    guard let code = lookup(key).flatMap(UInt16.init(exactly:)),
+          Command.KeyboardSequence.Key(keyCode: code).isValid
+    else {
+      throw SequenceFailure.unresolvedKey(key.label)
+    }
+
+    let modifiers = key.modifiers.map(playbackModifier)
+    return (code, Keyboard.Shortcut(key: key.label, modifiers: modifiers).eventFlags(for: code))
+  }
+
+  private static func playbackModifier(
+    _ modifier: Command.KeyboardSequence.LayoutPlayback.Key.Modifier,
+  ) -> Keyboard.Modifier {
+    switch modifier {
+    case .command: .leftCommand
+    case .control: .leftControl
+    case .option: .leftOption
+    case .shift: .leftShift
+    case .rightCommand: .rightCommand
+    case .rightControl: .rightControl
+    case .rightOption: .rightOption
+    case .rightShift: .rightShift
+    case .function: .function
+    case .capsLock: .capsLock
     }
   }
 
@@ -157,11 +167,11 @@ extension HostInput {
     let playback = sequence.layoutPlayback
     let submitted = try await postSequence(pairs, sleep: {
       if playback == nil { try await Task.sleep(for: .milliseconds(150)) }
-    }, stillFocused: stillFocused) { code, flags in
+    }, stillFocused: stillFocused, postPair: { code, flags in
       guard playback == nil || layoutIsCurrent() else { throw SequenceFailure.layoutChanged }
 
       try postPair(code, flags)
-    }
+    })
     if submitted, playback != nil { try await Task.sleep(for: .milliseconds(1)) }
     return submitted
   }
@@ -192,7 +202,7 @@ extension HostInput {
 private extension HostInput.KeystrokeDelivery {
   func destination(
     original: HostInput.KeyboardProcess?,
-    frontmost: @autoclosure () -> HostInput.KeyboardProcess?
+    frontmost: @autoclosure () -> HostInput.KeyboardProcess?,
   ) -> HostInput.KeyboardDestination? {
     switch self {
     case .systemWide: return .systemWide

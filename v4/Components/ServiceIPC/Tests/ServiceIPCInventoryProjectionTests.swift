@@ -23,7 +23,7 @@ struct InventoryProjectionTests {
       "displayUUID",
       "currentSpaceID",
       "index",
-      "hasFocus"
+      "hasFocus",
     ], "pid"),
     (.spacesOnDisplay(.max), ["uuid", "displayUUID", "index", "hasFocus"], "spaceIDs"),
     (.spacesForWindow(.max), ["currentSpaceID", "index", "hasFocus"], "displayId"),
@@ -32,7 +32,7 @@ struct InventoryProjectionTests {
     (.windowsOnDisplay(.max), ["spaceIDs"], "spaceIds"),
     (.windowsOnSpace(.max), ["bundleID"], "bundleId"),
   ])
-  func routesQueriesAndValidatesColumnNames(
+  func `routes queries and validates column names`(
     query: ServiceIPC.InventoryListQuery, fields: [String], invalidField: String,
   ) throws {
     let endpoint = temporaryEndpoint()
@@ -41,7 +41,7 @@ struct InventoryProjectionTests {
       #expect(receivedQuery == query)
       #expect(receivedFields == fields)
       return .init(rows: [])
-    }) { status }
+    }, status: { status })
     defer { server.stop() }
 
     #expect(query.isValid(fields: fields))
@@ -51,10 +51,10 @@ struct InventoryProjectionTests {
     let reply = try ServiceIPC.projectInventory(query, fields: fields, at: endpoint)
     #expect(reply.inventoryProjection?.rows == [])
     #expect(reply.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   }
 
-  @Test func usesBareUnsignedIntegersAndExplicitNull() throws {
+  @Test func `uses bare unsigned integers and explicit null`() throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let firstUnsigned = UInt64(Int64.max) + 1
@@ -65,11 +65,11 @@ struct InventoryProjectionTests {
           "type": .unsigned(0),
           "currentSpaceID": .unsigned(firstUnsigned),
           "uuid": .null,
-          "index": .integer(3)
+          "index": .integer(3),
         ],
         ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
       ])
-    }) { status }
+    }, status: { status })
     defer { server.stop() }
 
     let fields = ["id", "type", "currentSpaceID", "uuid", "index"]
@@ -80,11 +80,12 @@ struct InventoryProjectionTests {
         "type": .integer(0),
         "currentSpaceID": .unsigned(firstUnsigned),
         "uuid": .null,
-        "index": .integer(3)
+        "index": .integer(3),
       ],
       ["id": .integer(1), "type": .null, "currentSpaceID": .null, "uuid": .null, "index": .null],
     ])
-    let json = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
+    let jsonData = try JSONEncoder().encode(reply)
+    let json = try #require(String(data: jsonData, encoding: .utf8))
     #expect(json.contains(#""id":18446744073709551615"#))
     #expect(json.contains(#""uuid":null"#))
   }
@@ -93,7 +94,7 @@ struct InventoryProjectionTests {
     ServiceIPC.WindowDetails.Value.integer(0), .integer(-1), .integer(Int64(UInt32.max) + 1), .number(1.25),
     .string("2"),
   ])
-  func rejectsInvalidIndexes(index: ServiceIPC.WindowDetails.Value) {
+  func `rejects invalid indexes`(index: ServiceIPC.WindowDetails.Value) {
     let projection = ServiceIPC.InventoryProjection(rows: [["index": index]])
     #expect(!projection.matches(.displaysOnWindow(42), fields: ["index"]))
     #expect(!projection.matches(.spacesOnDisplay(1), fields: ["index"]))
@@ -102,7 +103,7 @@ struct InventoryProjectionTests {
   @Test(arguments: [
     (ServiceIPC.WindowDetails.Value.bool(true), true), (.bool(false), true), (.null, true), (.integer(1), false),
   ])
-  func requiresNullableBooleanForFocus(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
+  func `requires nullable boolean for focus`(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
     let projection = ServiceIPC.InventoryProjection(rows: [["hasFocus": value]])
     #expect(projection.matches(.displaysOnSpace(42), fields: ["hasFocus"]) == valid)
     #expect(projection.matches(.spacesForWindow(42), fields: ["hasFocus"]) == valid)
@@ -111,21 +112,21 @@ struct InventoryProjectionTests {
   @Test(arguments: [
     (ServiceIPC.WindowDetails.Value.spaceIDs([.max, 9]), true), (.spaceIDs([]), true), (.null, true), (
       .integer(9),
-      false
+      false,
     ),
   ])
-  func requiresNullableArrayForDisplaySpaceIDs(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
+  func `requires nullable array for display space IDs`(value: ServiceIPC.WindowDetails.Value, valid: Bool) {
     let projection = ServiceIPC.InventoryProjection(rows: [["spaceIDs": value]])
     #expect(projection.matches(.displaysOnWindow(42), fields: ["spaceIDs"]) == valid)
   }
 
-  @Test func rejectsMalformedRequests() throws {
+  @Test func `rejects malformed requests`() throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let server = try ServiceIPC.Server(at: endpoint, projectInventory: { _, _ in
       Issue.record("Invalid projection invoked the host")
       return .init(rows: [])
-    }) { status }
+    }, status: { status })
     defer { server.stop() }
 
     let zeroSelectors: [ServiceIPC.InventoryListQuery] = [
@@ -155,13 +156,13 @@ struct InventoryProjectionTests {
         "inventory.project",
         version: ServiceIPC.protocolVersion,
         fields: fields,
-        at: endpoint
+        at: endpoint,
       )
       #expect(reply.error == .invalidRequest)
     }
   }
 
-  @Test func olderPeersRefuseTheDistinctMethod() throws {
+  @Test func `older peers refuse the distinct method`() throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let peer = try testPeer(at: endpoint) { request in
@@ -177,13 +178,13 @@ struct InventoryProjectionTests {
     #expect(try ServiceIPC.projectInventory(.displays, fields: ["uuid"], at: endpoint).error == .unsupportedMethod)
   }
 
-  @Test func requiresAnExplicitHostCallback() throws {
+  @Test func `requires an explicit host callback`() throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let server = try ServiceIPC.Server(at: endpoint, listDisplays: {
       Issue.record("Projection invoked the legacy list")
       return .init(displays: [])
-    }) { status }
+    }, status: { status })
     defer { server.stop() }
 
     #expect(try ServiceIPC.projectInventory(.displays, fields: ["uuid"], at: endpoint).error == .unsupportedMethod)
@@ -198,7 +199,7 @@ struct InventoryProjectionTests {
     ["uuid": .null, "id": .integer(-1)],
     ["uuid": .null, "id": .unsigned(UInt64(UInt32.max) + 1)],
   ])
-  func rejectsInvalidHostAndPeerRows(row: [String: ServiceIPC.WindowDetails.Value]) throws {
+  func `rejects invalid host and peer rows`(row: [String: ServiceIPC.WindowDetails.Value]) throws {
     let endpoint = temporaryEndpoint()
     let peerEndpoint = temporaryEndpoint()
     defer {
@@ -206,7 +207,7 @@ struct InventoryProjectionTests {
       try? FileManager.default.removeItem(at: peerEndpoint.directory)
     }
     let projection = ServiceIPC.InventoryProjection(rows: [row])
-    let server = try ServiceIPC.Server(at: endpoint, projectInventory: { _, _ in projection }) { status }
+    let server = try ServiceIPC.Server(at: endpoint, projectInventory: { _, _ in projection }, status: { status })
     defer { server.stop() }
     let peer = try testPeer(at: peerEndpoint) { request in
       .init(requestID: request.requestID, inventoryProjection: projection)
@@ -220,7 +221,7 @@ struct InventoryProjectionTests {
   }
 
   @Test(arguments: [false, true])
-  func rejectsMixedAndLegacyPayloads(includeProjection: Bool) throws {
+  func `rejects mixed and legacy payloads`(includeProjection: Bool) throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let peer = try testPeer(at: endpoint) { request in
@@ -239,14 +240,14 @@ struct InventoryProjectionTests {
     }
   }
 
-  @Test func responsesUseTheInventoryFrameLimit() throws {
+  @Test func `responses use the inventory frame limit`() throws {
     let endpoint = temporaryEndpoint()
     defer { try? FileManager.default.removeItem(at: endpoint.directory) }
     let app = String(repeating: "a", count: ServiceIPC.Socket.defaultFrameLimit)
     let oversized = String(repeating: "a", count: 1_048_576)
     let server = try ServiceIPC.Server(at: endpoint, projectInventory: { query, _ in
       .init(rows: [["app": .string(query == .windows(all: true) ? oversized : app)]])
-    }) { status }
+    }, status: { status })
     defer { server.stop() }
 
     let fields = ["app"]

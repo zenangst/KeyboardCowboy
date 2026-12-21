@@ -18,7 +18,7 @@ var linkerSettings: [LinkerSetting] {
   let packageDirectory = URL(filePath: #filePath).deletingLastPathComponent()
   let infoPlistPath = packageDirectory.appending(path: "Resources/Info.plist").path()
 
-  let settings: [LinkerSetting] = [
+  return [
     .unsafeFlags([
       "-Xlinker", "-sectcreate",
       "-Xlinker", "__TEXT",
@@ -27,8 +27,6 @@ var linkerSettings: [LinkerSetting] {
     ]),
     .unsafeFlags(["-Xlinker", "-interposable"], .when(configuration: .debug)),
   ]
-
-  return settings
 }
 
 let package = Package(

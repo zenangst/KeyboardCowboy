@@ -23,7 +23,7 @@ private func dockExecutor(_ send: @escaping @MainActor (DockAction) throws -> Vo
   ("showDesktop", "com.apple.showdesktop.awake"),
 ])
 @MainActor
-func dispatchesPersistedAction(rawValue: String, notification: String) async throws {
+func `dispatches persisted action`(rawValue: String, notification: String) async throws {
   let data = Data("\"\(rawValue)\"".utf8)
   let action = try JSONDecoder().decode(SystemCommand.Action.self, from: data)
   var calls: [DockAction] = []
@@ -35,7 +35,7 @@ func dispatchesPersistedAction(rawValue: String, notification: String) async thr
 }
 
 @Test @MainActor
-func propagatesDockError() async {
+func `propagates dock error`() async {
   var calls: [DockAction] = []
   let executor = dockExecutor {
     calls.append($0)
@@ -49,7 +49,7 @@ func propagatesDockError() async {
 }
 
 @Test @MainActor
-func cancellationPreventsInvocation() async {
+func `cancellation prevents invocation`() async {
   var calls: [DockAction] = []
   let executor = dockExecutor { calls.append($0) }
 
@@ -63,7 +63,7 @@ func cancellationPreventsInvocation() async {
 }
 
 @Test @MainActor
-func cancellationDuringInvocationDoesNotMaskCompletion() async throws {
+func `cancellation during invocation does not mask completion`() async throws {
   var calls: [DockAction] = []
   let executor = dockExecutor {
     calls.append($0)

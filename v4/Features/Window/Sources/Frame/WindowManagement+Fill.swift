@@ -19,7 +19,7 @@ public extension WindowManagement {
       displays: displays,
       padding: padding,
       using: accessibility,
-      expectedWindowID: expectedWindowID
+      expectedWindowID: expectedWindowID,
     )
     else { return nil }
 
@@ -63,7 +63,7 @@ public extension WindowManagement {
     in processIdentifier: pid_t, displays: [Display], padding: CGFloat, using accessibility: AccessibilitySystem.Client,
     expectedWindowID: CGWindowID? = nil,
     restoringFrom point: FillRestorePoint? = nil,
-  ) async throws -> (id: CGWindowID, request: PlacementRequest, frame: FrameResult)? {
+  ) async throws -> PlacementResult? {
     let fill = try FrameOperation.Fill(displays: displays, padding: padding)
     guard !displays.isEmpty else { return nil }
 
@@ -71,16 +71,15 @@ public extension WindowManagement {
       return try await placeIdentifiedFocusedWindow(
         in: processIdentifier,
         using: accessibility,
-        expectedWindowID: expectedWindowID
+        expectedWindowID: expectedWindowID,
       ) { id, original, onScreen in
         let launchDate = point == nil ? nil : NSRunningApplication(processIdentifier: processIdentifier)?.launchDate
         return fill.placement(
-          in: processIdentifier,
-          launchDate: launchDate,
+          in: (processIdentifier, launchDate),
           id: id,
           current: original,
           onScreen: onScreen,
-          point: point
+          point: point,
         )
       }
     } catch FramePlacementError.settlingTimedOut {

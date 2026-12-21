@@ -21,7 +21,7 @@ struct PlayerInteractionSimulationTests {
       name: "",
       isEnabled: true,
       kind: nil,
-      content: $0.element
+      content: $0.element,
     ) }
     return .init(id: "player", name: "", isEnabled: true, commands: rows, execution: "serial")
   }
@@ -31,45 +31,69 @@ struct PlayerInteractionSimulationTests {
           case let .uiElement(a) = workflow.commands[4].content,
           case let .uiElement(b) = workflow.commands[5].content else { Issue.record("Invalid fixture"); return }
 
+    let simulation = Scenario(fault: fault, enter: a.value, exit: b.value)
+    let done = Sim.simulate(workflow, observe: { description in
+      #expect(description == source.value)
+      return simulation.state
+    }, focusedHit: simulation.focusedHit, query: simulation.query, perform: simulation.perform)
+    #expect(done == success)
+    #expect(simulation.trace == expected)
+    if success || fault == "miss" {
+      #expect(simulation.hits == 6)
+      #expect(simulation.reads == [a.value, a.value, b.value, b.value])
+    }
+  }
+
+  private final class Scenario {
+    let fault: String
+    let enter, exit: String
     let player = Sim.Player(
       window: .init(id: 1, pid: 42, launchDate: Date(timeIntervalSince1970: 10)),
       document: UUID(),
       element: UUID(),
-      frame: CGRect(x: 100, y: 200, width: 640, height: 360)
+      frame: CGRect(x: 100, y: 200, width: 640, height: 360),
     )
-    var state = Sim.State(focusedPID: 42, players: [player])
-    if fault == "ambiguous" { state.players.append(player) }
+    var state: Sim.State
     var trace = [String](), reads = [String]()
     var hits = 0
     let firstID = UUID(), itemID = UUID()
-    let done = Sim.simulate(workflow, observe: { description in
-      #expect(description == source.value)
-      return state
-    }, focusedHit: { point in
+    init(fault: String, enter: String, exit: String) {
+      self.fault = fault
+      self.enter = enter
+      self.exit = exit
+      state = Sim.State(focusedPID: 42, players: [player])
+      if fault == "ambiguous" { state.players.append(player) }
+    }
+
+    func focusedHit(_ point: CGPoint) -> Sim.Player? {
       #expect(point == CGPoint(x: 105, y: 205))
       hits += 1
-      if fault == "cancelled" && hits == 6 { withUnsafeCurrentTask { $0?.cancel() } }
-      if fault == "hit" && hits == 6 { return nil }
-      if fault == "moved" && hits == 4 { state.players[0].frame.origin.x += 1 }
+      if fault == "cancelled", hits == 6 { withUnsafeCurrentTask { $0?.cancel() } }
+      if fault == "hit", hits == 6 { return nil }
+      if fault == "moved", hits == 4 { state.players[0].frame.origin.x += 1 }
       return player
-    }, query: { title in
+    }
+
+    func query(_ title: String) -> [Sim.Item]? {
       reads.append(title)
       if fault == "incomplete" { return nil }
-      if fault == "exitIncomplete" && reads.count == 4 { return nil }
-      if fault == "exitFocus" && title == b.value { state.focusedPID += 1 }
-      if fault == "exitOnly" && title == a.value || fault == "miss" { return [] }
+      if fault == "exitIncomplete", reads.count == 4 { return nil }
+      if fault == "exitFocus", title == exit { state.focusedPID += 1 }
+      if fault == "exitOnly" && title == enter || fault == "miss" { return [] }
       guard var menu = state.menu else { return [] }
 
-      if fault == "foreignItem" || (fault == "exitOwner" && title == b.value) { menu.owner.element = UUID() }
+      if fault == "foreignItem" || (fault == "exitOwner" && title == exit) { menu.owner.element = UUID() }
       let item = Sim.Item(
         element: fault == "unstable" ? UUID() : itemID,
         menu: menu,
         title: title,
         enabled: fault != "disabled",
-        pressable: fault != "unpressable"
+        pressable: fault != "unpressable",
       )
       return fault == "duplicate" || (fault == "exitDuplicate" && reads.count == 4) ? [item, item] : [item]
-    }, perform: { effect in
+    }
+
+    func perform(_ effect: Sim.Effect) -> Bool {
       switch effect {
       case let .focus(target):
         #expect(target == player)
@@ -78,34 +102,33 @@ struct PlayerInteractionSimulationTests {
       case let .click(token, target, point, right):
         #expect(target == player && point == CGPoint(x: 105, y: 205))
         trace.append(right ? "right" : "left")
-        if !right {
-          if fault == "focus" { state.focusedPID += 1 }
-          if fault == "relaunch" { state.players[0].window = .init(id: 1, pid: 42, launchDate: .distantFuture) }
-          return true
-        }
-        let previous = state.menu
-        state.menu = .init(
-          generation: previous == nil || fault == "reused" ? firstID : UUID(),
-          click: token,
-          owner: player
-        )
-        if fault == "staleClick", let previous { state.menu?.click = previous.click }
-        if fault == "foreignMenu" { state.menu?.owner.document = UUID() }
-        if fault == "rejected" { return false }
+        return click(token, right: right)
       case let .press(item):
-        trace.append(item.title == a.value ? "enter" : "exit")
+        trace.append(item.title == enter ? "enter" : "exit")
         if fault == "dismissed" { state.menu = nil }
         if fault == "replacement" { state.menu?.generation = UUID() }
         if fault == "lost" { state.players.removeAll() }
         if fault == "failedPress" { return false }
       }
       return true
-    })
-    #expect(done == success)
-    #expect(trace == expected)
-    if success || fault == "miss" {
-      #expect(hits == 6)
-      #expect(reads == [a.value, a.value, b.value, b.value])
+    }
+
+    private func click(_ token: UUID, right: Bool) -> Bool {
+      if !right {
+        if fault == "focus" { state.focusedPID += 1 }
+        if fault == "relaunch" { state.players[0].window = .init(id: 1, pid: 42, launchDate: .distantFuture) }
+        return true
+      }
+      let previous = state.menu
+      state.menu = .init(
+        generation: previous == nil || fault == "reused" ? firstID : UUID(),
+        click: token,
+        owner: player,
+      )
+      if fault == "staleClick", let previous { state.menu?.click = previous.click }
+      if fault == "foreignMenu" { state.menu?.owner.document = UUID() }
+      if fault == "rejected" { return false }
+      return true
     }
   }
 
@@ -136,7 +159,7 @@ struct PlayerInteractionSimulationTests {
     "exitIncomplete",
     "exitFocus",
     "exitOwner",
-    "exitDuplicate"
+    "exitDuplicate",
   ]
 
   @Test(arguments: scenarios)
@@ -182,7 +205,7 @@ struct PlayerInteractionSimulationTests {
       observe: { _ in Issue.record("Unexpected lookup"); return nil },
       focusedHit: { _ in nil },
       query: { _ in nil },
-      perform: { _ in false }
+      perform: { _ in false },
     ))
   }
 }

@@ -5,8 +5,8 @@ public extension ProcessSystem.Process {
 
     public var source: String {
       switch self {
-      case .shell(let string): string
-      case .headless(let string): string
+      case let .shell(string): string
+      case let .headless(string): string
       }
     }
   }

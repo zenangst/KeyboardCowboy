@@ -98,7 +98,7 @@ extension DetailSplit {
     private var chordFields: some View {
       Text(
         heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." :
-          "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified."
+          "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.",
       )
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -119,7 +119,7 @@ extension DetailSplit {
             keys: keys,
             layout: layout,
             keyCode: $chord.keyCode,
-            modifiers: $chord.modifiers
+            modifiers: $chord.modifiers,
           )
         }
       }
@@ -140,7 +140,7 @@ extension DetailSplit {
       Text(
         heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
           ? "Enter an exact bundle ID. A match consumes the keys; an unused prefix is replayed."
-          : "Keystrokes pass through. Leave the bundle ID blank for a global chain."
+          : "Keystrokes pass through. Leave the bundle ID blank for a global chain.",
       )
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -163,7 +163,7 @@ extension DetailSplit {
         leaderKey: !heldLeader && suppressesInput ? true : nil,
         heldLeader: heldLeader ? true : nil,
         minimumHoldMilliseconds: heldLeader && minimumHold != 0 ? minimumHold : nil,
-        allowRepeat: heldLeader && allowRepeat ? true : nil
+        allowRepeat: heldLeader && allowRepeat ? true : nil,
       )
     }
   }

@@ -18,7 +18,7 @@ extension KeyboardActivation {
 
     static func prepare(
       _ outputs: [Output],
-      poster: MachPortSystem.KeyboardEventPoster
+      poster: MachPortSystem.KeyboardEventPoster,
     ) throws -> (downs: [CGEvent], ups: [CGEvent]) {
       let downs = try outputs.map { try poster.createEvent(keyCode: $0.code, action: .down, flags: $0.flags) }
       let ups = try outputs.map { try poster.createEvent(keyCode: $0.code, action: .up, flags: $0.flags) }
@@ -37,13 +37,13 @@ extension KeyboardActivation {
           let layout = originalLayout, let playback = route.generatedKeyboardSequence?.layoutPlayback,
           let outputs = try? HostInput.resolveLayoutKeys(
             playback,
-            lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) }
+            lookup: { layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
           ),
           let flags = Self.signature(for: event)?.flags, let launchDate = target.launchDate else { return false }
 
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: event.eventSource,
-      syntheticSignature: Self.syntheticSignature
+      syntheticSignature: Self.syntheticSignature,
     )
     let delivery = playbackDelivery()
     guard let edges = try? PlaybackEdges.prepare(outputs, poster: poster), frontmost() == target else { return false }
@@ -55,7 +55,7 @@ extension KeyboardActivation {
       flags: flags,
       delivery: delivery,
       outputs: outputs,
-      ups: edges.ups
+      ups: edges.ups,
     )
     edges.downs.forEach { postPlaybackEvent($0, target, delivery) }
     RunDiagnostics.active?.record("playback pressed")
@@ -87,7 +87,7 @@ extension KeyboardActivation {
 
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: event.eventSource,
-      syntheticSignature: Self.syntheticSignature
+      syntheticSignature: Self.syntheticSignature,
     )
     guard let downs = try? held.outputs
       .map({ try poster.createEvent(keyCode: $0.code, action: .down, flags: $0.flags) }) else { return true }

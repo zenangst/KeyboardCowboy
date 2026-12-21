@@ -30,7 +30,7 @@ import Testing
 }
 
 @MainActor
-@Test func keyboardSequenceRoutesWithoutSuppressingAndIgnoresRepeatsAndServiceEvents() throws {
+@Test func `keyboard sequence routes without suppressing and ignores repeats and service events`() throws {
   let fn = CGEventFlags.maskSecondaryFn
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: fn.rawValue)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: fn.rawValue)
@@ -43,7 +43,7 @@ import Testing
     _ signature: KeyboardTriggers.Signature,
     at time: Int,
     repeat isRepeat: Bool = false,
-    synthetic: Bool = false
+    synthetic: Bool = false,
   ) throws {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: signature.keyCode, keyDown: true))
     event.flags = .init(rawValue: signature.flags)
@@ -51,12 +51,13 @@ import Testing
     event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
     if synthetic { event.setIntegerValueField(.eventSourceUserData, value: KeyboardActivation.syntheticSignature) }
     let forwarded = router.route(event, type: .keyDown) { event in
-      KeyboardActivation.route(event, remap: { _ in true }) { raw in
-        if let chord = KeyboardActivation.signature(for: raw),
-           let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture") {
-          matches.append(match)
-        }
-      } ? .passThrough : .suppress
+      KeyboardActivation.route(event, remap: { _ in true }, match: { raw in
+        guard let chord = KeyboardActivation.signature(for: raw),
+              let match = session.receive(chord, at: .milliseconds(time), pid: 42, bundleID: "com.example.fixture")
+        else { return }
+
+        matches.append(match)
+      }) ? .passThrough : .suppress
     }
     #expect(forwarded === event)
   }
@@ -74,7 +75,7 @@ import Testing
 }
 
 @MainActor
-@Test func keyboardSequenceInvalidatesOnMismatchAppChangeOrReload() {
+@Test func `keyboard sequence invalidates on mismatch app change or reload`() {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   let single = KeyboardTriggers.Signature(keyCode: 7, flags: 1)
@@ -99,7 +100,7 @@ import Testing
 }
 
 @MainActor
-@Test func matchedLeaderConsumesBothPhysicalKeyPairsAndDoesNotReplay() {
+@Test func `matched leader consumes both physical key pairs and does not replay`() {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   var matcher = KeyboardActivation.MatchingSession(rules: [
@@ -126,7 +127,7 @@ import Testing
 }
 
 @MainActor
-@Test func aConsumingSingleChordDoesNotDiscardAnUnmatchedLeader() {
+@Test func `a consuming single chord does not discard an unmatched leader`() {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   let single = KeyboardTriggers.Signature(keyCode: 7, flags: 1)
@@ -146,7 +147,7 @@ import Testing
 }
 
 @MainActor
-@Test func leaderMismatchOrExpiryReturnsAPrefixOnceAndDrainsUnreleasedKeys() {
+@Test func `leader mismatch or expiry returns A prefix once and drains unreleased keys`() {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   let wrong = KeyboardTriggers.Signature(keyCode: 7, flags: 1)
@@ -173,7 +174,7 @@ import Testing
 }
 
 @MainActor
-@Test func clearingPendingLeaderDoesNotForwardItsPhysicalReleaseAfterReload() {
+@Test func `clearing pending leader does not forward its physical release after reload`() {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   var matcher = KeyboardActivation.MatchingSession(rules: [
@@ -195,7 +196,7 @@ import Testing
 
 @Test(arguments: [true, false])
 @MainActor
-func threeChordSequenceDoesNotRunUntilItCompletes(suppresses: Bool) {
+func `three chord sequence does not run until it completes`(suppresses: Bool) {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   let third = KeyboardTriggers.Signature(keyCode: 2, flags: 1)
@@ -221,7 +222,7 @@ func threeChordSequenceDoesNotRunUntilItCompletes(suppresses: Bool) {
 
 @Test(arguments: ["mismatch", "restart", "timeout", "reload"])
 @MainActor
-func interruptedLeaderChainReplaysAllBufferedChordsInOrder(interruption: String) {
+func `interrupted leader chain replays all buffered chords in order`(interruption: String) {
   let first = KeyboardTriggers.Signature(keyCode: 12, flags: 1)
   let second = KeyboardTriggers.Signature(keyCode: 1, flags: 1)
   let third = KeyboardTriggers.Signature(keyCode: 2, flags: 1)

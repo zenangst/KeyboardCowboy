@@ -5,7 +5,7 @@ import WindowFeature
 
 private typealias Action = WindowFeature.Window.Tiling.Action
 
-@Test func appFocusKeepsItsLegacyCountRules() {
+@Test func `app focus keeps its legacy count rules`() {
   let cases: [(Action, [Action])] = [
     (.arrangeLeftRight, [.fill, .fill, .arrangeLeftRight, .arrangeLeftRight]),
     (.arrangeRightLeft, [.fill, .fill, .arrangeRightLeft, .arrangeRightLeft]),
@@ -28,7 +28,7 @@ private typealias Action = WindowFeature.Window.Tiling.Action
   }
 }
 
-@Test func dynamicQuartersUsesTheFirstWindowAndItsDisplay() {
+@Test func `dynamic quarters uses the first window and its display`() {
   let display = CGRect(x: -1000, y: 200, width: 1000, height: 800)
   let left = AppFocus.Window(id: 1, owner: 42, frame: CGRect(x: -1000, y: 200, width: 500, height: 800))
   let right = AppFocus.Window(id: 2, owner: 42, frame: CGRect(x: -500, y: 200, width: 500, height: 800))
@@ -40,7 +40,7 @@ private typealias Action = WindowFeature.Window.Tiling.Action
   #expect(AppFocus.layout(.arrangeDynamicQuarters, windows: [left, right], snapshot: .init(frontmost: nil)) == .fill)
 }
 
-@Test func dynamicQuartersRecognizesExistingTilesAfterTheMarginChanges() {
+@Test func `dynamic quarters recognizes existing tiles after the margin changes`() {
   let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
   let flushLeft = AppFocus.Window(id: 1, owner: 42, frame: CGRect(x: 0, y: 0, width: 500, height: 800))
   let insetLeft = AppFocus.Window(id: 2, owner: 42, frame: CGRect(x: 8, y: 8, width: 488, height: 784))
@@ -49,7 +49,7 @@ private typealias Action = WindowFeature.Window.Tiling.Action
     .arrangeDynamicQuarters, windows: [flushLeft, peer], snapshot: .init(
       frontmost: nil,
       displays: [display],
-      tilingMargin: 8
+      tilingMargin: 8,
     ),
   ) == .arrangeLeftRight)
   #expect(AppFocus.layout(

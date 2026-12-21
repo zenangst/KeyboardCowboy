@@ -19,7 +19,7 @@ struct ServiceInlineShellTests {
     #"echo "`printf '%s' '$FILEPATH'`""#,
   ])
   func `only the saved CLI route runs exact approved inline source and it does not record Repeat Last`(
-    literal: String
+    literal: String,
   ) async throws {
     let pathSource = literal == Fixture.explicitPath
     let fixture = try await Fixture(source: literal, pathSource: pathSource)
@@ -47,6 +47,17 @@ struct ServiceInlineShellTests {
     defer { runner.stop() }
     runner.loadConfiguration(fixture.document)
 
+    try await verifyServiceInlineShell(fixture: fixture, runner: runner)
+    #expect(dispatches == 0)
+    #expect(try await runner.run("child", cliLocation: fixture.location) == .succeeded)
+    #expect(try await runner.run("repeat", cliLocation: fixture.location) == .noOp)
+    #expect(dispatches == 1)
+  }
+
+  private func verifyServiceInlineShell(
+    fixture: ServiceInlineShellTests.Fixture,
+    runner: ServiceRunner,
+  ) async throws {
     await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) {
       try await runner.run("child", cliLocation: fixture.location)
     }
@@ -71,10 +82,6 @@ struct ServiceInlineShellTests {
         try await runner.run("child", origin: origin, cliLocation: fixture.location)
       }
     }
-    #expect(dispatches == 0)
-    #expect(try await runner.run("child", cliLocation: fixture.location) == .succeeded)
-    #expect(try await runner.run("repeat", cliLocation: fixture.location) == .noOp)
-    #expect(dispatches == 1)
   }
 
   @Test func `preflight checks all enabled shells against their owner before any effect`() async throws {
@@ -169,7 +176,8 @@ struct ServiceInlineShellTests {
     _ inline: @escaping @Sendable (String) throws -> String?,
     legacyDirect: (@Sendable (String) throws -> String?)? = nil,
     reviewedShellFile: @escaping @Sendable ([String]) throws -> String? = { _ in
-      Issue.record("Unexpected executable-file route"); return nil },
+      Issue.record("Unexpected executable-file route"); return nil
+    },
   ) -> ScriptCommandDispatcher {
     ScriptCommandDispatcher(routes: .init(
       appleScriptInline: { _, _ in Issue.record("Unexpected AppleScript route"); return nil },
@@ -196,10 +204,8 @@ struct ServiceInlineShellTests {
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
-      let sourceJSON = try String(
-        decoding: JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]]),
-        as: UTF8.self
-      )
+      let encoded = try JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]])
+      let sourceJSON = try #require(String(data: encoded, encoding: .utf8))
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"shells","name":"Shells","workflows":[
         {"id":"child","name":"Child","commands":[

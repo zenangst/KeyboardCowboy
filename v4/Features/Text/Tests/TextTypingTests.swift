@@ -2,13 +2,13 @@ import Carbon
 import Testing
 import TextFeature
 
-@Test @MainActor func typingResolvesInOrderAndPostsGraphemes() async throws {
+@Test @MainActor func `typing resolves in order and posts graphemes`() async throws {
   var log: [String] = []
   let typing = TextTyping(
     lookup: { text, flags, display in
       log.append("lookup:\(text):\(flags.rawValue):\(display)")
-      if text == "é" && flags == [.option, .shift] && display { return 12 }
-      if text == "x" && !display { return 7 }
+      if text == "é", flags == [.option, .shift], display { return 12 }
+      if text == "x", !display { return 7 }
       return nil
     },
     post: { code, event, flags in log.append("post:\(code):\(event):\(flags.rawValue)") },
@@ -27,7 +27,7 @@ import TextFeature
   ])
 }
 
-@Test @MainActor func typingStopsOnPostFailure() async {
+@Test @MainActor func `typing stops on post failure`() async {
   enum Failure: Error { case post }
   var log: [String] = []
   let typing = TextTyping(lookup: { _, _, _ in 1 }, post: { _, _, _ in
@@ -40,39 +40,41 @@ import TextFeature
   #expect(log == ["a", "post"])
 }
 
-@Test @MainActor func typingEmptyInputIsNoOp() async throws {
+@Test @MainActor func `typing empty input is no op`() async throws {
   var called = false
   let typing = TextTyping(
     lookup: { _, _, _ in called = true; return nil },
     post: { _, _, _ in called = true },
-    observeReturn: { called = true }
+    observeReturn: { called = true },
   )
   try await typing.run(TextExecution(input: "", mode: .typing, actions: [.insertEnter]))
   #expect(!called)
 }
 
-@Test(arguments: 0 ..< 5) @MainActor func typingStopsAtFirstMatchingLookup(matchIndex: Int) async throws {
+@Test(arguments: 0 ..< 5) @MainActor func `typing stops at first matching lookup`(matchIndex: Int) async throws {
   let attempts: [(TextTyping.Modifiers, Bool)] = [
     ([], true), (.shift, true), (.option, true), ([.option, .shift], true), ([], false),
   ]
   var lookups: [(TextTyping.Modifiers, Bool)] = []
-  var posts: [(Int, TextTyping.KeyEvent, TextTyping.Modifiers)] = []
+  var posts: [TextTyping.KeyEvent] = []
   let typing = TextTyping(lookup: { _, modifiers, display in
     lookups.append((modifiers, display))
     return lookups.count - 1 == matchIndex ? 42 : nil
-  }, post: { posts.append(($0, $1, $2)) })
+  }, post: { code, event, modifiers in
+    #expect(code == 42)
+    #expect(modifiers == attempts[matchIndex].0)
+    posts.append(event)
+  })
   try await typing.run(TextExecution(input: "a", mode: .typing))
   #expect(lookups.count == matchIndex + 1)
   for (index, lookup) in lookups.enumerated() {
     #expect(lookup.0 == attempts[index].0)
     #expect(lookup.1 == attempts[index].1)
   }
-  #expect(posts.count == 2)
-  #expect(posts[0].0 == 42 && posts[0].1 == .down && posts[0].2 == attempts[matchIndex].0)
-  #expect(posts[1].0 == 42 && posts[1].1 == .up && posts[1].2 == attempts[matchIndex].0)
+  #expect(posts == [.down, .up])
 }
 
-@Test @MainActor func typingHandlesNewlinesAndCombinedCharacters() async throws {
+@Test @MainActor func `typing handles newlines and combined characters`() async throws {
   var observed: [String] = []
   var lookedUp: [String] = []
   var codes: [Int] = []
@@ -86,7 +88,7 @@ import TextFeature
   #expect(codes == [kVK_Return, kVK_Return, kVK_Return, kVK_Return, kVK_Return, kVK_Return, 7, 7])
 }
 
-@Test @MainActor func typingKeyUpFailureStopsBeforeNextCharacter() async {
+@Test @MainActor func `typing key up failure stops before next character`() async {
   enum Failure: Error { case post }
   var log: [String] = []
   let typing = TextTyping(lookup: { _, _, _ in 1 }, post: { _, event, _ in

@@ -28,8 +28,8 @@ public extension MenuBar {
   }
 }
 
+@MainActor
 extension MenuBar {
-  @MainActor
   static func execute(
     _ command: Command.MenuBar,
     workspace: Workspace,
@@ -54,26 +54,10 @@ extension MenuBar {
           try Task.checkCancellation()
           throw error
         }
-        // Bound registration polling separately from the workspace launch request.
-        let deadline = now() + .seconds(1)
-        while true {
-          try Task.checkCancellation()
-          let instant = now()
-          guard instant < deadline else { throw TargetError.launchRegistrationTimedOut }
-
-          if let running = workspace.firstRunning(application.bundleIdentifier) {
-            pid = running
-            break
-          }
-          try await sleep(min(instant + .milliseconds(100), deadline))
-        }
+        pid = try await registeredPID(application.bundleIdentifier, workspace: workspace, now: now, sleep: sleep)
       }
 
-      try Task.checkCancellation()
-      if workspace.frontmost() != pid {
-        try Task.checkCancellation()
-        guard workspace.activate(pid) else { throw TargetError.activationFailed(processIdentifier: pid) }
-      }
+      try activateIfNeeded(pid, workspace: workspace)
     } else {
       guard let frontmost = workspace.frontmost() else { throw TargetError.frontmostApplicationUnavailable }
 
@@ -94,6 +78,32 @@ extension MenuBar {
         try Task.checkCancellation()
         guard now() < deadline else { throw failure.underlying }
       }
+    }
+  }
+
+  private static func activateIfNeeded(_ pid: Int32, workspace: Workspace) throws {
+    try Task.checkCancellation()
+    if workspace.frontmost() != pid {
+      try Task.checkCancellation()
+      guard workspace.activate(pid) else { throw TargetError.activationFailed(processIdentifier: pid) }
+    }
+  }
+
+  private static func registeredPID(
+    _ identifier: String, workspace: Workspace, now: () -> ContinuousClock.Instant,
+    sleep: @MainActor (ContinuousClock.Instant) async throws -> Void,
+  ) async throws -> Int32 {
+    // Bound registration polling separately from the workspace launch request.
+    let deadline = now() + .seconds(1)
+    while true {
+      try Task.checkCancellation()
+      let instant = now()
+      guard instant < deadline else { throw TargetError.launchRegistrationTimedOut }
+
+      if let running = workspace.firstRunning(identifier) {
+        return running
+      }
+      try await sleep(min(instant + .milliseconds(100), deadline))
     }
   }
 }

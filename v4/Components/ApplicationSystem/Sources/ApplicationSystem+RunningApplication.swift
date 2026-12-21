@@ -7,7 +7,7 @@ public extension ApplicationSystem {
     public enum Mode: Sendable {
       case production(NSRunningApplication)
       #if DEBUG
-      case testing(BundleIdentifier?)
+        case testing(BundleIdentifier?)
       #endif
     }
 
@@ -15,46 +15,46 @@ public extension ApplicationSystem {
 
     public var bundleURL: URL? {
       switch mode {
-      case .production(let application): application.bundleURL
+      case let .production(application): application.bundleURL
       #if DEBUG
-      case .testing: Testing.mock.bundleURL
+        case .testing: Testing.mock.bundleURL
       #endif
       }
     }
 
     public var bundleIdentifier: BundleIdentifier? {
       switch mode {
-      case .production(let application):
+      case let .production(application):
         application.bundleIdentifier.map(BundleIdentifier.init)
       #if DEBUG
-      case .testing(let bundleIdentifier): bundleIdentifier ?? Testing.mock.bundleIdentifier
+        case let .testing(bundleIdentifier): bundleIdentifier ?? Testing.mock.bundleIdentifier
       #endif
       }
     }
 
     public var isFinishedLaunching: Bool {
       switch mode {
-      case .production(let application): application.isFinishedLaunching
+      case let .production(application): application.isFinishedLaunching
       #if DEBUG
-      case .testing: Testing.mock.isFinishedLaunching()
+        case .testing: Testing.mock.isFinishedLaunching()
       #endif
       }
     }
 
     public var isHidden: Bool {
       switch mode {
-      case .production(let application): application.isHidden
+      case let .production(application): application.isHidden
       #if DEBUG
-      case .testing: Testing.mock.isHidden
+        case .testing: Testing.mock.isHidden
       #endif
       }
     }
 
     public var isTerminated: Bool {
       switch mode {
-      case .production(let application): application.isTerminated
+      case let .production(application): application.isTerminated
       #if DEBUG
-      case .testing: Testing.mock.onIsTerminated?(self) ?? Testing.mock.isTerminated
+        case .testing: Testing.mock.onIsTerminated?(self) ?? Testing.mock.isTerminated
       #endif
       }
     }
@@ -65,11 +65,11 @@ public extension ApplicationSystem {
 
     public func isSameApplication(as other: RunningApplication) -> Bool {
       switch (mode, other.mode) {
-      case (.production(let application), .production(let otherApplication)):
+      case let (.production(application), .production(otherApplication)):
         application == otherApplication
       #if DEBUG
-      case (.testing, .testing): self === other
-      default: false
+        case (.testing, .testing): self === other
+        default: false
       #endif
       }
     }
@@ -77,11 +77,11 @@ public extension ApplicationSystem {
     @discardableResult
     public func activate(options: NSApplication.ActivationOptions = []) -> Bool {
       switch mode {
-      case .production(let app):
+      case let .production(app):
         app.activate(options: options)
       #if DEBUG
-      case .testing:
-        Testing.mock.onActivate?(self, options) ?? Testing.mock.activate(options)
+        case .testing:
+          Testing.mock.onActivate?(self, options) ?? Testing.mock.activate(options)
       #endif
       }
     }
@@ -92,12 +92,12 @@ public extension ApplicationSystem {
       options: NSApplication.ActivationOptions = [],
     ) -> Bool {
       switch (mode, fromApplication.mode) {
-      case (.production(let app), .production(let fromApp)):
+      case let (.production(app), .production(fromApp)):
         app.activate(from: fromApp, options: options)
       #if DEBUG
-      case (.testing, .testing):
-        Testing.mock.activateFrom(fromApplication, options)
-      default: false
+        case (.testing, .testing):
+          Testing.mock.activateFrom(fromApplication, options)
+        default: false
       #endif
       }
     }
@@ -105,9 +105,9 @@ public extension ApplicationSystem {
     @discardableResult
     public func hide() -> Bool {
       switch mode {
-      case .production(let application): application.hide()
+      case let .production(application): application.hide()
       #if DEBUG
-      case .testing: Testing.mock.onHide?(self) ?? Testing.mock.hide
+        case .testing: Testing.mock.onHide?(self) ?? Testing.mock.hide
       #endif
       }
     }
@@ -115,9 +115,9 @@ public extension ApplicationSystem {
     @discardableResult
     public func terminate() -> Bool {
       switch mode {
-      case .production(let application): application.terminate()
+      case let .production(application): application.terminate()
       #if DEBUG
-      case .testing: Testing.mock.onTerminate?(self) ?? Testing.mock.terminate
+        case .testing: Testing.mock.onTerminate?(self) ?? Testing.mock.terminate
       #endif
       }
     }
@@ -125,16 +125,18 @@ public extension ApplicationSystem {
     @discardableResult
     public func unhide() -> Bool {
       switch mode {
-      case .production(let application): application.unhide()
+      case let .production(application): application.unhide()
       #if DEBUG
-      case .testing: Testing.mock.onUnhide?(self) ?? Testing.mock.unhide
+        case .testing: Testing.mock.onUnhide?(self) ?? Testing.mock.unhide
       #endif
       }
     }
 
-    public static func application(with bundleIdentifier: ApplicationSystem.BundleIdentifier,
-                                   env: RuntimeEnvironment.Mode) -> RunningApplication? {
-      Self.runningApplications(with: bundleIdentifier, env: env).first
+    public static func application(
+      with bundleIdentifier: ApplicationSystem.BundleIdentifier,
+      env: RuntimeEnvironment.Mode,
+    ) -> RunningApplication? {
+      runningApplications(with: bundleIdentifier, env: env).first
     }
 
     private static func runningApplications(
@@ -146,9 +148,9 @@ public extension ApplicationSystem {
         Cocoa.NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier.value)
           .map { RunningApplication(.production($0)) }
       #if DEBUG
-      case .testing:
-        Testing.mock.runningApplicationsLookup?(bundleIdentifier)
-          ?? Testing.mock.runningApplications.filter { $0.bundleIdentifier == bundleIdentifier }
+        case .testing:
+          Testing.mock.runningApplicationsLookup?(bundleIdentifier)
+            ?? Testing.mock.runningApplications.filter { $0.bundleIdentifier == bundleIdentifier }
       #endif
       }
     }

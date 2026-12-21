@@ -12,7 +12,7 @@ let package = Package(
     .testTarget(
       name: "InputSourceFeatureTests",
       dependencies: ["InputSourceFeature", "InputSourceSystem"],
-      path: "Tests"
+      path: "Tests",
     ),
   ],
 )

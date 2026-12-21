@@ -104,36 +104,9 @@ public extension Workspaces {
       if steps.isEmpty, input.stageManagerEnabled { return .emptyStage }
 
       do {
-        var awaitedApplications = Set<String>()
-        for (index, step) in steps.enumerated() {
-          try Task.checkCancellation()
-          if case let .tiling(tiling) = step {
-            if !returning { try await runTiling(tiling, parentSnapshot) }
-          } else {
-            let snapshot = try await captureSnapshot()
-            try Task.checkCancellation()
-            try await runChild(step, snapshot)
-            try Task.checkCancellation()
-            if case let .application(application) = step, application.modifiers.contains(.waitForAppToLaunch) {
-              awaitedApplications.insert(application.application.bundleIdentifier)
-            }
-            if index == steps.count - 1, let readFocusState {
-              try await sleep(.milliseconds(50))
-              try Task.checkCancellation()
-              if let fallback = workspace.focusFallback(
-                catalog: input.catalog, state: readFocusState(), awaitedApplications: awaitedApplications,
-              ) {
-                let freshSnapshot = try await captureSnapshot()
-                try Task.checkCancellation()
-                try await runChild(fallback, freshSnapshot)
-                try Task.checkCancellation()
-              }
-            }
-            if case let .hideAllApps(_, delay?) = step, delay > 0 {
-              try await sleep(.milliseconds(delay))
-            }
-          }
-        }
+        try await runSteps(
+          steps, workspace: workspace, input: input, parentSnapshot: parentSnapshot, returning: returning,
+        )
         try Task.checkCancellation()
       } catch {
         if error is CancellationError || Task.isCancelled {
@@ -156,6 +129,54 @@ public extension Workspaces {
         }
       }
       return .completed
+    }
+
+    private func runSteps(
+      _ steps: [Step], workspace: SavedWorkspace, input: ActivationInput, parentSnapshot: Snapshot, returning: Bool,
+    ) async throws {
+      var awaitedApplications = Set<String>()
+      for (index, step) in steps.enumerated() {
+        try Task.checkCancellation()
+        if case let .tiling(tiling) = step {
+          if !returning { try await runTiling(tiling, parentSnapshot) }
+          continue
+        }
+        let snapshot = try await captureSnapshot()
+        try Task.checkCancellation()
+        try await runChild(step, snapshot)
+        try Task.checkCancellation()
+        recordAwaitedApplication(step, into: &awaitedApplications)
+        if index == steps.count - 1 {
+          try await runFocusFallback(workspace, input: input, awaitedApplications: awaitedApplications)
+        }
+        if case let .hideAllApps(_, delay?) = step, delay > 0 {
+          try await sleep(.milliseconds(delay))
+        }
+      }
+    }
+
+    private func recordAwaitedApplication(_ step: Step, into applications: inout Set<String>) {
+      guard case let .application(application) = step,
+            application.modifiers.contains(.waitForAppToLaunch) else { return }
+
+      applications.insert(application.application.bundleIdentifier)
+    }
+
+    private func runFocusFallback(
+      _ workspace: SavedWorkspace, input: ActivationInput, awaitedApplications: Set<String>,
+    ) async throws {
+      guard let readFocusState else { return }
+
+      try await sleep(.milliseconds(50))
+      try Task.checkCancellation()
+      guard let fallback = workspace.focusFallback(
+        catalog: input.catalog, state: readFocusState(), awaitedApplications: awaitedApplications,
+      ) else { return }
+
+      let snapshot = try await captureSnapshot()
+      try Task.checkCancellation()
+      try await runChild(fallback, snapshot)
+      try Task.checkCancellation()
     }
   }
 }

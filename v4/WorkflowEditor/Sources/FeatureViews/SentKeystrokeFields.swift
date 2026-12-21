@@ -48,7 +48,7 @@ struct SentKeystrokeFields: View {
       .map(UInt16.init)
       .filter { Sequence.Key(keyCode: $0).isValid && (layout == nil || EditorShortcutBadge.keyLegend(
         $0,
-        layout: layout
+        layout: layout,
       ) != nil) }
       .sorted { keyName($0).localizedStandardCompare(keyName($1)) == .orderedAscending }
   }

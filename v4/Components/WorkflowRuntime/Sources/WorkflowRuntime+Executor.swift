@@ -37,7 +37,7 @@ public extension WorkflowRuntime {
       sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
       dispatchingNested: @escaping NestedDispatch,
     ) {
-      self.dispatch = dispatchingNested
+      dispatch = dispatchingNested
       self.failurePolicy = failurePolicy
       self.sleep = sleep
     }
@@ -82,13 +82,7 @@ public extension WorkflowRuntime {
             )
           })
           try Task.checkCancellation()
-          context.snapshot = result.snapshot
-          if let variables = result.variables {
-            context.variables = variables
-          }
-          if let name = step.metadata.variableName {
-            context.variables[name] = result.output
-          }
+          context.apply(result, variable: step.metadata.variableName)
           outcomes.append(.succeeded(commandID: step.metadata.id, output: result.output))
         } catch is CancellationError {
           throw CancellationError()
@@ -98,27 +92,17 @@ public extension WorkflowRuntime {
           if let childFailure { context = childFailure.context }
           let cause = childFailure?.cause ?? error
           if policy == .delayAfterSuccessAndAbortOnFailure || failurePolicy(step, cause, lane) == .abort {
-            if forwardsPartialContext {
-              let completed = outcomes.compactMap { outcome -> String? in
-                guard case let .succeeded(id, _) = outcome else { return nil }
+            guard forwardsPartialContext else { throw cause }
 
-                return id
-              }
-              throw SharedChildFailure(
-                context: context, cause: cause,
-                completedStepIDs: completed + (childFailure?.completedStepIDs ?? []),
-                failedStepID: childFailure?.failedStepID ?? step.metadata.id,
-              )
-            }
-            throw cause
+            throw sharedFailure(error, step: step, context: context, outcomes: outcomes)
           }
           outcomes.append(.failed(commandID: step.metadata.id, error: cause))
           terminalOutcome = .failed(stepID: step.metadata.id)
         }
         try Task.checkCancellation()
         // Ignore nonpositive or unrepresentable delays.
-        if lane == .serial || policy == .delayAfterSuccessAndAbortOnFailure,
-           let delay = step.metadata.delay, delay > 0, delay < Double(Int64.max) {
+        let usesDelay = lane == .serial || policy == .delayAfterSuccessAndAbortOnFailure
+        if usesDelay, let delay = step.metadata.delay, delay > 0, delay < Double(Int64.max) {
           try await sleep(.milliseconds(delay))
           try Task.checkCancellation()
         }
@@ -128,5 +112,29 @@ public extension WorkflowRuntime {
         diagnostics: .init(workflowID: request.workflowID, terminalOutcome: terminalOutcome),
       )
     }
+
+    private func sharedFailure(
+      _ error: any Error, step: Step<Payload>, context: Context<Snapshot>, outcomes: [Outcome],
+    ) -> SharedChildFailure<Snapshot> {
+      let child = error as? SharedChildFailure<Snapshot>
+      let completed = outcomes.compactMap { outcome -> String? in
+        guard case let .succeeded(id, _) = outcome else { return nil }
+
+        return id
+      }
+      return SharedChildFailure(
+        context: context, cause: child?.cause ?? error,
+        completedStepIDs: completed + (child?.completedStepIDs ?? []),
+        failedStepID: child?.failedStepID ?? step.metadata.id,
+      )
+    }
+  }
+}
+
+private extension WorkflowRuntime.Context {
+  mutating func apply(_ result: WorkflowRuntime.CommandResult<Snapshot>, variable: String?) {
+    snapshot = result.snapshot
+    if let updated = result.variables { variables = updated }
+    if let variable { variables[variable] = result.output }
   }
 }

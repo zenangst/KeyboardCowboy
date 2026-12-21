@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Renders an optional collection without owning layout or selection.
-struct ContentList<Items: RandomAccessCollection, Row: View, NoSource: View, Empty: View>: View
-  where Items.Element: Identifiable {
+struct ContentList<
+  Items: RandomAccessCollection, Row: View, NoSource: View, Empty: View,
+>: View where Items.Element: Identifiable {
   private let items: Items?
   private let row: (Items.Element) -> Row
   private let noSource: () -> NoSource

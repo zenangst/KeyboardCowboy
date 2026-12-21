@@ -35,9 +35,10 @@ extension Operation {
       do {
         try raise(target)
         return .raised
-      } catch let failure as AccessibilitySystem.Failure
-        where failure.operation == kAXRaiseAction
-        && (failure.kind == .actionUnsupported || failure.kind == .attributeUnsupported) {
+      } catch let failure as AccessibilitySystem.Failure {
+        guard failure.operation == kAXRaiseAction,
+              failure.kind == .actionUnsupported || failure.kind == .attributeUnsupported else { throw failure }
+
         // Some windows advertise AXRaise but reject it when invoked.
         guard try identity(target) == id, try isCurrent() else { return .stale }
 

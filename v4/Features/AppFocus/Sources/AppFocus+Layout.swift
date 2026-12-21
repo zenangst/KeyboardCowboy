@@ -26,7 +26,7 @@ extension AppFocus {
       return WindowFeature.Window.Tiling.resolvedAction(
         action,
         eligibleWindowCount: count,
-        dynamicSide: preferLeft ? .left : .right
+        dynamicSide: preferLeft ? .left : .right,
       )
     default:
       return WindowFeature.Window.Tiling.resolvedAction(action, eligibleWindowCount: count)

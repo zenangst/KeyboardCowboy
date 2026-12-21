@@ -274,21 +274,21 @@ private final class NamedTargetFixture {
       application: .init(
         bundleIdentifier: "com.example.editor",
         bundleName: "Editor",
-        path: "/Applications/Editor.app"
+        path: "/Applications/Editor.app",
       ),
       tokens: [.menuItem(name: "File"), .menuItem(name: "Close")],
     )
     return try await MenuBar.executeManualInNamedApplication(
-      command, running: { identifier in
-        #expect(identifier == "com.example.editor")
-        return self.running
-      },
-      frontmost: { MainActor.assumeIsolated { self.frontmost } },
-      activate: { target in
-        #expect(target == self.target)
-        self.events.append(.activate)
-        return self.activationAccepted
-      },
+      command, workspace: .init(running: { identifier in
+                                  #expect(identifier == "com.example.editor")
+                                  return self.running
+                                },
+                                frontmost: { MainActor.assumeIsolated { self.frontmost } },
+                                activate: { target in
+                                  #expect(target == self.target)
+                                  self.events.append(.activate)
+                                  return self.activationAccepted
+                                }),
       now: { self.instant },
       sleep: { until in
         self.events.append(.sleep)

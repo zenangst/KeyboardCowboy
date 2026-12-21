@@ -3,12 +3,12 @@ import Foundation
 @testable import ServiceApp
 import Testing
 
-@Test func dragDiagnosticRolesExcludeApplicationDefinedStrings() {
+@Test func `drag diagnostic roles exclude application defined strings`() {
   #expect(WindowFocusTarget.diagnosticRole("AXTextArea") == "AXTextArea")
   #expect(WindowFocusTarget.diagnosticRole("AXGroup: private title") == "other")
 }
 
-@Test func gestureDragRejectsControlsAndActionableGroups() {
+@Test func `gesture drag rejects controls and actionable groups`() {
   #expect(WindowFocusTarget.isDragBackground(role: "AXGroup", actions: []))
   #expect(WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["AXShowMenu", "AXScrollToVisible"]))
   #expect(!WindowFocusTarget.isDragBackground(role: "AXGroup", actions: ["AXScrollToVisible", "AXPress"]))
@@ -18,13 +18,13 @@ import Testing
   #expect(!WindowFocusTarget.isDragBackground(role: "AXTextField", actions: []))
 }
 
-@Test func previousAppTracksDistinctActivationsWithoutWindowHistory() {
+@Test func `previous app tracks distinct activations without window history`() {
   var history = PreviousWindowFocus.ApplicationHistory()
   let editor = PreviousWindowFocus.ApplicationHistory.Entry(bundleID: "com.example.editor", pid: 11, launchDate: Date())
   let browser = PreviousWindowFocus.ApplicationHistory.Entry(
     bundleID: "com.example.browser",
     pid: 22,
-    launchDate: Date()
+    launchDate: Date(),
   )
   #expect(history.previous == nil)
   history.record(editor)
@@ -59,7 +59,7 @@ import Testing
   #expect(history.previous != origin)
 }
 
-@Test func previousWindowHistoryTogglesBetweenDistinctWindowsInTheSameApp() {
+@Test func `previous window history toggles between distinct windows in the same app`() {
   let launch = Date()
   let a = PreviousWindowFocus.Window(id: 10, pid: 42, launchDate: launch)
   let b = PreviousWindowFocus.Window(id: 11, pid: 42, launchDate: launch)
@@ -83,7 +83,7 @@ func `undated window identity requires the captured running application`() throw
   #expect(!WindowFocusTarget(id: 10, pid: app.processIdentifier, launchDate: nil).matches(app))
 }
 
-@Test func applicationWindowHistoryIsRecentBoundedAndResetsOnRelaunch() throws {
+@Test func `application window history is recent bounded and resets on relaunch`() throws {
   let launch = Date()
   var history = PreviousWindowFocus.AppHistory()
   for id in 1 ... 10 {

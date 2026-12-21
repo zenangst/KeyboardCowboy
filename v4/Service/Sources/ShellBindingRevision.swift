@@ -25,7 +25,7 @@ final class ShellBindingRevision {
         fflags: UInt32(mask),
         data: 0,
         udata: 0,
-        ext: (0, 0)
+        ext: (0, 0),
       )
       var opened = stat(), current = stat()
       guard kevent64(queue, &change, 1, nil, 0, 0, nil) == 0,

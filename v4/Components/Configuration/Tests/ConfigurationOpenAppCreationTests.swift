@@ -62,7 +62,7 @@ struct ConfigurationOpenAppCreationTests {
           at: Self.address, application: .init(
             bundleIdentifier: "com.example.*",
             bundleName: "Invalid",
-            path: "/Invalid.app"
+            path: "/Invalid.app",
           ),
           modifiers: [],
         )
@@ -109,7 +109,7 @@ struct ConfigurationOpenAppCreationTests {
       id: address.workflowID,
       name: "Workflow",
       isEnabled: true,
-      commands: [row]
+      commands: [row],
     )
     if assigned { workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control]) }
     let group = ConfigurationDocument.Group(

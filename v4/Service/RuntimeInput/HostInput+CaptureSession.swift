@@ -84,7 +84,7 @@ public extension HostInput {
         do {
           guard !Task.isCancelled else { return }
 
-          result = .success(try await capture(point))
+          result = try await .success(capture(point))
         } catch {
           result = .failure(error)
         }

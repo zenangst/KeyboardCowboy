@@ -2,11 +2,12 @@ import AccessibilitySystem
 import AppKit
 import CoreGraphics
 
+@MainActor
 public extension WindowTidy {
   /// Applies an explicit, caller-scoped inventory; never invokes a group menu
   /// action. A failing AX write can leave a partial move and is not rolled back.
   /// Focus restoration does not activate an app the user has switched away from.
-  @MainActor static func runNative(
+  static func runNative(
     _ request: Request, inventory: @escaping @MainActor () -> [Window],
     visibleFrame: CGRect, spacing: CGFloat = 0, using accessibility: AccessibilitySystem.Client = .init(),
   ) async throws -> Executor.Result {
@@ -56,14 +57,14 @@ private extension WindowTidy {
       _ window: Window,
       from before: CGRect,
       to frame: CGRect,
-      positionOnly: Bool
+      positionOnly: Bool,
     ) async throws -> Bool {
       if before == frame {
         return Self.onScreenFrame(window).map { Self.matches($0, frame) } == true
       }
       let accepted = try await accessibility.withApplication(processIdentifier: window.owner) { session in
         guard let element = try Self.exactElement(window, in: session),
-              Self.matches(try session.frame(of: element), before),
+              try Self.matches(session.frame(of: element), before),
               let actual = Self.onScreenFrame(window), Self.matches(actual, before) else { return false }
 
         if positionOnly {

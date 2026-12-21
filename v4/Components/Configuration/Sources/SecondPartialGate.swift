@@ -24,7 +24,7 @@ final class SecondPartialGate {
     _ workflow: ConfigurationDocument.Workflow,
     rules: [KeyboardTriggers.Rule],
     layout: KeyCodeSystem.Layout.ShortcutLookup,
-    review: Review
+    review: Review,
   ) {
     guard workflow.isEnabled, review.workflowID == workflow.id, review.layout == layout.fingerprint,
           let trigger = workflow.trigger, let milliseconds = workflow.legacyLeaderDelay,
@@ -41,7 +41,7 @@ final class SecondPartialGate {
           raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
           let keys = try? JSONDecoder().decode(
             [KeyboardTriggers.SavedShortcut].self,
-            from: JSONSerialization.data(withJSONObject: raw)
+            from: JSONSerialization.data(withJSONObject: raw),
           ),
           let path = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signatures(for: keys) else { return nil }
 
@@ -62,7 +62,7 @@ final class SecondPartialGate {
       continuation: leaf.continuation,
       allowRepeat: false,
       holdDuration: leaf.holdDuration,
-      requiresOwnedPrefix: true
+      requiresOwnedPrefix: true,
     )
     self.review = review
     self.path = path
@@ -80,7 +80,7 @@ final class SecondPartialGate {
     _ key: KeyboardTriggers.Signature,
     at time: Duration,
     review current: Review?,
-    repeating: Bool = false
+    repeating: Bool = false,
   ) -> KeyboardTriggers.SequenceMatch {
     let index = session.pendingChordCount
     guard !finished, !Task.isCancelled, current == review, !repeating, time >= .zero,
@@ -100,8 +100,8 @@ final class SecondPartialGate {
       return .unavailable
     }
 
-    if index < 2, decision.match == .partial, session.pendingChordCount == index + 1,
-       session.heldPrefixSignature == path[0] {
+    let advanced = session.pendingChordCount == index + 1 && session.heldPrefixSignature == path[0]
+    if index < 2, decision.match == .partial, advanced {
       if index == 1 { second = time }
       return .partial
     }

@@ -8,7 +8,7 @@ public extension AppleScriptRuntime {
     enum Mode: @unchecked Sendable {
       case production(Cocoa.NSAppleScript)
       #if DEBUG
-      case testing
+        case testing
       #endif
     }
 
@@ -19,14 +19,14 @@ public extension AppleScriptRuntime {
           throw Error.unableToCreateAppleScript(source: source)
         }
 
-        self.mode = .production(appleScript)
+        mode = .production(appleScript)
       #if DEBUG
-      case .testing:
-        guard Testing.mock.createSource(source) else {
-          throw Error.unableToCreateAppleScript(source: source)
-        }
+        case .testing:
+          guard Testing.mock.createSource(source) else {
+            throw Error.unableToCreateAppleScript(source: source)
+          }
 
-        self.mode = .testing
+          mode = .testing
       #endif
       }
     }
@@ -42,13 +42,13 @@ public extension AppleScriptRuntime {
       case .production:
         mode = Cocoa.NSAppleScript(contentsOf: url, error: &creationError).map(Mode.production)
       #if DEBUG
-      case .testing:
-        if Testing.mock.createFile(url) {
-          mode = .testing
-        } else {
-          mode = nil
-          creationError = Testing.mock.createFileError(url).map(Self.errorDictionary(from:))
-        }
+        case .testing:
+          if Testing.mock.createFile(url) {
+            mode = .testing
+          } else {
+            mode = nil
+            creationError = Testing.mock.createFileError(url).map(Self.errorDictionary(from:))
+          }
       #endif
       }
 
@@ -57,7 +57,7 @@ public extension AppleScriptRuntime {
         if let creationError {
           throw Error.unableToResolveAppleScriptWithError(
             path: url.absoluteString,
-            underlyingError: Self.error(from: creationError)
+            underlyingError: Self.error(from: creationError),
           )
         }
         throw Error.unableToResolveAppleScript(path: url.absoluteString)
@@ -70,15 +70,15 @@ public extension AppleScriptRuntime {
       var compilationError: NSDictionary?
       let succeeded: Bool
       switch mode {
-      case .production(let appleScript):
+      case let .production(appleScript):
         succeeded = appleScript.compileAndReturnError(&compilationError)
       #if DEBUG
-      case .testing:
-        Testing.mock.onCompile()
-        succeeded = Testing.mock.compileAndReturnError
-        if !succeeded {
-          compilationError = Testing.mock.compileError().map(Self.errorDictionary(from:))
-        }
+        case .testing:
+          Testing.mock.onCompile()
+          succeeded = Testing.mock.compileAndReturnError
+          if !succeeded {
+            compilationError = Testing.mock.compileError().map(Self.errorDictionary(from:))
+          }
       #endif
       }
       errorInfo?.pointee = compilationError
@@ -90,17 +90,18 @@ public extension AppleScriptRuntime {
       }
     }
 
-    public func executeAndReturnError(_ errorInfo: AutoreleasingUnsafeMutablePointer<NSDictionary?>?)
-      throws -> NSAppleEventDescriptor {
+    public func executeAndReturnError(
+      _ errorInfo: AutoreleasingUnsafeMutablePointer<NSDictionary?>?,
+    ) throws -> NSAppleEventDescriptor {
       let descriptor: NSAppleEventDescriptor
       var executionError: NSDictionary?
       switch mode {
-      case .production(let appleScript):
+      case let .production(appleScript):
         descriptor = NSAppleEventDescriptor(.production(appleScript.executeAndReturnError(&executionError)))
       #if DEBUG
-      case .testing:
-        executionError = Testing.mock.execute().map(Self.errorDictionary(from:))
-        descriptor = NSAppleEventDescriptor(.testing)
+        case .testing:
+          executionError = Testing.mock.execute().map(Self.errorDictionary(from:))
+          descriptor = NSAppleEventDescriptor(.testing)
       #endif
       }
 
@@ -113,13 +114,13 @@ public extension AppleScriptRuntime {
     }
 
     #if DEBUG
-    private static func errorDictionary(from error: NSError) -> NSDictionary {
-      [
-        Cocoa.NSAppleScript.errorNumber: error.code,
-        Cocoa.NSAppleScript.errorMessage: error.localizedFailureReason ?? error.localizedDescription,
-        Cocoa.NSAppleScript.errorBriefMessage: error.localizedDescription,
-      ]
-    }
+      private static func errorDictionary(from error: NSError) -> NSDictionary {
+        [
+          Cocoa.NSAppleScript.errorNumber: error.code,
+          Cocoa.NSAppleScript.errorMessage: error.localizedFailureReason ?? error.localizedDescription,
+          Cocoa.NSAppleScript.errorBriefMessage: error.localizedDescription,
+        ]
+      }
     #endif
 
     private static func error(from dictionary: NSDictionary) -> NSError {

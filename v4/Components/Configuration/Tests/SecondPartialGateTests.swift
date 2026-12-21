@@ -23,7 +23,7 @@ struct SecondPartialGateTests {
       bundle: "example.editor",
       layout: lookup.fingerprint,
       generation: UUID(),
-      runnableOwners: ["owner"]
+      runnableOwners: ["owner"],
     )
     rules = [
       .init(
@@ -32,14 +32,14 @@ struct SecondPartialGateTests {
         allowedBundleIdentifiers: ["example.editor"],
         continuation: Array(keys.dropFirst()),
         allowRepeat: false,
-        isAvailable: false
+        isAvailable: false,
       ),
       .init(
         workflowID: "owner",
         signature: keys[0],
         allowedBundleIdentifiers: ["example.editor"],
         continuation: [keys[2]],
-        holdDuration: .milliseconds(57)
+        holdDuration: .milliseconds(57),
       ),
     ]
     let trigger =
@@ -47,7 +47,7 @@ struct SecondPartialGateTests {
         #"""
         {"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},\#
         {"key":"c"}]}}
-        """#
+        """#,
       )
     workflow = .init(id: "leaf", name: "", isEnabled: true, commands: [], trigger: trigger)
   }
@@ -70,7 +70,7 @@ struct SecondPartialGateTests {
         workflowID: "other",
         signature: path[0],
         allowedBundleIdentifiers: [review.bundle],
-        continuation: Array(path.dropFirst())
+        continuation: Array(path.dropFirst()),
       ), at: 1)
     }
     let gate = try #require(SecondPartialGate(workflow, rules: family, layout: layout, review: review))
@@ -85,14 +85,14 @@ struct SecondPartialGateTests {
       bundle: review.bundle,
       layout: review.layout,
       generation: UUID(),
-      runnableOwners: review.runnableOwners
+      runnableOwners: review.runnableOwners,
     )
     let current = change == "revoked" ? nil : change == "generation" ? replacement : review
     #expect(gate.receive(
       path[change == "wrong" ? 1 : 2],
       at: .milliseconds(start + 57),
       review: current,
-      repeating: change == "repeat"
+      repeating: change == "repeat",
     ) == .unavailable)
     #expect(gate.receive(path[2], at: .milliseconds(start + 58), review: review) == .unavailable)
   }
@@ -103,7 +103,7 @@ struct SecondPartialGateTests {
       bundle: review.bundle,
       layout: review.layout,
       generation: UUID(),
-      runnableOwners: ["leaf"]
+      runnableOwners: ["leaf"],
     )
     let unavailable = try #require(SecondPartialGate(workflow, rules: rules, layout: layout, review: denied))
     #expect(unavailable.receive(path[0], at: .zero, review: denied) == .unavailable)
@@ -122,7 +122,7 @@ struct SecondPartialGateTests {
       LegacyJSON(
         #"""
         {"keyboardShortcuts":{"allowRepeat":false,"holdDuration":0.1,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}
-        """#
+        """#,
       )
     for elapsed in [113, 114] {
       let gate = try #require(SecondPartialGate(row, rules: rules, layout: layout, review: review))

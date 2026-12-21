@@ -20,7 +20,7 @@ func `App Focus creates the chosen target with supported window options`(bundleI
   let added = try await ConfigurationWriter.prepareEdit(in: approved.document) {
     try $0.setAppFocus(
       at: address, commandID: nil, bundleIdentifier: bundleIdentifier,
-      tiling: .arrangeDynamicQuarters, createNewWindow: false, hideOtherApps: true,
+      tiling: .arrangeDynamicQuarters, options: (false, true),
     )
   }
   let file = try #require(added.document.file)
@@ -40,7 +40,7 @@ func `App Focus creates the chosen target with supported window options`(bundleI
     try await ConfigurationWriter.prepareEdit(in: approved.document) {
       try $0.setAppFocus(
         at: address, commandID: nil, bundleIdentifier: "*.*.future",
-        tiling: nil, createNewWindow: true, hideOtherApps: false,
+        tiling: nil, options: (true, false),
       )
     }
   }
@@ -62,7 +62,7 @@ func `App Focus creates the chosen target with supported window options`(bundleI
   let noChange = try await ConfigurationWriter.prepareEdit(in: approved.document) {
     try $0.setAppFocus(
       at: address, commandID: before.id, bundleIdentifier: original.bundleIdentifier,
-      tiling: original.tiling, createNewWindow: true, hideOtherApps: false,
+      tiling: original.tiling, options: (true, false),
     )
   }
   #expect(noChange.document.source == approved.document.source)
@@ -70,7 +70,7 @@ func `App Focus creates the chosen target with supported window options`(bundleI
   let edited = try await ConfigurationWriter.prepareEdit(in: approved.document) {
     try $0.setAppFocus(
       at: address, commandID: before.id, bundleIdentifier: "*.*.previous",
-      tiling: .fill, createNewWindow: true, hideOtherApps: true,
+      tiling: .fill, options: (true, true),
     )
   }
   let file = try #require(edited.document.file)
@@ -103,7 +103,7 @@ func `App Focus creates the chosen target with supported window options`(bundleI
     try await ConfigurationWriter.prepareEdit(in: imported) {
       try $0.setAppFocus(
         at: address, commandID: row.id, bundleIdentifier: "*.*.current",
-        tiling: nil, createNewWindow: true, hideOtherApps: false,
+        tiling: nil, options: (true, false),
       )
     }
   }

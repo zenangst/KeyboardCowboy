@@ -8,12 +8,11 @@ public extension Mouse {
   /// after the display and overlay checks, immediately before submission.
   /// Call from the host's AX transaction. Verification and delivery are not atomic.
   static func postVerifiedAbsoluteClick(
-    _ kind: ClickKind, legacyX: Int, legacyY: Int, to pid: pid_t, in windowID: CGWindowID,
+    _ kind: ClickKind, legacyPoint: (x: Int, y: Int), target: (pid: pid_t, windowID: CGWindowID),
     stillMatchesFocusedHit: @escaping (CGPoint, CGWindowID) throws -> Bool,
     stillAuthorized: @escaping () throws -> Bool,
   ) throws -> Bool {
-    try withVerifiedAbsoluteClick(
-      legacyX: legacyX, legacyY: legacyY, pid: pid, windowID: windowID,
+    try AbsoluteClickChecks(
       stillMatchesFocusedHit: stillMatchesFocusedHit,
       isOnDisplay: { point in
         var count: UInt32 = 0
@@ -23,33 +22,38 @@ public extension Mouse {
         CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
       },
       stillAuthorized: stillAuthorized,
-      post: { point, verify in try postClick(kind, at: point, to: pid, stillVerified: verify) },
-    )
+    ).post(legacyPoint, target: target) { point, verify in
+      try postClick(kind, at: point, to: target.pid, stillVerified: verify)
+    }
   }
 }
 
 extension Mouse {
-  static func withVerifiedAbsoluteClick(
-    legacyX: Int, legacyY: Int, pid: pid_t, windowID: CGWindowID,
-    stillMatchesFocusedHit: @escaping (CGPoint, CGWindowID) throws -> Bool,
-    isOnDisplay: @escaping (CGPoint) -> Bool,
-    onScreenWindows: @escaping () -> [[String: Any]]?,
-    stillAuthorized: @escaping () throws -> Bool,
-    post: (CGPoint, () throws -> Bool) throws -> Bool,
-  ) throws -> Bool {
-    try Task.checkCancellation()
-    guard pid > 0, pid != getpid(), windowID != kCGNullWindowID else { return false }
+  struct AbsoluteClickChecks {
+    let stillMatchesFocusedHit: (CGPoint, CGWindowID) throws -> Bool
+    let isOnDisplay: (CGPoint) -> Bool
+    let onScreenWindows: () -> [[String: Any]]?
+    let stillAuthorized: () throws -> Bool
 
-    let point = Anchor.custom(x: legacyX, y: legacyY).point(in: .zero)
-    // AX hit testing takes floats; reject points it would round before checking the hit.
-    guard Float(exactly: point.x) != nil, Float(exactly: point.y) != nil else { return false }
+    func post(
+      _ legacyPoint: (x: Int, y: Int), target: (pid: pid_t, windowID: CGWindowID),
+      using post: (CGPoint, () throws -> Bool) throws -> Bool,
+    ) throws -> Bool {
+      let (pid, windowID) = target
+      try Task.checkCancellation()
+      guard pid > 0, pid != getpid(), windowID != kCGNullWindowID else { return false }
 
-    return try post(point) {
-      guard try stillMatchesFocusedHit(point, windowID), isOnDisplay(point),
-            let windows = onScreenWindows(),
-            isUncovered(point, in: windowID, ownedBy: pid, windows: windows) else { return false }
+      let point = Anchor.custom(x: legacyPoint.x, y: legacyPoint.y).point(in: .zero)
+      // AX hit testing takes floats; reject points it would round before checking the hit.
+      guard Float(exactly: point.x) != nil, Float(exactly: point.y) != nil else { return false }
 
-      return try stillAuthorized()
+      return try post(point) {
+        guard try stillMatchesFocusedHit(point, windowID), isOnDisplay(point),
+              let windows = onScreenWindows(),
+              isUncovered(point, in: windowID, ownedBy: pid, windows: windows) else { return false }
+
+        return try stillAuthorized()
+      }
     }
   }
 

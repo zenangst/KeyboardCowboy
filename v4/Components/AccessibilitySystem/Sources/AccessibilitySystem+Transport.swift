@@ -27,12 +27,12 @@ extension AccessibilitySystem {
 extension AccessibilitySystem.Transport {
   func roleAnd(
     _: String,
-    of _: AccessibilitySystem.Handle
+    of _: AccessibilitySystem.Handle,
   ) throws -> (AccessibilitySystem.Role, AccessibilitySystem.ReadValue)? { nil }
 
   func readWithChildren(
     _: String,
-    from _: AccessibilitySystem.Handle
+    from _: AccessibilitySystem.Handle,
   ) throws -> (AccessibilitySystem.ReadValue?, [AccessibilitySystem.Handle])? {
     nil
   }
@@ -40,7 +40,7 @@ extension AccessibilitySystem.Transport {
   func readElements(
     _ name: String, from handle: AccessibilitySystem.Handle, limit: Int,
   ) throws -> [AccessibilitySystem.Handle] {
-    guard case .elements(let elements) = try read(name, from: handle) else {
+    guard case let .elements(elements) = try read(name, from: handle) else {
       throw AccessibilitySystem.Failure(.malformedValue, operation: name)
     }
     guard elements.count <= limit else {
@@ -50,5 +50,5 @@ extension AccessibilitySystem.Transport {
     return elements
   }
 
-  func actionNames(on handle: AccessibilitySystem.Handle) throws -> [String] { [] }
+  func actionNames(on _: AccessibilitySystem.Handle) throws -> [String] { [] }
 }

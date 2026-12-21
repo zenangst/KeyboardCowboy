@@ -9,7 +9,7 @@ private actor ReleaseRecorder {
   func record(_ identifier: String) { identifiers.append(identifier) }
 }
 
-@Test @MainActor func consumerCanResolvePeekRelease() async throws {
+@Test @MainActor func `consumer can resolve peek release`() async throws {
   let fixture = #"""
   {"application":{"bundleIdentifier":"example.target","bundleName":"Target","path":"/Applications/Target.app"},\#
   "action":"peek","meta":{"id":"saved-command","name":"Peek","enabled":true}}

@@ -8,7 +8,7 @@ struct ConfigurationMouseClickEditingTests {
   private static let address = Writer.WorkflowAddress(
     configurationID: "fixture",
     groupID: "manual",
-    workflowID: "saved-mouse"
+    workflowID: "saved-mouse",
   )
 
   @Test(arguments: [
@@ -62,7 +62,7 @@ struct ConfigurationMouseClickEditingTests {
           name: command.meta.name,
           isEnabled: true,
           kind: "mouseCommand",
-          content: .mouse(command)
+          content: .mouse(command),
         ))
       }
     }.document
@@ -121,7 +121,7 @@ struct ConfigurationMouseClickEditingTests {
         let payload = try #require($0.commands[0].legacyPayload)
         $0.commands[0].legacyPayload = LegacyJSON(payload.source.replacingOccurrences(
           of: #""kind":"#,
-          with: #""future":true,"kind":"#
+          with: #""future":true,"kind":"#,
         ))
       }
     }.document

@@ -163,7 +163,7 @@ public enum ConfigurationWriter {
     )
     else { throw SaveError.unsupportedSource }
 
-    return Edit(source: snapshot.source, document: try ConfigurationReader.parse(approved))
+    return try Edit(source: snapshot.source, document: ConfigurationReader.parse(approved))
   }
 
   @concurrent public static func prepareEdit(

@@ -17,10 +17,10 @@ public extension Command {
       public var isValid: Bool {
         switch self {
         case .center, .moveToNextDisplay: true
-        case .fullscreen(let padding), .anchor(_, let padding): padding >= 0
-        case .move(let distance, _, let padding, _), .increaseSize(let distance, _, let padding, _):
+        case let .fullscreen(padding), let .anchor(_, padding): padding >= 0
+        case let .move(distance, _, padding, _), let .increaseSize(distance, _, padding, _):
           distance >= 0 && padding >= 0
-        case .decreaseSize(let distance, _, _): distance >= 0
+        case let .decreaseSize(distance, _, _): distance >= 0
         }
       }
     }

@@ -7,11 +7,15 @@ extension FrameOperation {
     let distance: CGFloat
     let constraint: WindowManagement.ResizeConstraint
 
-    init(change: WindowManagement.ResizeChange, direction: WindowManagement.Direction, distance: CGFloat,
-         constraint: WindowManagement.ResizeConstraint) throws {
+    init(
+      change: WindowManagement.ResizeChange,
+      direction: WindowManagement.Direction,
+      distance: CGFloat,
+      constraint: WindowManagement.ResizeConstraint,
+    ) throws {
       guard distance.isFinite, distance >= 0 else { throw WindowManagement.ResizeError.invalidDistance }
 
-      if case .visibleArea(_, let padding) = constraint {
+      if case let .visibleArea(_, padding) = constraint {
         guard padding.isFinite, padding >= 0 else { throw WindowManagement.ResizeError.invalidPadding }
       }
       self.change = change
@@ -26,7 +30,7 @@ extension FrameOperation {
       if distance == 0 { return original }
 
       var bounds: CGRect?
-      if case .visibleArea(let displays, let padding) = constraint {
+      if case let .visibleArea(displays, padding) = constraint {
         guard let visible = WindowManagement.visibleBounds(for: original, on: displays),
               padding < visible.width / 2, padding < visible.height / 2 else { return nil }
 
@@ -56,8 +60,9 @@ extension FrameOperation {
       return WindowManagement.isUsable(result) ? result : nil
     }
 
-    private func axis(origin: CGFloat, length: CGFloat, edge: CGFloat, lower: CGFloat?, upper: CGFloat?)
-      -> (origin: CGFloat, length: CGFloat) {
+    private func axis(
+      origin: CGFloat, length: CGFloat, edge: CGFloat, lower: CGFloat?, upper: CGFloat?,
+    ) -> (origin: CGFloat, length: CGFloat) {
       guard edge != 0 else { return (origin, length) }
 
       let limit = edge < 0 ? lower.map { origin - $0 } : upper.map { $0 - (origin + length) }

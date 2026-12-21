@@ -19,32 +19,43 @@ public extension ModifierRemapping.Modifier {
   func replacingPressedState(in flags: CGEventFlags, with logicalPressed: Bool) -> CGEventFlags? {
     guard pressed(in: flags) != nil else { return nil }
 
-    let (aggregate, own, opposite) = masks
-    var result = flags.subtracting([aggregate, own])
-    if logicalPressed { result.insert(own) }
-    if logicalPressed || result.contains(opposite) { result.insert(aggregate) }
+    let mask = masks
+    var result = flags.subtracting([mask.aggregate, mask.own])
+    if logicalPressed { result.insert(mask.own) }
+    if logicalPressed || result.contains(mask.opposite) { result.insert(mask.aggregate) }
     return result
   }
 
   private func pressed(in flags: CGEventFlags) -> Bool? {
-    let (aggregate, own, opposite) = masks
-    let hasSide = flags.contains(own) || flags.contains(opposite)
-    guard flags.contains(aggregate) == hasSide else { return nil }
+    let mask = masks
+    let hasSide = flags.contains(mask.own) || flags.contains(mask.opposite)
+    guard flags.contains(mask.aggregate) == hasSide else { return nil }
 
-    return flags.contains(own)
+    return flags.contains(mask.own)
   }
 
-  private var masks: (aggregate: CGEventFlags, own: CGEventFlags, opposite: CGEventFlags) {
-    func side(_ mask: Int32) -> CGEventFlags { .init(rawValue: UInt64(mask)) }
-    return switch self {
-    case .leftCommand: (.maskCommand, side(NX_DEVICELCMDKEYMASK), side(NX_DEVICERCMDKEYMASK))
-    case .rightCommand: (.maskCommand, side(NX_DEVICERCMDKEYMASK), side(NX_DEVICELCMDKEYMASK))
-    case .leftShift: (.maskShift, side(NX_DEVICELSHIFTKEYMASK), side(NX_DEVICERSHIFTKEYMASK))
-    case .rightShift: (.maskShift, side(NX_DEVICERSHIFTKEYMASK), side(NX_DEVICELSHIFTKEYMASK))
-    case .leftOption: (.maskAlternate, side(NX_DEVICELALTKEYMASK), side(NX_DEVICERALTKEYMASK))
-    case .rightOption: (.maskAlternate, side(NX_DEVICERALTKEYMASK), side(NX_DEVICELALTKEYMASK))
-    case .leftControl: (.maskControl, side(NX_DEVICELCTLKEYMASK), side(NX_DEVICERCTLKEYMASK))
-    case .rightControl: (.maskControl, side(NX_DEVICERCTLKEYMASK), side(NX_DEVICELCTLKEYMASK))
+  private struct Masks {
+    let aggregate: CGEventFlags
+    let own: CGEventFlags
+    let opposite: CGEventFlags
+
+    init(_ aggregate: CGEventFlags, _ own: Int32, _ opposite: Int32) {
+      self.aggregate = aggregate
+      self.own = .init(rawValue: UInt64(own))
+      self.opposite = .init(rawValue: UInt64(opposite))
+    }
+  }
+
+  private var masks: Masks {
+    switch self {
+    case .leftCommand: .init(.maskCommand, NX_DEVICELCMDKEYMASK, NX_DEVICERCMDKEYMASK)
+    case .rightCommand: .init(.maskCommand, NX_DEVICERCMDKEYMASK, NX_DEVICELCMDKEYMASK)
+    case .leftShift: .init(.maskShift, NX_DEVICELSHIFTKEYMASK, NX_DEVICERSHIFTKEYMASK)
+    case .rightShift: .init(.maskShift, NX_DEVICERSHIFTKEYMASK, NX_DEVICELSHIFTKEYMASK)
+    case .leftOption: .init(.maskAlternate, NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK)
+    case .rightOption: .init(.maskAlternate, NX_DEVICERALTKEYMASK, NX_DEVICELALTKEYMASK)
+    case .leftControl: .init(.maskControl, NX_DEVICELCTLKEYMASK, NX_DEVICERCTLKEYMASK)
+    case .rightControl: .init(.maskControl, NX_DEVICERCTLKEYMASK, NX_DEVICELCTLKEYMASK)
     }
   }
 }

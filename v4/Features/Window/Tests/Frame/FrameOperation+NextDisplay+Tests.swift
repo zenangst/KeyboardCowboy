@@ -11,7 +11,7 @@ private let secondary = WindowManagement.Display(
   visibleBounds: CGRect(x: -780, y: -120, width: 780, height: 570),
 )
 
-@Test func nextDisplayCentersInUsableBoundsAndWrapsWithoutResizing() {
+@Test func `next display centers in usable bounds and wraps without resizing`() {
   let operation = FrameOperation.NextDisplay(displays: [primary, secondary])
   let original = CGRect(x: 100, y: 130, width: 400, height: 200)
   let moved = CGRect(x: -590, y: 65, width: 400, height: 200)
@@ -19,7 +19,7 @@ private let secondary = WindowManagement.Display(
   #expect(operation.requestedFrame(for: moved) == CGRect(x: 375, y: 312, width: 400, height: 200))
 }
 
-@Test func nextDisplayUsesGreatestOverlapAndSkipsUnusableAndMirroredBounds() {
+@Test func `next display uses greatest overlap and skips unusable and mirrored bounds`() {
   let invalid = WindowManagement.Display(bounds: .zero, visibleBounds: .zero)
   let operation = FrameOperation.NextDisplay(displays: [primary, primary, invalid, secondary])
   // The origin is on the secondary, but most of the frame is on the primary.
@@ -27,7 +27,7 @@ private let secondary = WindowManagement.Display(
   #expect(operation.requestedFrame(for: original) == CGRect(x: -590, y: -120, width: 400, height: 650))
 }
 
-@Test func nextDisplayHasNoTargetWithoutAnAlternateOrAnIntersectingDisplay() {
+@Test func `next display has no target without an alternate or an intersecting display`() {
   let original = CGRect(x: 100, y: 130, width: 400, height: 200)
   #expect(FrameOperation.NextDisplay(displays: [primary]).requestedFrame(for: original) == nil)
   #expect(FrameOperation.NextDisplay(displays: [primary, primary]).requestedFrame(for: original) == nil)
@@ -35,7 +35,7 @@ private let secondary = WindowManagement.Display(
   #expect(FrameOperation.NextDisplay(displays: [primary, secondary]).requestedFrame(for: offscreen) == nil)
 }
 
-@Test func relativeTransferScalesOffsetAndSizeAcrossUsableAreas() {
+@Test func `relative transfer scales offset and size across usable areas`() {
   let source = WindowManagement.Display(
     bounds: CGRect(x: 0, y: 0, width: 1200, height: 800),
     visibleBounds: CGRect(x: 100, y: 40, width: 1000, height: 720),

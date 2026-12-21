@@ -56,53 +56,63 @@ public extension ConfigurationReader {
 
     let baseline = baseline ?? Baseline()
     var lastError: String?
-    func reload() async {
-      while !Task.isCancelled {
-        let revision = baseline.revision
-        let readResult = await perform { try read(from: url) }
-        guard !Task.isCancelled else { return }
 
-        if revision != baseline.revision { continue }
-
-        let result: Result<ConfigurationDocument?, ReadError> = switch readResult {
-        case let .failure(error): .failure(error)
-        case let .success(data) where data == baseline.source: .success(nil)
-        case let .success(data):
-          await perform { try parse(data) }.map(Optional.some)
-        }
-        guard !Task.isCancelled else { return }
-
-        if revision != baseline.revision { continue }
-
-        switch result {
-        case let .success(document):
-          let recovered = lastError != nil
-          lastError = nil
-          if let document {
-            baseline.source = document.source
-            onUpdate(.snapshot(document))
-          } else if recovered {
-            onUpdate(.recovered)
-          }
-        case let .failure(error):
-          let message = error.localizedDescription
-          guard message != lastError else { return }
-
-          lastError = message
-          onUpdate(.failure(error))
-        }
-        return
-      }
-    }
-
-    await reload()
+    await reload(url, baseline: baseline, lastError: &lastError, onUpdate: onUpdate)
     for await _ in observer.changes {
       do {
         try await Task.sleep(for: .milliseconds(100))
       } catch {
         return
       }
-      await reload()
+      await reload(url, baseline: baseline, lastError: &lastError, onUpdate: onUpdate)
+    }
+  }
+
+  @MainActor private static func reload(
+    _ url: URL, baseline: Baseline, lastError: inout String?, onUpdate: (Update) -> Void,
+  ) async {
+    while !Task.isCancelled {
+      let revision = baseline.revision
+      let readResult = await perform { try read(from: url) }
+      guard !Task.isCancelled else { return }
+
+      if revision != baseline.revision { continue }
+
+      let result: Result<ConfigurationDocument?, ReadError> = switch readResult {
+      case let .failure(error): .failure(error)
+      case let .success(data) where data == baseline.source: .success(nil)
+      case let .success(data):
+        await perform { try parse(data) }.map(Optional.some)
+      }
+      guard !Task.isCancelled else { return }
+
+      if revision != baseline.revision { continue }
+
+      publish(result, baseline: baseline, lastError: &lastError, onUpdate: onUpdate)
+      return
+    }
+  }
+
+  @MainActor private static func publish(
+    _ result: Result<ConfigurationDocument?, ReadError>, baseline: Baseline,
+    lastError: inout String?, onUpdate: (Update) -> Void,
+  ) {
+    switch result {
+    case let .success(document):
+      let recovered = lastError != nil
+      lastError = nil
+      if let document {
+        baseline.source = document.source
+        onUpdate(.snapshot(document))
+      } else if recovered {
+        onUpdate(.recovered)
+      }
+    case let .failure(error):
+      let message = error.localizedDescription
+      guard message != lastError else { return }
+
+      lastError = message
+      onUpdate(.failure(error))
     }
   }
 
@@ -110,7 +120,7 @@ public extension ConfigurationReader {
     _ work: @Sendable () throws -> Value,
   ) async -> Result<Value, ReadError> {
     do {
-      return .success(try work())
+      return try .success(work())
     } catch let error as ReadError {
       return .failure(error)
     } catch {

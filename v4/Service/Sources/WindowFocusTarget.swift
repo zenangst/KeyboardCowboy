@@ -91,7 +91,7 @@ struct WindowFocusTarget: Equatable, Sendable {
   func dragPoint(
     in frame: CGRect,
     mode: Spaces.Navigator.DragMode,
-    using accessibility: AccessibilitySystem.Client
+    using accessibility: AccessibilitySystem.Client,
   ) async throws -> CGPoint? {
     typealias Failure = Spaces.Navigator.Failure
     guard let app = NSWorkspace.shared.frontmostApplication, matches(app) else { throw Failure.dragFocusChanged }
@@ -106,56 +106,69 @@ struct WindowFocusTarget: Equatable, Sendable {
       guard try session.frame(of: window) == frame else { throw Failure.dragFrameMismatch }
 
       if mode == .dock { return nil }
-      let gesture = mode == .gesture
-      // Prefer the title bar. Only the system gesture can use a background inside the window.
-      let top = frame.minY.rounded() + 12
-      var rejected: [String] = []
-      for y in gesture ? [top, frame.midY.rounded()] : [top] {
-        for fraction in [0.5, 0.375, 0.625, 0.75] {
-          let point = CGPoint(x: (frame.minX + frame.width * fraction).rounded(), y: y)
-          let hit = try session.element(at: point)
-          if hit == window { return point }
-          let role = try session.read(.role, of: hit).rawValue
-          let label = Self.diagnosticRole(role)
-          if role != kAXToolbarRole {
-            guard gesture, let actions = try? session.actionNames(on: hit) else {
-              rejected.append(gesture ? "\(label):unreadable" : label)
-              continue
-            }
-            guard Self.isDragBackground(role: role, actions: actions) else {
-              rejected.append("\(label):disallowed")
-              continue
-            }
-          }
-          if let owner = try session.window(containing: hit) {
-            if owner == window { return point }
-          } else if gesture {
-            var child = hit
-            for _ in 0 ..< 6 {
-              guard let parent = try session.parent(of: child) else { break }
-
-              if parent == window { return point }
-              if try session.read(.role, of: parent) == .window { break }
-              child = parent
-            }
-          }
-          rejected.append("\(label):owner")
-        }
-      }
-      let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowDrag")
-      log
-        .error(
-          """
-          No grab point: gesture=\(gesture, privacy: .public) \
-          rejected=\(rejected.joined(separator: ","), privacy: .public)
-          """
-        )
-      return nil
+      return try Self.grabPoint(in: frame, gesture: mode == .gesture, window: window, session: session)
     }
     guard matches(app), app == NSWorkspace.shared.frontmostApplication,
           exists(onScreenOnly: true) else { throw Failure.dragFocusChanged }
 
     return point
+  }
+
+  private static func grabPoint(
+    in frame: CGRect, gesture: Bool, window: AccessibilitySystem.Element, session: AccessibilitySystem.Session,
+  ) throws -> CGPoint? {
+    // Prefer the title bar. Only the system gesture can use a background inside the window.
+    let top = frame.minY.rounded() + 12
+    var rejected: [String] = []
+    for y in gesture ? [top, frame.midY.rounded()] : [top] {
+      for fraction in [0.5, 0.375, 0.625, 0.75] {
+        let point = CGPoint(x: (frame.minX + frame.width * fraction).rounded(), y: y)
+        let hit = try session.element(at: point)
+        if let reason = try rejection(hit, in: window, gesture: gesture, session: session) {
+          rejected.append(reason)
+        } else {
+          return point
+        }
+      }
+    }
+    let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowDrag")
+    log
+      .error(
+        """
+        No grab point: gesture=\(gesture, privacy: .public) \
+        rejected=\(rejected.joined(separator: ","), privacy: .public)
+        """,
+      )
+    return nil
+  }
+
+  private static func rejection(
+    _ hit: AccessibilitySystem.Element, in window: AccessibilitySystem.Element, gesture: Bool,
+    session: AccessibilitySystem.Session,
+  ) throws -> String? {
+    if hit == window { return nil }
+    let role = try session.read(.role, of: hit).rawValue
+    let label = Self.diagnosticRole(role)
+    if role != kAXToolbarRole {
+      guard gesture, let actions = try? session.actionNames(on: hit) else {
+        return gesture ? "\(label):unreadable" : label
+      }
+      guard Self.isDragBackground(role: role, actions: actions) else {
+        return "\(label):disallowed"
+      }
+    }
+    if let owner = try session.window(containing: hit) { return owner == window ? nil : "\(label):owner" }
+    guard gesture else { return "\(label):owner" }
+
+    var child = hit
+    for _ in 0 ..< 6 {
+      guard let parent = try session.parent(of: child) else { break }
+
+      if parent == window { return nil }
+      if try session.read(.role, of: parent) == .window { break }
+      child = parent
+    }
+    return "\(label):owner"
   }
 
   func exists(onScreenOnly: Bool) -> Bool {

@@ -5,7 +5,7 @@ import Testing
 private let address = ConfigurationWriter.WorkflowAddress(
   configurationID: "config",
   groupID: "group",
-  workflowID: "workflow"
+  workflowID: "workflow",
 )
 private let originalCommand = ConfigurationDocument.CommandRow(
   id: "existing", name: "Existing", isEnabled: false, kind: "future", content: .unsupported,
@@ -94,7 +94,7 @@ private func snapshot(assigned: Bool = false) throws -> ConfigurationDocument {
     id: "workflow",
     name: "Workflow",
     isEnabled: true,
-    commands: [originalCommand]
+    commands: [originalCommand],
   )
   if assigned {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

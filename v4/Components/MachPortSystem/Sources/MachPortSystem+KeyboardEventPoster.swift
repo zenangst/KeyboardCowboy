@@ -6,7 +6,7 @@ public extension MachPortSystem {
     public let eventSource: CGEventSource?
     private let syntheticSignature: Int64
     #if DEBUG
-    private var testingOperations: TestingOperations?
+      private var testingOperations: TestingOperations?
     #endif
 
     public init(eventSource: CGEventSource?, syntheticSignature: Int64) {
@@ -22,13 +22,13 @@ public extension MachPortSystem {
       isRepeat: Bool = false,
     ) throws -> CGEvent {
       #if DEBUG
-      let event: CGEvent? = if let testingOperations {
-        testingOperations.create(eventSource, keyCode, action == .down)
-      } else {
-        CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: action == .down)
-      }
+        let event: CGEvent? = if let testingOperations {
+          testingOperations.create(eventSource, keyCode, action == .down)
+        } else {
+          CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: action == .down)
+        }
       #else
-      let event = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: action == .down)
+        let event = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: action == .down)
       #endif
       guard let event else {
         throw Error.eventCreationFailed
@@ -79,13 +79,13 @@ public extension MachPortSystem {
       tapLocation: CGEventTapLocation = .cghidEventTap,
     ) throws -> CGEvent {
       #if DEBUG
-      let event: CGEvent? = if let testingOperations {
-        testingOperations.createFlags(eventSource)
-      } else {
-        CGEvent(source: eventSource)
-      }
+        let event: CGEvent? = if let testingOperations {
+          testingOperations.createFlags(eventSource)
+        } else {
+          CGEvent(source: eventSource)
+        }
       #else
-      let event = CGEvent(source: eventSource)
+        let event = CGEvent(source: eventSource)
       #endif
       guard let event else { throw Error.eventCreationFailed }
 
@@ -118,25 +118,25 @@ public extension MachPortSystem {
 
     private func postEvent(_ event: CGEvent, tapLocation: CGEventTapLocation) {
       #if DEBUG
-      if let testingOperations {
-        testingOperations.post(event, tapLocation)
-      } else {
-        event.post(tap: tapLocation)
-      }
+        if let testingOperations {
+          testingOperations.post(event, tapLocation)
+        } else {
+          event.post(tap: tapLocation)
+        }
       #else
-      event.post(tap: tapLocation)
+        event.post(tap: tapLocation)
       #endif
     }
 
     #if DEBUG
-    convenience init(
-      eventSource: CGEventSource?,
-      syntheticSignature: Int64,
-      testingOperations: TestingOperations,
-    ) {
-      self.init(eventSource: eventSource, syntheticSignature: syntheticSignature)
-      self.testingOperations = testingOperations
-    }
+      convenience init(
+        eventSource: CGEventSource?,
+        syntheticSignature: Int64,
+        testingOperations: TestingOperations,
+      ) {
+        self.init(eventSource: eventSource, syntheticSignature: syntheticSignature)
+        self.testingOperations = testingOperations
+      }
     #endif
   }
 }

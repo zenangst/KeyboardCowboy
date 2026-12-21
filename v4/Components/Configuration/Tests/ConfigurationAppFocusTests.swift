@@ -9,7 +9,7 @@ private let fixture = URL(filePath: #filePath)
   .deletingLastPathComponent()
   .appending(path: "Scripts/Fixtures/LegacyAppFocusWorkflows.json")
 
-@Test func legacyAppFocusIsRetainedButNotRunnable() async throws {
+@Test func `legacy app focus is retained but not runnable`() async throws {
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixture)
   var file = try #require(preview.document.file)
   #expect(file.requiresActivationReview)
@@ -35,7 +35,7 @@ private let fixture = URL(filePath: #filePath)
   ("bundleIdentifer", "*.*.future"),
   ("tiling", "futureLayout"),
 ])
-func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throws {
+func `legacy app focus defers unimplemented variants`(key: String, value: String) throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
   let replacements = switch key {
   case "tiling": (#""tiling": "center""#, #""tiling": "\#(value)""#)
@@ -50,7 +50,7 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
   }
 }
 
-@Test func legacyAppFocusPreservesHideOtherApps() throws {
+@Test func `legacy app focus preserves hide other apps`() throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #""hideOtherApps": false"#, with: #""hideOtherApps": true"#)
   let document = try ConfigurationReader.parse(Data(source.utf8))
@@ -65,7 +65,7 @@ func legacyAppFocusDefersUnimplementedVariants(key: String, value: String) throw
   "arrangeLeftQuarters", "arrangeRightQuarters", "arrangeTopQuarters", "arrangeBottomQuarters",
   "arrangeQuarters", "arrangeDynamicQuarters",
 ])
-func legacyAppFocusImportsItsMultiWindowLayouts(tiling: String) throws {
+func `legacy app focus imports its multi window layouts`(tiling: String) throws {
   let source = try String(contentsOf: fixture, encoding: .utf8)
     .replacingOccurrences(of: #""tiling": "center""#, with: #""tiling": "\#(tiling)""#)
   let document = try ConfigurationReader.parse(Data(source.utf8))
@@ -76,7 +76,10 @@ func legacyAppFocusImportsItsMultiWindowLayouts(tiling: String) throws {
 }
 
 @Test(arguments: [("*.*.current", Optional(false)), ("*.*.current", nil), ("*.*.previous", nil)])
-func legacyRelativeAppFocusPreservesTheTargetAndReopenOption(bundleID: String, createNewWindow: Bool?) throws {
+func `legacy relative app focus preserves the target and reopen option`(
+  bundleID: String,
+  createNewWindow: Bool?,
+) throws {
   var source = try String(contentsOf: fixture, encoding: .utf8)
   source = source.replacingOccurrences(of: "com.apple.TextEdit", with: bundleID)
   if let createNewWindow {

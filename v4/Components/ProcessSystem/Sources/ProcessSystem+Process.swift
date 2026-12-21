@@ -10,7 +10,7 @@ public extension ProcessSystem {
     enum Mode {
       case production(Foundation.Process)
       #if DEBUG
-      case testing(Storage)
+        case testing(Storage)
       #endif
     }
 
@@ -20,17 +20,17 @@ public extension ProcessSystem {
     public var arguments: [String]? {
       get {
         switch mode {
-        case .production(let process): process.arguments
+        case let .production(process): process.arguments
         #if DEBUG
-        case .testing(let storage): storage.arguments
+          case let .testing(storage): storage.arguments
         #endif
         }
       }
       set {
         switch mode {
-        case .production(let process): process.arguments = newValue
+        case let .production(process): process.arguments = newValue
         #if DEBUG
-        case .testing(let storage): storage.arguments = newValue
+          case let .testing(storage): storage.arguments = newValue
         #endif
         }
       }
@@ -39,17 +39,17 @@ public extension ProcessSystem {
     public var currentDirectoryURL: URL? {
       get {
         switch mode {
-        case .production(let process): process.currentDirectoryURL
+        case let .production(process): process.currentDirectoryURL
         #if DEBUG
-        case .testing(let storage): storage.currentDirectoryURL
+          case let .testing(storage): storage.currentDirectoryURL
         #endif
         }
       }
       set {
         switch mode {
-        case .production(let process): process.currentDirectoryURL = newValue
+        case let .production(process): process.currentDirectoryURL = newValue
         #if DEBUG
-        case .testing(let storage): storage.currentDirectoryURL = newValue
+          case let .testing(storage): storage.currentDirectoryURL = newValue
         #endif
         }
       }
@@ -58,17 +58,17 @@ public extension ProcessSystem {
     public var executableURL: URL? {
       get {
         switch mode {
-        case .production(let process): process.executableURL
+        case let .production(process): process.executableURL
         #if DEBUG
-        case .testing(let storage): storage.executableURL
+          case let .testing(storage): storage.executableURL
         #endif
         }
       }
       set {
         switch mode {
-        case .production(let process): process.executableURL = newValue
+        case let .production(process): process.executableURL = newValue
         #if DEBUG
-        case .testing(let storage): storage.executableURL = newValue
+          case let .testing(storage): storage.executableURL = newValue
         #endif
         }
       }
@@ -77,17 +77,17 @@ public extension ProcessSystem {
     public var environment: [String: String]? {
       get {
         switch mode {
-        case .production(let process): process.environment
+        case let .production(process): process.environment
         #if DEBUG
-        case .testing(let storage): storage.environment
+          case let .testing(storage): storage.environment
         #endif
         }
       }
       set {
         switch mode {
-        case .production(let process): process.environment = newValue
+        case let .production(process): process.environment = newValue
         #if DEBUG
-        case .testing(let storage): storage.environment = newValue
+          case let .testing(storage): storage.environment = newValue
         #endif
         }
       }
@@ -95,12 +95,12 @@ public extension ProcessSystem {
 
     public var standardError: ProcessSystem.Pipe? {
       didSet {
-        guard case .production(let process) = mode else {
+        guard case let .production(process) = mode else {
           return
         }
 
         switch standardError?.mode {
-        case .production(let pipe):
+        case let .production(pipe):
           process.standardError = pipe
         default:
           process.standardError = standardError
@@ -110,10 +110,10 @@ public extension ProcessSystem {
 
     public var standardOutput: ProcessSystem.Pipe? {
       didSet {
-        guard case .production(let process) = mode else { return }
+        guard case let .production(process) = mode else { return }
 
         switch standardOutput?.mode {
-        case .production(let pipe):
+        case let .production(pipe):
           process.standardOutput = pipe
         default:
           process.standardOutput = standardOutput
@@ -126,60 +126,60 @@ public extension ProcessSystem {
     /// Available after the process has exited.
     public var terminationStatus: Int32 {
       switch mode {
-      case .production(let process): return process.terminationStatus
+      case let .production(process): return process.terminationStatus
       #if DEBUG
-      case .testing:
-        Testing.mock.observeTerminationStatus?()
-        return Testing.mock.terminationStatus
+        case .testing:
+          Testing.mock.observeTerminationStatus?()
+          return Testing.mock.terminationStatus
       #endif
       }
     }
 
     public var terminationReason: Foundation.Process.TerminationReason {
       switch mode {
-      case .production(let process): process.terminationReason
+      case let .production(process): process.terminationReason
       #if DEBUG
-      case .testing: Testing.mock.terminationReason
+        case .testing: Testing.mock.terminationReason
       #endif
       }
     }
 
     public init(_ env: RuntimeEnvironment.Mode, launchStyle: LaunchStyle) {
-      self.source = launchStyle.source
+      source = launchStyle.source
       self.launchStyle = launchStyle
 
-      self.mode = switch env {
+      mode = switch env {
       case .production: .production(Foundation.Process())
       #if DEBUG
-      case .testing: .testing(Storage())
+        case .testing: .testing(Storage())
       #endif
       }
     }
 
     public func run() throws {
       switch mode {
-      case .production(let process):
+      case let .production(process):
         try process.run()
       #if DEBUG
-      case .testing(let storage):
-        Testing.mock.observeLaunch?(LaunchConfiguration(
-          arguments: storage.arguments,
-          currentDirectoryURL: storage.currentDirectoryURL,
-          environment: storage.environment,
-          executableURL: storage.executableURL,
-        ))
-        try Testing.mock.run?()
+        case let .testing(storage):
+          Testing.mock.observeLaunch?(LaunchConfiguration(
+            arguments: storage.arguments,
+            currentDirectoryURL: storage.currentDirectoryURL,
+            environment: storage.environment,
+            executableURL: storage.executableURL,
+          ))
+          try Testing.mock.run?()
       #endif
       }
     }
 
     public func waitUntilExit() {
       switch mode {
-      case .production(let process):
+      case let .production(process):
         process.waitUntilExit()
       #if DEBUG
-      case .testing:
-        Testing.mock.waitUntilExit?()
+        case .testing:
+          Testing.mock.waitUntilExit?()
       #endif
       }
     }
@@ -194,25 +194,26 @@ public extension ProcessSystem {
       read: @escaping @Sendable (Foundation.FileHandle, Int) throws -> Data?,
     ) throws -> (stdout: Data?, stderr: Data?) {
       #if DEBUG
-      if case .testing = mode {
-        try run()
-        defer { waitUntilExit() }
-        let stdout: Data? = if let read = Testing.mock.readStandardOutput {
-          try read()
-        } else {
-          try standardOutput?.fileHandleForReading.readToEnd()
+        if case .testing = mode {
+          try run()
+          defer { waitUntilExit() }
+          let stdout: Data? = if let read = Testing.mock.readStandardOutput {
+            try read()
+          } else {
+            try standardOutput?.fileHandleForReading.readToEnd()
+          }
+          let stderr: Data? = if let read = Testing.mock.readStandardError {
+            try read()
+          } else {
+            try standardError?.fileHandleForReading.readToEnd()
+          }
+          return (stdout, stderr)
         }
-        let stderr: Data? = if let read = Testing.mock.readStandardError {
-          try read()
-        } else {
-          try standardError?.fileHandleForReading.readToEnd()
-        }
-        return (stdout, stderr)
-      }
       #endif
-      guard case .production(let child) = mode,
-            case .production(let stdout) = standardOutput?.mode,
-            case .production(let stderr) = standardError?.mode else {
+      guard case let .production(child) = mode,
+            case let .production(stdout) = standardOutput?.mode,
+            case let .production(stderr) = standardError?.mode
+      else {
         throw CocoaError(.fileReadUnknown)
       }
 
@@ -234,173 +235,6 @@ public extension ProcessSystem {
       child.waitUntilExit()
       let result = try reads.results()
       return (result[0], result[1])
-    }
-
-    /// Drains both output pipes while the direct child runs. Descendants that keep
-    /// the pipes open are allowed a short grace period after the child exits.
-    /// Captures at most 64 MiB per stream, throwing the corresponding
-    /// `CaptureError` rather than truncating when either limit is exceeded.
-    /// Stderr overflow is reported even when stdout would otherwise be preferred.
-    /// On capture failure, the direct child is terminated and reaped.
-    public func runAndCaptureOutput() throws -> (stdout: Data?, stderr: Data?) {
-      try Task.checkCancellation()
-      do {
-        return try captureOutput()
-      } catch {
-        try Task.checkCancellation()
-        throw error
-      }
-    }
-
-    private func captureOutput() throws -> (stdout: Data?, stderr: Data?) {
-      #if DEBUG
-      if case .testing = mode {
-        try Task.checkCancellation()
-        try run()
-        let stdout: Data? = if let read = Testing.mock.readStandardOutput {
-          try read()
-        } else {
-          try standardOutput?.fileHandleForReading.readToEnd()
-        }
-        let stderr: Data? = if let read = Testing.mock.readStandardError {
-          try read()
-        } else {
-          try standardError?.fileHandleForReading.readToEnd()
-        }
-        waitUntilExit()
-        try Task.checkCancellation()
-        return (stdout, stderr)
-      }
-      #endif
-      guard case .production(let child) = mode,
-            let output = standardOutput?.readingDescriptor,
-            let error = standardError?.readingDescriptor else {
-        throw CocoaError(.fileReadUnknown)
-      }
-
-      // Atomic O_CLOEXEC avoids the mkstemp/fcntl race with concurrent launches.
-      // O_EXCL rejects existing files and symlinks; the file is private and
-      // unlinked immediately after creation.
-      var spool: Int32 = -1
-      var spoolPath = ""
-      for _ in 0 ..< 16 {
-        spoolPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("cowboy-stderr-\(UUID().uuidString)")
-        spool = open(spoolPath, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(0o600))
-        if spool >= 0 { break }
-        if errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-      }
-      guard spool >= 0 else { throw POSIXError(.EEXIST) }
-      guard unlink(spoolPath) == 0 else {
-        let code = errno
-        close(spool)
-        throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-      }
-
-      defer { close(spool) }
-
-      for fd in [output, error] {
-        let flags = fcntl(fd, F_GETFL)
-        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
-          throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-      }
-
-      try Task.checkCancellation()
-      try child.run()
-      defer {
-        standardOutput?.closeReading()
-        standardError?.closeReading()
-      }
-      var finished = false
-      defer {
-        if !finished {
-          if child.isRunning { kill(child.processIdentifier, SIGKILL) }
-          child.waitUntilExit()
-        }
-      }
-      var stdout = Data()
-      var stderrSize = 0
-      var open = [true, true]
-      let descriptors = [output, error]
-      var exitedAt: UInt64?
-      var pendingAtExit = [Int32](repeating: 0, count: 2)
-      var buffer = [UInt8](repeating: 0, count: 65536)
-      while open.contains(true) || child.isRunning {
-        try Task.checkCancellation()
-        let now = DispatchTime.now().uptimeNanoseconds
-        if !child.isRunning && exitedAt == nil {
-          exitedAt = now
-          // Preserve bytes already buffered when the direct child exits, even
-          // if a slow spool write consumes the descendant grace period.
-          for index in 0 ..< 2 where open[index] {
-            // Darwin's FIONREAD (_IOR('f', 127, int)) is not imported by Swift.
-            guard ioctl(descriptors[index], 0x4004_667F, &pendingAtExit[index]) == 0 else {
-              throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-          }
-        }
-        if let exitedAt, now - exitedAt >= 500_000_000, pendingAtExit.allSatisfy({ $0 <= 0 }) { break }
-        var pollDescriptors = descriptors.enumerated().map {
-          pollfd(fd: open[$0.offset] ? $0.element : -1, events: Int16(POLLIN), revents: 0)
-        }
-        let result = poll(&pollDescriptors, nfds_t(pollDescriptors.count), 25)
-        if result < 0 {
-          if errno == EINTR { continue }
-          throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        for index in 0 ..< 2 where open[index] && pollDescriptors[index].revents != 0 {
-          if pollDescriptors[index].revents & Int16(POLLNVAL) != 0 {
-            throw POSIXError(.EBADF)
-          }
-          let count = read(descriptors[index], &buffer, buffer.count)
-          if count == 0 { open[index] = false; pendingAtExit[index] = 0; continue }
-          if count < 0 {
-            if errno == EINTR || errno == EAGAIN { continue }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-          }
-          pendingAtExit[index] = max(0, pendingAtExit[index] - Int32(count))
-          if index == 0 {
-            guard count <= Self.standardOutputCaptureLimit - stdout.count else {
-              throw CaptureError.standardOutputLimitExceeded(limit: Self.standardOutputCaptureLimit)
-            }
-
-            stdout.append(contentsOf: buffer.prefix(count))
-          } else {
-            guard count <= Self.standardErrorCaptureLimit - stderrSize else {
-              throw CaptureError.standardErrorLimitExceeded(limit: Self.standardErrorCaptureLimit)
-            }
-
-            stderrSize += count
-            var written = 0
-            while written < count {
-              let n = buffer.withUnsafeBytes { write(spool, $0.baseAddress!.advanced(by: written), count - written) }
-              if n < 0 && errno == EINTR { continue }
-              guard n > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-
-              written += n
-            }
-          }
-        }
-      }
-      child.waitUntilExit()
-      finished = true
-      try Task.checkCancellation()
-      if child.terminationReason == .exit && child.terminationStatus == 0,
-         String(data: stdout, encoding: .utf8) != nil { return (stdout, nil) }
-      guard lseek(spool, 0, SEEK_SET) >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-
-      var stderr = Data()
-      while true {
-        try Task.checkCancellation()
-        let count = read(spool, &buffer, buffer.count)
-        if count == 0 { break }
-        if count < 0 {
-          if errno == EINTR { continue }
-          throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        stderr.append(contentsOf: buffer.prefix(count))
-      }
-      return (stdout, stderr)
     }
   }
 }

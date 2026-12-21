@@ -55,7 +55,7 @@ public extension WindowTiling {
   internal static func onScreenFrame(id: CGWindowID, pid: pid_t) -> CGRect? {
     let rows = CGWindowListCopyWindowInfo(
       [.optionOnScreenOnly, .excludeDesktopElements],
-      kCGNullWindowID
+      kCGNullWindowID,
     ) as? [[String: Any]]
     guard let row = rows?.first(where: {
       $0[kCGWindowNumber as String] as? CGWindowID == id && $0[kCGWindowOwnerPID as String] as? pid_t == pid

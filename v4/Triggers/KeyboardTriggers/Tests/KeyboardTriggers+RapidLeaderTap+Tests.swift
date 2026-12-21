@@ -12,7 +12,7 @@ private func session(rules: [Triggers.Rule] = [rule], enabled: Bool = true) -> T
 }
 
 @Test(arguments: [25, 100, 299])
-func rapidLeaderRepressRequestsOnlyOneImmediateReplay(interval: Int) {
+func `rapid leader repress requests only one immediate replay`(interval: Int) {
   var session = session()
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   let release = session.releaseDecision(keyCode: leader.keyCode, at: .milliseconds(50))
@@ -33,7 +33,7 @@ func rapidLeaderRepressRequestsOnlyOneImmediateReplay(interval: Int) {
 }
 
 @Test(arguments: ["disabled", "escape", "boundary", "reset", "untimed", "no prior release"])
-func leaderStillArmsWithoutARecentEligibleRelease(reason: String) {
+func `leader still arms without A recent eligible release`(reason: String) {
   var session = session(enabled: reason != "disabled")
   if reason != "no prior release" {
     let keyCode = reason == "escape" ? UInt16(kVK_Escape) : next.keyCode
@@ -48,7 +48,7 @@ func leaderStillArmsWithoutARecentEligibleRelease(reason: String) {
   #expect(session.receive(next, at: time + .milliseconds(1), frontmostBundleIdentifier: nil) == .exact("sequence"))
 }
 
-@Test func recentUnrelatedReleaseStillAllowsPassthroughAndHeldPrefixes() {
+@Test func `recent unrelated release still allows passthrough and held prefixes`() {
   for passthrough in [true, false] {
     var session = session(rules: [
       .init(workflowID: "sequence", signature: leader, continuation: [next], passthrough: passthrough,
@@ -63,7 +63,7 @@ func leaderStillArmsWithoutARecentEligibleRelease(reason: String) {
   }
 }
 
-@Test func unrelatedReleaseEnablesRapidTapButAValidContinuationWins() {
+@Test func `unrelated release enables rapid tap but A valid continuation wins`() {
   var rapid = session()
   _ = rapid.releaseDecision(keyCode: next.keyCode, at: .zero)
   #expect(rapid.receiveDecision(leader, at: .milliseconds(1), frontmostBundleIdentifier: nil).immediateReplay == leader)

@@ -5,7 +5,7 @@ extension AccessibilitySystem {
   enum WindowID {
     private typealias GetWindow = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> Int32
 
-    // Keep the function pointer scoped to the open handle and this call.
+    /// Keep the function pointer scoped to the open handle and this call.
     static func withLookup<Result>(_ operation: ((AXUIElement) -> CGWindowID?) throws -> Result) rethrows -> Result? {
       guard let process = dlopen(nil, RTLD_LAZY) else { return nil }
 

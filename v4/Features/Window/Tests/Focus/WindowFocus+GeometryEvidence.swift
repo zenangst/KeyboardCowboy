@@ -1,6 +1,6 @@
 import CoreGraphics
 
-// A diagnostic comparison, never a window identity or a target for actions.
+/// A diagnostic comparison, never a window identity or a target for actions.
 enum GeometryEvidence: Equatable {
   case unmatched
   case ambiguous

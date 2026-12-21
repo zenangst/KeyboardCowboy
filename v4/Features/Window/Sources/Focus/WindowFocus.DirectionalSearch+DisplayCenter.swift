@@ -18,7 +18,8 @@ extension WindowFocus.DirectionalSearch {
 
       let frame = entry.window.frame
       let forward = direction.forwardGap(from: anchor.frame, to: frame)
-      guard forward >= 0 || (!anchor.frame.intersection(frame).isEmpty
+      let overlap = anchor.frame.intersection(frame)
+      guard forward >= 0 || (!overlap.isEmpty
         && direction.forwardGap(from: midpoint, to: frame) >= 0) else { return nil }
 
       return (entry.window, hypot(max(0, forward), direction.perpendicularGap(anchor.frame, frame)))
@@ -52,6 +53,13 @@ extension WindowFocus.DirectionalSearch {
       return nil
     }
 
+    return try centerMatch(anchor, candidates: candidates, direction: direction, source: source, verified: verified)
+  }
+
+  private static func centerMatch(
+    _ anchor: Window, candidates: [Window], direction: Direction, source: CGRect,
+    verified: (Window, Match.Branch) throws -> Match?,
+  ) throws -> Match? {
     let paddedAnchor = anchor.frame.insetBy(dx: -2, dy: -2)
     let ordered = switch direction {
     case .left: candidates.sorted { $0.frame.minX < $1.frame.minX }
@@ -66,7 +74,7 @@ extension WindowFocus.DirectionalSearch {
         .frame.minY
       guard !aligned, !paddedAnchor.contains(candidate.frame), overlapArea(candidate.frame, probe) > 0 else { continue }
 
-      if let match = try verified(candidate, branch: .displayCenter) { return match }
+      if let match = try verified(candidate, .displayCenter) { return match }
     }
     return nil
   }

@@ -59,8 +59,8 @@ private func `unique button press`(scenario: ButtonScenario) throws {
   var searches = 0
   var focusChecks = 0
   func run() throws -> Bool {
-    try UIAutomation.pressUniqueButton(
-      matchingRole: .button, value: "Open",
+    try UIAutomation.ButtonSearch<Int>(
+      predicate: .init(matchingRole: .button, value: "Open"),
       isFrontmost: { scenario != .staleApplication || focusChecks < 3 },
       focusedWindow: {
         focusChecks += 1
@@ -87,31 +87,10 @@ private func `unique button press`(scenario: ButtonScenario) throws {
         presses.append(target)
         if scenario == .pressError { throw FakeFailure.press }
       },
-    )
+    ).run()
   }
 
-  switch scenario {
-  case .unique:
-    #expect(try run())
-    #expect(searches == 2)
-  case .missing:
-    #expect(try !run())
-  case .duplicate, .newDuplicate:
-    #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }
-  case .incomplete, .incompleteVerification:
-    #expect(throws: FakeFailure.incomplete) { try run() }
-    #expect(searches == (scenario == .incomplete ? 1 : 2))
-  case .staleApplication, .staleWindow, .replacedButton:
-    #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
-  case .disabled:
-    #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
-  case .actionUnsupported:
-    #expect(throws: UIAutomation.ButtonFailure.missingPress) { try run() }
-  case .cancelled:
-    #expect(throws: CancellationError.self) { try run() }
-  case .pressError:
-    #expect(throws: FakeFailure.press) { try run() }
-  }
+  try checkButton(scenario, run: run, searches: searches)
   #expect(presses == (scenario == .unique || scenario == .pressError ? [11] : []))
 }
 
@@ -131,9 +110,9 @@ private enum WildcardScenario: CaseIterable {
     return suffix ? "More Options" : "Two"
   }
   func run() throws -> Bool {
-    try UIAutomation.pressUniqueButton(
-      matchingRole: suffix ? menu : nil, value: suffix ? "Options" : "One",
-      descriptionSuffix: suffix, alternativeTitles: suffix ? [] : ["Two"],
+    try UIAutomation.ButtonSearch<Int>(
+      predicate: .init(matchingRole: suffix ? menu : nil, value: suffix ? "Options" : "One",
+                       descriptionSuffix: suffix, alternativeTitles: suffix ? [] : ["Two"]),
       isFrontmost: { true }, focusedWindow: { 1 },
       traverse: { _, _, visit in
         passes += 1
@@ -145,11 +124,13 @@ private enum WildcardScenario: CaseIterable {
       text: label,
       windowContaining: { _ in 1 }, enabled: { _ in scenario != "disabled" }, supportsPress: { _ in true },
       checkpoint: {}, press: { pressed.append($0) },
-    )
+    ).run()
   }
-  if scenario == "unique" { #expect(try run()) }
-  else if scenario == "partial" || (scenario == "wrongRole" && suffix) { #expect(try !run()) }
-  else { #expect(throws: UIAutomation.ButtonFailure.self) { try run() } }
+  if scenario == "unique" {
+    #expect(try run())
+  } else if scenario == "partial" || (scenario == "wrongRole" && suffix) {
+    #expect(try !run())
+  } else { #expect(throws: UIAutomation.ButtonFailure.self) { try run() } }
   #expect(pressed == (scenario == "unique" ? [2] : []))
 }
 
@@ -162,8 +143,8 @@ private func `wildcard counts every role before choosing a button effect`(scenar
   var presses: [Int] = []
 
   func run() throws -> Bool {
-    try UIAutomation.pressUniqueButton(
-      matchingRole: nil, value: "Open", property: scenario == .titleCheckBox ? .title : .description,
+    try UIAutomation.ButtonSearch<Int>(
+      predicate: .init(matchingRole: nil, value: "Open", property: scenario == .titleCheckBox ? .title : .description),
       isFrontmost: { true },
       focusedWindow: { originalWindow },
       traverse: { window, includingRoot, visit in
@@ -176,15 +157,7 @@ private func `wildcard counts every role before choosing a button effect`(scenar
       role: { element in
         if element == originalWindow { return .window }
         if element == label { return .staticText }
-        return switch scenario {
-        case .staticText: .staticText
-        case .cell: .cell
-        case .link: .link
-        case .menuItem: .init(rawValue: "AXMenuItem")
-        case .checkBox, .disabledCheckBox, .missingPress, .titleCheckBox: .init(rawValue: "AXCheckBox")
-        case .changedRole where searches == 2: .init(rawValue: "AXMenuButton")
-        default: .button
-        }
+        return scenario.role(searches: searches)
       },
       text: { element in
         switch element {
@@ -198,13 +171,61 @@ private func `wildcard counts every role before choosing a button effect`(scenar
       supportsPress: { _ in scenario != .missingPress },
       checkpoint: {},
       press: { presses.append($0) },
-    )
+    ).run()
   }
 
+  try checkWildcard(scenario, run: run, searches: searches)
+  #expect(presses == (scenario == .uniqueButton || scenario == .checkBox ? [candidate] : []))
+}
+
+private extension WildcardScenario {
+  func role(searches: Int) -> AccessibilitySystem.Role {
+    switch self {
+    case .staticText: .staticText
+    case .cell: .cell
+    case .link: .link
+    case .menuItem: .init(rawValue: "AXMenuItem")
+    case .checkBox, .disabledCheckBox, .missingPress, .titleCheckBox: .init(rawValue: "AXCheckBox")
+    case .changedRole where searches == 2: .init(rawValue: "AXMenuButton")
+    default: .button
+    }
+  }
+}
+
+private func checkButton(
+  _ scenario: ButtonScenario, run: () throws -> Bool, searches: @autoclosure () -> Int,
+) throws {
+  switch scenario {
+  case .unique:
+    #expect(try run())
+    #expect(searches() == 2)
+  case .missing:
+    #expect(try !run())
+  case .duplicate, .newDuplicate:
+    #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }
+  case .incomplete, .incompleteVerification:
+    #expect(throws: FakeFailure.incomplete) { try run() }
+    #expect(searches() == (scenario == .incomplete ? 1 : 2))
+  case .staleApplication, .staleWindow, .replacedButton:
+    #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
+  case .disabled:
+    #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
+  case .actionUnsupported:
+    #expect(throws: UIAutomation.ButtonFailure.missingPress) { try run() }
+  case .cancelled:
+    #expect(throws: CancellationError.self) { try run() }
+  case .pressError:
+    #expect(throws: FakeFailure.press) { try run() }
+  }
+}
+
+private func checkWildcard(
+  _ scenario: WildcardScenario, run: () throws -> Bool, searches: @autoclosure () -> Int,
+) throws {
   switch scenario {
   case .uniqueButton, .checkBox:
     #expect(try run())
-    #expect(searches == 2)
+    #expect(searches() == 2)
   case .disabledCheckBox:
     #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
   case .missingPress:
@@ -216,5 +237,4 @@ private func `wildcard counts every role before choosing a button effect`(scenar
   case .changedRole, .wrongWindow:
     #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
   }
-  #expect(presses == (scenario == .uniqueButton || scenario == .checkBox ? [candidate] : []))
 }

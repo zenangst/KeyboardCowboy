@@ -54,43 +54,47 @@ final class PreviousWindowFocus {
       current = entry
     }
 
+    struct HandoffEffects {
+      let history: @MainActor () -> ApplicationHistory
+      let frontmost: @MainActor () -> Entry?
+      let running: @MainActor (Entry) -> Bool
+      let chainGeneration: UUID
+      let authorizedChain: @MainActor () throws -> (generation: UUID, script: AppleScript.CompiledFileSnapshot)?
+      let launch: @MainActor () async throws -> Entry?
+      let execute: @MainActor (AppleScript.CompiledFileSnapshot) async throws -> Bool
+      let restore: @MainActor (Entry, Entry) async throws -> Bool
+    }
+
     /// Only observed transitions count. The host must independently verify launch identity and the entire chain grant.
     @MainActor func runCompiledHandoff(
       from source: Entry, to bundleID: String,
-      history: () -> Self, frontmost: () -> Entry?, running: (Entry) -> Bool,
-      chainGeneration: UUID, authorizedChain: () throws -> (
-        generation: UUID,
-        script: AppleScript.CompiledFileSnapshot
-      )?,
-      launch: () async throws -> Entry?,
-      execute: (AppleScript.CompiledFileSnapshot) async throws -> Bool,
-      restore: (Entry, Entry) async throws -> Bool,
+      effects: HandoffEffects,
     ) async throws -> Bool {
       guard source == current, source.pid > 0, source.launchDate != nil, !source.bundleID.isEmpty,
             !bundleID.isEmpty, bundleID != source.bundleID, !Task.isCancelled,
-            let receipt = try authorizedChain(), receipt.generation == chainGeneration,
-            running(source), frontmost() == source,
-            history().generation == generation, !Task.isCancelled,
-            let target = try await launch(), target.bundleID == bundleID, target.launchDate != nil,
+            let receipt = try effects.authorizedChain(), receipt.generation == effects.chainGeneration,
+            effects.running(source), effects.frontmost() == source,
+            effects.history().generation == generation, !Task.isCancelled,
+            let target = try await effects.launch(), target.bundleID == bundleID, target.launchDate != nil,
             target.pid > 0, target.pid != source.pid else { return false }
 
-      let opened = history()
+      let opened = effects.history()
       guard opened.current == target, opened.previous == source,
             opened.predecessorGeneration == generation else { return false }
 
       func stillOwned() throws -> Bool {
-        guard !Task.isCancelled, let grant = try authorizedChain(), grant.generation == chainGeneration,
+        guard !Task.isCancelled, let grant = try effects.authorizedChain(), grant.generation == effects.chainGeneration,
               grant.script.path.utf8.elementsEqual(receipt.script.path.utf8),
               grant.script.bytes == receipt.script.bytes,
-              running(source), running(target), frontmost() == target else { return false }
+              effects.running(source), effects.running(target), effects.frontmost() == target else { return false }
 
-        return history().generation == opened.generation && !Task.isCancelled
+        return effects.history().generation == opened.generation && !Task.isCancelled
       }
-      guard try stillOwned(), try await execute(receipt.script), try stillOwned(),
-            try await restore(target, source), !Task.isCancelled, running(source),
-            frontmost() == source else { return false }
+      guard try stillOwned(), try await effects.execute(receipt.script), try stillOwned(),
+            try await effects.restore(target, source), !Task.isCancelled, effects.running(source),
+            effects.frontmost() == source else { return false }
 
-      let returned = history()
+      let returned = effects.history()
       return returned.current == source && returned.predecessorGeneration == opened.generation
     }
   }
@@ -114,7 +118,7 @@ final class PreviousWindowFocus {
     let workspace = NSWorkspace.shared
     observers = [
       NSWorkspace.didActivateApplicationNotification,
-      NSWorkspace.activeSpaceDidChangeNotification
+      NSWorkspace.activeSpaceDidChangeNotification,
     ].map { name in
       workspace.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.refresh() }
@@ -161,7 +165,7 @@ final class PreviousWindowFocus {
 
   func activateLastApplication(
     from source: NSRunningApplication?,
-    expected: NSRunningApplication? = nil
+    expected: NSRunningApplication? = nil,
   ) async throws -> Bool {
     guard let source, source.processIdentifier != getpid(),
           source.bundleIdentifier != Bundle.main.bundleIdentifier else { return false }
@@ -246,16 +250,14 @@ final class PreviousWindowFocus {
       observation.stop()
       observedPID = nil
     }
-    if observedPID == nil, let app, app.processIdentifier != getpid(), AXIsProcessTrusted() {
-      if (try? observation.start(
-        processIdentifier: app.processIdentifier,
-        events: [.focusChanged],
-        receive: { [weak self] _ in
-          self?.refresh()
-        }
-      )) != nil {
-        observedPID = app.processIdentifier
-      }
+    if observedPID == nil, let app, app.processIdentifier != getpid(), AXIsProcessTrusted(), (try? observation.start(
+      processIdentifier: app.processIdentifier,
+      events: [.focusChanged],
+      receive: { [weak self] _ in
+        self?.refresh()
+      },
+    )) != nil {
+      observedPID = app.processIdentifier
     }
     guard !switching else { return }
 

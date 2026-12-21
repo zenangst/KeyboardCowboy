@@ -30,7 +30,7 @@ extension Operation {
       self.pollingInterval = pollingInterval
       self.retries = retries
       self.finalSleepDuration = finalSleepDuration
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
       self.sleep = sleep
     }
 
@@ -41,11 +41,11 @@ extension Operation {
         return .skipped
       }
 
-      var retries = self.retries
+      var retries = retries
       while retries > 0 {
         try Task.checkCancellation()
-        if let application = ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env),
-           application.isFinishedLaunching {
+        let application = ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env)
+        if let application, application.isFinishedLaunching {
           try Task.checkCancellation()
           try await sleep(finalSleepDuration)
           try Task.checkCancellation()

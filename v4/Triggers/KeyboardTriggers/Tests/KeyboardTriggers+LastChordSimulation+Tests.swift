@@ -15,7 +15,7 @@ private let target = "org.example.Target"
   ])
   var history = KeyboardTriggers.LastChordSimulation(
     matcher: matcher,
-    repeatWorkflowIDs: ["repeatWorkflow", "repeatChord"]
+    repeatWorkflowIDs: ["repeatWorkflow", "repeatChord"],
   )
   history.record(.exact("first"), path: [root], app: source)
   for id in ["repeatWorkflow", "repeatChord"] {
@@ -37,7 +37,7 @@ func `last chord resolves the current app and mode without changing history`(suf
       signature: root,
       allowedBundleIdentifiers: [target],
       modeIDs: ["edit"],
-      continuation: suffix
+      continuation: suffix,
     ),
   ])
   var history = KeyboardTriggers.LastChordSimulation(matcher: matcher, repeatWorkflowIDs: ["repeat"])
@@ -69,7 +69,7 @@ func `a sequence never retries its final key as a standalone command`(scenario: 
   }
   var history = KeyboardTriggers.LastChordSimulation(
     matcher: .init(rules: rules),
-    repeatWorkflowIDs: scenario == "repeat" ? ["candidate"] : []
+    repeatWorkflowIDs: scenario == "repeat" ? ["candidate"] : [],
   )
   history.record(.exact("original"), path: [root, leaf], app: source)
   #expect(history.resolve(app: source, approved: { _ in true }) == "original")

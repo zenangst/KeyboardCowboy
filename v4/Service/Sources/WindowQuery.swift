@@ -16,7 +16,7 @@ enum WindowQuery {
     let processIdentifier: pid_t
     let launchDate: Date?
     let isTerminated: Bool
-    var native: NSRunningApplication? = nil
+    var native: NSRunningApplication?
 
     static func observe() -> Self? {
       guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
@@ -25,7 +25,7 @@ enum WindowQuery {
         processIdentifier: app.processIdentifier,
         launchDate: app.launchDate,
         isTerminated: app.isTerminated,
-        native: app
+        native: app,
       )
     }
 
@@ -53,11 +53,11 @@ enum WindowQuery {
 
   static func query(_ selector: ServiceIPC.WindowSelector) async throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
     switch selector {
-    case .id(let id):
-      try window(id, in: await list(.all))
-    case .display(let id):
+    case let .id(id):
+      try await window(id, in: list(.all))
+    case let .display(id):
       try await windows(on: .display(id))
-    case .space(let id):
+    case let .space(id):
       try await windows(on: .id(id))
     }
   }
@@ -115,7 +115,7 @@ enum WindowQuery {
     }
 
     // Focus can move between windows while the frontmost application stays the same.
-    guard isStillFrontmost(), (try? await sources.focusedID(frontmost.processIdentifier)) == id,
+    guard isStillFrontmost(), await (try? sources.focusedID(frontmost.processIdentifier)) == id,
           isStillFrontmost() else { throw .queryCurrentUnavailable }
 
     return selection
@@ -147,20 +147,21 @@ enum WindowQuery {
     guard let row = matches.first, matches.count == 1, row[kCGWindowOwnerPID as String] as? pid_t == identity.pid,
           let window = windowRow(
             row,
-            id: id,
-            pid: identity.pid,
+            identity: (id, identity.pid),
             isOnScreen: true,
             bundleID: NSRunningApplication(processIdentifier: identity.pid)?.bundleIdentifier,
-            spaceIDs: sources.spaceIDs
+            spaceIDs: sources.spaceIDs,
           ) else { throw .queryPointerUnavailable }
 
     return .init(windows: [window], focusedWindowID: nil)
   }
 
-  nonisolated static func current(in inventory: ServiceIPC.WindowList) throws(ServiceIPC.Failure) -> ServiceIPC
-    .WindowList {
+  nonisolated static func current(
+    in inventory: ServiceIPC.WindowList,
+  ) throws(ServiceIPC.Failure) -> ServiceIPC.WindowList {
     guard let id = inventory.focusedWindowID, id != 0,
-          inventory.windows.count == 1, inventory.windows.first?.id == id else {
+          inventory.windows.count == 1, inventory.windows.first?.id == id
+    else {
       throw .queryCurrentUnavailable
     }
 
@@ -206,17 +207,16 @@ enum WindowQuery {
       throw .windowQueryFailed
     }
 
-    let focus = if let candidate, let frontmost,
-                   frontmost.representsSameApplication(as: sources.frontmostApplication()),
-                   inventory.filter({ $0[kCGWindowNumber as String] as? CGWindowID == candidate }).count == 1 {
-      candidate
-    } else {
-      nil as CGWindowID?
+    let focus = candidate.flatMap { id -> CGWindowID? in
+      guard let frontmost, frontmost.representsSameApplication(as: sources.frontmostApplication()),
+            inventory.filter({ $0[kCGWindowNumber as String] as? CGWindowID == id }).count == 1 else { return nil }
+
+      return id
     }
     let apps = NSWorkspace.shared.runningApplications
     let bundles = Dictionary(
       apps.map { ($0.processIdentifier, $0.bundleIdentifier) },
-      uniquingKeysWith: { first, _ in first }
+      uniquingKeysWith: { first, _ in first },
     )
     let rows: [ServiceIPC.WindowList.Row] = inventory.compactMap { row in
       guard let id = row[kCGWindowNumber as String] as? CGWindowID, id != 0,
@@ -226,11 +226,10 @@ enum WindowQuery {
       if scope == .focused, id != focus || pid != frontmost?.processIdentifier || !isOnScreen { return nil }
       return windowRow(
         row,
-        id: id,
-        pid: pid,
+        identity: (id, pid),
         isOnScreen: isOnScreen,
         bundleID: bundles[pid] ?? nil,
-        spaceIDs: sources.spaceIDs
+        spaceIDs: sources.spaceIDs,
       )
     }
     let list = ServiceIPC.WindowList(windows: rows, focusedWindowID: rows.first {
@@ -240,9 +239,10 @@ enum WindowQuery {
   }
 
   private static func windowRow(
-    _ row: [String: Any], id: CGWindowID, pid: pid_t, isOnScreen: Bool, bundleID: String?,
+    _ row: [String: Any], identity: (CGWindowID, pid_t), isOnScreen: Bool, bundleID: String?,
     spaceIDs: (CGWindowID) -> [UInt64]?,
   ) -> ServiceIPC.WindowList.Row? {
+    let (id, pid) = identity
     guard let app = row[kCGWindowOwnerName as String] as? String,
           let layer = row[kCGWindowLayer as String] as? Int,
           let frame = frame(from: row[kCGWindowBounds as String]) else { return nil }
@@ -255,7 +255,7 @@ enum WindowQuery {
       layer: layer,
       isOnScreen: isOnScreen,
       frame: frame,
-      spaceIDs: spaceIDs(id)
+      spaceIDs: spaceIDs(id),
     )
   }
 

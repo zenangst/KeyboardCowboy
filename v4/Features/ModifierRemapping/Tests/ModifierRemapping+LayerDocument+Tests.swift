@@ -19,7 +19,7 @@ private typealias LayerStore = ModifierRemapping.LayerDocumentStore
   let remapURL = ModifierRemapping.DocumentStore.defaultURL(homeDirectory: home)
   let remapData = Data(
     #"{"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightShift","tapKeyCode":53,"holdMilliseconds":175}}"#
-      .utf8
+      .utf8,
   )
   try FileManager.default.createDirectory(at: remapURL.deletingLastPathComponent(), withIntermediateDirectories: true)
   try remapData.write(to: remapURL)
@@ -51,26 +51,26 @@ private typealias LayerStore = ModifierRemapping.LayerDocumentStore
     {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,\#
     "bindings":[{"sourceKeyCode":0,"targetKeyCode":123}],"future":true}}
     """#,
-    .unsupportedFields
+    .unsupportedFields,
   ),
   (
     #"""
     {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":39,"holdMilliseconds":200,\#
     "bindings":[{"sourceKeyCode":0,"targetKeyCode":123,"future":true}]}}
     """#,
-    .unsupportedFields
+    .unsupportedFields,
   ),
   (
     #"""
     {"schemaVersion":1,"mapping":{"isEnabled":false,"sourceKeyCode":39,"holdMilliseconds":200,\#
     "bindings":[{"sourceKeyCode":39,"targetKeyCode":123}]}}
     """#,
-    .invalidMapping
+    .invalidMapping,
   ),
 ])
 private func `momentary layer load rejects invalid settings without changing the file`(
   json: String,
-  failure: LayerStore.Failure
+  failure: LayerStore.Failure,
 ) throws {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

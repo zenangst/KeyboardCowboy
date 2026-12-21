@@ -38,7 +38,7 @@ import Testing
   #expect(!Operation.Notification.isOptionsControl(role: "AXButton", label: "Reply"))
 }
 
-@Test func dismissNotificationUsesOnlyAnAdvertisedIndividualCloseAction() {
+@Test func `dismiss notification uses only an advertised individual close action`() {
   let close = "Name:Close\nTarget:0x0\nSelector:(null)"
   #expect(Operation.Notification.isNotification("AXNotificationCenterBanner"))
   #expect(Operation.Notification.isNotification("AXNotificationCenterAlert"))

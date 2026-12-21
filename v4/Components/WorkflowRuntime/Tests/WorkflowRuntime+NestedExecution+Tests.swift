@@ -14,7 +14,7 @@ private func request(_ id: String, _ steps: Step...) -> Request {
   .init(workflowID: id, origin: .manual, steps: steps)
 }
 
-@Test @MainActor func sharedChildrenPassSnapshotAndVariablesToSiblingsAndParent() async throws {
+@Test @MainActor func `shared children pass snapshot and variables to siblings and parent`() async throws {
   var calls: [String] = []
   let child = request("child", step("increment", variable: "child"))
   let executor = Executor(dispatchingNested: { step, run, context, runChild in
@@ -44,7 +44,7 @@ private func request(_ id: String, _ steps: Step...) -> Request {
   #expect(result.context.variables == ["seed": "parent", "child": "11", "expansion": "expanded"])
 }
 
-@Test @MainActor func isolatedChildrenStartFreshAndDoNotUpdateParentOrSiblingState() async throws {
+@Test @MainActor func `isolated children start fresh and do not update parent or sibling state`() async throws {
   var snapshots: [Int] = []
   let child = request("child", step("capture", variable: "seed"))
   let executor = Executor(dispatchingNested: { step, run, context, runChild in
@@ -75,7 +75,7 @@ private func request(_ id: String, _ steps: Step...) -> Request {
   #expect(result.context.variables == ["seed": "parent"])
 }
 
-@Test @MainActor func nestedReentryFailsBeforeRedispatchingAnAncestor() async throws {
+@Test @MainActor func `nested reentry fails before redispatching an ancestor`() async throws {
   var calls: [String] = []
   let parent = request("parent", step("expand"))
   let child = request("child", step("reenter"))
@@ -97,7 +97,7 @@ private func request(_ id: String, _ steps: Step...) -> Request {
 private enum ChildFailure: Error, Equatable { case script }
 
 @Test(arguments: [WorkflowRuntime.Lane.serial, .concurrent])
-@MainActor func nestedFailurePolicyReceivesTheParentLane(lane: WorkflowRuntime.Lane) async throws {
+@MainActor func `nested failure policy receives the parent lane`(lane: WorkflowRuntime.Lane) async throws {
   var events: [String] = []
   let parent = request("parent", step("expand"), step("parent tail"))
   let child = request("child", step("script", delay: 5), step("child tail"))
@@ -114,7 +114,7 @@ private enum ChildFailure: Error, Equatable { case script }
       if step.payload == "script" { throw ChildFailure.script }
       if step.payload == "expand" {
         let result = try await runChild(child, .shared(context))
-        guard case .failed(let id, let error) = result.outcomes.first else {
+        guard case let .failed(id, error) = result.outcomes.first else {
           Issue.record("Expected the child failure to be recorded separately")
           return .init(context: context, output: "")
         }
@@ -141,7 +141,7 @@ private enum ChildFailure: Error, Equatable { case script }
 @Test(arguments: [WorkflowRuntime.ChildPolicy.laneDefault, .delayAfterSuccessAndAbortOnFailure])
 @MainActor func `aborted shared child reports partial completion without changing cause`(
   policy: WorkflowRuntime
-    .ChildPolicy
+    .ChildPolicy,
 ) async {
   let child = request("child", step("opened"), step("resized"))
   let executor = Executor(
@@ -168,18 +168,14 @@ private enum ChildFailure: Error, Equatable { case script }
 }
 
 @Test(arguments: [false, true], [false, true])
-@MainActor func bundledChildPolicyDelaysSuccessAndBubblesFailureInConcurrentLane(
+@MainActor func `bundled child policy delays success and bubbles failure in concurrent lane`(
   fails: Bool,
-  shared: Bool
+  shared: Bool,
 ) async throws {
   var events: [String] = []
   var delays: [Duration] = []
-  let child = request(
-    "child",
-    step("update", variable: "child value", delay: 5),
-    step("finish", delay: 10),
-    step("child tail")
-  )
+  let update = step("update", variable: "child value", delay: 5)
+  let child = request("child", update, step("finish", delay: 10), step("child tail"))
   let executor = Executor(
     failurePolicy: { step, error, lane in
       #expect(lane == .concurrent && error as? ChildFailure == .script)
@@ -216,7 +212,7 @@ private enum ChildFailure: Error, Equatable { case script }
   if fails {
     #expect(events == ["expand", "update", "delay", "finish", "classify expand", "parent tail"])
     #expect(delays == [.milliseconds(5)])
-    guard case .failed(let id, let error) = result.outcomes.first else {
+    guard case let .failed(id, error) = result.outcomes.first else {
       Issue.record("Expected the parent step to receive the child failure")
       return
     }
@@ -229,8 +225,8 @@ private enum ChildFailure: Error, Equatable { case script }
 }
 
 @Test(arguments: [false, true])
-@MainActor func schedulerCancellationDuringChildUnwindsParentWithoutDispatchingLaterSteps(
-  onTeardown: Bool
+@MainActor func `scheduler cancellation during child unwinds parent without dispatching later steps`(
+  onTeardown: Bool,
 ) async throws {
   let gate = DispatchGate()
   var events: [String] = []

@@ -1,24 +1,21 @@
 import AccessibilitySystem
 import AppKit
 
+@MainActor
 public extension SystemCommand {
   /// Dismisses one notification or expands a collapsed stack without clearing it.
-  @MainActor
   static func dismissNotification() async throws -> Bool {
     try await performNotification(.dismiss)
   }
 
-  @MainActor
   static func openNotification() async throws -> Bool {
     try await performNotification(.open)
   }
 
-  @MainActor
   static func openNotificationDetails() async throws -> Bool {
     try await performNotification(.details)
   }
 
-  @MainActor
   private static func performNotification(_ mode: Operation.Notification.Mode) async throws -> Bool {
     try Task.checkCancellation()
     let applications = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
@@ -44,7 +41,7 @@ extension Operation {
         ) { element in
           let role = open ? try optionalLabel { try session.read(.subrole, of: element) } : try? session.read(
             .subrole,
-            of: element
+            of: element,
           )
           guard let subrole = role,
                 isNotification(subrole) || isStack(subrole) else { return .descend }
@@ -57,8 +54,7 @@ extension Operation {
           let names: [String]
           do {
             names = try session.actionNames(on: element)
-          } catch let error as AccessibilitySystem.Failure
-            where [.actionUnsupported, .attributeUnsupported, .noValue].contains(error.kind) {
+          } catch let error as AccessibilitySystem.Failure where isUnavailableAction(error) {
             return .descend
           }
           action = dismissOrExpandAction(subrole: subrole, names: names)
@@ -91,8 +87,7 @@ extension Operation {
       if let options = labels.firstIndex(of: "Name:Options") { return names[options] }
       // Notification Center exposes the response buttons by expanding the alert.
       if labels.contains("Name:Hide Details") { return nil }
-      if let details = labels.firstIndex(of: "Name:Show Details"),
-         labels.contains(where: { $0.hasPrefix("Name:") && $0 != "Name:Show Details" && $0 != "Name:Close" }) {
+      if let details = labels.firstIndex(of: "Name:Show Details"), hasResponseLabel(in: labels) {
         return names[details]
       }
       return menuOrPress(in: names)
@@ -110,17 +105,28 @@ extension Operation {
     }
 
     private static func optionalLabel(_ read: () throws -> String) throws -> String? {
-      do { return try read() }
-      catch let error as AccessibilitySystem.Failure
-        where [.attributeUnsupported, .noValue].contains(error.kind) { return nil }
+      do {
+        return try read()
+      } catch let error as AccessibilitySystem.Failure where isUnavailableLabel(error) { return nil }
+    }
+
+    private static func isUnavailableAction(_ error: AccessibilitySystem.Failure) -> Bool {
+      [.actionUnsupported, .attributeUnsupported, .noValue].contains(error.kind)
+    }
+
+    private static func isUnavailableLabel(_ error: AccessibilitySystem.Failure) -> Bool {
+      [.attributeUnsupported, .noValue].contains(error.kind)
+    }
+
+    private static func hasResponseLabel(in labels: [Substring]) -> Bool {
+      labels.contains { $0.hasPrefix("Name:") && $0 != "Name:Show Details" && $0 != "Name:Close" }
     }
 
     private static func openTarget(
       _ notification: AccessibilitySystem.Element,
       mode: Mode,
-      in session: AccessibilitySystem.Session
-    ) throws
-      -> (element: AccessibilitySystem.Element, action: String)? {
+      in session: AccessibilitySystem.Session,
+    ) throws -> (element: AccessibilitySystem.Element, action: String)? {
       let subrole = try session.read(.subrole, of: notification)
       guard isNotification(subrole), try session.read(.enabled, of: notification) else { return nil }
 
@@ -131,17 +137,14 @@ extension Operation {
       let options = try session.firstElement(
         under: notification,
         includingRoot: false,
-        missingChildren: .skipNoValueOrUnsupported
+        missingChildren: .skipNoValueOrUnsupported,
       ) { child in
         if let role = try optionalLabel({ try session.read(.subrole, of: child) }),
            isNotification(role) || isStack(role) { return .prune }
         let role = try session.read(.role, of: child).rawValue
-        if try isOptionsControl(role: role, label: optionalLabel { try session.read(.title, of: child) }) ||
-          isOptionsControl(
-            role: role,
-            label: optionalLabel { try session.read(.accessibilityDescription, of: child) }
-          ) {
-          return .match }
+        if try hasOptionsControl(role: role, element: child, in: session) {
+          return .match
+        }
         return .descend
       }
       if let options {
@@ -156,9 +159,21 @@ extension Operation {
       return (notification, action)
     }
 
+    private static func hasOptionsControl(
+      role: String,
+      element: AccessibilitySystem.Element,
+      in session: AccessibilitySystem.Session,
+    ) throws -> Bool {
+      try isOptionsControl(role: role, label: optionalLabel { try session.read(.title, of: element) }) ||
+        isOptionsControl(
+          role: role,
+          label: optionalLabel { try session.read(.accessibilityDescription, of: element) },
+        )
+    }
+
     private static func isVisible(
       _ target: AccessibilitySystem.Element,
-      in session: AccessibilitySystem.Session
+      in session: AccessibilitySystem.Session,
     ) throws -> Bool {
       let frame = try session.frame(of: target)
       guard !frame.isEmpty,

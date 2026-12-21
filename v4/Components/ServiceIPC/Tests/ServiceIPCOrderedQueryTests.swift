@@ -4,14 +4,14 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test @MainActor func orderedQueriesReturnSingletonsAndFailuresWithoutRegisteringRuns() throws {
+@Test @MainActor func `ordered queries return singletons and failures without registering runs`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let displays = ServiceIPC.DisplayList(displays: [display(57)])
   let spaces = ServiceIPC.SpaceList(groups: [spaceGroup(.max)])
   let server = try ServiceIPC.Server(at: endpoint, displayOrdered: { selector throws(ServiceIPC.Failure) in
     switch selector {
-    case .first: return displays
+    case .first: displays
     case .last: throw .queryOrderUnavailable
     case .prev: throw .queryCurrentUnavailable
     case .next: throw .queryTargetNotFound
@@ -20,7 +20,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     guard selector == .last else { throw .queryTargetNotFound }
 
     return spaces
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let displayReply = try ServiceIPC.displayOrdered(.first, at: endpoint)
@@ -29,7 +29,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(spaceReply.spaceList == spaces)
   for reply in [displayReply, spaceReply] {
     #expect(reply.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   }
   #expect(try ServiceIPC.displayOrdered(.last, at: endpoint).error == .queryOrderUnavailable)
   #expect(try ServiceIPC.displayOrdered(.prev, at: endpoint).error == .queryCurrentUnavailable)
@@ -43,7 +43,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 
 @Test(arguments: ["display.ordered", "space.ordered"])
 @MainActor
-func orderedQueriesRequireExactlyOneKnownSelector(method: String) throws {
+func `ordered queries require exactly one known selector`(method: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, displayOrdered: { _ in
@@ -52,7 +52,7 @@ func orderedQueriesRequireExactlyOneKnownSelector(method: String) throws {
   }, spaceOrdered: { _ in
     Issue.record("Malformed request invoked the ordered Space query")
     return .init(groups: [])
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let version = ServiceIPC.protocolVersion
@@ -69,7 +69,7 @@ func orderedQueriesRequireExactlyOneKnownSelector(method: String) throws {
   #expect(mismatch.error == .protocolMismatch)
 }
 
-@Test @MainActor func olderServiceRejectsOrderedSelectorsWithoutFallback() throws {
+@Test @MainActor func `older service rejects ordered selectors without fallback`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testWirePeer(at: endpoint) { bytes in
@@ -90,13 +90,14 @@ func orderedQueriesRequireExactlyOneKnownSelector(method: String) throws {
   #expect(try ServiceIPC.spaceOrdered(.next, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func orderedQueriesRequireExplicitHostCallbacks() throws {
+@Test @MainActor func `ordered queries require explicit host callbacks`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(
     at: endpoint, listDisplays: { .init(displays: []) }, listSpaces: { .init(groups: []) },
     displayAtIndex: { _ in .init(displays: []) }, spaceAtIndex: { _ in .init(groups: []) },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(try ServiceIPC.displayOrdered(.first, at: endpoint).error == .unsupportedMethod)
@@ -109,14 +110,14 @@ func orderedQueriesRequireExactlyOneKnownSelector(method: String) throws {
   ServiceIPC.DisplayList(displays: [display(0)]),
 ])
 @MainActor
-func orderedDisplayQueriesRejectInvalidHostAndPeerResults(displays: ServiceIPC.DisplayList) throws {
+func `ordered display queries reject invalid host and peer results`(displays: ServiceIPC.DisplayList) throws {
   let hostEndpoint = temporaryEndpoint()
   let peerEndpoint = temporaryEndpoint()
   defer {
     try? FileManager.default.removeItem(at: hostEndpoint.directory)
     try? FileManager.default.removeItem(at: peerEndpoint.directory)
   }
-  let server = try ServiceIPC.Server(at: hostEndpoint, displayOrdered: { _ in displays }) { status }
+  let server = try ServiceIPC.Server(at: hostEndpoint, displayOrdered: { _ in displays }, status: { status })
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { .init(requestID: $0.requestID, displayList: displays) }
   defer { peer.cancel() }
@@ -133,14 +134,14 @@ func orderedDisplayQueriesRejectInvalidHostAndPeerResults(displays: ServiceIPC.D
   ServiceIPC.SpaceList(groups: [spaceGroup(0)]),
 ])
 @MainActor
-func orderedSpaceQueriesRejectInvalidHostAndPeerResults(spaces: ServiceIPC.SpaceList) throws {
+func `ordered space queries reject invalid host and peer results`(spaces: ServiceIPC.SpaceList) throws {
   let hostEndpoint = temporaryEndpoint()
   let peerEndpoint = temporaryEndpoint()
   defer {
     try? FileManager.default.removeItem(at: hostEndpoint.directory)
     try? FileManager.default.removeItem(at: peerEndpoint.directory)
   }
-  let server = try ServiceIPC.Server(at: hostEndpoint, spaceOrdered: { _ in spaces }) { status }
+  let server = try ServiceIPC.Server(at: hostEndpoint, spaceOrdered: { _ in spaces }, status: { status })
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { .init(requestID: $0.requestID, spaceList: spaces) }
   defer { peer.cancel() }

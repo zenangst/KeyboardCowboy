@@ -18,9 +18,8 @@ package struct HostOpen: Sendable {
     hostBundleURL: URL,
     openHost: @escaping @Sendable () async -> Void,
     openWebApp: @escaping @Sendable (String, Open.TargetApplication, Bool) async throws
-      -> Void = { [webApp = Open.WebApp()]
-        path, application, _ in
-          try await webApp.open(path, application: application)
+      -> Void = { [webApp = Open.WebApp()] path, application, _ in
+        try await webApp.open(path, application: application)
       },
     record: @escaping @Sendable (Event) -> Void = { _ in },
   ) {
@@ -28,8 +27,7 @@ package struct HostOpen: Sendable {
       record(.tabSearchStarted)
       do {
         return try await Self.executeScript(source, checkCancellation: checkCancellation)
-      } catch AppleScriptRuntime.NSAppleScript.Error.unableToExecute(let error)
-        where (error as NSError).code == -1743 {
+      } catch let AppleScriptRuntime.NSAppleScript.Error.unableToExecute(error) where (error as NSError).code == -1743 {
         record(.tabSearchAutomationDenied)
         throw AppleScriptRuntime.NSAppleScript.Error.unableToExecute(error)
       } catch {
@@ -83,12 +81,11 @@ package struct HostOpen: Sendable {
     guard command.reuseBrowserTab == true, command.application?.bundleIdentifier.lowercased() == "com.apple.safari",
           Command.Open.webURL(url.absoluteString) != nil, isSafariRunning() else { return false }
 
+    typealias Script = AppleScriptRuntime.NSAppleScript.Error
     let result: String?
     do {
       result = try execute(Open.BrowserTabSearch.exactSafariSource(for: url))
-    } catch AppleScriptRuntime.NSAppleScript.Error.unableToCreateAppleScript,
-          AppleScriptRuntime.NSAppleScript.Error.unableToCompile,
-          AppleScriptRuntime.NSAppleScript.Error.unableToCompileWithError {
+    } catch Script.unableToCreateAppleScript, Script.unableToCompile, Script.unableToCompileWithError {
       try Task.checkCancellation()
       return false
     } catch {

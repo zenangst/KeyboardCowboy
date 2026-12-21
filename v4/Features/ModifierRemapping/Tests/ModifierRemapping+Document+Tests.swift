@@ -5,12 +5,12 @@ import Testing
 private typealias Document = ModifierRemapping.Document
 private typealias Store = ModifierRemapping.DocumentStore
 
-@Test func remapsUseAnIndependentVersionedDocumentAndRejectInvalidMappings() throws {
+@Test func `remaps use an independent versioned document and reject invalid mappings`() throws {
   let data = Data(
     #"""
     {"schemaVersion":1,"mapping":{"isEnabled":false,"modifier":"rightOption","tapKeyCode":53,"holdMilliseconds":200}}
     """#
-    .utf8
+    .utf8,
   )
   let mapping = try #require(Store.parse(data).mapping)
   #expect(mapping.modifier == .rightOption)
@@ -33,19 +33,19 @@ private typealias Store = ModifierRemapping.DocumentStore
           {"schemaVersion":1,"mapping":{"isEnabled":true,"modifier":"rightOption","tapKeyCode":54,\#
           "holdMilliseconds":200}}
           """#
-          .utf8
-        )
+          .utf8,
+        ),
       )
   }
 }
 
-@Test func escapeSourceRoundTripsWithAnExplicitHoldModifier() throws {
+@Test func `escape source round trips with an explicit hold modifier`() throws {
   let data = Data(
     #"""
     {"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdModifier":"leftControl",\#
     "holdMilliseconds":200}}
     """#
-    .utf8
+    .utf8,
   )
   let document = try Store.parse(data)
   let mapping = try #require(document.mapping)
@@ -58,13 +58,13 @@ private typealias Store = ModifierRemapping.DocumentStore
       .parse(
         Data(
           #"{"schemaVersion":1,"mapping":{"isEnabled":true,"sourceKeyCode":53,"tapKeyCode":53,"holdMilliseconds":200}}"#
-            .utf8
-        )
+            .utf8,
+        ),
       )
   }
 }
 
-@Test func remapSavesCreateOnlyTheirOwnFileAndRejectStaleDrafts() throws {
+@Test func `remap saves create only their own file and reject stale drafts`() throws {
   let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let url = Store.defaultURL(homeDirectory: home)

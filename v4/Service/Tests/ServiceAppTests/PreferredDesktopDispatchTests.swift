@@ -15,7 +15,7 @@ struct PreferredDesktopDispatchTests {
     rule: SystemFunctionInput.Rule,
     session: KeyboardTriggers.OriginalKeyboardSession,
     bundle: String?,
-    routes: [String: ConfigurationFile.ImportedKeyboardRoute]
+    routes: [String: ConfigurationFile.ImportedKeyboardRoute],
   ) throws -> String {
     var function = SystemFunctionInput(), matcher = session, replacements = KeyboardActivation.OriginalRebinding()
     function.rule = rule
@@ -31,8 +31,8 @@ struct PreferredDesktopDispatchTests {
       return router.route(event, type: event.type) { input in
         var forwards = true
         let pass = KeyboardActivation.route(input, remap: { raw in
-          do { return try function.route(raw, eligible: true, emit: { _, _, _, _ in }) ?? true }
-          catch { Issue.record(error); return false }
+          do { return try function.route(raw, eligible: true, emit: { _, _, _, _ in
+          }) ?? true } catch { Issue.record(error); return false }
         }, afterRemap: { raw in
           if case .unhandled = replacements.receive(raw, bundle: bundle, secure: false, mayBegin: true) { return nil }
           Issue.record("A replacement intercepted a preferred desktop chord")
@@ -40,7 +40,7 @@ struct PreferredDesktopDispatchTests {
         }, match: { raw in
           guard let signature = KeyboardTriggers.Signature(
             eventKeyCode: raw.logicalKeyCode,
-            flags: raw.event.flags.rawValue
+            flags: raw.event.flags.rawValue,
           ) else { return }
 
           let decision = matcher.keyDown(signature, isRepeat: raw.isRepeat, bundle: bundle)
@@ -49,7 +49,7 @@ struct PreferredDesktopDispatchTests {
             forwards = try function.finishMatch(
               raw,
               forwards: decision.disposition == .passThrough,
-              emit: { _, _, _, _ in }
+              emit: { _, _, _, _ in },
             )
           } catch { Issue.record(error) }
         })
@@ -85,7 +85,7 @@ struct PreferredDesktopDispatchTests {
     """#
     file.configurations[0].groups[0].workflows[0].commands = try [JSONDecoder().decode(
       ConfigurationDocument.CommandRow.self,
-      from: Data(row.utf8)
+      from: Data(row.utf8),
     )]
     file.configurations[0].preferredImportedKeyboardGroupIDs = ["desktop"]
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -115,16 +115,7 @@ struct PreferredDesktopDispatchTests {
   func `a reviewed workflow with disabled siblings sends its configured shortcut once`(scoped: Bool) async throws {
     let app = try #require(NSWorkspace.shared.frontmostApplication)
     let bundle = try #require(app.bundleIdentifier)
-    let rule = scoped ? #""rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"# : ""
-    let source = #"""
-    [{"id":"config","name":"Example","groups":[{"id":"group","name":"Keys",\#(rule)"workflows":[{
-      "id":"tap","name":"Send shortcut","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"d",\#
-    "modifiers":["fn"]}]}},
-      "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"enabled":false,"id":"unused","name":"Unused"},
-      "source":{"inline":{"_0":"echo unused"}}}},{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,
-      "keyboardShortcuts":[{"key":"Space","modifiers":["@"]}]}}},"meta":{"id":"send","enabled":true,"name":"",\#
-    "delay":50}}}]}]}]}]
-    """#
+    let source = disabledSiblingSource(scoped: scoped, bundle: bundle)
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -147,17 +138,33 @@ struct PreferredDesktopDispatchTests {
         code: UInt16(sourceCode),
         flags: CGEventFlags([
           .maskNonCoalesced,
-          .maskSecondaryFn
-        ]).rawValue
+          .maskSecondaryFn,
+        ]).rawValue,
       )
       let output = try #require(workflow.originalKeyTap(layout: layout))
       file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(
         keys: [trigger],
         bundleIdentifier: nil,
-        keyTap: output
+        keyTap: output,
       )
     }
     let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    try await verifyPreferredDesktopDispatch(
+      app: app,
+      bundle: bundle,
+      layout: layout,
+      workflow: workflow,
+      pending: pending,
+    )
+  }
+
+  private func verifyPreferredDesktopDispatch(
+    app: NSRunningApplication,
+    bundle: String,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+    workflow _: ConfigurationDocument.Workflow,
+    pending: ConfigurationDocument,
+  ) async throws {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     let active = try #require(approved.file)
     let routes = active.approvedImportedKeyboardRoutes(layout: layout)
@@ -170,10 +177,11 @@ struct PreferredDesktopDispatchTests {
       hasAccessibility: { true },
       canPost: { true },
       recordAction: { action in
-        if case let .originalKeyTap(key) = action { taps.append(key) }
-        else { Issue.record("Unexpected workflow action") }
+        if case let .originalKeyTap(key) = action {
+          taps.append(key)
+        } else { Issue.record("Unexpected workflow action") }
       },
-      openEditor: {}
+      openEditor: {},
     )
     defer { runner.stop() }
     runner.loadConfiguration(approved)
@@ -181,5 +189,21 @@ struct PreferredDesktopDispatchTests {
       .run(winner, origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
     #expect(taps.count == 1 && taps[0].code == kVK_Space && CGEventFlags(rawValue: taps[0].flags)
       .contains(.maskCommand))
+  }
+
+  private func disabledSiblingSource(
+    scoped: Bool,
+    bundle: String,
+  ) -> String {
+    let rule = scoped ? #""rule":{"allowedBundleIdentifiers":["\#(bundle)"]},"# : ""
+    return #"""
+    [{"id":"config","name":"Example","groups":[{"id":"group","name":"Keys",\#(rule)"workflows":[{
+      "id":"tap","name":"Send shortcut","trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"d",\#
+    "modifiers":["fn"]}]}},
+      "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"enabled":false,"id":"unused","name":"Unused"},
+      "source":{"inline":{"_0":"echo unused"}}}},{"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,
+      "keyboardShortcuts":[{"key":"Space","modifiers":["@"]}]}}},"meta":{"id":"send","enabled":true,"name":"",\#
+    "delay":50}}}]}]}]}]
+    """#
   }
 }

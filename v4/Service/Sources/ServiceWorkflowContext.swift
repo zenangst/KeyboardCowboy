@@ -9,7 +9,7 @@ enum ServiceWorkflowContext {
   static func documentVariables(
     _ value: String,
     references: Set<Command.ContextVariable>,
-    selectedFile: () -> URL? = { nil }
+    selectedFile: () -> URL? = { nil },
   ) -> [String: String] {
     guard var url = Command.Open(path: value).literalURL, url.isFileURL else { return [:] }
 
@@ -68,27 +68,7 @@ enum ServiceWorkflowContext {
     if readsSelection, IsSecureEventInputEnabled() { throw Failure.secureSelection }
 
     let values = try await AccessibilitySystem.Client().withApplication(processIdentifier: pid) { session in
-      var values: [String: String] = [:]
-      if readsSelection {
-        guard !IsSecureEventInputEnabled() else { throw Failure.secureSelection }
-
-        var selection = ""
-        if let element = try session.focusedElementInApplication() {
-          if (try? session.read(.subrole, of: element)) == NSAccessibility.Subrole.secureTextField.rawValue {
-            throw Failure.secureSelection
-          }
-          selection = (try? session.read(.selectedText, of: element)) ?? ""
-        }
-        values[Command.ContextVariable.selectedText.rawValue] = selection
-      }
-      if references.contains(where: \.usesDocument), let window = try session.focusedWindow(),
-         let document = try? session.read(.document, of: window) {
-        let variables = documentVariables(document, references: references) {
-          try? session.selectedFileURL(in: window)
-        }
-        values.merge(variables) { _, document in document }
-      }
-      return values
+      try read(references, in: session)
     }
     try Task.checkCancellation()
     guard !app.isTerminated, NSWorkspace.shared.frontmostApplication == app else { throw Failure.sourceChanged }
@@ -97,5 +77,31 @@ enum ServiceWorkflowContext {
 
     captured.merge(values) { _, value in value }
     return captured
+  }
+
+  private static func read(
+    _ references: Set<Command.ContextVariable>, in session: AccessibilitySystem.Session,
+  ) throws -> [String: String] {
+    var values: [String: String] = [:]
+    if references.contains(.selectedText) {
+      guard !IsSecureEventInputEnabled() else { throw Failure.secureSelection }
+
+      var selection = ""
+      if let element = try session.focusedElementInApplication() {
+        if (try? session.read(.subrole, of: element)) == NSAccessibility.Subrole.secureTextField.rawValue {
+          throw Failure.secureSelection
+        }
+        selection = (try? session.read(.selectedText, of: element)) ?? ""
+      }
+      values[Command.ContextVariable.selectedText.rawValue] = selection
+    }
+    guard references.contains(where: \.usesDocument), let window = try session.focusedWindow(),
+          let document = try? session.read(.document, of: window) else { return values }
+
+    let variables = documentVariables(document, references: references) {
+      try? session.selectedFileURL(in: window)
+    }
+    values.merge(variables) { _, document in document }
+    return values
   }
 }

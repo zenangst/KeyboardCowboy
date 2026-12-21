@@ -18,7 +18,7 @@ public extension UIAutomation {
       value: value,
       in: application,
       using: accessibility,
-      budget: budget
+      budget: budget,
     )
   }
 
@@ -37,15 +37,10 @@ public extension UIAutomation {
     else { throw ButtonFailure.invalidPredicate }
 
     return try await pressUniqueButton(
-      matchingRole: role,
-      property: property,
-      value: value,
-      in: application,
-      expectedWindowID: expectedWindowID,
-      inAttachedSheet: inAttachedSheet,
-      descriptionSuffix: descriptionSuffix,
+      .init(matchingRole: role, value: value, property: property, descriptionSuffix: descriptionSuffix),
+      in: application, expectedWindowID: expectedWindowID, inAttachedSheet: inAttachedSheet,
       using: accessibility,
-      budget: budget
+      budget: budget,
     )
   }
 
@@ -64,29 +59,20 @@ public extension UIAutomation {
     else { throw ButtonFailure.invalidPredicate }
 
     return try await pressUniqueButton(
-      matchingRole: nil,
-      property: property,
-      value: value,
-      in: application,
-      expectedWindowID: expectedWindowID,
-      alternativeTitles: alternativeTitles,
+      .init(matchingRole: nil, value: value, property: property, alternativeTitles: alternativeTitles),
+      in: application, expectedWindowID: expectedWindowID,
       using: accessibility,
-      budget: budget
+      budget: budget,
     )
   }
 
   private static func pressUniqueButton(
-    matchingRole: AccessibilitySystem.Role?, property: Property, value: String, in application: NSRunningApplication?,
+    _ predicate: ButtonPredicate, in application: NSRunningApplication?,
     expectedWindowID: CGWindowID?, inAttachedSheet: Bool = false,
-    descriptionSuffix: Bool = false, alternativeTitles: [String] = [],
     using accessibility: AccessibilitySystem.Client, budget: AccessibilitySystem.TraversalBudget,
   ) async throws -> Bool {
-    guard property == .title || property == .identifier || property == .description,
-          value.contains(where: { !$0.isWhitespace }), !value.utf8.contains(0)
-    else {
-      throw ButtonFailure.invalidPredicate
-    }
-
+    let property = predicate.property
+    try predicate.validate()
     try Task.checkCancellation()
     guard let application, let launchDate = application.launchDate, !application.isTerminated,
           application.processIdentifier > 0, application.processIdentifier != getpid()
@@ -97,38 +83,26 @@ public extension UIAutomation {
     let pid = application.processIdentifier
     return try await controlSearch(accessibility, pid: pid) { session in
       var sheet: AccessibilitySystem.Element?
-      return try pressUniqueButton(
-        matchingRole: matchingRole, value: value, property: property, descriptionSuffix: descriptionSuffix,
-        alternativeTitles: alternativeTitles,
+      return try ButtonSearch<AccessibilitySystem.Element>(
+        predicate: predicate,
         isFrontmost: {
           guard let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
 
           return frontmost.processIdentifier == pid && frontmost.launchDate == launchDate && !frontmost.isTerminated
         },
         focusedWindow: {
-          guard let window = try session.focusedWindow(), try session.read(.role, of: window) == .window,
-                try session.processIdentifier(of: window) == pid else { return nil }
-
-          if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
-          if inAttachedSheet {
-            let sheets = try session.attachedSheets(of: window)
-            guard expectedWindowID != nil, sheets.count == 1, let current = sheets.first,
-                  sheet == nil || sheet == current, try session.parent(of: current) == window,
-                  try session.processIdentifier(of: current) == pid else { return nil }
-
-            sheet = current
-          }
-
-          return window
+          try buttonWindow(
+            session, pid: pid, expectedWindowID: expectedWindowID, attached: inAttachedSheet, sheet: &sheet,
+          )
         },
         traverse: { window, includingRoot, visit in
           try session.scanLabels(
             under: sheet ?? window,
             includingRoot: includingRoot,
-            role: matchingRole,
+            role: predicate.matchingRole,
             attribute: property.attribute,
             budget: budget,
-            visit: visit
+            visit: visit,
           )
         },
         role: { try session.read(.role, of: $0) },
@@ -146,12 +120,54 @@ public extension UIAutomation {
 
           try session.perform(.press, on: $0)
         },
-      )
+      ).run()
     }
   }
 }
 
 extension UIAutomation {
+  private static func buttonWindow(
+    _ session: AccessibilitySystem.Session, pid: pid_t, expectedWindowID: CGWindowID?, attached: Bool,
+    sheet: inout AccessibilitySystem.Element?,
+  ) throws -> AccessibilitySystem.Element? {
+    guard let window = try session.focusedWindow(), try session.read(.role, of: window) == .window,
+          try session.processIdentifier(of: window) == pid else { return nil }
+
+    if let expectedWindowID, try session.windowIDCandidate(for: window) != expectedWindowID { return nil }
+    if attached {
+      let sheets = try session.attachedSheets(of: window)
+      guard expectedWindowID != nil, sheets.count == 1, let current = sheets.first,
+            sheet == nil || sheet == current, try session.parent(of: current) == window,
+            try session.processIdentifier(of: current) == pid else { return nil }
+
+      sheet = current
+    }
+
+    return window
+  }
+
+  struct ButtonPredicate: Sendable {
+    let matchingRole: AccessibilitySystem.Role?
+    let value: String
+    var property: Property = .title
+    var descriptionSuffix = false
+    var alternativeTitles: [String] = []
+
+    func validate() throws {
+      guard property == .title || property == .identifier || property == .description,
+            value.contains(where: { !$0.isWhitespace }), !value.utf8.contains(0)
+      else {
+        throw ButtonFailure.invalidPredicate
+      }
+    }
+  }
+
+  struct ButtonMatch<Element: Equatable>: Equatable {
+    let element: Element
+    let role: AccessibilitySystem.Role
+    let label: String
+  }
+
   private static let pressableButtonRoles: Set<AccessibilitySystem.Role> = [
     .button, .init(rawValue: kAXRadioButtonRole), .init(rawValue: kAXPopUpButtonRole),
     .init(rawValue: kAXMenuButtonRole),
@@ -162,9 +178,8 @@ extension UIAutomation {
   static func controlSearch(
     _ client: AccessibilitySystem.Client,
     pid: pid_t,
-    operation: @escaping @Sendable (AccessibilitySystem.Session) throws -> Bool
-  ) async throws
-    -> Bool {
+    operation: @escaping @Sendable (AccessibilitySystem.Session) throws -> Bool,
+  ) async throws -> Bool {
     do {
       return try await client.withApplication(processIdentifier: pid, operation)
     } catch let error as ButtonFailure {
@@ -180,53 +195,65 @@ extension UIAutomation {
     case invalidPredicate, targetChanged, ambiguousMatch, unsupportedRole, disabled, missingPress
   }
 
-  static func pressUniqueButton<Element: Equatable>(
-    matchingRole: AccessibilitySystem.Role?, value: String, property: Property = .title,
-    descriptionSuffix: Bool = false, alternativeTitles: [String] = [],
-    isFrontmost: () -> Bool,
-    focusedWindow: () throws -> Element?,
-    traverse: (Element, Bool, (Element, String) throws -> Void) throws -> Void,
-    role: @escaping (Element) throws -> AccessibilitySystem.Role, text: @escaping (Element) throws -> String?,
-    windowContaining: (Element) throws -> Element?, enabled: (Element) throws -> Bool,
-    supportsPress: (Element) throws -> Bool, checkpoint: () throws -> Void,
-    press: (Element) throws -> Void,
-  ) throws -> Bool {
-    try checkpoint()
-    guard isFrontmost(), let window = try focusedWindow() else { throw ButtonFailure.targetChanged }
+  struct ButtonSearch<Element: Equatable> {
+    let predicate: ButtonPredicate
+    let isFrontmost: () -> Bool
+    let focusedWindow: () throws -> Element?
+    let traverse: (Element, Bool, (Element, String) throws -> Void) throws -> Void
+    let role: (Element) throws -> AccessibilitySystem.Role
+    let text: (Element) throws -> String?
+    let windowContaining: (Element) throws -> Element?
+    let enabled: (Element) throws -> Bool
+    let supportsPress: (Element) throws -> Bool
+    let checkpoint: () throws -> Void
+    let press: (Element) throws -> Void
 
-    func uniqueMatch() throws -> (element: Element, role: AccessibilitySystem.Role, label: String)? {
-      var match: (element: Element, role: AccessibilitySystem.Role, label: String)?
+    private func uniqueButtonMatch(in window: Element) throws -> ButtonMatch<Element>? {
+      let matchingRole = predicate.matchingRole
+      let value = predicate.value
+      var match: ButtonMatch<Element>?
       try traverse(window, matchingRole == nil) { candidate, label in
-        guard descriptionSuffix ? label.hasSuffix(value) : label == value || alternativeTitles.contains(label)
-        else { return }
+        guard predicate.descriptionSuffix ? label.hasSuffix(value) : label == value || predicate.alternativeTitles
+          .contains(label)
+        else {
+          return
+        }
         guard match == nil else { throw ButtonFailure.ambiguousMatch }
 
-        match = try (candidate, matchingRole ?? role(candidate), label)
+        match = try ButtonMatch(element: candidate, role: matchingRole ?? role(candidate), label: label)
       }
       return match
     }
 
-    let match = try uniqueMatch()
-    guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
+    func run() throws -> Bool {
+      try checkpoint()
+      guard isFrontmost(), let window = try focusedWindow() else { throw ButtonFailure.targetChanged }
 
-    try checkpoint()
-    guard let match else {
-      controlLog.info("Button: no match")
-      return false
+      let match = try uniqueButtonMatch(in: window)
+      guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
+
+      try checkpoint()
+      guard let match else {
+        controlLog.info("Button: no match")
+        return false
+      }
+      guard try uniqueButtonMatch(in: window) == match else { throw ButtonFailure.targetChanged }
+
+      try verifyButtonTarget(match, window: window)
+      try checkpoint()
+      try press(match.element)
+      return true
     }
-    guard let current = try uniqueMatch(), current == match else { throw ButtonFailure.targetChanged }
 
-    let target = match.element
-    let wildcardCheckBox = matchingRole == nil && property == .description && match.role.rawValue == kAXCheckBoxRole
-    guard pressableButtonRoles.contains(match.role) || wildcardCheckBox else { throw ButtonFailure.unsupportedRole }
-    guard try windowContaining(target) == window, try text(target) == match.label,
-          try role(target) == match.role else { throw ButtonFailure.targetChanged }
-    guard try enabled(target) else { throw ButtonFailure.disabled }
-    guard try supportsPress(target) else { throw ButtonFailure.missingPress }
-    guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
-
-    try checkpoint()
-    try press(target)
-    return true
+    private func verifyButtonTarget(_ match: ButtonMatch<Element>, window: Element) throws {
+      let wildcardCheckBox = predicate.matchingRole == nil && predicate.property == .description && match.role
+        .rawValue == kAXCheckBoxRole
+      guard pressableButtonRoles.contains(match.role) || wildcardCheckBox else { throw ButtonFailure.unsupportedRole }
+      guard try windowContaining(match.element) == window, try text(match.element) == match.label,
+            try role(match.element) == match.role else { throw ButtonFailure.targetChanged }
+      guard try enabled(match.element) else { throw ButtonFailure.disabled }
+      guard try supportsPress(match.element) else { throw ButtonFailure.missingPress }
+      guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
+    }
   }
 }

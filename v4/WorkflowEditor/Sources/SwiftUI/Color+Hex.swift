@@ -35,11 +35,11 @@ public extension Color {
   }
 
   static func hex(_ string: String) -> Color {
-    return Color(hex: string)
+    Color(hex: string)
   }
 
   func toHex() -> String {
-    let components = self.cgColor?.components ?? [0, 0, 0, 1]
+    let components = cgColor?.components ?? [0, 0, 0, 1]
     let red = Int(components[0] * 255)
     let green = Int(components[1] * 255)
     let blue = Int(components[2] * 255)

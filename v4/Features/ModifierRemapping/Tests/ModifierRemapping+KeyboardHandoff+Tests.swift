@@ -12,7 +12,7 @@ private let letter = UInt16(kVK_ANSI_A)
 private let leftControl = CGEventFlags(rawValue: UInt64(NX_DEVICELCTLKEYMASK))
 private let rightControl = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
 
-@Test func remappedTapMatchesOnceAndTaggedCopiesBypassTheRouter() throws {
+@Test func `remapped tap matches once and tagged copies bypass the router`() throws {
   let fixture = try KeyboardHandoff()
   try fixture.send(control, .down, flags: [.maskControl, leftControl], at: .zero)
   #expect(fixture.matches.isEmpty && fixture.taggedTypes.isEmpty)
@@ -21,7 +21,7 @@ private let rightControl = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
   #expect(fixture.taggedTypes == [.keyDown, .keyUp])
 }
 
-@Test func remappedTapDoesNotDuplicateAnAlreadyPressedShortcut() throws {
+@Test func `remapped tap does not duplicate an already pressed shortcut`() throws {
   let fixture = try KeyboardHandoff()
   try fixture.send(escape, .down, at: .zero)
   try fixture.send(control, .down, flags: [.maskControl, leftControl], at: .milliseconds(10))
@@ -31,7 +31,7 @@ private let rightControl = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
   #expect(fixture.taggedTypes.isEmpty)
 }
 
-@Test func earlyChordAppliesLogicalFlagsBeforeMatchingAndClearsThemOnRelease() throws {
+@Test func `early chord applies logical flags before matching and clears them on release`() throws {
   let fixture = try KeyboardHandoff()
   try fixture.send(control, .down, flags: [.maskControl, leftControl], at: .zero)
   try fixture.send(letter, .repeated, flags: [.maskControl, leftControl, .maskShift], at: .milliseconds(10))
@@ -47,7 +47,7 @@ private let rightControl = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
   #expect(fixture.taggedFlags == [[.maskControl, leftControl, .maskShift], []])
 }
 
-@Test func deferringLeftControlKeepsAnAlreadyHeldRightControl() throws {
+@Test func `deferring left control keeps an already held right control`() throws {
   let fixture = try KeyboardHandoff()
   try fixture.send(control, .down, flags: [.maskControl, leftControl, rightControl], at: .zero)
   try fixture.send(letter, .repeated, flags: [.maskControl, leftControl, rightControl], at: .milliseconds(10))
@@ -78,7 +78,7 @@ private final class KeyboardHandoff {
     let rule = try #require(ModifierRemapping.Rule(
       modifier: .leftControl,
       tapKeyCode: escape,
-      holdDuration: .milliseconds(200)
+      holdDuration: .milliseconds(200),
     ))
     remapper = .init(rule: rule)
   }
@@ -114,10 +114,10 @@ private final class KeyboardHandoff {
       if output.keyCode == control {
         logicalControl = output.phase == .down
       } else {
-        match(output.keyCode, output.phase, flags: try logicalFlags(flags), at: time)
+        try match(output.keyCode, output.phase, flags: logicalFlags(flags), at: time)
       }
       let tagged = try poster.createEvent(
-        keyCode: output.keyCode, action: output.phase == .up ? .up : .down, flags: try logicalFlags(flags),
+        keyCode: output.keyCode, action: output.phase == .up ? .up : .down, flags: logicalFlags(flags),
       )
       let bypassed = router.route(tagged, type: tagged.type) { _ in
         Issue.record("Tagged output re-entered the remapper and matcher")
@@ -127,7 +127,7 @@ private final class KeyboardHandoff {
       taggedTypes.append(tagged.type)
       taggedFlags.append(tagged.flags)
     }
-    if routed != nil { match(code, phase, flags: try logicalFlags(flags), at: time) }
+    if routed != nil { try match(code, phase, flags: logicalFlags(flags), at: time) }
   }
 
   private func logicalFlags(_ raw: CGEventFlags) throws -> CGEventFlags {
@@ -142,6 +142,6 @@ private final class KeyboardHandoff {
     case .up: matcher.releaseDecision(keyCode: code, at: time).match
     case .repeated: matcher.receiveRepeat(signature, frontmostBundleIdentifier: nil).match
     }
-    if case .exact(let id) = match { matches.append(id) }
+    if case let .exact(id) = match { matches.append(id) }
   }
 }

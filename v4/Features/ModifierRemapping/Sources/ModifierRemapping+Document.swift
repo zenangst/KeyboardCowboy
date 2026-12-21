@@ -57,7 +57,7 @@ public extension ModifierRemapping {
           source: .modifier(modifier),
           tapKeyCode: tapKeyCode,
           holdModifier: nil,
-          holdMilliseconds: holdMilliseconds
+          holdMilliseconds: holdMilliseconds,
         )
       }
 
@@ -110,7 +110,7 @@ public extension ModifierRemapping {
           holdModifier: hold,
           holdDuration: .milliseconds(tapMilliseconds.map { $0 - 10 } ?? holdMilliseconds),
           sourceFlags: sourceFlags,
-          tapDuration: tapMilliseconds.map { .milliseconds($0) }
+          tapDuration: tapMilliseconds.map { .milliseconds($0) },
         )
       }
     }
@@ -157,33 +157,16 @@ public extension ModifierRemapping {
       guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping", "workflowHold"])
       else { throw Failure.unsupportedFields }
 
-      if let rule = fields["workflowHold"] as? [String: Any],
-         !Set(rule.keys).isSubset(of: [
-           "isEnabled",
-           "sourceKeyCode",
-           "tapKeyCode",
-           "holdModifier",
-           "tapMilliseconds",
-           "holdMilliseconds",
-           "sourceFlags",
-           "functionTranslations",
-           "usePresetForUnmatchedChords"
-         ]) {
-        throw Failure.unsupportedFields
+      let common: Set = [
+        "isEnabled", "sourceKeyCode", "tapKeyCode", "holdModifier", "tapMilliseconds",
+        "holdMilliseconds", "sourceFlags",
+      ]
+      if let rule = fields["workflowHold"] as? [String: Any] {
+        let allowed = common.union(["functionTranslations", "usePresetForUnmatchedChords"])
+        guard Set(rule.keys).isSubset(of: allowed) else { throw Failure.unsupportedFields }
       }
-
-      if let mapping = fields["mapping"] as? [String: Any],
-         !Set(mapping.keys).isSubset(of: [
-           "isEnabled",
-           "modifier",
-           "sourceKeyCode",
-           "tapKeyCode",
-           "holdModifier",
-           "holdMilliseconds",
-           "sourceFlags",
-           "tapMilliseconds"
-         ]) {
-        throw Failure.unsupportedFields
+      if let mapping = fields["mapping"] as? [String: Any] {
+        guard Set(mapping.keys).isSubset(of: common.union(["modifier"])) else { throw Failure.unsupportedFields }
       }
       try validate(document)
       return document

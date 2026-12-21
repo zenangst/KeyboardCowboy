@@ -27,14 +27,14 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   func canonical(_ data: Data) throws -> String {
     let object = try JSONSerialization.jsonObject(with: data)
     let sorted = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-    return String(decoding: sorted, as: UTF8.self)
+    return try #require(String(data: sorted, encoding: .utf8))
   }
   let encoded = try JSONEncoder().encode(saved)
   #expect(try canonical(encoded) == canonical(Data(json.utf8)))
   #expect(try JSONDecoder().decode(Saved.self, from: encoded) == saved)
 }
 
-@Test func savedTidyRetainsBundledEnvelopeAndRuleOrder() throws {
+@Test func `saved tidy retains bundled envelope and rule order`() throws {
   let json = fixture("tidy", """
   {"id":"tidy","rules":[{"bundleIdentifier":"com.example.one","tiling":"left"},
     {"bundleIdentifier":"com.example.one","tiling":"topRight"}]}
@@ -51,10 +51,10 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   try expectCanonicalRoundTrip(saved, json)
 }
 
-@Test func savedWorkspaceRetainsMetadataAndProjectsToExpansionInput() throws {
+@Test func `saved workspace retains metadata and projects to expansion input`() throws {
   let json = fixture("workspace", workspace)
   let saved = try decode(json)
-  guard case .workspace(let command) = saved.kind else {
+  guard case let .workspace(command) = saved.kind else {
     Issue.record("Expected a workspace")
     return
   }
@@ -65,7 +65,7 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
     name: "Layout",
     isEnabled: false,
     notification: .capsule,
-    variableName: "layout"
+    variableName: "layout",
   ))
   #expect(command.id == "target")
   #expect(command.appToggleModifiers == ["r@", "$"])
@@ -76,13 +76,13 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   try expectCanonicalRoundTrip(saved, json)
 }
 
-@Test func legacyBundleIdentifiersTakePrecedenceAndEncodeAsApplications() throws {
+@Test func `legacy bundle identifiers take precedence and encode as applications`() throws {
   let saved = try decode(fixture("workspace", """
   {"id":"legacy","bundleIdentifiers":["com.example.two","com.example.one"],
    "applications":[{"bundleIdentifier":"com.example.ignored","options":["onlyWhenRunning"]}],
    "hideOtherApps":false}
   """))
-  guard case .workspace(let command) = saved.kind else {
+  guard case let .workspace(command) = saved.kind else {
     Issue.record("Expected a workspace")
     return
   }
@@ -95,7 +95,7 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   """))
 }
 
-@Test func legacyAssignAndMoveDecodeFromTheirOwnCaseKeys() throws {
+@Test func `legacy assign and move decode from their own case keys`() throws {
   // v3 encoded these keys, but the decoder looked for the sibling `workspace` case instead.
   let assign = fixture("assignToWorkspace", #"{"id":"assign","workspaceID":"target"}"#)
   let assignment = try decode(assign)
@@ -106,7 +106,7 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   {"id":"move","workspace":\(workspace)}
   """)
   let movement = try decode(move)
-  guard case .moveToWorkspace(let command) = movement.kind else {
+  guard case let .moveToWorkspace(command) = movement.kind else {
     Issue.record("Expected a move-to-workspace command")
     return
   }
@@ -120,7 +120,7 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
   }
 }
 
-@Test func previousWorkspaceKeepsItsLegacyCaseKey() throws {
+@Test func `previous workspace keeps its legacy case key`() throws {
   let json = fixture("activatePreviousWorkspace", #"{"id":"previous"}"#)
   let saved = try decode(json)
   #expect(saved.kind == .activatePreviousWorkspace(command: .init(id: "previous")))
@@ -128,7 +128,7 @@ private func expectCanonicalRoundTrip(_ saved: Saved, _ json: String) throws {
 }
 
 @Test(arguments: [nil, false] as [Bool?])
-func appFocusKeepsTheLegacyBundleKeyAndDefaultsToCreatingWindows(createNewWindow: Bool?) throws {
+func `app focus keeps the legacy bundle key and defaults to creating windows`(createNewWindow: Bool?) throws {
   let option = createNewWindow.map { #","createNewWindow":\#($0)"# } ?? ""
   let json = fixture("appFocus", """
   {"id":"focus","bundleIdentifer":"com.example.one","hideOtherApps":true,"tiling":"fill"\(option)}

@@ -37,7 +37,7 @@ struct LegacyTextSubmitRouteTests {
   @MainActor @Test(arguments: ["serial", "concurrent"], ["Instant", "Typing"])
   func `text followed by an untargeted Return cannot migrate as a text-only action`(
     _ execution: String,
-    mode: String
+    mode: String,
   ) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -66,51 +66,55 @@ struct LegacyTextSubmitRouteTests {
         continue
       }
 
-      typealias Submission = ConfigurationDocument.Workflow.LiteralSubmission
       let plan = try #require(row.literalSubmission(layout: layout))
-      let request = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: UUID())
-      let moved = Submission.Request(plan: plan, keyboardRevision: request.keyboardRevision, prompt: UUID())
-      let revised = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: request.prompt)
-      let otherPlan = Submission(digest: Data("other".utf8), text: plan.text)
-      for scenario in [
-        "accepted",
-        "wrongPrompt",
-        "revoked",
-        "changedKeyboard",
-        "changedPrompt",
-        "otherWorkflow",
-        "race",
-        "unknownResult"
-      ] {
-        let receipt = Submission.Receipt(approved: scenario == "wrongPrompt" ? moved : request)
-        var writes = [String]()
-        func attempt() -> Bool {
-          receipt.submit(request, current: {
-            switch scenario {
-            case "revoked": nil
-            case "changedKeyboard": revised
-            case "changedPrompt": moved
-            case "otherWorkflow": .init(
-                plan: otherPlan,
-                keyboardRevision: request.keyboardRevision,
-                prompt: request.prompt
-              )
-            default: request
-            }
-          }, compareAndSubmit: { candidate in
-            guard candidate.prompt == (scenario == "race" ? moved.prompt : request.prompt) else { return false }
-
-            writes.append(candidate.plan.text.input)
-            return scenario != "unknownResult"
-          })
-        }
-        #expect(attempt() == (scenario == "accepted"))
-        #expect(!receipt.submit(request, current: { request }, compareAndSubmit: { _ in true }))
-        #expect(writes == (["accepted", "unknownResult"].contains(scenario) ? ["fixture"] : []))
-      }
+      checkSubmission(plan)
       var changed = row
       changed.commands[1].legacyPayload = nil
       #expect(changed.literalSubmission(layout: layout) == nil)
+    }
+  }
+
+  @MainActor private func checkSubmission(_ plan: ConfigurationDocument.Workflow.LiteralSubmission) {
+    typealias Submission = ConfigurationDocument.Workflow.LiteralSubmission
+    let request = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: UUID())
+    let moved = Submission.Request(plan: plan, keyboardRevision: request.keyboardRevision, prompt: UUID())
+    let revised = Submission.Request(plan: plan, keyboardRevision: UUID(), prompt: request.prompt)
+    let otherPlan = Submission(digest: Data("other".utf8), text: plan.text)
+    for scenario in [
+      "accepted",
+      "wrongPrompt",
+      "revoked",
+      "changedKeyboard",
+      "changedPrompt",
+      "otherWorkflow",
+      "race",
+      "unknownResult",
+    ] {
+      let receipt = Submission.Receipt(approved: scenario == "wrongPrompt" ? moved : request)
+      var writes = [String]()
+      func attempt() -> Bool {
+        receipt.submit(request, current: {
+          switch scenario {
+          case "revoked": nil
+          case "changedKeyboard": revised
+          case "changedPrompt": moved
+          case "otherWorkflow": .init(
+              plan: otherPlan,
+              keyboardRevision: request.keyboardRevision,
+              prompt: request.prompt,
+            )
+          default: request
+          }
+        }, compareAndSubmit: { candidate in
+          guard candidate.prompt == (scenario == "race" ? moved.prompt : request.prompt) else { return false }
+
+          writes.append(candidate.plan.text.input)
+          return scenario != "unknownResult"
+        })
+      }
+      #expect(attempt() == (scenario == "accepted"))
+      #expect(!receipt.submit(request, current: { request }, compareAndSubmit: { _ in true }))
+      #expect(writes == (["accepted", "unknownResult"].contains(scenario) ? ["fixture"] : []))
     }
   }
 }

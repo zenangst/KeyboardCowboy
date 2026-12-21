@@ -51,8 +51,11 @@ public extension WindowTiling {
     return try execute(
       action, root: root,
       children: { node in try optional { try session.children(of: node) } ?? [] },
-      identifier: { node in try optional { try session.read(.identifier, of: node) } },
-      enabled: { node in try optional { try session.read(.enabled, of: node) } ?? false },
+      matches: { node, identifier in
+        guard try optional({ try session.read(.identifier, of: node) }) == identifier else { return false }
+
+        return try optional { try session.read(.enabled, of: node) } ?? false
+      },
       canPick: canPick,
       pick: { try session.perform(.pick, on: $0) },
     )
@@ -60,11 +63,11 @@ public extension WindowTiling {
 
   static func execute<Node>(
     _ action: Action, root: Node, children: (Node) throws -> [Node],
-    identifier: (Node) throws -> String?, enabled: (Node) throws -> Bool,
+    matches: (Node, String) throws -> Bool,
     canPick: () throws -> Bool = { true }, pick: (Node) throws -> Void,
   ) throws -> Bool {
     func matching(_ action: Action, in items: [Node]) throws -> Node? {
-      try items.first { try identifier($0) == action.menuIdentifier && enabled($0) }
+      try items.first { try matches($0, action.menuIdentifier) }
     }
 
     func menuItems(in item: Node) throws -> [Node] {
@@ -103,8 +106,9 @@ public extension WindowTiling {
   private static func optional<Value>(_ read: () throws -> Value) throws -> Value? {
     do {
       return try read()
-    } catch let failure as AccessibilitySystem.Failure
-      where failure.kind == .noValue || failure.kind == .attributeUnsupported {
+    } catch let failure as AccessibilitySystem.Failure {
+      guard failure.kind == .noValue || failure.kind == .attributeUnsupported else { throw failure }
+
       return nil
     }
   }

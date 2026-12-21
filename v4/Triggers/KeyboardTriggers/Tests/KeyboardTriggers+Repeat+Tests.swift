@@ -6,7 +6,7 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0x100008)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 
 @Test(arguments: [false, true], [false, true])
-func repeatsHonorTheCompletedRulesRepeatAndPassthroughSettings(allowRepeat: Bool, passthrough: Bool) {
+func `repeats honor the completed rules repeat and passthrough settings`(allowRepeat: Bool, passthrough: Bool) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: a, continuation: [b], passthrough: passthrough, allowRepeat: allowRepeat),
   ])
@@ -27,7 +27,7 @@ func repeatsHonorTheCompletedRulesRepeatAndPassthroughSettings(allowRepeat: Bool
 }
 
 @Test(arguments: ["app", "mode", "flags", "context change", "reset", "new press"])
-func repeatAuthorizationDoesNotSurviveInvalidation(reason: String) {
+func `repeat authorization does not survive invalidation`(reason: String) {
   let matcher = Triggers.Matcher(rules: [.init(workflowID: "a", signature: a)])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .exact("a"))
@@ -52,7 +52,7 @@ func repeatAuthorizationDoesNotSurviveInvalidation(reason: String) {
   #expect(repeated.disposition == (reason == "reset" ? .passThrough : .suppress))
 }
 
-@Test func repeatingAPrefixDoesNotExtendItsTimeout() {
+@Test func `repeating A prefix does not extend its timeout`() {
   let matcher = Triggers.Matcher(rules: [.init(workflowID: "ab", signature: a, continuation: [b])])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: nil) == .partial)

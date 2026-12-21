@@ -22,7 +22,7 @@ extension Operation {
       self.env = env
       self.retries = retries
       self.pollingInterval = pollingInterval
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
     }
 
     func callAsFunction(_ bundleIdentifier: ApplicationSystem.BundleIdentifier) async throws -> Result {
@@ -70,7 +70,7 @@ extension Operation {
     private func poll(for condition: () -> Bool) async throws -> Result {
       var result: Result = .skipped
       var waiting = true
-      var retries = self.retries
+      var retries = retries
 
       while waiting {
         try Task.checkCancellation()

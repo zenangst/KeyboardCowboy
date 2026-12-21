@@ -9,20 +9,20 @@ public extension GraphicsSystem {
     public let windowName: String
 
     init?(_ dictionary: [String: Any]) {
-      guard let pid = dictionary[kCGWindowOwnerPID, pid_t.self] else { return nil }
-      guard let id = dictionary[kCGWindowNumber, Int.self] else { return nil }
+      guard let pid = dictionary[kCGWindowOwnerPID, pid_t.self],
+            let id = dictionary[kCGWindowNumber, Int.self] else { return nil }
 
       self.id = id
       self.pid = pid
-      self.windowName = dictionary[kCGWindowName, ""]
-      self.ownerName = dictionary[kCGWindowOwnerName, ""]
-      self.rect = Rect(dictionary[kCGWindowBounds, [String: Double]()]).toCGRect
+      windowName = dictionary[kCGWindowName, ""]
+      ownerName = dictionary[kCGWindowOwnerName, ""]
+      rect = Rect(dictionary[kCGWindowBounds, [String: Double]()]).toCGRect
     }
   }
 }
 
-private extension Dictionary<String, Any> {
-  subscript<T>(key: CFString, type: T.Type) -> T? {
+private extension [String: Any] {
+  subscript<T>(key: CFString, _: T.Type) -> T? {
     self[key as String] as? T
   }
 
@@ -42,16 +42,16 @@ private struct Rect: Hashable {
   }
 
   init(_ dictionary: [String: Double]) {
-    self.x = dictionary["X", default: 0.0]
-    self.y = dictionary["Y", default: 0.0]
-    self.width = dictionary["Width", default: 0.0]
-    self.height = dictionary["Height", default: 0.0]
+    x = dictionary["X", default: 0.0]
+    y = dictionary["Y", default: 0.0]
+    width = dictionary["Width", default: 0.0]
+    height = dictionary["Height", default: 0.0]
   }
 
   init(_ rect: CGRect) {
-    self.x = rect.origin.x
-    self.y = rect.origin.y
-    self.width = rect.size.width
-    self.height = rect.size.height
+    x = rect.origin.x
+    y = rect.origin.y
+    width = rect.size.width
+    height = rect.size.height
   }
 }

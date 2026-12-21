@@ -2,7 +2,7 @@ import AppKit
 import Testing
 import TextFeature
 
-@Test @MainActor func pasteboardAdapterClearsAndWritesString() {
+@Test @MainActor func `pasteboard adapter clears and writes string`() {
   let pasteboard = NSPasteboard.withUniqueName()
   defer { pasteboard.releaseGlobally() }
   let adapter = TextPasteboard(pasteboard)

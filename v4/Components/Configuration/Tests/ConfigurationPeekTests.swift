@@ -24,46 +24,7 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
     bundleIdentifier: target, bundleName: "Calculator", path: "/System/Applications/Calculator.app",
   ))
   command.meta.id = "step"
-  func row(_ command: Command.Application) throws -> ConfigurationDocument.CommandRow {
-    let payload = try String(decoding: JSONEncoder().encode(command), as: UTF8.self)
-    return try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data("""
-    {"id":"step","name":"Step","content":{"application":{"_0":\(payload)}}}
-    """.utf8))
-  }
-  var peek = command
-  if variant == "disabled" { peek.meta.isEnabled = false }
-  if variant == "invalidOptions" { peek.modifiers = [.background] }
-  workflow.commands = try [row(peek)]
-  switch variant {
-  case "noChord": workflow.keyboardActivation = nil
-  case "passthrough": workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.command])
-  case "mode":
-    workflow.keyboardActivation = nil
-    workflow.keyboardModeActivation = .init(keyCode: 12, modifiers: [.command], modeID: "layout", consumesInput: true)
-  case "sequence":
-    workflow.keyboardActivation = nil
-    workflow.keyboardSequenceActivation = .init(chords: [
-      .init(keyCode: 12, modifiers: [.command]), .init(keyCode: 1, modifiers: []),
-    ])
-  case "extraStep", "extraDisabled", "ambiguousRow":
-    var extra = command
-    extra.meta.id = variant == "ambiguousRow" ? "step" : "extra-step"
-    extra.action = .open
-    extra.meta.isEnabled = variant == "extraStep"
-    if variant == "ambiguousRow" {
-      try workflow.commands.append(row(extra))
-    } else {
-      workflow.commands.append(.init(
-        id: "extra-step",
-        name: "Extra step",
-        isEnabled: nil,
-        kind: nil,
-        content: .application(extra)
-      ))
-    }
-  case "legacyPayload": workflow.commands[0].legacyPayload = .init(#"{"unknown":"value"}"#)
-  default: break
-  }
+  try configurePeek(&workflow, command: command, variant: variant)
   file.configurations[0].groups[0].workflows = [workflow]
   if variant == "conflict" {
     file.configurations[0].groups[0].workflows.append(.init(
@@ -96,15 +57,62 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
     #expect(try file.encoded() == before)
   }
 
-  if variant == "eligible" {
-    let nestedFixture = fixture.deletingLastPathComponent().appending(path: "SavedNestedWorkflow.json")
-    var nested = try #require(ConfigurationReader.load(from: nestedFixture).file)
-    var workflows = nested.configurations[0].groups[0].workflows
-    workflows[0].keyboardActivation = workflow.keyboardActivation
-    workflows[1].commands = workflow.commands
-    nested.configurations[0].groups[0].workflows = workflows
-    #expect(nested.keyboardActivations().isEmpty)
-    #expect(nested.activationReview().runnableWorkflows.isEmpty)
+  if variant == "eligible" { try checkNestedPeek(workflow, fixture: fixture) }
+}
+
+private func checkNestedPeek(_ workflow: ConfigurationDocument.Workflow, fixture: URL) throws {
+  let nestedFixture = fixture.deletingLastPathComponent().appending(path: "SavedNestedWorkflow.json")
+  var nested = try #require(ConfigurationReader.load(from: nestedFixture).file)
+  var workflows = nested.configurations[0].groups[0].workflows
+  workflows[0].keyboardActivation = workflow.keyboardActivation
+  workflows[1].commands = workflow.commands
+  nested.configurations[0].groups[0].workflows = workflows
+  #expect(nested.keyboardActivations().isEmpty)
+  #expect(nested.activationReview().runnableWorkflows.isEmpty)
+}
+
+private func configurePeek(
+  _ workflow: inout ConfigurationDocument.Workflow, command: Command.Application, variant: String,
+) throws {
+  func row(_ command: Command.Application) throws -> ConfigurationDocument.CommandRow {
+    let payload = try #require(try String(data: JSONEncoder().encode(command), encoding: .utf8))
+    return try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data("""
+    {"id":"step","name":"Step","content":{"application":{"_0":\(payload)}}}
+    """.utf8))
+  }
+  var peek = command
+  if variant == "disabled" { peek.meta.isEnabled = false }
+  if variant == "invalidOptions" { peek.modifiers = [.background] }
+  workflow.commands = try [row(peek)]
+  switch variant {
+  case "noChord": workflow.keyboardActivation = nil
+  case "passthrough": workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.command])
+  case "mode":
+    workflow.keyboardActivation = nil
+    workflow.keyboardModeActivation = .init(keyCode: 12, modifiers: [.command], modeID: "layout", consumesInput: true)
+  case "sequence":
+    workflow.keyboardActivation = nil
+    workflow.keyboardSequenceActivation = .init(chords: [
+      .init(keyCode: 12, modifiers: [.command]), .init(keyCode: 1, modifiers: []),
+    ])
+  case "extraStep", "extraDisabled", "ambiguousRow":
+    var extra = command
+    extra.meta.id = variant == "ambiguousRow" ? "step" : "extra-step"
+    extra.action = .open
+    extra.meta.isEnabled = variant == "extraStep"
+    if variant == "ambiguousRow" {
+      try workflow.commands.append(row(extra))
+    } else {
+      workflow.commands.append(.init(
+        id: "extra-step",
+        name: "Extra step",
+        isEnabled: nil,
+        kind: nil,
+        content: .application(extra),
+      ))
+    }
+  case "legacyPayload": workflow.commands[0].legacyPayload = .init(#"{"unknown":"value"}"#)
+  default: break
   }
 }
 
@@ -121,22 +129,7 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
   let peek = Command.Application(id: "peek", name: "Peek Metadata", action: .peek, application: .init(
     bundleIdentifier: "com.apple.calculator", bundleName: "Calculator", path: "",
   ))
-  try file.editWorkflow(at: address) { workflow in
-    workflow.keyboardActivation = .init(
-      keyCode: chord.keyCode, modifiers: chord.modifiers, bundleIdentifier: "com.example.source", consumesInput: true,
-    )
-    workflow.commands = [
-      .init(id: "peek", name: "Peek Row", isEnabled: true, kind: "applicationCommand", content: .application(peek)),
-      .init(
-        id: "opaque",
-        name: "Disabled legacy",
-        isEnabled: false,
-        kind: nil,
-        content: .unsupported,
-        legacyPayload: .init(#"{"futureOption":true}"#)
-      ),
-    ]
-  }
+  try installPeek(&file, at: address, chord: chord, peek: peek)
   let snapshot = try ConfigurationReader.parse(file.encoded())
   let unchanged = try await ConfigurationWriter.prepareEdit(in: snapshot) {
     try $0.setKeyboardPeek(at: address, commandID: "peek", application: peek.application, modifiers: peek.modifiers)
@@ -159,6 +152,35 @@ func `peek only resolves as one enabled step on an explicit consuming chord`(var
       bundleIdentifier: "com.apple.TextEdit", bundleName: "TextEdit", path: "",
     ), modifiers: [.onlyIfNotRunning, .waitForAppToLaunch])
   }
+  try checkEditedPeek(edit, address: address, chord: chord, peek: peek)
+}
+
+private func installPeek(
+  _ file: inout ConfigurationFile, at address: ConfigurationWriter.WorkflowAddress,
+  chord: ConfigurationDocument.Workflow.KeyboardActivation, peek: Command.Application,
+) throws {
+  try file.editWorkflow(at: address) { workflow in
+    workflow.keyboardActivation = .init(
+      keyCode: chord.keyCode, modifiers: chord.modifiers, bundleIdentifier: "com.example.source", consumesInput: true,
+    )
+    workflow.commands = [
+      .init(id: "peek", name: "Peek Row", isEnabled: true, kind: "applicationCommand", content: .application(peek)),
+      .init(
+        id: "opaque",
+        name: "Disabled legacy",
+        isEnabled: false,
+        kind: nil,
+        content: .unsupported,
+        legacyPayload: .init(#"{"futureOption":true}"#),
+      ),
+    ]
+  }
+}
+
+private func checkEditedPeek(
+  _ edit: ConfigurationWriter.Edit, address: ConfigurationWriter.WorkflowAddress,
+  chord: ConfigurationDocument.Workflow.KeyboardActivation, peek: Command.Application,
+) throws {
   let edited = try #require(edit.document.file)
   #expect(edited.requiresActivationReview)
   let workflow = try edited.workflow(at: address)

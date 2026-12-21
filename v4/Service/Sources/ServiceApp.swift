@@ -42,8 +42,9 @@ struct ServiceApp: App {
       }
       .disabled(!preferences.remappingRequested && (remaps.isDraining || remaps.isWorkflowHoldDraining))
       Divider()
-      if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+      let info = Bundle.main.infoDictionary
+      let version = info?["CFBundleShortVersionString"] as? String
+      if let version, let build = info?["CFBundleVersion"] as? String {
         Text("Version \(version) (Build \(build))")
       }
       SettingsLink { Text("Settings…") }

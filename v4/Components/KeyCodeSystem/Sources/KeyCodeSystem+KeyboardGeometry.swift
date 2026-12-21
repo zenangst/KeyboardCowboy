@@ -32,7 +32,7 @@ public extension KeyCodeSystem {
         y: Double,
         width: Double = 1,
         height: Double = 1,
-        lowerInset: Double = 0
+        lowerInset: Double = 0,
       ) {
         id = UInt16(code)
         self.x = x
@@ -69,7 +69,7 @@ public extension KeyCodeSystem {
         kVK_ANSI_9,
         kVK_ANSI_0,
         kVK_ANSI_Minus,
-        kVK_ANSI_Equal
+        kVK_ANSI_Equal,
       ]
       row(1, unit(self == .jis ? digits + [kVK_JIS_Yen] : [kVK_ANSI_Grave] + digits) + [(kVK_Delete, 2)])
 
@@ -97,13 +97,13 @@ public extension KeyCodeSystem {
       ])
       row(
         4,
-        shift + lower + (self == .jis ? [(kVK_JIS_Underscore, 1), (kVK_RightShift, 1.75)] : [(kVK_RightShift, 2.75)])
+        shift + lower + (self == .jis ? [(kVK_JIS_Underscore, 1), (kVK_RightShift, 1.75)] : [(kVK_RightShift, 2.75)]),
       )
 
       let left = unit([kVK_Function, kVK_Control, kVK_Option, kVK_Command])
       let space: [(Int, Double)] = self == .jis ? [(kVK_JIS_Eisu, 1), (kVK_Space, 3), (kVK_JIS_Kana, 1)] : [(
         kVK_Space,
-        5
+        5,
       )]
       row(5, left + space + unit([kVK_RightCommand, kVK_RightOption, kVK_RightControl, kVK_LeftArrow]))
       keys.append(.init(kVK_UpArrow, x: 13, y: 5, height: 0.5))

@@ -23,8 +23,8 @@ enum SafariWebAppOpen {
           let target = try await bestEffort({ try await prepare(app, history: history, accessibility: accessibility) })
     else { return try await open() }
 
-    if try await bestEffort({ try await matchingWindow(url, in: target, accessibility: accessibility) }) == target.id,
-       NSWorkspace.shared.frontmostApplication == app {
+    let match = try await bestEffort { try await matchingWindow(url, in: target, accessibility: accessibility) }
+    if match == target.id, NSWorkspace.shared.frontmostApplication == app {
       log.info("Reused the requested URL in the preferred window")
       return true
     }
@@ -79,7 +79,8 @@ enum SafariWebAppOpen {
     try await accessibility.withApplication(processIdentifier: target.pid) { session in
       if preferences.isEmpty {
         guard let window = try session.focusedWindow(), try session.windowIDCandidate(for: window) == target.id,
-              try matches(window, url: url, in: session) else {
+              try matches(window, url: url, in: session)
+        else {
           return nil
         }
 

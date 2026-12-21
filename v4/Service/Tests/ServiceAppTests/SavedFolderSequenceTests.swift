@@ -16,6 +16,15 @@ struct SavedFolderSequenceTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
     let target = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+    try await verifySavedFolderSequence(directory: directory, folder: folder, alias: alias, target: target)
+  }
+
+  private func verifySavedFolderSequence(
+    directory: URL,
+    folder _: URL,
+    alias: URL,
+    target: NSRunningApplication,
+  ) async throws {
     let raw = #"""
     [{"id":"c","name":"Example","groups":[{"id":"g","name":"Files",\#
     "rule":{"allowedBundleIdentifiers":["com.apple.finder"]},"workflows":[
@@ -54,7 +63,7 @@ struct SavedFolderSequenceTests {
     let runner = ServiceRunner(
       frontmostApplication: { target },
       openOriginalDestination: { opened.append($0) },
-      openEditor: { Issue.record("Unexpected editor") }
+      openEditor: { Issue.record("Unexpected editor") },
     )
     defer { runner.stop() }
     runner.loadConfiguration(approved)

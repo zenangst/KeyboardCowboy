@@ -37,7 +37,7 @@ func `dismiss distinguishes missing target invocation and failure`(_ scenario: S
 @Test(arguments: [false, true], [false, true])
 func `open notification dispatches once and reports a missing banner as noOp`(
   visible: Bool,
-  details: Bool
+  details: Bool,
 ) async throws {
   var calls = 0
   let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
@@ -49,7 +49,7 @@ func `open notification dispatches once and reports a missing banner as noOp`(
   let result = try await runner.run(
     details ? .openNotificationDetails : .openNotification,
     argument: nil,
-    includeOutput: false
+    includeOutput: false,
   )
   #expect(result.outcome == (visible ? .succeeded : .noOp))
   #expect(calls == 1)
@@ -58,7 +58,7 @@ func `open notification dispatches once and reports a missing banner as noOp`(
 @Test(arguments: [false, true])
 @MainActor
 func `saved Show Notification Center runs manually after approval and propagates Automation denial`(
-  denied: Bool
+  denied: Bool,
 ) async throws {
   var dispatched: [String] = []
   let runner = ServiceRunner(runSavedSystemAction: { action in
@@ -79,7 +79,8 @@ func `saved Show Notification Center runs manually after approval and propagates
   let workflow = try file.workflowForRun("show-center")
   let support = file.executionSupport(for: workflow)
   guard case let .steps(steps) = support, steps.count == 1,
-        case let .showNotificationCenter(metadata) = steps.first else {
+        case let .showNotificationCenter(metadata) = steps.first
+  else {
     Issue.record("Expected a saved Show Notification Center step")
     return
   }

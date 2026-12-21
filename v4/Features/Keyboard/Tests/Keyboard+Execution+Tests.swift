@@ -7,7 +7,7 @@ import MachPortSystem
 import Testing
 
 @MainActor
-@Test func executesSavedShortcutLabelsAgainstAReusableLayout() throws {
+@Test func `executes saved shortcut labels against A reusable layout`() throws {
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let recorder = Recorder()
@@ -26,7 +26,7 @@ import Testing
 }
 
 @MainActor
-@Test func postsTaggedDownUpPairsInShortcutAndIterationOrder() throws {
+@Test func `posts tagged down up pairs in shortcut and iteration order`() throws {
   let recorder = Recorder()
   var lookups: [String] = []
   let events = try Keyboard.execute([
@@ -41,28 +41,19 @@ import Testing
 
   let flags: [CGEventFlags] = [
     [
-      .maskNonCoalesced,
-      .maskCommand,
-      .maskShift,
-      .maskAlternate,
-      .maskControl,
+      .maskNonCoalesced, .maskCommand, .maskShift, .maskAlternate, .maskControl,
       .init(rawValue: UInt64(
         NX_DEVICELCMDKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICERALTKEYMASK |
-          NX_DEVICELCTLKEYMASK
-      ))
+          NX_DEVICELCTLKEYMASK,
+      )),
     ],
     [
-      .maskNonCoalesced,
-      .maskCommand,
-      .maskShift,
-      .maskAlternate,
-      .maskControl,
-      .maskAlphaShift,
-      .maskSecondaryFn,
+      .maskNonCoalesced, .maskCommand, .maskShift, .maskAlternate, .maskControl,
+      .maskAlphaShift, .maskSecondaryFn,
       .init(rawValue: UInt64(
         NX_DEVICERCMDKEYMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICELALTKEYMASK |
-          NX_DEVICERCTLKEYMASK
-      ))
+          NX_DEVICERCTLKEYMASK,
+      )),
     ],
     [.maskNonCoalesced, .maskSecondaryFn, .init(rawValue: 8)],
     [.maskNonCoalesced, .maskNumericPad],
@@ -85,21 +76,21 @@ import Testing
 
 @MainActor
 @Test(arguments: [0, -3])
-func clampsIterationsToOne(iterations: Int) throws {
+func `clamps iterations to one`(iterations: Int) throws {
   let recorder = Recorder()
   let events = try Keyboard.execute(
     [.init(key: "f")],
     iterations: iterations,
     lookup: { _ in kVK_ANSI_F },
     canPost: { true },
-    post: recorder.post
+    post: recorder.post,
   )
   #expect(events.map(\.type) == [.keyDown, .keyUp])
   #expect(events.map(\.flags) == [.maskNonCoalesced, .maskNonCoalesced])
 }
 
 @MainActor
-@Test func emptyExecutionStillRequiresAPosterButDoesNotLookUpOrPost() throws {
+@Test func `empty execution still requires A poster but does not look up or post`() throws {
   let lookup: Keyboard.KeyLookup = { _ in
     Issue.record("Unexpected lookup")
     return nil
@@ -113,7 +104,7 @@ func clampsIterationsToOne(iterations: Int) throws {
 }
 
 @MainActor
-@Test func permissionDenialStopsBeforeLookupAndPosting() {
+@Test func `permission denial stops before lookup and posting`() {
   let recorder = Recorder()
   #expect(throws: Keyboard.ExecutionError.postingNotPermitted) {
     try Keyboard.execute([.init(key: "a")], iterations: 1, lookup: { _ in
@@ -126,7 +117,7 @@ func clampsIterationsToOne(iterations: Int) throws {
 
 @MainActor
 @Test(arguments: [nil, -1, Int(UInt16.max) + 1] as [Int?])
-func reportsResolutionErrorsAndStopsAtTheFailingShortcut(result: Int?) {
+func `reports resolution errors and stops at the failing shortcut`(result: Int?) {
   let recorder = Recorder()
   var lookups: [String] = []
   let error = result.map(Keyboard.ExecutionError.invalidKeyCode) ?? .unresolvedKey("Bad")
@@ -142,7 +133,7 @@ func reportsResolutionErrorsAndStopsAtTheFailingShortcut(result: Int?) {
 
 @MainActor
 @Test(arguments: [1, 2])
-func propagatesPostingFailureWithoutRetryOrLaterPosts(failureAt: Int) {
+func `propagates posting failure without retry or later posts`(failureAt: Int) {
   let recorder = Recorder(failureAt: failureAt)
   var lookups: [String] = []
   #expect(throws: MachPortSystem.KeyboardEventPoster.Error.eventCreationFailed) {

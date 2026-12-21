@@ -13,7 +13,7 @@ extension FrameOperation {
       displays: [WindowManagement.Display],
       padding: CGFloat,
       mode: WindowManagement.AnchorMode = .nearest,
-      minimumSize: CGSize? = nil
+      minimumSize: CGSize? = nil,
     ) throws {
       guard padding.isFinite, padding >= 0 else { throw WindowManagement.AnchorError.invalidPadding }
 
@@ -59,14 +59,16 @@ extension FrameOperation {
             x: offset.x > 0 ? right - width : left,
             y: offset.y > 0 ? bottom - height : top,
             width: width,
-            height: height
+            height: height,
           )
         }
         .filter(WindowManagement.isUsable)
 
-      if case .cycle = mode,
-         let current = previousBand.flatMap({ bands.firstIndex(of: $0) })
-         ?? bands.firstIndex(where: { FrameSettling(origin: $0.origin, size: $0.size).matches(original) }) {
+      func currentBand() -> Int? {
+        previousBand.flatMap { bands.firstIndex(of: $0) }
+          ?? bands.firstIndex { FrameSettling(origin: $0.origin, size: $0.size).matches(original) }
+      }
+      if case .cycle = mode, let current = currentBand() {
         for step in 1 ..< bands.count {
           let next = bands[(current + step) % bands.count]
           if next != bands[current] { return next }

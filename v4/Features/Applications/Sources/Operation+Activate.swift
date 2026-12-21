@@ -15,7 +15,7 @@ extension Operation {
 
     init(_ env: RuntimeEnvironment.Mode) {
       self.env = env
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
     }
 
     @discardableResult

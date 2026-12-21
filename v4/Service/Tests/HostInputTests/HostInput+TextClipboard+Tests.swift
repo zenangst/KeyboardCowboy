@@ -3,7 +3,7 @@ import AppKit
 import Testing
 
 @MainActor
-@Test func textPasteRestoresAllMaterializedItemsAndTypes() async throws {
+@Test func `text paste restores all materialized items and types`() async throws {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   let first = NSPasteboardItem()
@@ -27,7 +27,7 @@ import Testing
 }
 
 @MainActor
-@Test func textPasteDoesNotOverwriteANewerCopy() async throws {
+@Test func `text paste does not overwrite A newer copy`() async throws {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   board.clearContents()
@@ -43,7 +43,7 @@ import Testing
 }
 
 @MainActor
-@Test func textPasteRestoresEmptyBoardAfterCancellation() async {
+@Test func `text paste restores empty board after cancellation`() async {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   board.clearContents()
@@ -57,7 +57,7 @@ import Testing
 }
 
 @MainActor
-@Test func shutdownRestoresUnpostedTextBeforeThePasteBodyReturns() async throws {
+@Test func `shutdown restores unposted text before the paste body returns`() async throws {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   board.clearContents()
@@ -83,7 +83,7 @@ import Testing
 
 @MainActor
 @Test(arguments: [false, true])
-func shutdownWaitsForPostedPasteAndRechecksOwnership(copyDuringGrace: Bool) async throws {
+func `shutdown waits for posted paste and rechecks ownership`(copyDuringGrace: Bool) async throws {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   board.clearContents()
@@ -111,7 +111,7 @@ func shutdownWaitsForPostedPasteAndRechecksOwnership(copyDuringGrace: Bool) asyn
 }
 
 @MainActor
-@Test func shutdownDoesNotWaitForPostedPasteAfterOwnershipIsLost() async throws {
+@Test func `shutdown does not wait for posted paste after ownership is lost`() async throws {
   let board = NSPasteboard.withUniqueName()
   defer { board.releaseGlobally() }
   board.clearContents()

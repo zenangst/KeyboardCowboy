@@ -2,9 +2,9 @@ import KeyboardFeature
 import KeyCodeSystem
 import MachPortSystem
 
+@MainActor
 public extension HostInput {
   /// Executes with the latest cached layout and the keyboard tap's tagged poster.
-  @MainActor
   static func executeShortcuts(
     _ shortcuts: [Keyboard.Shortcut], iterations: Int = 1,
     using poster: MachPortSystem.KeyboardEventPoster?, layouts: KeyboardLayoutSession,
@@ -16,11 +16,11 @@ public extension HostInput {
         shortcuts,
         iterations: iterations,
         using: poster,
-        layout: layout)
+        layout: layout,
+      )
     }
   }
 
-  @MainActor
   internal static func withShortcutLayout(
     _ shortcuts: [Keyboard.Shortcut], layouts: KeyboardLayoutSession,
     execute: (KeyCodeSystem.Layout) throws -> Void,

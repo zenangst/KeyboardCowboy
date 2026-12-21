@@ -6,9 +6,9 @@ public extension AppleScriptRuntime {
 
     public var stringValue: String? {
       switch mode {
-      case .production(let eventDescriptor): eventDescriptor.stringValue
+      case let .production(eventDescriptor): eventDescriptor.stringValue
       #if DEBUG
-      case .testing: Testing.mock.stringValue
+        case .testing: Testing.mock.stringValue
       #endif
       }
     }
@@ -16,7 +16,7 @@ public extension AppleScriptRuntime {
     public enum Mode {
       case production(Cocoa.NSAppleEventDescriptor)
       #if DEBUG
-      case testing
+        case testing
       #endif
     }
 

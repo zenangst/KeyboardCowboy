@@ -31,7 +31,7 @@ private final class Fixture {
     frame: CGRect = CGRect(x: 10, y: 10, width: 400, height: 300),
     alpha: Double = 1,
     owner: String = "Example",
-    windowID: Int = 1
+    windowID: Int = 1,
   ) {
     apps.append(.init(
       pid: pid,
@@ -39,7 +39,7 @@ private final class Fixture {
       bundleURL: URL(filePath: path),
       isRegular: regular,
       isHidden: { self.hidden.contains(pid) },
-      hide: { self.calls.append(pid) }
+      hide: { self.calls.append(pid) },
     ))
     inventory.append(.init(id: windowID, pid: pid, owner: owner, frame: frame, alpha: alpha))
   }
@@ -56,7 +56,7 @@ private final class Fixture {
   }
 }
 
-@Test @MainActor func hidesOnlyEligibleAppsOnTheLastTargetDisplay() async throws {
+@Test @MainActor func `hides only eligible apps on the last target display`() async throws {
   let fixture = Fixture()
   let other = CGRect(x: -990, y: 10, width: 400, height: 300)
   fixture.add(1, "main")
@@ -84,7 +84,7 @@ private final class Fixture {
 }
 
 @Test(arguments: [true, false])
-@MainActor func finderIsHiddenFirstOnlyForUnhideOnlyWorkflows(unhideOnly: Bool) async throws {
+@MainActor func `finder is hidden first only for unhide only workflows`(unhideOnly: Bool) async throws {
   let fixture = Fixture()
   fixture.add(1, "other")
   fixture.add(2, "com.apple.finder", frame: .zero)
@@ -96,7 +96,7 @@ private final class Fixture {
   #expect(fixture.calls == (unhideOnly ? [2, 1] : [1]))
 }
 
-@Test @MainActor func hideAllAppsIsANoOpWithoutScreensAndBoundsUnsuccessfulHides() async throws {
+@Test @MainActor func `hide all apps is A no op without screens and bounds unsuccessful hides`() async throws {
   let fixture = Fixture()
   fixture.add(1, "other")
   fixture.frames = []
@@ -110,7 +110,7 @@ private final class Fixture {
   #expect(fixture.pauses == 110)
 }
 
-@Test @MainActor func cancellationDuringHideWaitDoesNotHideTheNextApp() async {
+@Test @MainActor func `cancellation during hide wait does not hide the next app`() async {
   let fixture = Fixture()
   fixture.add(1, "first")
   fixture.add(2, "second")
@@ -122,7 +122,7 @@ private final class Fixture {
   #expect(fixture.calls == [1])
 }
 
-@Test @MainActor func hideStopsWhenTheProtectedAppLosesFocus() async throws {
+@Test @MainActor func `hide stops when the protected app loses focus`() async throws {
   let fixture = Fixture()
   fixture.add(1, "target")
   fixture.add(2, "first")
@@ -136,7 +136,7 @@ private final class Fixture {
   #expect(fixture.pauses == 1)
 }
 
-@Test @MainActor func dispatchesHideAllAppsWithOrderedWorkflowContext() async throws {
+@Test @MainActor func `dispatches hide all apps with ordered workflow context`() async throws {
   let action = try JSONDecoder().decode(SystemCommand.Action.self, from: Data(#""hideAllApps""#.utf8))
   var requests: [[String]] = []
   let executor = SystemCommand.Executor(

@@ -3,7 +3,7 @@ import Commands
 import Foundation
 import Testing
 
-struct ConfigurationActivateLastApplicationCreationTests {
+struct ActivateLastApplicationCreationTests {
   private static let address = ConfigurationWriter.WorkflowAddress(
     configurationID: "config", groupID: "group", workflowID: "workflow",
   )

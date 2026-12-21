@@ -14,8 +14,9 @@ public extension UIAutomation {
   }
 
   /// The application root must represent the frontmost app for the fallback.
-  static func focusedWindow(inFrontmostApplication session: AccessibilitySystem.Session) throws -> AccessibilitySystem
-    .Element? {
+  static func focusedWindow(
+    inFrontmostApplication session: AccessibilitySystem.Session,
+  ) throws -> AccessibilitySystem.Element? {
     try resolveWindow(
       focus: session.focusedElement,
       ancestor: { focus in

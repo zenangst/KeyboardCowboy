@@ -22,14 +22,16 @@ extension FrameOperation {
     }
 
     func placement(
-      in pid: pid_t, launchDate: Date?, id: CGWindowID, current: CGRect, onScreen: CGRect,
+      in app: (pid: pid_t, launchDate: Date?), id: CGWindowID, current: CGRect, onScreen: CGRect,
       point: WindowManagement.FillRestorePoint?,
     ) -> WindowManagement.PlacementRequest? {
-      if let point, point.pid == pid, point.launchDate == launchDate,
-         let target = point.target(id: id, current: current, onScreen: onScreen, displays: displays) {
-        return .restore(target)
+      guard let point, point.pid == app.pid, point.launchDate == app.launchDate,
+            let target = point.target(id: id, current: current, onScreen: onScreen, displays: displays)
+      else {
+        return requestedFrame(for: current).map(WindowManagement.PlacementRequest.place)
       }
-      return requestedFrame(for: current).map(WindowManagement.PlacementRequest.place)
+
+      return .restore(target)
     }
   }
 }

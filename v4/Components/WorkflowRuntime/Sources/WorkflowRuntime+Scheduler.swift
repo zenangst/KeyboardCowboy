@@ -9,7 +9,7 @@ public extension WorkflowRuntime {
 
     public init(
       executor: Executor<Payload, Snapshot>,
-      onFinish: @escaping @MainActor (UUID, Diagnostics) -> Void = { _, _ in }
+      onFinish: @escaping @MainActor (UUID, Diagnostics) -> Void = { _, _ in },
     ) {
       self.executor = executor
       self.onFinish = onFinish
@@ -48,7 +48,7 @@ public extension WorkflowRuntime {
         } catch {
           onFinish(
             id,
-            .init(workflowID: request.workflowID, terminalOutcome: error is CancellationError ? .cancelled : .aborted)
+            .init(workflowID: request.workflowID, terminalOutcome: error is CancellationError ? .cancelled : .aborted),
           )
           throw error
         }

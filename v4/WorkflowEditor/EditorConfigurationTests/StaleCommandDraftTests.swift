@@ -17,7 +17,7 @@ import Testing
         commandID: commandID,
         input: proposedText,
         mode: .paste,
-        actions: [.insertEnter]
+        actions: [.insertEnter],
       )
     }
     try await waitForRevision(external.document, in: configuration)
@@ -34,7 +34,7 @@ import Testing
       commandID: commandID,
       input: proposedText,
       mode: .paste,
-      actions: [.insertEnter]
+      actions: [.insertEnter],
     )
     let saved = try ConfigurationReader.load(from: location.url)
     let savedFile = try #require(saved.file)
@@ -114,10 +114,11 @@ enum ExternalCommandChange: CaseIterable {
         try file.editWorkflow(at: draft.address) { workflow in
           let other = workflow.commands[0]
           let encoded = try JSONEncoder().encode(other)
-          let replacement = String(decoding: encoded, as: UTF8.self).replacingOccurrences(of: other.id, with: commandID)
+          let json = try #require(String(data: encoded, encoding: .utf8))
+          let replacement = json.replacingOccurrences(of: other.id, with: commandID)
           workflow.commands[1] = try JSONDecoder().decode(
             ConfigurationDocument.CommandRow.self,
-            from: Data(replacement.utf8)
+            from: Data(replacement.utf8),
           )
         }
       }
@@ -173,7 +174,7 @@ enum ExternalCommandChange: CaseIterable {
 
 @MainActor private func waitForRevision(
   _ revision: ConfigurationDocument,
-  in configuration: EditorConfiguration
+  in configuration: EditorConfiguration,
 ) async throws {
   let deadline = ContinuousClock.now + .seconds(3)
   while configuration.document?.source != revision.source, ContinuousClock.now < deadline {

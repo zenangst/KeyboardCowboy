@@ -13,7 +13,7 @@ import Testing
     code: Int64 = 5,
     with flags: CGEventFlags,
     app: String = "com.example.Source",
-    current: Bool = true
+    current: Bool = true,
   ) -> Bool {
     route.claim(code: code, flags: flags, bundleID: app, layoutIsCurrent: current) == "open"
   }
@@ -32,7 +32,7 @@ import Testing
     code: 47,
     flags: [.maskNonCoalesced, .maskSecondaryFn],
     bundleID: "com.example.Other",
-    layoutIsCurrent: true
+    layoutIsCurrent: true,
   )
   #expect(repeatID == "repeat")
 }
@@ -55,6 +55,12 @@ import Testing
       "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":".","modifiers":["fn"]}]}}}]}]}]
   """#.utf8)
   try source.write(to: url, options: .withoutOverwriting)
+  try await verifyOriginalBinding(url: url)
+}
+
+@MainActor private func verifyOriginalBinding(
+  url: URL,
+) async throws {
   defer { try? FileManager.default.removeItem(at: url) }
   let imported = try await ConfigurationWriter.prepareLegacyImport(from: url).document
   var file = try #require(imported.file)

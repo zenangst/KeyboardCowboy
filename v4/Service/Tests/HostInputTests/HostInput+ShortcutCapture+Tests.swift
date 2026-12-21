@@ -9,7 +9,7 @@ import MachPortSystem
 import Testing
 
 @MainActor
-@Test func shortcutCaptureUsesRefreshedBaseLabelsAndPreservesModifierSides() throws {
+@Test func `shortcut capture uses refreshed base labels and preserves modifier sides`() throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   let center = NotificationCenter()
@@ -22,7 +22,8 @@ import Testing
         NX_DEVICELCMDKEYMASK
           | NX_DEVICERCMDKEYMASK
           | NX_DEVICERSHIFTKEYMASK
-          | NX_DEVICERALTKEYMASK),
+          | NX_DEVICERALTKEYMASK,
+      ),
     ),
   ]
   let before = try #require(try capture(kVK_ANSI_Q, flags: flags, using: session))
@@ -37,7 +38,7 @@ import Testing
 }
 
 @MainActor
-@Test func shortcutCaptureKeepsNamedKeysAndRejectsNonRecordingEvents() throws {
+@Test func `shortcut capture keeps named keys and rejects non recording events`() throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let session = HostInput.KeyboardLayoutSession(center: NotificationCenter()) { us }
   let arrow = try #require(try capture(kVK_LeftArrow, flags: [.maskSecondaryFn, .maskNumericPad], using: session))

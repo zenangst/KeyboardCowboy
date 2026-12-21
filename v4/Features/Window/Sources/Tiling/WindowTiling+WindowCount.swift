@@ -21,29 +21,41 @@ public extension WindowTiling {
       if count == 1 { return .fill }
       guard count == 2 else { return action }
 
-      switch action {
-      case .arrangeLeftQuarters: return .arrangeLeftRight
-      case .arrangeRightQuarters: return .arrangeRightLeft
-      case .arrangeTopQuarters: return .arrangeTopBottom
-      default: return .arrangeBottomTop
-      }
+      return twoWindowAction(action)
     case .arrangeQuarters:
-      switch count {
-      case 1: return .fill
-      case 2: return .arrangeLeftRight
-      case 3: return .arrangeLeftQuarters
-      default: return .arrangeQuarters
-      }
+      return quarters(count)
     case .arrangeDynamicQuarters:
-      if count == 1 { return .fill }
-      guard let dynamicSide else { return nil }
-
-      switch dynamicSide {
-      case .left: return count == 2 ? .arrangeLeftRight : .arrangeLeftQuarters
-      case .right: return count == 2 ? .arrangeRightLeft : .arrangeRightQuarters
-      }
+      return dynamicQuarters(count, side: dynamicSide)
     default:
       return action
+    }
+  }
+
+  private static func dynamicQuarters(_ count: Int, side dynamicSide: ArrangementSide?) -> Action? {
+    if count == 1 { return .fill }
+    guard let dynamicSide else { return nil }
+
+    switch dynamicSide {
+    case .left: return count == 2 ? .arrangeLeftRight : .arrangeLeftQuarters
+    case .right: return count == 2 ? .arrangeRightLeft : .arrangeRightQuarters
+    }
+  }
+
+  private static func twoWindowAction(_ action: Action) -> Action {
+    switch action {
+    case .arrangeLeftQuarters: .arrangeLeftRight
+    case .arrangeRightQuarters: .arrangeRightLeft
+    case .arrangeTopQuarters: .arrangeTopBottom
+    default: .arrangeBottomTop
+    }
+  }
+
+  private static func quarters(_ count: Int) -> Action {
+    switch count {
+    case 1: .fill
+    case 2: .arrangeLeftRight
+    case 3: .arrangeLeftQuarters
+    default: .arrangeQuarters
     }
   }
 

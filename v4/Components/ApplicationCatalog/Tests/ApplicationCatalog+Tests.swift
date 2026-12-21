@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-@Test func legacyApplicationCodingAndIdentity() throws {
+@Test func `legacy application coding and identity`() throws {
   let data = Data(#"""
   {"bundleIdentifier":"com.example.app","bundleName":"Name","path":"/Applications/Name.app",
    "metadata":{"isAgent":true,"isElectron":false,"isSafariWebApp":false}}
@@ -21,7 +21,7 @@ import Testing
   #expect(Set([app, renamed]).count == 1)
 }
 
-@Test func scanSkipsMissingRootsAndOrdinaryBundleContentsButFindsXcodeTools() throws {
+@Test func `scan skips missing roots and ordinary bundle contents but finds xcode tools`() throws {
   let files = FileManager.default
   let root = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
   try files.createDirectory(at: root, withIntermediateDirectories: true)

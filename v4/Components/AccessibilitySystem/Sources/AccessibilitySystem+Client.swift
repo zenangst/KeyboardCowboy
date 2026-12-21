@@ -14,8 +14,10 @@ public extension AccessibilitySystem {
                 makeTransport: { NativeTransport() })
     }
 
-    init(configuration: Configuration = .init(),
-         makeTransport: @escaping @Sendable () -> any Transport) {
+    init(
+      configuration: Configuration = .init(),
+      makeTransport: @escaping @Sendable () -> any Transport,
+    ) {
       self.configuration = configuration
       self.makeTransport = makeTransport
     }
@@ -28,7 +30,8 @@ public extension AccessibilitySystem {
     ) async throws -> Value {
       try await withSession(
         root: { $0.application(processIdentifier) },
-        operation: operation)
+        operation: operation,
+      )
     }
 
     /// Captures system-wide focus once. The closure cannot suspend, and the
@@ -62,7 +65,8 @@ public extension AccessibilitySystem {
         root: { try $0.element(at: point) },
         operation: { session in
           try operation(HitElement(in: session))
-        })
+        },
+      )
     }
 
     private func withSession<Value: Sendable>(

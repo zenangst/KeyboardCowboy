@@ -47,7 +47,6 @@ public extension ConfigurationFile {
         }
         guard previous.sourceDigest == digest else { throw MigrationReviewError.sourceChanged }
       }
-
       workflow.commands[index].migrationReview = .init(
         sourceDigest: digest,
         status: status, accepted: accepted, evidence: evidence,
@@ -58,8 +57,7 @@ public extension ConfigurationFile {
   func migrationReview(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String,
     registrations: (String) -> [GuardedApplicationLaunch.Registration] = { _ in [] },
-  ) throws
-    -> ConfigurationDocument.CommandRow.MigrationReview? {
+  ) throws -> ConfigurationDocument.CommandRow.MigrationReview? {
     guard Self.hasUniqueWorkflow(at: address, in: self) else { throw MigrationReviewError.ambiguousIdentity }
 
     let commands = try workflow(at: address).commands
@@ -87,7 +85,7 @@ public extension ConfigurationFile {
 
   private static func hasUniqueWorkflow(
     at address: ConfigurationWriter.WorkflowAddress,
-    in file: ConfigurationFile
+    in file: ConfigurationFile,
   ) -> Bool {
     guard !address.configurationID.isEmpty, !address.groupID.isEmpty, !address.workflowID.isEmpty,
           let configuration = ConfigurationFile.uniqueIndex(address.configurationID, in: file.configurations),
@@ -96,7 +94,7 @@ public extension ConfigurationFile {
 
     return ConfigurationFile.uniqueIndex(
       address.workflowID,
-      in: file.configurations[configuration].groups[group].workflows
+      in: file.configurations[configuration].groups[group].workflows,
     ) != nil
   }
 
@@ -150,10 +148,10 @@ public extension ConfigurationFile {
     configuration.groups = [group]
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    return try String(
-      decoding: encoder.encode(Projection(commandOrder: order, configuration: configuration)),
-      as: UTF8.self
-    )
+    let data = try encoder.encode(Projection(commandOrder: order, configuration: configuration))
+    guard let json = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+
+    return json
   }
 
   private func reviewDigest(
@@ -163,234 +161,5 @@ public extension ConfigurationFile {
   ) throws -> Data {
     let projection = try migrationProjection(at: address, commandID: command.id)
     return try Data(SHA256.hash(data: JSONEncoder().encode([source, projection])))
-  }
-}
-
-public extension ConfigurationWriter {
-  static func updatingMigrationReview(
-    _ draft: LegacyImport,
-    at address: WorkflowAddress,
-    commandID: String,
-    status: ConfigurationDocument.CommandRow.MigrationReview.Status,
-    accepted: Bool = false,
-    evidence: [String] = [],
-    registrations: (String) -> [GuardedApplicationLaunch.Registration] = { _ in [] },
-  ) throws -> LegacyImport {
-    guard var file = draft.document.file else { throw SaveError.importRequired }
-
-    try file.setMigrationReview(
-      at: address, commandID: commandID, status: status, accepted: accepted, evidence: evidence,
-      registrations: registrations,
-    )
-    return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: draft.sourceName)
-  }
-
-  struct MigrationConflict: Identifiable, Sendable {
-    public let id: String
-    public let location: String
-    public let differences: [FieldDifference]
-    public let change: String?
-
-    public struct FieldDifference: Identifiable, Sendable {
-      public let field: String
-      public let native: String?
-      public let incoming: String?
-      public var id: String { field }
-    }
-  }
-
-  /// Compares by stable configuration/group/workflow/command IDs and never mutates either document.
-  static func migrationConflicts(
-    native: ConfigurationDocument,
-    incoming: ConfigurationDocument
-  ) -> [MigrationConflict] {
-    var conflicts: [MigrationConflict] = []
-    let incomingIDs = Set(incoming.configurations.map(\.id))
-    for missing in native.configurations where !incomingIDs.contains(missing.id) {
-      conflicts.append(.init(
-        id: "\(missing.id)/\(conflicts.count)", location: missing.name, differences: [],
-        change: "Configuration absent from incoming file; keep native by default.",
-      ))
-    }
-    for configuration in incoming.configurations {
-      let oldConfigurations = native.configurations.filter { $0.id == configuration.id }
-      let duplicate = oldConfigurations.count > 1 || incoming.configurations.filter { $0.id == configuration.id }
-        .count > 1
-      guard !duplicate, let oldConfiguration = oldConfigurations.first else {
-        conflicts.append(.init(
-          id: "\(configuration.id)/\(conflicts.count)", location: configuration.name, differences: [],
-          change: duplicate ? "Duplicate configuration ID; this item cannot be matched safely." : "New configuration",
-        ))
-        continue
-      }
-
-      let configurationChanges = parentDifferences(
-        oldConfiguration,
-        configuration,
-        children: \.groups,
-        order: "groupOrder"
-      )
-      if !configurationChanges.isEmpty {
-        conflicts.append(.init(
-          id: "\(configuration.id)/\(conflicts.count)", location: configuration.name,
-          differences: configurationChanges, change: "Configuration changes may affect mode or shortcut ownership.",
-        ))
-      }
-      for missing in oldConfiguration.groups where !configuration.groups.contains(where: { $0.id == missing.id }) {
-        conflicts.append(.init(
-          id: "\(configuration.id)/\(missing.id)/\(conflicts.count)",
-          location: "\(configuration.name) › \(missing.name)",
-          differences: [], change: "Group absent from incoming configuration; keep native by default.",
-        ))
-      }
-      for group in configuration.groups {
-        let oldGroups = oldConfiguration.groups.filter { $0.id == group.id }
-        let duplicate = oldGroups.count > 1 || configuration.groups.filter { $0.id == group.id }.count > 1
-        guard !duplicate, let oldGroup = oldGroups.first else {
-          conflicts.append(.init(
-            id: "\(configuration.id)/\(group.id)/\(conflicts.count)",
-            location: "\(configuration.name) › \(group.name)", differences: [],
-            change: duplicate ? "Duplicate group ID; this item cannot be matched safely." : "New group",
-          ))
-          continue
-        }
-
-        let groupLocation = "\(configuration.name) › \(group.name)"
-        let groupChanges = parentDifferences(oldGroup, group, children: \.workflows, order: "workflowOrder")
-        if !groupChanges.isEmpty {
-          conflicts.append(.init(
-            id: "\(configuration.id)/\(group.id)/\(conflicts.count)", location: groupLocation,
-            differences: groupChanges, change: "Group changes may affect when its workflows run.",
-          ))
-        }
-        for missing in oldGroup.workflows where !group.workflows.contains(where: { $0.id == missing.id }) {
-          conflicts.append(.init(
-            id: "\(configuration.id)/\(group.id)/\(missing.id)/\(conflicts.count)",
-            location: "\(groupLocation) › \(missing.name)",
-            differences: [], change: "Workflow absent from incoming group; keep native by default.",
-          ))
-        }
-        for workflow in group.workflows {
-          let oldWorkflows = oldGroup.workflows.filter { $0.id == workflow.id }
-          guard oldWorkflows.count <= 1, group.workflows.filter({ $0.id == workflow.id }).count == 1 else {
-            conflicts.append(.init(
-              id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(conflicts.count)",
-              location: "\(configuration.name) › \(group.name) › \(workflow.name)",
-              differences: [], change: "Duplicate workflow ID; this item cannot be matched safely.",
-            ))
-            continue
-          }
-
-          let oldWorkflow = oldWorkflows.first
-          let changes = oldWorkflow
-            .map { parentDifferences($0, workflow, children: \.commands, order: "commandOrder") } ?? []
-          if oldWorkflow == nil || !changes.isEmpty {
-            conflicts.append(.init(
-              id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(conflicts.count)",
-              location: "\(groupLocation) › \(workflow.name)",
-              differences: changes,
-              change: oldWorkflow == nil ? "New workflow" : "Workflow changes may affect when or how it runs.",
-            ))
-          }
-          for command in workflow.commands {
-            let oldCommands = oldWorkflow?.commands.filter { $0.id == command.id } ?? []
-            guard oldCommands.count <= 1, workflow.commands.filter({ $0.id == command.id }).count == 1 else {
-              conflicts.append(.init(
-                id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(command.id)/\(conflicts.count)",
-                location: "\(configuration.name) › \(group.name) › \(workflow.name) › \(command.name)",
-                differences: [], change: "Duplicate command ID; this item cannot be matched safely.",
-              ))
-              continue
-            }
-
-            let oldCommand = oldCommands.first
-            let differences = oldCommand.map { fieldDifferences($0, command, ignoring: ["migrationReview"]) } ?? []
-            guard oldCommand == nil || !differences.isEmpty else { continue }
-
-            conflicts.append(.init(
-              id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(command.id)/\(conflicts.count)",
-              location: "\(configuration.name) › \(group.name) › \(workflow.name) › \(command.name)",
-              differences: differences,
-              change: oldCommand == nil ? "Incoming command does not have a matching native command ID." : nil,
-            ))
-          }
-          if let oldWorkflow {
-            for command in oldWorkflow.commands where !workflow.commands.contains(where: { $0.id == command.id }) {
-              let values = comparisonObject(command, ignoring: ["migrationReview"]) ?? [:]
-              let differences = values.keys.sorted().map { key in
-                MigrationConflict.FieldDifference(field: key, native: values[key].map(Self.displayValue), incoming: nil)
-              }
-              conflicts.append(.init(
-                id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(command.id)/\(conflicts.count)",
-                location: "\(configuration.name) › \(group.name) › \(workflow.name) › \(command.name)",
-                differences: differences,
-                change: "Native command is absent from the incoming configuration; keep native by default.",
-              ))
-            }
-          }
-        }
-      }
-    }
-    return conflicts
-  }
-
-  private static func parentDifferences<Parent: Encodable, Child: Identifiable>(
-    _ native: Parent, _ incoming: Parent, children: WritableKeyPath<Parent, [Child]>, order: String,
-  ) -> [MigrationConflict.FieldDifference] where Child.ID == String {
-    // Compare children separately by identity, but retain the order that governs execution and ownership.
-    var before = native
-    var after = incoming
-    let oldIDs = before[keyPath: children].map(\.id)
-    let newIDs = after[keyPath: children].map(\.id)
-    before[keyPath: children] = []
-    after[keyPath: children] = []
-    var changes = fieldDifferences(before, after, ignoring: ["name", "symbol", "color"])
-    if oldIDs != newIDs {
-      changes.append(.init(field: order, native: displayValue(oldIDs), incoming: displayValue(newIDs)))
-    }
-    return changes
-  }
-
-  private static func comparisonObject(_ value: some Encodable, ignoring fields: Set<String>) -> [String: Any]? {
-    let encoder = JSONEncoder()
-    guard let data = try? encoder.encode(value),
-          var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-
-    for field in fields { object.removeValue(forKey: field) }
-    return object
-  }
-
-  private static func fieldDifferences<Value: Encodable>(
-    _ native: Value, _ incoming: Value, ignoring fields: Set<String>,
-  ) -> [MigrationConflict.FieldDifference] {
-    guard let old = comparisonObject(native, ignoring: fields),
-          let new = comparisonObject(incoming, ignoring: fields) else {
-      return [.init(field: "comparison", native: "Unable to compare safely", incoming: "Unable to compare safely")]
-    }
-
-    func compare(_ old: [String: Any], _ new: [String: Any], prefix: String) -> [MigrationConflict.FieldDifference] {
-      var changes: [MigrationConflict.FieldDifference] = []
-      for key in Set(old.keys).union(new.keys).sorted() {
-        let field = prefix + key
-        if let before = old[key] as? [String: Any], let after = new[key] as? [String: Any] {
-          changes += compare(before, after, prefix: field + ".")
-          continue
-        }
-        let before = old[key].map(displayValue)
-        let after = new[key].map(displayValue)
-        if before != after { changes.append(.init(field: field, native: before, incoming: after)) }
-      }
-      return changes
-    }
-    return compare(old, new, prefix: "")
-  }
-
-  private static func displayValue(_ value: Any) -> String {
-    guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])
-    else {
-      return String(describing: value)
-    }
-
-    return String(decoding: data, as: UTF8.self)
   }
 }

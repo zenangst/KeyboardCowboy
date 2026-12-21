@@ -78,17 +78,8 @@ enum InventoryQuery {
 
     var best: (display: Spaces.Display, distance: CGFloat)?
     for display in displays where display.id != currentID {
-      let target = display.frame
-      let overlapsX = target.maxX > source.minX && target.minX < source.maxX
-      let overlapsY = target.maxY > source.minY && target.minY < source.maxY
-      let distance: CGFloat
-      switch position {
-      case .north where overlapsX && target.minY < source.maxY: distance = abs(source.minY - target.maxY)
-      case .east where overlapsY && target.maxX > source.minX: distance = abs(target.minX - source.maxX)
-      case .south where overlapsX && target.maxY > source.minY: distance = abs(target.minY - source.maxY)
-      case .west where overlapsY && target.minX < source.maxX: distance = abs(source.minX - target.maxX)
-      default: continue
-      }
+      guard let distance = distance(position, from: source, to: display.frame) else { continue }
+
       // yabai compares whole-point edge gaps and keeps the first active display on ties.
       let gap = distance.rounded(.towardZero)
       if best.map({ gap < $0.distance }) ?? true { best = (display, gap) }
@@ -96,6 +87,20 @@ enum InventoryQuery {
     guard let best else { throw .queryTargetNotFound }
 
     return try self.displays([best.display])
+  }
+
+  private static func distance(
+    _ position: ServiceIPC.DisplayPosition, from source: CGRect, to target: CGRect,
+  ) -> CGFloat? {
+    let overlapsX = target.maxX > source.minX && target.minX < source.maxX
+    let overlapsY = target.maxY > source.minY && target.minY < source.maxY
+    switch position {
+    case .north where overlapsX && target.minY < source.maxY: return abs(source.minY - target.maxY)
+    case .east where overlapsY && target.maxX > source.minX: return abs(target.minX - source.maxX)
+    case .south where overlapsX && target.maxY > source.minY: return abs(target.minY - source.maxY)
+    case .west where overlapsY && target.minX < source.maxX: return abs(source.minX - target.maxX)
+    default: return nil
+    }
   }
 
   static func mouseDisplay(
@@ -129,7 +134,9 @@ enum InventoryQuery {
 
     return display
   }
+}
 
+extension InventoryQuery {
   static func displayAtIndex(
     _ index: UInt32, in snapshot: Spaces.OrderedInventory,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
@@ -214,7 +221,8 @@ enum InventoryQuery {
     let knownIDs = Set(inventoryIDs)
     guard !knownIDs.contains(0), knownIDs.count == inventoryIDs.count,
           orderedIDs.count == order.count, orderedIDs.isSubset(of: knownIDs),
-          !requireFullCoverage || orderedIDs == knownIDs else {
+          !requireFullCoverage || orderedIDs == knownIDs
+    else {
       throw .queryOrderUnavailable
     }
 
@@ -225,7 +233,7 @@ enum InventoryQuery {
     _ selector: ServiceIPC.SpaceSelector, in inventory: Spaces.Inventory,
   ) throws(ServiceIPC.Failure) -> ServiceIPC.SpaceList {
     switch selector {
-    case .id(let id):
+    case let .id(id):
       guard let groups = inventory.spaceGroups else { throw .queryMembershipUnavailable }
 
       let matches = groups.flatMap { group in
@@ -235,7 +243,7 @@ enum InventoryQuery {
       guard matches.count == 1 else { throw .queryMembershipUnavailable }
 
       return .init(groups: [project(group, spaces: [space])])
-    case .display(let id):
+    case let .display(id):
       guard let displays = inventory.displays else { throw .queryMembershipUnavailable }
 
       let online = displays.filter { $0.id == id }
@@ -255,11 +263,11 @@ enum InventoryQuery {
     inventory: @MainActor () -> Spaces.Inventory = Spaces.inventory,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
     switch selector {
-    case .space(let id):
+    case let .space(id):
       let topology = inventory()
       let selection = try spaces(.id(id), in: topology)
       return try displays([owningDisplay(of: selection, in: topology)])
-    case .window(let id):
+    case let .window(id):
       return try displays([displayOwner(forWindow: id, using: sources, inventory: inventory)])
     }
   }
@@ -303,7 +311,7 @@ enum InventoryQuery {
       throw .queryMembershipUnavailable
     }
 
-    return (try spaces(matching: membership.spaceIDs, in: topology), topology)
+    return try (spaces(matching: membership.spaceIDs, in: topology), topology)
   }
 
   private static func spaces(

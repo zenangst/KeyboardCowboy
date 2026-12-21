@@ -2,7 +2,7 @@ import CoreGraphics
 import MachPortSystem
 import Testing
 
-@Test func keyboardEventsCarryFieldsAndBypassMatchingRouter() throws {
+@Test func `keyboard events carry fields and bypass matching router`() throws {
   let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 12345)
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   for action in [MachPortSystem.KeyboardEventPoster.KeyAction.down, .up] {
@@ -22,7 +22,7 @@ import Testing
   }
 }
 
-@Test func keyboardEventDefaultsToNonRepeating() throws {
+@Test func `keyboard event defaults to non repeating`() throws {
   let poster = MachPortSystem.KeyboardEventPoster(eventSource: nil, syntheticSignature: 12345)
   let event = try poster.createEvent(keyCode: 13, action: .down)
   #expect(event.getIntegerValueField(.keyboardEventAutorepeat) == 0)

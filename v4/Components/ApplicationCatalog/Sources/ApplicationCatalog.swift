@@ -7,7 +7,7 @@ public enum ApplicationCatalog {
       files.urls(for: .applicationDirectory, in: .userDomainMask).first,
       files.urls(for: .allApplicationsDirectory, in: .localDomainMask).first,
       files.urls(for: .coreServiceDirectory, in: .systemDomainMask).first,
-    ].compactMap { $0 } + [
+    ].compactMap(\.self) + [
       "/Developer/Applications",
       "/Network/Applications",
       "/Network/Developer/Applications",

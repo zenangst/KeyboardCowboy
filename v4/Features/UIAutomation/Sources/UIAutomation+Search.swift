@@ -44,9 +44,10 @@ public enum UIAutomation {
   static func optional<Value>(allowNonString: Bool = false, _ read: () throws -> Value) throws -> Value? {
     do {
       return try read()
-    } catch let failure as AccessibilitySystem.Failure
-      where failure.kind == .noValue || failure.kind == .attributeUnsupported
-      || (allowNonString && failure.kind == .malformedValue) {
+    } catch let failure as AccessibilitySystem.Failure {
+      guard failure.kind == .noValue || failure.kind == .attributeUnsupported ||
+        (allowNonString && failure.kind == .malformedValue) else { throw failure }
+
       return nil
     }
   }

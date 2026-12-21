@@ -6,7 +6,7 @@ import Testing
 private let key = KeyboardTriggers.Signature(keyCode: 0, flags: CGEventFlags.maskCommand.rawValue)
 private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
 
-@Test func dueLeaderReplayBypassesMatchingBeforeTheNextPhysicalKey() throws {
+@Test func `due leader replay bypasses matching before the next physical key`() throws {
   let stream = EventStream(rules: [.init(workflowID: "leader", signature: key, continuation: [next], leaderKey: true)])
   let press = try stream.key(.keyDown, key, at: .zero)
   #expect(press.match == .partial && press.disposition == .suppress)
@@ -21,7 +21,7 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
     let event = try stream.poster.createEvent(
       keyCode: replay.keyCode,
       action: action,
-      flags: .init(rawValue: replay.flags)
+      flags: .init(rawValue: replay.flags),
     )
     let routed = stream.route(event, at: deadline)
     #expect(routed.decision == nil && routed.event === event)
@@ -32,7 +32,7 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
   #expect(lateContinuation.match == .noMatch && lateContinuation.disposition == .passThrough)
 }
 
-@Test func modifierChangesCancelHoldWithoutLosingPhysicalReleasePairing() throws {
+@Test func `modifier changes cancel hold without losing physical release pairing`() throws {
   let stream = EventStream(rules: [.init(workflowID: "hold", signature: key, holdDuration: .milliseconds(200))])
   let first = try stream.key(.keyDown, key, at: .zero)
   #expect(first.holdDeadline == .milliseconds(200))
@@ -53,7 +53,7 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
   #expect(try stream.key(.keyUp, unmodified, at: deadline).disposition == .suppress)
 }
 
-@Test func releaseFollowUpSurvivesFocusChangeButNotInputStreamReset() throws {
+@Test func `release follow up survives focus change but not input stream reset`() throws {
   let stream = EventStream(rules: [.init(workflowID: "peek", signature: key, releaseAfter: .milliseconds(500))])
   #expect(try stream.key(.keyDown, key, at: .zero).match == .exact("peek"))
   stream.frontmost = "other"
@@ -68,7 +68,7 @@ private let next = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
   #expect(stale.match == .noMatch && stale.disposition == .passThrough)
 }
 
-@Test func returningToTheSameAppDoesNotReviveAPendingHold() throws {
+@Test func `returning to the same app does not revive A pending hold`() throws {
   let stream = EventStream(rules: [.init(workflowID: "hold", signature: key, holdDuration: .milliseconds(200))])
   let press = try stream.key(.keyDown, key, at: .zero)
   let deadline = try #require(press.holdDeadline)
@@ -100,7 +100,7 @@ private final class EventStream {
     let event = try #require(CGEvent(
       keyboardEventSource: nil,
       virtualKey: signature.keyCode,
-      keyDown: type == .keyDown
+      keyDown: type == .keyDown,
     ))
     event.flags = .init(rawValue: signature.flags)
     event.setIntegerValueField(.keyboardEventAutorepeat, value: repeating ? 1 : 0)

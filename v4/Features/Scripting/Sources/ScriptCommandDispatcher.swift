@@ -45,7 +45,7 @@ public actor ScriptCommandDispatcher {
     configured.contextShell = { source, context in
       try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(
         source,
-        contextEnvironment: context
+        contextEnvironment: context,
       ))
     }
     configured.reviewedAppleScriptFile = { try appleScript.executeReviewed($0) }
@@ -54,7 +54,7 @@ public actor ScriptCommandDispatcher {
 
   @MainActor public func executeReviewedAppleScriptFile(
     _ snapshot: AppleScript
-      .CompiledFileSnapshot
+      .CompiledFileSnapshot,
   ) throws -> String? {
     try Task.checkCancellation()
     return try routes.reviewedAppleScriptFile(snapshot)
@@ -74,16 +74,18 @@ public actor ScriptCommandDispatcher {
     let output: String?
     if let executableShellArguments {
       output = try routes.reviewedShellFile(executableShellArguments)
-    } else if !usesLegacyDirectShell, case let references = Command.ContextVariable.referenced(inShell: approvedSource),
-              !references.isEmpty {
-      let names = Set(references.map(\.rawValue))
-      guard names == Set(environment.keys), environment.values.allSatisfy({ !$0.isEmpty && !$0.utf8.contains(0) })
-      else { throw CocoaError(.executableLoad) }
-
-      output = try routes.contextShell(approvedSource, environment)
+    } else if usesLegacyDirectShell {
+      output = try routes.legacyDirectShellInline(approvedSource)
     } else {
-      let route = usesLegacyDirectShell ? routes.legacyDirectShellInline : routes.shellInline
-      output = try route(approvedSource)
+      let names = Set(Command.ContextVariable.referenced(inShell: approvedSource).map(\.rawValue))
+      if names.isEmpty {
+        output = try routes.shellInline(approvedSource)
+      } else {
+        guard names == Set(environment.keys), environment.values.allSatisfy({ !$0.isEmpty && !$0.utf8.contains(0) })
+        else { throw CocoaError(.executableLoad) }
+
+        output = try routes.contextShell(approvedSource, environment)
+      }
     }
     try Task.checkCancellation()
     return output

@@ -46,7 +46,7 @@ public extension WindowManagement {
 
     return (
       result.frame,
-      makeFillRestorePoint(pid: processIdentifier, launchDate: launchDate, id: result.id, frame: result.frame)
+      makeFillRestorePoint(pid: processIdentifier, launchDate: launchDate, id: result.id, frame: result.frame),
     )
   }
 

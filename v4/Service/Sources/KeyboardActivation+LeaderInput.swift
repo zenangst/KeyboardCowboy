@@ -31,7 +31,7 @@ extension KeyboardActivation {
         if trackPair { held.insert(.init(
           code: physicalCode ?? signature.keyCode,
           keyboardType: keyboardType,
-          sourcePID: sourcePID
+          sourcePID: sourcePID,
         )) }
         return unused
       }
@@ -42,7 +42,7 @@ extension KeyboardActivation {
       if trackPair { held.insert(.init(
         code: physicalCode ?? signature.keyCode,
         keyboardType: keyboardType,
-        sourcePID: sourcePID
+        sourcePID: sourcePID,
       )) }
       return completesLeader || decision.match == .unavailable ? [] : unused
     }
@@ -57,7 +57,7 @@ extension KeyboardActivation {
       keyCode: UInt16,
       isRepeat _: Bool,
       keyboardType: Int64 = 0,
-      sourcePID: Int64 = 0
+      sourcePID: Int64 = 0,
     ) -> Bool {
       let key = PhysicalKey(code: keyCode, keyboardType: keyboardType, sourcePID: sourcePID)
       return switch type {

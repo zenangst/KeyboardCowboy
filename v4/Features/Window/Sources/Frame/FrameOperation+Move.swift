@@ -9,7 +9,7 @@ extension FrameOperation {
     init(direction: WindowManagement.Direction, distance: CGFloat, constraint: WindowManagement.MoveConstraint) throws {
       guard distance.isFinite, distance >= 0 else { throw WindowManagement.MoveError.invalidDistance }
 
-      if case .visibleArea(_, let padding) = constraint {
+      if case let .visibleArea(_, padding) = constraint {
         guard padding.isFinite, padding >= 0 else { throw WindowManagement.MoveError.invalidPadding }
       }
       self.direction = direction
@@ -23,7 +23,7 @@ extension FrameOperation {
 
       let offset = direction.offset
       var result = original.offsetBy(dx: offset.x * distance, dy: offset.y * distance)
-      if case .visibleArea(let displays, let padding) = constraint {
+      if case let .visibleArea(displays, padding) = constraint {
         guard let visible = WindowManagement.visibleBounds(for: original, on: displays),
               padding < visible.width / 2, padding < visible.height / 2 else { return nil }
 

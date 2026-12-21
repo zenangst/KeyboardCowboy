@@ -50,7 +50,7 @@ public extension WindowFocus {
         spacing: spacing,
         mainDisplayFrame: mainDisplayFrame,
         deadzoneSpacing: deadzoneSpacing,
-        forwardOnly: forwardOnly
+        forwardOnly: forwardOnly,
       )))
     }
 
@@ -62,7 +62,7 @@ public extension WindowFocus {
 
     public func cycleInCurrentStage(
       _ direction: SpaceRing.Direction,
-      from source: NSRunningApplication
+      from source: NSRunningApplication,
     ) async throws -> Bool {
       try await operation(.savedCycle(direction, .stage, source))
     }
@@ -70,7 +70,7 @@ public extension WindowFocus {
     public func cycleSavedWindows(
       _ direction: SpaceRing.Direction,
       scope: SavedScope,
-      from source: NSRunningApplication
+      from source: NSRunningApplication,
     ) async throws -> Bool {
       try await operation(.savedCycle(direction, scope, source))
     }

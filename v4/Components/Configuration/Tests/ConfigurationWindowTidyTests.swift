@@ -6,7 +6,7 @@ import Testing
 private let address = ConfigurationWriter.WorkflowAddress(
   configurationID: "config",
   groupID: "group",
-  workflowID: "workflow"
+  workflowID: "workflow",
 )
 private let savedRules = [
   Command.WindowTidy.Rule(bundleIdentifier: "com.example.one", tiling: .left),
@@ -119,7 +119,7 @@ private func legacyPayload(extraField: String = "") -> LegacyJSON {
 
 private func snapshot(
   _ rows: [ConfigurationDocument.CommandRow] = [],
-  assigned: Bool = false
+  assigned: Bool = false,
 ) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {

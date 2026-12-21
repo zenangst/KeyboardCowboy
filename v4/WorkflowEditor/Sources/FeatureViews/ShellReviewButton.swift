@@ -46,7 +46,7 @@ private struct ShellReviewSheet: View {
       Text(
         draft.review.shortcutID != nil ? "Review Shortcut Keyboard Access" :
           (draft.review.compiledAppleScript != nil ? "Review Compiled AppleScript" : draft.review
-            .isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script")
+            .isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script"),
       )
       .font(.headline)
       .accessibilityHeading(.h1)
@@ -56,14 +56,14 @@ private struct ShellReviewSheet: View {
           """
           Allows automatic execution of the Apple Shortcut with this UUID. Check its actions in Shortcuts first. \
           Changes to its contents under the same UUID do not require a new review.
-          """
+          """,
         )
       } else if let snapshot = draft.review.compiledAppleScript {
         Text(
           """
           Compiled script. Source is not shown. Verify the file and SHA-256 before approving. Runs use these exact \
           bytes without a script location.
-          """
+          """,
         )
         Text(verbatim: SHA256.hash(data: snapshot.bytes).map { String(format: "%02x", $0) }.joined())
           .font(.caption.monospaced())
@@ -73,7 +73,7 @@ private struct ShellReviewSheet: View {
           """
           Launches the executable paths below directly with literal arguments. Changes to an executable at the same \
           path do not require a new review.
-          """
+          """,
         )
       } else {
         Text("Approval applies only to this source. It does not run the script or approve configuration activation.")
@@ -83,7 +83,7 @@ private struct ShellReviewSheet: View {
             """
             Provides document values as environment variables: \
             \(variables.map(\.rawValue).sorted().joined(separator: ", "))
-            """
+            """,
           )
         }
       }
@@ -102,7 +102,7 @@ private struct ShellReviewSheet: View {
             Keyboard approval covers both commands. After ⌘C copies the selection, the shortcut waits \
             \(handoff.copy.meta.delay ?? 0) ms and passes the first command’s number to the command below. The helper \
             can read your clipboard.
-            """
+            """,
           )
           ScrollView([.horizontal, .vertical]) {
             Text(verbatim: handoff.finalSource).font(.body.monospaced()).textSelection(.enabled)
@@ -113,7 +113,7 @@ private struct ShellReviewSheet: View {
           draft
             .hasNarrowerKeyboardApproval ?
             "Already approved outside the guarded apps below. Approval expands access to them." :
-            (draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved")
+            (draft.isKeyboardApproved ? "Keyboard approval: Approved" : "Keyboard approval: Not approved"),
         )
         .font(.subheadline.weight(.medium))
         Text("Keyboard shortcut: \(binding.keys.map(\.display).joined(separator: " → "))")
@@ -122,7 +122,7 @@ private struct ShellReviewSheet: View {
             """
             Keyboard approval allows automatic execution once per press, independently of manual approval. Changing \
             the file invalidates approval.
-            """
+            """,
           )
           .font(.caption)
           if let leaves = draft.keyboardReview?.reservedLeaves, !leaves.isEmpty {
@@ -130,7 +130,7 @@ private struct ShellReviewSheet: View {
               """
               Each ending (\(leaves.map(\.display).joined(separator: ", "))) requires separate approval. Revoking or \
               changing any file blocks all these endings.
-              """
+              """,
             )
             .font(.caption)
           }
@@ -140,7 +140,7 @@ private struct ShellReviewSheet: View {
             """
             Hold the first key for at least \(delay) ms and keep it down through the second key. Runs once under an \
             independently approved prefix.
-            """
+            """,
           )
           .font(.caption)
         } else if binding.isolatedShellContinuations != nil {
@@ -148,7 +148,7 @@ private struct ShellReviewSheet: View {
             """
             Consumes the first key combination in this app even if you stop there. Only this script can complete the \
             sequence. Other mapped endings are suppressed. Runs once.
-            """
+            """,
           )
           .font(.caption)
         } else if binding.claimsSharedPrefix == true {
@@ -156,7 +156,7 @@ private struct ShellReviewSheet: View {
             """
             Runs once when you complete the sequence. Holding the final key won’t repeat the action. The prefix must \
             already be active.
-            """
+            """,
           )
           .font(.caption)
         } else if draft.review.shortcutID != nil, binding.keys.count == 2 {
@@ -165,19 +165,19 @@ private struct ShellReviewSheet: View {
             Approving all \(draft.review.reservedLeaves.count) Shortcuts in this sequence consumes the first key \
             combination in every app, even if you stop there. Release Shift before the next key. Runs once. Revoking \
             any branch disables the whole sequence.
-            """
+            """,
           )
           .font(.caption)
         } else if draft.review.shortcutID != nil {
           Text(
-            "Consumes this function key in all applications and runs once per press. Media controls are not remapped."
+            "Consumes this function key in all applications and runs once per press. Media controls are not remapped.",
           )
           .font(.caption)
         }
         ScrollView {
           Text(
             verbatim: binding.allowedBundles
-              .isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))"
+              .isEmpty ? "All applications" : "Only: \(binding.allowedBundles.joined(separator: ", "))",
           )
           if let excluded = binding.excludedBundleIdentifiers {
             Text(verbatim: "Except: \(excluded.joined(separator: ", "))")

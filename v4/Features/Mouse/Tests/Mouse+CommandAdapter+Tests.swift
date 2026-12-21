@@ -9,7 +9,7 @@ import Testing
   (#"{"doubleClick":{"_0":{"focused":{"_0":{"trailing":{}}}}}}"#, .doubleClick, .trailing),
   (#"{"rightClick":{"_0":{"focused":{"_0":{"custom":{"x":-12,"y":34}}}}}}"#, .rightClick, .custom(x: -12, y: 34)),
 ])
-func legacyMousePayloadPreservesExecutionTarget(
+func `legacy mouse payload preserves execution target`(
   _ kindJSON: String, _ expectedKind: Mouse.ClickKind, _ expectedAnchor: Mouse.Anchor,
 ) throws {
   let data = Data("""

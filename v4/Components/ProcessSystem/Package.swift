@@ -18,7 +18,7 @@ let package = Package(
       name: "ProcessSystem",
       dependencies: ["RuntimeEnvironment"],
       path: "Sources",
-      linkerSettings: linkerSettings
+      linkerSettings: linkerSettings,
     ),
     .testTarget(name: "ProcessSystemTests", dependencies: ["ProcessSystem"], path: "Tests"),
   ],

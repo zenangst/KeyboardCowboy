@@ -31,7 +31,7 @@ import WorkflowRuntime
   #expect(try await runner.run("child") == .succeeded)
   #expect(dispatched == ["00000000-0000-0000-0000-000000000000"])
 
-  let legacyName = String(decoding: document.source, as: UTF8.self)
+  let legacyName = try #require(String(data: document.source, encoding: .utf8))
     .replacingOccurrences(of: "00000000-0000-0000-0000-000000000000", with: "Legacy Shortcut Name")
   try runner.loadConfiguration(ConfigurationReader.parse(Data(legacyName.utf8)))
   for id in ["child", "parent"] {

@@ -18,7 +18,7 @@ struct WorkspaceSmokeFixture {
       contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
       styleMask: [.titled, .closable, .resizable, .miniaturizable],
       backing: .buffered,
-      defer: false
+      defer: false,
     )
     window.title = ProcessInfo.processInfo.processName
     var additional: [NSWindow] = []
@@ -28,7 +28,7 @@ struct WorkspaceSmokeFixture {
           contentRect: CGRect(origin: .zero, size: size),
           styleMask: window.styleMask,
           backing: .buffered,
-          defer: false
+          defer: false,
         )
         other.center()
         other.orderFront(nil)

@@ -12,7 +12,7 @@ public extension AccessibilitySystem.Attribute where Value == CGPoint {
   /// Top-left origin in AX global screen coordinates.
   static var position: Self {
     Self(name: kAXPositionAttribute) { value in
-      guard case .point(let point) = value else {
+      guard case let .point(point) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: kAXPositionAttribute)
       }
 
@@ -24,7 +24,7 @@ public extension AccessibilitySystem.Attribute where Value == CGPoint {
 public extension AccessibilitySystem.Attribute where Value == CGSize {
   static var size: Self {
     Self(name: kAXSizeAttribute) { value in
-      guard case .size(let size) = value else {
+      guard case let .size(size) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: kAXSizeAttribute)
       }
 
@@ -36,7 +36,7 @@ public extension AccessibilitySystem.Attribute where Value == CGSize {
 public extension AccessibilitySystem.Attribute where Value == NSRange {
   static var selectedTextRange: Self {
     Self(name: kAXSelectedTextRangeAttribute) { value in
-      guard case .range(let range) = value else {
+      guard case let .range(range) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: kAXSelectedTextRangeAttribute)
       }
 
@@ -53,7 +53,7 @@ public extension AccessibilitySystem.Attribute where Value == Bool {
 
   private static func boolean(named name: String) -> Self {
     Self(name: name) { value in
-      guard case .bool(let flag) = value else {
+      guard case let .bool(flag) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: name)
       }
 
@@ -73,8 +73,8 @@ public extension AccessibilitySystem.Attribute where Value == String {
   static var document: Self {
     Self(name: kAXDocumentAttribute) { value in
       switch value {
-      case .string(let path): return path
-      case .url(let url): return url.absoluteString
+      case let .string(path): path
+      case let .url(url): url.absoluteString
       default: throw AccessibilitySystem.Failure(.malformedValue, operation: kAXDocumentAttribute)
       }
     }
@@ -82,7 +82,7 @@ public extension AccessibilitySystem.Attribute where Value == String {
 
   private static func string(named name: String) -> Self {
     Self(name: name) { value in
-      guard case .string(let text) = value else {
+      guard case let .string(text) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: name)
       }
 

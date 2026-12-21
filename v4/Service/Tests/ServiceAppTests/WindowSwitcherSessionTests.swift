@@ -27,7 +27,7 @@ private func `switcher selection wraps and cancellation is final`() async throws
     #expect(session.items.isEmpty && session.index == nil)
     let result = try await session.confirm(
       activate: { _ in Issue.record("Cancelled activation"); return true },
-      focused: { nil }
+      focused: { nil },
     )
     #expect(!result)
   }
@@ -39,9 +39,26 @@ private enum SwitcherCase: CaseIterable {
        enumerationFailed
 }
 
+private struct ReadError: Error {}
+@MainActor private func confirmItems(
+  _ scenario: SwitcherCase, first: Picker.Item, selected: Picker.Item, session: Picker, loseFocus: () -> Void,
+) throws -> [Picker.Item] {
+  switch scenario {
+  case .gone: return [first]
+  case .duplicate: return [selected, item(2, element: 2)]
+  case .reused: return [item(2, element: 2)]
+  case .changedPID: return [item(2, pid: 11)]
+  case .relaunched: return [item(2, launch: .distantFuture)]
+  case .cancelledConfirming: session.cancel()
+  case .lostDuringRead: loseFocus()
+  case .enumerationFailed: throw ReadError()
+  default: break
+  }
+  return [selected, first]
+}
+
 @MainActor @Test(arguments: SwitcherCase.allCases)
 private func `switcher verifies selection before and after activation`(_ scenario: SwitcherCase) async throws {
-  struct ReadError: Error {}
   let first = item(1), selected = item(2)
   var ownsFocus = true
   var reads = 0
@@ -54,18 +71,7 @@ private func `switcher verifies selection before and after activation`(_ scenari
       if scenario == .duplicateAtOpen { return [selected, selected] }
       return [first, selected]
     }
-    switch scenario {
-    case .gone: return [first]
-    case .duplicate: return [selected, item(2, element: 2)]
-    case .reused: return [item(2, element: 2)]
-    case .changedPID: return [item(2, pid: 11)]
-    case .relaunched: return [item(2, launch: .distantFuture)]
-    case .cancelledConfirming: session.cancel()
-    case .lostDuringRead: ownsFocus = false
-    case .enumerationFailed: throw ReadError()
-    default: break
-    }
-    return [selected, first]
+    return try confirmItems(scenario, first: first, selected: selected, session: session) { ownsFocus = false }
   }, ownsFocus: { ownsFocus })
   defer { session = nil }
   try await session.open()
@@ -88,7 +94,7 @@ private func `switcher verifies selection before and after activation`(_ scenari
   #expect(session.items.isEmpty && session.index == nil)
   let again = try await session.confirm(
     activate: { _ in Issue.record("Repeated activation"); return true },
-    focused: { selected }
+    focused: { selected },
   )
   #expect(!again)
 }

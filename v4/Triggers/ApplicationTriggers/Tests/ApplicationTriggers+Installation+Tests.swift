@@ -16,7 +16,7 @@ private final class AppEvents {
       self.snapshotReads += 1
       return self.snapshot
     }, observe: { [self] handler in
-      self.handlers.append(handler)
+      handlers.append(handler)
       return AnyCancellable { [weak self] in self?.cancellations += 1 }
     })
   }
@@ -26,7 +26,7 @@ private let app = "com.example.app"
 private let rule = ApplicationTriggers.Rule(
   workflowID: "workflow",
   bundleIdentifier: app,
-  contexts: Set(ApplicationTriggers.Context.allCases)
+  contexts: Set(ApplicationTriggers.Context.allCases),
 )
 
 private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
@@ -56,7 +56,7 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   #expect(matches.last?.launchIdentity == nil)
 }
 
-@Test @MainActor func subscribesOnlyWhenAnEnabledContextExistsAndSeedsWithoutMatching() {
+@Test @MainActor func `subscribes only when an enabled context exists and seeds without matching`() {
   let events = AppEvents()
   events.snapshot = .init(runningBundleIdentifiers: [app], frontmostBundleIdentifier: app)
   var matches: [ApplicationTriggers.Match] = []
@@ -80,21 +80,23 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   #expect(matches.map(\.context) == [.resignFrontMost, .closed])
 }
 
-@Test @MainActor func updatesRulesAndReadsModesWithoutResubscribing() {
+@Test @MainActor func `updates rules and reads modes without resubscribing`() {
   let events = AppEvents()
   var workflowIDs: [String] = []
   let gatedRule = ApplicationTriggers.Rule(
     workflowID: "gated",
     bundleIdentifier: app,
     contexts: [.launched],
-    requiredModeIDs: ["mode"]
+    requiredModeIDs: ["mode"],
   )
   let installation = ApplicationTriggers.install(
     rules: [gatedRule],
     source: events.source,
-    enabledModeIDs: { events.enabledModes }
-  ) {
-    workflowIDs += $0.map(\.workflowID) }
+    enabledModeIDs: { events.enabledModes },
+    onMatches: {
+      workflowIDs += $0.map(\.workflowID)
+    },
+  )
   events.handlers.last?(.runningApplications([app]))
   #expect(workflowIDs.isEmpty)
   events.enabledModes = ["mode"]
@@ -110,7 +112,7 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   #expect(events.cancellations == 0)
 }
 
-@Test @MainActor func removalStopsAndReinstallationIgnoresStaleEvents() {
+@Test @MainActor func `removal stops and reinstallation ignores stale events`() {
   let events = AppEvents()
   var matches: [ApplicationTriggers.Match] = []
   let installation = ApplicationTriggers.install(rules: [rule], source: events.source) { matches += $0 }
@@ -131,7 +133,7 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   #expect(matches.map(\.context) == [.closed])
 }
 
-@Test @MainActor func synchronousMatchDuringReinstallationKeepsRestartedObservation() throws {
+@Test @MainActor func `synchronous match during reinstallation keeps restarted observation`() throws {
   var handlers: [@MainActor (ApplicationTriggers.Change) -> Void] = []
   var cancelledObservations: [Int] = []
   let source = ApplicationTriggers.Source(snapshot: {
@@ -169,7 +171,7 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   #expect(cancelledObservations == [0, 1, 2])
 }
 
-@Test @MainActor func droppingInstallationCancelsObservation() {
+@Test @MainActor func `dropping installation cancels observation`() {
   let events = AppEvents()
   var installation: ApplicationTriggers.Installation? =
     ApplicationTriggers.install(rules: [rule], source: events.source) { _ in Issue.record("Unexpected match") }
@@ -180,8 +182,8 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_APPLICATION_TRIGGER_FIXTURE"] != nil))
-@MainActor func liveInstallationObservesDisposableApplication() async throws {
-  let fixture = URL(filePath: try #require(ProcessInfo.processInfo.environment["KC_APPLICATION_TRIGGER_FIXTURE"]))
+@MainActor func `live installation observes disposable application`() async throws {
+  let fixture = try URL(filePath: #require(ProcessInfo.processInfo.environment["KC_APPLICATION_TRIGGER_FIXTURE"]))
   let bundleID = try #require(Bundle(url: fixture)?.bundleIdentifier)
   try #require(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty)
   let screen = try #require(NSScreen.screens.first)
@@ -192,7 +194,7 @@ private final class ObservedApp: NSRunningApplication, @unchecked Sendable {
   let fixtureRule = ApplicationTriggers.Rule(
     workflowID: "fixture",
     bundleIdentifier: bundleID,
-    contexts: Set(ApplicationTriggers.Context.allCases)
+    contexts: Set(ApplicationTriggers.Context.allCases),
   )
   let installation = ApplicationTriggers.install(rules: [fixtureRule]) { contexts += $0.map(\.context) }
   defer { installation.stop() }

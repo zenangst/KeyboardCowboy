@@ -22,7 +22,7 @@ struct ModeLaunchHost {
   static func native() -> Self {
     let poster = MachPortSystem.KeyboardEventPoster(
       eventSource: nil,
-      syntheticSignature: KeyboardActivation.syntheticSignature
+      syntheticSignature: KeyboardActivation.syntheticSignature,
     )
     return .init(registrations: { id in
       NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(Launch.Registration.init(url:))
@@ -42,7 +42,7 @@ struct ModeLaunchHost {
         CGEventFlags(rawValue: key.flags),
         delivery: delivery,
         to: app,
-        using: poster
+        using: poster,
       )
     }, open: { url, activates, deadline in
       let options = NSWorkspace.OpenConfiguration()

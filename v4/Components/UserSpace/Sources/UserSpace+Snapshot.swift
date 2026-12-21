@@ -8,8 +8,8 @@ public extension UserSpace {
 
     public init(apps: Apps) {
       self.apps = apps
-      self.lastFrontmost = apps.frontMost
-      self.lastPrevious = apps.previous
+      lastFrontmost = apps.frontMost
+      lastPrevious = apps.previous
     }
 
     private init(apps: Apps, lastFrontmost: Application?, lastPrevious: Application?) {
@@ -30,24 +30,20 @@ public extension UserSpace {
       guard let current else {
         return Snapshot(
           apps: .init(frontMost: nil, previous: oldFrontmost ?? oldPrevious),
-          lastFrontmost: oldFrontmost, lastPrevious: oldPrevious
+          lastFrontmost: oldFrontmost, lastPrevious: oldPrevious,
         )
       }
 
-      let candidate: Application? = if let oldFrontmost,
-                                       !current.runningApplication
-                                         .isSameApplication(as: oldFrontmost.runningApplication) {
-        oldFrontmost
-      } else {
-        oldPrevious
-      }
+      let candidate = oldFrontmost.flatMap { prior in
+        current.runningApplication.isSameApplication(as: prior.runningApplication) ? nil : prior
+      } ?? oldPrevious
       let previous = candidate.flatMap { previous in
         return previous.runningApplication.isSameApplication(as: current.runningApplication) ? nil : previous
       }
       return Snapshot(
         apps: .init(frontMost: current, previous: previous),
         lastFrontmost: current,
-        lastPrevious: previous
+        lastPrevious: previous,
       )
     }
   }

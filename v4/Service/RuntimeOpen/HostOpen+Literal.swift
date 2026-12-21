@@ -10,9 +10,7 @@ package extension HostOpen {
   @MainActor
   static func openLiteral(_ url: URL, in bundleID: String?, openEditor: () async throws -> Void) async throws -> Bool {
     try Task.checkCancellation()
-    if isHost(bundleID) || (bundleID == nil && url.isFileURL
-      && url.resolvingSymlinksInPath().standardizedFileURL == Bundle.main.bundleURL.resolvingSymlinksInPath()
-      .standardizedFileURL) {
+    if isHost(bundleID) || (bundleID == nil && isHostURL(url)) {
       try await openEditor()
       return true
     }
@@ -40,32 +38,8 @@ package extension HostOpen {
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
     if action != .open {
       guard !isHost(bundleID), action != .peek else { throw LiteralError.unsupportedApplicationAction }
-      guard running.count <= 1 else { throw LiteralError.multipleAppInstances }
-      guard let application = running.first else { return false }
 
-      let accepted: Bool
-      switch action {
-      case .close:
-        accepted = application.terminate()
-      case .hide, .unhide:
-        let hidden = action == .hide
-        guard application.isHidden != hidden else { return false }
-
-        if hidden ? application.hide() : application.unhide() { return true }
-
-        // AppKit can return false even when the visibility change takes effect.
-        for _ in 0 ..< 10 {
-          if application.isTerminated { break }
-          if application.isHidden == hidden { return true }
-          try await Task.sleep(for: .milliseconds(50))
-        }
-        accepted = !application.isTerminated && application.isHidden == hidden
-      case .open, .peek:
-        throw LiteralError.unsupportedApplicationAction
-      }
-      guard accepted else { throw LiteralError.applicationActionRejected }
-
-      return true
+      return try await performRunningAction(action, applications: running)
     }
     if modifiers.contains(.onlyIfNotRunning), !running.isEmpty { return false }
     if isHost(bundleID) {
@@ -73,6 +47,46 @@ package extension HostOpen {
       return true
     }
     _ = try await launchApplication(bundleID: bundleID, modifiers: modifiers, savedURL: savedURL)
+    return true
+  }
+
+  @MainActor
+  private static func performRunningAction(
+    _ action: Command.Application.Action, applications: [NSRunningApplication],
+  ) async throws -> Bool {
+    guard applications.count <= 1 else { throw LiteralError.multipleAppInstances }
+    guard let application = applications.first else { return false }
+
+    let accepted: Bool
+    switch action {
+    case .close:
+      accepted = application.terminate()
+    case .hide, .unhide:
+      return try await setHidden(action == .hide, application: application)
+    case .open, .peek:
+      throw LiteralError.unsupportedApplicationAction
+    }
+    guard accepted else { throw LiteralError.applicationActionRejected }
+
+    return true
+  }
+
+  @MainActor
+  private static func setHidden(_ hidden: Bool, application: NSRunningApplication) async throws -> Bool {
+    guard application.isHidden != hidden else { return false }
+
+    if hidden ? application.hide() : application.unhide() { return true }
+
+    // AppKit can return false even when the visibility change takes effect.
+    for _ in 0 ..< 10 {
+      if application.isTerminated { break }
+      if application.isHidden == hidden { return true }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    guard !application.isTerminated, application.isHidden == hidden else {
+      throw LiteralError.applicationActionRejected
+    }
+
     return true
   }
 
@@ -107,6 +121,11 @@ package extension HostOpen {
       }
     }
     return opened
+  }
+
+  private static func isHostURL(_ url: URL) -> Bool {
+    url.isFileURL && url.resolvingSymlinksInPath().standardizedFileURL ==
+      Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
   }
 
   private static func isHost(_ bundleID: String?) -> Bool {

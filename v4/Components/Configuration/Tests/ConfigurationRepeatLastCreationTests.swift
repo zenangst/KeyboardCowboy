@@ -83,7 +83,7 @@ struct ConfigurationRepeatLastCreationTests {
       id: address.workflowID,
       name: "Repeat",
       isEnabled: true,
-      commands: commands
+      commands: commands,
     )
     switch activation {
     case .none: break

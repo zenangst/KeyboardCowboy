@@ -12,7 +12,7 @@ extension ConfigurationFile {
       [
         $0.keyboardActivation?.keyCode,
         $0.keyboardModeActivation?.keyCode,
-        $0.keyboardSequenceActivation?.chords.first?.keyCode
+        $0.keyboardSequenceActivation?.chords.first?.keyCode,
       ].compactMap(\.self)
     })
 
@@ -27,7 +27,7 @@ extension ConfigurationFile {
                 other.id != workflow.id && mayClaimOriginal(
                   key: key,
                   isGlobalRepeat: route.chord.bundleIdentifier == nil,
-                  workflow: other
+                  workflow: other,
                 )
               }) else { return nil }
 
@@ -77,7 +77,7 @@ extension ConfigurationFile {
         keyCode: code,
         modifiers: [.shift, .control, .option, .command],
         bundleIdentifier: bundle,
-        consumesInput: true
+        consumesInput: true,
       )
     case .repeatLastWorkflow:
       guard group.rule == nil, key == ".", modifiers == ["fn"] else { return nil }

@@ -17,7 +17,7 @@ public final class UserSpace {
       let observer = center.addObserver(
         forName: NSWorkspace.didActivateApplicationNotification,
         object: nil,
-        queue: .main
+        queue: .main,
       ) { [weak self] notification in
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         else {
@@ -52,8 +52,8 @@ public final class UserSpace {
     case .production:
       runningApplication = NSWorkspace.shared.frontmostApplication.map { .init(.production($0)) }
     #if DEBUG
-    case .testing:
-      runningApplication = Testing.mock.frontmostApplication
+      case .testing:
+        runningApplication = Testing.mock.frontmostApplication
     #endif
     }
 

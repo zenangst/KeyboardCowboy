@@ -40,7 +40,7 @@ private final class ApplicationScript {
 }
 
 @Test @MainActor
-func activateLastApplicationAwaitsOrdinaryOpen() async throws {
+func `activate last application awaits ordinary open`() async throws {
   let data = Data("\"activateLastApplication\"".utf8)
   let action = try JSONDecoder().decode(SystemCommand.Action.self, from: data)
   let script = ApplicationScript()
@@ -51,7 +51,7 @@ func activateLastApplicationAwaitsOrdinaryOpen() async throws {
 }
 
 @Test @MainActor
-func absentPreviousApplicationDoesNotOpen() async throws {
+func `absent previous application does not open`() async throws {
   let script = ApplicationScript()
   script.previous = nil
 
@@ -60,7 +60,7 @@ func absentPreviousApplicationDoesNotOpen() async throws {
 }
 
 @Test @MainActor
-func missingPreviousApplicationBundleURLIsReported() async {
+func `missing previous application bundle URL is reported`() async {
   let script = ApplicationScript()
   script.previous = .init(bundleIdentifier: "test.previous", bundleURL: nil)
 
@@ -71,7 +71,7 @@ func missingPreviousApplicationBundleURLIsReported() async {
 }
 
 @Test @MainActor
-func propagatesApplicationOpenFailure() async {
+func `propagates application open failure`() async {
   let script = ApplicationScript()
   script.openError = ApplicationScript.Failure.open
 
@@ -82,7 +82,7 @@ func propagatesApplicationOpenFailure() async {
 }
 
 @Test(arguments: [false, true]) @MainActor
-func cancellationBeforeOrDuringLookupPreventsOpen(cancelDuringLookup: Bool) async {
+func `cancellation before or during lookup prevents open`(cancelDuringLookup: Bool) async {
   let script = ApplicationScript()
   script.cancelDuringLookup = cancelDuringLookup
 

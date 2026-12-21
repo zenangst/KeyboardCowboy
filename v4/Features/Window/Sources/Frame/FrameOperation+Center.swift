@@ -20,19 +20,20 @@ extension FrameOperation {
     }
 
     func togglePlacement(
-      in pid: pid_t, launchDate: Date?, id: CGWindowID, current: CGRect, onScreen: CGRect,
+      in app: (pid: pid_t, launchDate: Date?), id: CGWindowID, current: CGRect, onScreen: CGRect,
       point: WindowManagement.CenterRestorePoint?,
     ) -> WindowManagement.PlacementRequest? {
       guard FrameSettling.matchesOrigin(onScreen, current.origin),
             abs(onScreen.width - current.width) <= 1, abs(onScreen.height - current.height) <= 1 else { return nil }
-
-      if let point, point.pid == pid, point.launchDate == launchDate, point.id == id,
-         FrameSettling.matchesOrigin(current, point.centered.origin),
-         point.centered.size == current.size, point.original.size == current.size,
-         WindowManagement.displayIndex(for: point.original, on: displays) != nil {
-        return .restore(point.original)
+      guard let point, point.pid == app.pid, point.launchDate == app.launchDate, point.id == id,
+            FrameSettling.matchesOrigin(current, point.centered.origin),
+            point.centered.size == current.size, point.original.size == current.size,
+            WindowManagement.displayIndex(for: point.original, on: displays) != nil
+      else {
+        return requestedFrame(for: current).map(WindowManagement.PlacementRequest.place)
       }
-      return requestedFrame(for: current).map(WindowManagement.PlacementRequest.place)
+
+      return .restore(point.original)
     }
   }
 }

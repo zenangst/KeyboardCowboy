@@ -2,7 +2,7 @@ import Carbon
 import Testing
 import TextFeature
 
-@Test @MainActor func instantCancelledDirectInsertionDoesNotPaste() async {
+@Test @MainActor func `instant cancelled direct insertion does not paste`() async {
   let instant = TextInstant(
     insertDirectly: { _ in throw CancellationError() },
     clearPasteboard: { Issue.record("Unexpected pasteboard clear") },
@@ -14,7 +14,7 @@ import TextFeature
   }
 }
 
-@Test @MainActor func instantFallbackPreservesEffectOrder() async throws {
+@Test @MainActor func `instant fallback preserves effect order`() async throws {
   var log: [String] = []
   let instant = TextInstant(
     insertDirectly: { log.append("direct:\($0)"); return false },
@@ -31,7 +31,7 @@ import TextFeature
                   "post:\(kVK_Return):down:0", "post:\(kVK_Return):up:0"])
 }
 
-@Test @MainActor func instantDirectInsertionSkipsPasteAndCanAddReturn() async throws {
+@Test @MainActor func `instant direct insertion skips paste and can add return`() async throws {
   var log: [String] = []
   let instant = TextInstant(
     insertDirectly: { log.append("direct:\($0)"); return true },
@@ -46,7 +46,7 @@ import TextFeature
   #expect(log == ["direct:hello", "return", "sleep:0.05 seconds", "post:\(kVK_Return):down", "post:\(kVK_Return):up"])
 }
 
-@Test @MainActor func instantCancellationStopsBeforePaste() async {
+@Test @MainActor func `instant cancellation stops before paste`() async {
   var log: [String] = []
   let instant = TextInstant(
     insertDirectly: { _ in false },
@@ -62,7 +62,7 @@ import TextFeature
   #expect(log == ["clear", "write"])
 }
 
-@Test @MainActor func instantEmptyInputDoesNothing() async throws {
+@Test @MainActor func `instant empty input does nothing`() async throws {
   var called = false
   let instant = TextInstant(
     insertDirectly: { _ in called = true; return false },
@@ -75,7 +75,7 @@ import TextFeature
   #expect(!called)
 }
 
-@Test(arguments: 0 ..< 4) @MainActor func instantPostFailuresStopSubsequentEffects(failureIndex: Int) async {
+@Test(arguments: 0 ..< 4) @MainActor func `instant post failures stop subsequent effects`(failureIndex: Int) async {
   enum Failure: Error { case post }
   var log: [String] = []
   var postCount = 0
@@ -100,7 +100,7 @@ import TextFeature
   #expect(log == Array(effects.prefix(end)))
 }
 
-@Test @MainActor func instantReturnSleepCancellationStopsReturnPosts() async {
+@Test @MainActor func `instant return sleep cancellation stops return posts`() async {
   var log: [String] = []
   let instant = TextInstant(
     insertDirectly: { _ in true },

@@ -6,7 +6,7 @@ import KeyCodeSystem
 import Testing
 
 @MainActor
-@Test func hostShortcutsUseTheRefreshedSnapshotWithoutReloading() throws {
+@Test func `host shortcuts use the refreshed snapshot without reloading`() throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   let center = NotificationCenter()

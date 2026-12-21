@@ -1,7 +1,7 @@
 import Testing
 import WorkspacesFeature
 
-@Test func assignmentPrependsOutsideStageManagerAndReplacesInsideIt() {
+@Test func `assignment prepends outside stage manager and replaces inside it`() {
   var membership = Workspaces.Membership()
   #expect(membership.bundleIdentifiers(for: "unknown").isEmpty)
   for app in ["first", "second", "first"] {
@@ -16,7 +16,7 @@ import WorkspacesFeature
 }
 
 @Test(arguments: [false, true])
-func movingTransfersAllOccurrencesAndTogglesOffTargetMembership(stageManagerEnabled: Bool) {
+func `moving transfers all occurrences and toggles off target membership`(stageManagerEnabled: Bool) {
   var membership = Workspaces.Membership()
   for app in ["moving", "keep", "moving"] {
     membership.assign(app, to: "source", stageManagerEnabled: false)
@@ -29,7 +29,7 @@ func movingTransfersAllOccurrencesAndTogglesOffTargetMembership(stageManagerEnab
   #expect(membership.bundleIdentifiers(for: "other").isEmpty)
   #expect(membership.bundleIdentifiers(for: "destination") == (stageManagerEnabled ? ["moving"] : [
     "moving",
-    "resident"
+    "resident",
   ]))
 
   membership.assign("moving", to: "other", stageManagerEnabled: false)
@@ -39,7 +39,7 @@ func movingTransfersAllOccurrencesAndTogglesOffTargetMembership(stageManagerEnab
   #expect(membership.bundleIdentifiers(for: "destination") == (stageManagerEnabled ? [] : ["resident"]))
 }
 
-@Test func pruningPreservesSurvivorOrderAndFocusOnlyReordersTheCurrentWorkspace() {
+@Test func `pruning preserves survivor order and focus only reorders the current workspace`() {
   var membership = Workspaces.Membership()
   for workspace in ["current", "other"] {
     for app in ["focus", "last", "closed", "focus", "first"] {

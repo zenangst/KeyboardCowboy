@@ -47,7 +47,7 @@ final class DispatchGate {
   }
 }
 
-@Test @MainActor func concurrentReplacementKeepsStepsOrderedAndLeavesSerialRunning() async throws {
+@Test @MainActor func `concurrent replacement keeps steps ordered and leaves serial running`() async throws {
   let serialGate = DispatchGate()
   let oldGate = DispatchGate()
   let replacementGate = DispatchGate()
@@ -100,7 +100,7 @@ final class DispatchGate {
 }
 
 @Test(arguments: [false, true])
-@MainActor func cancellingBothLanesIncludesOverlappingSerialRuns(byStartingRun: Bool) async throws {
+@MainActor func `cancelling both lanes includes overlapping serial runs`(byStartingRun: Bool) async throws {
   let gates = ["a": DispatchGate(), "b": DispatchGate(), "c": DispatchGate()]
   let scheduler = Scheduler(executor: .init(sleep: { _ in }, dispatch: { step, run, context in
     if let gate = gates[run.workflowID] {

@@ -9,7 +9,7 @@ public extension Mouse {
 
     /// Uses AX global screen coordinates. Custom coordinates are absolute.
     public func point(in frame: CGRect) -> CGPoint {
-      let point: CGPoint = switch self {
+      let point = switch self {
       case .topLeading: CGPoint(x: frame.minX, y: frame.minY)
       case .top: CGPoint(x: frame.midX, y: frame.minY)
       case .topTrailing: CGPoint(x: frame.maxX, y: frame.minY)
@@ -19,7 +19,7 @@ public extension Mouse {
       case .bottomLeading: CGPoint(x: frame.minX, y: frame.maxY)
       case .bottom: CGPoint(x: frame.midX, y: frame.maxY)
       case .bottomTrailing: CGPoint(x: frame.maxX, y: frame.maxY)
-      case .custom(let x, let y): CGPoint(x: x, y: y)
+      case let .custom(x, y): CGPoint(x: x, y: y)
       }
       return CGPoint(x: point.x + 5, y: point.y + 5)
     }

@@ -1,7 +1,7 @@
 @testable import MouseFeature
 import Testing
 
-@Test func htmlSelectionMatchesAcrossLeavesCaseInsensitively() {
+@Test func `html selection matches across leaves case insensitively`() {
   var selection = Mouse.HTMLSelection("hello WORLD")
   let focus: () -> Bool = {
     Issue.record("Nonempty selection must not inspect focus")
@@ -15,7 +15,7 @@ import Testing
   #expect(last)
 }
 
-@Test func emptyHTMLSelectionUsesFocusOrSelectionWithoutReadingText() {
+@Test func `empty HTML selection uses focus or selection without reading text`() {
   var selection = Mouse.HTMLSelection("")
   let text: () -> String? = {
     Issue.record("Empty selection must not read text")

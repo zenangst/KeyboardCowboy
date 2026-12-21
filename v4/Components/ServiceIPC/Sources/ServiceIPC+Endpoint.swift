@@ -21,14 +21,10 @@ public extension ServiceIPC {
       guard size > 1 else { throw Failure.transportError }
 
       var path = [CChar](repeating: 0, count: size)
-      guard confstr(_CS_DARWIN_USER_TEMP_DIR, &path, size) == size else { throw Failure.transportError }
+      guard confstr(_CS_DARWIN_USER_TEMP_DIR, &path, size) == size,
+            let tempPath = String(validatingCString: path) else { throw Failure.transportError }
 
-      let directory = URL(
-        fileURLWithPath: String(
-          decoding: path.dropLast().map(UInt8.init(bitPattern:)),
-          as: UTF8.self,
-        ),
-        isDirectory: true)
+      let directory = URL(fileURLWithPath: tempPath, isDirectory: true)
       return Self(directory: directory.appending(path: "keyboardcowboy-v4", directoryHint: .isDirectory))
     }
 
@@ -57,7 +53,8 @@ public extension ServiceIPC {
 
       var info = stat()
       guard fstat(lock, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
-            info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else {
+            info.st_uid == geteuid(), info.st_mode & 0o077 == 0
+      else {
         close(lock)
         throw Failure.accessDenied
       }

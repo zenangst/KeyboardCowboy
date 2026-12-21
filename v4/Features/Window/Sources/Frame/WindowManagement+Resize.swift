@@ -16,7 +16,19 @@ public extension WindowManagement {
     case invalidDistance, invalidPadding
   }
 
-  typealias ResizeStep = (change: ResizeChange, direction: Direction, distance: CGFloat, padding: CGFloat)
+  struct ResizeStep: Sendable {
+    let change: ResizeChange
+    let direction: Direction
+    let distance: CGFloat
+    let padding: CGFloat
+
+    public init(_ change: ResizeChange, _ direction: Direction, distance: CGFloat, padding: CGFloat) {
+      self.change = change
+      self.direction = direction
+      self.distance = distance
+      self.padding = padding
+    }
+  }
 
   /// Validate each edge in saved order, then place only the final frame.
   static func resizeChain(
@@ -84,7 +96,7 @@ public extension WindowManagement {
       change: change,
       direction: direction,
       distance: distance,
-      constraint: constraint
+      constraint: constraint,
     )
     return try await placeIdentifiedFocusedWindow(in: processIdentifier, using: accessibility) { id, original, _ in
       guard expectedWindowID == nil || id == expectedWindowID else { return nil }
@@ -104,7 +116,7 @@ extension WindowManagement {
               change: step.change,
               direction: step.direction,
               distance: step.distance,
-              constraint: .visibleArea(displays: displays, padding: step.padding)
+              constraint: .visibleArea(displays: displays, padding: step.padding),
             ),
             let next = operation.requestedFrame(for: current),
             abs(next.width - current.width) + abs(next.height - current.height) == step.distance else { return nil }

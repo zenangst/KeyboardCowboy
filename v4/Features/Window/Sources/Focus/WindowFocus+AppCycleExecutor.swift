@@ -10,7 +10,7 @@ public extension WindowFocus {
 
   @MainActor
   final class AppCycleExecutor {
-    private var app: (pid: pid_t, launchDate: Date, history: History)?
+    private var app: (launchDate: Date, history: History)?
     private let operation: @MainActor (
       AppCycleCommand, pid_t, History?, @escaping @Sendable () -> Bool,
     ) async throws -> Bool
@@ -43,15 +43,16 @@ public extension WindowFocus {
         return false
       }
 
-      let history = app.flatMap {
-        $0.pid == processIdentifier && $0.launchDate == launchDate && $0.history.current == before ? $0.history : nil
+      let history: History? = app.flatMap {
+        guard $0.history.processIdentifier == processIdentifier, $0.launchDate == launchDate else { return nil }
+
+        return $0.history.current == before ? $0.history : nil
       }
       let changed = try await operation(command, processIdentifier, history, isAppActive)
       if changed, let after = try await focusedWindowID(), after != before {
         app = (
-          processIdentifier,
           launchDate,
-          .init(processIdentifier: processIdentifier, current: after, previous: before)
+          .init(processIdentifier: processIdentifier, current: after, previous: before),
         )
       }
 

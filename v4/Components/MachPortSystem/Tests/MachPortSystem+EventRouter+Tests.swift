@@ -9,7 +9,7 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
   return event
 }
 
-@Test func dispositionsAndEventFields() throws {
+@Test func `dispositions and event fields`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   let event = try key(12)
   let passed = router.route(event, type: .keyDown) { intercepted in
@@ -26,7 +26,7 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
   #expect(router.route(event, type: .keyDown) { _ in .suppress } == nil)
 }
 
-@Test func identityAndReset() throws {
+@Test func `identity and reset`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   var ids: [UUID] = []
   func send(_ event: CGEvent) {
@@ -35,18 +35,18 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
       return .passThrough
     }
   }
-  send(try key(1))
-  send(try key(1, repeating: true))
-  send(try key(1, down: false))
-  send(try key(2))
+  try send(key(1))
+  try send(key(1, repeating: true))
+  try send(key(1, down: false))
+  try send(key(2))
   router.reset()
-  send(try key(2, down: false))
+  try send(key(2, down: false))
   #expect(ids.count == 5)
   #expect(ids[0] == ids[1] && ids[1] == ids[2])
   #expect(ids[3] != ids[4])
 }
 
-@Test func syntheticEventsBypassHandlerAndIdentity() throws {
+@Test func `synthetic events bypass handler and identity`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   var ids: [UUID] = []
   let down = try key(1)
@@ -65,18 +65,18 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
   #expect(ids.count == 2 && ids[0] == ids[1])
 }
 
-@Test func legacySingleSlotAndRepeatWithoutDown() throws {
+@Test func `legacy single slot and repeat without down`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   var ids: [UUID] = []
   func send(_ event: CGEvent) {
     _ = router.route(event, type: event.type) { ids.append($0.id); return .passThrough }
   }
-  send(try key(1, repeating: true))
-  send(try key(1, down: false))
-  send(try key(1))
-  send(try key(2))
-  send(try key(1, down: false))
-  send(try key(2, down: false))
+  try send(key(1, repeating: true))
+  try send(key(1, down: false))
+  try send(key(1))
+  try send(key(2))
+  try send(key(1, down: false))
+  try send(key(2, down: false))
   #expect(ids.count == 6)
   #expect(ids[0] == ids[1])
   #expect(ids[2] != ids[3])
@@ -84,7 +84,7 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
   #expect(ids[4] != ids[5])
 }
 
-@Test func flagsAreDeliveredAndResetLegacyKeyIdentity() throws {
+@Test func `flags are delivered and reset legacy key identity`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   let down = try key(1)
   let flags = try #require(CGEvent(source: nil))
@@ -105,7 +105,7 @@ private func key(_ code: CGKeyCode, down: Bool = true, repeating: Bool = false) 
   #expect(ids[0] != ids[2])
 }
 
-@Test func unrelatedSyntheticSignatureIsDelivered() throws {
+@Test func `unrelated synthetic signature is delivered`() throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   let event = try key(1)
   event.setIntegerValueField(.eventSourceUserData, value: 67890)

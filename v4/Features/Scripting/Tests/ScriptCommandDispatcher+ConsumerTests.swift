@@ -15,27 +15,27 @@ private func routes() -> ScriptCommandDispatcher.Routes {
   )
 }
 
-@Test func publicDispatcherRoutesEveryCombination() async throws {
+@Test func `public dispatcher routes every combination`() async throws {
   let dispatcher = ScriptCommandDispatcher(routes: routes())
   let interpolation = ScriptInterpolation([
     .init(token: "$A", value: "$B"),
     .init(token: "$B", value: "value"),
   ])
-  let cases: [(ScriptRequest.Kind, ScriptRequest.Source, String)] = [
-    (.appleScript(.regular), .inline("$A $UNKNOWN"), "apple-inline:value $UNKNOWN:id"),
-    (.appleScript(.jxa), .inline("$A"), "jxa:value"),
-    (.appleScript(.regular), .path("/tmp/$A"), "apple-file:/tmp/$A:id"),
-    (.appleScript(.jxa), .path("/tmp/$A"), "apple-file:/tmp/$A:id"),
-    (.shellScript, .inline("$A"), "shell-inline:value"),
-    (.shellScript, .path("/tmp/$A"), "shell-file:/tmp/value"),
+  let cases: [(ScriptRequest, String)] = [
+    (.init(id: "id", kind: .appleScript(.regular), source: .inline("$A $UNKNOWN")), "apple-inline:value $UNKNOWN:id"),
+    (.init(id: "id", kind: .appleScript(.jxa), source: .inline("$A")), "jxa:value"),
+    (.init(id: "id", kind: .appleScript(.regular), source: .path("/tmp/$A")), "apple-file:/tmp/$A:id"),
+    (.init(id: "id", kind: .appleScript(.jxa), source: .path("/tmp/$A")), "apple-file:/tmp/$A:id"),
+    (.init(id: "id", kind: .shellScript, source: .inline("$A")), "shell-inline:value"),
+    (.init(id: "id", kind: .shellScript, source: .path("/tmp/$A")), "shell-file:/tmp/value"),
   ]
-  for (kind, source, expected) in cases {
-    let result = try await dispatcher.execute(.init(id: "id", kind: kind, source: source), interpolation: interpolation)
+  for (request, expected) in cases {
+    let result = try await dispatcher.execute(request, interpolation: interpolation)
     #expect(result == expected)
   }
 }
 
-@Test func publicDispatcherPreservesNilAndErrors() async throws {
+@Test func `public dispatcher preserves nil and errors`() async throws {
   var injected = routes()
   injected.jxaInline = { _ in nil }
   injected.shellFile = { _ in throw RouteError.failure }
@@ -60,7 +60,7 @@ func `dispatcher rejects invalid apple script file path`(_ path: String) async {
   }
 }
 
-@Test @MainActor func publicDispatcherProductionConstruction() async {
+@Test @MainActor func `public dispatcher production construction`() async {
   let dispatcher = ScriptCommandDispatcher(.production)
   await dispatcher.clearAppleScriptCache()
 }

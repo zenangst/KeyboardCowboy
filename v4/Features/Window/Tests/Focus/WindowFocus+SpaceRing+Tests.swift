@@ -4,7 +4,7 @@ import Testing
 
 private typealias Ring = WindowFocus.SpaceRing
 
-@Test func ringInventoryUsesLessRestrictiveEligibilityThanSpatialFocus() {
+@Test func `ring inventory uses less restrictive eligibility than spatial focus`() {
   let compact = window(1)
   let transparent = Ring.Window(id: 2, owner: 10, frame: CGRect(x: 0, y: 0, width: 350, height: 240), alpha: 0.5)
   let opaque = Ring.Window(id: 3, owner: 10, frame: transparent.frame)
@@ -20,7 +20,7 @@ private func window(
         alpha: alpha, isOnScreen: onScreen, ownerName: name)
 }
 
-@Test func currentSpaceRingFiltersInventoryAndWrapsAcrossApplications() {
+@Test func `current space ring filters inventory and wraps across applications`() {
   var ring = Ring()
   #expect(ring.select(.next) == nil)
   let top = window(1, y: -80)
@@ -41,7 +41,7 @@ private func window(
   #expect(ring.select(.next) == middle)
 }
 
-@Test func previousCyclesThroughAllWindowsAndSkipsNonKeyOverlays() {
+@Test func `previous cycles through all windows and skips non key overlays`() {
   var ring = Ring()
   let a = window(1)
   let b = window(2, owner: 20, y: 10)
@@ -60,7 +60,7 @@ private func window(
   #expect(ring.select(.next, excluding: [d.id]) == a)
 }
 
-@Test func refreshRetainsConfirmedCursorAndInsertsNewEntriesInSnapshotYOrder() {
+@Test func `refresh retains confirmed cursor and inserts new entries in snapshot Y order`() {
   var ring = Ring()
   let a = window(1)
   let b = window(2, y: 10)
@@ -80,7 +80,7 @@ private func window(
   }
 }
 
-@Test func cancelledSelectionDoesNotAdvanceAndReusedIDsDoNotCarryHistoryAcrossOwners() {
+@Test func `cancelled selection does not advance and reused I ds do not carry history across owners`() {
   var ring = Ring()
   let a = window(1)
   let b = window(2, y: 10)

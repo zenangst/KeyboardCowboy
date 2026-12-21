@@ -4,7 +4,7 @@ import MachPortSystem
 import Testing
 
 @MainActor
-@Test func keyboardAndCaptureHaveIndependentLifetimesAndSharedSignature() throws {
+@Test func `keyboard and capture have independent lifetimes and shared signature`() throws {
   var calls: [String] = []
   var routes: [HostInput.TapSession.Handler] = []
   var signatures: [Int64] = []
@@ -45,7 +45,7 @@ import Testing
 }
 
 @MainActor
-@Test func tapSessionForwardsDisruptionAndClearsPosterOnFailedRecovery() throws {
+@Test func `tap session forwards disruption and clears poster on failed recovery`() throws {
   var disruptions: [MachPortSystem.EventTap.Disruption] = []
   var notify: HostInput.TapSession.DisruptionHandler?
   var stops = 0

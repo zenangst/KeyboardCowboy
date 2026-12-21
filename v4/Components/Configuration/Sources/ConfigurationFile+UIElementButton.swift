@@ -23,7 +23,7 @@ public extension ConfigurationFile {
           name: row.name,
           isEnabled: row.isEnabled,
           kind: row.kind,
-          content: .uiElement(command)
+          content: .uiElement(command),
         )
       }
     } else {

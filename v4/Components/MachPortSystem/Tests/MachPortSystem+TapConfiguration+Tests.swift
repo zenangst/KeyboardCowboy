@@ -3,7 +3,7 @@ import CoreGraphics
 import MachPortSystem
 import Testing
 
-@Test func tapConfigurationDefaultsAndCustomMask() {
+@Test func `tap configuration defaults and custom mask`() {
   let configuration = MachPortSystem.TapConfiguration()
   let keyboardMask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
     | (1 << CGEventType.keyUp.rawValue)

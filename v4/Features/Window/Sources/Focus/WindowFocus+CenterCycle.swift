@@ -20,7 +20,8 @@ public extension WindowFocus {
       // Legacy probe occupies the 2×2 points immediately above and left of center.
       let probe = CGRect(x: display.midX - 2, y: display.midY - 2, width: 2, height: 2)
       guard SpatialWindow.isValid(display), SpatialWindow.isValid(visibleFrame),
-            spacing.isFinite, spacing >= 0, minX < maxX, display.contains(probe) else {
+            spacing.isFinite, spacing >= 0, minX < maxX, display.contains(probe)
+      else {
         reset()
         return nil
       }

@@ -14,7 +14,8 @@ let package = Package(
     .target(
       name: "KeyboardFeature",
       dependencies: ["KeyCodeSystem", "MachPortSystem"],
-      path: "Sources"),
+      path: "Sources",
+    ),
     .testTarget(
       name: "KeyboardFeatureTests",
       dependencies: [
@@ -22,6 +23,7 @@ let package = Package(
         "KeyCodeSystem",
         "MachPortSystem",
       ],
-      path: "Tests"),
+      path: "Tests",
+    ),
   ],
 )

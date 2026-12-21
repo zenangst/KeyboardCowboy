@@ -27,7 +27,7 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
 @Test func `retired stage option preserves Peek and does not reverse authored conversions`() async throws {
   let staged = legacyPeek.replacingOccurrences(
     of: #""waitForAppToLaunch""#,
-    with: #""addToStage","waitForAppToLaunch""#
+    with: #""addToStage","waitForAppToLaunch""#,
   )
   let data = legacyPeekDocument(staged)
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -54,7 +54,7 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
         isEnabled: row.isEnabled,
         kind: row.kind,
         content: opaque ? .unsupported : .application(saved),
-        legacyPayload: LegacyJSON(staged)
+        legacyPayload: LegacyJSON(staged),
       )
     }
     old.requiresActivationReview = false
@@ -70,12 +70,12 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
 
 @Test(arguments: ["unscoped", "configurationModes", "groupModes", "groupRule", "commandEffects"])
 func `legacy Peek preserves its envelope and activates only on a newly authored eligible chord`(
-  variant: String
+  variant: String,
 ) async throws {
   let command = variant == "commandEffects"
     ? legacyPeek.replacingOccurrences(
       of: #""delay":0"#,
-      with: #""delay":1.5,"notification":"capsule","variableName":"result""#
+      with: #""delay":1.5,"notification":"capsule","variableName":"result""#,
     )
     : legacyPeek
   let groupFields = switch variant {
@@ -119,6 +119,13 @@ func `legacy Peek preserves its envelope and activates only on a newly authored 
   #expect(pending.activationReview().legacyTriggerWorkflows.map(\.id) == [workflow.id])
   #expect(pending.activationReview().runnableWorkflows.isEmpty)
 
+  try await checkPeekApproval(imported, variant: variant, workflow: workflow, row: row, peek: peek)
+}
+
+private func checkPeekApproval(
+  _ imported: ConfigurationDocument, variant: String, workflow: ConfigurationDocument.Workflow,
+  row: ConfigurationDocument.CommandRow, peek: Command.Application,
+) async throws {
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: imported).document
   var file = try #require(approved.file)
   #expect(file.keyboardActivations().isEmpty)

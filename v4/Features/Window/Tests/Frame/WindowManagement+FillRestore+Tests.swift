@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import WindowFeature
 
-@Test func fillRestoreRequiresMatchingIdentityAndFrameOnAnAvailableDisplay() {
+@Test func `fill restore requires matching identity and frame on an available display`() {
   let display = CGRect(x: -1200, y: 20, width: 1200, height: 900)
   let displays = [WindowManagement.Display(bounds: display, visibleBounds: display)]
   let original = CGRect(x: -800, y: 250, width: 420, height: 280)
@@ -17,7 +17,7 @@ import Testing
   #expect(point.target(id: 12, current: filled, onScreen: filled, displays: []) == nil)
 }
 
-@Test func fillToggleRestoresOnlyTheMatchingPointAndOtherwiseFills() throws {
+@Test func `fill toggle restores only the matching point and otherwise fills`() throws {
   let visible = CGRect(x: -1200, y: 20, width: 1200, height: 900)
   let displays = [WindowManagement.Display(bounds: visible, visibleBounds: visible)]
   let fill = try FrameOperation.Fill(displays: displays, padding: 28)
@@ -27,15 +27,15 @@ import Testing
   let changed = filled.insetBy(dx: 40, dy: 40)
   let point = WindowManagement.FillRestorePoint(pid: 42, launchDate: launch, id: 12, original: original, filled: filled)
   #expect(fill
-    .placement(in: 42, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) ==
+    .placement(in: (42, launch), id: 12, current: filled, onScreen: filled, point: point) ==
     .restore(original))
   #expect(fill
-    .placement(in: 43, launchDate: launch, id: 12, current: filled, onScreen: filled, point: point) == .place(filled))
+    .placement(in: (43, launch), id: 12, current: filled, onScreen: filled, point: point) == .place(filled))
   #expect(fill
-    .placement(in: 42, launchDate: launch + 1, id: 12, current: filled, onScreen: filled, point: point) ==
+    .placement(in: (42, launch + 1), id: 12, current: filled, onScreen: filled, point: point) ==
     .place(filled))
   #expect(fill
-    .placement(in: 42, launchDate: launch, id: 13, current: filled, onScreen: filled, point: point) == .place(filled))
+    .placement(in: (42, launch), id: 13, current: filled, onScreen: filled, point: point) == .place(filled))
   #expect(fill
-    .placement(in: 42, launchDate: launch, id: 12, current: changed, onScreen: changed, point: point) == .place(filled))
+    .placement(in: (42, launch), id: 12, current: changed, onScreen: changed, point: point) == .place(filled))
 }

@@ -8,7 +8,7 @@ private let anchor = WindowTidy.Window(id: 1, owner: 41, frame: frame, bundleIde
 private let middle = WindowTidy.Window(id: 2, owner: 42, frame: frame, bundleIdentifier: "two")
 private let back = WindowTidy.Window(id: 3, owner: 43, frame: frame, bundleIdentifier: "three")
 
-@Test @MainActor func tidyRevalidatesEveryTargetAndRestoresChangedOriginalWindow() async throws {
+@Test @MainActor func `tidy revalidates every target and restores changed original window`() async throws {
   var inventory = [anchor, middle, back]
   var calls: [CGWindowID] = []
   let executor = WindowTidy.Executor(
@@ -34,7 +34,7 @@ private let back = WindowTidy.Window(id: 3, owner: 43, frame: frame, bundleIdent
   #expect(result.applied == [3, 1] && result.skipped == [2] && result.restoredFocus)
 }
 
-@Test @MainActor func tidyDoesNotRestoreFocusWhenNothingWasApplied() async throws {
+@Test @MainActor func `tidy does not restore focus when nothing was applied`() async throws {
   let executor = WindowTidy.Executor(
     inventory: { [anchor, middle] },
     apply: { _ in false },
@@ -44,7 +44,7 @@ private let back = WindowTidy.Window(id: 3, owner: 43, frame: frame, bundleIdent
   #expect(result.applied.isEmpty && result.skipped == [2, 1] && !result.restoredFocus)
 }
 
-@Test @MainActor func tidyNeverRestoresAVanishedAnchorOrContinuesAfterCancellation() async throws {
+@Test @MainActor func `tidy never restores A vanished anchor or continues after cancellation`() async throws {
   var inventory = [anchor, middle]
   let vanishing = WindowTidy.Executor(
     inventory: { inventory },

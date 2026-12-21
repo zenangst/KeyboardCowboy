@@ -28,7 +28,7 @@ extension ShellScript {
         // A semicolon still launches the next command after a nonzero exit; the last status is reported.
         if let pOutput = try execute(
           process,
-          allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1
+          allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1,
         ) {
           output.append(pOutput)
         }
@@ -94,8 +94,7 @@ extension ShellScript {
       }
 
       let output: String
-      if let data = captured.stdout,
-         let rawOutput = String(data: data, encoding: .utf8) {
+      if let data = captured.stdout, let rawOutput = String(data: data, encoding: .utf8) {
         let ansiEscapePattern = "\u{001B}\\[[0-?]*[ -/]*[@-~]"
         let regex = try NSRegularExpression(pattern: ansiEscapePattern, options: [])
         let range = NSRange(rawOutput.startIndex..., in: rawOutput)

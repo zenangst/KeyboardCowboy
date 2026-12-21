@@ -55,7 +55,8 @@ struct MacroSlotCheck: View {
     .onChange(of: bundle) { reset() }
     .onChange(of: modifiers) { reset() }
     .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
-      reset() }
+      reset()
+    }
   }
 
   private func reset() {

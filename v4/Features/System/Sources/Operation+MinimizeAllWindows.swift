@@ -49,7 +49,7 @@ extension Operation {
             Application(name: $0.localizedName, bundleID: $0.bundleIdentifier, pid: $0.processIdentifier)
           }
         },
-        catalogBundleIDs: { Set(await ApplicationCatalog.applications().map(\.bundleIdentifier)) },
+        catalogBundleIDs: { await Set(ApplicationCatalog.applications().map(\.bundleIdentifier)) },
         pressMinimizeAll: { pid in
           try await accessibility.withApplication(processIdentifier: pid) { session in
             guard let menuBar = try session.menuBar() else { return }
@@ -59,8 +59,7 @@ extension Operation {
             ) { element in
               do {
                 return try session.read(.title, of: element) == "Minimize All" ? .match : .descend
-              } catch let error as AccessibilitySystem.Failure
-                where error.kind == .noValue || error.kind == .attributeUnsupported {
+              } catch let error as AccessibilitySystem.Failure where isMissingTitle(error) {
                 return .descend
               }
             }
@@ -85,6 +84,10 @@ extension Operation {
         return (owner, frame.minY)
       }
       return windows.sorted { $0.y < $1.y }.map(\.owner)
+    }
+
+    private nonisolated static func isMissingTitle(_ error: AccessibilitySystem.Failure) -> Bool {
+      error.kind == .noValue || error.kind == .attributeUnsupported
     }
   }
 }

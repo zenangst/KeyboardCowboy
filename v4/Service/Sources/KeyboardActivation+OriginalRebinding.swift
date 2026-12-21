@@ -15,7 +15,13 @@ extension KeyboardActivation {
     private var routes: [KeyboardTriggers.Signature: [Route]] = [:]
     private var forwarded: [KeyboardTriggers.Signature: Route] = [:]
     private var inactive: [KeyboardTriggers.Signature: LegacyUserModeState.Key] = [:]
-    private var observed: [PeekKey: (mode: LegacyUserModeState.Key, generation: UUID, bundle: String)] = [:]
+    private struct Observation {
+      let mode: LegacyUserModeState.Key
+      let generation: UUID
+      let bundle: String
+    }
+
+    private var observed: [PeekKey: Observation] = [:]
     private var held: [PeekKey: Route] = [:]
     private var prefixKeys: Set<KeyboardTriggers.Signature> = []
     private var pressedPrefixes: [PeekKey: (signature: KeyboardTriggers.Signature, bundle: String)] = [:]
@@ -49,21 +55,21 @@ extension KeyboardActivation {
       _ key: PeekKey,
       mode: LegacyUserModeState.Key,
       generation: UUID,
-      bundle: String
+      bundle: String,
     ) {
-      observed[key] = (mode, generation, bundle)
+      observed[key] = Observation(mode: mode, generation: generation, bundle: bundle)
     }
 
     mutating func observeForwardedPress(
       _ input: MachPortSystem.InterceptedEvent,
       bundle: String?,
       modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil,
-      eligible: @autoclosure () -> Bool
+      eligible: @autoclosure () -> Bool,
     ) {
       guard let physical = PeekKey(input), let bundle,
             let signature = KeyboardTriggers.Signature(
               eventKeyCode: input.logicalKeyCode,
-              flags: input.event.flags.rawValue
+              flags: input.event.flags.rawValue,
             ),
             let route = forwarded[signature], route.matchesScope(bundle), eligible() else { return }
 
@@ -93,10 +99,9 @@ extension KeyboardActivation {
     }
 
     @MainActor mutating func receive(
-      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool, modeActivation: ((
-        LegacyUserModeState.Key,
-        Bool
-      ) -> UUID?)? = nil, mayBegin: @autoclosure () -> Bool,
+      _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool,
+      modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil,
+      mayBegin: @autoclosure () -> Bool,
     ) -> Disposition {
       guard !secure else {
         lostStream()
@@ -112,45 +117,57 @@ extension KeyboardActivation {
            modeActivation?(owner.mode, false) == owner.generation { return .suppress }
         observed.removeValue(forKey: physical)
       }
-      if input.type == .keyUp { pressedPrefixes.removeValue(forKey: physical) }
-      if input.type == .keyUp, let route = held.removeValue(forKey: physical), let replacement = route.replacement {
-        guard event.type == .keyUp else { return .unhandled }
-
-        if route.suppressForwardedRepeats == true { return .unhandled }
-
-        write(replacement, to: event)
-        return .forward(nil)
-      }
+      if input.type == .keyUp { return release(physical, event: event) }
       guard input.type == .keyDown else { return .unhandled }
 
       if input.isRepeat || event.getIntegerValueField(.keyboardEventAutorepeat) == 1 {
-        guard event.type == .keyDown, let key = held[physical]?.replacement else { return .unhandled }
-        guard input.isRepeat, repeating?.physical == physical, repeating?.bundle == bundle else {
-          cancelRepeat()
-          return .suppress
-        }
+        return repeatDown(input, physical: physical, bundle: bundle)
+      }
+      return begin(physical, event: event, bundle: bundle, mayBegin: mayBegin)
+    }
 
-        // v3 consumes the physical repeat and dispatches one tagged down, never a tap.
-        let poster = MachPortSystem.KeyboardEventPoster(
-          eventSource: input.eventSource,
-          syntheticSignature: KeyboardActivation.syntheticSignature
-        )
-        guard let repeatDown = try? poster.createEvent(
-          keyCode: key.code,
-          action: .down,
-          flags: .init(rawValue: key.flags),
-          isRepeat: true
-        ) else { return .suppress }
+    private mutating func release(_ physical: PeekKey, event: CGEvent) -> Disposition {
+      pressedPrefixes.removeValue(forKey: physical)
+      guard let route = held.removeValue(forKey: physical), let replacement = route.replacement,
+            event.type == .keyUp, route.suppressForwardedRepeats != true else { return .unhandled }
 
-        return .dispatchRepeat(repeatDown)
+      write(replacement, to: event)
+      return .forward(nil)
+    }
+
+    @MainActor private mutating func repeatDown(
+      _ input: MachPortSystem.InterceptedEvent, physical: PeekKey, bundle: String?,
+    ) -> Disposition {
+      guard input.event.type == .keyDown, let key = held[physical]?.replacement else { return .unhandled }
+      guard input.isRepeat, repeating?.physical == physical, repeating?.bundle == bundle else {
+        cancelRepeat()
+        return .suppress
       }
 
+      // v3 consumes the physical repeat and dispatches one tagged down, never a tap.
+      let poster = MachPortSystem.KeyboardEventPoster(
+        eventSource: input.eventSource,
+        syntheticSignature: KeyboardActivation.syntheticSignature,
+      )
+      guard let repeatDown = try? poster.createEvent(
+        keyCode: key.code,
+        action: .down,
+        flags: .init(rawValue: key.flags),
+        isRepeat: true,
+      ) else { return .suppress }
+
+      return .dispatchRepeat(repeatDown)
+    }
+
+    private mutating func begin(
+      _ physical: PeekKey, event: CGEvent, bundle: String?, mayBegin: () -> Bool,
+    ) -> Disposition {
       if held[physical]?.dispatchesRepeat == true { return .suppress }
       held.removeValue(forKey: physical)
       guard event.type == .keyDown, let bundle, !bundle.isEmpty,
             let signature = KeyboardTriggers.Signature(
               eventKeyCode: event.getIntegerValueField(.keyboardEventKeycode),
-              flags: event.flags.rawValue
+              flags: event.flags.rawValue,
             ) else { return .unhandled }
 
       // A timed leader can stay down longer than the ordinary sequence timeout.

@@ -10,7 +10,7 @@ private let f1 = Triggers.Signature(keyCode: UInt16(kVK_F1), flags: 0)
 private let f1WithFn = Triggers.Signature(keyCode: f1.keyCode, flags: fn)
 private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
 
-@Test func functionKeyFallbackIsOptInAndExactWins() {
+@Test func `function key fallback is opt in and exact wins`() {
   let matcher = Triggers.Matcher(rules: [.init(workflowID: "fn", signature: f1WithFn, modeIDs: ["mode"])])
   var exact = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(exact.receive(f1, at: .zero, frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]) == .noMatch)
@@ -24,7 +24,7 @@ private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
   #expect(preferred.receive(f1, at: .zero, frontmostBundleIdentifier: nil, enabledModeIDs: ["mode"]) == .exact("plain"))
 }
 
-@Test func toggledFlagsAreTriedBeforeOriginalKnownFlagsAndOnlyForFunctionKeys() {
+@Test func `toggled flags are tried before original known flags and only for function keys`() {
   let input = Triggers.Signature(keyCode: f1.keyCode, flags: extra)
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "known", signature: f1),
@@ -38,12 +38,12 @@ private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
   var known = Triggers.SequenceSession(
     matcher: .init(rules: [.init(workflowID: "known", signature: f1)]),
     timeout: .seconds(1),
-    useLegacyFunctionKeyFallback: true
+    useLegacyFunctionKeyFallback: true,
   )
   #expect(known.receive(input, at: .zero, frontmostBundleIdentifier: nil) == .exact("known"))
 }
 
-@Test func modeScopedLeaderRetainsItsResolvedPrefixAndRepeatsUseObservedFlags() {
+@Test func `mode scoped leader retains its resolved prefix and repeats use observed flags`() {
   let f2 = Triggers.Signature(keyCode: UInt16(kVK_F2), flags: 0)
   let f2WithFn = Triggers.Signature(keyCode: f2.keyCode, flags: fn)
   let matcher = Triggers.Matcher(rules: [
@@ -53,7 +53,7 @@ private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
       allowedBundleIdentifiers: ["app"],
       modeIDs: ["mode"],
       continuation: [f2WithFn],
-      leaderKey: true
+      leaderKey: true,
     ),
   ])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1), useLegacyFunctionKeyFallback: true)
@@ -67,7 +67,7 @@ private let a = Triggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: 0)
     == .exact("leader"))
 }
 
-@Test func mismatchRetriesFunctionKeyFallbackAndRetainsResolvedPrefix() throws {
+@Test func `mismatch retries function key fallback and retains resolved prefix`() throws {
   let b = Triggers.Signature(keyCode: UInt16(kVK_ANSI_B), flags: 0)
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "original", signature: a, continuation: [b]),

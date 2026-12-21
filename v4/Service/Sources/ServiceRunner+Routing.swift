@@ -1,0 +1,59 @@
+import AccessibilitySystem
+import AppKit
+import ApplicationServices
+import Carbon
+import Commands
+import Configuration
+import FileSystem
+import HostInput
+import HostOpen
+import KeyCodeSystem
+import MachPortSystem
+import MenuBarFeature
+import OSLog
+import ScriptingFeature
+import ServiceIPC
+import ShortcutsFeature
+import Spaces
+import SystemFeature
+import WindowFeature
+import WorkflowRuntime
+
+extension ServiceRunner.Dispatcher {
+  func perform(_ input: Input) async throws -> Result {
+    switch input.step.payload {
+    case .focus, .originalWindowFocus, .tiling, .management, .resizeChain, .tidy, .bulk: try await windows(input)
+    case .savedSystem, .originalSystem, .notification, .legacyUserMode: try await system(input)
+    case .space, .moveWindowToDesktop, .lastFocusedWindow, .inputSource: try await spacesAction(input)
+    case .keyboardSequence: try await keyboard(input)
+    case .menuAndTileNewWindow, .openAndTileNewWindow, .originalKeyTap: try await tiling(input)
+    case .originalHide, .originalOpen, .open, .openDestination, .originalApplication: try await open(input)
+    case .wrapperOpen, .relocatedOpen: try await wrapper(input)
+    default: try await performApplication(input)
+    }
+  }
+
+  private func performApplication(_ input: Input) async throws -> Result {
+    switch input.step.payload {
+    case .launchForHandoff: try await launch(input)
+    case .originalApplicationOpen: try await applicationOpen(input)
+    case .application: try await application(input)
+    case .searchFieldText, .text: try await text(input)
+    case .keyboardShortcut, .shortcut: try await shortcut(input)
+    case .appleScript: try await appleScript(input)
+    case .literalInlineShell: try await shell(input)
+    default: try await performUI(input)
+    }
+  }
+
+  private func performUI(_ input: Input) async throws -> Result {
+    switch input.step.payload {
+    case .mouseClick, .menuBar: try await pointer(input)
+    case .originalMenuBar: try await menu(input)
+    case .buttonPredicate: try await predicate(input)
+    case .uiElement: try await button(input)
+    case .activateLastApplication: try await lastApp(input)
+    default: throw ServiceIPC.Failure.unsupportedWorkflow
+    }
+  }
+}

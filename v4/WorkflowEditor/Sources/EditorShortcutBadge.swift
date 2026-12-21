@@ -31,27 +31,28 @@ struct EditorShortcutBadge: View {
   }
 
   static func keyName(_ code: UInt16, layout: KeyCodeSystem.Layout?) -> String {
-    switch Int(code) {
-    case kVK_LeftArrow: "Left Arrow"
-    case kVK_RightArrow: "Right Arrow"
-    case kVK_UpArrow: "Up Arrow"
-    case kVK_DownArrow: "Down Arrow"
-    case kVK_ForwardDelete: "Forward Delete"
-    case kVK_PageUp: "Page Up"
-    case kVK_PageDown: "Page Down"
-    case kVK_Home: "Home"
-    case kVK_End: "End"
-    case kVK_ANSI_KeypadEnter: "Keypad Enter"
-    case kVK_Help: "Help"
-    default:
-      if let legend = keyLegend(code, layout: layout) {
-        legend.hasPrefix("#") && legend.count > 1
-          ? "Keypad \(legend.dropFirst())" : ModifierKeyboardDiagram.accessibleName(for: code, layout: layout)
-      } else {
-        "Key code \(code)"
-      }
+    if let name = navigationNames[Int(code)] { return name }
+    return if let legend = keyLegend(code, layout: layout) {
+      legend.hasPrefix("#") && legend.count > 1
+        ? "Keypad \(legend.dropFirst())" : ModifierKeyboardDiagram.accessibleName(for: code, layout: layout)
+    } else {
+      "Key code \(code)"
     }
   }
+
+  private static let navigationNames = [
+    kVK_LeftArrow: "Left Arrow",
+    kVK_RightArrow: "Right Arrow",
+    kVK_UpArrow: "Up Arrow",
+    kVK_DownArrow: "Down Arrow",
+    kVK_ForwardDelete: "Forward Delete",
+    kVK_PageUp: "Page Up",
+    kVK_PageDown: "Page Down",
+    kVK_Home: "Home",
+    kVK_End: "End",
+    kVK_ANSI_KeypadEnter: "Keypad Enter",
+    kVK_Help: "Help",
+  ]
 
   private static func symbol(_ modifier: Modifier) -> String {
     switch modifier {

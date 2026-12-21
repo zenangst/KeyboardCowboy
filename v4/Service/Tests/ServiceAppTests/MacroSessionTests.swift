@@ -42,7 +42,7 @@ struct MacroSessionTests {
       let played = try await controls.play(
         authorized: { true },
         focused: { true },
-        tap: { _ in Issue.record("Delete played input") }
+        tap: { _ in Issue.record("Delete played input") },
       )
       #expect(!played)
       if confirm { #expect(controls.confirm()) }
@@ -64,7 +64,7 @@ struct MacroSessionTests {
             code: UInt16(kVK_LeftArrow),
             flags: app == "example.a" ? [] : .maskShift,
             sourcePID: 0,
-            repeated: false
+            repeated: false,
           )
         }
         #expect(controls.confirm())
@@ -81,7 +81,7 @@ struct MacroSessionTests {
         let count = app == "example.a" && slot == 5 ? 0 : slot
         let stroke = MacroSession.Stroke(
           keyCode: UInt16(kVK_LeftArrow),
-          flags: app == "example.a" ? 0 : CGEventFlags.maskShift.rawValue
+          flags: app == "example.a" ? 0 : CGEventFlags.maskShift.rawValue,
         )
         #expect(controls.steps == Array(repeating: stroke, count: count))
       }
@@ -171,7 +171,7 @@ struct MacroSessionTests {
     let steps: [MacroSession.Step] = [
       .tap(.init(keyCode: UInt16(kVK_Escape), flags: 0)),
       .workflow("fixture"),
-      .tap(other)
+      .tap(other),
     ]
     try record(session, steps)
     var output: [MacroSession.Step] = []

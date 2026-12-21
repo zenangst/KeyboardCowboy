@@ -6,7 +6,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   .init(id: id, frame: CGRect(x: x, y: 420, width: width, height: 100))
 }
 
-@Test func stackCyclesInCapturedOrderAfterRaisesAndWraps() {
+@Test func `stack cycles in captured order after raises and wraps`() {
   let a = stackWindow(1)
   let b = stackWindow(2, x: -280)
   let c = stackWindow(3, x: -260)
@@ -18,7 +18,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: [c, b, a], focusedWindowID: c.id) == a.id)
 }
 
-@Test func stackWrapsPastVerifiedNonKeyOverlaysInBothDirections() {
+@Test func `stack wraps past verified non key overlays in both directions`() {
   let a = stackWindow(1)
   let overlayB = stackWindow(20)
   let b = stackWindow(2)
@@ -36,7 +36,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.target(.next, from: a.id, excluding: [overlayA.id, overlayB.id, b.id, c.id]) == nil)
 }
 
-@Test func stackOnlyIncludesSubstantialDirectOverlapBehindTheAnchor() {
+@Test func `stack only includes substantial direct overlap behind the anchor`() {
   let anchor = stackWindow(1)
   let inFront = stackWindow(2)
   let half = stackWindow(3, x: -250)
@@ -53,7 +53,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
     .id)
 }
 
-@Test func stackSkipsMissingMembersAndReanchorsOnOutsideFocusOrReset() {
+@Test func `stack skips missing members and reanchors on outside focus or reset`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let c = stackWindow(3)
@@ -70,7 +70,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: [a, b, c], focusedWindowID: a.id) == b.id)
 }
 
-@Test func stackReversesFromTheFocusedMemberDespiteRepeatedRaises() {
+@Test func `stack reverses from the focused member despite repeated raises`() {
   var inventory = (1 ... 5).map { stackWindow(CGWindowID($0)) }
   var cycle = WindowFocus.StackCycle()
   var focused: CGWindowID = 1
@@ -95,7 +95,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   step(.previous, expected: 2)
 }
 
-@Test func stackInsertsNewWindowsWithoutMovingSurvivors() {
+@Test func `stack inserts new windows without moving survivors`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let c = stackWindow(3)
@@ -117,7 +117,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: afterClose, focusedWindowID: added.id) == c.id)
 }
 
-@Test func stackUsesTheLiveMemberBehindANewlyFocusedWindowAsTieBreaker() {
+@Test func `stack uses the live member behind A newly focused window as tie breaker`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let c = stackWindow(3)
@@ -133,7 +133,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: live, focusedWindowID: b.id) == c.id)
 }
 
-@Test func stackDropsAMovedMemberAndReinsertsItWithoutReorderingSurvivors() {
+@Test func `stack drops A moved member and reinserts it without reordering survivors`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let c = stackWindow(3)
@@ -150,7 +150,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: [d, b, c, a], focusedWindowID: d.id) == a.id)
 }
 
-@Test func stackAddsAnAlreadyVisibleWindowWhenItMovesIntoOverlap() {
+@Test func `stack adds an already visible window when it moves into overlap`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let outsider = stackWindow(3, x: 500)
@@ -163,7 +163,7 @@ private func stackWindow(_ id: CGWindowID, x: CGFloat = -300, width: CGFloat = 1
   #expect(cycle.select(windows: [entered, b, inFront, a], focusedWindowID: entered.id) == a.id)
 }
 
-@Test func stackRechecksOtherWindowsAgainstTheMovedReference() {
+@Test func `stack rechecks other windows against the moved reference`() {
   let a = stackWindow(1)
   let b = stackWindow(2)
   let c = stackWindow(3, x: 520)

@@ -80,7 +80,7 @@ public extension KeyboardTriggers {
       isRepeat: Bool,
       bundle: String?,
       at time: Duration? = nil,
-      mayBeginHold: Bool = true
+      mayBeginHold: Bool = true,
     ) -> Decision {
       if bundle != lastBundle {
         reset()
@@ -103,15 +103,17 @@ public extension KeyboardTriggers {
     }
 
     private mutating func handleHeld(
-      _ current: Held, _ signature: Signature, isRepeat: Bool, suppressEdge: inout Bool
+      _ current: Held, _ signature: Signature, isRepeat: Bool, suppressEdge: inout Bool,
     ) -> Decision? {
       switch current.phase {
       case .rolledOver:
         held = nil
         // After rollover v3 still looks up the next repeat against the old partial.
         guard isRepeat, case .exact = matcher.matchSequence(
-          [current.root, signature], frontmostBundleIdentifier: lastBundle, enabledModeIDs: []
-        ).decision.match else { return nil }
+          [current.root, signature], frontmostBundleIdentifier: lastBundle, enabledModeIDs: [],
+        )
+        .decision
+        .match else { return nil }
 
         previousExact = true
         return Decision(match: .noMatch, disposition: .suppress)
@@ -152,7 +154,7 @@ public extension KeyboardTriggers {
     }
 
     private mutating func resolve(
-      _ signature: Signature, isRepeat: Bool, at time: Duration?, mayBeginHold: Bool, suppressEdge: Bool
+      _ signature: Signature, isRepeat: Bool, at time: Duration?, mayBeginHold: Bool, suppressEdge: Bool,
     ) -> Decision {
       let (decision, rule) = matchNext(signature)
       switch decision.match {
@@ -163,12 +165,15 @@ public extension KeyboardTriggers {
           held = Held(
             root: signature,
             keepLastPartialMatch: rule?.keepLastPartialMatch == true,
-            phase: .waiting(time + duration)
+            phase: .waiting(time + duration),
           )
         }
       case .exact:
-        if held?.phase == .held, prefix.count == 2 { prefix.removeLast() }
-        else { prefix.removeAll() }
+        if held?.phase == .held, prefix.count == 2 {
+          prefix.removeLast()
+        } else {
+          prefix.removeAll()
+        }
         previousExact = true
         if isRepeat { return .noMatch }
       case .noMatch, .unavailable:

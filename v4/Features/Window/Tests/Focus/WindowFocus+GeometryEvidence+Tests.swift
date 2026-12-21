@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@Test func exactGeometryRequiresSamePIDAndUniqueFramesOnBothSides() {
+@Test func `exact geometry requires same PID and unique frames on both sides`() {
   let left = CGRect(x: -800, y: 40, width: 500, height: 300)
   let right = left.offsetBy(dx: 900, dy: 0)
   let moved = right.offsetBy(dx: 1, dy: 0)
@@ -18,7 +18,7 @@ import Testing
     == [.ambiguous])
 }
 
-@Test func aUniqueCandidateCanStillBeWrongWhenSnapshotsDisagree() {
+@Test func `a unique candidate can still be wrong when snapshots disagree`() {
   let first = CGRect(x: 50, y: 40, width: 500, height: 300)
   let second = first.offsetBy(dx: 100, dy: 0)
   // The two actual windows swapped places between the AX and CG reads.

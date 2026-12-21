@@ -9,19 +9,19 @@ struct LegacyShortcutSummaryTests {
     (#""keyboardShortcuts":[{"key":"P","modifiers":["@","$"]}]"#, "Left Command + Left Shift + P"),
     (
       #""trigger":{"keyboardShortcuts":[{"key":"é","modifiers":["r~"]},{"key":"⇥","modifiers":null}]}"#,
-      "Right Option + é, then Tab"
+      "Right Option + é, then Tab",
     ),
     (
       #"""
       "trigger":{"keyboardShortcuts":{"passthrough":true,"shortcuts":[{"key":"←","modifiers":["fn"]}]}},\#
       "keyboardShortcuts":[{"key":"P"}]
       """#,
-      "Fn + Left Arrow"
+      "Fn + Left Arrow",
     ),
   ])
   func `Original shortcut uses retained v3 labels alongside a native shortcut`(
     fields: String,
-    expected: String
+    expected: String,
   ) async throws {
     var workflow = try await importedWorkflow(fields)
     #expect(workflow.keyboardActivation == nil)
@@ -58,19 +58,8 @@ struct LegacyShortcutSummaryTests {
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     try location.prepareForObservation()
     let legacy = home.appending(path: "legacy.json")
-    let rawModes = #"[{"id":"mode","name":"Example Mode","isEnabled":true}]"#
-    let rawTrigger = #"{"keyboardShortcuts":{"holdDuration":0.5,"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
-    let rawShortcuts = #"[{"key":"P","modifiers":["@"]}]"#
-    let rawCommand = #"""
-    {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window",\#
-    "enabled":true}}}
-    """#
-    let data = Data("""
-    [{"id":"config","name":"Config","userModes":\(rawModes),"groups":[{"id":"group","name":"Group","workflows":[
-      {"id":"workflow","name":"Workflow","trigger":\(rawTrigger),"keyboardShortcuts":\(rawShortcuts),\
-    "commands":[\(rawCommand)]}
-    ]}]}]
-    """.utf8)
+    let archive = LegacyArchive()
+    let data = archive.data
     try data.write(to: legacy, options: .withoutOverwriting)
     let imported = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
     let savedImport = try ConfigurationWriter.saveImport(imported, at: location, approveAll: true)
@@ -78,17 +67,7 @@ struct LegacyShortcutSummaryTests {
     let editor = EditorConfiguration()
     let observer = Task { await editor.watchConfiguration(at: location) }
     defer { observer.cancel() }
-    let deadline = ContinuousClock.now + .seconds(3)
-    while editor.document?.source != savedImport.source, ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(20))
-    }
-    editor.selectWorkflow("workflow")
-    let initial = try #require(editor.selectedWorkflow)
-    #expect(editor.canEditKeyboardShortcut)
-    #expect(!editor.canClearKeyboardShortcut && !editor.canReviewActivation)
-    #expect(initial.keyboardActivation == nil)
-    #expect(LegacyShortcutSummary(workflow: initial) == .chords("Left Command + P"))
-
+    try await checkInitial(editor, savedImport: savedImport)
     let draft = try #require(editor.renameDraft())
     #expect(editor.keyboardShortcutIssue(draft, keyCode: 12, modifiers: []) != nil)
     #expect(editor.keyboardShortcutIssue(draft, keyCode: 12, modifiers: [.control]) == nil)
@@ -104,8 +83,31 @@ struct LegacyShortcutSummaryTests {
     #expect(route.chord.bundleIdentifier == nil && route.chord.modeID == nil && route.excludedBundleIdentifiers.isEmpty)
     #expect(route.chord.consumesInput != true && route.peek == nil)
     #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == true)
-    try expectArchivePreserved()
+    try archive.check(at: location)
+    try await approveAndClear(editor, review: review, location: location)
+    try archive.check(at: location)
+    #expect(try Data(contentsOf: legacy) == data)
 
+    observer.cancel()
+    await observer.value
+  }
+
+  private func checkInitial(_ editor: EditorConfiguration, savedImport: ConfigurationDocument) async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while editor.document?.source != savedImport.source, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    editor.selectWorkflow("workflow")
+    let initial = try #require(editor.selectedWorkflow)
+    #expect(editor.canEditKeyboardShortcut)
+    #expect(!editor.canClearKeyboardShortcut && !editor.canReviewActivation)
+    #expect(initial.keyboardActivation == nil)
+    #expect(LegacyShortcutSummary(workflow: initial) == .chords("Left Command + P"))
+  }
+
+  private func approveAndClear(
+    _ editor: EditorConfiguration, review: EditorConfiguration.ActivationDraft, location: ConfigurationLocation,
+  ) async throws {
     try await editor.approveActivation(review)
     let approved = try #require(editor.selectedWorkflow)
     #expect(editor.keyboardShortcutStatus(for: approved) == nil)
@@ -122,21 +124,33 @@ struct LegacyShortcutSummaryTests {
     let clearedReview = try #require(editor.activationDraft())
     #expect(clearedReview.review.keyboardActivations.isEmpty)
     #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == true)
-    try expectArchivePreserved()
-    #expect(try Data(contentsOf: legacy) == data)
+  }
+}
 
-    observer.cancel()
-    await observer.value
+private struct LegacyArchive {
+  let rawModes = #"[{"id":"mode","name":"Example Mode","isEnabled":true}]"#
+  let rawTrigger = #"{"keyboardShortcuts":{"holdDuration":0.5,"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
+  let rawShortcuts = #"[{"key":"P","modifiers":["@"]}]"#
+  let rawCommand = #"""
+  {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Next Window",\#
+  "enabled":true}}}
+  """#
+  var data: Data { Data("""
+  [{"id":"config","name":"Config","userModes":\(rawModes),"groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"workflow","name":"Workflow","trigger":\(rawTrigger),"keyboardShortcuts":\(rawShortcuts),\
+  "commands":[\(rawCommand)]}
+  ]}]}]
+  """.utf8)
+  }
 
-    func expectArchivePreserved() throws {
-      let saved = try ConfigurationReader.load(from: location.url)
-      let configuration = try #require(saved.configurations.first)
-      let workflow = try #require(configuration.groups.first?.workflows.first)
-      #expect(configuration.userModes?.source == rawModes)
-      #expect(workflow.isEnabled && workflow.trigger?.source == rawTrigger)
-      #expect(workflow.keyboardShortcuts?.source == rawShortcuts)
-      #expect(workflow.commands.map { $0.legacyPayload?.source } == [rawCommand])
-    }
+  func check(at location: ConfigurationLocation) throws {
+    let saved = try ConfigurationReader.load(from: location.url)
+    let configuration = try #require(saved.configurations.first)
+    let workflow = try #require(configuration.groups.first?.workflows.first)
+    #expect(configuration.userModes?.source == rawModes)
+    #expect(workflow.isEnabled && workflow.trigger?.source == rawTrigger)
+    #expect(workflow.keyboardShortcuts?.source == rawShortcuts)
+    #expect(workflow.commands.map { $0.legacyPayload?.source } == [rawCommand])
   }
 }
 

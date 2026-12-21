@@ -6,7 +6,7 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 
 @Test(arguments: [false, true])
-func releaseFollowUpFiresOnceForTheCompletingKey(passthrough: Bool) {
+func `release follow up fires once for the completing key`(passthrough: Bool) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "peek", signature: a, continuation: [b], passthrough: passthrough,
           releaseAfter: .milliseconds(500)),
@@ -23,7 +23,7 @@ func releaseFollowUpFiresOnceForTheCompletingKey(passthrough: Bool) {
 }
 
 @Test(arguments: ["short", "boundary", "clock rollback", "reset", "new press", "untimed release"])
-func cancelledOrIneligibleReleaseDoesNotFireLater(reason: String) {
+func `cancelled or ineligible release does not fire later`(reason: String) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "peek", signature: a, releaseAfter: .milliseconds(500)),
   ])
@@ -42,7 +42,7 @@ func cancelledOrIneligibleReleaseDoesNotFireLater(reason: String) {
   #expect(session.releaseDecision(keyCode: a.keyCode, at: .seconds(2)).match == .noMatch)
 }
 
-@Test func scheduledHoldDoesNotAlsoArmRelease() {
+@Test func `scheduled hold does not also arm release`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "hold", signature: a, holdDuration: .milliseconds(200), releaseAfter: .milliseconds(500)),
   ])

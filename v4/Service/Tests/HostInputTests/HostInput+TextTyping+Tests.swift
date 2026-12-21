@@ -28,7 +28,7 @@ func `lost field or uncertain write never falls back to paste`(writeAttempted: B
 @MainActor
 @Test(arguments: ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"])
 func `keyboard text rejects every newline that typing records as Return before any output`(
-  _ separator: String
+  _ separator: String,
 ) async throws {
   var edges: [TextTyping.KeyEvent] = []
   let typing = TextTyping(lookup: { _, _, _ in nil }, post: { code, event, _ in
@@ -48,7 +48,7 @@ func `insertion alone never authorizes a saved Enter action`(_ mode: Command.Tex
 }
 
 @MainActor
-@Test func hostTypingKeepsReturnLabelsLiteral() async throws {
+@Test func `host typing keeps return labels literal`() async throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let layouts = HostInput.KeyboardLayoutSession(center: NotificationCenter()) { layout }
   var literal = ""
@@ -60,7 +60,7 @@ func `insertion alone never authorizes a saved Enter action`(_ mode: Command.Tex
 }
 
 @MainActor
-@Test func hostTypingAvoidsOptionBindingsForNordicLettersOnUSLayout() async throws {
+@Test func `host typing avoids option bindings for nordic letters on US layout`() async throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let layouts = HostInput.KeyboardLayoutSession(center: NotificationCenter()) { layout }
   var trace: [String] = []
@@ -82,24 +82,24 @@ func `insertion alone never authorizes a saved Enter action`(_ mode: Command.Tex
   ("Swedish", "åäö ÅÄÖ"),
   ("Swedish-Pro", "åäö ÅÄÖ"),
 ])
-func hostTypingResolvesNordicLettersWithoutDeadKeySequences(layoutName: String, sample: String) async throws {
+func `host typing resolves nordic letters without dead key sequences`(layoutName: String, sample: String) async throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.\(layoutName)")
   let layouts = HostInput.KeyboardLayoutSession(center: NotificationCenter()) { layout }
-  var events: [(Int, TextTyping.KeyEvent, TextTyping.Modifiers)] = []
+  var events: [TypedEvent] = []
   let typing = HostInput.textTyping(layouts: layouts) { code, action, modifiers in
-    events.append((code, action, modifiers))
+    events.append(TypedEvent(code: code, action: action, modifiers: modifiers))
   }
   try await typing(.init(input: sample, mode: .typing))
 
   let letters = [kVK_ANSI_LeftBracket, kVK_ANSI_Quote, kVK_ANSI_Semicolon]
   let codes = letters + [kVK_Space] + letters
-  #expect(events.map(\.0) == codes.flatMap { [$0, $0] })
-  #expect(events.map(\.1) == codes.flatMap { _ in [TextTyping.KeyEvent.down, .up] })
-  #expect(events.map(\.2) == Array(repeating: [], count: 8) + Array(repeating: .shift, count: 6))
+  #expect(events.map(\.code) == codes.flatMap { [$0, $0] })
+  #expect(events.map(\.action) == codes.flatMap { _ in [TextTyping.KeyEvent.down, .up] })
+  #expect(events.map(\.modifiers) == Array(repeating: [], count: 8) + Array(repeating: .shift, count: 6))
 }
 
 @MainActor
-@Test func hostTypingUsesOneLayoutPerCommandAndPicksUpRefreshOnTheNextCommand() async throws {
+@Test func `host typing uses one layout per command and picks up refresh on the next command`() async throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   let center = NotificationCenter()
@@ -109,9 +109,9 @@ func hostTypingResolvesNordicLettersWithoutDeadKeySequences(layoutName: String, 
     loads += 1
     return next
   }
-  var events: [(Int, TextTyping.KeyEvent, TextTyping.Modifiers)] = []
+  var events: [TypedEvent] = []
   let typing = HostInput.textTyping(layouts: layouts) { code, action, modifiers in
-    events.append((code, action, modifiers))
+    events.append(TypedEvent(code: code, action: action, modifiers: modifiers))
     if events.count == 1 {
       next = french
       center.post(name: HostInput.KeyboardLayoutSession.sourceChanged, object: nil)
@@ -121,14 +121,14 @@ func hostTypingResolvesNordicLettersWithoutDeadKeySequences(layoutName: String, 
   try await typing(.init(input: "Aé ", mode: .typing))
 
   let codes = [kVK_ANSI_A, kVK_ANSI_A, kVK_ANSI_Q, kVK_ANSI_2, kVK_Space]
-  #expect(events.map(\.0) == codes.flatMap { [$0, $0] })
-  #expect(events.map(\.1) == codes.flatMap { _ in [TextTyping.KeyEvent.down, .up] })
-  #expect(events.map(\.2) == [[], [], [], [], .shift, .shift, [], [], [], []])
+  #expect(events.map(\.code) == codes.flatMap { [$0, $0] })
+  #expect(events.map(\.action) == codes.flatMap { _ in [TextTyping.KeyEvent.down, .up] })
+  #expect(events.map(\.modifiers) == [[], [], [], [], .shift, .shift, [], [], [], []])
   #expect(loads == 2)
 }
 
 @MainActor
-@Test func hostTypingDoesNotPostWithoutALayout() async throws {
+@Test func `host typing does not post without A layout`() async throws {
   let layouts = HostInput.KeyboardLayoutSession(center: NotificationCenter()) {
     throw KeyCodeSystem.LookupError.layoutUnavailable
   }
@@ -140,4 +140,10 @@ func hostTypingResolvesNordicLettersWithoutDeadKeySequences(layoutName: String, 
     try await typing(.init(input: "a", mode: .typing, actions: [.insertEnter]))
   }
   try await HostInput.textTyping(using: nil, layouts: layouts)(.init(input: "a", mode: .typing))
+}
+
+private struct TypedEvent {
+  let code: Int
+  let action: TextTyping.KeyEvent
+  let modifiers: TextTyping.Modifiers
 }

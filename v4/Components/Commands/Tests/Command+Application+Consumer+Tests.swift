@@ -2,7 +2,7 @@ import Commands
 import Foundation
 import Testing
 
-@Test func applicationCommandSavedFixtureRoundTripsAndCopies() throws {
+@Test func `application command saved fixture round trips and copies`() throws {
   let fixture = #"""
   {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","displayName":"Custom Editor",\#
   "path":"/Applications/Editor.app"},"action":"peek","modifiers":["waitForAppToLaunch","onlyIfNotRunning","hidden",\#
@@ -33,7 +33,7 @@ import Testing
   #expect(copy == expected)
 }
 
-@Test func retiredStageModifierMigratesWithoutMaskingUnknownValues() throws {
+@Test func `retired stage modifier migrates without masking unknown values`() throws {
   let template = #"""
   {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},\#
   "action":"open","modifiers":MODIFIERS,"meta":{"id":"saved-command","name":"Editor","enabled":true}}
@@ -57,7 +57,7 @@ import Testing
   #expect(!Command.Application.Modifier.allCases.map(\.rawValue).contains("addToStage"))
 }
 
-@Test func applicationCommandPreservesActionRawValuesAndMissingModifiers() throws {
+@Test func `application command preserves action raw values and missing modifiers`() throws {
   for rawValue in ["open", "close", "hide", "unhide", "peek"] {
     let fixture = #"""
     {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor",\#

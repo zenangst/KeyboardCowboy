@@ -38,7 +38,7 @@ struct ServiceRepeatLastTests {
       return true
     }, openEditor: { Issue.record("Unexpected editor launch") })
     defer { runner.stop() }
-    runner.loadConfiguration(try await ConfigurationWriter.prepareActivationApproval(in: document).document)
+    try await runner.loadConfiguration(ConfigurationWriter.prepareActivationApproval(in: document).document)
     let pid = app.processIdentifier
     #expect(try await runner.run("open") == .succeeded)
     #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
@@ -109,7 +109,7 @@ struct ServiceRepeatLastTests {
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
       try await runner.run(
         "repeat",
-        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated")
+        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
       )
     }
     // This action schedules but has no predecessor because the history monitor was not started.
@@ -130,7 +130,7 @@ struct ServiceRepeatLastTests {
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
       try await runner.run(
         "open",
-        origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated")
+        origin: .applicationTrigger(bundleIdentifier: "com.example.repeat-last-test", context: "activated"),
       )
     }
     #expect(try await runner.run("repeat") == .noOp)
@@ -169,7 +169,7 @@ struct ServiceRepeatLastTests {
     await #expect(throws: ServiceIPC.Failure.workflowsPaused) {
       try await runner.run(
         "open",
-        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated")
+        origin: .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
       )
     }
     try await Task.detached { () throws in
@@ -189,7 +189,9 @@ struct ServiceRepeatLastTests {
     #expect(try await runner.run("repeat") == .succeeded)
     #expect(opens == 4)
   }
+}
 
+extension ServiceRepeatLastTests {
   @Test func `selection captured after a focus switch cannot schedule or replace history`() async throws {
     let document = try await ConfigurationWriter.prepareEdit(in: snapshot()) { file in
       let open = Command.Open(path: "$SELECTED_TEXT", meta: .init(id: "open"))
@@ -277,7 +279,7 @@ struct ServiceRepeatLastTests {
   @Test(arguments: [false, true], [false, true])
   func `pausing during context capture rejects the pending run`(
     replaying: Bool,
-    resumeBeforeCaptureEnds: Bool
+    resumeBeforeCaptureEnds: Bool,
   ) async throws {
     let (captureStarted, started) = AsyncStream<Void>.makeStream()
     let (captureRelease, release) = AsyncStream<Void>.makeStream()

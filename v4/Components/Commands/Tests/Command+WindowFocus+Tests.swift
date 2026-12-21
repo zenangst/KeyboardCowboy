@@ -16,7 +16,7 @@ private struct WindowFocusEnvelope: Codable {
   "moveFocusToNextWindowGlobal", "moveFocusToPreviousWindowGlobal",
   "cycleWindowStack", "moveFocusToPreviousWindowInStack",
 ])
-func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
+func `window focus round trips persisted kind and metadata`(_ kind: String) throws {
   let fixture = Data("""
   {"windowFocusCommand":{"kind":"\(kind)","meta":{"id":"focus-id","name":"Focus","enabled":false,
     "delay":1.25,"notification":"capsule","variableName":"output"}}}
@@ -31,21 +31,21 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
     name: "Focus",
     isEnabled: false,
     notification: .capsule,
-    variableName: "output"
+    variableName: "output",
   ))
   let encoder = JSONEncoder()
   encoder.outputFormatting = .sortedKeys
   let expected = try JSONSerialization.data(
     withJSONObject: JSONSerialization.jsonObject(with: fixture),
-    options: .sortedKeys
+    options: .sortedKeys,
   )
   #expect(try encoder.encode(envelope) == expected)
 }
 
-@Test func copyingWindowStackCommandPreservesKindAndAssignsNewID() {
+@Test func `copying window stack command preserves kind and assigns new ID`() {
   let command = Command.WindowFocus(
     kind: .moveFocusToNextWindowInStack,
-    meta: .init(id: "original", name: "Cycle Window Stack")
+    meta: .init(id: "original", name: "Cycle Window Stack"),
   )
   let copy = command.copy()
   #expect(copy.kind == .moveFocusToNextWindowInStack)
@@ -53,7 +53,7 @@ func windowFocusRoundTripsPersistedKindAndMetadata(_ kind: String) throws {
   #expect(copy.id != command.id)
 }
 
-@Test func currentSpaceCycleUsesTheLegacyGlobalKindsNotTheStageManagerKinds() {
+@Test func `current space cycle uses the legacy global kinds not the stage manager kinds`() {
   typealias Kind = Command.WindowFocus.Kind
   #expect(Kind.moveFocusToNextWindowGlobal.cycleAction == .nextInSpace)
   #expect(Kind.moveFocusToPreviousWindowGlobal.cycleAction == .previousInSpace)

@@ -9,20 +9,19 @@ extension Operation {
 
     init(_ env: RuntimeEnvironment.Mode) {
       self.env = env
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
     }
 
     @discardableResult
     func callAsFunction(
       _ bundleIdentifier: ApplicationSystem.BundleIdentifier,
-      snapshot _: UserSpace.Snapshot
+      snapshot _: UserSpace.Snapshot,
     ) async -> Bool {
-      guard !Task.isCancelled else { return false }
-      guard workspace.frontmostApplication?.bundleIdentifier != bundleIdentifier else { return false }
-      guard let application = ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env) else {
-        return false
-      }
-      guard !Task.isCancelled else { return false }
+      guard !Task.isCancelled, workspace.frontmostApplication?.bundleIdentifier != bundleIdentifier,
+            let application = ApplicationSystem.RunningApplication.application(
+              with: bundleIdentifier,
+              env: env,
+            ), !Task.isCancelled else { return false }
 
       return application.unhide()
     }

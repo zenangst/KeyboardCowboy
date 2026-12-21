@@ -17,8 +17,8 @@ public extension Shortcuts {
     public init() { environment = .production }
 
     #if DEBUG
-    private init(environment: RuntimeEnvironment.Mode) { self.environment = environment }
-    static func testing() -> Self { Self(environment: .testing) }
+      private init(environment: RuntimeEnvironment.Mode) { self.environment = environment }
+      static func testing() -> Self { Self(environment: .testing) }
     #endif
 
     /// Concurrent refreshes share one CLI invocation. Failures leave `entries` unchanged.
@@ -45,7 +45,8 @@ public extension Shortcuts {
       var seen: Set<UUID> = []
       let parsed = try listing.split(separator: "\n").compactMap { line -> Entry? in
         guard line.hasSuffix(")"), let separator = line.range(of: " (", options: .backwards),
-              let id = UUID(uuidString: String(line[separator.upperBound...].dropLast())) else {
+              let id = UUID(uuidString: String(line[separator.upperBound...].dropLast()))
+        else {
           throw CatalogError.invalidListing
         }
         guard seen.insert(id).inserted else { return nil }

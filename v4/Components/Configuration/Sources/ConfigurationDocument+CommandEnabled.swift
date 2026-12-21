@@ -45,56 +45,80 @@ extension ConfigurationDocument.CommandRow.Content {
   }
 
   func enablingMetadata() -> Self {
-    guard commandMetadata?.isEnabled == false else { return self }
+    guard var metadata = commandMetadata, metadata.isEnabled == false else { return self }
 
-    func enable(_ metadata: Command.Metadata) -> Command.Metadata {
-      var metadata = metadata
-      metadata.isEnabled = true
-      return metadata
+    metadata.isEnabled = true
+    return replacingMetadata(metadata)
+  }
+
+  func replacingMetadata(_ metadata: Command.Metadata) -> Self {
+    MetadataEdit(metadata: metadata).apply(to: self)
+  }
+
+  private struct MetadataEdit {
+    typealias Content = ConfigurationDocument.CommandRow.Content
+    let metadata: Command.Metadata
+    func update<C: Command.MetaDataProviding>(_ command: C) -> C {
+      var copy = command
+      copy.meta = metadata
+      return copy
     }
 
-    func enable<C: Command.MetaDataProviding>(_ command: C) -> C {
-      var command = command
-      command.meta = enable(command.meta)
-      return command
-    }
-
-    return switch self {
-    case let .windowFocus(command): .windowFocus(enable(command))
-    case let .windowTiling(command): .windowTiling(enable(command))
-    case let .windowManagement(command): .windowManagement(enable(command))
-    case let .windowTidy(command): .windowTidy(enable(command))
-    case let .windowSystem(command): .windowSystem(enable(command))
-    case let .navigation(action, metadata): .navigation(action, metadata: enable(metadata))
-    case let .dock(action, metadata): .dock(action, metadata: enable(metadata))
-    case let .showNotificationCenter(metadata): .showNotificationCenter(enable(metadata))
-    case let .dismissNotification(metadata): .dismissNotification(enable(metadata))
-    case let .openNotification(metadata): .openNotification(enable(metadata))
-    case let .openNotificationDetails(metadata): .openNotificationDetails(enable(metadata))
-    case let .inputSource(command): .inputSource(enable(command))
-    case let .keyboardSequence(command): .keyboardSequence(enable(command))
-    case let .open(command): .open(enable(command))
-    case let .application(command): .application(enable(command))
-    case let .appFocus(command): .appFocus(enable(command))
-    case let .text(command):
-      switch command.kind {
-      case let .insertText(insertion): .text(.init(kind: .insertText(enable(insertion))))
+    func apply(to content: Content) -> Content {
+      switch content {
+      case let .windowFocus(command): .windowFocus(update(command))
+      case let .windowTiling(command): .windowTiling(update(command))
+      case let .windowManagement(command): .windowManagement(update(command))
+      case let .windowTidy(command): .windowTidy(update(command))
+      case let .windowSystem(command): .windowSystem(update(command))
+      case let .inputSource(command): .inputSource(update(command))
+      case let .keyboardSequence(command): .keyboardSequence(update(command))
+      default: application(to: content)
       }
-    case let .shortcut(command): .shortcut(enable(command))
-    case let .script(command): .script(enable(command))
-    case let .mouse(command): .mouse(enable(command))
-    case let .menuBar(command): .menuBar(enable(command))
-    case let .uiElement(command): .uiElement(enable(command))
-    case let .activateLastApplication(metadata): .activateLastApplication(enable(metadata))
-    case let .legacyUserMode(action, modeID, metadata): .legacyUserMode(
-        action,
-        modeID: modeID,
-        metadata: enable(metadata)
-      )
-    case let .repeatLastWorkflow(metadata): .repeatLastWorkflow(enable(metadata))
-    case let .runWorkflow(command): .runWorkflow(enable(command))
-    case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
-      self
+    }
+
+    func application(to content: Content) -> Content {
+      switch content {
+      case let .open(command): .open(update(command))
+      case let .application(command): .application(update(command))
+      case let .appFocus(command): .appFocus(update(command))
+      case let .text(command):
+        switch command.kind {
+        case let .insertText(insertion): .text(.init(kind: .insertText(update(insertion))))
+        }
+      case let .shortcut(command): .shortcut(update(command))
+      case let .script(command): .script(update(command))
+      case let .mouse(command): .mouse(update(command))
+      default: interaction(to: content)
+      }
+    }
+
+    func interaction(to content: Content) -> Content {
+      switch content {
+      case let .menuBar(command): .menuBar(update(command))
+      case let .uiElement(command): .uiElement(update(command))
+      case .activateLastApplication: .activateLastApplication(metadata)
+      case let .legacyUserMode(action, modeID, _): .legacyUserMode(
+          action,
+          modeID: modeID,
+          metadata: metadata,
+        )
+      case .repeatLastWorkflow: .repeatLastWorkflow(metadata)
+      case let .runWorkflow(command): .runWorkflow(update(command))
+      default: system(to: content)
+      }
+    }
+
+    func system(to content: Content) -> Content {
+      switch content {
+      case let .navigation(action, _): .navigation(action, metadata: metadata)
+      case let .dock(action, _): .dock(action, metadata: metadata)
+      case .showNotificationCenter: .showNotificationCenter(metadata)
+      case .dismissNotification: .dismissNotification(metadata)
+      case .openNotification: .openNotification(metadata)
+      case .openNotificationDetails: .openNotificationDetails(metadata)
+      default: content
+      }
     }
   }
 }

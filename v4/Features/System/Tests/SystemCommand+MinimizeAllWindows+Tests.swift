@@ -5,7 +5,7 @@ import UserSpace
 
 private typealias MinimizeAllWindows = SystemFeature.Operation.MinimizeAllWindows
 
-@Test @MainActor func minimizeAllUsesSnapshotOrderAndDeduplicatesCatalogApps() async throws {
+@Test @MainActor func `minimize all uses snapshot order and deduplicates catalog apps`() async throws {
   var pressed: [Int32] = []
   let operation = MinimizeAllWindows(
     windowOwners: { Issue.record("Unexpected live window query"); return [] },
@@ -21,7 +21,7 @@ private typealias MinimizeAllWindows = SystemFeature.Operation.MinimizeAllWindow
   #expect(pressed == [3, 1])
 }
 
-@Test @MainActor func minimizeAllUsesLiveOwnersOnlyWhenSnapshotIsAbsent() async throws {
+@Test @MainActor func `minimize all uses live owners only when snapshot is absent`() async throws {
   var reads = 0
   var pressed: [Int32] = []
   let operation = MinimizeAllWindows(
@@ -44,7 +44,7 @@ private enum MinimizeFailure: Error {
 }
 
 @Test(arguments: [true, false])
-@MainActor func minimizeAllDoesNotPressLaterAppsAfterFailureOrCancellation(cancel: Bool) async {
+@MainActor func `minimize all does not press later apps after failure or cancellation`(cancel: Bool) async {
   var pressed: [Int32] = []
   let operation = MinimizeAllWindows(
     windowOwners: { ["A", "B"] },
@@ -68,7 +68,7 @@ private enum MinimizeFailure: Error {
   #expect(pressed == [1])
 }
 
-@Test @MainActor func dispatchesMinimizeAllOpenWindowsWithSnapshotOwners() async throws {
+@Test @MainActor func `dispatches minimize all open windows with snapshot owners`() async throws {
   let action = try JSONDecoder().decode(SystemCommand.Action.self, from: Data(#""minimizeAllOpenWindows""#.utf8))
   var requests: [[String]?] = []
   let executor = SystemCommand.Executor(

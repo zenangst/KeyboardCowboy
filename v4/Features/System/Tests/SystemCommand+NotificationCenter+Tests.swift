@@ -21,7 +21,7 @@ private func notificationExecutor(
   )
 }
 
-@Test @MainActor func notificationCenterRunsTheToggleScriptWithLegacyFallback() async throws {
+@Test @MainActor func `notification center runs the toggle script with legacy fallback`() async throws {
   let data = Data(#""showNotificationCenter""#.utf8)
   let action = try JSONDecoder().decode(SystemCommand.Action.self, from: data)
   var requests: [ScriptRequest] = []
@@ -36,7 +36,7 @@ private func notificationExecutor(
   let request = try #require(requests.first)
   #expect(requests.count == 1)
   #expect(request.id == "showNotificationCenter")
-  guard case .appleScript(.regular) = request.kind, case .inline(let source) = request.source else {
+  guard case .appleScript(.regular) = request.kind, case let .inline(source) = request.source else {
     Issue.record("Expected regular inline AppleScript")
     return
   }
@@ -56,14 +56,14 @@ private enum ScriptFailure: Error {
   case denied
 }
 
-@Test @MainActor func notificationCenterPropagatesScriptFailure() async {
+@Test @MainActor func `notification center propagates script failure`() async {
   let executor = notificationExecutor { _ in throw ScriptFailure.denied }
   await #expect(throws: ScriptFailure.denied) {
     try await executor.run(.showNotificationCenter)
   }
 }
 
-@Test @MainActor func notificationCenterDoesNotInvokeScriptsWhenPrecancelled() async {
+@Test @MainActor func `notification center does not invoke scripts when precancelled`() async {
   let executor = notificationExecutor { _ in
     Issue.record("Unexpected script execution")
     return nil
@@ -76,10 +76,11 @@ private enum ScriptFailure: Error {
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SYSTEM_NOTIFICATION_SMOKE"] == "1"))
-@MainActor func liveShowNotificationCenter() async throws {
+@MainActor func `live show notification center`() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before the Notification Center probe.")
   let center = try #require(NSRunningApplication
-    .runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first)
+    .runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
+    .first)
   let app = AXUIElementCreateApplication(center.processIdentifier)
 
   func panelIsExpanded() throws -> Bool {

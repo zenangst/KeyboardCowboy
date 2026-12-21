@@ -30,8 +30,8 @@ public extension ConfigurationFile {
         )
       }
     } else {
-      if workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled,
-         case let .uiElement(command) = row.content, command.isValid {
+      let row = workflow.commands.count == 1 ? workflow.commands.first : nil
+      if let row, row.isEffectivelyEnabled, case let .uiElement(command) = row.content, command.isValid {
         throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
       }
 
@@ -39,7 +39,7 @@ public extension ConfigurationFile {
       let command = Command.Script(
         kind: .appleScript(variant: .regular),
         source: .inline(source),
-        meta: .init(name: name)
+        meta: .init(name: name),
       )
       try editWorkflow(at: address) {
         $0.commands.append(.init(

@@ -10,7 +10,7 @@ struct XcodeChainSimulationTests {
       case "Settings…": .menuBar(.init(tokens: [.menuItem(name: "Xcode"), .menuItem(name: value)]))
       case "close": .keyboardSequence(.init(
           layoutPlayback: .init(keys: [.init(label: "w", modifiers: [.command])], iterations: 1),
-          meta: .init()
+          meta: .init(),
         ))
       case "General": .uiElement(.init(role: .staticText, property: .value, value: value, meta: .init()))
       default: .uiElement(.init(property: value == "Comment" ? .title : .description, value: value, meta: .init()))
@@ -22,7 +22,7 @@ struct XcodeChainSimulationTests {
       name: "",
       isEnabled: true,
       commands: rows,
-      execution: values.first == "Settings…" ? "serial" : "concurrent"
+      execution: values.first == "Settings…" ? "serial" : "concurrent",
     )
   }
 
@@ -50,7 +50,7 @@ struct XcodeChainSimulationTests {
       "missingClose",
       "otherClose",
       "staleClose"
-    ]
+    ],
   )
   func `settings owner selection and restoration are independently checked`(_ choice: String, _ fault: String) {
     let values = ["Settings…", "General", choice, "close"]
@@ -90,7 +90,7 @@ struct XcodeChainSimulationTests {
       "wrongReview",
       "wrongProperty",
       "notAmended"
-    ]
+    ],
   )
   func `repository actions require exact state after every press including amend`(_ values: [String], _ fault: String) {
     let (done, trace) = XcodeChainFixture.run(workflow(values), expected: values, fault: fault)

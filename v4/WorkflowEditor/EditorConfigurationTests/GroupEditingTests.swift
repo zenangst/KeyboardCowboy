@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import WorkflowEditor
 
-private let source = Data(#"""
+private let sourceJSON = #"""
 {
   "schemaVersion": 1,
   "requiresActivationReview": false,
@@ -19,9 +19,10 @@ private let source = Data(#"""
     ]}
   ]
 }
-"""#.utf8)
+"""#
+private let source = Data(sourceJSON.utf8)
 
-private let renamedSource = Data(String(decoding: source, as: UTF8.self)
+private let renamedSource = Data(sourceJSON
   .replacingOccurrences(of: #""Original""#, with: #""Renamed""#)
   .utf8)
 
@@ -75,7 +76,7 @@ private let renamedSource = Data(String(decoding: source, as: UTF8.self)
 
 @Test(arguments: [false, true])
 @MainActor func `group actions require an editable owned snapshot`(isOverride: Bool) async throws {
-  let unsupported = Data(String(decoding: source, as: UTF8.self)
+  let unsupported = Data(sourceJSON
     .replacingOccurrences(of: #""schemaVersion": 1"#, with: #""schemaVersion": 1, "unknown": true"#)
     .utf8)
   let bytes = isOverride ? source : unsupported

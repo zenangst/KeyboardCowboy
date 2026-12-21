@@ -11,7 +11,7 @@ private let displays = [
 ]
 
 @Test(arguments: Search.Direction.allCases)
-func twoWindowToggleUsesExactIdentityInEitherDirectionAcrossDisplays(
+func `two window toggle uses exact identity in either direction across displays`(
   direction: WindowFocus.DirectionalSearch.Direction,
 ) throws {
   for (anchor, target) in [(left, right), (right, left)] {
@@ -22,10 +22,11 @@ func twoWindowToggleUsesExactIdentityInEitherDirectionAcrossDisplays(
         resolved.append(candidate.id)
         return candidate.id
       },
-    ) { _ in
-      Issue.record("The verified toggle should not probe")
-      return nil
-    }
+      hitAt: { _ in
+        Issue.record("The verified toggle should not probe")
+        return nil
+      },
+    )
     #expect(resolved == [target.id])
     #expect(match?.windowID == target.id)
     #expect(match?.direction == direction)
@@ -34,17 +35,18 @@ func twoWindowToggleUsesExactIdentityInEitherDirectionAcrossDisplays(
 }
 
 @Test(arguments: [nil, 1, 999] as [CGWindowID?])
-func unavailableOrMismatchedToggleIdentityFallsBackToTheDirectionalProbe(resolvedID: CGWindowID?) throws {
+func `unavailable or mismatched toggle identity falls back to the directional probe`(resolvedID: CGWindowID?) throws {
   let target = Search.Window(id: 2, frame: CGRect(x: -950, y: 100, width: 400, height: 250))
   let display = CGRect(x: -1100, y: 0, width: 1100, height: 600)
   var probes: [CGPoint] = []
   let match = try Search.select(
     from: left, windows: [left, target], direction: .left, visibleFrames: [display],
     resolveAXIdentity: { _ in resolvedID },
-  ) { point in
-    probes.append(point)
-    return target.frame.contains(point) ? target.id : nil
-  }
+    hitAt: { point in
+      probes.append(point)
+      return target.frame.contains(point) ? target.id : nil
+    },
+  )
   #expect(probes == [.init(x: -525, y: 125), .init(x: -575, y: 125)])
   #expect(match?.windowID == target.id)
   #expect(match?.branch == .directHit)
@@ -52,11 +54,12 @@ func unavailableOrMismatchedToggleIdentityFallsBackToTheDirectionalProbe(resolve
   let miss = try Search.select(
     from: left, windows: [left, target], direction: .left, visibleFrames: [display],
     resolveAXIdentity: { _ in resolvedID },
-  ) { _ in nil }
+    hitAt: { _ in nil },
+  )
   #expect(miss == nil)
 }
 
-@Test func resolverIsNotUsedWithoutASingleAlternative() throws {
+@Test func `resolver is not used without A single alternative`() throws {
   let third = Search.Window(id: 3, frame: CGRect(x: -500, y: 0, width: 500, height: 600))
   for inventory in [[left], [left, right, third]] {
     let match = try Search.select(
@@ -65,34 +68,47 @@ func unavailableOrMismatchedToggleIdentityFallsBackToTheDirectionalProbe(resolve
         Issue.record("Only the two-window path should resolve by ID")
         return right.id
       },
-    ) { _ in third.id }
+      hitAt: { _ in third.id },
+    )
     #expect(match?.windowID == (inventory.count == 1 ? nil : third.id))
     #expect(match?.branch == (inventory.count == 1 ? nil : .directHit))
   }
 }
 
-@Test func cancellationDuringToggleResolutionDoesNotSelectOrProbe() async {
+@Test func `cancellation during toggle resolution does not select or probe`() async {
   let task = Task {
-    try Search.select(from: left, windows: [left, right], direction: .right, visibleFrames: displays,
-                      resolveAXIdentity: { candidate in
-                        withUnsafeCurrentTask { $0?.cancel() }
-                        return candidate.id
-                      }) { _ in
-      Issue.record("Cancelled selection must not probe")
-      return nil
-    }
+    try Search.select(
+      from: left,
+      windows: [left, right],
+      direction: .right,
+      visibleFrames: displays,
+      resolveAXIdentity: { candidate in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return candidate.id
+      },
+      hitAt: { _ in
+        Issue.record("Cancelled selection must not probe")
+        return nil
+      },
+    )
   }
   await #expect(throws: CancellationError.self) { try await task.value }
 }
 
-@Test func directionalSearchPropagatesResolverErrorsWithoutProbing() {
+@Test func `directional search propagates resolver errors without probing`() {
   enum ResolutionError: Error { case unavailable }
 
   #expect(throws: ResolutionError.unavailable) {
-    try Search.select(from: left, windows: [left, right], direction: .right, visibleFrames: displays,
-                      resolveAXIdentity: { _ in throw ResolutionError.unavailable }) { _ in
-      Issue.record("A resolver error must not be swallowed")
-      return nil
-    }
+    try Search.select(
+      from: left,
+      windows: [left, right],
+      direction: .right,
+      visibleFrames: displays,
+      resolveAXIdentity: { _ in throw ResolutionError.unavailable },
+      hitAt: { _ in
+        Issue.record("A resolver error must not be swallowed")
+        return nil
+      },
+    )
   }
 }

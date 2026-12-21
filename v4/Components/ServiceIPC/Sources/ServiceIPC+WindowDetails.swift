@@ -13,13 +13,19 @@ public extension ServiceIPC {
       case (.displayID, .null): true
       case (.displayID, _): value.unsignedInteger.flatMap(UInt32.init(exactly:)) != nil
       case let (.pid, .integer(pid)): pid > 0 && Int32(exactly: pid) != nil
-      case (.layer, .integer), (.app, .string), (.isOnScreen, .bool): true
       case let (.frame, .frame(frame)): frame.isValid
+      case let (.alpha, .integer(alpha)): (0 ... 1).contains(alpha)
+      case let (.alpha, .number(alpha)): (0 ... 1).contains(alpha)
+      default: acceptsOptionalOrScalar(value)
+      }
+    }
+
+    private func acceptsOptionalOrScalar(_ value: WindowDetails.Value) -> Bool {
+      switch (self, value) {
+      case (.layer, .integer), (.app, .string), (.isOnScreen, .bool): true
       case (.bundleID, .string), (.role, .string), (.subrole, .string), (.title, .string): true
       case (.isAppHidden, .bool), (.isMinimized, .bool), (.spaceIDs, .spaceIDs): true
       case (.canMove, .bool), (.canMove, .null), (.canResize, .bool), (.canResize, .null): true
-      case let (.alpha, .integer(alpha)): (0 ... 1).contains(alpha)
-      case let (.alpha, .number(alpha)): (0 ... 1).contains(alpha)
       case (.bundleID, .null), (.spaceIDs, .null), (.alpha, .null), (.isAppHidden, .null),
            (.isMinimized, .null), (.role, .null), (.subrole, .null), (.title, .null): true
       default: false
@@ -40,18 +46,26 @@ public extension ServiceIPC {
 
       public init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
-        if value.decodeNil() { self = .null }
-        else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
-        else if let string = try? value.decode(String.self) { self = .string(string) }
-        else if let integer = try? value.decode(Int64.self) { self = .integer(integer) }
-        else if let unsigned = try? value.decode(UInt64.self) { self = .unsigned(unsigned) }
-        else if let number = try? value.decode(Double.self) { self = .number(number) }
-        else if let ids = try? value.decode([UInt64].self) { self = .spaceIDs(ids) }
-        else if let frame = try? value.decode([String: Double].self), frame.count == 4,
-                let x = frame["x"], let y = frame["y"], let width = frame["width"], let height = frame["height"] {
-          self = .frame(.init(x: x, y: y, width: width, height: height))
+        if value.decodeNil() { self = .null } else if let bool = try? value.decode(Bool.self) {
+          self = .bool(bool)
+        } else if let string = try? value.decode(String.self) {
+          self = .string(string)
+        } else if let integer = try? value.decode(Int64.self) {
+          self = .integer(integer)
+        } else if let unsigned = try? value.decode(UInt64.self) {
+          self = .unsigned(unsigned)
+        } else if let number = try? value.decode(Double.self) {
+          self = .number(number)
+        } else if let ids = try? value.decode([UInt64].self) {
+          self = .spaceIDs(ids)
         } else {
-          throw DecodingError.dataCorruptedError(in: value, debugDescription: "Invalid projected window field value")
+          guard let frame = try? value.decode([String: Double].self), frame.count == 4,
+                let x = frame["x"], let y = frame["y"], let width = frame["width"], let height = frame["height"]
+          else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Invalid projected window field value")
+          }
+
+          self = .frame(.init(x: x, y: y, width: width, height: height))
         }
       }
 

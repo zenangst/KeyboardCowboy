@@ -35,18 +35,22 @@ public extension Application {
       willExecute: (@Sendable (Command.Application) async -> Void)? = nil,
       selfApplication: SelfApplicationHandler? = nil,
       peekRelease: (@Sendable (Command.Application) async -> PeekReleaseAction)? = nil,
-      sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+      sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    ) {
       self.init(env, wait: Operation.Wait(env, sleep: sleep), windowOwnerNames: windowOwnerNames,
                 willExecute: willExecute, selfApplication: selfApplication, peekRelease: peekRelease)
     }
 
-    init(_ env: RuntimeEnvironment.Mode, wait: Operation.Wait,
-         windowOwnerNames: (@Sendable () async -> [String])? = nil,
-         willExecute: (@Sendable (Command.Application) async -> Void)? = nil,
-         selfApplication: SelfApplicationHandler? = nil,
-         peekRelease: (@Sendable (Command.Application) async -> PeekReleaseAction)? = nil) {
+    init(
+      _ env: RuntimeEnvironment.Mode,
+      wait: Operation.Wait,
+      windowOwnerNames: (@Sendable () async -> [String])? = nil,
+      willExecute: (@Sendable (Command.Application) async -> Void)? = nil,
+      selfApplication: SelfApplicationHandler? = nil,
+      peekRelease: (@Sendable (Command.Application) async -> PeekReleaseAction)? = nil,
+    ) {
       self.env = env
-      self.operation = Operations(
+      operation = Operations(
         activate: Operation.Activate(env),
         bringToFront: Operation.BringToFront(env),
         close: Operation.Close(env),
@@ -55,22 +59,23 @@ public extension Application {
         unhide: Operation.Unhide(env),
         wait: wait,
       )
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
       self.windowOwnerNames = windowOwnerNames
       self.willExecute = willExecute
       self.selfApplication = selfApplication
       self.peekRelease = peekRelease
     }
 
-    @discardableResult
     /// Execution cooperatively respects task cancellation; callers control task ownership.
     /// The only-if-not-running guard is evaluated on every call, including peek
     /// releases, matching the legacy runner. Hosts must serialize a peek release
     /// after its press execution to prevent a late launch overriding the release.
+    @discardableResult
     public func execute(
       _ command: Command.Application,
       cgEventType: CGEventType?,
-      snapshot: UserSpace.Snapshot) async throws -> UserSpace.Snapshot {
+      snapshot: UserSpace.Snapshot,
+    ) async throws -> UserSpace.Snapshot {
       try Task.checkCancellation()
       await willExecute?(command)
       try Task.checkCancellation()
@@ -103,28 +108,33 @@ public extension Application {
       case .peek:
         guard let cgEventType else { return snapshot }
 
-        switch cgEventType {
-        case .keyUp:
-          let releaseAction = await peekRelease?(command) ?? .hide
-          try Task.checkCancellation()
-          switch releaseAction {
-          case .hide:
-            await operation.hide(bundleIdentifier, snapshot: snapshot)
-          case .open(let previous):
-            try await open(previous)
-          case .none:
-            break
-          }
-        case .keyDown:
-          try await open(command)
-        default: break
-        }
+        try await executePeek(command, bundleIdentifier: bundleIdentifier, snapshot: snapshot, cgEventType: cgEventType)
       }
       try Task.checkCancellation()
       return snapshot
     }
 
     // MARK: Private methods
+
+    private func executePeek(
+      _ command: Command.Application,
+      bundleIdentifier: ApplicationSystem.BundleIdentifier,
+      snapshot: UserSpace.Snapshot,
+      cgEventType: CGEventType,
+    ) async throws {
+      switch cgEventType {
+      case .keyUp:
+        let releaseAction = await peekRelease?(command) ?? .hide
+        try Task.checkCancellation()
+        switch releaseAction {
+        case .hide: await operation.hide(bundleIdentifier, snapshot: snapshot)
+        case let .open(previous): try await open(previous)
+        case .none: break
+        }
+      case .keyDown: try await open(command)
+      default: break
+      }
+    }
 
     private func open(_ command: Command.Application) async throws {
       if command.requiresLaunchAndWait {
@@ -140,30 +150,7 @@ public extension Application {
       let isFrontMostApplication = bundleIdentifier == workspace.frontmostApplication?.bundleIdentifier
 
       if isFrontMostApplication {
-        let result = operation.activate(bundleIdentifier)
-        try Task.checkCancellation()
-        switch result {
-        case .activated:
-          if let owners {
-            if owners.contains(command.application.bundleName) {
-              do {
-                try await operation.launch(at: command.application.path, with: command.modifiers)
-              } catch is CancellationError {
-                throw CancellationError()
-              } catch {
-                try Task.checkCancellation()
-                try operation.bringToFront()
-              }
-            } else {
-              // Keep fallback work owned by this task rather than detaching it.
-              try operation.bringToFront()
-            }
-          }
-        case .cancelled:
-          throw CancellationError()
-        case .missingFrontmost, .missingTarget, .rejected:
-          try operation.bringToFront()
-        }
+        try await openFrontmost(command, bundleIdentifier: bundleIdentifier, owners: owners)
       } else {
         try await operation.launch(at: command.application.path, with: command.modifiers)
         try Task.checkCancellation()
@@ -187,22 +174,50 @@ public extension Application {
       }
 
       try Task.checkCancellation()
-      if command.modifiers.contains(.waitForAppToLaunch),
-         ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env)?
-           .isFinishedLaunching != true {
-        // Match legacy behavior: a timeout does not fail the command.
-        try await operation.wait(for: bundleIdentifier)
+      guard command.modifiers.contains(.waitForAppToLaunch),
+            ApplicationSystem.RunningApplication.application(with: bundleIdentifier, env: env)?
+              .isFinishedLaunching != true
+      else { return }
+
+      // Match legacy behavior: a timeout does not fail the command.
+      try await operation.wait(for: bundleIdentifier)
+    }
+
+    private func openFrontmost(
+      _ command: Command.Application,
+      bundleIdentifier: ApplicationSystem.BundleIdentifier,
+      owners: [String]?,
+    ) async throws {
+      let result = operation.activate(bundleIdentifier)
+      try Task.checkCancellation()
+      switch result {
+      case .activated:
+        guard let owners else { return }
+
+        if owners.contains(command.application.bundleName) {
+          do {
+            try await operation.launch(at: command.application.path, with: command.modifiers)
+          } catch is CancellationError {
+            throw CancellationError()
+          } catch {
+            try Task.checkCancellation()
+            try operation.bringToFront()
+          }
+        } else {
+          // Keep fallback work owned by this task rather than detaching it.
+          try operation.bringToFront()
+        }
+      case .cancelled: throw CancellationError()
+      case .missingFrontmost, .missingTarget, .rejected: try operation.bringToFront()
       }
     }
 
     private func shouldSkipBecauseApplicationIsRunning(for command: Command.Application) -> Bool {
-      if command.modifiers.contains(.onlyIfNotRunning),
-         ApplicationSystem.RunningApplication.application(
-           with: ApplicationSystem.BundleIdentifier(command.application.bundleIdentifier),
-           env: env) != nil {
-        return true
-      }
-      return false
+      guard command.modifiers.contains(.onlyIfNotRunning) else { return false }
+
+      return ApplicationSystem.RunningApplication.application(
+        with: ApplicationSystem.BundleIdentifier(command.application.bundleIdentifier), env: env,
+      ) != nil
     }
   }
 }

@@ -67,6 +67,12 @@ struct ModifierKeyboardDiagram: View {
     case kVK_Shift, kVK_RightShift: "⇧"
     case kVK_CapsLock: "⇪"
     case kVK_Function: "fn"
+    default: characterLegend(for: code, layout: layout)
+    }
+  }
+
+  private static func characterLegend(for code: UInt16, layout: KeyCodeSystem.Layout?) -> String {
+    switch Int(code) {
     case kVK_JIS_Eisu: "英数"
     case kVK_JIS_Kana: "かな"
     case kVK_JIS_Yen: layout?.displayValue(for: Int(code)) ?? "¥"
@@ -79,6 +85,15 @@ struct ModifierKeyboardDiagram: View {
     switch Int(code) {
     case kVK_Escape: "Escape"
     case kVK_CapsLock: "Caps Lock"
+    case kVK_Return: "Return"
+    case kVK_Tab: "Tab"
+    case kVK_Delete: "Delete"
+    default: modifierName(for: code, layout: layout)
+    }
+  }
+
+  private static func modifierName(for code: UInt16, layout: KeyCodeSystem.Layout?) -> String {
+    switch Int(code) {
     case kVK_Command: "Left Command"
     case kVK_RightCommand: "Right Command"
     case kVK_Control: "Left Control"
@@ -87,9 +102,6 @@ struct ModifierKeyboardDiagram: View {
     case kVK_RightOption: "Right Option"
     case kVK_Shift: "Left Shift"
     case kVK_RightShift: "Right Shift"
-    case kVK_Return: "Return"
-    case kVK_Tab: "Tab"
-    case kVK_Delete: "Delete"
     default: legend(for: code, layout: layout)
     }
   }

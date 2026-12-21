@@ -11,7 +11,7 @@ public extension HostInput {
   static func pressButtonPredicate(
     _ predicate: Command.UIElement.ButtonPredicate,
     in app: NSRunningApplication,
-    window: CGWindowID
+    window: CGWindowID,
   ) async throws -> Bool {
     switch predicate {
     case let .menuDescriptionSuffix(suffix):
@@ -21,7 +21,7 @@ public extension HostInput {
         value: suffix,
         in: app,
         expectedWindowID: window,
-        descriptionSuffix: true
+        descriptionSuffix: true,
       )
     case let .anyTitle(titles):
       guard let first = titles.first else { return false }
@@ -31,7 +31,7 @@ public extension HostInput {
         value: first,
         in: app,
         expectedWindowID: window,
-        alternativeTitles: Array(titles.dropFirst())
+        alternativeTitles: Array(titles.dropFirst()),
       )
     }
   }
@@ -42,7 +42,7 @@ public extension HostInput {
     in application: NSRunningApplication?,
     expectedWindowID: CGWindowID? = nil,
     inAttachedSheet: Bool = false,
-    claimEffect: @escaping @Sendable () -> Bool = { true }
+    claimEffect: @escaping @Sendable () -> Bool = { true },
   ) async throws -> Bool {
     guard !inAttachedSheet || (command.role == .button || command.role == .radioButton) else { return false }
 
@@ -60,7 +60,7 @@ public extension HostInput {
         scope: scope,
         preferredSidebarRow: command.preferredSidebarRow,
         claimEffect: claimEffect,
-        budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch
+        budget: command.searchScope == .sidebar ? .sidebarSearch : .controlSearch,
       ) { pid, point, verify in
         try Mouse.postClick(at: point, to: pid) {
           try verify()
@@ -81,14 +81,14 @@ public extension HostInput {
           value: value,
           in: application,
           expectedWindowID: expectedWindowID,
-          inAttachedSheet: inAttachedSheet
+          inAttachedSheet: inAttachedSheet,
         )
       }
       return try await UIAutomation.pressUniqueButton(
         matchingAnyRoleBy: property,
         value: value,
         in: application,
-        expectedWindowID: expectedWindowID
+        expectedWindowID: expectedWindowID,
       )
     })
   }

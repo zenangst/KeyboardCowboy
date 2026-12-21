@@ -10,11 +10,11 @@ private actor AdapterRecorder {
   func record(_ path: String, _ application: Open.TargetApplication?, _ cancellation: Bool) {
     self.path = path
     self.application = application
-    self.checkCancellation = cancellation
+    checkCancellation = cancellation
   }
 }
 
-@Test func commandAdapterForwardsResolvedPathAndSavedApplication() async throws {
+@Test func `command adapter forwards resolved path and saved application`() async throws {
   let json = #"""
   {"application":{"bundleIdentifier":"browser.id","bundleName":"Browser","displayName":"Custom Name",\#
   "path":"/Apps/Browser.app"},"path":"${url}","meta":{"id":"id","name":"","enabled":false}}
@@ -29,7 +29,7 @@ private actor AdapterRecorder {
   let executor = Open.Executor(
     hostBundleIdentifier: "host",
     hostBundleURL: URL(fileURLWithPath: "/host.app"),
-    operations: operations
+    operations: operations,
   )
   try await executor.run(command, resolvedPath: "https://example.com", checkCancellation: true)
   #expect(await recorder.path == "https://example.com")
@@ -37,13 +37,13 @@ private actor AdapterRecorder {
     bundleIdentifier: "browser.id",
     bundleName: "Browser",
     displayName: "Custom Name",
-    path: "/Apps/Browser.app"
+    path: "/Apps/Browser.app",
   ))
   #expect(await recorder.checkCancellation == true)
   #expect(command.path == "${url}")
 }
 
-@Test func commandAdapterForwardsAbsentApplication() async throws {
+@Test func `command adapter forwards absent application`() async throws {
   let recorder = AdapterRecorder()
   let operations = Open.Operations(
     openHost: {}, openFinder: { _, _ in }, openBrowser: { _, _, _ in }, openWebApp: { _, _, _ in },
@@ -52,7 +52,7 @@ private actor AdapterRecorder {
   let executor = Open.Executor(
     hostBundleIdentifier: "host",
     hostBundleURL: URL(fileURLWithPath: "/host.app"),
-    operations: operations
+    operations: operations,
   )
   try await executor.run(Command.Open(path: "original"), resolvedPath: "/resolved path", checkCancellation: false)
   #expect(await recorder.path == "/resolved path")

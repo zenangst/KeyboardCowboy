@@ -42,13 +42,17 @@ final class ServiceWindowCommands {
       return try await cycleApp(app, previous: kind == .moveFocusToPreviousWindowFront)
     }
 
+    return try await runSpatialFocus(kind, in: app)
+  }
+
+  private func runSpatialFocus(_ kind: Command.WindowFocus.Kind, in app: NSRunningApplication?) async throws -> Bool {
     let displays = Self.displays()
     func directional(_ direction: WindowFocus.DirectionalSearch.Direction) async throws -> Bool {
       try await focus.directional(
         direction,
         visibleFrames: displays.map(\.visibleBounds),
         mainDisplayFrame: displays.first?.bounds,
-        forwardOnly: true
+        forwardOnly: true,
       )
     }
     switch kind {
@@ -62,7 +66,13 @@ final class ServiceWindowCommands {
     guard let app, let window = try await focusedWindow(in: app),
           let display = Self.display(for: window.frame, in: displays) else { return false }
 
-    return switch kind {
+    return try await focusRegion(kind, on: display)
+  }
+
+  private func focusRegion(
+    _ kind: Command.WindowFocus.Kind, on display: WindowManagement.Display,
+  ) async throws -> Bool {
+    switch kind {
     case .moveFocusToNextWindowCenter: try await focus.center(in: display.bounds, visibleFrame: display.visibleBounds)
     case .moveFocusToNextWindowUpperLeftQuarter: try await focus.quarter(.topLeft, in: display.bounds)
     case .moveFocusToNextWindowUpperRightQuarter: try await focus.quarter(.topRight, in: display.bounds)
@@ -128,7 +138,7 @@ final class ServiceWindowCommands {
   func runTiling(
     _ kind: Command.WindowTiling.Kind,
     in app: NSRunningApplication?,
-    expectedWindowID: CGWindowID? = nil
+    expectedWindowID: CGWindowID? = nil,
   ) async throws -> Bool {
     switch kind {
     case .fill: return try await runManagement(.fullscreen(padding: 0), in: app, expectedWindowID: expectedWindowID)
@@ -160,20 +170,22 @@ final class ServiceWindowCommands {
     }
     return try await WindowTiling.execute(action, onFocusedWindow: window.id, of: app, using: accessibility)
   }
+}
 
+extension ServiceWindowCommands {
   func resizeChain(
     _ kinds: [Command.WindowManagement.Kind],
     in app: NSRunningApplication,
-    windowID: CGWindowID
+    windowID: CGWindowID,
   ) async throws -> Bool {
     guard Self.isFrontmost(app) else { return false }
 
     let steps: [WindowManagement.ResizeStep] = kinds.compactMap { kind in
       switch kind {
       case let .increaseSize(distance, direction, padding, true):
-        (.grow, Self.direction(direction), CGFloat(distance), CGFloat(padding))
+        .init(.grow, Self.direction(direction), distance: CGFloat(distance), padding: CGFloat(padding))
       case let .decreaseSize(distance, direction, true):
-        (.shrink, Self.direction(Self.originalShrinkEdge(direction)), CGFloat(distance), 0)
+        .init(.shrink, Self.direction(Self.originalShrinkEdge(direction)), distance: CGFloat(distance), padding: 0)
       default: nil
       }
     }
@@ -184,14 +196,14 @@ final class ServiceWindowCommands {
       windowID: windowID,
       steps: steps,
       displays: Self.displays(),
-      using: accessibility
+      using: accessibility,
     ) != nil
   }
 
   func runManagement(
     _ kind: Command.WindowManagement.Kind,
     in app: NSRunningApplication?,
-    expectedWindowID: CGWindowID? = nil
+    expectedWindowID: CGWindowID? = nil,
   ) async throws -> Bool {
     guard let app, Self.isFrontmost(app) else { return false }
 
@@ -202,11 +214,9 @@ final class ServiceWindowCommands {
     case let .fullscreen(padding):
       // Legacy Window Management fullscreen means filling the usable display, not entering a full-screen Space.
       frame = try await WindowManagement.fillFocusedWindow(
-        in: pid,
-        displays: displays,
-        padding: CGFloat(padding),
+        in: pid, displays: displays, padding: CGFloat(padding),
         expectedWindowID: expectedWindowID,
-        using: accessibility
+        using: accessibility,
       )
     case .center:
       guard case let .centered(centered, _) = try await WindowManagement.toggleFocusedWindowCenter(
@@ -254,7 +264,7 @@ final class ServiceWindowCommands {
   func runTidy(
     _ command: Command.WindowTidy,
     in app: NSRunningApplication?,
-    expectedWindowID: CGWindowID?
+    expectedWindowID: CGWindowID?,
   ) async throws -> Bool {
     guard let app else { return false }
 
@@ -310,78 +320,9 @@ final class ServiceWindowCommands {
     NSWorkspace.shared.frontmostApplication?.isEqual(app) == true
   }
 
-  private static func inventory() -> [WindowTidy.Window] {
-    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-      as? [[String: Any]] ?? []
-    let bundles = Dictionary(
-      NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0.bundleIdentifier) },
-      uniquingKeysWith: { first, _ in first }
-    )
-    return rows.compactMap { row in
-      let ownerName = row[kCGWindowOwnerName as String] as? String ?? ""
-      guard row[kCGWindowLayer as String] as? Int == 0,
-            !["WindowManager", "Window Server", "borders"].contains(ownerName),
-            let id = row[kCGWindowNumber as String] as? CGWindowID,
-            let owner = row[kCGWindowOwnerPID as String] as? pid_t, owner != getpid(),
-            let alpha = row[kCGWindowAlpha as String] as? Double, alpha > 0,
-            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-            let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 0, frame.height > 0
-      else { return nil }
-
-      return .init(
-        id: id,
-        owner: owner,
-        frame: frame,
-        bundleIdentifier: bundles[owner] ?? nil,
-        ownerName: ownerName,
-        alpha: alpha
-      )
-    }
-  }
-
-  private static func nativeTilingMargin(for frame: CGRect, in visible: CGRect) -> CGFloat? {
-    nativeTilingMargin(for: frame, in: visible, preferred: preferredNativeTilingMargin())
-  }
-
-  private static func preferredNativeTilingMargin() -> CGFloat {
-    let settings = UserDefaults(suiteName: "com.apple.WindowManager")
-    return if settings?.bool(forKey: "EnableTiledWindowMargins") == true {
-      (settings?.object(forKey: "TiledWindowSpacing") as? NSNumber).map { CGFloat($0.doubleValue) } ?? 8
-    } else {
-      0
-    }
-  }
-
-  static func nativeTilingMargin(for frame: CGRect, in visible: CGRect, preferred: CGFloat) -> CGFloat? {
-    // Native windows can retain old geometry or use the system's eight-point
-    // inset independently of the stored spacing value. Require an exact tile.
-    [preferred, 0, 8].first {
-      WindowTiling.classify(frame, in: visible, margin: $0) != nil
-    }
-  }
-
-  private static func displays() -> [WindowManagement.Display] {
-    let screens = NSScreen.screens
-    guard let primary = screens.first else { return [] }
-
-    func ax(_ frame: CGRect) -> CGRect {
-      CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
-    }
-    return screens.map { .init(bounds: ax($0.frame), visibleBounds: ax($0.visibleFrame)) }
-  }
-
-  private static func display(for frame: CGRect, in displays: [WindowManagement.Display]) -> WindowManagement.Display? {
-    func overlap(_ display: WindowManagement.Display) -> CGFloat {
-      let area = display.bounds.intersection(frame)
-      return area.isNull ? 0 : area.width * area.height
-    }
-    guard let display = displays.max(by: { overlap($0) < overlap($1) }), overlap(display) > 0 else { return nil }
-
-    return display
-  }
-
-  static func originalShrinkEdge(_ direction: Command.WindowManagement.Direction) -> Command.WindowManagement
-    .Direction {
+  static func originalShrinkEdge(
+    _ direction: Command.WindowManagement.Direction,
+  ) -> Command.WindowManagement.Direction {
     switch direction {
     case .top: .bottom
     case .bottom: .top

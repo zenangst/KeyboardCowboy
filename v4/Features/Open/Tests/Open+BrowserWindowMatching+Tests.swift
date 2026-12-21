@@ -6,7 +6,7 @@ private enum WindowFailure: Error {
   case enumeration, lookup, raise
 }
 
-@Test func browserWindowMatchingRaisesFirstMatchInAXOrder() throws {
+@Test func `browser window matching raises first match in AX order`() throws {
   let match = try #require(URL(string: "https://example.com/match"))
   let other = try #require(URL(string: "https://example.com/other"))
   let urls = [2: other, 1: match, 0: match]
@@ -23,7 +23,7 @@ private enum WindowFailure: Error {
   #expect(raised == [1])
 }
 
-@Test func browserWindowMatchingReturnsFalseIfNoFirstURLMatches() throws {
+@Test func `browser window matching returns false if no first URL matches`() throws {
   let first = try #require(URL(string: "https://example.com/other"))
   let later = try #require(URL(string: "https://example.com/match"))
   let windows = [[first, later], []]
@@ -37,7 +37,7 @@ private enum WindowFailure: Error {
 }
 
 @Test(arguments: [WindowFailure.enumeration, .lookup, .raise])
-private func browserWindowMatchingPropagatesFailures(_ failure: WindowFailure) throws {
+private func `browser window matching propagates failures`(_ failure: WindowFailure) throws {
   let url = try #require(URL(string: "https://example.com/match"))
   #expect(throws: failure) {
     try Operation.Browser.raiseMatchingWindow(

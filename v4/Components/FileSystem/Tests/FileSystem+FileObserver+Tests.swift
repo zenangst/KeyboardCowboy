@@ -2,7 +2,7 @@ import FileSystem
 import Foundation
 import Testing
 
-@Test func fileObserverFollowsCreationWritesReplacementAndRecreation() async throws {
+@Test func `file observer follows creation writes replacement and recreation`() async throws {
   let directory = try temporaryDirectory()
   defer { try? FileManager.default.removeItem(at: directory) }
   let file = directory.appendingPathComponent("workflows.json")
@@ -29,7 +29,7 @@ import Testing
   try #require(await nextChange(observer.changes))
 }
 
-@Test func fileObserverIgnoresSiblingsAndFinishesOnCancel() async throws {
+@Test func `file observer ignores siblings and finishes on cancel`() async throws {
   let directory = try temporaryDirectory()
   defer { try? FileManager.default.removeItem(at: directory) }
   let file = directory.appendingPathComponent("workflows.json")
@@ -40,7 +40,7 @@ import Testing
   try append(to: file)
   try #require(await nextChange(observer.changes))
   try Data().write(to: directory.appendingPathComponent("unrelated.json"), options: .atomic)
-  #expect(!(await nextChange(observer.changes, timeout: .milliseconds(250))))
+  #expect(await !nextChange(observer.changes, timeout: .milliseconds(250)))
 
   // Use a fresh observer because timing out the previous iterator cancels its stream.
   let cancelled = try FileSystem.FileObserver(at: file)

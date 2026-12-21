@@ -49,7 +49,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
       at: .zero,
       frontmostBundleIdentifier: app,
       enabledModeIDs: ["m"],
-      canRunWorkflow: { $0 != id }
+      canRunWorkflow: { $0 != id },
     )
   }
   #expect(down(a).match == .partial)
@@ -76,14 +76,14 @@ func `retained global prefix follows focus only while its required modifier stay
       signature: root,
       allowedBundleIdentifiers: apps,
       continuation: [g],
-      retainWhileModifierHeld: true
+      retainWhileModifierHeld: true,
     ),
     .init(
       workflowID: "next",
       signature: root,
       allowedBundleIdentifiers: apps,
       continuation: [x],
-      retainWhileModifierHeld: true
+      retainWhileModifierHeld: true,
     ),
     .init(
       workflowID: "new-scope",
@@ -91,7 +91,7 @@ func `retained global prefix follows focus only while its required modifier stay
       allowedBundleIdentifiers: ["second"],
       modeIDs: ["m"],
       continuation: [x],
-      retainWhileModifierHeld: true
+      retainWhileModifierHeld: true,
     ),
     .init(workflowID: "standalone", signature: x),
   ]), timeout: .seconds(1))
@@ -123,7 +123,7 @@ func `a retained prefix ends on a miss or newly unavailable child`(revoke: Bool)
     revoke ? leaf : other,
     at: .zero,
     frontmostBundleIdentifier: "changed",
-    canRunWorkflow: { $0 != "leaf" }
+    canRunWorkflow: { $0 != "leaf" },
   )
   #expect(next.match == (revoke ? .unavailable : .exact("standalone")))
   #expect(next.disposition == .suppress && session.pendingChordCount == 0)
@@ -156,11 +156,11 @@ func `a retained prefix ends on a miss or newly unavailable child`(revoke: Bool)
     signature: a,
     allowedBundleIdentifiers: [app],
     continuation: [c],
-    isAvailable: false
+    isAvailable: false,
   )
   let roots: [Triggers.Rule] = [
     .init(workflowID: "global", signature: c),
-    .init(workflowID: "local", signature: c, allowedBundleIdentifiers: [app])
+    .init(workflowID: "local", signature: c, allowedBundleIdentifiers: [app]),
   ]
   var session = Triggers.SequenceSession(matcher: .init(rules: roots + [blocked]), timeout: .seconds(1))
   #expect(session.receiveDecision(a, at: .zero, frontmostBundleIdentifier: app).disposition == .passThrough)
@@ -172,9 +172,9 @@ func `a retained prefix ends on a miss or newly unavailable child`(revoke: Bool)
     matcher: .init(rules: roots + [
       shadowed,
       .init(workflowID: "available", signature: a, allowedBundleIdentifiers: [app], continuation: [b]),
-      blocked
+      blocked,
     ]),
-    timeout: .seconds(1)
+    timeout: .seconds(1),
   )
   #expect(session.receive(a, at: .zero, frontmostBundleIdentifier: app) == .partial)
   let leaf = session.receiveDecision(c, at: .zero, frontmostBundleIdentifier: app)
@@ -200,7 +200,7 @@ func `matched keys use the rule passthrough policy`(passthrough: Bool) {
   #expect(completion.match == .exact("sequence"))
   #expect([prefix.disposition, completion.disposition] == Array(
     repeating: passthrough ? .passThrough : .suppress,
-    count: 2
+    count: 2,
   ))
 }
 

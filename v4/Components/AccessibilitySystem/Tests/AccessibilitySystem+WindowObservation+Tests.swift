@@ -30,7 +30,7 @@ private final class Registration: AX.WindowRegistration {
   }
 }
 
-@Test @MainActor func windowObservationRollsBackPartialRegistration() throws {
+@Test @MainActor func `window observation rolls back partial registration`() throws {
   var registrations: [Registration] = []
   let observation = AX.WindowObservation { pid, send in
     let registration = Registration(pid: pid, send: send, failOn: pid == 2 ? .focusChanged : nil)
@@ -56,7 +56,7 @@ private final class Registration: AX.WindowRegistration {
   #expect(events.isEmpty)
 }
 
-@Test @MainActor func windowObservationStopsFromCallbackAndRejectsStaleEventsAfterRestart() throws {
+@Test @MainActor func `window observation stops from callback and rejects stale events after restart`() throws {
   var registrations: [Registration] = []
   let observation = AX.WindowObservation { pid, send in
     let registration = Registration(pid: pid, send: send)
@@ -83,7 +83,7 @@ private final class Registration: AX.WindowRegistration {
   #expect(registrations.map(\.stops) == [1, 1])
 }
 
-@Test @MainActor func windowObservationStopsWhenReleased() throws {
+@Test @MainActor func `window observation stops when released`() throws {
   var registration: Registration?
   var observation: AX.WindowObservation? = AX.WindowObservation { pid, send in
     let pending = Registration(pid: pid, send: send)
@@ -97,7 +97,7 @@ private final class Registration: AX.WindowRegistration {
   #expect(registration?.stops == 1)
 }
 
-@Test @MainActor func windowObservationRejectsInvalidPIDWithoutRequestingTrust() {
+@Test @MainActor func `window observation rejects invalid PID without requesting trust`() {
   do {
     try AX.WindowObservation().start(processIdentifier: 0) { _ in }
     Issue.record("Expected an invalid PID error")

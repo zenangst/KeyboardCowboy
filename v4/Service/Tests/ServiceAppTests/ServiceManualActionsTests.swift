@@ -31,9 +31,10 @@ private enum MenuBarRoute: Equatable { case named, original }
 @Test(arguments: ["success", "missing", "changedWindow", "unknownWindow"], ["serial", "concurrent"])
 func `manual button chains pin one window and stop at the first missed press`(
   scenario: String,
-  lane: String
+  lane: String,
 ) async throws {
-  let app = try #require(NSWorkspace.shared.runningApplications
+  let app = try #require(NSWorkspace.shared
+    .runningApplications
     .first { $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
   let launch = try #require(app.launchDate)
   let commands = (1 ... 3)
@@ -103,7 +104,7 @@ private func `manual menu bar dispatch preserves the original app for current ap
   let original: NSRunningApplication? = hasOriginal ? .current : nil
   var routes: [MenuBarRoute] = []
   let changed = try await ServiceRunner.executeMenuBar(
-    command, origin: .manual, hasPinnedInputTarget: pinned, originalFrontmostApplication: original,
+    command, origin: .manual, target: (pinned, original),
     runNamed: { routes.append(.named); return true },
     runInOriginal: { application in
       #expect(application == original)
@@ -119,17 +120,21 @@ private func `manual menu bar dispatch preserves the original app for current ap
 @Test(arguments: [
   ("saved-mouse", nil as Command.UIElement.Role?), ("saved-menu", nil), ("saved-last-app", nil), (
     "saved-ui-element",
-    nil
+    nil,
   ),
   ("saved-ui-element", .staticText), ("saved-ui-element", .wildcard),
 ])
 func `saved manual actions reject unapproved and nonmanual runs`(
   id: String,
-  uiElementRole: Command.UIElement.Role?
+  uiElementRole: Command.UIElement.Role?,
 ) async throws {
   let pending = try await importManualActions(uiElementRole: uiElementRole)
   if let uiElementRole {
-    let row = try #require(pending.configurations.flatMap(\.groups).flatMap(\.workflows).first { $0.id == id }?.commands
+    let row = try #require(pending.configurations
+      .flatMap(\.groups)
+      .flatMap(\.workflows)
+      .first { $0.id == id }?
+      .commands
       .first)
     guard case let .uiElement(command) = row.content else {
       Issue.record("Expected a UI Element fixture for \(uiElementRole)")

@@ -49,7 +49,7 @@ extension EditorConfiguration {
 
   private func checkCommandRow(
     _ row: ConfigurationDocument.CommandRow,
-    in workflow: ConfigurationDocument.Workflow
+    in workflow: ConfigurationDocument.Workflow,
   ) throws {
     let currentRows = workflow.commands.filter { $0.id == row.id }
     guard !row.id.isEmpty, currentRows.count == 1 else {

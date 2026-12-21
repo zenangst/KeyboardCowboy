@@ -5,7 +5,7 @@ import WindowFeature
 private typealias Search = WindowFocus.DirectionalSearch
 
 @Test(arguments: Search.Direction.allCases)
-func displayEdgeHandoffKeepsTheAlignedRowOrColumn(direction: WindowFocus.DirectionalSearch.Direction) throws {
+func `display edge handoff keeps the aligned row or column`(direction: WindowFocus.DirectionalSearch.Direction) throws {
   func rotate(_ frame: CGRect) -> CGRect {
     switch direction {
     case .right: frame
@@ -27,15 +27,16 @@ func displayEdgeHandoffKeepsTheAlignedRowOrColumn(direction: WindowFocus.Directi
   let result = try Search.select(
     from: anchor, windows: windows, direction: direction, visibleFrames: [source, destination],
     resolveAXIdentity: { $0.id },
-  ) { point in
-    #expect(source.contains(point), "A handoff must not probe outside its source display")
-    return windows.first { $0.frame.contains(point) }?.id
-  }
+    hitAt: { point in
+      #expect(source.contains(point), "A handoff must not probe outside its source display")
+      return windows.first { $0.frame.contains(point) }?.id
+    },
+  )
   #expect(result?.windowID == edge.id)
   #expect(result?.branch == .displayEdge)
 }
 
-@Test func handoffDoesNotHitTestTheEmptySpaceAboveAShorterDisplay() throws {
+@Test func `handoff does not hit test the empty space above A shorter display`() throws {
   let source = CGRect(x: 0, y: 0, width: 2560, height: 1440)
   let sidecar = CGRect(x: 2560, y: 285, width: 1539, height: 1155)
   let anchor = Search.Window(id: 1, frame: CGRect(x: 2230, y: 10, width: 320, height: 230))
@@ -44,15 +45,16 @@ func displayEdgeHandoffKeepsTheAlignedRowOrColumn(direction: WindowFocus.Directi
   let match = try Search.select(
     from: anchor, windows: [anchor, middle, top], direction: .right, visibleFrames: [source, sidecar],
     resolveAXIdentity: { $0.id },
-  ) { _ in
-    Issue.record("The first probe is beyond the source edge, in empty space")
-    return nil
-  }
+    hitAt: { _ in
+      Issue.record("The first probe is beyond the source edge, in empty space")
+      return nil
+    },
+  )
   #expect(match?.windowID == top.id)
   #expect(match?.branch == .displayEdge)
 }
 
-@Test func offsetDisplayPicksTheClosestActualRowRatherThanTheMatchingSlot() throws {
+@Test func `offset display picks the closest actual row rather than the matching slot`() throws {
   let source = CGRect(x: -1000, y: -100, width: 1000, height: 900)
   let destination = CGRect(x: 140, y: 420, width: 820, height: 800)
   let anchor = Search.Window(id: 1, frame: CGRect(x: -340, y: 570, width: 330, height: 215))
@@ -62,7 +64,8 @@ func displayEdgeHandoffKeepsTheAlignedRowOrColumn(direction: WindowFocus.Directi
   let result = try Search.select(
     from: anchor, windows: [anchor, bottom, top, middle], direction: .right, visibleFrames: [destination, source],
     resolveAXIdentity: { $0.id },
-  ) { _ in nil }
+    hitAt: { _ in nil },
+  )
   #expect(result?.windowID == middle.id)
   #expect(result?.branch == .displayEdge)
 }

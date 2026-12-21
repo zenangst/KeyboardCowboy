@@ -26,17 +26,15 @@ public extension AppleScript {
       let path = try Self.literalAbsolutePath(path)
       let bytes = try Self.readBytes(atAbsolutePath: path)
       guard !bytes.starts(with: "FasdUAS".utf8) else { throw ReadError.unsupportedFormat }
-
-      let source = String(decoding: bytes, as: UTF8.self)
-      // A round trip rejects repaired UTF-8 while preserving BOMs and decomposed Unicode.
-      guard source.utf8.elementsEqual(bytes),
+      guard let decoded = String(data: bytes, encoding: .utf8),
             !bytes.contains(where: { ($0 < 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D) || $0 == 0x7F }),
-            source.unicodeScalars.contains(where: { !$0.properties.isWhitespace && $0.value != 0xFEFF })
+            decoded.unicodeScalars.contains(where: { !$0.properties.isWhitespace && $0.value != 0xFEFF })
       else { throw ReadError.invalidSource }
 
       self.path = path
       self.bytes = bytes
-      self.source = source
+      // Foundation consumes the leading BOM; the snapshot must reproduce the authorized bytes.
+      source = bytes.starts(with: "\u{FEFF}".utf8) ? "\u{FEFF}" + decoded : decoded
     }
 
     /// After authorizing `bytes`, hand this snapshot's text to a compiler without reopening the path.
@@ -70,6 +68,10 @@ public extension AppleScript {
         guard errno == ENOATTR else { throw Self.readError }
       }
 
+      return try readContents(descriptor)
+    }
+
+    private static func readContents(_ descriptor: Int32) throws -> Data {
       var bytes = Data()
       var buffer = [UInt8](repeating: 0, count: 16384)
       while bytes.count <= Self.maximumByteCount {

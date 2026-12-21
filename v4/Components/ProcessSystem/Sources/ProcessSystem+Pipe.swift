@@ -8,7 +8,7 @@ public extension ProcessSystem {
     enum Mode {
       case production(Production)
       #if DEBUG
-      case testing(ProcessSystem.FileHandle)
+        case testing(ProcessSystem.FileHandle)
       #endif
     }
 
@@ -16,25 +16,25 @@ public extension ProcessSystem {
     public let fileHandleForReading: ProcessSystem.FileHandle
 
     var readingDescriptor: Int32? {
-      if case .production(let pipe) = mode { return pipe.fileHandleForReading.fileDescriptor }
+      if case let .production(pipe) = mode { return pipe.fileHandleForReading.fileDescriptor }
       return nil
     }
 
     func closeReading() {
-      if case .production(let pipe) = mode { try? pipe.fileHandleForReading.close() }
+      if case let .production(pipe) = mode { try? pipe.fileHandleForReading.close() }
     }
 
     public init(_ env: RuntimeEnvironment.Mode) {
       switch env {
       case .production:
         let pipe = Production()
-        self.mode = .production(pipe)
-        self.fileHandleForReading = ProcessSystem.FileHandle(.production(pipe.fileHandleForReading))
+        mode = .production(pipe)
+        fileHandleForReading = ProcessSystem.FileHandle(.production(pipe.fileHandleForReading))
       #if DEBUG
-      case .testing:
-        let fileHandle = ProcessSystem.FileHandle(.testing)
-        self.mode = .testing(fileHandle)
-        self.fileHandleForReading = fileHandle
+        case .testing:
+          let fileHandle = ProcessSystem.FileHandle(.testing)
+          mode = .testing(fileHandle)
+          fileHandleForReading = fileHandle
       #endif
       }
     }

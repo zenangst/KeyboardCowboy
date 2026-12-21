@@ -5,7 +5,7 @@ private typealias Triggers = KeyboardTriggers
 private let a = Triggers.Signature(keyCode: 0, flags: 0x100008)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 
-@Test func suppressedPrefixReleaseKeepsTheSequenceAndSuppressesOnlyOnce() {
+@Test func `suppressed prefix release keeps the sequence and suppresses only once`() {
   let matcher = Triggers.Matcher(rules: [.init(workflowID: "ab", signature: a, continuation: [b])])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receiveDecision(a, at: .zero, frontmostBundleIdentifier: nil).match == .partial)
@@ -16,7 +16,7 @@ private let b = Triggers.Signature(keyCode: 1, flags: 0)
   #expect(session.release(keyCode: b.keyCode) == .suppress)
 }
 
-@Test func timeoutAndAppChangesDoNotForgetSuppressedKeyDowns() {
+@Test func `timeout and app changes do not forget suppressed key downs`() {
   let app = "com.example.editor"
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: a, allowedBundleIdentifiers: [app], continuation: [b]),
@@ -28,7 +28,7 @@ private let b = Triggers.Signature(keyCode: 1, flags: 0)
   #expect(session.release(keyCode: a.keyCode) == .suppress)
 }
 
-@Test func passthroughAndResetLeaveReleasesUntouched() {
+@Test func `passthrough and reset leave releases untouched`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "pass", signature: a, passthrough: true),
     .init(workflowID: "suppress", signature: b),

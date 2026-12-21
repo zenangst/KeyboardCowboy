@@ -23,8 +23,9 @@ struct ConfigurationOpenAppOptionsTests {
     Set<Command.Application.Modifier>(), [.background, .hidden, .waitForAppToLaunch], [.onlyIfNotRunning],
     [.switchSpace, .waitForAppToLaunch],
   ])
-  func `Open App option edits replace the flags without changing metadata`(modifiers: Set<Command.Application
-      .Modifier>) async throws {
+  func `Open App option edits replace the flags without changing metadata`(
+    modifiers: Set<Command.Application.Modifier>,
+  ) async throws {
     let command = try JSONDecoder().decode([String: Command.Application].self, from: Data(Self.legacy.utf8))
     let previous = try #require(command["applicationCommand"])
     let original = try Self.snapshot(previous, legacy: Self.legacy)
@@ -52,7 +53,7 @@ struct ConfigurationOpenAppOptionsTests {
     let command = Command.Application(
       id: "app",
       application: Self.application,
-      modifiers: [.switchSpace, .waitForAppToLaunch]
+      modifiers: [.switchSpace, .waitForAppToLaunch],
     )
     let original = try Self.snapshot(command)
     for invalid: Set<Command.Application.Modifier> in [[.background, .switchSpace], [.hidden, .switchSpace]] {
@@ -77,11 +78,15 @@ struct ConfigurationOpenAppOptionsTests {
     #expect(noOp.document.source != original.source)
     let saved = try #require(noOp.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand)
     #expect(saved == command["applicationCommand"])
-    #expect(!String(decoding: noOp.document.source, as: UTF8.self).contains("addToStage"))
+    #expect(try !#require(String(data: noOp.document.source, encoding: .utf8)?.contains("addToStage")))
     let second = try await ConfigurationWriter.prepareEdit(in: noOp.document) { _ in }
     #expect(second.document.source == noOp.document.source)
     let edited = try await Self.edit(noOp.document, modifiers: [.onlyIfNotRunning])
-    #expect(try edited.document.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand?
+    #expect(try edited.document
+      .file?
+      .workflow(at: Self.address)
+      .commands[1]
+      .editableOpenAppCommand?
       .modifiers == [.onlyIfNotRunning])
   }
 
@@ -90,13 +95,13 @@ struct ConfigurationOpenAppOptionsTests {
     let snapshot = try Self.snapshot(command)
     var file = try #require(snapshot.file)
     try file.editWorkflow(at: Self.address) { $0.keyboardActivation = .init(keyCode: 6, modifiers: [.control]) }
-    let json = try String(decoding: file.encoded(), as: UTF8.self)
-      .replacingOccurrences(of: #""background""#, with: #""hidden","addToStage","background""#)
+    let json = try #require(try String(data: file.encoded(), encoding: .utf8)?
+      .replacingOccurrences(of: #""background""#, with: #""hidden","addToStage","background""#))
     let old = try ConfigurationReader.parse(Data(json.utf8))
     let updated = try await ConfigurationWriter.prepareEdit(in: old) { _ in }.document
     #expect(updated.file?.requiresActivationReview == true)
     #expect(try updated.file?.workflow(at: Self.address).commands[1].editableOpenAppCommand == command)
-    #expect(!String(decoding: updated.source, as: UTF8.self).contains("addToStage"))
+    #expect(try !#require(String(data: updated.source, encoding: .utf8)?.contains("addToStage")))
     let again = try await ConfigurationWriter.prepareEdit(in: updated) { _ in }.document
     #expect(again.source == updated.source)
   }
@@ -118,7 +123,7 @@ struct ConfigurationOpenAppOptionsTests {
         isEnabled: false,
         kind: "future",
         content: .unsupported,
-        legacyPayload: LegacyJSON(opaque)
+        legacyPayload: LegacyJSON(opaque),
       ),
       .init(
         id: "app",
@@ -126,14 +131,14 @@ struct ConfigurationOpenAppOptionsTests {
         isEnabled: nil,
         kind: "applicationCommand",
         content: .application(command),
-        legacyPayload: legacy.map(LegacyJSON.init)
+        legacyPayload: legacy.map(LegacyJSON.init),
       ),
     ]
     let workflow = ConfigurationDocument.Workflow(
       id: address.workflowID,
       name: "Workflow",
       isEnabled: true,
-      commands: rows
+      commands: rows,
     )
     let group = ConfigurationDocument.Group(
       id: address.groupID, name: "Group", symbol: "folder", color: "#000", isEnabled: true, workflows: [workflow],

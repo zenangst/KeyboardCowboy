@@ -22,7 +22,7 @@ public extension UIAutomation {
 
       let role = try session.read(.role, of: target)
       if usesPointerClick(role: role, pointer: pointer) {
-        return .click(try session.read(.position, of: target))
+        return try .click(session.read(.position, of: target))
       }
       try session.perform(.press, on: target)
       return .pressed
@@ -30,7 +30,7 @@ public extension UIAutomation {
     switch activation {
     case .noMatch: return false
     case .pressed: return true
-    case .click(let point):
+    case let .click(point):
       guard let pointer else { return false }
 
       try await clickAndRestore(at: point, original: pointer,
@@ -67,7 +67,8 @@ public extension UIAutomation {
   private static func click(at point: CGPoint) throws {
     guard CGPreflightPostEventAccess() else { throw ActivationError.eventPostingUnavailable }
     guard let down = mouseEvent(.leftMouseDown, at: point),
-          let up = mouseEvent(.leftMouseUp, at: point) else {
+          let up = mouseEvent(.leftMouseUp, at: point)
+    else {
       throw ActivationError.eventCreationFailed
     }
 

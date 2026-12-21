@@ -17,7 +17,7 @@ let package = Package(
       dependencies: [
         "WorkflowRuntime",
         "Commands",
-        .product(name: "ApplicationTriggers", package: "ApplicationTriggers")
+        .product(name: "ApplicationTriggers", package: "ApplicationTriggers"),
       ],
       path: "Tests",
     ),

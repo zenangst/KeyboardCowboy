@@ -15,7 +15,7 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
     "enable",
     "disable",
     "toggle",
-    "enable-second"
+    "enable-second",
   ])
   #expect(pendingFile.activationReview().legacyTriggerWorkflows.map(\.id) == ["enable"])
 
@@ -52,9 +52,14 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
   ])
   #expect(file.keyboardSequenceActivations().isEmpty)
 
+  try checkOpaqueMode(file, raw: raw)
+}
+
+private func checkOpaqueMode(_ original: ConfigurationFile, raw: String) throws {
+  var file = original
   let opaqueJSON = try #"""
   {"id":"enable-mode","name":"Enable Shared","kind":"builtInCommand","content":{"unsupported":{}},\#
-  "legacyPayload":\#(String(decoding: JSONEncoder().encode(raw), as: UTF8.self))}
+  "legacyPayload":\#(#require(String(data: JSONEncoder().encode(raw), encoding: .utf8)))}
   """#
   file.configurations[0].groups[0].workflows[0].commands = try [
     JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(opaqueJSON.utf8)),
@@ -78,14 +83,14 @@ private let legacyUserModesFixture = URL(filePath: #filePath)
 ])
 func `invalid User Mode definitions, targets and metadata stay unrunnable`(
   original: String,
-  replacement: String
+  replacement: String,
 ) async throws {
   let source = try String(contentsOf: legacyUserModesFixture, encoding: .utf8)
   try #require(source.contains(original))
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.replacingOccurrences(of: original, with: replacement).utf8).write(
     to: url,
-    options: .withoutOverwriting
+    options: .withoutOverwriting,
   )
   defer { try? FileManager.default.removeItem(at: url) }
 

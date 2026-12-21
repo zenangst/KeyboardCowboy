@@ -57,62 +57,90 @@ enum WindowDetailsQuery {
     let app = readApplication ? pid.flatMap { sources.application($0, requested) } : nil
     let spaceIDs = requested.contains(.spaceIDs) || (readDisplay && pid != nil) ? sources.spaceIDs(id) : nil
 
-    var values: [String: Value] = [:]
-    for field in requested {
-      let value: Value
-      switch field {
-      case .id: value = .integer(Int64(id))
-      case .pid:
-        guard let pid else { throw .windowQueryFailed }
-
-        value = .integer(Int64(pid))
-      case .app:
-        guard let name = row[kCGWindowOwnerName] as? String else { throw .windowQueryFailed }
-
-        value = .string(name)
-      case .bundleID: value = app?.bundleID.map(Value.string) ?? .null
-      case .frame:
-        guard let frame = WindowQuery.frame(from: row[kCGWindowBounds], requiringNonnegativeDimensions: true)
-        else { throw .windowQueryFailed }
-
-        value = .frame(frame)
-      case .layer:
-        guard let layer = row[kCGWindowLayer] as? Int64 else { throw .windowQueryFailed }
-
-        value = .integer(layer)
-      case .isOnScreen: value = .bool(row[kCGWindowIsOnscreen] as? Bool == true)
-      case .spaceIDs: value = spaceIDs.map(Value.spaceIDs) ?? .null
-      case .displayID:
-        if let pid, let spaceIDs, let display = try? InventoryQuery.displayOwner(
-          forWindow: id, using: sources, inventory: inventory,
-          initialMembership: .init(ownerPID: pid, spaceIDs: Set(spaceIDs)),
-        ) {
-          value = .integer(Int64(display.id))
-        } else {
-          value = .null
-        }
-      case .alpha: value = alpha(in: row).map(Value.number) ?? .null
-      case .isAppHidden: value = app?.isHidden.map(Value.bool) ?? .null
-      case .isMinimized, .role, .subrole, .title, .canMove, .canResize: value = .null
-      }
-      values[field.rawValue] = value
-    }
-
+    let snapshot = Snapshot(id: id, pid: pid, row: row, app: app, spaceIDs: spaceIDs)
+    var values = try snapshot.values(requested, sources: sources, inventory: inventory)
     if readAX, let pid, let date = app?.launchDate {
-      let enriched = await sources.axWorker.read { deadline in
-        await sources.accessibilityValues(id, pid, date, axFields, deadline)
-      }
-      // Keep the original native snapshot, but discard AX values if the owner
-      // or native window no longer matches after the transaction suspended.
-      if let enriched, let current = try? nativeRow(id, in: sources.nativeRows(id)),
-         ownerPID(of: current) == pid, sources.application(pid, [])?.launchDate == date,
-         sources.isAccessibilityTrusted() {
-        for field in axFields {
-          if let value = enriched[field] { values[field.rawValue] = value }
-        }
+      let enriched = await enrichment(id, pid: pid, date: date, fields: axFields, using: sources)
+      for field in axFields {
+        if let value = enriched[field] { values[field.rawValue] = value }
       }
     }
     return .init(id: id, fields: values)
+  }
+
+  @MainActor private struct Snapshot {
+    let id: CGWindowID
+    let pid: pid_t?
+    let row: NSDictionary
+    let app: Application?
+    let spaceIDs: [UInt64]?
+
+    func values(
+      _ requested: Set<Field>, sources: Sources, inventory: @MainActor () -> Spaces.Inventory,
+    ) throws(ServiceIPC.Failure) -> [String: Value] {
+      var values: [String: Value] = [:]
+      for field in requested {
+        let value: Value = switch field {
+        case .pid:
+          if let pid { .integer(Int64(pid)) } else { throw ServiceIPC.Failure.windowQueryFailed }
+        case .bundleID: app?.bundleID.map(Value.string) ?? .null
+        case .spaceIDs: spaceIDs.map(Value.spaceIDs) ?? .null
+        case .displayID:
+          if let pid, let spaceIDs, let display = try? InventoryQuery.displayOwner(
+            forWindow: id, using: sources, inventory: inventory,
+            initialMembership: .init(ownerPID: pid, spaceIDs: Set(spaceIDs)),
+          ) {
+            .integer(Int64(display.id))
+          } else {
+            .null
+          }
+        case .isAppHidden: app?.isHidden.map(Value.bool) ?? .null
+        default: try nativeValue(field, id: id, row: row)
+        }
+        values[field.rawValue] = value
+      }
+
+      return values
+    }
+  }
+
+  private static func enrichment(
+    _ id: CGWindowID, pid: pid_t, date: Date, fields axFields: Set<Field>, using sources: Sources,
+  ) async -> [Field: Value] {
+    let enriched = await sources.axWorker.read { deadline in
+      await sources.accessibilityValues(id, pid, date, axFields, deadline)
+    }
+    // Keep the original native snapshot, but discard AX values if the owner
+    // or native window no longer matches after the transaction suspended.
+    guard let enriched, let current = try? nativeRow(id, in: sources.nativeRows(id)),
+          ownerPID(of: current) == pid, sources.application(pid, [])?.launchDate == date,
+          sources.isAccessibilityTrusted() else { return [:] }
+
+    return enriched
+  }
+
+  private static func nativeValue(
+    _ field: Field, id: CGWindowID, row: NSDictionary,
+  ) throws(ServiceIPC.Failure) -> Value {
+    switch field {
+    case .id: return .integer(Int64(id))
+    case .app:
+      guard let name = row[kCGWindowOwnerName] as? String else { throw .windowQueryFailed }
+
+      return .string(name)
+    case .frame:
+      guard let frame = WindowQuery.frame(from: row[kCGWindowBounds], requiringNonnegativeDimensions: true)
+      else { throw .windowQueryFailed }
+
+      return .frame(frame)
+    case .layer:
+      guard let layer = row[kCGWindowLayer] as? Int64 else { throw .windowQueryFailed }
+
+      return .integer(layer)
+    case .isOnScreen: return .bool(row[kCGWindowIsOnscreen] as? Bool == true)
+    case .alpha: return alpha(in: row).map(Value.number) ?? .null
+    default: return .null
+    }
   }
 
   static func membership(_ id: CGWindowID, using sources: Sources) throws(ServiceIPC.Failure) -> Membership {
@@ -176,7 +204,7 @@ enum WindowDetailsQuery {
   private static func accessibilityValues(
     _ id: CGWindowID, pid: pid_t, launchDate: Date, fields: Set<Field>, deadline: ContinuousClock.Instant,
   ) async -> [Field: Value]? {
-    return try? await accessibility.withApplication(processIdentifier: pid) { session -> [Field: Value]? in
+    try? await accessibility.withApplication(processIdentifier: pid) { session -> [Field: Value]? in
       guard ContinuousClock.now < deadline, AXIsProcessTrusted(),
             let app = NSRunningApplication(processIdentifier: pid),
             !app.isTerminated, app.launchDate == launchDate
@@ -205,16 +233,22 @@ enum WindowDetailsQuery {
       }, read: { field in
         guard ContinuousClock.now < deadline else { return nil }
 
-        return switch field {
-        case .role: (try? session.read(.role, of: match)).map { .string($0.rawValue) }
-        case .subrole: (try? session.read(.subrole, of: match)).map(Value.string)
-        case .isMinimized: (try? session.read(.minimized, of: match)).map(Value.bool)
-        case .canMove: (try? session.isSettable(.position, of: match)).map(Value.bool)
-        case .canResize: (try? session.isSettable(.size, of: match)).map(Value.bool)
-        case .title: (try? session.read(.title, of: match)).map(Value.string)
-        default: nil
-        }
+        return read(field, from: match, in: session)
       })
+    }
+  }
+
+  private nonisolated static func read(
+    _ field: Field, from match: AccessibilitySystem.Element, in session: AccessibilitySystem.Session,
+  ) -> Value? {
+    switch field {
+    case .role: (try? session.read(.role, of: match)).map { .string($0.rawValue) }
+    case .subrole: (try? session.read(.subrole, of: match)).map(Value.string)
+    case .isMinimized: (try? session.read(.minimized, of: match)).map(Value.bool)
+    case .canMove: (try? session.isSettable(.position, of: match)).map(Value.bool)
+    case .canResize: (try? session.isSettable(.size, of: match)).map(Value.bool)
+    case .title: (try? session.read(.title, of: match)).map(Value.string)
+    default: nil
     }
   }
 

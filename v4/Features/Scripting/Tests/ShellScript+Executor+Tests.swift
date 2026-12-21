@@ -6,61 +6,61 @@ import Foundation
 import Testing
 
 #if DEBUG
-final class TestResults: @unchecked Sendable {
-  var didRun: Bool = false
-  var didWaitUntilExit: Bool = false
-  var didCreateDirectory: Bool = false
-  var didRemoveDirectory: Bool = false
-}
+  final class TestResults: @unchecked Sendable {
+    var didRun: Bool = false
+    var didWaitUntilExit: Bool = false
+    var didCreateDirectory: Bool = false
+    var didRemoveDirectory: Bool = false
+  }
 
-enum ExecutorTestError: Error {
-  case launch, cleanup
-}
+  enum ExecutorTestError: Error {
+    case launch, cleanup
+  }
 
-@Test func testExecutationHeadless() throws {
-  let builder = ShellScript.Builder(.testing)
-  let script = [builder.buildExecutable(at: URL(filePath: "/bin/ls"), arguments: ["-la"])]
-  let executor = ShellScript.Executor(.testing)
-  let results = TestResults()
+  @Test func `executation headless`() throws {
+    let builder = ShellScript.Builder(.testing)
+    let script = [builder.buildExecutable(at: URL(filePath: "/bin/ls"), arguments: ["-la"])]
+    let executor = ShellScript.Executor(.testing)
+    let results = TestResults()
 
-  try FileSystem.FileManager.Testing.$mock.withValue(
-    .init(
-      contentsAtPath: nil,
-      createDirectoryAtUrl: {
-        return URL(filePath: "/tmp/testExecutationShell")
+    try FileSystem.FileManager.Testing.$mock.withValue(
+      .init(
+        contentsAtPath: nil,
+        createDirectoryAtUrl: {
+          URL(filePath: "/tmp/testExecutationShell")
+        },
+        createFile: false,
+        removeItem: {},
+      ),
+      operation: {
+        try ProcessSystem.Process.Testing.$mock.withValue(
+          .init(
+            run: { results.didRun = true },
+            waitUntilExit: {
+              results.didWaitUntilExit = true
+            },
+          ), operation: {
+            try executor.execute(script)
+          },
+        )
       },
-      createFile: false,
-      removeItem: {},
-    ),
-    operation: {
-      try ProcessSystem.Process.Testing.$mock.withValue(
-        .init(
-          run: { results.didRun = true },
-          waitUntilExit: {
-            results.didWaitUntilExit = true
-          }
-        ), operation: {
-          try executor.execute(script)
-        }
-      )
-    }
-  )
+    )
 
-  #expect(script.count == 1)
-  #expect(script[0].arguments == ["-la"])
-  #expect(script[0].currentDirectoryURL == nil)
-  #expect(script[0].executableURL == URL(filePath: "/bin/ls"))
-  #expect(script[0].environment?["SHELL"] == "/bin/zsh")
-  #expect(script[0].environment?["TERM"] == "xterm-256color")
+    #expect(script.count == 1)
+    #expect(script[0].arguments == ["-la"])
+    #expect(script[0].currentDirectoryURL == nil)
+    #expect(script[0].executableURL == URL(filePath: "/bin/ls"))
+    #expect(script[0].environment?["SHELL"] == "/bin/zsh")
+    #expect(script[0].environment?["TERM"] == "xterm-256color")
 
-  #expect(results.didRun == true)
-  #expect(results.didWaitUntilExit == true)
-  #expect(results.didCreateDirectory == false)
-  #expect(results.didRemoveDirectory == false)
-}
+    #expect(results.didRun == true)
+    #expect(results.didWaitUntilExit == true)
+    #expect(results.didCreateDirectory == false)
+    #expect(results.didRemoveDirectory == false)
+  }
 
 #endif
-@Test func shellSourceRunsWithRealTemporaryFile() throws {
+@Test func `shell source runs with real temporary file`() throws {
   let processes = try ShellScript.Builder(.production).build("printf 'hello from shell'")
   let output = try ShellScript.Executor(.production).execute(processes)
   #expect(output == "hello from shell")
@@ -73,20 +73,20 @@ private func executePerl(_ source: String) throws -> String? {
   return try ShellScript.Executor(.production).execute(process)
 }
 
-@Test func shellDrainsLargeStderrAndPrefersEmptyStdout() throws {
+@Test func `shell drains large stderr and prefers empty stdout`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   #expect(try executePerl("print STDERR 'e' x 3000000") == "")
 }
 
-@Test func shellPreservesLargeStderrFallback() throws {
+@Test func `shell preserves large stderr fallback`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let output = try executePerl("print STDOUT chr(255); print STDERR 'e' x 1500000")
   #expect(output == String(repeating: "e", count: 1_500_000))
 }
 
-@Test func shellDoesNotWaitForDescendantPipeEOF() throws {
+@Test func `shell does not wait for descendant pipe EOF`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let start = DispatchTime.now().uptimeNanoseconds
@@ -96,14 +96,14 @@ private func executePerl(_ source: String) throws -> String? {
   #expect(elapsed < 2_500_000_000)
 }
 
-@Test func shellCapturesDirectChildBufferedOutput() throws {
+@Test func `shell captures direct child buffered output`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let output = try executePerl("if (fork() == 0) { sleep 3; exit 0 } print 'x' x 1000000")
   #expect(output == String(repeating: "x", count: 1_000_000))
 }
 
-@Test func shellRejectsOversizedStderrAndReapsChild() throws {
+@Test func `shell rejects oversized stderr and reaps child`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -122,7 +122,7 @@ private func executePerl(_ source: String) throws -> String? {
   #expect(kill(pid, 0) == -1 && errno == ESRCH)
 }
 
-@Test func shellCapturesStdoutAtLimit() throws {
+@Test func `shell captures stdout at limit`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let output = try executePerl("alarm 30; binmode STDOUT; print 'x' x (64 * 1024 * 1024) or die $!")
@@ -131,7 +131,7 @@ private func executePerl(_ source: String) throws -> String? {
   #expect(value.utf8.allSatisfy { $0 == 120 })
 }
 
-@Test func shellRejectsOversizedStdoutAndReapsChild() throws {
+@Test func `shell rejects oversized stdout and reaps child`() throws {
   guard ProcessInfo.processInfo.environment["RUN_PIPE_DEADLOCK_REGRESSION"] == "1" else { return }
 
   let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -151,76 +151,76 @@ private func executePerl(_ source: String) throws -> String? {
 }
 
 #if DEBUG
-@Test func shellCleansUpAndPreservesLaunchError() throws {
-  let processes = try ShellScript.Builder(.testing).build("echo hello")
-  let results = TestResults()
-  FileSystem.FileManager.Testing.$mock.withValue(.init(createFile: true, removeItem: {
-    results.didRemoveDirectory = true
-    throw ExecutorTestError.cleanup
-  })) {
-    ProcessSystem.Process.Testing.$mock.withValue(.init(run: { throw ExecutorTestError.launch })) {
-      #expect(throws: ExecutorTestError.launch) {
-        try ShellScript.Executor(.testing).execute(processes)
+  @Test func `shell cleans up and preserves launch error`() throws {
+    let processes = try ShellScript.Builder(.testing).build("echo hello")
+    let results = TestResults()
+    FileSystem.FileManager.Testing.$mock.withValue(.init(createFile: true, removeItem: {
+      results.didRemoveDirectory = true
+      throw ExecutorTestError.cleanup
+    })) {
+      ProcessSystem.Process.Testing.$mock.withValue(.init(run: { throw ExecutorTestError.launch })) {
+        #expect(throws: ExecutorTestError.launch) {
+          try ShellScript.Executor(.testing).execute(processes)
+        }
       }
     }
+    #expect(results.didRemoveDirectory)
   }
-  #expect(results.didRemoveDirectory)
-}
 
-@Test func testExecutationShell() throws {
-  let builder = ShellScript.Builder(.testing)
-  let source = "ls -la"
-  let script = try builder.build(source)
-  let executor = ShellScript.Executor(.testing)
-  let results = TestResults()
-  let data = Data("A,B,C".utf8)
-  var output: String?
+  @Test func `executation shell`() throws {
+    let builder = ShellScript.Builder(.testing)
+    let source = "ls -la"
+    let script = try builder.build(source)
+    let executor = ShellScript.Executor(.testing)
+    let results = TestResults()
+    let data = Data("A,B,C".utf8)
+    var output: String?
 
-  try FileSystem.FileManager.Testing.$mock.withValue(
-    .init(
-      contentsAtPath: nil,
-      createDirectoryAtUrl: {
-        results.didCreateDirectory = true
-        return URL(filePath: "/tmp/testExecutationShell with spaces")
+    try FileSystem.FileManager.Testing.$mock.withValue(
+      .init(
+        contentsAtPath: nil,
+        createDirectoryAtUrl: {
+          results.didCreateDirectory = true
+          return URL(filePath: "/tmp/testExecutationShell with spaces")
+        },
+        createFile: true,
+        removeItem: {
+          results.didRemoveDirectory = true
+        },
+      ),
+      operation: {
+        try ProcessSystem.Process.Testing.$mock.withValue(
+          .init(
+            run: { results.didRun = true },
+            waitUntilExit: {
+              results.didWaitUntilExit = true
+            },
+          ), operation: {
+            try ProcessSystem.FileHandle.Testing.$mock.withValue(.init(readToEnd: data)) {
+              output = try executor.execute(script)
+            }
+          },
+        )
       },
-      createFile: true,
-      removeItem: {
-        results.didRemoveDirectory = true
-      },
-    ),
-    operation: {
-      try ProcessSystem.Process.Testing.$mock.withValue(
-        .init(
-          run: { results.didRun = true },
-          waitUntilExit: {
-            results.didWaitUntilExit = true
-          }
-        ), operation: {
-          try ProcessSystem.FileHandle.Testing.$mock.withValue(.init(readToEnd: data)) {
-            output = try executor.execute(script)
-          }
-        }
-      )
-    }
-  )
+    )
 
-  #expect(output == "A,B,C")
+    #expect(output == "A,B,C")
 
-  #expect(script.count == 1)
-  #expect(script[0].arguments == ["-i", "-l", "/tmp/testExecutationShell with spaces/script"])
-  #expect(script[0].currentDirectoryURL == nil)
-  #expect(script[0].executableURL == URL(filePath: "/bin/zsh"))
-  #expect(script[0].environment?["SHELL"] == "/bin/zsh")
-  #expect(script[0].environment?["TERM"] == "xterm-256color")
+    #expect(script.count == 1)
+    #expect(script[0].arguments == ["-i", "-l", "/tmp/testExecutationShell with spaces/script"])
+    #expect(script[0].currentDirectoryURL == nil)
+    #expect(script[0].executableURL == URL(filePath: "/bin/zsh"))
+    #expect(script[0].environment?["SHELL"] == "/bin/zsh")
+    #expect(script[0].environment?["TERM"] == "xterm-256color")
 
-  #expect(results.didRun == true)
-  #expect(results.didWaitUntilExit == true)
-  #expect(results.didCreateDirectory == true)
-  #expect(results.didRemoveDirectory == true)
-}
+    #expect(results.didRun == true)
+    #expect(results.didWaitUntilExit == true)
+    #expect(results.didCreateDirectory == true)
+    #expect(results.didRemoveDirectory == true)
+  }
 
 #endif
-@Test func inlineShellInheritsWorkingDirectory() throws {
+@Test func `inline shell inherits working directory`() throws {
   let expected = URL(fileURLWithPath: Foundation.FileManager.default.currentDirectoryPath)
     .resolvingSymlinksInPath()
     .path

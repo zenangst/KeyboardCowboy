@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_LAYOUT_SMOKE"] == "1"))
-func liveKeyboardLayoutRefresh() async throws {
+func `live keyboard layout refresh`() async throws {
   let sources = try SmokeInputSources()
   defer { sources.restore() }
   let session = HostInput.KeyboardLayoutSession()
@@ -35,12 +35,12 @@ func liveKeyboardLayoutRefresh() async throws {
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_IME_FALLBACK_SMOKE"] == "1"))
-func liveKeyboardIMEFallback() throws {
+func `live keyboard IME fallback`() throws {
   let selected = try #require(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue())
   let imeID = try #require(sourceID(selected))
   try #require(
     TISGetInputSourceProperty(selected, kTISPropertyUnicodeKeyLayoutData) == nil,
-    "Select an input method without its own layout data, such as Japanese Hiragana."
+    "Select an input method without its own layout data, such as Japanese Hiragana.",
   )
   let underlying = try #require(TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue())
   let underlyingID = try #require(sourceID(underlying))
@@ -55,7 +55,7 @@ func liveKeyboardIMEFallback() throws {
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_KEYBOARD_HARDWARE_SMOKE"] == "1"))
-func liveKeyboardHardwareRefresh() async throws {
+func `live keyboard hardware refresh`() async throws {
   let session = HostInput.KeyboardLayoutSession()
   let original = try #require(session.layout)
   let source = try #require(currentSourceID())
@@ -66,7 +66,7 @@ func liveKeyboardHardwareRefresh() async throws {
     """
     Hardware probe ready. Connect a keyboard of a different physical type, and tap and release Shift on it. Do not \
     change the input source.
-    """
+    """,
   )
   let deadline = ContinuousClock.now + .seconds(35)
   while ContinuousClock.now < deadline {
@@ -77,7 +77,7 @@ func liveKeyboardHardwareRefresh() async throws {
       let refreshed = try #require(session.layout)
       try #require(
         refreshed.keyboardType == observedType,
-        "The refreshed layout did not use the newly observed hardware type."
+        "The refreshed layout did not use the newly observed hardware type.",
       )
       #expect(original.keyboardType == originalType)
       return
@@ -86,7 +86,7 @@ func liveKeyboardHardwareRefresh() async throws {
   }
   Issue
     .record(
-      "Inconclusive: macOS did not report a different keyboard type. Use two keyboards with different reported types."
+      "Inconclusive: macOS did not report a different keyboard type. Use two keyboards with different reported types.",
     )
 }
 
@@ -126,7 +126,7 @@ final class SmokeInputSources {
     } else {
       target = try #require(
         list(includeDisabled: true)?.first(where: { sourceID($0) == id }),
-        "Built-in test input source \(id) was not found."
+        "Built-in test input source \(id) was not found.",
       )
       let status = TISEnableInputSource(target)
       try #require(status == noErr, "Could not enable \(id) (status \(status)).")

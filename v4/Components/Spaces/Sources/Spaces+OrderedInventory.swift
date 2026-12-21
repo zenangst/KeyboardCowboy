@@ -59,23 +59,21 @@ public extension Spaces {
     let onlineAfter = readOnlineDisplayIdentities()
     let displaysAfter = displayUUIDs(readDisplayIdentifiers())
 
-    var displayIDs: [UInt32]?
-    if let displaysBefore, displaysBefore == displaysAfter,
-       let onlineBefore, onlineBefore == onlineAfter,
-       let displays = inventory.displays, matchesInventory(onlineBefore, displays: displays) {
-      displayIDs = orderedDisplayIDs(displaysBefore, online: onlineBefore)
-    }
+    let displayIDs: [UInt32]? = {
+      guard let displaysBefore, displaysBefore == displaysAfter,
+            let onlineBefore, onlineBefore == onlineAfter,
+            let displays = inventory.displays, matchesInventory(onlineBefore, displays: displays) else { return nil }
 
-    var spaceIDs: [UInt64]?
-    if let groups = inventory.spaceGroups, let spacesBefore, let spacesAfter,
-       sameSpaceOrder(groups, spacesBefore), sameSpaceOrder(groups, spacesAfter) {
-      // Like yabai's space_manager_mission_control_index, walk the native groups and
-      // their Spaces in array order. Desktop numbering is local to each group.
+      return orderedDisplayIDs(displaysBefore, online: onlineBefore)
+    }()
+    let spaceIDs: [UInt64]? = {
+      guard let groups = inventory.spaceGroups, let spacesBefore, let spacesAfter,
+            sameSpaceOrder(groups, spacesBefore), sameSpaceOrder(groups, spacesAfter) else { return nil }
+
+      // Mission Control walks native groups in order. Desktop numbering is local to each group.
       let ids = groups.flatMap { $0.spaces.map(\.id) }
-      if !ids.contains(0), Set(ids).count == ids.count {
-        spaceIDs = ids
-      }
-    }
+      return !ids.contains(0) && Set(ids).count == ids.count ? ids : nil
+    }()
     return OrderedInventory(inventory: inventory, displayIDs: displayIDs, spaceIDs: spaceIDs)
   }
 

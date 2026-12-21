@@ -3,7 +3,7 @@ import Commands
 import Foundation
 import Testing
 
-@Test func peekReleasePolicyHandlesStageManagerAndHistory() throws {
+@Test func `peek release policy handles stage manager and history`() throws {
   let fixture = #"""
   {"application":{"bundleIdentifier":"example.previous","bundleName":"Previous",\#
   "path":"/Applications/Previous.app"},"action":"hide","modifiers":["background","hidden","onlyIfNotRunning",\#
@@ -24,9 +24,9 @@ import Testing
     Issue.record("Missing history must be a no-op")
     return
   }
-  guard case .open(let command) = Application.Executor.PeekReleaseAction.resolve(
+  guard case let .open(command) = Application.Executor.PeekReleaseAction.resolve(
     stageManagerEnabled: true,
-    previous: previous
+    previous: previous,
   ) else {
     Issue.record("Enabled Stage Manager must open the supplied previous application")
     return

@@ -6,7 +6,7 @@ private struct OpenEnvelope: Codable {
   let openCommand: Command.Open
 }
 
-@Test func openPayloadRoundTripsLegacyEnvelope() throws {
+@Test func `open payload round trips legacy envelope`() throws {
   let fixture = #"""
   {"openCommand":{"application":{"bundleIdentifier":"com.example.browser","bundleName":"Browser","displayName":"My \#
   Browser","path":"/Applications/My Browser.app"},"path":"file:///tmp/a%20file","meta":{"id":"open-id","name":"Open \#
@@ -31,10 +31,10 @@ private struct OpenEnvelope: Codable {
   #expect(decoded.application?.displayName == "My Browser")
 }
 
-@Test func openPayloadRoundTripsTabReuseOptIn() throws {
+@Test func `open payload round trips tab reuse opt in`() throws {
   let data = Data(
     #"{"path":"https://example.com/","reuseBrowserTab":true,"meta":{"id":"url","name":"URL","enabled":true}}"#
-      .utf8
+      .utf8,
   )
   let command = try JSONDecoder().decode(Command.Open.self, from: data)
   #expect(command.reuseBrowserTab == true)
@@ -42,10 +42,10 @@ private struct OpenEnvelope: Codable {
   #expect(try JSONDecoder().decode(Command.Open.self, from: encoded).reuseBrowserTab == true)
 }
 
-@Test func openPayloadSupportsAbsentApplicationAndLegacyNotificationFallback() throws {
+@Test func `open payload supports absent application and legacy notification fallback`() throws {
   let data = Data(
     #"{"path":"~/Documents/a file","meta":{"id":"id","name":"","enabled":true,"notification":"unknown"}}"#
-      .utf8
+      .utf8,
   )
   let command = try JSONDecoder().decode(Command.Open.self, from: data)
   #expect(command.application == nil)
@@ -59,7 +59,7 @@ private struct OpenEnvelope: Codable {
   #expect(constructed.path == "custom:value")
 }
 
-@Test func literalOpenAcceptsPathsAndWebURLsButNotOtherSchemes() {
+@Test func `literal open accepts paths and web UR ls but not other schemes`() {
   #expect(Command.Open(path: "/tmp/example file.txt").literalURL?.path == "/tmp/example file.txt")
   #expect(Command.Open(path: "https://example.com?q=a").literalURL?.host == "example.com")
   #expect(Command.Open(path: "file:///tmp/a%20file").literalURL?.path == "/tmp/a file")

@@ -23,7 +23,7 @@ public extension UserSpace {
     return try await fromClipboard()
   }
 
-  // Nil signals that the caller should try copying the selection.
+  /// Nil signals that the caller should try copying the selection.
   internal nonisolated static func textWithoutSelection(role: AccessibilitySystem.Role?) -> String? {
     role == .webArea || role == .group ? nil : ""
   }

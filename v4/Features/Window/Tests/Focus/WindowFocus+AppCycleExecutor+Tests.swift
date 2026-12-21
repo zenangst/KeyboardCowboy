@@ -78,8 +78,8 @@ import Testing
   let executor = WindowFocus.AppCycleExecutor(operation: { command, pid, history, active in
     try Operation.Cycle.run(
       command == .nextWindowInApp ? .next : .previous(history), in: pid, isAppActive: active,
-      focusedWindow: { focused }, windows: { Array(live) }, candidates: { $0.map(Optional.some) },
-      onScreenOwners: { Dictionary(uniqueKeysWithValues: live.map { ($0, [pid]) }) },
+      inventory: .init(focusedWindow: { focused }, windows: { Array(live) }, candidates: { $0.map(Optional.some) },
+                       onScreenOwners: { Dictionary(uniqueKeysWithValues: live.map { ($0, [pid]) }) }),
       raise: { focused = $0 },
     ) != nil
   })

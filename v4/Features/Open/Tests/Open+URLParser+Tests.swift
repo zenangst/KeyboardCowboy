@@ -10,7 +10,7 @@ import Testing
   "http://[",
   "",
 ])
-func parsesPathsAsLiteralFileURLs(_ path: String) {
+func `parses paths as literal file URLs`(_ path: String) {
   let parser = Open.URLParser()
   #expect(parser.parse(path) == URL(fileURLWithPath: path))
   #expect(!parser.isBrowserEligible(path))
@@ -22,8 +22,8 @@ func parsesPathsAsLiteralFileURLs(_ path: String) {
   ("mailto:person@example.com", false),
   ("custom:some-value", false),
 ])
-func preservesSchemesAndSeparatelyChecksBrowserEligibility(_ path: String, eligible: Bool) throws {
+func `preserves schemes and separately checks browser eligibility`(_ path: String, eligible: Bool) throws {
   let parser = Open.URLParser()
-  #expect(parser.parse(path) == (try #require(URL(string: path))))
+  #expect(try parser.parse(path) == #require(URL(string: path)))
   #expect(parser.isBrowserEligible(path) == eligible)
 }

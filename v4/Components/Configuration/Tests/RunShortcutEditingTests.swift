@@ -10,7 +10,7 @@ struct RunShortcutEditingTests {
   private static let address = Writer.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "workflow"
+    workflowID: "workflow",
   )
   private static let selection = "51BB4E48-3F92-420E-87EE-B458FDF3231C"
   private static let legacyName = "Legacy Shortcut (name)"
@@ -43,7 +43,7 @@ struct RunShortcutEditingTests {
       first.uuidString,
       "Duplicate",
       "Missing",
-      second.uuidString
+      second.uuidString,
     ])
     #expect(commands.first?.editableRunShortcut?.variableName == "result")
     #expect(commands.first?.legacyPayload?.source.contains(Self.legacyName) == true)
@@ -58,7 +58,7 @@ struct RunShortcutEditingTests {
       isEnabled: false,
       kind: "future",
       content: .unsupported,
-      legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#)
+      legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#),
     )
     let original = try Self.snapshot([neighbor], assigned: assigned)
     let variable = assigned ? "result" : ""
@@ -67,7 +67,7 @@ struct RunShortcutEditingTests {
         at: Self.address,
         commandID: nil,
         shortcutIdentifier: Self.selection,
-        variableName: variable
+        variableName: variable,
       )
     }
     let file = try #require(edit.document.file)
@@ -86,7 +86,7 @@ struct RunShortcutEditingTests {
 
   @Test(arguments: [legacyName, selection.lowercased()])
   func `saving an unresolved target without changes preserves bytes and checks the saved revision`(
-    identifier: String
+    identifier: String,
   ) async throws {
     let row = Self.shortcutRow(identifier: identifier)
     let original = try Self.snapshot([row], assigned: true)
@@ -100,7 +100,7 @@ struct RunShortcutEditingTests {
         at: Self.address,
         commandID: row.id,
         shortcutIdentifier: Self.selection,
-        variableName: "result"
+        variableName: "result",
       )
     }
     let file = try #require(edit.document.file)
@@ -125,7 +125,7 @@ struct RunShortcutEditingTests {
     let previous = Command.Shortcut(shortcutIdentifier: Self.legacyName, meta: Self.metadata)
     let envelope = try JSONEncoder().encode(["runShortcut": previous])
     var row = Self.shortcutRow()
-    row.legacyPayload = LegacyJSON(String(decoding: envelope, as: UTF8.self))
+    row.legacyPayload = try LegacyJSON(#require(String(data: envelope, encoding: .utf8)))
     let original = try Self.snapshot([row])
     let commandID = row.id
     let edit = try await Writer.prepareEdit(in: original) {
@@ -133,7 +133,7 @@ struct RunShortcutEditingTests {
         at: Self.address,
         commandID: commandID,
         shortcutIdentifier: Self.legacyName,
-        variableName: ""
+        variableName: "",
       )
     }
     let file = try #require(edit.document.file)
@@ -156,7 +156,7 @@ struct RunShortcutEditingTests {
             at: Self.address,
             commandID: commandID,
             shortcutIdentifier: identifier,
-            variableName: ""
+            variableName: "",
           )
         }
       }
@@ -180,7 +180,7 @@ struct RunShortcutEditingTests {
             at: Self.address,
             commandID: row.id,
             shortcutIdentifier: Self.selection,
-            variableName: ""
+            variableName: "",
           )
         }
       }
@@ -193,7 +193,7 @@ struct RunShortcutEditingTests {
       name: "Shortcut Row",
       isEnabled: nil,
       kind: "runShortcut",
-      content: .shortcut(.init(shortcutIdentifier: identifier, meta: metadata))
+      content: .shortcut(.init(shortcutIdentifier: identifier, meta: metadata)),
     )
   }
 

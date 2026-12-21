@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct HStack<Content>: View where Content: View {
+struct HStack<Content: View>: View {
   @Spacing var spacing
   let alignment: VerticalAlignment
   let content: () -> Content
@@ -8,61 +8,73 @@ struct HStack<Content>: View where Content: View {
   let spacingOverride: Double?
 
   init(@ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .center
+    alignment = .center
     self.content = content
-    self.spacingKeyPath = nil
-    self.spacingOverride = nil
+    spacingKeyPath = nil
+    spacingOverride = nil
   }
 
-  init(alignment: VerticalAlignment = .center,
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: VerticalAlignment = .center,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
-    self.spacingKeyPath = nil
-    self.spacingOverride = nil
+    spacingKeyPath = nil
+    spacingOverride = nil
   }
 
-  init(spacing: Double = 0,
-       @ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .center
+  init(
+    spacing: Double = 0,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
+    alignment = .center
     self.content = content
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
-  init(spacing: KeyPath<SpacingSpec, Double>,
-       @ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .center
+  init(
+    spacing: KeyPath<SpacingSpec, Double>,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
+    alignment = .center
     self.content = content
-    self.spacingKeyPath = spacing
-    self.spacingOverride = nil
+    spacingKeyPath = spacing
+    spacingOverride = nil
   }
 
-  init(alignment: VerticalAlignment = .center,
-       spacing: Double = 0,
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: VerticalAlignment = .center,
+    spacing: Double = 0,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
-  init(alignment: VerticalAlignment = .center,
-       spacing: KeyPath<SpacingSpec, Double>,
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: VerticalAlignment = .center,
+    spacing: KeyPath<SpacingSpec, Double>,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
-    self.spacingKeyPath = spacing
-    self.spacingOverride = nil
+    spacingKeyPath = spacing
+    spacingOverride = nil
   }
 
-  init(alignment: VerticalAlignment = .center,
-       spacing: Double? = nil,
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: VerticalAlignment = .center,
+    spacing: Double? = nil,
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
   var body: some View {

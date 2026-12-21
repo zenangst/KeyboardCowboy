@@ -2,16 +2,16 @@
 import Foundation
 import Testing
 
-struct ConfigurationImportedKeyboardShortcutTests {
+struct ImportedKeyboardShortcutTests {
   private let target = ConfigurationWriter.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "target"
+    workflowID: "target",
   )
   private let other = ConfigurationWriter.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "other"
+    workflowID: "other",
   )
   private let rawModes = #"[{"id":"mode","name":"Example Mode","isEnabled":true}]"#
   private let rawTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
@@ -121,7 +121,7 @@ struct ConfigurationImportedKeyboardShortcutTests {
     "disabledWorkflow",
     "unsupported",
     "sequence",
-    "mode"
+    "mode",
   ])
   func `the pilot rejects workflows outside its supported shape`(variant: String) async throws {
     let imported = try await importedDocument()

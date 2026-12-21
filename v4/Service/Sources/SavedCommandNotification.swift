@@ -32,11 +32,30 @@ final class SavedCommandNotification {
     case .dismiss: return false
     }
 
+    let panel = show(text, color: color, on: screen)
+    if event != .running {
+      finishedCommandID = id
+      dismissal = Task {
+        do {
+          try await Task.sleep(for: .milliseconds(1500))
+          finishedCommandID = nil
+          for tick in 1 ... 7 {
+            try await Task.sleep(for: .milliseconds(50))
+            panel.alphaValue = 1 - CGFloat(tick) / 7
+          }
+          panel.orderOut(nil)
+        } catch {}
+      }
+    }
+    return true
+  }
+
+  private func show(_ text: String, color: NSColor, on screen: NSScreen) -> NSPanel {
     let panel = panel ?? NSPanel(
       contentRect: .zero,
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
-      defer: true
+      defer: true,
     )
     self.panel = panel
     panel.level = .statusBar
@@ -53,7 +72,7 @@ final class SavedCommandNotification {
     let width = min(max(128, label.fittingSize.width + 32), visible.width / 2)
     let height = min(
       max(38, label.sizeThatFits(.init(width: width - 32, height: .greatestFiniteMagnitude)).height + 16),
-      visible.height / 2
+      visible.height / 2,
     )
     let content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
     content.wantsLayer = true
@@ -67,23 +86,9 @@ final class SavedCommandNotification {
       x: visible.midX - width / 2,
       y: visible.minY + visible.width / 8 + height,
       width: width,
-      height: height
+      height: height,
     ), display: true)
     panel.orderFrontRegardless()
-    if event != .running {
-      finishedCommandID = id
-      dismissal = Task {
-        do {
-          try await Task.sleep(for: .milliseconds(1500))
-          finishedCommandID = nil
-          for tick in 1 ... 7 {
-            try await Task.sleep(for: .milliseconds(50))
-            panel.alphaValue = 1 - CGFloat(tick) / 7
-          }
-          panel.orderOut(nil)
-        } catch {}
-      }
-    }
-    return true
+    return panel
   }
 }

@@ -8,8 +8,8 @@ public extension WorkflowRuntime {
 
     var initial: Context<Snapshot> {
       switch self {
-      case .shared(let context): context
-      case .isolated(let snapshot): .init(snapshot: snapshot)
+      case let .shared(context): context
+      case let .isolated(snapshot): .init(snapshot: snapshot)
       }
     }
 

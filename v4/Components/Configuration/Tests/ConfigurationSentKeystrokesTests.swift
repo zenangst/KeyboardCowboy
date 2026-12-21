@@ -16,7 +16,7 @@ private let metadata = Command.Metadata(
 
 @Test(arguments: [false, true])
 func `creating sent keystrokes appends runnable playback without changing activation`(
-  hasActivation: Bool
+  hasActivation: Bool,
 ) async throws {
   let original = try snapshot(commands: [playbackRow()], hasActivation: hasActivation)
   let edit = try await Writer.prepareEdit(in: original) {
@@ -55,7 +55,7 @@ func `editing sent keystrokes only replaces the keys and uses the saved revision
     isEnabled: false,
     kind: "opaque",
     content: .unsupported,
-    legacyPayload: LegacyJSON(#"{"future":{"value":123456789012345678901234567890}}"#)
+    legacyPayload: LegacyJSON(#"{"future":{"value":123456789012345678901234567890}}"#),
   )
   let original = try snapshot(commands: [neighbor, row], hasActivation: hasActivation)
   let noOp = try await Writer.prepareEdit(in: original) {
@@ -138,7 +138,7 @@ private func playbackRow(keys: [Key] = originalKeys, kind: String? = "keyboardSe
     name: "Send Keys",
     isEnabled: nil,
     kind: kind,
-    content: .keyboardSequence(.init(keys: keys, meta: metadata))
+    content: .keyboardSequence(.init(keys: keys, meta: metadata)),
   )
 }
 

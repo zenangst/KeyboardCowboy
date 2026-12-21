@@ -13,7 +13,7 @@ struct LegacySystemKeyboardMigrationTests {
     "showDesktop",
     "showNotificationCenter",
     "fillAllOpenWindows",
-    "minimizeAllOpenWindows"
+    "minimizeAllOpenWindows",
   ])
   func `reviewed system shortcut`(_ action: String) async throws {
     let app = try #require(NSWorkspace.shared.frontmostApplication)
@@ -71,7 +71,7 @@ struct LegacySystemKeyboardMigrationTests {
     let groups = [
       group("global", rule: "", action: "missionControl"),
       group("scoped", rule: scoped, action: "showDesktop"),
-      group("peek", rule: "", action: "activateLastApplication", key: "a")
+      group("peek", rule: "", action: "activateLastApplication", key: "a"),
     ]
     let json = #"[{"id":"c","name":"Config","groups":[\#(groups.joined(separator: ","))]}]"#
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

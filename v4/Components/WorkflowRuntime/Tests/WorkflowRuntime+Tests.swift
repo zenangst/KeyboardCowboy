@@ -12,7 +12,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   .init(metadata: .init(delay: delay, id: id, isEnabled: enabled, variableName: variable), payload: id)
 }
 
-@Test @MainActor func applicationMatchRunsEnabledStepsWithSharedSnapshotAndOutputs() async throws {
+@Test @MainActor func `application match runs enabled steps with shared snapshot and outputs`() async throws {
   let bundle = "com.example.fixture"
   let matches = ApplicationTriggers.match(.runningApplications(previous: [], current: [bundle]), rules: [
     .init(workflowID: "capture", bundleIdentifier: bundle, contexts: [.launched]),
@@ -51,8 +51,9 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(result.context.snapshot == 12)
   #expect(result.context.variables == ["seed": "untouched", "last": ""])
   try #require(result.outcomes.count == 2)
-  guard case .succeeded(let id, let output) = result.outcomes[0],
-        case .succeeded(let secondID, let secondOutput) = result.outcomes[1] else {
+  guard case let .succeeded(id, output) = result.outcomes[0],
+        case let .succeeded(secondID, secondOutput) = result.outcomes[1]
+  else {
     Issue.record("Expected two successful outcomes")
     return
   }
@@ -61,7 +62,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(secondID == "second" && secondOutput.isEmpty)
 }
 
-@Test @MainActor func ordinaryFailureIsReportedAndKeepsContextAndDelay() async throws {
+@Test @MainActor func `ordinary failure is reported and keeps context and delay`() async throws {
   var calls: [String] = []
   let executor = Executor(sleep: {
     #expect($0 == .milliseconds(5))
@@ -81,7 +82,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(calls == ["fails", "sleep", "next"])
   #expect(result.context.snapshot == 2 && result.context.variables == ["key": "new"])
   try #require(result.outcomes.count == 2)
-  guard case .failed(let id, let error) = result.outcomes[0] else {
+  guard case let .failed(id, error) = result.outcomes[0] else {
     Issue.record("Expected failure outcome")
     return
   }
@@ -90,7 +91,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(error as? ProbeError == .failed)
 }
 
-@Test @MainActor func abortPolicyStopsBeforeTheDelayAndLaterSteps() async {
+@Test @MainActor func `abort policy stops before the delay and later steps`() async {
   var calls: [String] = []
   let executor = Executor(failurePolicy: { step, error, lane in
     #expect(error as? ProbeError == .failed)
@@ -108,7 +109,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(calls == ["fail", "policy:fail"])
 }
 
-@Test @MainActor func preCancelledRunDoesNotDispatch() async {
+@Test @MainActor func `pre cancelled run does not dispatch`() async {
   let executor = Executor(dispatch: { _, _, context in
     Issue.record("Unexpected dispatch")
     return .init(snapshot: context.snapshot, output: "")
@@ -123,7 +124,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
 }
 
 @Test(arguments: [false, true])
-@MainActor func cancellationDuringDispatchBypassesFailurePolicy(throwsAfterCancelling: Bool) async {
+@MainActor func `cancellation during dispatch bypasses failure policy`(throwsAfterCancelling: Bool) async {
   var calls: [String] = []
   let executor = Executor(failurePolicy: { _, _, _ in
     Issue.record("Cancellation must not reach failure policy")
@@ -141,7 +142,7 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(calls == ["first"])
 }
 
-@Test @MainActor func cancellationFromTheClockStopsTheRun() async {
+@Test @MainActor func `cancellation from the clock stops the run`() async {
   var calls: [String] = []
   let executor = Executor(sleep: { _ in throw CancellationError() }, dispatch: { step, _, context in
     calls.append(step.payload)
@@ -152,12 +153,13 @@ private func step(_ id: String, enabled: Bool = true, delay: Double? = nil, vari
   #expect(calls == ["first"])
 }
 
-@Test @MainActor func invalidDelaysDoNotSleep() async throws {
+@Test @MainActor func `invalid delays do not sleep`() async throws {
   let executor = Executor(
     sleep: { _ in Issue.record("Unexpected sleep") },
     dispatch: { _, _, context in
       .init(snapshot: context.snapshot + 1, output: "")
-    })
+    },
+  )
 
   let delays = [-1.0, 0, .infinity, .nan, .greatestFiniteMagnitude]
   let request = Request(workflowID: "invalid-delays", origin: .manual, steps: delays.enumerated().map {

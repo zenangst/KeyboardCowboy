@@ -9,13 +9,13 @@ extension Operation {
 
     init(_ env: RuntimeEnvironment.Mode) {
       self.env = env
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
     }
 
     @discardableResult
     func callAsFunction(
       _ bundleIdentifier: ApplicationSystem.BundleIdentifier,
-      snapshot: UserSpace.Snapshot
+      snapshot: UserSpace.Snapshot,
     ) async -> Bool {
       guard !Task.isCancelled else { return false }
 
@@ -32,8 +32,8 @@ extension Operation {
         return false
       }
 
-      if let frontmostApplication = workspace.frontmostApplication,
-         bundleIdentifier != frontmostApplication.bundleIdentifier {
+      let frontmostApplication = workspace.frontmostApplication
+      if let frontmostApplication, bundleIdentifier != frontmostApplication.bundleIdentifier {
         guard !Task.isCancelled else { return false }
 
         frontmostApplication.activate(options: [])

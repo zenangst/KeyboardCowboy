@@ -8,7 +8,7 @@ private let matcher = Triggers.Matcher(rules: [
   .init(workflowID: "sequence", signature: leader, continuation: [next], leaderKey: true),
 ])
 
-@Test func unusedLeaderBecomesOneReplayAfterItsGraceWindow() {
+@Test func `unused leader becomes one replay after its grace window`() {
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   #expect(session.completeLeaderTap(at: .milliseconds(25), frontmostBundleIdentifier: nil) == nil)
@@ -22,7 +22,7 @@ private let matcher = Triggers.Matcher(rules: [
 }
 
 @Test(arguments: ["used before release", "used during grace", "app", "mode", "context change", "reset"])
-func usedOrInvalidatedLeaderDoesNotReplay(reason: String) {
+func `used or invalidated leader does not replay`(reason: String) {
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   if reason == "used before release" {
@@ -47,7 +47,7 @@ func usedOrInvalidatedLeaderDoesNotReplay(reason: String) {
   #expect(session.completeLeaderTap(at: .seconds(1), frontmostBundleIdentifier: nil) == nil)
 }
 
-@Test func leaderReleasedAfterPartialContinuationDoesNotReplay() throws {
+@Test func `leader released after partial continuation does not replay`() throws {
   let last = Triggers.Signature(keyCode: 2, flags: 0)
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "sequence", signature: leader, continuation: [next, last], leaderKey: true),
@@ -61,7 +61,7 @@ func usedOrInvalidatedLeaderDoesNotReplay(reason: String) {
   #expect(session.completeLeaderTap(at: .milliseconds(150), frontmostBundleIdentifier: nil) == nil)
 }
 
-@Test func sequenceTimeoutCanEndTheReplayGraceEarly() {
+@Test func `sequence timeout can end the replay grace early`() {
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .milliseconds(80))
   #expect(session.receive(leader, at: .zero, frontmostBundleIdentifier: nil) == .partial)
   let release = session.releaseDecision(keyCode: leader.keyCode, at: .milliseconds(50))

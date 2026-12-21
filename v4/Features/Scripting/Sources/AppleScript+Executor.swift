@@ -22,7 +22,7 @@ public extension AppleScript {
     private var shouldClearCache = false
 
     public init(_ env: RuntimeEnvironment.Mode) {
-      self.cache = Cache()
+      cache = Cache()
       self.env = env
     }
 
@@ -49,7 +49,7 @@ public extension AppleScript {
         let appleScript = try AppleScriptRuntime.NSAppleScript(
           env,
           contentsOf: URL(filePath: filePath.path),
-          error: &errorDictionary
+          error: &errorDictionary,
         )
         try Task.checkCancellation()
         try appleScript.compileAndReturnError(&errorDictionary)
@@ -102,7 +102,7 @@ public extension AppleScript {
 
     private func executeCached(
       _ script: AppleScriptRuntime.NSAppleScript,
-      error: AutoreleasingUnsafeMutablePointer<NSDictionary?>?
+      error: AutoreleasingUnsafeMutablePointer<NSDictionary?>?,
     ) throws -> String? {
       let descriptor: AppleScriptRuntime.NSAppleEventDescriptor
       do {

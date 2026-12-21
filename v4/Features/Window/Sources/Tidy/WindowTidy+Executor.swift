@@ -31,7 +31,7 @@ public extension WindowTidy {
         windows: inventory(),
         visibleFrame: visibleFrame,
         spacing: spacing,
-        rules: request.rules
+        rules: request.rules,
       )
       return try await run(plan, visibleFrame: visibleFrame)
     }

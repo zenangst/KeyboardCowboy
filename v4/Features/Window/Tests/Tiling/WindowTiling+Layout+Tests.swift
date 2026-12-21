@@ -2,7 +2,7 @@ import CoreGraphics
 import Testing
 @testable import WindowFeature
 
-@Test func dynamicQuartersUsesClassifiedSideAndDoesNotGuessUnknownLayouts() {
+@Test func `dynamic quarters uses classified side and does not guess unknown layouts`() {
   for layout in [WindowTiling.Action.left, .topLeft, .bottomLeft, .fill] {
     #expect(WindowTiling.dynamicAction(count: 2, layout: layout) == .arrangeLeftRight)
     #expect(WindowTiling.dynamicAction(count: 3, layout: layout) == .arrangeLeftQuarters)
@@ -16,7 +16,7 @@ import Testing
   #expect(WindowTiling.dynamicAction(count: 3, layout: nil) == nil)
 }
 
-@Test func classifiesHalvesQuartersFillAndCenterOnAnOffsetDisplay() {
+@Test func `classifies halves quarters fill and center on an offset display`() {
   let screen = CGRect(x: 2560, y: 285, width: 1539, height: 1155)
   let layouts: [(WindowTiling.Action, CGRect)] = [
     (.fill, CGRect(x: 2568, y: 293, width: 1523, height: 1139)),
@@ -39,7 +39,7 @@ import Testing
   #expect(WindowTiling.classify(CGRect(x: 2568, y: 293, width: 758, height: 566), in: screen, margin: 8) == .topLeft)
 }
 
-@Test func classificationUsesEdgeToleranceAndDoesNotGuessFill() {
+@Test func `classification uses edge tolerance and does not guess fill`() {
   let screen = CGRect(x: 0, y: 24, width: 1200, height: 800)
   let left = CGRect(x: 0.5, y: 24, width: 600, height: 800)
   #expect(WindowTiling.classify(left, in: screen, margin: 0) == .left)
@@ -52,7 +52,7 @@ import Testing
   #expect(WindowTiling.classify(screen, in: screen, margin: 0, tolerance: .nan) == nil)
 }
 
-@Test func targetFramesRoundTripWithoutImplicitGroupActions() throws {
+@Test func `target frames round trip without implicit group actions`() throws {
   let screen = CGRect(x: -1539, y: 285, width: 1539, height: 1155)
   let window = CGRect(x: -1400, y: 300, width: 420, height: 280)
   let actions: [WindowTiling.Action] = [

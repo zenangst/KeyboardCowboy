@@ -19,8 +19,9 @@ public extension ServiceIPC {
     _ id: String, detach: Bool = false, requestID: UUID? = nil, requireTracking: Bool? = nil, at endpoint: Endpoint,
   ) throws -> Response {
     let tracked = requireTracking ?? (requestID != nil)
-    let method: Method = if detach { .workflowRunDetached } else if tracked { .workflowRunTracked }
-    else { .workflowRun }
+    let method: Method = if detach { .workflowRunDetached } else if tracked {
+      .workflowRunTracked
+    } else { .workflowRun }
     return try request(method, at: endpoint, requestID: requestID, workflowID: id)
   }
 
@@ -150,7 +151,7 @@ public extension ServiceIPC {
   static func projectInventory(
     _ query: InventoryListQuery,
     fields: [String],
-    at endpoint: Endpoint
+    at endpoint: Endpoint,
   ) throws -> Response {
     guard query.isValid(fields: fields) else { throw Failure.invalidRequest }
 
@@ -221,8 +222,8 @@ public extension ServiceIPC {
     projection: ProjectionSelection? = nil, index: UInt32? = nil, selector: String? = nil,
     configurationDigest: Data? = nil,
   ) throws -> Response {
-    guard !method.reservesRunID || requestID != nil else { throw Failure.invalidRequest }
-    guard displayID != 0, spaceID != 0, windowID != 0 else { throw Failure.invalidRequest }
+    guard !method.reservesRunID || requestID != nil, displayID != 0, spaceID != 0,
+          windowID != 0 else { throw Failure.invalidRequest }
 
     let request = Request(
       protocolVersion: protocolVersion, requestID: requestID ?? UUID(), method: method.rawValue,
@@ -250,10 +251,8 @@ public extension ServiceIPC {
     try Socket.sendFrame(frame, to: descriptor, deadline: deadline)
     do {
       let replyDeadline = method.unknownOutcome != nil ? DispatchTime.now() + .seconds(10) : deadline
-      return try readResponse(
-        for: request, method: method, windowFields: windowFields, projection: projection,
-        from: descriptor, deadline: replyDeadline,
-      )
+      let bytes = try Socket.receive(descriptor, deadline: replyDeadline, limit: method.responseLimit)
+      return try readResponse(bytes, for: request, method: method, windowFields: windowFields, projection: projection)
     } catch {
       if let unknown = method.unknownOutcome { throw unknown }
       throw error
@@ -261,20 +260,60 @@ public extension ServiceIPC {
   }
 
   private static func readResponse(
-    for request: Request, method: Method, windowFields: [WindowField]?, projection: ProjectionSelection?,
-    from descriptor: Int32, deadline: DispatchTime,
+    _ bytes: Data, for request: Request, method: Method, windowFields: [WindowField]?, projection: ProjectionSelection?,
   ) throws -> Response {
-    let bytes = try Socket.receive(descriptor, deadline: deadline, limit: method.responseLimit)
     guard let response = try? JSONDecoder().decode(Response.self, from: bytes),
           response.requestID == request.requestID else { throw Failure.invalidResponse }
     guard response.protocolVersion == protocolVersion else { throw Failure.protocolMismatch }
 
+    var payloads = try inventoryPayloads(response, for: request, method: method,
+                                         windowFields: windowFields, projection: projection)
+    payloads += commandAndWorkflowPayloads(response)
+    if let run = response.run {
+      guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
+
+      payloads.append(.runStatus)
+    }
+
+    let responseMethod = responseMethod(for: method)
+    guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
+
+    let expectsOutput = method.includesCommandOutput && response.commandRun == .succeeded
+    guard expectsOutput == (response.commandOutput != nil) else { throw Failure.invalidResponse }
+
+    return response
+  }
+
+  private static func commandAndWorkflowPayloads(_ response: Response) -> [Method] {
     var payloads: [Method] = []
     if response.status != nil { payloads.append(.status) }
     if response.workflowList != nil { payloads.append(.workflowList) }
     if response.workflowRun != nil { payloads.append(.workflowRun) }
     if response.commandList != nil { payloads.append(.commandList) }
     if response.commandRun != nil { payloads.append(.commandRun) }
+    return payloads
+  }
+
+  private static func responseMethod(for method: Method) -> Method {
+    switch method {
+    case .workflowRunTracked, .editorWorkflowRun: Method.workflowRun
+    case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
+         .commandRunWithOutputTracked: Method.commandRun
+    case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
+    case .displayGet, .displayListOnSpace, .displayListOnWindow, .displayCurrent, .displayAtIndex,
+         .displayOrdered, .displayPosition: Method.displayList
+    case .spaceGet, .spaceListOnDisplay, .spaceListForWindow, .spaceCurrent, .spaceAtIndex,
+         .spaceOrdered, .spaceMouse: Method.spaceList
+    case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent, .windowMouse: Method.windowList
+    default: method
+    }
+  }
+
+  private static func inventoryPayloads(
+    _ response: Response, for request: Request, method: Method,
+    windowFields: [WindowField]?, projection: ProjectionSelection?,
+  ) throws -> [Method] {
+    var payloads: [Method] = []
     if let windows = response.windowList {
       guard method != .windowMouse || windows.isValidPointerResult else { throw Failure.invalidResponse }
 
@@ -307,30 +346,6 @@ public extension ServiceIPC {
       payloads.append(.inventoryProject)
     }
 
-    if let run = response.run {
-      guard run.id == (request.runID ?? request.requestID) else { throw Failure.invalidResponse }
-
-      payloads.append(.runStatus)
-    }
-
-    let responseMethod = switch method {
-    case .workflowRunTracked, .editorWorkflowRun: Method.workflowRun
-    case .commandRunInApp, .commandRunWithOutput, .commandRunTracked, .commandRunInAppTracked,
-         .commandRunWithOutputTracked: Method.commandRun
-    case .workflowRunDetached, .commandRunDetached, .runCancel: Method.runStatus
-    case .displayGet, .displayListOnSpace, .displayListOnWindow, .displayCurrent, .displayAtIndex,
-         .displayOrdered, .displayPosition: Method.displayList
-    case .spaceGet, .spaceListOnDisplay, .spaceListForWindow, .spaceCurrent, .spaceAtIndex,
-         .spaceOrdered, .spaceMouse: Method.spaceList
-    case .windowGet, .windowListOnDisplay, .windowListOnSpace, .windowCurrent, .windowMouse: Method.windowList
-    default: method
-    }
-
-    guard response.error == nil ? payloads == [responseMethod] : payloads.isEmpty else { throw Failure.invalidResponse }
-
-    let expectsOutput = method.includesCommandOutput && response.commandRun == .succeeded
-    guard expectsOutput == (response.commandOutput != nil) else { throw Failure.invalidResponse }
-
-    return response
+    return payloads
   }
 }

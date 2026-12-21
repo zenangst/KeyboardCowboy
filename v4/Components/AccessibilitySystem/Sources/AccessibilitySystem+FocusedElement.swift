@@ -50,8 +50,11 @@ public extension AccessibilitySystem {
 
     /// Searches only direct children, in source order.
     public func firstChild(where matches: (Child) throws -> Bool) throws -> Child? {
-      let match = try session.firstElement(under: session.application, includingRoot: false,
-                                           missingChildren: .fail) { element in
+      let match = try session.firstElement(
+        under: session.application,
+        includingRoot: false,
+        missingChildren: .fail,
+      ) { element in
         try matches(Child(session: session, element: element)) ? .match : .prune
       }
       return match.map { Child(session: session, element: $0) }

@@ -5,7 +5,7 @@ import WindowFeature
 private typealias Search = WindowFocus.DirectionalSearch
 
 @Test(arguments: [false, true])
-func directionalGridFollowsEveryHopEvenWhenRaisesChangeStacking(spokes: Bool) throws {
+func `directional grid follows every hop even when raises change stacking`(spokes: Bool) throws {
   let display = CGRect(x: -1240, y: 100, width: 1240, height: 950)
   let grid = (0 ..< 9).map { index -> Search.Window in
     let x = display.minX + 50 + CGFloat(index % 3) * 395
@@ -22,9 +22,10 @@ func directionalGridFollowsEveryHopEvenWhenRaisesChangeStacking(spokes: Bool) th
     let match = try Search.select(
       from: anchor, windows: stacking, direction: direction, visibleFrames: [display],
       resolveAXIdentity: { $0.id },
-    ) { point in
-      stacking.first { $0.frame.contains(point) }?.id
-    }
+      hitAt: { point in
+        stacking.first { $0.frame.contains(point) }?.id
+      },
+    )
     #expect(match?.windowID == expected, "From \(anchor.id), \(direction) should reach \(expected)")
     let selected = try #require(match?.windowID)
     let index = try #require(stacking.firstIndex { $0.id == selected })

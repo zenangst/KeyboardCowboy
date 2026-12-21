@@ -13,12 +13,12 @@ private func runProcess(_ source: String) throws -> String? {
   return try ShellScript.Executor(.production).execute(process)
 }
 
-@Test func successfulProcessStillPrefersAndCleansStdout() throws {
+@Test func `successful process still prefers and cleans stdout`() throws {
   #expect(try runProcess("printf '\\033[31mhello\\033[0m'; printf ignored >&2") == "hello")
   #expect(try runProcess("printf ignored >&2") == "")
 }
 
-@Test func failedProcessRetainsBothStreams() throws {
+@Test func `failed process retains both streams`() throws {
   do {
     _ = try runProcess("printf output; printf diagnostic >&2; exit 23")
     Issue.record("Expected a subprocess failure")
@@ -32,7 +32,14 @@ private func runProcess(_ source: String) throws -> String? {
   }
 }
 
-@Test func signalTerminationIsReported() throws {
+@Test func `malformed diagnostics retain surrounding text and raw bytes`() {
+  let bytes = Data([65, 255, 66])
+  let error = ScriptProcessError(status: 1, reason: .exit, stdout: bytes, stderr: Data())
+  #expect(error.localizedDescription.hasSuffix("stdout: A�B"))
+  #expect(error.stdout == bytes)
+}
+
+@Test func `signal termination is reported`() throws {
   do {
     _ = try runProcess("printf before; kill -TERM $$")
     Issue.record("Expected a subprocess failure")
@@ -44,7 +51,7 @@ private func runProcess(_ source: String) throws -> String? {
   }
 }
 
-@Test func inlineAndFileShellFailuresPropagate() throws {
+@Test func `inline and file shell failures propagate`() throws {
   let source = "#!/bin/sh\nprintf inline; printf problem >&2; exit 19"
   let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sh")
   try source.write(to: file, atomically: true, encoding: .utf8)
@@ -64,7 +71,7 @@ private func runProcess(_ source: String) throws -> String? {
   }
 }
 
-@Test func jxaInlineAndFileFailuresPropagate() throws {
+@Test func `jxa inline and file failures propagate`() throws {
   let source = "throw new Error('intentional JXA failure')"
   let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".js")
   try source.write(to: file, atomically: true, encoding: .utf8)
@@ -79,7 +86,7 @@ private func runProcess(_ source: String) throws -> String? {
     } catch let error as ScriptProcessError {
       #expect(error.status != 0)
       #expect(!error.stderr.isEmpty)
-      #expect(String(decoding: error.stderr, as: UTF8.self).contains("intentional JXA failure"))
+      #expect(String(data: error.stderr, encoding: .utf8)?.contains("intentional JXA failure") == true)
     }
   }
 }

@@ -35,13 +35,13 @@ extension EditorConfiguration {
 
   func saveGroupName(_ draft: GroupNameDraft, name: String) async throws {
     let groupID = draft.groupID ?? UUID().uuidString
-    try await saveRevision(draft.snapshot, while: { matches(draft) }) { file in
+    try await saveRevision(draft.snapshot, while: { matches(draft) }, update: { file in
       if draft.isRename {
         try file.renameGroup(groupID, in: draft.configurationID, to: name)
       } else {
         try file.appendGroup(id: groupID, name: name, to: draft.configurationID)
       }
-    }
+    })
     if !draft.isRename { selectGroup(groupID) }
   }
 }

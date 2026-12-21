@@ -10,8 +10,10 @@ public extension Application.Executor {
 
     /// Matches the legacy release policy. The caller supplies its activity-history
     /// result and controls whether a physical release is eligible for execution.
-    public static func resolve(stageManagerEnabled: Bool,
-                               previous: Command.Application?) -> Self {
+    public static func resolve(
+      stageManagerEnabled: Bool,
+      previous: Command.Application?,
+    ) -> Self {
       guard stageManagerEnabled else { return .hide }
       guard let previous else { return .none }
 

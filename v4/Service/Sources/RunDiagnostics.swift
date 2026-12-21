@@ -45,7 +45,7 @@ final class RunDiagnostics: @unchecked Sendable {
     workflow: String? = nil,
     step: String? = nil,
     since start: DispatchTime? = nil,
-    at date: Date = Date()
+    at date: Date = Date(),
   ) {
     let run = Self.runID
     let elapsed = start.map { (DispatchTime.now().uptimeNanoseconds - $0.uptimeNanoseconds) / 1_000_000 }
@@ -73,14 +73,14 @@ final class RunDiagnostics: @unchecked Sendable {
     SHA256.hash(data: Data(id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
   }
 
-  private func append(_ data: Data, day: Int) throws {
+  private func prepare(day: Int) throws {
     let manager = FileManager.default
     if day != currentDay {
       file = nil
       try manager.createDirectory(
         at: directory,
         withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700]
+        attributes: [.posixPermissions: 0o700],
       )
       let attributes = try manager.attributesOfItem(atPath: directory.path)
       guard attributes[.type] as? FileAttributeType == .typeDirectory,
@@ -95,6 +95,10 @@ final class RunDiagnostics: @unchecked Sendable {
       }
       currentDay = day
     }
+  }
+
+  private func append(_ data: Data, day: Int) throws {
+    try prepare(day: day)
     let url = directory.appending(path: "runs-\(day).log")
     if file == nil { size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
     if size + data.count > limit {

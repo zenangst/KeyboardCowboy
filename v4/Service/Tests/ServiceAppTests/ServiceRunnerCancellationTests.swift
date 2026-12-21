@@ -5,7 +5,7 @@ import ServiceIPC
 import Testing
 
 @MainActor
-@Test func cancelledManualRunsStopBeforePreflight() async {
+@Test func `cancelled manual runs stop before preflight`() async {
   let runner = ServiceRunner { Issue.record("A cancelled run opened the editor") }
   let saved = Task {
     withUnsafeCurrentTask { $0?.cancel() }
@@ -21,7 +21,7 @@ import Testing
 
 @MainActor
 @Test(arguments: [false, true])
-func cancellingManualRunsReachesTheScheduler(nested: Bool) async throws {
+func `cancelling manual runs reaches the scheduler`(nested: Bool) async throws {
   let bundlePath = Bundle.main.bundleURL.path
   let document = try nested ? nestedWorkflow(opening: bundlePath) : nil
   var effects = 0
@@ -103,7 +103,8 @@ private func nestedWorkflow(opening path: String) throws -> ConfigurationDocumen
     .appending(path: "Scripts/Fixtures/SavedNestedWorkflow.json")
   let document = try ConfigurationReader.load(from: fixture)
   var file = try #require(document.file)
-  let encodedPath = String(decoding: try JSONEncoder().encode(path), as: UTF8.self)
+  let encodedPathData = try JSONEncoder().encode(path)
+  let encodedPath = try #require(String(data: encodedPathData, encoding: .utf8))
   let open = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
   {"id":"open","name":"Open","content":{"open":{"_0":{"path":\#(encodedPath),"meta":{"id":"open","name":"Open",\#
   "enabled":true}}}}}

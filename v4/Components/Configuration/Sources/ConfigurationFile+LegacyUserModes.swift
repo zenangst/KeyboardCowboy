@@ -18,7 +18,7 @@ public extension ConfigurationFile.ImportedKeyboardRoute {
 
       func command(
         _ row: ConfigurationDocument.CommandRow,
-        action: ConfigurationDocument.CommandRow.LegacyUserModeAction
+        action: ConfigurationDocument.CommandRow.LegacyUserModeAction,
       ) -> (String, Command.Metadata)? {
         guard row.kind == "builtInCommand", row.isEffectivelyEnabled, let archive = row.legacyPayload,
               case let .legacyUserMode(saved, id, meta) = ConfigurationReader.importedUserMode(archive, modeIDs: ids),
@@ -69,7 +69,7 @@ extension ConfigurationFile {
   func originalModeExit(
     _ group: ConfigurationDocument.Group,
     _ workflow: ConfigurationDocument.Workflow,
-    configurationID: String
+    configurationID: String,
   ) -> String? {
     guard let trigger = workflow.trigger, workflow.legacyFields == nil, workflow.metadata == nil,
           workflow.execution == nil || workflow.execution == "serial" || workflow.execution == "concurrent",
@@ -82,7 +82,7 @@ extension ConfigurationFile {
           let archive = row.legacyPayload, let ids = legacyUserModeIDs[configurationID],
           case let .legacyUserMode(.disable, savedID, savedMetadata) = ConfigurationReader.importedUserMode(
             archive,
-            modeIDs: ids
+            modeIDs: ids,
           ),
           savedID == modeID, savedMetadata == metadata,
           singleLegacyMode(group, configurationID: configurationID) == modeID,
@@ -90,7 +90,7 @@ extension ConfigurationFile {
           envelope.count == 1,
           let fields = envelope["keyboardShortcuts"] as? [String: Any], Set(fields.keys) == [
             "shortcuts",
-            "passthrough"
+            "passthrough",
           ],
           let pass = fields["passthrough"] as? NSNumber, CFGetTypeID(pass) == CFBooleanGetTypeID(), pass.boolValue,
           let keys = fields["shortcuts"] as? [[String: Any]], keys.count == 1,

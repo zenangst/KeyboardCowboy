@@ -8,7 +8,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   ids.map { .init(bundleIdentifier: $0, bundleName: $0, path: "/Applications/\($0).app") }
 }
 
-@Test @MainActor func activationRunsInOrderWithFreshChildSnapshotsAndDirectTiling() async throws {
+@Test @MainActor func `activation runs in order with fresh child snapshots and direct tiling`() async throws {
   var calls: [String] = []
   var snapshot = 0
   var membership = Workspaces.Membership()
@@ -21,7 +21,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
     },
     runChild: { step, snapshot in
       switch step {
-      case .application(let application): calls.append("\(application.application.bundleIdentifier):\(snapshot)")
+      case let .application(application): calls.append("\(application.application.bundleIdentifier):\(snapshot)")
       case .hideAllApps: calls.append("hide:\(snapshot)")
       case .tiling: Issue.record("Tiling must bypass child dispatch")
       }
@@ -40,7 +40,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
     id: "layout",
     applications: [.init("static")],
     tiling: .fill,
-    hideOtherApps: true
+    hideOtherApps: true,
   )
   let result = try await executor.activate(
     workspace, input: .init(catalog: catalog("static", "dynamic"), membership: membership), parentSnapshot: 99,
@@ -56,11 +56,11 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
     "capture:3",
     "hide:3",
     "delay",
-    "reset"
+    "reset",
   ])
 }
 
-@Test @MainActor func previousWorkspacePreservesSameIDHistoryAndSkipsTilingOnReturn() async throws {
+@Test @MainActor func `previous workspace preserves same ID history and skips tiling on return`() async throws {
   var actions: [String] = []
   var tilings: [Workspaces.Tiling] = []
   let executor = Executor(
@@ -87,7 +87,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   #expect(executor.current == a && executor.previous == editedB)
 }
 
-@Test @MainActor func emptyStageCommitsHistoryWithoutDispatchOrReset() async throws {
+@Test @MainActor func `empty stage commits history without dispatch or reset`() async throws {
   let executor = Executor(
     captureSnapshot: { Issue.record("Unexpected capture"); return 0 },
     runChild: { _, _ in Issue.record("Unexpected child") },
@@ -98,13 +98,13 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   let result = try await executor.activate(
     empty,
     input: .init(catalog: [], stageManagerEnabled: true),
-    parentSnapshot: 0
+    parentSnapshot: 0,
   )
   #expect(result == .emptyStage)
   #expect(executor.current == empty)
 }
 
-@Test @MainActor func previousWorkspaceSkipsTilingButKeepsTheHideStep() async throws {
+@Test @MainActor func `previous workspace skips tiling but keeps the hide step`() async throws {
   var effects: [String] = []
   let executor = Executor(
     captureSnapshot: { 0 },
@@ -125,7 +125,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   #expect(effects == ["hide"])
 }
 
-@Test @MainActor func workspaceHistorySurvivesChangingTheRunCallbacks() async throws {
+@Test @MainActor func `workspace history survives changing the run callbacks`() async throws {
   let history = Workspaces.ActivationHistory()
   let a = Workspaces.SavedWorkspace(id: "a", applications: [.init("one")])
   let b = Workspaces.SavedWorkspace(id: "b", applications: [.init("two")])
@@ -135,7 +135,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
       history: history,
       captureSnapshot: { 0 },
       runChild: { _, _ in },
-      runTiling: { _, _ in Issue.record("Unexpected layout") }
+      runTiling: { _, _ in Issue.record("Unexpected layout") },
     )
   }
   _ = try await executor(history).activate(a, input: input, parentSnapshot: 0)
@@ -148,7 +148,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
 }
 
 @Test(arguments: [false, true])
-@MainActor func failedOrCancelledActivationKeepsHistoryAndStopsDispatch(cancelled: Bool) async {
+@MainActor func `failed or cancelled activation keeps history and stops dispatch`(cancelled: Bool) async {
   enum ProbeError: Error { case effect }
   var calls: [String] = []
   let executor = Executor(
@@ -175,7 +175,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
 }
 
 @Test(arguments: [nil, "outside", "main"] as [String?])
-@MainActor func focusFallbackReadsFreshStateAfterTheFinalChild(menuBarOwner: String?) async throws {
+@MainActor func `focus fallback reads fresh state after the final child`(menuBarOwner: String?) async throws {
   var calls: [String] = []
   var captures = 0
   let executor = Executor(
@@ -185,7 +185,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
     },
     runChild: { step, snapshot in
       switch step {
-      case .application(let app):
+      case let .application(app):
         calls.append("\(app.application.bundleIdentifier):\(app.action.rawValue):\(snapshot)")
         if snapshot == 3 { #expect(app.modifiers.isEmpty) }
       case .hideAllApps: calls.append("hide:\(snapshot)")
@@ -210,7 +210,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   #expect(calls == ["main:open:1", "tile", "hide:2", "settle", "read focus"] + fallback + ["hide delay", "reset"])
 }
 
-@Test @MainActor func terminalTilingSkipsFocusFallback() async throws {
+@Test @MainActor func `terminal tiling skips focus fallback`() async throws {
   let executor = Executor(
     captureSnapshot: { 0 },
     runChild: { _, _ in },
@@ -224,7 +224,7 @@ private func catalog(_ ids: String...) -> [ApplicationCatalog.Application] {
   _ = try await executor.activate(
     .init(id: "layout", tiling: .fill),
     input: .init(catalog: catalog("app"), membership: membershipForLayout()),
-    parentSnapshot: 0
+    parentSnapshot: 0,
   )
 }
 
@@ -234,7 +234,7 @@ private func membershipForLayout() -> Workspaces.Membership {
   return membership
 }
 
-@Test @MainActor func newerActivationCancelsDeferredIndexEvenIfSleepIgnoresCancellation() async throws {
+@Test @MainActor func `newer activation cancels deferred index even if sleep ignores cancellation`() async throws {
   let (starts, signal) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
   var waits = starts.makeAsyncIterator()
   var calls: [String] = []

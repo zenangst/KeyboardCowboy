@@ -43,7 +43,7 @@ extension AccessibilitySystem {
       var element: AXUIElement?
       try check(
         AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), x, y, &element),
-        operation: operation
+        operation: operation,
       )
       guard let element else { throw Failure(.malformedValue, operation: operation) }
 
@@ -76,7 +76,7 @@ extension AccessibilitySystem {
         native,
         [kAXRoleAttribute, name] as CFArray,
         .stopOnError,
-        &values
+        &values,
       )
       if status == .notImplemented || status == .illegalArgument { return nil }
       try check(status, operation: "sidebarRow")
@@ -86,7 +86,7 @@ extension AccessibilitySystem {
 
       return try (
         Attribute<Role>.role.decode(Self.decode(pair[0], operation: kAXRoleAttribute)),
-        Self.decode(pair[1], operation: name)
+        Self.decode(pair[1], operation: name),
       )
     }
 
@@ -99,7 +99,7 @@ extension AccessibilitySystem {
       try check(status, operation: "scanAttributes")
       guard let pair = values as? [CFTypeRef], pair.count == 2 else { throw Failure(
         .malformedValue,
-        operation: "scanAttributes"
+        operation: "scanAttributes",
       ) }
 
       return try decodePair(pair[0], pair[1], name: name)
@@ -114,7 +114,7 @@ extension AccessibilitySystem {
             var error = AXError.failure
             guard AXValueGetValue(boxed, .axError, &error), error != .success else { throw Failure(
               .malformedValue,
-              operation: key
+              operation: key,
             ) }
 
             if error == .noValue || error == .attributeUnsupported { return nil }
@@ -146,7 +146,7 @@ extension AccessibilitySystem {
       try check(AXUIElementCopyAttributeValues(native, name as CFString, 0, limit + 1, &values), operation: name)
       guard let values else { throw Failure(.malformedValue, operation: name) }
       guard CFArrayGetCount(values) <= limit else { throw Failure(.traversalLimitReached, operation: name) }
-      guard case .elements(let elements) = try Self.decode(values, operation: name) else {
+      guard case let .elements(elements) = try Self.decode(values, operation: name) else {
         throw Failure(.malformedValue, operation: name)
       }
 
@@ -156,7 +156,8 @@ extension AccessibilitySystem {
     func bounds(for range: NSRange, from handle: Handle) throws -> CGRect {
       let name = kAXBoundsForRangeParameterizedAttribute
       guard range.location >= 0, range.location != NSNotFound, range.length >= 0,
-            range.length <= Int.max - range.location else {
+            range.length <= Int.max - range.location
+      else {
         throw Failure(.invalidConfiguration, operation: name)
       }
       guard let native = handle.native else { throw Failure(.invalidElement, operation: name) }
@@ -168,7 +169,7 @@ extension AccessibilitySystem {
 
       var value: CFTypeRef?
       try check(AXUIElementCopyParameterizedAttributeValue(native, name as CFString, argument, &value), operation: name)
-      guard case .rect(let rect) = try Self.decode(value, operation: name) else {
+      guard case let .rect(rect) = try Self.decode(value, operation: name) else {
         throw Failure(.malformedValue, operation: name)
       }
 
@@ -191,7 +192,7 @@ extension AccessibilitySystem {
       case .raise: kAXRaiseAction
       case .press: kAXPressAction
       case .pick: kAXPickAction
-      case .advertised(let name): name
+      case let .advertised(name): name
       }
       let operation = if case .advertised = action { "AXUIElementPerformAction" } else { name }
       guard let native = handle.native else {
@@ -243,81 +244,6 @@ extension AccessibilitySystem {
       }
 
       try check(AXUIElementSetAttributeValue(native, name as CFString, value), operation: name)
-    }
-
-    // Type IDs are checked before every Foundation/Core Foundation conversion.
-    static func decode(_ value: CFTypeRef?, operation name: String) throws -> ReadValue {
-      guard let value else { throw Failure(.malformedValue, operation: name) }
-
-      switch CFGetTypeID(value) {
-      case CFBooleanGetTypeID():
-        return .bool(CFEqual(value, kCFBooleanTrue))
-      case AXUIElementGetTypeID():
-        return .element(Handle(native: (value as! AXUIElement))) // swiftlint:disable:this force_cast
-      case AXValueGetTypeID():
-        let geometry = value as! AXValue // swiftlint:disable:this force_cast
-        switch AXValueGetType(geometry) {
-        case .cgPoint:
-          var point = CGPoint.zero
-          if AXValueGetValue(geometry, .cgPoint, &point), point.x.isFinite, point.y.isFinite {
-            return .point(point)
-          }
-        case .cgSize:
-          var size = CGSize.zero
-          if AXValueGetValue(geometry, .cgSize, &size),
-             size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 {
-            return .size(size)
-          }
-        case .cfRange:
-          var range = CFRange()
-          if AXValueGetValue(geometry, .cfRange, &range),
-             range.location >= 0, range.location != NSNotFound, range.length >= 0,
-             range.length <= Int.max - range.location {
-            return .range(NSRange(location: range.location, length: range.length))
-          }
-        case .cgRect:
-          var rect = CGRect.zero
-          if AXValueGetValue(geometry, .cgRect, &rect),
-             rect.origin.x.isFinite, rect.origin.y.isFinite,
-             rect.size.width.isFinite, rect.size.height.isFinite,
-             rect.size.width >= 0, rect.size.height >= 0,
-             rect.maxX.isFinite, rect.maxY.isFinite {
-            return .rect(rect)
-          }
-        default:
-          break
-        }
-        throw Failure(.malformedValue, operation: name)
-      case CFStringGetTypeID():
-        guard let string = value as? String else {
-          throw Failure(.malformedValue, operation: name)
-        }
-
-        return .string(string)
-      case CFURLGetTypeID():
-        guard let url = value as? URL else {
-          throw Failure(.malformedValue, operation: name)
-        }
-
-        return .url(url)
-      case CFArrayGetTypeID():
-        guard let values = value as? [CFTypeRef] else {
-          throw Failure(.malformedValue, operation: name)
-        }
-
-        let handles = try values.map { value -> Handle in
-          guard CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            throw Failure(.malformedValue, operation: name)
-          }
-
-          // Swift cannot conditionally cast an opaque CF type; the type ID
-          // check above validates this cast before it is performed.
-          return Handle(native: (value as! AXUIElement)) // swiftlint:disable:this force_cast
-        }
-        return .elements(handles)
-      default:
-        throw Failure(.malformedValue, operation: name)
-      }
     }
 
     private func check(_ status: AXError, operation: String) throws {

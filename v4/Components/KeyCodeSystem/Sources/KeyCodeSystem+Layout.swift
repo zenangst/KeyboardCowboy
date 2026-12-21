@@ -20,7 +20,7 @@ public extension KeyCodeSystem {
         let state = Self.carbonState(flags)
         return (
           state,
-          Index(values: (0 ..< 128).map { Self.translate($0, state: state, data: data, keyboardType: keyboardType) })
+          Index(values: (0 ..< 128).map { Self.translate($0, state: state, data: data, keyboardType: keyboardType) }),
         )
       })
     }
@@ -123,8 +123,7 @@ public extension KeyCodeSystem {
             state: 0,
             data: data,
             keyboardType: keyboardType,
-            options: OptionBits(kUCKeyTranslateNoDeadKeysBit),
-            capacity: 4
+            legacy: true,
           )
           else { throw LookupError.layoutUnavailable }
 
@@ -209,15 +208,16 @@ public extension KeyCodeSystem {
         state: state,
         data: data,
         keyboardType: keyboardType,
-        options: OptionBits(kUCKeyTranslateNoDeadKeysMask),
-        capacity: 255
+        legacy: false,
       )
       return value?.isEmpty == false ? value : nil
     }
 
     private static func translatedString(
-      _ code: Int, state: UInt32, data: Data, keyboardType: UInt32, options: OptionBits, capacity: Int,
+      _ code: Int, state: UInt32, data: Data, keyboardType: UInt32, legacy: Bool,
     ) -> String? {
+      let options = legacy ? OptionBits(kUCKeyTranslateNoDeadKeysBit) : OptionBits(kUCKeyTranslateNoDeadKeysMask)
+      let capacity = legacy ? 4 : 255
       var deadKeyState: UInt32 = 0
       var length = 0
       return withUnsafeTemporaryAllocation(of: UniChar.self, capacity: capacity) { characters in

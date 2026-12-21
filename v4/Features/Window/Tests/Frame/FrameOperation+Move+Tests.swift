@@ -7,13 +7,13 @@ import Testing
   (.leading, -1, 0), (.trailing, 1, 0),
   (.bottomLeading, -1, 1), (.bottom, 0, 1), (.bottomTrailing, 1, 1),
 ])
-func directionalMoveUsesAXAxes(direction: WindowManagement.Direction, x: Int, y: Int) throws {
+func `directional move uses AX axes`(direction: WindowManagement.Direction, x: Int, y: Int) throws {
   let original = CGRect(x: -400, y: -200, width: 100, height: 80)
   let operation = try FrameOperation.Move(direction: direction, distance: 32, constraint: .unconstrained)
   #expect(operation.requestedFrame(for: original) == original.offsetBy(dx: CGFloat(x * 32), dy: CGFloat(y * 32)))
 }
 
-@Test func constrainedMoveClampsBothEdgesAgainstPaddedVisibleAreaWithoutResizing() throws {
+@Test func `constrained move clamps both edges against padded visible area without resizing`() throws {
   let display = WindowManagement.Display(
     bounds: CGRect(x: -1000, y: -200, width: 1000, height: 700),
     visibleBounds: CGRect(x: -950, y: -170, width: 920, height: 650),
@@ -29,7 +29,7 @@ func directionalMoveUsesAXAxes(direction: WindowManagement.Direction, x: Int, y:
   #expect(lowerRight.requestedFrame(for: CGRect(x: 100, y: 0, width: 100, height: 100)) == nil)
 }
 
-@Test func moveRejectsInvalidInputsAndTreatsZeroDistanceAsANoOp() throws {
+@Test func `move rejects invalid inputs and treats zero distance as A no op`() throws {
   #expect(throws: WindowManagement.MoveError.invalidDistance) {
     try FrameOperation.Move(direction: .top, distance: .infinity, constraint: .unconstrained)
   }

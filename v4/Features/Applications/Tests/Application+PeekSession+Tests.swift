@@ -2,7 +2,7 @@ import ApplicationsFeature
 import Foundation
 import Testing
 
-@Test func peekSessionClassifiesTapAndHold() async {
+@Test func `peek session classifies tap and hold`() async {
   let session = Application.PeekSession()
   let id = UUID()
   #expect(await session.begin(id: id, at: .seconds(1)))
@@ -13,7 +13,7 @@ import Testing
   #expect(await session.release(id: id, at: .seconds(3)) == .unrelated)
 }
 
-@Test func peekSessionIgnoresUnrelatedAndRepeatedEvents() async {
+@Test func `peek session ignores unrelated and repeated events`() async {
   let session = Application.PeekSession()
   let id = UUID()
   let other = UUID()
@@ -26,7 +26,7 @@ import Testing
   #expect(await session.release(id: id, at: .milliseconds(1600)) == .hold)
 }
 
-@Test func peekSessionCleansUpCancelledAndInvalidEvents() async {
+@Test func `peek session cleans up cancelled and invalid events`() async {
   let session = Application.PeekSession()
   let id = UUID()
   #expect(await session.begin(id: id, at: .seconds(2)))

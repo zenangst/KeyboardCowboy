@@ -29,7 +29,7 @@ final class WindowSwitcherPicker: NSPanel {
       contentRect: NSRect(x: 0, y: 0, width: 460, height: 92),
       styleMask: [.titled, .nonactivatingPanel],
       backing: .buffered,
-      defer: true
+      defer: true,
     )
     title = "Window Switcher"
     level = .floating
@@ -64,8 +64,8 @@ final class WindowSwitcherPicker: NSPanel {
       notification: .announcementRequested,
       userInfo: [
         .announcement: label.stringValue,
-        .priority: NSAccessibilityPriorityLevel.medium.rawValue
-      ]
+        .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+      ],
     )
   }
 
@@ -80,7 +80,7 @@ final class WindowSwitcherPicker: NSPanel {
 
     if event.keyCode == kVK_Escape { return dismiss() }
     guard !confirming, let index = session.index,
-          event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return }
+          event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return }
 
     switch Int(event.keyCode) {
     case kVK_UpArrow, kVK_DownArrow:

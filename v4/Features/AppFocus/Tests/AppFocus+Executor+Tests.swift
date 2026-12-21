@@ -13,7 +13,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
 }
 
 @Test(arguments: [true, false])
-@MainActor func currentWildcardOpensOnlyWhenRequestedIfAWindowAlreadyExists(createNew: Bool) async throws {
+@MainActor func `current wildcard opens only when requested if A window already exists`(createNew: Bool) async throws {
   var calls: [String] = []
   let executor = AppFocus.Executor(
     snapshot: { .init(frontmost: target, running: [target], windows: [window(1)]) },
@@ -30,11 +30,11 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   #expect(calls == (createNew ? ["open", "activate", "hide", "tile"] : ["activate", "hide", "tile"]))
 }
 
-@Test @MainActor func previousWildcardOpensForZeroEligibleWindowsAndWaitsForItsOwnPID() async throws {
+@Test @MainActor func `previous wildcard opens for zero eligible windows and waits for its own PID`() async throws {
   var state = AppFocus.Snapshot(
     frontmost: other,
     running: [target, other],
-    windows: [window(1, owner: 43), window(2, onScreen: false)]
+    windows: [window(1, owner: 43), window(2, onScreen: false)],
   )
   var calls: [String] = []
   let executor = AppFocus.Executor(
@@ -62,7 +62,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   #expect(calls == ["open", "activate", "wait activation", "wait window", "tile"])
 }
 
-@Test @MainActor func dynamicLayoutDispatchesUsingOnlyTheTargetAppsEligibleWindows() async throws {
+@Test @MainActor func `dynamic layout dispatches using only the target apps eligible windows`() async throws {
   let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
   let left = AppFocus.Window(id: 1, owner: 42, frame: CGRect(x: 8, y: 8, width: 488, height: 784))
   let state = AppFocus.Snapshot(
@@ -79,14 +79,14 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   )
   let result = try await executor.run(
     .init(bundleIdentifier: app.bundleIdentifier, tiling: .arrangeDynamicQuarters),
-    catalog: [app]
+    catalog: [app],
   )
   #expect(result == .completed)
   #expect(actions == [.arrangeLeftRight])
 }
 
 @Test(arguments: [false, true])
-@MainActor func timeoutsAreBoundedAndDoNotTouchUnrelatedWindows(activated: Bool) async throws {
+@MainActor func `timeouts are bounded and do not touch unrelated windows`(activated: Bool) async throws {
   var delays: [Duration] = []
   let executor = AppFocus.Executor(
     snapshot: { .init(frontmost: activated ? target : other, running: [target, other], windows: [window(1, owner: 43)])
@@ -99,7 +99,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   )
   let result = try await executor.run(
     .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
-    catalog: [app]
+    catalog: [app],
   )
   #expect(result == (activated ? .noEligibleWindows : .activationTimedOut))
   #expect(delays == Array(repeating: .milliseconds(activated ? 50 : 10), count: 10))
@@ -107,7 +107,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
 
 @Test(arguments: ["unrelated", "bobko.aerospace", "custom.fork"])
 @MainActor func `window manager suppresses layout and focus change after hide prevents tiling`(
-  manager: String
+  manager: String,
 ) async throws {
   var frontmost = target
   var opened = false
@@ -125,14 +125,14 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   )
   let result = try await executor.run(
     .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
-    catalog: [app]
+    catalog: [app],
   )
   #expect(opened)
   #expect(hidden == (manager == "unrelated"))
   #expect(result == (manager == "unrelated" ? .focusChanged : .completed))
 }
 
-@Test @MainActor func missingTargetAndCancelledWaitDoNotRunLayoutEffects() async throws {
+@Test @MainActor func `missing target and cancelled wait do not run layout effects`() async throws {
   let executor = AppFocus.Executor(
     snapshot: { .init(frontmost: other) }, open: { _ in }, activateAll: { _ in },
     hideOtherApps: { _ in Issue.record("Unexpected hide") },
@@ -145,7 +145,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   }
 }
 
-@Test @MainActor func relaunchedProcessDoesNotInheritTheActivatedTargetsLayout() async throws {
+@Test @MainActor func `relaunched process does not inherit the activated targets layout`() async throws {
   var state = AppFocus.Snapshot(frontmost: target, running: [target])
   let replacement = AppFocus.Snapshot.Process(bundleIdentifier: target.bundleIdentifier, pid: 84)
   let executor = AppFocus.Executor(
@@ -159,7 +159,7 @@ private func window(_ id: CGWindowID, owner: pid_t = 42, onScreen: Bool = true) 
   )
   let result = try await executor.run(
     .init(bundleIdentifier: "target", hideOtherApps: true, tiling: .fill),
-    catalog: [app]
+    catalog: [app],
   )
   #expect(result == .focusChanged)
 }

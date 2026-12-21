@@ -9,7 +9,7 @@ import Testing
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SHORTCUT_POSTING_SMOKE"] == "1"))
-func liveShortcutPosting() async throws {
+func `live shortcut posting`() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before starting.")
   try #require(CGPreflightPostEventAccess(), "Grant event posting access before starting.")
   let app = try #require(NSWorkspace.shared.frontmostApplication)
@@ -42,7 +42,7 @@ func liveShortcutPosting() async throws {
   try HostInput.executeShortcuts(
     [Keyboard.Shortcut(key: "a", modifiers: [.leftShift])],
     using: poster,
-    layouts: layouts
+    layouts: layouts,
   )
 
   let deadline = ContinuousClock.now + .seconds(3)

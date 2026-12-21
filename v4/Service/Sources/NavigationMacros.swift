@@ -60,9 +60,8 @@ final class NavigationMacros {
   }
 
   func receive(code: UInt16, flags: CGEventFlags, sourcePID: Int64, repeated: Bool) {
-    guard let edit, !removing, !repeated, sourcePID == 0, steps.count < 32,
-          Self.arrow(code) != nil,
-          flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty else { return }
+    guard Self.arrow(code) != nil, let edit, !removing, !repeated, sourcePID == 0, steps.count < 32,
+          flags.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) else { return }
 
     let stroke = Stroke(keyCode: code, flags: flags.contains(.maskShift) ? CGEventFlags.maskShift.rawValue : 0)
     if session.append(.tap(stroke), to: edit) { steps.append(stroke) }
@@ -80,7 +79,7 @@ final class NavigationMacros {
   func play(
     authorized: () -> Bool,
     focused: () async throws -> Bool,
-    tap: (Stroke) throws -> Void
+    tap: (Stroke) throws -> Void,
   ) async throws -> Bool {
     guard let scope, !removing, !editing, !playing, !steps.isEmpty, authorized() else { return false }
 

@@ -18,11 +18,12 @@ public extension HostInput {
       let role: AccessibilitySystem.Role?
       do {
         role = try hit.read(.role)
-      } catch let failure as AccessibilitySystem.Failure
-        where failure.kind == .noValue || failure.kind == .attributeUnsupported {
+      } catch let failure as AccessibilitySystem.Failure {
+        guard failure.kind == .noValue || failure.kind == .attributeUnsupported else { throw failure }
+
         role = nil
       }
-      return CapturedElement(role: role, frame: try hit.frame())
+      return try CapturedElement(role: role, frame: hit.frame())
     }
   }
 }

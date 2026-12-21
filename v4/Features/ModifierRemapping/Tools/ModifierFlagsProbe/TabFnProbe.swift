@@ -57,23 +57,7 @@ final class TabFnProbe: NSObject {
     app.finishLaunching()
 
     let controls = TabFnProbe()
-    let window = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: 540, height: 145),
-      styleMask: [.titled, .closable],
-      backing: .buffered,
-      defer: false
-    )
-    window.isReleasedWhenClosed = false
-    window.title = "Tab / Fn hardware witness"
-    let prompt = NSTextField(wrappingLabelWithString: "Click this window to start.")
-    prompt.frame = CGRect(x: 20, y: 55, width: 500, height: 75)
-    prompt.font = .systemFont(ofSize: 17)
-    let button = NSButton(title: "Next", target: controls, action: #selector(next))
-    button.frame = CGRect(x: 440, y: 15, width: 80, height: 32)
-    window.contentView?.addSubview(prompt)
-    window.contentView?.addSubview(button)
-    window.center()
-    window.makeKeyAndOrderFront(nil)
+    let (window, prompt) = controls.makeWindow()
     app.activate()
     defer { window.close() }
 
@@ -109,6 +93,27 @@ final class TabFnProbe: NSObject {
     return "PASS: Tab / Fn observation completed; inspect the recorded edges.\n\n" + report.joined(separator: "\n\n")
   }
 
+  private func makeWindow() -> (NSWindow, NSTextField) {
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 540, height: 145),
+      styleMask: [.titled, .closable],
+      backing: .buffered,
+      defer: false,
+    )
+    window.isReleasedWhenClosed = false
+    window.title = "Tab / Fn hardware witness"
+    let prompt = NSTextField(wrappingLabelWithString: "Click this window to start.")
+    prompt.frame = CGRect(x: 20, y: 55, width: 500, height: 75)
+    prompt.font = .systemFont(ofSize: 17)
+    let button = NSButton(title: "Next", target: self, action: #selector(next))
+    button.frame = CGRect(x: 440, y: 15, width: 80, height: 32)
+    window.contentView?.addSubview(prompt)
+    window.contentView?.addSubview(button)
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+    return (window, prompt)
+  }
+
   private static func describe(_ event: NSEvent) -> String {
     let cgEvent = event.cgEvent
     let flags = cgEvent?.flags ?? CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue))
@@ -133,7 +138,7 @@ final class TabFnProbe: NSObject {
     let passed = rejectsUnprompted && acceptsPrompted && stage.samples.count == Stage.limit
     print(
       passed ? "PASS: Tab / Fn witness allowlist and sample limit" :
-        "FAIL: Tab / Fn witness allowlist or sample limit"
+        "FAIL: Tab / Fn witness allowlist or sample limit",
     )
     return passed
   }

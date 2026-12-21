@@ -10,8 +10,9 @@ public extension ConfigurationFile {
       && bundleIdentifier.caseInsensitiveCompare(serviceBundleIdentifier) != .orderedSame
   }
 
-  func editableKeyboardPeek(at address: ConfigurationWriter.WorkflowAddress, commandID: String) -> Command
-    .Application? {
+  func editableKeyboardPeek(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String,
+  ) -> Command.Application? {
     guard !commandID.isEmpty, let workflow = try? workflow(at: address),
           let index = Self.uniqueIndex(commandID, in: workflow.commands) else { return nil }
 

@@ -45,11 +45,11 @@ public extension ApplicationTriggers {
       guard baseline == nil else { return }
 
       baseline = source.snapshot()
-      let generation = self.generation
+      let generation = generation
       let observation = source.observe { [weak self] change in
         guard let self, self.generation == generation else { return }
 
-        self.receive(change)
+        receive(change)
       }
       // A synchronous event can stop this installation before observe returns.
       if self.generation == generation {
@@ -64,7 +64,7 @@ public extension ApplicationTriggers {
       generation &+= 1
       baseline = nil
       rules = []
-      let observation = self.observation
+      let observation = observation
       self.observation = nil
       observation?.cancel()
     }
@@ -77,7 +77,7 @@ public extension ApplicationTriggers {
       case let .runningApplications(current, _):
         transition = .runningApplications(previous: baseline.runningBundleIdentifiers, current: current)
         baseline.runningBundleIdentifiers = current
-      case .frontmostApplication(let current):
+      case let .frontmostApplication(current):
         transition = .frontmostApplication(previous: baseline.frontmostBundleIdentifier, current: current)
         baseline.frontmostBundleIdentifier = current
       }

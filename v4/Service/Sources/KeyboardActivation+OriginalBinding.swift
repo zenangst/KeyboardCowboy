@@ -17,7 +17,7 @@ extension KeyboardActivation {
         .maskControl,
         .maskAlternate,
         .maskCommand,
-        CGEventFlags(rawValue: UInt64(left))
+        CGEventFlags(rawValue: UInt64(left)),
       ]
       return bundleID == bundle && flags == required
     }
@@ -31,7 +31,7 @@ extension KeyboardActivation {
       code: Int64,
       flags: CGEventFlags,
       bundleID: String?,
-      layoutIsCurrent: @autoclosure () -> Bool
+      layoutIsCurrent: @autoclosure () -> Bool,
     ) -> String? {
       guard let route = routes.first(where: { $0.matches(code: code, flags: flags, bundleID: bundleID) }),
             layoutIsCurrent()

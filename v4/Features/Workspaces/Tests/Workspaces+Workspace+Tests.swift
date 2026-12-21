@@ -21,8 +21,14 @@ private func running(
   .init(pid: pid, bundleIdentifier: id, isHidden: hidden, isFinishedLaunching: finished)
 }
 
-private func window(_ pid: Int32, id: Int = 1, owner: String = "Fixture",
-                    width: CGFloat = 420, height: CGFloat = 250, alpha: Double = 1) -> Workspaces.Window {
+private func window(
+  _ pid: Int32,
+  id: Int = 1,
+  owner: String = "Fixture",
+  width: CGFloat = 420,
+  height: CGFloat = 250,
+  alpha: Double = 1,
+) -> Workspaces.Window {
   .init(id: id, pid: pid, ownerName: owner, size: CGSize(width: width, height: height), alpha: alpha)
 }
 
@@ -32,8 +38,12 @@ private struct App: Equatable {
   let name: String
   let modifiers: Set<Command.Application.Modifier>
 
-  init(_ id: String, _ action: Command.Application.Action, _ name: String,
-       _ modifiers: Set<Command.Application.Modifier>) {
+  init(
+    _ id: String,
+    _ action: Command.Application.Action,
+    _ name: String,
+    _ modifiers: Set<Command.Application.Modifier>,
+  ) {
     self.id = id
     self.action = action
     self.name = name
@@ -43,13 +53,13 @@ private struct App: Equatable {
 
 private func apps(_ steps: [Workspaces.Step]) -> [App] {
   steps.compactMap {
-    guard case .application(let step) = $0 else { return nil }
+    guard case let .application(step) = $0 else { return nil }
 
     return App(step.application.bundleIdentifier, step.action, step.name, step.modifiers)
   }
 }
 
-@Test func nonStageExpansionPreservesOrderOptionsAndFinalApp() {
+@Test func `non stage expansion preserves order options and final app`() {
   let workspace = Workspace(applications: [.init("Skip", onlyWhenRunning: true), .init("Front"), .init("Final")],
                             tiling: .arrangeLeftRight, hideOtherApps: true)
   let steps = workspace.expand(catalog: catalog("Final", "Dynamic", "Skip", "Front"),
@@ -67,7 +77,7 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
   ])
 }
 
-@Test func runningAppSelectionUsesEligibleOrderedWindowsAndHiddenState() {
+@Test func `running app selection uses eligible ordered windows and hidden state`() {
   let workspace = Workspace(applications: [.init("Ordered"), .init("Hidden"), .init("Finished"),
                                            .init("Filtered"), .init("Final")])
   let steps = workspace.expand(
@@ -87,14 +97,14 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
   ])
 }
 
-@Test func missingFinalCatalogEntryDoesNotPromoteTheEarlierApp() {
+@Test func `missing final catalog entry does not promote the earlier app`() {
   let workspace = Workspace(applications: [.init("Running"), .init("Missing")])
   let steps = workspace.expand(catalog: catalog("Running"), runningApplications: [running("Running", 1)],
                                windows: [window(1), window(99, id: 2)])
   #expect(apps(steps) == [App("Running", .open, "Open Running", backgroundWait)])
 }
 
-@Test func stageManagerKeepsStaticFirstAndIgnoresNonStageEffects() {
+@Test func `stage manager keeps static first and ignores non stage effects`() {
   let workspace = Workspace(applications: [.init("SkipRunning"), .init("Optional", onlyWhenRunning: true)],
                             tiling: .fill, hideOtherApps: true)
   let steps = workspace.expand(catalog: catalog("SkipRunning", "Optional", "Dynamic"),
@@ -108,7 +118,7 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
   #expect(workspace.expand(catalog: [], runningApplications: [], stageManagerEnabled: true).isEmpty)
 }
 
-@Test func unhideRewriteUsesEligibleStaticCountAndKeepsTheOriginalName() {
+@Test func `unhide rewrite uses eligible static count and keeps the original name`() {
   let workspace = Workspace(applications: [.init("One"), .init("Two", onlyWhenRunning: true)])
   let catalog = catalog("One", "Two", "Dynamic")
   let runningApps = [running("One", 1), running("Two", 2)]
@@ -123,11 +133,12 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
   #expect(apps(Workspace(applications: []).expand(
     catalog: catalog, runningApplications: [],
     dynamicBundleIdentifiers: ["Dynamic"],
-    onlyUnhide: true)).map(\.action)
+    onlyUnhide: true,
+  )).map(\.action)
     == [.open])
 }
 
-@Test func emptyCleanupPrecedesAeroSpaceSuppression() {
+@Test func `empty cleanup precedes aero space suppression`() {
   let empty = Workspace(applications: [.init("Optional", onlyWhenRunning: true)], tiling: .fill, hideOtherApps: true)
   let aeroSpace = [running("bobko.aerospace", 1)]
   #expect(empty.expand(catalog: [], runningApplications: aeroSpace)
@@ -145,7 +156,7 @@ private func apps(_ steps: [Workspaces.Step]) -> [App] {
 }
 
 @Test(arguments: Workspaces.Tiling.allCases)
-func keepsEachWorkspaceTilingAfterTheApplication(_ tiling: Workspaces.Tiling) {
+func `keeps each workspace tiling after the application`(_ tiling: Workspaces.Tiling) {
   let workspace = Workspace(applications: [.init("One")], tiling: tiling, hideOtherApps: true)
   let steps = workspace.expand(catalog: catalog("One"), runningApplications: [])
   #expect(steps.count == 3)

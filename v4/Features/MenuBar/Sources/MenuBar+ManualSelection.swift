@@ -49,12 +49,12 @@ public extension MenuBar {
   ) async throws -> Bool {
     let clock = ContinuousClock()
     return try await executeManualInNamedApplication(
-      command, running: ManualTarget.running, frontmost: ManualTarget.frontmost,
-      activate: { target in
-        guard AXIsProcessTrusted() else { throw ManualSelectionError.accessibilityRequired }
+      command, workspace: .init(running: ManualTarget.running, frontmost: ManualTarget.frontmost,
+                                activate: { target in
+                                  guard AXIsProcessTrusted() else { throw ManualSelectionError.accessibilityRequired }
 
-        return target.activate()
-      },
+                                  return target.activate()
+                                }),
       now: { clock.now }, sleep: { try await clock.sleep(until: $0) },
       select: { target, verifyFocus in
         try await executeSelection(
@@ -62,7 +62,7 @@ public extension MenuBar {
           target: target,
           using: accessibility,
           budget: budget,
-          verifyFocus: verifyFocus
+          verifyFocus: verifyFocus,
         )
       },
     )
@@ -88,12 +88,15 @@ extension MenuBar {
     }
   }
 
+  struct ManualWorkspace {
+    let running: (String) -> [ManualTarget]
+    let frontmost: @Sendable () -> ManualTarget?
+    let activate: (ManualTarget) throws -> Bool
+  }
+
   @MainActor
   static func executeManualInNamedApplication(
-    _ command: Command.MenuBar,
-    running: (String) -> [ManualTarget],
-    frontmost: @escaping @Sendable () -> ManualTarget?,
-    activate: (ManualTarget) throws -> Bool,
+    _ command: Command.MenuBar, workspace: ManualWorkspace,
     now: () -> ContinuousClock.Instant,
     sleep: @MainActor (ContinuousClock.Instant) async throws -> Void,
     select: @MainActor (ManualTarget, @escaping @Sendable () throws -> Void) async throws -> Bool,
@@ -107,14 +110,15 @@ extension MenuBar {
 
     // shortcut: v3 did not resolve the process after opening a saved path; require one running instance until
     // launch can identify it.
-    let matches = running(identifier)
+    let frontmost = workspace.frontmost
+    let matches = workspace.running(identifier)
     guard matches.count == 1, let target = matches.first, target.isVerifiable else {
       throw ManualSelectionError.namedApplicationNotUniquelyRunning
     }
 
     if frontmost() != target {
       try Task.checkCancellation()
-      guard try activate(target)
+      guard try workspace.activate(target)
       else { throw TargetError.activationFailed(processIdentifier: target.processIdentifier) }
 
       let deadline = now() + .seconds(1)

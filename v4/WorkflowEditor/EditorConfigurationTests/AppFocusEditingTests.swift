@@ -18,7 +18,10 @@ import Testing
   configuration.selectWorkflow(original.address.workflowID)
   let initial = try #require(configuration.renameDraft())
   try await configuration.saveAppFocus(
-    initial, commandID: nil, bundleIdentifier: "*.*.current", tiling: nil, createNewWindow: false, hideOtherApps: false,
+    initial, commandID: nil, bundleIdentifier: "*.*.current", tiling: nil, options: (
+      createNewWindow: false,
+      hideOtherApps: false,
+    ),
   )
   let commandID = try #require(configuration.selectedWorkflow?.commands.last?.id)
   let draft = try #require(configuration.renameDraft())
@@ -30,7 +33,7 @@ import Testing
   await #expect(throws: ConfigurationWriter.SaveError.conflict) {
     try await configuration.saveAppFocus(
       draft, commandID: commandID, bundleIdentifier: "*.*.previous", tiling: .center,
-      createNewWindow: false, hideOtherApps: true,
+      options: (createNewWindow: false, hideOtherApps: true),
     )
   }
   #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
@@ -39,7 +42,7 @@ import Testing
   let (reviewed, _) = try await configuration.reloadCommandDraft(draft, commandID: commandID)
   try await configuration.saveAppFocus(
     reviewed, commandID: commandID, bundleIdentifier: "*.*.previous", tiling: .center,
-    createNewWindow: false, hideOtherApps: true,
+    options: (createNewWindow: false, hideOtherApps: true),
   )
   let saved = try ConfigurationReader.load(from: location.url)
   let file = try #require(saved.file)

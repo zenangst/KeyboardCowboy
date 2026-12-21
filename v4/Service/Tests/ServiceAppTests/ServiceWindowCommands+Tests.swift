@@ -3,7 +3,7 @@ import CoreGraphics
 import Testing
 
 @MainActor
-@Test func dynamicQuartersRecognizesNativeTilesWithAndWithoutMargins() {
+@Test func `dynamic quarters recognizes native tiles with and without margins`() {
   let display = CGRect(x: 0, y: 0, width: 2560, height: 1440)
   let topLeftWithMargins = CGRect(x: 8, y: 8, width: 1268, height: 708)
   let topRightWithoutMargins = CGRect(x: 1280, y: 0, width: 1280, height: 720)

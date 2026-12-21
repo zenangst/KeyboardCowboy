@@ -6,7 +6,7 @@ private let a = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
-@Test func sharesPrefixesAndCompletesOnlyMatchingBranches() {
+@Test func `shares prefixes and completes only matching branches`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: a, continuation: [b]),
     .init(workflowID: "acb", signature: a, continuation: [c, b]),
@@ -21,7 +21,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .seconds(4), frontmostBundleIdentifier: nil) == .noMatch)
 }
 
-@Test func mismatchRetriesTheCurrentKeyAsAnExactOrPartialStart() {
+@Test func `mismatch retries the current key as an exact or partial start`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: a, continuation: [b]),
     .init(workflowID: "c", signature: c),
@@ -34,7 +34,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .milliseconds(400), frontmostBundleIdentifier: nil) == .exact("ab"))
 }
 
-@Test func scopeAndRuleOrderResolveExactPrefixConflicts() {
+@Test func `scope and rule order resolve exact prefix conflicts`() {
   let app = "com.example.editor"
   let ordinary = Triggers.Rule(workflowID: "a", signature: a)
   let modeSequence = Triggers.Rule(workflowID: "mode-ab", signature: a, modeIDs: ["mode"], continuation: [b])
@@ -42,7 +42,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
     workflowID: "app-ab",
     signature: a,
     allowedBundleIdentifiers: [app],
-    continuation: [b]
+    continuation: [b],
   )
   let globalSequence = Triggers.Rule(workflowID: "ab", signature: a, continuation: [b])
   let matcher = Triggers.Matcher(rules: [scopedSequence, modeSequence, globalSequence, ordinary])
@@ -58,7 +58,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
 }
 
 @Test(arguments: ["deadline", "clock reset", "app", "mode", "explicit reset"])
-func pendingPrefixDoesNotSurviveInvalidation(reason: String) {
+func `pending prefix does not survive invalidation`(reason: String) {
   let matcher = Triggers.Matcher(rules: [.init(workflowID: "ab", signature: a, continuation: [b])])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
   #expect(session.receive(a, at: .seconds(1), frontmostBundleIdentifier: nil) == .partial)
@@ -68,11 +68,11 @@ func pendingPrefixDoesNotSurviveInvalidation(reason: String) {
     b,
     at: time,
     frontmostBundleIdentifier: reason == "app" ? "com.example" : nil,
-    enabledModeIDs: reason == "mode" ? ["mode"] : []
+    enabledModeIDs: reason == "mode" ? ["mode"] : [],
   ) == .noMatch)
 }
 
-@Test func sequenceCompilationDoesNotSkipUnresolvedSteps() {
+@Test func `sequence compilation does not skip unresolved steps`() {
   let compiler = Triggers.Compiler { key, _ in key == "a" ? 0 : key == "b" ? 1 : nil }
   #expect(compiler.signatures(for: [.init(key: "a"), .init(key: "b")])?.map(\.keyCode) == [0, 1])
   #expect(compiler.signatures(for: [.init(key: "a"), .init(key: "unknown"), .init(key: "b")]) == nil)

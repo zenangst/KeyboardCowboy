@@ -4,7 +4,7 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test @MainActor func projectsWindowFieldsWithoutChangingLegacyRepliesOrRegisteringRuns() throws {
+@Test @MainActor func `projects window fields without changing legacy replies or registering runs`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let id = UInt32.max
@@ -33,7 +33,8 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
       #expect(requestedFields == fields)
       return details
     },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   let reply = try ServiceIPC.windowDetails(id, fields: fields, at: endpoint)
@@ -46,23 +47,23 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(returnedTitle.utf8.elementsEqual(title.utf8))
   #expect(reply.windowList == nil)
   #expect(reply.run == nil)
-  #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+  #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   #expect(try ServiceIPC.windowDetails(1, fields: [.title], at: endpoint).error == .queryTargetNotFound)
 
-  for legacy in [try ServiceIPC.windowGet(id, at: endpoint), try ServiceIPC.windowList(.all, at: endpoint)] {
+  for legacy in try [ServiceIPC.windowGet(id, at: endpoint), ServiceIPC.windowList(.all, at: endpoint)] {
     #expect(legacy.windowList == windows)
     let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
     #expect(Set(object.keys) == ["requestID", "protocolVersion", "windowList"])
   }
 }
 
-@Test @MainActor func rejectsInvalidWindowDetailsRequests() throws {
+@Test @MainActor func `rejects invalid window details requests`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in
     Issue.record("Invalid projection invoked the host")
     return .init(id: id, fields: [:])
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   for (id, fields): (UInt32, [ServiceIPC.WindowField]) in [(0, [.title]), (1, []), (1, [.title, .title])] {
@@ -95,7 +96,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try selectorWireReply("window.get", version: version, fields: valid, at: endpoint).error == .invalidRequest)
 }
 
-@Test @MainActor func olderServiceRejectsProjectionAsADistinctMethod() throws {
+@Test @MainActor func `older service rejects projection as A distinct method`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -111,19 +112,19 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowDetails(1, fields: [.title], at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func windowDetailsRequiresAnExplicitHostCallback() throws {
+@Test @MainActor func `window details requires an explicit host callback`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindows: { _ in
     Issue.record("Projection fell back to the legacy query")
     return .init(windows: [], focusedWindowID: nil)
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   #expect(try ServiceIPC.windowDetails(1, fields: [.title], at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func windowDetailsRejectsInvalidHostResultsAndBoundsTheResponse() throws {
+@Test @MainActor func `window details rejects invalid host results and bounds the response`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in
@@ -135,10 +136,10 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     default:
       .init(
         id: id,
-        fields: ["title": .string(String(repeating: "a", count: ServiceIPC.Method.windowDetails.responseLimit))]
+        fields: ["title": .string(String(repeating: "a", count: ServiceIPC.Method.windowDetails.responseLimit))],
       )
     }
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   for id: UInt32 in [1, 2, 3, 4] {
@@ -147,7 +148,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(try ServiceIPC.windowDetails(5, fields: [.title], at: endpoint).error == .responseTooLarge)
 }
 
-@Test @MainActor func windowDetailsClientRejectsMismatchedResultsFromPeers() throws {
+@Test @MainActor func `window details client rejects mismatched results from peers`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -158,7 +159,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     case 4: .init(requestID: request.requestID, windowDetails: .init(id: 4, fields: ["pid": .integer(4)]))
     case 5: .init(
         requestID: request.requestID,
-        windowDetails: .init(id: 5, fields: ["id": .integer(5), "title": .null])
+        windowDetails: .init(id: 5, fields: ["id": .integer(5), "title": .null]),
       )
     case 6:
       .init(
@@ -176,32 +177,34 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test @MainActor func windowDetailsRejectsOutOfRangeHostAndPeerValues() throws {
+private let invalidWindowValues: [(ServiceIPC.WindowField, ServiceIPC.WindowDetails.Value)] = [
+  (.pid, .integer(0)),
+  (.pid, .integer(-1)),
+  (.pid, .integer(Int64(Int32.max) + 1)),
+  (.frame, .frame(.init(x: -2, y: -3, width: -1, height: 0))),
+  (.frame, .frame(.init(x: -2, y: -3, width: 0, height: -1))),
+  (.alpha, .number(-0.25)),
+  (.alpha, .number(1.25)),
+  (.alpha, .integer(-1)),
+  (.alpha, .integer(2)),
+  (.displayID, .integer(-1)),
+  (.displayID, .integer(Int64(UInt32.max) + 1)),
+  (.displayID, .unsigned(.max)),
+  (.displayID, .number(1.5)),
+  (.displayID, .string("42")),
+  (.displayID, .bool(true)),
+  (.canMove, .integer(0)),
+  (.canResize, .string("false")),
+]
+
+@Test @MainActor func `window details rejects out of range host and peer values`() throws {
   let endpoint = temporaryEndpoint()
   let peerEndpoint = temporaryEndpoint()
   defer {
     try? FileManager.default.removeItem(at: endpoint.directory)
     try? FileManager.default.removeItem(at: peerEndpoint.directory)
   }
-  let values: [(ServiceIPC.WindowField, ServiceIPC.WindowDetails.Value)] = [
-    (.pid, .integer(0)),
-    (.pid, .integer(-1)),
-    (.pid, .integer(Int64(Int32.max) + 1)),
-    (.frame, .frame(.init(x: -2, y: -3, width: -1, height: 0))),
-    (.frame, .frame(.init(x: -2, y: -3, width: 0, height: -1))),
-    (.alpha, .number(-0.25)),
-    (.alpha, .number(1.25)),
-    (.alpha, .integer(-1)),
-    (.alpha, .integer(2)),
-    (.displayID, .integer(-1)),
-    (.displayID, .integer(Int64(UInt32.max) + 1)),
-    (.displayID, .unsigned(.max)),
-    (.displayID, .number(1.5)),
-    (.displayID, .string("42")),
-    (.displayID, .bool(true)),
-    (.canMove, .integer(0)),
-    (.canResize, .string("false")),
-  ]
+  let values = invalidWindowValues
   let hostOnlyValues: [(ServiceIPC.WindowField, ServiceIPC.WindowDetails.Value)] = [
     (.frame, .frame(.init(x: 0, y: 0, width: .infinity, height: 1))),
     (.frame, .frame(.init(x: 0, y: 0, width: 1, height: .nan))),
@@ -211,7 +214,11 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let results = (values + hostOnlyValues).enumerated().map { index, entry in
     ServiceIPC.WindowDetails(id: UInt32(index + 1), fields: [entry.0.rawValue: entry.1])
   }
-  let server = try ServiceIPC.Server(at: endpoint, queryWindowDetails: { id, _ in results[Int(id) - 1] }) { status }
+  let server = try ServiceIPC.Server(
+    at: endpoint,
+    queryWindowDetails: { id, _ in results[Int(id) - 1] },
+    status: { status },
+  )
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { request in
     guard let id = request.windowID else { return nil }
@@ -231,7 +238,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test @MainActor func windowDetailsAcceptsNumericBoundariesAndNegativeFrameOrigins() throws {
+@Test @MainActor func `window details accepts numeric boundaries and negative frame origins`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let frame = ServiceIPC.WindowList.Row.Frame(x: -2, y: -3, width: 0, height: 0)
@@ -240,7 +247,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
       "pid": .integer(Int64(Int32.max)), "frame": .frame(frame), "alpha": .integer(Int64(id) - 1),
       "displayID": id == 1 ? .integer(Int64(UInt32.max)) : .null,
     ])
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   for id: UInt32 in [1, 2] {
@@ -252,7 +259,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   }
 }
 
-@Test func windowDetailsValuesUseBareJSON() throws {
+@Test func `window details values use bare JSON`() throws {
   let json = """
   {"id":42,"fields":{"id":42,"isOnScreen":true,"alpha":1.0,"spaceIDs":[18446744073709551615],
     "bundleID":null,"title":"Fixture","layer":-1,"frame":{"x":0,"y":1.5,"width":640,"height":480}}}

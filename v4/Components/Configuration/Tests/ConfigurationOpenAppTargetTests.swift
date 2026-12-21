@@ -7,7 +7,7 @@ import Testing
 private let address = ConfigurationWriter.WorkflowAddress(
   configurationID: "config",
   groupID: "group",
-  workflowID: "workflow"
+  workflowID: "workflow",
 )
 private let command = Command.Application(
   id: "app", name: "Custom App", application: .init(
@@ -18,10 +18,10 @@ private let command = Command.Application(
 
 @Test(arguments: [false, true])
 func `Open App target edits preserve options and only require review for assigned workflows`(
-  assigned: Bool
+  assigned: Bool,
 ) async throws {
   let envelope = try JSONEncoder().encode(["applicationCommand": command])
-  let row = appRow(legacyPayload: LegacyJSON(String(decoding: envelope, as: UTF8.self)))
+  let row = try appRow(legacyPayload: LegacyJSON(#require(String(data: envelope, encoding: .utf8))))
   let opaque = ConfigurationDocument.CommandRow(
     id: "opaque", name: "Opaque", isEnabled: nil, kind: "future", content: .unsupported,
     legacyPayload: LegacyJSON(#"{"future":[123456789012345678901234567890]}"#),
@@ -71,7 +71,7 @@ func `Open App target edits preserve options and only require review for assigne
   extraAppField["application"] = appFields
   for payload in [unknownModifier, extraAppField] {
     let data = try JSONSerialization.data(withJSONObject: ["applicationCommand": payload])
-    let row = appRow(legacyPayload: LegacyJSON(String(decoding: data, as: UTF8.self)))
+    let row = try appRow(legacyPayload: LegacyJSON(#require(String(data: data, encoding: .utf8))))
     #expect(row.editableOpenAppCommand == nil)
     try await expectUnsupported([row])
   }
@@ -102,13 +102,13 @@ func `Open App target edits preserve options and only require review for assigne
 @Test(arguments: [Command.Application.Action.close, .hide, .unhide])
 func `App action target edits preserve round-trippable legacy data and metadata`(
   _ action: Command.Application
-    .Action
+    .Action,
 ) async throws {
   var previous = command
   previous.action = action
   previous.modifiers = []
   let envelope = try JSONEncoder().encode(["applicationCommand": previous])
-  let row = appRow(previous, legacyPayload: LegacyJSON(String(decoding: envelope, as: UTF8.self)))
+  let row = try appRow(previous, legacyPayload: LegacyJSON(#require(String(data: envelope, encoding: .utf8))))
   let original = try appSnapshot([row], assigned: true)
   let target = ApplicationCatalog.Application(bundleIdentifier: "com.example.New", bundleName: "New", path: "/New.app")
 
@@ -124,9 +124,9 @@ func `App action target edits preserve round-trippable legacy data and metadata`
   #expect(updated.legacyPayload?.source == row.legacyPayload?.source)
   #expect(edit.document.file?.requiresActivationReview == true)
 
-  let lossyPayload = LegacyJSON(String(decoding: envelope, as: UTF8.self).replacingOccurrences(
+  let lossyPayload = try LegacyJSON(#require(String(data: envelope, encoding: .utf8)?.replacingOccurrences(
     of: #""applicationCommand":{"#, with: #""applicationCommand":{"future":true,"#,
-  ))
+  )))
   let lossyRow = appRow(previous, legacyPayload: lossyPayload)
   let lossy = try appSnapshot([lossyRow])
   #expect(lossyRow.editableApplicationCommand == nil)
@@ -152,7 +152,7 @@ func `App action target edits preserve round-trippable legacy data and metadata`
           commandID: nil,
           action: action,
           application: target,
-          modifiers: [.hidden]
+          modifiers: [.hidden],
         )
       }
     }
@@ -181,21 +181,23 @@ private func expectUnsupported(_ rows: [ConfigurationDocument.CommandRow]) async
   }
 }
 
-private func appRow(_ command: Command.Application = command, legacyPayload: LegacyJSON? = nil) -> ConfigurationDocument
-  .CommandRow {
+private func appRow(
+  _ command: Command.Application = command,
+  legacyPayload: LegacyJSON? = nil,
+) -> ConfigurationDocument.CommandRow {
   .init(
     id: "app",
     name: "App Row",
     isEnabled: nil,
     kind: "applicationCommand",
     content: .application(command),
-    legacyPayload: legacyPayload
+    legacyPayload: legacyPayload,
   )
 }
 
 private func appSnapshot(
   _ rows: [ConfigurationDocument.CommandRow],
-  assigned: Bool = false
+  assigned: Bool = false,
 ) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {

@@ -8,14 +8,16 @@ extension ConfigurationFile {
           configuration.legacyFields == nil else { return }
 
     let counts = workflowIDCounts
-    var candidate: (
-      group: Int,
-      workflow: Int,
-      bundle: String,
-      companion: ConfigurationDocument.Workflow.ApplicationCompanionActivation?
-    )?
-    for (groupIndex, group) in configuration.groups.enumerated()
-      where group.isEnabled && group.rule == nil && group.userModes == nil && group.legacyFields == nil {
+    struct Candidate {
+      let group: Int
+      let workflow: Int
+      let bundle: String
+      let companion: ConfigurationDocument.Workflow.ApplicationCompanionActivation?
+    }
+    var candidate: Candidate?
+    for (groupIndex, group) in configuration.groups.enumerated() {
+      guard group.isEnabled, group.rule == nil, group.userModes == nil, group.legacyFields == nil else { continue }
+
       for (workflowIndex, workflow) in group.workflows.enumerated() {
         guard workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
               workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
@@ -23,18 +25,13 @@ extension ConfigurationFile {
               let trigger = workflow.legacyApplicationTrigger,
               Self.isExactBundleID(trigger.bundle), trigger.bundle != Self.serviceBundleIdentifier else { continue }
 
-        let windowFocus = if configuration.userModes == nil, trigger.contexts == ["frontMost"],
-                             workflow.commands.count == 1,
-                             let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-                             let command = row.editableWindowFocus {
-          (command.kind == .moveFocusToNextWindowGlobal || command.kind == .moveFocusToPreviousWindowGlobal)
-            && command.meta.notification == nil && command.meta.delay == nil && command.meta.variableName == nil
-        } else { false }
+        let eligible = configuration.userModes == nil && trigger.contexts == ["frontMost"]
+        let windowFocus = eligible && workflow.supportsApplicationFocus
         let companion = workflow.migratedApplicationCompanion
         guard windowFocus || companion != nil else { continue }
         guard candidate == nil else { return }
 
-        candidate = (groupIndex, workflowIndex, trigger.bundle, companion)
+        candidate = Candidate(group: groupIndex, workflow: workflowIndex, bundle: trigger.bundle, companion: companion)
       }
     }
     if let candidate {
@@ -76,7 +73,7 @@ extension ConfigurationDocument.Workflow {
           command.application.bundleIdentifier != ConfigurationFile.serviceBundleIdentifier,
           (try? JSONDecoder().decode(
             [String: Command.Application].self,
-            from: Data(archived.source.utf8)
+            from: Data(archived.source.utf8),
           ))?["applicationCommand"] == command
     else { return nil }
 
@@ -85,5 +82,15 @@ extension ConfigurationDocument.Workflow {
       contexts: trigger.contexts.sorted().compactMap(ApplicationCompanionActivation.Context.init(rawValue:)),
       command: command,
     )
+  }
+}
+
+private extension ConfigurationDocument.Workflow {
+  var supportsApplicationFocus: Bool {
+    guard commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
+          let command = row.editableWindowFocus else { return false }
+
+    return (command.kind == .moveFocusToNextWindowGlobal || command.kind == .moveFocusToPreviousWindowGlobal)
+      && command.meta.notification == nil && command.meta.delay == nil && command.meta.variableName == nil
   }
 }

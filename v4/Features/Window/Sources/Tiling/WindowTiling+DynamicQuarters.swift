@@ -24,7 +24,7 @@ public extension WindowTiling {
             let frame = onScreenFrame(id: id, pid: pid), frame.intersects(visibleBounds),
             let action = dynamicAction(
               count: eligibleWindowCount,
-              layout: classify(frame, in: visibleBounds, margin: margin)
+              layout: classify(frame, in: visibleBounds, margin: margin),
             )
       else { return nil }
 

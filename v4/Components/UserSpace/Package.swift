@@ -24,7 +24,8 @@ let package = Package(
         "RuntimeEnvironment",
         "ApplicationSystem",
       ],
-      path: "Sources", linkerSettings: linkerSettings),
+      path: "Sources", linkerSettings: linkerSettings,
+    ),
     .testTarget(
       name: "UserSpaceTests",
       dependencies: [

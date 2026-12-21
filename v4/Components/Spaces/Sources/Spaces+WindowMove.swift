@@ -25,7 +25,7 @@ extension Spaces.Navigator {
   static func withDockDrag(
     _ window: CGWindowID,
     send: @escaping (Int32, CGWindowID) -> Void,
-    jump: () async throws -> Void
+    jump: () async throws -> Void,
   ) async throws {
     try Task.checkCancellation()
     guard releaseDockDrag == nil else { throw Failure.busy }
@@ -50,7 +50,7 @@ extension Spaces.Navigator {
   static func visibleFrame(_ window: CGWindowID) -> CGRect? {
     guard let rows = CGWindowListCopyWindowInfo(
             [.optionIncludingWindow, .excludeDesktopElements],
-            window
+            window,
           ) as? [[String: Any]],
           rows.count == 1, let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
           let bounds = row[kCGWindowBounds as String] as? NSDictionary else { return nil }
@@ -58,27 +58,33 @@ extension Spaces.Navigator {
     return CGRect(dictionaryRepresentation: bounds)
   }
 
+  struct PointerDrag {
+    let point: CGPoint
+    let dx: CGFloat
+    let gesture: Bool
+    let signature: Int64
+  }
+
   static func dragWindow(
-    at point: CGPoint,
-    dx: CGFloat,
-    gesture: Bool = false,
-    signature: Int64,
+    _ request: PointerDrag,
     pointer: () -> CGPoint?,
     post: (CGEvent) -> Void,
     grabbed: (CGFloat) -> Bool,
-    jump: () async throws -> Void
+    jump: () async throws -> Void,
   ) async throws {
+    let point = request.point
+    let dx = request.dx
     func mouse(_ type: CGEventType, _ position: CGPoint) throws -> CGEvent {
       guard let event = CGEvent(
         mouseEventSource: nil,
         mouseType: type,
         mouseCursorPosition: position,
-        mouseButton: .left
+        mouseButton: .left,
       )
       else { throw Failure.unavailable }
 
-      event.flags = gesture && type != .mouseMoved ? [.maskControl, .maskCommand] : []
-      event.setIntegerValueField(.eventSourceUserData, value: signature)
+      event.flags = request.gesture && type != .mouseMoved ? [.maskControl, .maskCommand] : []
+      event.setIntegerValueField(.eventSourceUserData, value: request.signature)
       event.setIntegerValueField(.mouseEventClickState, value: 1)
       return event
     }
@@ -123,9 +129,9 @@ extension Spaces.Navigator {
   }
 }
 
+@MainActor
 public extension Spaces {
   /// Requests a move using the macOS 27 window-management bridge. Verify membership after submission.
-  @MainActor
   static func submitWindowMove(_ window: CGWindowID, to destination: UInt64) -> Bool {
     guard compatibility.windowMove == .bridgeThenDrag, window != 0, destination != 0,
           let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
@@ -161,8 +167,8 @@ private enum WindowMoveBridge {
       .takeRetainedValue()
   }
 
-  // SkyLight keeps this bridge local rather than exporting it via dlsym.
-  // Protocol reference: yabai's space_manager_move_window_to_space.
+  /// SkyLight keeps this bridge local rather than exporting it via dlsym.
+  /// Protocol reference: yabai's space_manager_move_window_to_space.
   static func resolve(inImageContaining exportedSymbol: UnsafeRawPointer) -> UnsafeRawPointer? {
     var image = Dl_info()
     guard dladdr(exportedSymbol, &image) != 0, let base = image.dli_fbase else { return nil }
@@ -192,7 +198,15 @@ private enum WindowMoveBridge {
       command = command.advanced(by: size)
       remaining -= size
     }
-    guard let text, let linkedit, let table, linkedit.vmaddr >= text.vmaddr,
+    guard let text, let linkedit, let table else { return nil }
+
+    return lookupBridge(base: base, text: text, linkedit: linkedit, table: table)
+  }
+
+  private static func lookupBridge(
+    base: UnsafeRawPointer, text: segment_command_64, linkedit: segment_command_64, table: symtab_command,
+  ) -> UnsafeRawPointer? {
+    guard linkedit.vmaddr >= text.vmaddr,
           let linkeditOffset = Int(exactly: linkedit.vmaddr - text.vmaddr),
           UInt64(table.symoff) >= linkedit.fileoff, UInt64(table.stroff) >= linkedit.fileoff
     else { return nil }

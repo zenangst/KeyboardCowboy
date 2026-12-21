@@ -52,7 +52,7 @@ public extension Command {
         throw DecodingError.dataCorruptedError(
           forKey: .layoutPlayback,
           in: container,
-          debugDescription: "Conflicting keyboard playback records"
+          debugDescription: "Conflicting keyboard playback records",
         )
       }
 

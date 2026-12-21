@@ -16,20 +16,26 @@ extension Operation {
       return try await Self.poll(
         initialWindowCount: count,
         wait: { try await Task.sleep(for: .milliseconds(100)) },
-      ) {
-        try await accessibility.withApplication(processIdentifier: pid) { session in
-          try Self.activateMatchingWindows(
-            path: path,
-            windows: session.windows(),
-            firstWebAreaURL: { window in
-              try session.firstValue(of: .url, atRole: .webArea, under: window,
-                                     includingRoot: true, missingValue: .skipNoValueOrUnsupported)
-            },
-            setMain: { try session.write(.main, value: true, to: $0) },
-            raise: { try session.perform(.raise, on: $0) },
-          )
-        }
-      }
+        match: {
+          try await accessibility.withApplication(processIdentifier: pid) { session in
+            try Self.activateMatchingWindows(
+              path: path,
+              windows: session.windows(),
+              firstWebAreaURL: { window in
+                try session.firstValue(
+                  of: .url,
+                  atRole: .webArea,
+                  under: window,
+                  includingRoot: true,
+                  missingValue: .skipNoValueOrUnsupported,
+                )
+              },
+              setMain: { try session.write(.main, value: true, to: $0) },
+              raise: { try session.perform(.raise, on: $0) },
+            )
+          }
+        },
+      )
     }
 
     @discardableResult

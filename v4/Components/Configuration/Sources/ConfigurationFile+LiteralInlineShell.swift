@@ -34,31 +34,9 @@ extension ConfigurationReader {
                   let row = try? decoder.decode(ConfigurationDocument.CommandRow.self, from: bytes.subdata(in: range))
             else { continue }
 
-            if let command = retainedUIElement(row) {
-              try edits.append((content, encoder.encode(ConfigurationDocument.CommandRow.Content.uiElement(command))))
-              continue
+            if let value = try retainedContent(row, range: range, documentDigest: documentDigest, encoder: encoder) {
+              edits.append((content, value))
             }
-            if let command = row.reviewedAppleScriptFile {
-              try edits.append((content, encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))))
-              continue
-            }
-            guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
-                  shell.command.meta.notification != nil || shell.command.source == .path(shell.source) ||
-                  !Command.ContextVariable.referenced(inShell: shell.source).isEmpty
-            else { continue }
-
-            let command = shell.command
-            // Both processes must derive the same unapproved identity until the next normal save persists it.
-            let digest = SHA256.hash(data: documentDigest + Data("retained-capsule-shell/\(range.lowerBound)".utf8))
-            let identity = Array(digest.prefix(16))
-            let revision = UUID(uuid: (
-              identity[0], identity[1], identity[2], identity[3], identity[4], identity[5], identity[6], identity[7],
-              identity[8], identity[9], identity[10], identity[11], identity[12], identity[13], identity[14],
-              identity[15],
-            ))
-            var value = try encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))
-            value.append(contentsOf: ",\"inlineShellRevision\":\"\(revision.uuidString)\"".utf8)
-            edits.append((content, value))
           }
         }
       }
@@ -72,9 +50,37 @@ extension ConfigurationReader {
     return updated
   }
 
+  private static func retainedContent(
+    _ row: ConfigurationDocument.CommandRow, range: Range<Int>, documentDigest: Data, encoder: JSONEncoder,
+  ) throws -> Data? {
+    if let command = retainedUIElement(row) {
+      return try encoder.encode(ConfigurationDocument.CommandRow.Content.uiElement(command))
+    }
+    if let command = row.reviewedAppleScriptFile {
+      return try encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))
+    }
+    guard row.kind == "scriptCommand", let shell = row.editableLiteralInlineShell,
+          shell.command.meta.notification != nil || shell.command.source == .path(shell.source) ||
+          !Command.ContextVariable.referenced(inShell: shell.source).isEmpty
+    else { return nil }
+
+    let command = shell.command
+    // Both processes must derive the same unapproved identity until the next normal save persists it.
+    let digest = SHA256.hash(data: documentDigest + Data("retained-capsule-shell/\(range.lowerBound)".utf8))
+    let identity = Array(digest.prefix(16))
+    let revision = UUID(uuid: (
+      identity[0], identity[1], identity[2], identity[3], identity[4], identity[5], identity[6], identity[7],
+      identity[8], identity[9], identity[10], identity[11], identity[12], identity[13], identity[14],
+      identity[15],
+    ))
+    var value = try encoder.encode(ConfigurationDocument.CommandRow.Content.script(command))
+    value.append(contentsOf: ",\"inlineShellRevision\":\"\(revision.uuidString)\"".utf8)
+    return value
+  }
+
   static func retainedUIElement(
     _ row: ConfigurationDocument.CommandRow,
-    role: Command.UIElement.Role = .wildcard
+    role: Command.UIElement.Role = .wildcard,
   ) -> Command.UIElement? {
     guard row.kind == "uiElementCommand", let payload = row.legacyPayload else { return nil }
 
@@ -88,7 +94,7 @@ extension ConfigurationReader {
             "enabled",
             "delay",
             "notification",
-            "variableName"
+            "variableName",
           ]),
           let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
           Set(predicates[0].keys) == ["id", "kind", "compare", "properties", "value"],

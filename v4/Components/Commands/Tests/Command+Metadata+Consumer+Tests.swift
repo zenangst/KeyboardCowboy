@@ -2,7 +2,7 @@ import Commands
 import Foundation
 import Testing
 
-@Test func metadataConsumerRoundTripAndCopy() throws {
+@Test func `metadata consumer round trip and copy`() throws {
   let fixture = #"""
   {"id":"saved-command-id","name":"Open editor","enabled":false,"delay":0.5,"notification":"capsule",\#
   "variableName":"result"}
@@ -34,7 +34,7 @@ import Testing
     name: "Open editor",
     isEnabled: false,
     notification: .capsule,
-    variableName: "result"
+    variableName: "result",
   )
   #expect(constructed == metadata)
 }

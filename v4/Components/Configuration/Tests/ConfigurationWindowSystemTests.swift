@@ -9,7 +9,7 @@ struct ConfigurationWindowSystemTests {
   private static let address = Writer.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "workflow"
+    workflowID: "workflow",
   )
 
   @Test(arguments: Kind.allCases, [false, true])
@@ -54,21 +54,21 @@ struct ConfigurationWindowSystemTests {
 
   @Test(arguments: [false, true])
   func `Window System preserves imported identity, status, metadata and payload when edited`(
-    assigned: Bool
+    assigned: Bool,
   ) async throws {
     let metadata = Command.Metadata(
       delay: 125,
       id: "window-system",
       name: "Custom Window Action",
-      variableName: "result"
+      variableName: "result",
     )
     let payload = try JSONEncoder().encode([
       "systemCommand": Command.WindowSystem(kind: .fillAllOpenWindows, meta: metadata),
     ])
-    let row = ConfigurationDocument.CommandRow(
+    let row = try ConfigurationDocument.CommandRow(
       id: "window-system", name: "Custom Label", isEnabled: false, kind: "systemCommand",
       content: .windowSystem(.init(kind: .fillAllOpenWindows, meta: metadata)),
-      legacyPayload: LegacyJSON(String(decoding: payload, as: UTF8.self)),
+      legacyPayload: LegacyJSON(#require(String(data: payload, encoding: .utf8))),
     )
     let original = try Self.snapshot([row], assigned: assigned)
 
@@ -126,7 +126,7 @@ struct ConfigurationWindowSystemTests {
       id: address.workflowID,
       name: "Workflow",
       isEnabled: true,
-      commands: rows
+      commands: rows,
     )
     if assigned { workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control]) }
     let group = ConfigurationDocument.Group(

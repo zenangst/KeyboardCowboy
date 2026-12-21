@@ -1,11 +1,11 @@
 import AccessibilitySystem
 import CoreGraphics
 
+@MainActor
 public extension Mouse {
   /// Resolves the focused target, then posts a click. The caller supplies
   /// workflow context for web selections and application-specific positioning.
   /// Returns false if there is no supported target or the pointer is unavailable.
-  @MainActor
   @discardableResult
   static func execute(
     _ kind: ClickKind,
@@ -20,7 +20,6 @@ public extension Mouse {
     }, post: { try await post($0, at: $1) })
   }
 
-  @MainActor
   internal static func execute(
     _ kind: ClickKind,
     resolve: () async throws -> CGPoint?,

@@ -4,8 +4,9 @@ import Commands
 public extension ConfigurationFile {
   mutating func setAppFocus(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, bundleIdentifier: String,
-    tiling: Command.AppFocus.Tiling?, createNewWindow: Bool, hideOtherApps: Bool,
+    tiling: Command.AppFocus.Tiling?, options: (createNewWindow: Bool, hideOtherApps: Bool),
   ) throws {
+    let (createNewWindow, hideOtherApps) = options
     let workflow = try workflow(at: address)
     let index = commandID.flatMap { Self.uniqueIndex($0, in: workflow.commands) }
     let previous = index.flatMap { workflow.commands[$0].editableAppFocus }
@@ -23,10 +24,7 @@ public extension ConfigurationFile {
     )
     guard command.isValid else { throw ConfigurationWriter.SaveError.invalidAppFocusTarget }
 
-    if let previous, previous.bundleIdentifier == command.bundleIdentifier, previous.tiling == command.tiling,
-       previous.createNewWindow == command.createNewWindow, previous.hideOtherApps == command.hideOtherApps {
-      return
-    }
+    if previous == command { return }
 
     try editWorkflow(at: address) { workflow in
       if let index {

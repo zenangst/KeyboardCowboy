@@ -28,7 +28,7 @@ extension WindowManagement {
     try await placeIdentifiedFocusedWindow(
       in: pid,
       using: accessibility,
-      expectedWindowID: expectedWindowID
+      expectedWindowID: expectedWindowID,
     ) { _, original, _ in
       requestedFrame(original).map(PlacementRequest.place)
     }?.frame
@@ -38,7 +38,7 @@ extension WindowManagement {
     in pid: pid_t, using accessibility: AccessibilitySystem.Client,
     expectedWindowID: CGWindowID? = nil,
     request: @escaping @Sendable (CGWindowID, CGRect, CGRect) -> PlacementRequest?,
-  ) async throws -> (id: CGWindowID, request: PlacementRequest, frame: FrameResult)? {
+  ) async throws -> PlacementResult? {
     let isAppActive: @Sendable () -> Bool = {
       NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
@@ -62,8 +62,8 @@ extension WindowManagement {
       }
       // AX may already report a pending destination.
       let needsMove = !FrameOperation.FrameSettling.matchesOrigin(onScreen, requested.origin)
-      if case .restore = request, needsMove, requested.size != original.size,
-         requested.width <= original.width, requested.height <= original.height {
+      let fits = requested.width <= original.width && requested.height <= original.height
+      if case .restore = request, needsMove, requested.size != original.size, fits {
         // Moving the still-large filled window can span displays and affect
         // the size the window server allows at the restore position.
         try session.write(.size, value: requested.size, to: window)
@@ -79,12 +79,25 @@ extension WindowManagement {
 
     if case .combinedResize = placement.request, let observed = placement.resized {
       let frame = FrameResult(original: placement.original, requested: placement.requested, observed: observed)
-      return (placement.id, placement.request, frame)
+      return PlacementResult(id: placement.id, request: placement.request, frame: frame)
     }
 
+    return try await settle(placement, in: pid, using: accessibility, isAppActive: isAppActive)
+  }
+
+  struct PlacementResult: Sendable {
+    let id: CGWindowID
+    let request: PlacementRequest
+    let frame: FrameResult
+  }
+
+  private static func settle(
+    _ placement: Placement, in pid: pid_t, using accessibility: AccessibilitySystem.Client,
+    isAppActive: @escaping @Sendable () -> Bool,
+  ) async throws -> PlacementResult? {
     let settling = FrameOperation.FrameSettling(
       origin: placement.resized?.origin ?? placement.requested.origin,
-      size: placement.resized?.size
+      size: placement.resized?.size,
     )
     return try await settling.whenSettled(
       sample: { isAppActive() ? compositorFrame(id: placement.id, owner: pid) : nil },
@@ -110,9 +123,9 @@ extension WindowManagement {
           let frame = try FrameResult(
             original: placement.original,
             requested: placement.requested,
-            observed: session.frame(of: window)
+            observed: session.frame(of: window),
           )
-          return (id: placement.id, request: placement.request, frame: frame)
+          return PlacementResult(id: placement.id, request: placement.request, frame: frame)
         }
       },
     )

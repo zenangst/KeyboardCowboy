@@ -1,3 +1,4 @@
+import Commands
 import Configuration
 import Foundation
 import Testing
@@ -17,22 +18,7 @@ import Testing
 
   try await waitForMenuBarRevision(original.edit.document, in: configuration)
   configuration.selectWorkflow(original.address.workflowID)
-  let initial = try #require(configuration.renameDraft())
-  var item = MenuBarPathFields.Item(.menuItem(name: "Open…"))
-  item.hasFallback = true
-  #expect(!item.isValid)
-  item.fallbackName = "Caf\u{e9}"
-  let items = [MenuBarPathFields.Item(.menuItem(name: "File")), item]
-  try await configuration.saveMenuBar(initial, commandID: nil, tokens: items.map(\.token), application: nil)
-  let row = try #require(configuration.selectedWorkflow?.commands.last)
-  let command = try #require(row.editableMenuBarCommand)
-  var path = command.tokens.map(MenuBarPathFields.Item.init)
-  try #require(path.map(\.token) == items.map(\.token))
-  path[1].fallbackName = " "
-  #expect(!path[1].isValid)
-  path[1].fallbackName = " Browse… "
-  #expect(path[1].isValid)
-  let proposed = path.map(\.token)
+  let (row, proposed) = try await fallbackDraft(configuration)
   let draft = try #require(configuration.renameDraft())
 
   let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) { file in
@@ -40,7 +26,7 @@ import Testing
       try file.setMenuBar(
         at: draft.address, commandID: row.id, tokens: [
           .menuItem(name: "File"),
-          .menuItems(name: "Open…", fallbackName: "Cafe\u{301}")
+          .menuItems(name: "Open…", fallbackName: "Cafe\u{301}"),
         ],
         application: nil,
       )
@@ -74,11 +60,33 @@ import Testing
 
 @MainActor private func waitForMenuBarRevision(
   _ revision: ConfigurationDocument,
-  in configuration: EditorConfiguration
+  in configuration: EditorConfiguration,
 ) async throws {
   let deadline = ContinuousClock.now + .seconds(3)
   while configuration.document?.source != revision.source, ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(20))
   }
   try #require(configuration.document?.source == revision.source)
+}
+
+@MainActor private func fallbackDraft(
+  _ configuration: EditorConfiguration,
+) async throws -> (ConfigurationDocument.CommandRow, [Command.MenuBar.Token]) {
+  let initial = try #require(configuration.renameDraft())
+  var item = MenuBarPathFields.Item(.menuItem(name: "Open…"))
+  item.hasFallback = true
+  #expect(!item.isValid)
+  item.fallbackName = "Caf\u{e9}"
+  let items = [MenuBarPathFields.Item(.menuItem(name: "File")), item]
+  try await configuration.saveMenuBar(initial, commandID: nil, tokens: items.map(\.token), application: nil)
+  let row = try #require(configuration.selectedWorkflow?.commands.last)
+  let command = try #require(row.editableMenuBarCommand)
+  var path = command.tokens.map(MenuBarPathFields.Item.init)
+  try #require(path.map(\.token) == items.map(\.token))
+  path[1].fallbackName = " "
+  #expect(!path[1].isValid)
+  path[1].fallbackName = " Browse… "
+  #expect(path[1].isValid)
+  let proposed = path.map(\.token)
+  return (row, proposed)
 }

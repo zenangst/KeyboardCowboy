@@ -17,7 +17,7 @@ private struct Envelope: Codable {
   (#""scpt""#, "inline", "apple-inline:saved:expanded"),
   (#""sh""#, "path", "shell-file:/fixtures/expanded"),
 ])
-func savedScriptCommandPreservesMetadataAndRoutes(kind: String, source: String, expected: String) async throws {
+func `saved script command preserves metadata and routes`(kind: String, source: String, expected: String) async throws {
   let contents = source == "path" ? "/fixtures/<<value>>" : "<<value>>"
   let fixture = """
   {"scriptCommand":{
@@ -50,7 +50,7 @@ func savedScriptCommandPreservesMetadataAndRoutes(kind: String, source: String, 
 }
 
 @Test(arguments: [#""unknown""#, #"{"appleScript":{"variant":{"unsupported":{}}}}"#])
-func savedScriptCommandRejectsUnknownKindOrVariant(kind: String) {
+func `saved script command rejects unknown kind or variant`(kind: String) {
   let fixture = """
   {"scriptCommand":{
     "kind":\(kind),"source":{"inline":{"_0":"noop"}},

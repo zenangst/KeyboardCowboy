@@ -9,19 +9,19 @@ enum EditorLauncher {
       editor = bundle.bundleURL.appending(path: "Contents/Helpers/Keyboard Cowboy Editor.app")
     } else {
       #if DEBUG
-      editor = URL(filePath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appending(path: "WorkflowEditor/.build/app/debug/Keyboard Cowboy.app")
+        editor = URL(filePath: #filePath)
+          .deletingLastPathComponent()
+          .deletingLastPathComponent()
+          .deletingLastPathComponent()
+          .appending(path: "WorkflowEditor/.build/app/debug/Keyboard Cowboy.app")
       #else
-      throw missingEditor("Run the assembled Keyboard Cowboy.app to open its bundled Editor.")
+        throw missingEditor("Run the assembled Keyboard Cowboy.app to open its bundled Editor.")
       #endif
     }
 
     guard FileManager.default.fileExists(atPath: editor.path) else {
       throw missingEditor(
-        "Editor not found at \(editor.path). For development, run v4/WorkflowEditor/Scripts/build-app.sh first."
+        "Editor not found at \(editor.path). For development, run v4/WorkflowEditor/Scripts/build-app.sh first.",
       )
     }
 

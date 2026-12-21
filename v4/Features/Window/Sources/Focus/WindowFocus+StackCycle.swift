@@ -48,8 +48,9 @@ public extension WindowFocus {
         order = [anchor.id]
         referenceID = anchor.id
         var seen: Set<CGWindowID> = [anchor.id]
-        for candidate in windows.suffix(from: anchorIndex + 1)
-          where Self.overlaps(anchor.frame, candidate.frame) && seen.insert(candidate.id).inserted {
+        for candidate in windows.suffix(from: anchorIndex + 1) {
+          guard Self.overlaps(anchor.frame, candidate.frame), seen.insert(candidate.id).inserted else { continue }
+
           order.append(candidate.id)
         }
       }
@@ -60,7 +61,7 @@ public extension WindowFocus {
     func target(
       _ direction: Direction,
       from focusedWindowID: CGWindowID,
-      excluding excluded: Set<CGWindowID>
+      excluding excluded: Set<CGWindowID>,
     ) -> CGWindowID? {
       guard order.count > 1, let index = order.firstIndex(of: focusedWindowID) else { return nil }
 

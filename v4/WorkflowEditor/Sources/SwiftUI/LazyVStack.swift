@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct LazyVStack<Content>: View where Content: View {
+struct LazyVStack<Content: View>: View {
   @Spacing var spacing
   let alignment: HorizontalAlignment
   let content: () -> Content
@@ -9,74 +9,86 @@ struct LazyVStack<Content>: View where Content: View {
   let spacingOverride: Double?
 
   init(@ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .leading
+    alignment = .leading
     self.content = content
-    self.pinnedViews = []
-    self.spacingKeyPath = nil
-    self.spacingOverride = nil
+    pinnedViews = []
+    spacingKeyPath = nil
+    spacingOverride = nil
   }
 
-  init(alignment: HorizontalAlignment = .leading,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: HorizontalAlignment = .leading,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = nil
-    self.spacingOverride = nil
+    spacingKeyPath = nil
+    spacingOverride = nil
   }
 
-  init(spacing: Double = 0,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .leading
+  init(
+    spacing: Double = 0,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
+    alignment = .leading
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
-  init(spacing: KeyPath<SpacingSpec, Double>,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
-    self.alignment = .leading
+  init(
+    spacing: KeyPath<SpacingSpec, Double>,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
+    alignment = .leading
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = spacing
-    self.spacingOverride = nil
+    spacingKeyPath = spacing
+    spacingOverride = nil
   }
 
-  init(alignment: HorizontalAlignment = .leading,
-       spacing: Double = 0,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: HorizontalAlignment = .leading,
+    spacing: Double = 0,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
-  init(alignment: HorizontalAlignment = .leading,
-       spacing: KeyPath<SpacingSpec, Double>,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: HorizontalAlignment = .leading,
+    spacing: KeyPath<SpacingSpec, Double>,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = spacing
-    self.spacingOverride = nil
+    spacingKeyPath = spacing
+    spacingOverride = nil
   }
 
-  init(alignment: HorizontalAlignment = .leading,
-       spacing: Double? = nil,
-       pinnedViews: PinnedScrollableViews = [],
-       @ViewBuilder content: @escaping () -> Content) {
+  init(
+    alignment: HorizontalAlignment = .leading,
+    spacing: Double? = nil,
+    pinnedViews: PinnedScrollableViews = [],
+    @ViewBuilder content: @escaping () -> Content,
+  ) {
     self.alignment = alignment
     self.content = content
     self.pinnedViews = pinnedViews
-    self.spacingKeyPath = nil
-    self.spacingOverride = spacing
+    spacingKeyPath = nil
+    spacingOverride = spacing
   }
 
   var body: some View {

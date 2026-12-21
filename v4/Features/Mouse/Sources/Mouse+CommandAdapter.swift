@@ -46,9 +46,9 @@ public extension Mouse {
 
   internal static func executionTarget(for kind: Command.Mouse.Kind) -> (ClickKind, Anchor) {
     switch kind {
-    case .click(.focused(let anchor)): (.click, executionAnchor(anchor))
-    case .doubleClick(.focused(let anchor)): (.doubleClick, executionAnchor(anchor))
-    case .rightClick(.focused(let anchor)): (.rightClick, executionAnchor(anchor))
+    case let .click(.focused(anchor)): (.click, executionAnchor(anchor))
+    case let .doubleClick(.focused(anchor)): (.doubleClick, executionAnchor(anchor))
+    case let .rightClick(.focused(anchor)): (.rightClick, executionAnchor(anchor))
     }
   }
 
@@ -63,7 +63,7 @@ public extension Mouse {
     case .bottomLeading: .bottomLeading
     case .bottom: .bottom
     case .bottomTrailing: .bottomTrailing
-    case .custom(let x, let y): .custom(x: x, y: y)
+    case let .custom(x, y): .custom(x: x, y: y)
     }
   }
 }

@@ -55,7 +55,7 @@ struct LegacyWindowManagementRouteTests {
   ])
   func `native fullscreen and reviewed edge resizing preserve their keyboard action`(
     _ kind: String,
-    _ canImport: Bool
+    _ canImport: Bool,
   ) async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }

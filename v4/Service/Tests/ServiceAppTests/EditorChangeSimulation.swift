@@ -44,35 +44,41 @@ enum EditorChangeSimulation {
     case clickText(UUID, Item, CGPoint)
   }
 
-  static func simulate(
-    _ workflow: ConfigurationDocument.Workflow,
-    line: () -> Line?,
-    hit: (CGPoint) -> Hit?,
-    menu: () throws -> Menu?,
-    query: (String) throws -> [Item]?,
-    perform: (Effect) -> Bool
-  ) rethrows -> Bool {
+  private static func plan(_ workflow: ConfigurationDocument.Workflow) -> (Mouse.Anchor, [String])? {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard workflow.isEnabled, workflow.execution == "serial" || workflow.execution == "concurrent",
           (2 ... 3).contains(commands.count), case let .mouse(mouse) = commands[0].content,
-          case let .click(.focused(saved)) = mouse.kind, saved == .leading || saved == .topLeading else { return false }
+          case let .click(.focused(saved)) = mouse.kind, saved == .leading || saved == .topLeading else { return nil }
 
     func supported(_ meta: Command.Metadata) -> Bool {
       meta.notification == nil && meta.variableName == nil &&
         (workflow.execution == "concurrent" || (meta.delay ?? 0) == 0)
     }
-    guard supported(mouse.meta) else { return false }
+    guard supported(mouse.meta) else { return nil }
 
     var values = [String]()
     for row in commands.dropFirst() {
       guard case let .uiElement(action) = row.content, action.role == .staticText, action.isValid,
             action.searchScope == nil,
-            supported(action.meta) else { return false }
+            supported(action.meta) else { return nil }
 
       values.append(action.value)
     }
 
     let anchor: Mouse.Anchor = saved == .leading ? .leading : .topLeading
+    return (anchor, values)
+  }
+
+  static func simulate(
+    _ workflow: ConfigurationDocument.Workflow,
+    editor: (line: () -> Line?, hit: (CGPoint) -> Hit?),
+    menu: () throws -> Menu?,
+    query: (String) throws -> [Item]?,
+    perform: (Effect) -> Bool,
+  ) rethrows -> Bool {
+    guard let (anchor, values) = plan(workflow) else { return false }
+
+    let (line, hit) = editor
     let click = UUID()
     guard !Task.isCancelled, let source = line(), let first = verifiedHit(source, anchor: anchor, hit: hit),
           try menu() == nil, hit(first.point) == first, line() == source, !Task.isCancelled,
@@ -84,12 +90,7 @@ enum EditorChangeSimulation {
       guard !Task.isCancelled, line() == source else { return false }
 
       let context = try menu()
-      if let context {
-        guard context.owner == first, context.click == click,
-              generation == nil || generation == context.generation else { return false }
-
-        generation = context.generation
-      } else if !clicked { return false }
+      guard validate(context, hit: first, click: click, generation: &generation, after: clicked) else { return false }
 
       // v3 searches the focused window anew for each label. Only a complete miss can continue.
       func current() throws -> Bool {
@@ -114,6 +115,19 @@ enum EditorChangeSimulation {
     return clicked
   }
 
+  private static func validate(
+    _ context: Menu?, hit first: Hit, click: UUID, generation: inout UUID?, after clicked: Bool,
+  ) -> Bool {
+    if let context {
+      guard context.owner == first, context.click == click,
+            generation == nil || generation == context.generation else { return false }
+
+      generation = context.generation
+    } else if !clicked { return false }
+
+    return true
+  }
+
   private static func verifiedHit(_ source: Line, anchor: Mouse.Anchor, hit: (CGPoint) -> Hit?) -> Hit? {
     guard source.bundleID == "com.apple.dt.Xcode",
           source.target.pid > 0, source.target.id != 0, source.systemFocusedPID == source.target.pid,
@@ -132,7 +146,7 @@ enum EditorChangeSimulation {
               return range.location == source.selection.location ? source
                 .startCaret : source.endCaret
             },
-            controlFrame: { source.frame }
+            controlFrame: { source.frame },
           ) else { return nil }
 
     let point = anchor.point(in: frame)
@@ -162,7 +176,7 @@ enum EditorChangeSimulation {
     layout: KeyCodeSystem.Layout.ShortcutLookup,
     observe: () -> BookmarkState?,
     hit: (CGPoint) -> Hit?,
-    perform: (BookmarkEffect) -> Bool
+    perform: (BookmarkEffect) -> Bool,
   ) -> Bool {
     let commands = workflow.commands.filter(\.isEffectivelyEnabled)
     let tail = Array(commands.suffix(3))

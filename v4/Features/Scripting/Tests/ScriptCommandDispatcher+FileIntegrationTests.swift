@@ -3,7 +3,7 @@ import Foundation
 import ScriptingFeature
 import Testing
 
-@Test @MainActor func publicDispatcherExecutesInterpolatedShellFile() async throws {
+@Test @MainActor func `public dispatcher executes interpolated shell file`() async throws {
   let directory = Foundation.FileManager.default
     .temporaryDirectory
     .appendingPathComponent("script dispatch \(UUID().uuidString)", isDirectory: true)
@@ -21,7 +21,7 @@ import Testing
   #expect(Foundation.FileManager.default.fileExists(atPath: file.path))
 }
 
-@Test @MainActor func publicDispatcherExposesSubprocessFailure() async throws {
+@Test @MainActor func `public dispatcher exposes subprocess failure`() async throws {
   let dispatcher = ScriptCommandDispatcher(.production)
   let command = ScriptRequest(id: "failure", kind: .shellScript,
                               source: .inline("#!/bin/sh\nprintf message >&2; exit 17"))

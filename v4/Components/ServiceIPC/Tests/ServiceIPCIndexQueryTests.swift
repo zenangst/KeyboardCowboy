@@ -4,7 +4,7 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test @MainActor func indexQueriesRouteToTheirCallbacksWithoutRegisteringRuns() throws {
+@Test @MainActor func `index queries route to their callbacks without registering runs`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let displays = ServiceIPC.DisplayList(displays: [
@@ -24,7 +24,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
     guard index == .max else { throw .queryOrderUnavailable }
 
     return spaces
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let displayReply = try ServiceIPC.displayAtIndex(1, at: endpoint)
@@ -33,7 +33,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   #expect(spaceReply.spaceList == spaces)
   for reply in [displayReply, spaceReply] {
     #expect(reply.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   }
   #expect(try ServiceIPC.displayAtIndex(2, at: endpoint).error == .queryTargetNotFound)
   #expect(try ServiceIPC.spaceAtIndex(2, at: endpoint).error == .queryOrderUnavailable)
@@ -41,7 +41,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
 
 @Test(arguments: ["display.at-index", "space.at-index"])
 @MainActor
-func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
+func `index queries require only A positive U int 32 index`(method: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   #expect(throws: ServiceIPC.Failure.invalidRequest) { try ServiceIPC.displayAtIndex(0, at: endpoint) }
@@ -53,7 +53,7 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   }, spaceAtIndex: { _ in
     Issue.record("Malformed request invoked the Space index query")
     return .init(groups: [])
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let version = ServiceIPC.protocolVersion
@@ -70,19 +70,20 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   #expect(mismatch.error == .protocolMismatch)
 }
 
-@Test @MainActor func indexQueriesRequireExplicitHostCallbacks() throws {
+@Test @MainActor func `index queries require explicit host callbacks`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(
     at: endpoint, listDisplays: { .init(displays: []) }, listSpaces: { .init(groups: []) },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(try ServiceIPC.displayAtIndex(1, at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.spaceAtIndex(1, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func olderServiceRefusesIndexQueriesWithoutFallback() throws {
+@Test @MainActor func `older service refuses index queries without fallback`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -99,7 +100,7 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   #expect(try ServiceIPC.spaceAtIndex(9, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func indexQueriesRejectWrongAndMixedResponsePayloads() throws {
+@Test @MainActor func `index queries reject wrong and mixed response payloads`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let displays = ServiceIPC.DisplayList(displays: [
@@ -117,7 +118,7 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.spaceAtIndex(1, at: endpoint) }
 }
 
-@Test @MainActor func indexQueriesRejectInvalidHostAndPeerInventoryShapes() throws {
+@Test @MainActor func `index queries reject invalid host and peer inventory shapes`() throws {
   let hostEndpoint = temporaryEndpoint()
   let peerEndpoint = temporaryEndpoint()
   defer {
@@ -125,17 +126,6 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
     try? FileManager.default.removeItem(at: peerEndpoint.directory)
   }
 
-  func display(_ id: UInt32) -> ServiceIPC.DisplayList.Row {
-    .init(id: id, uuid: nil, frame: .init(x: 0, y: 0, width: 640, height: 480))
-  }
-  func spaceGroup(_ displayID: UInt32, _ ids: UInt64...) -> ServiceIPC.SpaceList.Group {
-    .init(
-      displayIdentifier: "Fixture \(displayID)", displayID: displayID, displayUUID: nil, currentSpaceID: nil,
-      spaces: ids.map {
-        .init(id: $0, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil)
-      },
-    )
-  }
   let multipleDisplays = ServiceIPC.DisplayList(displays: [display(1), display(2)])
   let displayLists: [ServiceIPC.DisplayList] = [
     .init(displays: []), multipleDisplays, .init(displays: [display(0)]),
@@ -148,7 +138,8 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   let server = try ServiceIPC.Server(
     at: hostEndpoint, listDisplays: { multipleDisplays }, listSpaces: { multipleGroups },
     displayAtIndex: { displayLists[Int($0) - 1] }, spaceAtIndex: { spaceLists[Int($0) - 1] },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
   let peer = try testPeer(at: peerEndpoint) { request in
     guard let index = request.index else { return .failed(.invalidRequest, requestID: request.requestID) }
@@ -176,7 +167,20 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   #expect(try ServiceIPC.spaceList(at: hostEndpoint).spaceList == multipleGroups)
 }
 
-@Test @MainActor func indexQueriesUseBoundedInventoryFrames() throws {
+private func display(_ id: UInt32) -> ServiceIPC.DisplayList.Row {
+  .init(id: id, uuid: nil, frame: .init(x: 0, y: 0, width: 640, height: 480))
+}
+
+private func spaceGroup(_ displayID: UInt32, _ ids: UInt64...) -> ServiceIPC.SpaceList.Group {
+  .init(
+    displayIdentifier: "Fixture \(displayID)", displayID: displayID, displayUUID: nil, currentSpaceID: nil,
+    spaces: ids.map {
+      .init(id: $0, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil)
+    },
+  )
+}
+
+@Test @MainActor func `index queries use bounded inventory frames`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   func spaces(identifierLength: Int) -> ServiceIPC.SpaceList {
@@ -192,7 +196,11 @@ func indexQueriesRequireOnlyAPositiveUInt32Index(method: String) throws {
   let limit = ServiceIPC.Method.spaceList.responseLimit
   let large = spaces(identifierLength: ServiceIPC.Socket.defaultFrameLimit)
   let oversized = spaces(identifierLength: limit)
-  let server = try ServiceIPC.Server(at: endpoint, spaceAtIndex: { index in index == 1 ? large : oversized }) { status }
+  let server = try ServiceIPC.Server(
+    at: endpoint,
+    spaceAtIndex: { index in index == 1 ? large : oversized },
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(ServiceIPC.Method.displayAtIndex.responseLimit == ServiceIPC.Method.displayList.responseLimit)

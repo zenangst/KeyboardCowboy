@@ -9,9 +9,9 @@ public extension GraphicsSystem {
     public let isRepeat: Bool
 
     public init(_ event: CoreGraphics::CGEvent) {
-      self.keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-      self.type = event.type
-      self.isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) == 1
+      keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+      type = event.type
+      isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) == 1
     }
   }
 }

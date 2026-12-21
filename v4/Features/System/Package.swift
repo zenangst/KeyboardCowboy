@@ -35,7 +35,7 @@ let package = Package(
         "SystemFeature",
         "Commands",
         "UserSpace",
-        .product(name: "ScriptingFeature", package: "Scripting")
+        .product(name: "ScriptingFeature", package: "Scripting"),
       ],
       path: "Tests",
     ),

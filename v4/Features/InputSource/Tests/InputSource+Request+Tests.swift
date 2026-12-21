@@ -3,7 +3,7 @@ import InputSourceFeature
 import InputSourceSystem
 import XCTest
 
-// Mirrors the host's synthesized keyboard-kind representation without changing it.
+/// Mirrors the host's synthesized keyboard-kind representation without changing it.
 private enum KeyboardKindFixture: Codable, Equatable {
   case inputSource(command: InputSource.Request)
 }

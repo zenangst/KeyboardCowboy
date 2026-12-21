@@ -6,14 +6,14 @@ public struct InputSource {
   public let localizedName: String
   private let source: TISInputSource?
   #if DEBUG
-  public let testingToken: String?
+    public let testingToken: String?
 
-  init(testingID: String, token: String) {
-    id = testingID
-    localizedName = testingID
-    source = nil
-    testingToken = token
-  }
+    init(testingID: String, token: String) {
+      id = testingID
+      localizedName = testingID
+      source = nil
+      testingToken = token
+    }
   #endif
 
   fileprivate init(source: TISInputSource) throws {
@@ -29,7 +29,7 @@ public struct InputSource {
     self.localizedName = localizedName
     self.source = source
     #if DEBUG
-    testingToken = nil
+      testingToken = nil
     #endif
   }
 
@@ -50,24 +50,24 @@ public extension InputSource {
   @MainActor
   final class Controller {
     #if DEBUG
-    private let isTesting: Bool
-    public init() { isTesting = false }
-    private init(isTesting: Bool) { self.isTesting = isTesting }
-    public static func testing() -> Controller { Controller(isTesting: true) }
+      private let isTesting: Bool
+      public init() { isTesting = false }
+      private init(isTesting: Bool) { self.isTesting = isTesting }
+      public static func testing() -> Controller { Controller(isTesting: true) }
     #else
-    public init() {}
+      public init() {}
     #endif
 
     public func currentInputSource() throws -> InputSource {
       #if DEBUG
-      if isTesting { return try Testing.mock.current() }
+        if isTesting { return try Testing.mock.current() }
       #endif
       return try InputSource(source: TISCopyCurrentKeyboardInputSource().takeRetainedValue())
     }
 
     public func findInput(_ id: String, includeAllInstalled: Bool) throws -> InputSource {
       #if DEBUG
-      if isTesting { return try Testing.mock.find(id, includeAllInstalled) }
+        if isTesting { return try Testing.mock.find(id, includeAllInstalled) }
       #endif
       let sources = sources(includeAllInstalled: includeAllInstalled)
       guard let result = sources.lazy.compactMap({ try? InputSource(source: $0) }).first(where: { $0.id == id }) else {
@@ -96,7 +96,7 @@ public extension InputSource {
 
     public func select(_ source: InputSource) throws {
       #if DEBUG
-      if isTesting { return try Testing.mock.select(source) }
+        if isTesting { return try Testing.mock.select(source) }
       #endif
       guard source.select() == noErr else {
         throw InputSource.Error.failedToSelect(id: source.id)

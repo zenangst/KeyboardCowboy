@@ -89,7 +89,7 @@ func `only expanding bodies join continued terminators`(_ end: String) {
     .file,
     .filename,
     .fileExtension,
-    .currentWorkingDirectory
+    .currentWorkingDirectory,
   ])
   #expect(Command.ContextVariable.referenced(in: #"'$FILEPATH' \$DIRECTORY"#) == [.filePath, .directory])
 }

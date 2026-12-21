@@ -2,7 +2,7 @@ import CoreGraphics
 import MachPortSystem
 import Testing
 
-@Test func snapshotRetainsCapturedValuesAcrossEventMutations() async throws {
+@Test func `snapshot retains captured values across event mutations`() async throws {
   let router = MachPortSystem.EventRouter(syntheticSignature: 12345)
   let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 12, keyDown: true))
   event.flags = .maskShift

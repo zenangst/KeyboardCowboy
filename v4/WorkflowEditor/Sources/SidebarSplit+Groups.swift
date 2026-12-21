@@ -31,7 +31,7 @@ extension SidebarSplit {
         "Couldn’t import saved key bindings",
         isPresented: Binding(
           get: { importError != nil },
-          set: { if !$0 { importError = nil } }
+          set: { if !$0 { importError = nil } },
         ),
       ) {
         Button("OK") { importError = nil }
@@ -68,90 +68,7 @@ extension SidebarSplit {
             .allowsTightening(true)
             .lineLimit(1)
 
-          Menu(content: {
-            Button(action: {
-              renameGroup()
-            }, label: {
-              Text("Rename Group…")
-            })
-            if let draft = configuration.renameGroupDraft() {
-              Button("Import Original Keyboard Triggers") {
-                Task {
-                  do {
-                    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-                    try await configuration
-                      .saveRevision(draft.snapshot, while: { configuration.matches(draft) }) { file in
-                        try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
-                      }
-                    guard let before = draft.snapshot.file, let saved = configuration.groupEditingSnapshot,
-                          saved.source != draft.snapshot.source, let after = saved.file else { return }
-
-                    let groups = await after.newlyAvailableKeyboardGroups(since: before, layout: layout)
-                    guard configuration.groupEditingSnapshot?.source == saved.source, layout.isCurrent else { return }
-
-                    var sections: [String] = []
-                    if !groups.triggers.isEmpty {
-                      sections
-                        .append(
-                          String(
-                            localized: """
-                            Choose “Import Original Keyboard Triggers” in these \
-                            groups:\n\(groups.triggers.joined(separator: "\n"))
-                            """
-                          )
-                        )
-                    }
-                    if !groups.scripts.isEmpty {
-                      sections
-                        .append(
-                          String(
-                            localized: """
-                            After configuration approval, review keyboard access separately for scripts or Shortcuts \
-                            in these groups:\n\(groups.scripts.joined(separator: "\n"))
-                            """
-                          )
-                        )
-                    }
-                    if !sections.isEmpty { reviewMessage = sections.joined(separator: "\n\n") }
-                  } catch { importError = error.localizedDescription }
-                }
-              }
-            }
-            if let draft = configuration.renameGroupDraft(), draft.snapshot.file?.migratedLayerSource == nil {
-              Button("Import Saved Momentary Layer") {
-                Task {
-                  do {
-                    let store = ModifierRemapping.LayerDocumentStore.self
-                    let url = store.defaultURL()
-                    let snapshot = try store.load(from: url)
-                    guard let mapping = snapshot.document.mapping else {
-                      importError = "No saved momentary layer was found."
-                      return
-                    }
-
-                    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-                    try await configuration.saveRevision(draft.snapshot, while: {
-                      configuration.matches(draft) && (try? store.load(from: url)) == snapshot
-                    }) { file in
-                      try file.importHeldKeyBindings(
-                        source: mapping.sourceKeyCode,
-                        bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
-                        enabled: mapping.isEnabled,
-                        in: draft.configurationID,
-                        groupID: group.id,
-                        layout: layout
-                      )
-                    }
-                  } catch { importError = error.localizedDescription }
-                }
-              }
-            }
-          }, label: {
-            Image(systemName: "ellipsis.circle")
-          })
-          .contentShape(Rectangle())
-          .disabled(!selected)
-          .opacity(selected ? 1 : 0)
+          groupActions(group, selected: selected)
         }
         .padding(.horizontal, \.large)
         .frame(minHeight: 42)
@@ -167,6 +84,96 @@ extension SidebarSplit {
       }
       .tint(Color(hex: group.color).opacity(0.18))
       .buttonStyle(.plain)
+    }
+
+    private func groupActions(_ group: ConfigurationDocument.Group, selected: Bool) -> some View {
+      Menu(content: {
+        Button(action: {
+          renameGroup()
+        }, label: {
+          Text("Rename Group…")
+        })
+        if let draft = configuration.renameGroupDraft() {
+          Button("Import Original Keyboard Triggers") {
+            Task { await importTriggers(group, draft: draft) }
+          }
+        }
+        if let draft = configuration.renameGroupDraft(), draft.snapshot.file?.migratedLayerSource == nil {
+          Button("Import Saved Momentary Layer") {
+            Task { await importLayer(group, draft: draft) }
+          }
+        }
+      }, label: {
+        Image(systemName: "ellipsis.circle")
+      })
+      .contentShape(Rectangle())
+      .disabled(!selected)
+      .opacity(selected ? 1 : 0)
+    }
+
+    private func importTriggers(_ group: ConfigurationDocument.Group, draft: EditorConfiguration.GroupNameDraft) async {
+      do {
+        let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+        try await configuration
+          .saveRevision(draft.snapshot, while: { configuration.matches(draft) }, update: { file in
+            try file.importOriginalKeyboardTriggers(in: group.id, layout: layout)
+          })
+        guard let before = draft.snapshot.file, let saved = configuration.groupEditingSnapshot,
+              saved.source != draft.snapshot.source, let after = saved.file else { return }
+
+        let groups = await after.newlyAvailableKeyboardGroups(since: before, layout: layout)
+        guard configuration.groupEditingSnapshot?.source == saved.source, layout.isCurrent else { return }
+
+        var sections: [String] = []
+        if !groups.triggers.isEmpty {
+          sections
+            .append(
+              String(
+                localized: """
+                Choose “Import Original Keyboard Triggers” in these \
+                groups:\n\(groups.triggers.joined(separator: "\n"))
+                """,
+              ),
+            )
+        }
+        if !groups.scripts.isEmpty {
+          sections
+            .append(
+              String(
+                localized: """
+                After configuration approval, review keyboard access separately for scripts or Shortcuts \
+                in these groups:\n\(groups.scripts.joined(separator: "\n"))
+                """,
+              ),
+            )
+        }
+        if !sections.isEmpty { reviewMessage = sections.joined(separator: "\n\n") }
+      } catch { importError = error.localizedDescription }
+    }
+
+    private func importLayer(_ group: ConfigurationDocument.Group, draft: EditorConfiguration.GroupNameDraft) async {
+      do {
+        let store = ModifierRemapping.LayerDocumentStore.self
+        let url = store.defaultURL()
+        let snapshot = try store.load(from: url)
+        guard let mapping = snapshot.document.mapping else {
+          importError = "No saved momentary layer was found."
+          return
+        }
+
+        let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+        try await configuration.saveRevision(draft.snapshot, while: {
+          configuration.matches(draft) && (try? store.load(from: url)) == snapshot
+        }, update: { file in
+          try file.importHeldKeyBindings(
+            source: mapping.sourceKeyCode,
+            bindings: mapping.bindings.map { ($0.sourceKeyCode, $0.targetKeyCode) },
+            enabled: mapping.isEnabled,
+            in: (draft.configurationID, group.id),
+            layout: layout,
+          )
+        })
+      } catch { importError = error.localizedDescription }
     }
   }
 }

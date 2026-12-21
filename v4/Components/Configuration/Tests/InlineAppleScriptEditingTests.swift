@@ -10,7 +10,7 @@ struct InlineAppleScriptEditingTests {
   private static let address = Writer.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "workflow"
+    workflowID: "workflow",
   )
   private static let source = "  -- inert \"fixture\"\r\n\t-- cafe\u{301}  \n"
   private static let metadata = Command.Metadata(
@@ -42,11 +42,11 @@ struct InlineAppleScriptEditingTests {
     let script = Command.Script(
       kind: .appleScript(variant: .regular),
       source: .inline(Self.source),
-      meta: Self.metadata
+      meta: Self.metadata,
     )
     let encoded = try JSONEncoder().encode(["scriptCommand": script])
     var row = Self.row(script)
-    row.legacyPayload = LegacyJSON(String(decoding: encoded, as: UTF8.self))
+    row.legacyPayload = try LegacyJSON(#require(String(data: encoded, encoding: .utf8)))
     let original = try Self.snapshot([row])
     let commandID = row.id
     let noOp = try await Writer.prepareEdit(in: original) {
@@ -84,7 +84,7 @@ struct InlineAppleScriptEditingTests {
     let script = Command.Script(
       kind: .appleScript(variant: .regular),
       source: .inline(Self.source),
-      meta: Self.metadata
+      meta: Self.metadata,
     )
     let row = Self.row(script)
     var lossy = row

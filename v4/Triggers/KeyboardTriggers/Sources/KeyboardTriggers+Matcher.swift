@@ -8,7 +8,8 @@ public extension KeyboardTriggers {
       rulesBySignature = Dictionary(grouping: enabled, by: \.signature)
       rootsWithUnavailableContinuations = Set(
         enabled.lazy
-          .filter { (!$0.isAvailable || $0.requiresOwnedPrefix) && !$0.isSingleKey }.map(\.signature)
+          .filter { (!$0.isAvailable || $0.requiresOwnedPrefix) && !$0.isSingleKey }
+          .map(\.signature),
       )
     }
 
@@ -39,7 +40,7 @@ public extension KeyboardTriggers {
           prefix,
           frontmostBundleIdentifier: frontmostBundleIdentifier,
           enabledModeIDs: [],
-          ownsPrefix: prefix.count > 1
+          ownsPrefix: prefix.count > 1,
         ).decision
         if prefix.count == path.count { return decision.match == .exact(workflowID) }
         guard decision.match == .partial, decision.disposition == .suppress else { return false }
@@ -53,86 +54,100 @@ public extension KeyboardTriggers {
     ) -> (decision: Decision, rule: Rule?) {
       guard let first = signatures.first, let rules = rulesBySignature[first] else { return (.noMatch, nil) }
 
-      let suffix = signatures.dropFirst()
-      func usesWildcard(_ rule: Rule) -> Bool {
-        rule.endsWithAnyKey && suffix.count == rule.continuation.count + 1
-      }
-      func isPartial(_ rule: Rule) -> Bool {
-        suffix.count < rule.continuation.count + (rule.endsWithAnyKey ? 1 : 0)
-      }
-      func matchesPath(_ rule: Rule) -> Bool {
-        usesWildcard(rule) ? rule.continuation.elementsEqual(suffix.dropLast()) : rule.continuation.starts(with: suffix)
-      }
+      let path = Path(suffix: signatures.dropFirst(), ownsPrefix: ownsPrefix, canRunWorkflow: canRunWorkflow)
       let checksAvailability = rootsWithUnavailableContinuations.contains(first) || canRunWorkflow != nil
-      func available(_ rule: Rule) -> Bool {
-        rule
-          .isAvailable && (!rule.requiresOwnedPrefix || (ownsPrefix && !isPartial(rule))) &&
-          (canRunWorkflow?(rule.workflowID) ?? true)
-      }
-      guard var rule = Self
-        .winner(
-          in: rules,
-          frontmostBundleIdentifier: frontmostBundleIdentifier,
-          enabledModeIDs: enabledModeIDs,
-          isFallback: usesWildcard,
-          isPartial: isPartial,
-          accepting: matchesPath
-        )
-      else { return (
-        .noMatch,
-        nil
-      ) }
+      guard var rule = Self.winner(
+        in: rules,
+        frontmostBundleIdentifier: frontmostBundleIdentifier,
+        enabledModeIDs: enabledModeIDs,
+        isFallback: path.usesWildcard,
+        isPartial: path.isPartial,
+        accepting: path.matchesPath,
+      )
+      else { return (.noMatch, nil) }
 
       let blocked: Decision = ownsPrefix ? Decision(match: .unavailable, disposition: .suppress) : .noMatch
-      if checksAvailability, isPartial(rule) {
-        // Only a reachable leaf in the winning scope can own the partial. An unavailable
-        // sibling reserves its own continuation, without displacing a usable sibling.
-        let scoped = frontmostBundleIdentifier.map(rule.allowedBundleIdentifiers.contains) == true
-        let mode = enabledModeIDs.first(where: rule.modeIDs.contains)
-        let reachable = Self.winner(
-          in: rules,
-          frontmostBundleIdentifier: frontmostBundleIdentifier,
-          enabledModeIDs: enabledModeIDs,
-          isPartial: isPartial
-        ) { candidate in
-          guard matchesPath(candidate), isPartial(candidate), available(candidate),
-                (frontmostBundleIdentifier.map(candidate.allowedBundleIdentifiers.contains) == true) == scoped,
-                enabledModeIDs.first(where: candidate.modeIDs.contains) == mode else { return false }
-
-          let leaf = Self.winner(
-            in: rules,
-            frontmostBundleIdentifier: frontmostBundleIdentifier,
-            enabledModeIDs: enabledModeIDs
-          ) {
-            $0.continuation == candidate.continuation && $0.endsWithAnyKey == candidate.endsWithAnyKey
-          }
-          return leaf.map(available) == true
-        }
+      if checksAvailability, path.isPartial(rule) {
+        let reachable = path.reachableSibling(
+          of: rule, in: rules, frontmostBundleIdentifier: frontmostBundleIdentifier, enabledModeIDs: enabledModeIDs,
+        )
         guard let reachable else {
           // Inside an owned path the next key may still distinguish a saved leaf from a miss.
           return ownsPrefix ? (Decision(match: .partial, disposition: .suppress, consumesPrefix: true), nil) : (
             .noMatch,
-            nil
+            nil,
           )
         }
 
         // Reachability admits the prefix but must not substitute a sibling's hold duration.
         if !rule.leaderKey, rule.holdDuration == reachable.holdDuration { rule = reachable }
-      } else if !available(rule) { return (blocked, rule.keepLastPartialMatch ? rule : nil) }
+      } else if !path.available(rule) { return (blocked, rule.keepLastPartialMatch ? rule : nil) }
 
-      let shared = isPartial(rule) && checksAvailability &&
+      let shared = path.isPartial(rule) && checksAvailability &&
         Self.winner(
           in: rules,
           frontmostBundleIdentifier: frontmostBundleIdentifier,
           enabledModeIDs: enabledModeIDs,
-          accepting: { !available($0) && matchesPath($0) }
+          accepting: { !path.available($0) && path.matchesPath($0) },
         ) != nil
       let decision = Decision(
-        match: isPartial(rule) ? .partial : .exact(rule.workflowID),
+        match: path.isPartial(rule) ? .partial : .exact(rule.workflowID),
         disposition: rule.passthrough ? .passThrough : .suppress,
-        consumesPrefix: shared || rule.retainWhileModifierHeld
+        consumesPrefix: shared || rule.retainWhileModifierHeld,
       )
       return (decision, rule)
+    }
+
+    private struct Path {
+      let suffix: ArraySlice<Signature>
+      let ownsPrefix: Bool
+      let canRunWorkflow: ((String) -> Bool)?
+
+      func usesWildcard(_ rule: Rule) -> Bool {
+        rule.endsWithAnyKey && suffix.count == rule.continuation.count + 1
+      }
+
+      func isPartial(_ rule: Rule) -> Bool {
+        suffix.count < rule.continuation.count + (rule.endsWithAnyKey ? 1 : 0)
+      }
+
+      func matchesPath(_ rule: Rule) -> Bool {
+        usesWildcard(rule) ? rule.continuation.elementsEqual(suffix.dropLast()) : rule.continuation.starts(with: suffix)
+      }
+
+      func available(_ rule: Rule) -> Bool {
+        rule
+          .isAvailable && (!rule.requiresOwnedPrefix || (ownsPrefix && !isPartial(rule))) &&
+          (canRunWorkflow?(rule.workflowID) ?? true)
+      }
+
+      func reachableSibling(
+        of rule: Rule, in rules: [Rule], frontmostBundleIdentifier: String?, enabledModeIDs: [String],
+      ) -> Rule? {
+        // Only a reachable leaf in the winning scope can own the partial. An unavailable
+        // sibling reserves its own continuation, without displacing a usable sibling.
+        let scoped = frontmostBundleIdentifier.map(rule.allowedBundleIdentifiers.contains) == true
+        let mode = enabledModeIDs.first(where: rule.modeIDs.contains)
+        return Matcher.winner(
+          in: rules,
+          frontmostBundleIdentifier: frontmostBundleIdentifier,
+          enabledModeIDs: enabledModeIDs,
+          isPartial: isPartial,
+        ) { candidate in
+          guard matchesPath(candidate), isPartial(candidate), available(candidate),
+                (frontmostBundleIdentifier.map(candidate.allowedBundleIdentifiers.contains) == true) == scoped,
+                enabledModeIDs.first(where: candidate.modeIDs.contains) == mode else { return false }
+
+          let leaf = Matcher.winner(
+            in: rules,
+            frontmostBundleIdentifier: frontmostBundleIdentifier,
+            enabledModeIDs: enabledModeIDs,
+          ) {
+            $0.continuation == candidate.continuation && $0.endsWithAnyKey == candidate.endsWithAnyKey
+          }
+          return leaf.map(available) == true
+        }
+      }
     }
 
     private static func winner(
@@ -166,9 +181,9 @@ public extension KeyboardTriggers {
             }
           }
 
-          if rule.allowedBundleIdentifiers.isEmpty ||
-            rule.allowedBundleIdentifiers.contains(Rule.globalBundleIdentifier),
-            shouldReplace(global, with: rule) {
+          let bundles = rule.allowedBundleIdentifiers
+          let isGlobal = bundles.isEmpty || bundles.contains(Rule.globalBundleIdentifier)
+          if isGlobal, shouldReplace(global, with: rule) {
             global = rule
           }
         }

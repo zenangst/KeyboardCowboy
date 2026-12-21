@@ -5,7 +5,7 @@ import Testing
 private let firstDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAB))
 private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xCD))
 
-@Test func inventoryDecodesEachDisplaysOrderedSpacesAndVisibility() throws {
+@Test func `inventory decodes each displays ordered spaces and visibility`() throws {
   let spaceUUID = "62F88932-A3CE-43FE-AE80-B1559768B246"
   let rows: [[String: Any]] = [
     [
@@ -15,12 +15,12 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         ["id64": 42, "ManagedSpaceID": 42, "type": 0, "uuid": spaceUUID],
         ["id64": UInt64.max, "type": 4, "uuid": ""],
         ["id64": 5, "type": 0],
-      ]
+      ],
     ],
     [
       "Display Identifier": secondDisplay.uuidString,
       "Current Space": ["id64": 200],
-      "Spaces": [["ManagedSpaceID": 200, "type": 0], ["id64": 100, "type": 8]]
+      "Spaces": [["ManagedSpaceID": 200, "type": 0], ["id64": 100, "type": 8]],
     ],
   ]
   let displays = [
@@ -41,7 +41,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(Spaces.Inventory(displays: displays, spaceGroups: groups).focusedSpaceID == nil)
 }
 
-@Test func inventoryPreservesEmptySpaceListsAndUnmatchedDisplayGroups() throws {
+@Test func `inventory preserves empty space lists and unmatched display groups`() throws {
   #expect(Spaces.decodeSpaceGroups(nil, displays: nil) == nil)
   #expect(Spaces.decodeSpaceGroups([], displays: nil)?.isEmpty == true)
 
@@ -63,7 +63,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     [
       "Display Identifier": secondDisplay.uuidString,
       "Current Space": ["id64": 500],
-      "Spaces": [["id64": 1], ["id64": 2, "type": 0]]
+      "Spaces": [["id64": 1], ["id64": 2, "type": 0]],
     ],
   ], displays: [displays[0]])?.first)
   #expect(unmatched.displayUUID == secondDisplay)
@@ -73,7 +73,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(unmatched.spaces.map(\.desktopNumber) == [nil, nil])
 }
 
-@Test func inventoryRejectsMalformedOrDuplicateMembership() {
+@Test func `inventory rejects malformed or duplicate membership`() {
   func rows(_ spaces: [[String: Any]], display: String = firstDisplay.uuidString) -> [[String: Any]] {
     [["Display Identifier": display, "Spaces": spaces]]
   }
@@ -87,11 +87,11 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(Spaces.decodeSpaceGroups([["Display Identifier": "Main"]], displays: nil) == nil)
   #expect(Spaces.decodeSpaceGroups(
     rows([]) + rows([], display: firstDisplay.uuidString.lowercased()),
-    displays: nil
+    displays: nil,
   ) == nil)
 }
 
-@Test func currentInventoryBracketsTheTopologyWithGlobalSignals() {
+@Test func `current inventory brackets the topology with global signals`() {
   let inventory = currentFixture()
   var calls: [String] = []
   let current = Spaces.currentInventory(
@@ -117,7 +117,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(current.inventory.focusedSpaceID == nil)
 }
 
-@Test func currentInventoryRejectsOnlyTheSignalThatChanged() {
+@Test func `current inventory rejects only the signal that changed`() {
   let inventory = currentFixture()
   var displayIdentifiers = [secondDisplay.uuidString, firstDisplay.uuidString].makeIterator()
   let changedDisplay = Spaces.currentInventory(
@@ -138,7 +138,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(changedSpace.spaceID == nil)
 }
 
-@Test func currentInventoryRequiresAUniqueOnlineDisplayUUID() {
+@Test func `current inventory requires A unique online display UUID`() {
   let display = Spaces.Display(id: 11, uuid: firstDisplay, frame: .zero)
   let duplicate = Spaces.Display(id: 33, uuid: firstDisplay, frame: .zero)
   let inventory = currentFixture(displays: [display, duplicate])
@@ -159,7 +159,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(noDisplays.spaceID == 22)
 }
 
-@Test func currentInventoryRequiresAGloballyUniqueSpaceReportedCurrentByItsGroup() {
+@Test func `current inventory requires A globally unique space reported current by its group`() {
   let inventory = currentFixture()
   let unknownSpaces: [UInt64?] = [nil, 0, 23, 99]
   for id in unknownSpaces {
@@ -171,7 +171,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   let duplicateMembership = resolveCurrent(
     currentFixture(firstGroupOtherSpaceID: 22),
     display: secondDisplay.uuidString,
-    space: 22
+    space: 22,
   )
   #expect(duplicateMembership.displayID == 33)
   #expect(duplicateMembership.spaceID == nil)
@@ -182,7 +182,7 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(unknownTopology.spaceID == nil)
 }
 
-@Test func currentInventoryCanVerifyTheSpaceInASharedGroup() {
+@Test func `current inventory can verify the space in A shared group`() {
   let displays = currentFixture().displays
   let rows: [[String: Any]] = [
     ["Display Identifier": "Main", "Current Space": ["id64": 22], "Spaces": [["id64": 22]]],
@@ -193,8 +193,9 @@ private let secondDisplay = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
   #expect(current.spaceID == 22)
 }
 
-private func resolveCurrent(_ inventory: Spaces.Inventory, display: String?, space: UInt64?) -> Spaces
-  .CurrentInventory {
+private func resolveCurrent(
+  _ inventory: Spaces.Inventory, display: String?, space: UInt64?,
+) -> Spaces.CurrentInventory {
   Spaces.currentInventory(readDisplayIdentifier: { display }, readSpaceID: { space }, readInventory: { inventory })
 }
 
@@ -209,12 +210,12 @@ private func currentFixture(
     [
       "Display Identifier": firstDisplay.uuidString,
       "Current Space": ["id64": 21],
-      "Spaces": [["id64": 21], ["id64": firstGroupOtherSpaceID]]
+      "Spaces": [["id64": 21], ["id64": firstGroupOtherSpaceID]],
     ],
     [
       "Display Identifier": secondDisplay.uuidString,
       "Current Space": ["id64": 22],
-      "Spaces": [["id64": 22], ["id64": 23]]
+      "Spaces": [["id64": 22], ["id64": 23]],
     ],
   ]
   return Spaces.Inventory(displays: displays, spaceGroups: Spaces.decodeSpaceGroups(rows, displays: displays))

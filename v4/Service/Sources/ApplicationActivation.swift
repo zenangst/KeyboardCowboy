@@ -18,7 +18,7 @@ final class ApplicationActivation {
     frontmost: @escaping @MainActor @Sendable ()
       -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     running: @escaping @MainActor @Sendable (String)
-      -> [NSRunningApplication] = { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
+      -> [NSRunningApplication] = { NSRunningApplication.runningApplications(withBundleIdentifier: $0) },
   ) {
     self.source = source
     self.frontmost = frontmost
@@ -81,7 +81,7 @@ final class ApplicationActivation {
     return .init(
       workflowID: route.workflowID,
       bundleIdentifier: route.bundleIdentifier,
-      contexts: Set(route.contexts.compactMap(ApplicationTriggers.Context.init(rawValue:)))
+      contexts: Set(route.contexts.compactMap(ApplicationTriggers.Context.init(rawValue:))),
     )
   }
 }

@@ -15,7 +15,7 @@ extension Application {
       switch env {
       case .production: NSWorkspace.shared.frontmostApplication?.asRunningApplication()
       #if DEBUG
-      case .testing: Testing.mock.frontmostApplication
+        case .testing: Testing.mock.frontmostApplication
       #endif
       }
     }
@@ -31,7 +31,7 @@ extension Application {
           .openApplication(at: applicationURL, configuration: configuration)
           .asRunningApplication()
       #if DEBUG
-      case .testing: try await Testing.mock.openApplication(applicationURL, configuration)
+        case .testing: try await Testing.mock.openApplication(applicationURL, configuration)
       #endif
       }
     }

@@ -5,7 +5,7 @@ import ServiceIPC
 import Testing
 
 @MainActor
-@Test func windowDetailsPreservesNativeValuesWithoutAccessibilityPermission() async throws {
+@Test func `window details preserves native values without accessibility permission`() async throws {
   var sources = detailsSources()
   sources.application = { pid, fields in
     #expect(pid == 42)
@@ -29,7 +29,7 @@ import Testing
 }
 
 @MainActor
-@Test func windowDetailsOptsInToAXTitleAndKeepsVisibilityFlagsIndependent() async throws {
+@Test func `window details opts in to AX title and keeps visibility flags independent`() async throws {
   var sources = detailsSources()
   sources.isAccessibilityTrusted = { true }
   sources.application = { _, fields in
@@ -59,7 +59,7 @@ import Testing
 }
 
 @MainActor
-@Test func windowDetailsCapabilitiesAreOptInAndDistinguishFalseFromUnknown() async throws {
+@Test func `window details capabilities are opt in and distinguish false from unknown`() async throws {
   var sources = detailsSources()
   var trustChecks = 0
   sources.isAccessibilityTrusted = {
@@ -81,7 +81,7 @@ import Testing
 }
 
 @MainActor
-@Test func windowDetailsKeepsAppHiddenWhenLaunchDateIsUnavailable() async throws {
+@Test func `window details keeps app hidden when launch date is unavailable`() async throws {
   var sources = detailsSources()
   sources.isAccessibilityTrusted = { true }
   sources.application = { _, _ in .init(launchDate: nil, bundleID: nil, isHidden: true) }
@@ -91,7 +91,7 @@ import Testing
 }
 
 @Test(arguments: [1, 2, 3])
-func windowDetailsVerifiesIdentityBeforeReadingTitleAndBeforeReturning(_ failingCheck: Int) {
+func `window details verifies identity before reading title and before returning`(_ failingCheck: Int) {
   var checks = 0
   var titleReads = 0
   let values = WindowDetailsQuery.verifiedAccessibilityValues([.title], verify: {
@@ -108,7 +108,7 @@ func windowDetailsVerifiesIdentityBeforeReadingTitleAndBeforeReturning(_ failing
 }
 
 @MainActor
-@Test func windowDetailsReturnsNativeFieldsWhileTimedOutAXWorkStillOwnsTheSlot() async throws {
+@Test func `window details returns native fields while timed out AX work still owns the slot`() async throws {
   let (deadline, fireDeadline) = AsyncStream<Void>.makeStream()
   let (started, signalStarted) = AsyncStream<Void>.makeStream()
   let (finished, signalFinished) = AsyncStream<Void>.makeStream()
@@ -154,7 +154,7 @@ func windowDetailsVerifiesIdentityBeforeReadingTitleAndBeforeReturning(_ failing
 
 @MainActor
 @Test(arguments: [CGRect(x: 0, y: 0, width: -1, height: 20), CGRect(x: 0, y: 0, width: 20, height: -1)])
-func windowDetailsRejectsNegativeFrameDimensions(_ frame: CGRect) async {
+func `window details rejects negative frame dimensions`(_ frame: CGRect) async {
   var sources = detailsSources()
   sources.nativeRows = { _ in [detailsRow(frame: frame)] }
   await #expect(throws: ServiceIPC.Failure.windowQueryFailed) {
@@ -164,7 +164,7 @@ func windowDetailsRejectsNegativeFrameDimensions(_ frame: CGRect) async {
 
 @MainActor
 @Test(arguments: [Double.nan, Double.infinity, -0.1, 1.1])
-func windowDetailsRejectsInvalidAlpha(_ alpha: Double) async throws {
+func `window details rejects invalid alpha`(_ alpha: Double) async throws {
   var sources = detailsSources()
   sources.nativeRows = { _ in [detailsRow(alpha: alpha)] }
   sources.isAccessibilityTrusted = {
@@ -177,7 +177,7 @@ func windowDetailsRejectsInvalidAlpha(_ alpha: Double) async throws {
 }
 
 @MainActor
-@Test func windowDetailsDistinguishesUnknownAndAmbiguousNativeIDs() async {
+@Test func `window details distinguishes unknown and ambiguous native IDs`() async {
   var sources = detailsSources()
   sources.nativeRows = { _ in [] }
   await #expect(throws: ServiceIPC.Failure.queryTargetNotFound) {
@@ -199,7 +199,9 @@ enum WindowDetailsIdentityChange: CaseIterable {
 
 @MainActor
 @Test(arguments: WindowDetailsIdentityChange.allCases)
-func windowDetailsDiscardsAXValuesWhenWindowIdentityChanges(_ race: WindowDetailsIdentityChange) async throws {
+func `window details discards AX values when window identity changes`(
+  _ race: WindowDetailsIdentityChange,
+) async throws {
   var sources = detailsSources()
   var currentRows = [detailsRow()]
   var currentLaunchDate = launchDate
@@ -235,7 +237,7 @@ private let launchDate = Date(timeIntervalSinceReferenceDate: 100)
 private func detailsRow(
   pid: pid_t = 42, alpha: Double = 0.75, frame: CGRect = CGRect(x: -10, y: 20, width: 100, height: 200),
 ) -> NSDictionary {
-  return [
+  [
     kCGWindowNumber as String: 31, kCGWindowOwnerPID as String: pid, kCGWindowOwnerName as String: "Example",
     kCGWindowLayer as String: 0, kCGWindowBounds as String: frame.dictionaryRepresentation,
     kCGWindowAlpha as String: alpha, kCGWindowName as String: "WindowServer title",

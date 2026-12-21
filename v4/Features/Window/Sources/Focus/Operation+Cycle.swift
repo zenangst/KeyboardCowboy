@@ -2,7 +2,7 @@ import AccessibilitySystem
 import CoreGraphics
 import Darwin
 #if DEBUG || WINDOW_FOCUS_VALIDATION
-import OSLog
+  import OSLog
 #endif
 
 extension Operation {
@@ -24,10 +24,10 @@ extension Operation.Cycle {
   ) async throws -> Bool {
     let trace: @Sendable (String) -> Void
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-    let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowFocusSmoke")
-    trace = { log.notice("Cycle PID \(processIdentifier, privacy: .public): \($0, privacy: .public)") }
+      let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowFocusSmoke")
+      trace = { log.notice("Cycle PID \(processIdentifier, privacy: .public): \($0, privacy: .public)") }
     #else
-    trace = { _ in }
+      trace = { _ in }
     #endif
     // AX can execute a same-process action inline on this off-main worker.
     guard processIdentifier > 0, processIdentifier != getpid(), isAppActive() else {
@@ -40,10 +40,10 @@ extension Operation.Cycle {
         direction,
         in: processIdentifier,
         isAppActive: isAppActive,
-        focusedWindow: session.focusedWindow,
-        windows: session.windows,
-        candidates: { try $0.map { try session.windowIDCandidate(for: $0) } },
-        onScreenOwners: Self.onScreenOwners,
+        inventory: Inventory(focusedWindow: session.focusedWindow,
+                             windows: session.windows,
+                             candidates: { try $0.map { try session.windowIDCandidate(for: $0) } },
+                             onScreenOwners: Self.onScreenOwners),
         raise: { try session.perform(.raise, on: $0) },
         trace: trace,
       )
@@ -86,75 +86,100 @@ extension Operation.Cycle {
     return false
   }
 
+  struct Inventory<Window> {
+    let focusedWindow: () throws -> Window?
+    let windows: () throws -> [Window]
+    let candidates: ([Window]) throws -> [CGWindowID?]?
+    let onScreenOwners: () -> [CGWindowID: Set<pid_t>]?
+
+    func staleReason(
+      focused: Window, id: CGWindowID, target: (id: CGWindowID, window: Window), pid: pid_t,
+    ) throws -> String? where Window: Equatable {
+      guard try focusedWindow() == focused else { return "AX focus changed before raise" }
+      guard try candidates([focused, target.window]) == [id, target.id] else {
+        return "AX window ID association changed before raise"
+      }
+      guard let fresh = onScreenOwners(), fresh[id] == [pid], fresh[target.id] == [pid] else {
+        return "focused or target ID no longer verified on-screen"
+      }
+
+      return nil
+    }
+  }
+
   static func run<Window: Equatable>(
-    _ direction: Direction,
-    in pid: pid_t,
-    isAppActive: () -> Bool,
-    focusedWindow: () throws -> Window?,
-    windows: () throws -> [Window],
-    candidates: ([Window]) throws -> [CGWindowID?]?,
-    onScreenOwners: () -> [CGWindowID: Set<pid_t>]?,
-    raise: (Window) throws -> Void,
-    trace: (String) -> Void = { _ in },
+    _ direction: Direction, in pid: pid_t, isAppActive: () -> Bool, inventory: Inventory<Window>,
+    raise: (Window) throws -> Void, trace: (String) -> Void = { _ in },
   ) throws -> (source: CGWindowID, target: CGWindowID)? {
     func skip(_ reason: String) -> (source: CGWindowID, target: CGWindowID)? {
       trace("skipped: \(reason)")
       return nil
     }
 
-    guard let focused = try focusedWindow() else { return skip("no AX focused window") }
+    guard let focused = try inventory.focusedWindow() else { return skip("no AX focused window") }
 
-    let windows = try windows()
+    let windows = try inventory.windows()
     guard let focusedIndex = windows.firstIndex(of: focused) else {
       return skip("AX focused window missing from AXWindows (\(windows.count) windows)")
     }
-    guard let ids = try candidates(windows), ids.count == windows.count else {
+    guard let ids = try inventory.candidates(windows), ids.count == windows.count else {
       return skip("AX window ID lookup unavailable or incomplete")
     }
     guard let focusedID = ids[focusedIndex] else { return skip("AX focused window has no CG ID") }
-    guard let onScreen = onScreenOwners() else { return skip("no on-screen CG snapshot") }
+    guard let onScreen = inventory.onScreenOwners() else { return skip("no on-screen CG snapshot") }
 
-    let idCounts = Dictionary(ids.compactMap { $0 }.map { ($0, 1) }, uniquingKeysWith: +)
-    let eligible = zip(ids, windows)
-      .compactMap { id, window -> (id: CGWindowID, window: Window)? in
-        guard let id, id != kCGNullWindowID, idCounts[id] == 1, onScreen[id] == [pid] else { return nil }
-
-        return (id, window)
-      }
-      .sorted { $0.id < $1.id }
+    let eligible = eligibleWindows(windows, ids: ids, owners: onScreen, pid: pid)
     let eligibleIDs = eligible.map(\.id)
     guard let cursor = eligible.firstIndex(where: { $0.id == focusedID }) else {
       return skip("focused ID \(focusedID) not in eligible IDs \(eligibleIDs)")
     }
     guard eligible.count > 1 else { return skip("focused ID \(focusedID) is the only eligible window") }
 
-    let target = switch direction {
-    case .next:
-      eligible[(cursor + 1) % eligible.count]
-    case .previous(let history):
-      if let history, history.processIdentifier == pid, history.current == focusedID,
-         history.previous != focusedID, let prior = eligible.first(where: { $0.id == history.previous }) {
-        prior
-      } else {
-        eligible[(cursor + eligible.count - 1) % eligible.count]
-      }
-    }
+    let target = target(direction, in: pid, eligible: eligible, cursor: cursor)
 
     // Do not use the old snapshot if focus, either AX association, or current
     // on-screen ownership changed. Never retarget or retry this invocation.
     trace("selected \(target.id) from focused \(focusedID); eligible IDs \(eligibleIDs)")
-    guard try focusedWindow() == focused else { return skip("AX focus changed before raise") }
-    guard try candidates([focused, target.window]) == [focusedID, target.id] else {
-      return skip("AX window ID association changed before raise")
-    }
-    guard let fresh = onScreenOwners(), fresh[focusedID] == [pid], fresh[target.id] == [pid] else {
-      return skip("focused or target ID no longer verified on-screen")
+    if let reason = try inventory.staleReason(focused: focused, id: focusedID, target: target, pid: pid) {
+      return skip(reason)
     }
     guard isAppActive() else { return skip("app no longer active before raise") }
 
     try raise(target.window)
     trace("AX accepted raise of \(target.id)")
     return (focusedID, target.id)
+  }
+
+  private static func eligibleWindows<Window>(
+    _ windows: [Window], ids: [CGWindowID?], owners onScreen: [CGWindowID: Set<pid_t>], pid: pid_t,
+  ) -> [(id: CGWindowID, window: Window)] {
+    let idCounts = Dictionary(ids.compactMap(\.self).map { ($0, 1) }, uniquingKeysWith: +)
+    return zip(ids, windows)
+      .compactMap { id, window -> (id: CGWindowID, window: Window)? in
+        guard let id, id != kCGNullWindowID, idCounts[id] == 1, onScreen[id] == [pid] else { return nil }
+
+        return (id, window)
+      }
+      .sorted { $0.id < $1.id }
+  }
+
+  private static func target<Window>(
+    _ direction: Direction, in pid: pid_t, eligible: [(id: CGWindowID, window: Window)], cursor: Int,
+  ) -> (id: CGWindowID, window: Window) {
+    let focusedID = eligible[cursor].id
+    switch direction {
+    case .next:
+      return eligible[(cursor + 1) % eligible.count]
+    case let .previous(history):
+      let previous = history.flatMap { item in
+        item.processIdentifier == pid && item.current == focusedID && item.previous != focusedID ? item.previous : nil
+      }
+      if let prior = eligible.first(where: { $0.id == previous }) {
+        return prior
+      } else {
+        return eligible[(cursor + eligible.count - 1) % eligible.count]
+      }
+    }
   }
 
   private static func onScreenOwners() -> [CGWindowID: Set<pid_t>]? {

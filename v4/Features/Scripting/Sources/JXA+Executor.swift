@@ -11,7 +11,7 @@ extension JXA {
 
     init(_ env: RuntimeEnvironment.Mode) {
       self.env = env
-      self.fileManager = FileManager(env)
+      fileManager = FileManager(env)
     }
 
     func execute(_ filePath: FilePath) throws -> (String?, [Process]) {
@@ -54,7 +54,8 @@ extension JXA {
 
     private func runScript(at path: String) throws -> (String?, [Process]) {
       let process = ShellScript.Builder(env).buildExecutable(
-        at: URL(fileURLWithPath: "/usr/bin/osascript"), arguments: ["-l", "JavaScript", path])
+        at: URL(fileURLWithPath: "/usr/bin/osascript"), arguments: ["-l", "JavaScript", path],
+      )
       let processes = [process]
       let output = try ShellScript.Executor(env).execute(processes)
 

@@ -11,7 +11,7 @@ extension DetailSplit.CommandsSection {
       """
       Repeats the last eligible workflow. Must be the only saved command. Run it from the command line or with an \
       ordinary keyboard shortcut.
-      """
+      """,
     )
   }
 

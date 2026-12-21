@@ -65,18 +65,24 @@ func `saved apple script output reaches later text step`(format: String) async t
     #expect(workflow.commands.first?.legacyPayload?.source.contains(#""kind": "scpt""#) == true)
   }
 
+  let request = WorkflowRuntime.Request(
+    workflowID: workflow.id, origin: .manual,
+    steps: [.init(metadata: script.meta, payload: steps[0]), .init(metadata: text.meta, payload: steps[1])],
+  )
+  try await verifyScriptOutput(request)
+}
+
+@MainActor private func verifyScriptOutput(
+  _ request: WorkflowRuntime.Request<ConfigurationDocument.Workflow.ExecutionStep>,
+) async throws {
   let dispatcher = makeDispatcher { source, id in
     #expect(source == #"return "$literal""#)
     #expect(id == "script")
     return "\n🧪 $literal\n"
   }
-  let request = WorkflowRuntime.Request(
-    workflowID: workflow.id, origin: .manual,
-    steps: [.init(metadata: script.meta, payload: steps[0]), .init(metadata: text.meta, payload: steps[1])],
-  )
   let executor = WorkflowRuntime.Executor<ConfigurationDocument.Workflow.ExecutionStep, String>(sleep: { delay in
     #expect(delay == .milliseconds(125))
-  }) { step, _, context in
+  }, dispatch: { step, _, context in
     switch step.payload {
     case let .appleScript(script):
       let output = try await ServiceWorkflowValues.runAppleScript(script, using: dispatcher)
@@ -88,7 +94,7 @@ func `saved apple script output reaches later text step`(format: String) async t
       Issue.record("Unexpected execution step")
       return .init(snapshot: context.snapshot, output: "")
     }
-  }
+  })
   let result = try await executor.run(request, from: .init(snapshot: "", variables: ["literal": "unexpected"]))
   #expect(result.context.snapshot == "[\n🧪 $literal\n]")
 }
@@ -201,7 +207,7 @@ struct SavedCommandNotificationTests {
       let address = ConfigurationWriter.WorkflowAddress(
         configurationID: "config",
         groupID: "group",
-        workflowID: "shell"
+        workflowID: "shell",
       )
       let restored = try await ConfigurationWriter.prepareEdit(in: document) { file in
         file.configurations[0].groups[0].workflows[0].commands[0] = opaque
@@ -217,7 +223,7 @@ struct SavedCommandNotificationTests {
         Issue.record("Unapproved shell reached dispatch")
         return makeDispatcher { _, _ in nil }
       },
-      openEditor: { Issue.record("Unexpected Editor launch") }
+      openEditor: { Issue.record("Unexpected Editor launch") },
     )
     defer { runner.stop() }
     runner.loadConfiguration(document)
@@ -228,30 +234,7 @@ struct SavedCommandNotificationTests {
 
   @Test(arguments: ["quick", "slow", "failure", "cancel", "website", "bezel", "commandPanel"])
   func `ordinary saved command dispatches the retained notification`(scenario: String) async throws {
-    let url = appleScriptFixture("Legacy")
-    let imported = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-    let document = try await ConfigurationWriter.prepareEdit(in: imported) { file in
-      var workflow = file.configurations[0].groups[0].workflows[0]
-      workflow.commands.removeLast()
-      let row = workflow.commands[0]
-      guard case var .script(script) = row.content else { throw CocoaError(.coderInvalidValue) }
-
-      script.meta.delay = nil
-      if scenario != "quick" { script.meta.variableName = nil }
-      if scenario == "bezel" { script.meta.notification = .bezel }
-      if scenario == "commandPanel" { script.meta.notification = .commandPanel }
-      workflow.commands[0] = .init(
-        id: row.id,
-        name: row.name,
-        isEnabled: true,
-        kind: nil,
-        content: scenario == "website"
-          ? .open(.init(path: "https://example.invalid/", meta: .init(id: row.id, name: "", notification: .capsule))) :
-          .script(script)
-      )
-      file.configurations[0].groups[0].workflows[0] = workflow
-    }.document
-    let approved = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+    let approved = try await approvedScript(scenario: scenario)
     var events: [SavedCommandNotification.Event] = []
     var effects = 0
     let runner = ServiceRunner(
@@ -268,7 +251,7 @@ struct SavedCommandNotificationTests {
         effects += 1
         return true
       },
-      openEditor: { Issue.record("Unexpected Editor launch") }
+      openEditor: { Issue.record("Unexpected Editor launch") },
     )
     defer { runner.stop() }
     runner.loadConfiguration(approved)
@@ -289,6 +272,35 @@ struct SavedCommandNotificationTests {
       }
       #expect(effects == 1 && events == expected)
     }
+  }
+
+  private func approvedScript(
+    scenario: String,
+  ) async throws -> ConfigurationDocument {
+    let url = appleScriptFixture("Legacy")
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+    let document = try await ConfigurationWriter.prepareEdit(in: imported) { file in
+      var workflow = file.configurations[0].groups[0].workflows[0]
+      workflow.commands.removeLast()
+      let row = workflow.commands[0]
+      guard case var .script(script) = row.content else { throw CocoaError(.coderInvalidValue) }
+
+      script.meta.delay = nil
+      if scenario != "quick" { script.meta.variableName = nil }
+      if scenario == "bezel" { script.meta.notification = .bezel }
+      if scenario == "commandPanel" { script.meta.notification = .commandPanel }
+      workflow.commands[0] = .init(
+        id: row.id,
+        name: row.name,
+        isEnabled: true,
+        kind: nil,
+        content: scenario == "website"
+          ? .open(.init(path: "https://example.invalid/", meta: .init(id: row.id, name: "", notification: .capsule))) :
+          .script(script),
+      )
+      file.configurations[0].groups[0].workflows[0] = workflow
+    }.document
+    return try await ConfigurationWriter.prepareActivationApproval(in: document).document
   }
 }
 

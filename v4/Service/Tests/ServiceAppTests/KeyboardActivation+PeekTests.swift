@@ -42,7 +42,7 @@ private func makePeek(
 
 @Test(arguments: [9, 509, 510, 511])
 @MainActor
-func peekReleaseUsesTheOriginalEventTimeAndWaitsForSuccessfulPress(releaseTime: UInt64) async throws {
+func `peek release uses the original event time and waits for successful press`(releaseTime: UInt64) async throws {
   var effects: [String] = []
   let peek = try makePeek { _, source in
     effects.append("press")
@@ -96,7 +96,7 @@ func peekReleaseUsesTheOriginalEventTimeAndWaitsForSuccessfulPress(releaseTime: 
 
 @Test(arguments: ["pressFailure", "reload", "ambiguousDown", "unknownFocus"])
 @MainActor
-func peekDrainsTheOwnedKeyUpWithoutActingAfterFailureOrCancellation(interruption: String) async throws {
+func `peek drains the owned key up without acting after failure or cancellation`(interruption: String) async throws {
   let peek = try makePeek { _, source in
     interruption == "pressFailure" ? nil : .init(target: source, previous: nil)
   }

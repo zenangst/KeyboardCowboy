@@ -6,7 +6,7 @@ private let leader = Triggers.Signature(keyCode: 0, flags: 0)
 private let b = Triggers.Signature(keyCode: 1, flags: 0)
 private let c = Triggers.Signature(keyCode: 2, flags: 0)
 
-@Test func ownedIncomingContinuationCannotStartScopedWindowShortcut() {
+@Test func `owned incoming continuation cannot start scoped window shortcut`() {
   let app = "org.example.Editor"
   let k = Triggers.Signature(keyCode: 3, flags: 0)
   let session = Triggers.SequenceSession(matcher: .init(rules: [
@@ -16,7 +16,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
       signature: leader,
       allowedBundleIdentifiers: [app],
       continuation: [b, c],
-      isAvailable: false
+      isAvailable: false,
     ),
     .init(workflowID: "open-and-tile", signature: c, allowedBundleIdentifiers: [app], continuation: [k]),
   ]), timeout: .seconds(1))
@@ -34,7 +34,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(standalone.receive(k, at: .milliseconds(40), frontmostBundleIdentifier: app) == .exact("open-and-tile"))
 }
 
-@Test func leaderPrefixSurvivesLaterPartialInTheSameScope() {
+@Test func `leader prefix survives later partial in the same scope`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "leader", signature: leader, continuation: [b], leaderKey: true),
     .init(workflowID: "ordinary", signature: leader, continuation: [c], passthrough: true),
@@ -47,7 +47,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.receive(b, at: .milliseconds(20), frontmostBundleIdentifier: nil) == .exact("leader"))
 }
 
-@Test func availableLeafDoesNotReplaceTheSavedLeaderPrefix() {
+@Test func `available leaf does not replace the saved leader prefix`() {
   let matcher = Triggers.Matcher(rules: [
     .init(
       workflowID: "saved-leader",
@@ -55,14 +55,14 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
       allowedBundleIdentifiers: ["app"],
       continuation: [b],
       leaderKey: true,
-      isAvailable: false
+      isAvailable: false,
     ),
     .init(
       workflowID: "later-leaf",
       signature: leader,
       allowedBundleIdentifiers: ["app"],
       continuation: [b],
-      holdDuration: .milliseconds(92)
+      holdDuration: .milliseconds(92),
     ),
   ])
   var session = Triggers.SequenceSession(matcher: matcher, timeout: .seconds(1))
@@ -72,7 +72,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(session.pressedLeader == leader)
 }
 
-@Test func laterExactOrHigherScopeCanReplaceTheLeaderPrefix() {
+@Test func `later exact or higher scope can replace the leader prefix`() {
   let leaderRule = Triggers.Rule(workflowID: "leader", signature: leader, continuation: [b], leaderKey: true)
   let exact = Triggers.Rule(workflowID: "exact", signature: leader)
   let appRule = Triggers.Rule(
@@ -80,7 +80,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
     signature: leader,
     allowedBundleIdentifiers: ["app"],
     continuation: [c],
-    passthrough: true
+    passthrough: true,
   )
   let ordinary = Triggers.Rule(workflowID: "ordinary", signature: leader, continuation: [c], passthrough: true)
   var session = Triggers.SequenceSession(matcher: .init(rules: [leaderRule, exact, appRule]), timeout: .seconds(1))
@@ -93,7 +93,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
   #expect(prefix.disposition == .passThrough)
 }
 
-@Test func heldLeaderCanStartAnotherContinuationAfterACompletedMatch() {
+@Test func `held leader can start another continuation after A completed match`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: leader, continuation: [b], leaderKey: true),
     .init(workflowID: "ac", signature: leader, continuation: [c], leaderKey: true),
@@ -109,7 +109,7 @@ private let c = Triggers.Signature(keyCode: 2, flags: 0)
 }
 
 @Test(arguments: [99, 100])
-func timedLeaderReleaseAllowsOnlyABriefContinuation(milliseconds: Int) {
+func `timed leader release allows only A brief continuation`(milliseconds: Int) {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: leader, continuation: [b], leaderKey: true),
   ])
@@ -121,7 +121,7 @@ func timedLeaderReleaseAllowsOnlyABriefContinuation(milliseconds: Int) {
   #expect(session.receive(b, at: .milliseconds(200), frontmostBundleIdentifier: nil) == .noMatch)
 }
 
-@Test func leaderDoesNotSurviveMismatchOrScopeChanges() {
+@Test func `leader does not survive mismatch or scope changes`() {
   let matcher = Triggers.Matcher(rules: [
     .init(workflowID: "ab", signature: leader, continuation: [b], leaderKey: true),
     .init(workflowID: "c", signature: c),

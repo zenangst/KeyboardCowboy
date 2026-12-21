@@ -2,8 +2,21 @@ import Foundation
 
 extension AccessibilitySystem.Session {
   struct SpotlightCopy {
-    typealias Version = (board: UUID, changeCount: Int)
-    typealias Receipt = (request: UUID, writer: SearchTransition.Process, version: Version)
+    struct Version: Equatable {
+      var board: UUID
+      var changeCount: Int
+    }
+
+    struct Receipt: Equatable {
+      var request: UUID
+      var writer: SearchTransition.Process
+      var version: Version
+
+      static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.request == rhs.request && lhs.writer.pid == rhs.writer.pid &&
+          lhs.writer.launchDate == rhs.writer.launchDate && lhs.version == rhs.version
+      }
+    }
 
     let id = UUID()
     let source: SearchTransition.Process
@@ -16,7 +29,7 @@ extension AccessibilitySystem.Session {
       isCurrent: () -> Bool,
       version: () -> Version?,
       receipt: () -> Receipt?,
-      utf8Items: () -> [Data]?
+      utf8Items: () -> [Data]?,
     ) -> Bool {
       func owned() -> Bool {
         guard isCurrent(), let process = currentProcess(), process == source,

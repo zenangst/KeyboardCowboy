@@ -5,7 +5,7 @@ import os
 @testable import ServiceIPC
 import Testing
 
-@Test func trackingAndDetachmentRequireACallerSuppliedIDBeforeConnecting() {
+@Test func `tracking and detachment require A caller supplied ID before connecting`() {
   let endpoint = temporaryEndpoint()
   #expect(throws: ServiceIPC.Failure.invalidRequest) {
     try ServiceIPC.runWorkflow("workflow", requireTracking: true, at: endpoint)
@@ -21,7 +21,7 @@ import Testing
   }
 }
 
-@Test @MainActor func olderServiceRejectsTrackedBlockingMethodsBeforeExecution() throws {
+@Test @MainActor func `older service rejects tracked blocking methods before execution`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let methods = OSAllocatedUnfairLock(initialState: [String]())
@@ -43,20 +43,7 @@ import Testing
   defer { server.cancel() }
 
   let id = UUID()
-  #expect(throws: ServiceIPC.Failure.unsupportedMethod) {
-    try ServiceIPC.runEditorWorkflow("workflow", configurationDigest: Data(repeating: 0, count: 32), at: endpoint)
-  }
-  #expect(try ServiceIPC.runWorkflow("workflow", requestID: id, at: endpoint).error == .unsupportedMethod)
-  #expect(try ServiceIPC.runCommand("window.fill", requestID: id, at: endpoint).error == .unsupportedMethod)
-  #expect(try ServiceIPC.runCommand(
-    "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: id,
-    at: endpoint,
-  )
-  .error == .unsupportedMethod)
-  #expect(try ServiceIPC.runCommand(
-    "shortcut.run", argument: "shortcut", includeOutput: true, requestID: id, at: endpoint,
-  )
-  .error == .unsupportedMethod)
+  try expectTrackingRejected(id, at: endpoint)
   #expect(effects.withLock { $0 } == 0)
 
   let legacy = try ServiceIPC.runWorkflow("workflow", requestID: id, requireTracking: false, at: endpoint)
@@ -78,6 +65,23 @@ import Testing
     "workflow.run-tracked", "command.run-tracked", "command.run-in-app-tracked", "command.run-with-output-tracked",
     "workflow.run", "command.run", "command.run-in-app", "command.run-with-output",
   ])
+}
+
+@MainActor private func expectTrackingRejected(_ id: UUID, at endpoint: ServiceIPC.Endpoint) throws {
+  #expect(throws: ServiceIPC.Failure.unsupportedMethod) {
+    try ServiceIPC.runEditorWorkflow("workflow", configurationDigest: Data(repeating: 0, count: 32), at: endpoint)
+  }
+  #expect(try ServiceIPC.runWorkflow("workflow", requestID: id, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.runCommand("window.fill", requestID: id, at: endpoint).error == .unsupportedMethod)
+  #expect(try ServiceIPC.runCommand(
+    "open.url", argument: "https://example.com", applicationBundleID: "com.example.fixture", requestID: id,
+    at: endpoint,
+  )
+  .error == .unsupportedMethod)
+  #expect(try ServiceIPC.runCommand(
+    "shortcut.run", argument: "shortcut", includeOutput: true, requestID: id, at: endpoint,
+  )
+  .error == .unsupportedMethod)
 }
 
 @Test func `editor run sends the digest and returns the outcome or failure`() throws {
@@ -108,7 +112,7 @@ import Testing
   }
 }
 
-@Test @MainActor func sdkCanRecoverAKnownRunIDAfterLosingItsReply() throws {
+@Test @MainActor func `sdk can recover A known run ID after losing its reply`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let recorded = OSAllocatedUnfairLock(initialState: [UUID]())
@@ -137,18 +141,20 @@ import Testing
   #expect(recorded.withLock { $0 } == [id])
 }
 
-@Test @MainActor func blockingRunsKeepTheirReplyShapeAndExposeTerminalOutcomes() throws {
+@Test @MainActor func `blocking runs keep their reply shape and expose terminal outcomes`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let stdout = String(repeating: "private stdout\n", count: 1024)
-  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { _ in .noOp }, runCommand: {
-    id, _, app, includeOutput throws(ServiceIPC.Failure) in
-    switch id {
-    case .runShortcut: return .init(.succeeded, output: includeOutput ? stdout : nil)
-    case .openURL: return .init(app == "com.example.fixture" ? .succeeded : .noOp)
-    default: throw .commandFailed
-    }
-  }, status: runTestStatus)
+  let server = try ServiceIPC.Server(
+    at: endpoint, runWorkflow: { _ in .noOp },
+    runCommand: { id, _, app, includeOutput throws(ServiceIPC.Failure) in
+      switch id {
+      case .runShortcut: .init(.succeeded, output: includeOutput ? stdout : nil)
+      case .openURL: .init(app == "com.example.fixture" ? .succeeded : .noOp)
+      default: throw .commandFailed
+      }
+    }, status: runTestStatus,
+  )
   defer { server.stop() }
 
   let workflowID = UUID()
@@ -191,17 +197,20 @@ import Testing
 
 @Test(.timeLimit(.minutes(1)))
 @MainActor
-func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async throws {
+func `detached command acknowledges before completion and keeps the app target`() async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (release, releaseRun) = AsyncStream<Void>.makeStream()
   defer { releaseRun.finish() }
-  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { _ in .noOp }, runCommand: {
-    id, argument, app, includeOutput in
-    for await _ in release {}
-    let matched = id == .openURL && argument == "https://example.com/" && app == "com.example.fixture" && !includeOutput
-    return .init(matched ? .succeeded : .noOp)
-  }, status: runTestStatus)
+  let server = try ServiceIPC.Server(
+    at: endpoint, runWorkflow: { _ in .noOp },
+    runCommand: { id, argument, app, includeOutput in
+      for await _ in release {}
+      let matched = id == .openURL && argument == "https://example.com/" && app == "com.example.fixture" &&
+        !includeOutput
+      return .init(matched ? .succeeded : .noOp)
+    }, status: runTestStatus,
+  )
   defer { server.stop() }
 
   let id = UUID()
@@ -232,7 +241,7 @@ func detachedCommandAcknowledgesBeforeCompletionAndKeepsTheAppTarget() async thr
 
 @Test(.timeLimit(.minutes(1)), arguments: [true, false])
 @MainActor
-func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellation: Bool) async throws {
+func `cancellation is idempotent and reports the hosts actual outcome`(_ observesCancellation: Bool) async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (started, signalStarted) = AsyncStream<Void>.makeStream()
@@ -270,7 +279,7 @@ func cancellationIsIdempotentAndReportsTheHostsActualOutcome(_ observesCancellat
 
 @Test(.timeLimit(.minutes(1)))
 @MainActor
-func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws {
+func `detached run remains discoverable when the client discards the reply`() async throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let (started, signalStarted) = AsyncStream<Void>.makeStream()
@@ -297,184 +306,8 @@ func detachedRunRemainsDiscoverableWhenTheClientDiscardsTheReply() async throws 
   #expect(completed.id == id)
 }
 
-@Test(.timeLimit(.minutes(1))) func stoppingCancelsWorkAndClosesPendingBlockingReplies() async throws {
-  let endpoint = temporaryEndpoint()
-  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let (started, signalStarted) = AsyncStream<Void>.makeStream()
-  let (cancelled, signalCancelled) = AsyncStream<Void>.makeStream()
-  let (release, releaseRun) = AsyncStream<Void>.makeStream()
-  defer { releaseRun.finish() }
-  let gate = Task.detached { for await _ in release {} }
-  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { _ in
-    await withTaskCancellationHandler {
-      signalStarted.finish()
-      await gate.value
-    } onCancel: {
-      signalCancelled.finish()
-    }
-    return .succeeded
-  }, status: runTestStatus)
-  defer { server.stop() }
-
-  let blocking = Task.detached { try ServiceIPC.runWorkflow("workflow", at: endpoint) }
-  for await _ in started {}
-  server.stop()
-  for await _ in cancelled {}
-  await #expect(throws: ServiceIPC.Failure.workflowOutcomeUnknown) { try await blocking.value }
-}
-
-@Test(.timeLimit(.minutes(1))) func stoppingBeforeExecutionIsClaimedPreventsHostInvocation() async throws {
-  var descriptors: [Int32] = [-1, -1]
-  try #require(pipe(&descriptors) == 0)
-  let reader = descriptors[0]
-  let writer = descriptors[1]
-  var handedOff = false
-  defer {
-    close(reader)
-    if !handedOff { close(writer) }
-  }
-  try #require(fcntl(reader, F_SETFL, O_NONBLOCK) == 0)
-
-  let (scheduled, signalScheduled) = AsyncStream<Void>.makeStream()
-  let (release, releaseWorker) = AsyncStream<Void>.makeStream()
-  defer { releaseWorker.finish() }
-  let gate = Task.detached { for await _ in release {} }
-  let worker = OSAllocatedUnfairLock(initialState: Task<Void, Never>?.none)
-  let operations = ServiceIPC.Server.Operations { execute in
-    let task = Task {
-      await withTaskCancellationHandler {
-        signalScheduled.finish()
-        await gate.value
-        await execute()
-      } onCancel: {
-        #expect(fcntl(writer, F_GETFD) >= 0)
-      }
-    }
-    worker.withLock { $0 = task }
-    return task
-  }
-  let method = ServiceIPC.Method.workflowRunTracked
-  let id = UUID()
-  let request = ServiceIPC.Request(
-    protocolVersion: ServiceIPC.protocolVersion, requestID: id, method: method.rawValue, workflowID: "workflow",
-  )
-  let accepted = try operations.start(request, method: method, replyClient: writer) {
-    Issue.record("A worker claimed after stop invoked the host")
-    return .workflow(.succeeded)
-  }
-  handedOff = true
-  defer { operations.stop() }
-  #expect(accepted == .init(id: id, state: .running))
-  let task = try #require(worker.withLock { $0 })
-  for await _ in scheduled {}
-  operations.stop()
-  #expect(task.isCancelled)
-  // A concurrent process launch can briefly retain a copy of the writer.
-  let deadline = ContinuousClock.now + .seconds(2)
-  var pipeState = pollfd(fd: reader, events: Int16(POLLIN), revents: 0)
-  var byte: UInt8 = 0
-  while true {
-    let remaining = ContinuousClock.now.duration(to: deadline)
-    guard remaining > .zero else {
-      Issue.record("Timed out waiting for EOF on the pending reply")
-      break
-    }
-
-    let ready = poll(&pipeState, 1, Int32(remaining / .milliseconds(1)) + 1)
-    if ready < 0, errno == EINTR { continue }
-    guard ready > 0 else {
-      Issue.record(ready == 0 ? "Timed out waiting for EOF on the pending reply" : "poll failed: errno \(errno)")
-      break
-    }
-
-    let count = read(reader, &byte, 1)
-    let readError = count < 0 ? errno : 0
-    if readError == EINTR { continue }
-    #expect(count == 0, "Expected EOF on the pending reply (read errno: \(readError))")
-    break
-  }
-  releaseWorker.finish()
-  await task.value
-}
-
-@Test(.timeLimit(.minutes(1)))
 @MainActor
-func completedHistoryEvictsStatusButPreservesActiveRunsAndReservedIDs() async throws {
-  let endpoint = temporaryEndpoint()
-  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let (release, releaseRun) = AsyncStream<Void>.makeStream()
-  defer { releaseRun.finish() }
-  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { name in
-    if name == "active" {
-      for await _ in release {}
-    }
-    return .succeeded
-  }, status: runTestStatus)
-  defer { server.stop() }
-
-  let activeID = UUID()
-  let trackedID = UUID()
-  let detachedID = UUID()
-  let legacyID = UUID()
-  #expect(try ServiceIPC.runWorkflow("active", detach: true, requestID: activeID, at: endpoint).run?.state == .running)
-  #expect(try ServiceIPC.runWorkflow("completed", requestID: trackedID, at: endpoint).workflowRun == .succeeded)
-  #expect(try ServiceIPC.runWorkflow(
-    "completed", detach: true, requestID: detachedID, requireTracking: false, at: endpoint,
-  )
-  .run?
-  .state == .running)
-  _ = try await waitForRun(detachedID, state: .succeeded, at: endpoint)
-  #expect(try ServiceIPC.runWorkflow(
-    "completed", requestID: legacyID, requireTracking: false, at: endpoint,
-  )
-  .workflowRun == .succeeded)
-  for _ in 0 ..< 256 {
-    let reply = try ServiceIPC.runWorkflow("completed", at: endpoint)
-    try #require(reply.workflowRun == .succeeded)
-  }
-
-  #expect(try ServiceIPC.runStatus(activeID, at: endpoint).run?.state == .running)
-  for id in [trackedID, detachedID] {
-    #expect(try ServiceIPC.runStatus(id, at: endpoint).error == .runNotFound)
-    #expect(try ServiceIPC.runWorkflow("completed", requestID: id, at: endpoint).error == .runIDAlreadyExists)
-    #expect(try ServiceIPC.runWorkflow(
-      "completed", requestID: id, requireTracking: false, at: endpoint,
-    )
-    .error == .runIDAlreadyExists)
-    #expect(try ServiceIPC.cancelRun(id, at: endpoint).error == .runNotFound)
-  }
-  #expect(try ServiceIPC.runStatus(legacyID, at: endpoint).error == .runNotFound)
-  #expect(try ServiceIPC.runWorkflow(
-    "completed", requestID: legacyID, requireTracking: false, at: endpoint,
-  )
-  .workflowRun == .succeeded)
-}
-
-@Test(.timeLimit(.minutes(1)))
-@MainActor
-func exhaustingRunIDReservationsFailsClosedWithoutBlockingLegacyRuns() throws {
-  let endpoint = temporaryEndpoint()
-  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let server = try ServiceIPC.Server(at: endpoint, runWorkflow: { _ in .succeeded }, status: runTestStatus)
-  defer { server.stop() }
-
-  let firstID = UUID()
-  #expect(try ServiceIPC.runWorkflow("workflow", requestID: firstID, at: endpoint).workflowRun == .succeeded)
-  for _ in 1 ..< ServiceIPC.Server.Operations.reservedRunIDLimit {
-    let reply = try ServiceIPC.runWorkflow("workflow", requestID: UUID(), at: endpoint)
-    try #require(reply.workflowRun == .succeeded)
-  }
-  #expect(try ServiceIPC.runWorkflow("workflow", requestID: UUID(), at: endpoint).error == .runIDCapacityReached)
-  #expect(try ServiceIPC.runWorkflow(
-    "workflow", detach: true, requestID: UUID(), at: endpoint,
-  )
-  .error == .runIDCapacityReached)
-  #expect(try ServiceIPC.runWorkflow("workflow", requestID: firstID, at: endpoint).error == .runIDAlreadyExists)
-  #expect(try ServiceIPC.runWorkflow("workflow", at: endpoint).workflowRun == .succeeded)
-}
-
-@MainActor
-private func waitForRun(
+func waitForRun(
   _ id: UUID, state: ServiceIPC.Run.State, at endpoint: ServiceIPC.Endpoint,
 ) async throws -> ServiceIPC.Run {
   let deadline = ContinuousClock.now + .seconds(2)
@@ -485,7 +318,7 @@ private func waitForRun(
   throw ServiceIPC.Failure.timedOut
 }
 
-private func runTestStatus() -> ServiceIPC.Status {
+func runTestStatus() -> ServiceIPC.Status {
   .init(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 }
 
@@ -493,7 +326,7 @@ func testPeer(
   at endpoint: ServiceIPC.Endpoint, reply: @escaping @Sendable (ServiceIPC.Request) -> ServiceIPC.Response?,
 ) throws -> any DispatchSourceRead {
   try testWirePeer(at: endpoint) { bytes in
-    reply(try JSONDecoder().decode(ServiceIPC.Request.self, from: bytes))
+    try reply(JSONDecoder().decode(ServiceIPC.Request.self, from: bytes))
   }
 }
 
@@ -511,7 +344,7 @@ func testWirePeer(
   }
   let source = DispatchSource.makeReadSource(
     fileDescriptor: listener,
-    queue: DispatchQueue(label: "ServiceIPCTestPeer")
+    queue: DispatchQueue(label: "ServiceIPCTestPeer"),
   )
   source.setEventHandler {
     let client = accept(listener, nil, nil)

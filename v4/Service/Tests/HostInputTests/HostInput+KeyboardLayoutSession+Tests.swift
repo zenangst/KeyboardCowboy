@@ -5,7 +5,7 @@ import KeyCodeSystem
 import Testing
 
 @MainActor
-@Test func keyboardLayoutSessionReloadsOnlyForInputSourceChangesOrExplicitRefresh() throws {
+@Test func `keyboard layout session reloads only for input source changes or explicit refresh`() throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   let center = NotificationCenter()
@@ -39,7 +39,7 @@ import Testing
 }
 
 @MainActor
-@Test func releasingKeyboardLayoutSessionStopsObserving() {
+@Test func `releasing keyboard layout session stops observing`() {
   let center = NotificationCenter()
   var loads = 0
   var session: HostInput.KeyboardLayoutSession? = .init(center: center) {

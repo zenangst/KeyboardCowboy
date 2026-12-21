@@ -1,9 +1,9 @@
 import KeyboardFeature
 import MachPortSystem
 
+@MainActor
 public extension HostInput {
   /// Decodes one routed event for a caller-owned recording session.
-  @MainActor
   static func captureShortcut(
     from event: MachPortSystem.EventSnapshot, layouts: KeyboardLayoutSession,
   ) -> Keyboard.Shortcut? {

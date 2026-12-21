@@ -41,7 +41,7 @@ private struct MenuFixture {
   mutating func execute(_ action: WindowTiling.Action) throws -> Bool {
     var selected: String?
     let result = try WindowTiling.execute(action, root: "bar", children: { children[$0, default: []] },
-                                          identifier: { identifiers[$0] }, enabled: { !disabled.contains($0) },
+                                          matches: { identifiers[$0] == $1 && !disabled.contains($0) },
                                           pick: { selected = $0 })
     if let selected { picks.append(selected) }
     return result
@@ -79,7 +79,7 @@ private struct MenuFixture {
   var attempts = 0
   #expect(throws: Failure.rejected) {
     try WindowTiling.execute(.right, root: "bar", children: { menu.children[$0, default: []] },
-                             identifier: { menu.identifiers[$0] }, enabled: { !menu.disabled.contains($0) },
+                             matches: { menu.identifiers[$0] == $1 && !menu.disabled.contains($0) },
                              pick: { _ in attempts += 1; throw Failure.rejected })
   }
   #expect(attempts == 1)
@@ -91,7 +91,7 @@ private struct MenuFixture {
   let focusedWindowID: CGWindowID = 101
   let accepted = try WindowTiling.execute(
     .fill, root: "bar", children: { menu.children[$0, default: []] },
-    identifier: { menu.identifiers[$0] }, enabled: { !menu.disabled.contains($0) },
+    matches: { menu.identifiers[$0] == $1 && !menu.disabled.contains($0) },
     canPick: { context.accepts(focusedWindowID) }, pick: { _ in Issue.record("Unexpected menu pick") },
   )
   #expect(!accepted)

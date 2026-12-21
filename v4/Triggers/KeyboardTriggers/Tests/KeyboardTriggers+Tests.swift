@@ -11,7 +11,7 @@ private func rule(
   excluded: Set<String> = [],
   modes: Set<String> = [],
   groupEnabled: Bool = true,
-  workflowEnabled: Bool = true
+  workflowEnabled: Bool = true,
 ) -> Triggers.Rule {
   .init(
     workflowID: id,
@@ -20,11 +20,11 @@ private func rule(
     disallowedBundleIdentifiers: excluded,
     modeIDs: modes,
     isGroupEnabled: groupEnabled,
-    isWorkflowEnabled: workflowEnabled
+    isWorkflowEnabled: workflowEnabled,
   )
 }
 
-@Test func matchesOnlyTheExactKeyCodeAndModifierBits() {
+@Test func `matches only the exact key code and modifier bits`() {
   let matcher = Triggers.Matcher(rules: [rule("exact")])
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app) == "exact")
   #expect(matcher.match(.init(keyCode: 13, flags: shortcut.flags), frontmostBundleIdentifier: app) == nil)
@@ -35,7 +35,7 @@ private func rule(
   #expect(Triggers.Matcher(rules: []).match(shortcut, frontmostBundleIdentifier: nil) == nil)
 }
 
-@Test func appSpecificWinsWithinScopeAndGlobalWorksWithoutAFrontmostApp() {
+@Test func `app specific wins within scope and global works without A frontmost app`() {
   let matcher = Triggers.Matcher(rules: [rule("scoped", apps: [app]), rule("global")])
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app) == "scoped")
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: "com.example.other") == "global")
@@ -59,17 +59,17 @@ private func rule(
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app, enabledModeIDs: ["unrelated"]) == "ordinary")
 }
 
-@Test func lastEligibleRuleWinsAndDisabledRulesDoNotShadowIt() {
+@Test func `last eligible rule wins and disabled rules do not shadow it`() {
   let matcher = Triggers.Matcher(rules: [
     rule("old"), rule("new"), rule("disabled-group", groupEnabled: false), rule(
       "disabled-workflow",
-      workflowEnabled: false
+      workflowEnabled: false,
     ),
   ])
   #expect(matcher.match(shortcut, frontmostBundleIdentifier: app) == "new")
 }
 
-@Test func appExclusionsApplyOnlyToTheirOwnRules() {
+@Test func `app exclusions apply only to their own rules`() {
   let matcher = Triggers.Matcher(rules: [
     rule("ordinary"),
     rule("excluded-global", excluded: [app]),

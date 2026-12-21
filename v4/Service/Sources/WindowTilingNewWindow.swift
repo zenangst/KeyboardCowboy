@@ -57,16 +57,16 @@ enum WindowTilingNewWindow {
 
   private static func snapshot(
     of app: NSRunningApplication,
-    using accessibility: AccessibilitySystem.Client
+    using accessibility: AccessibilitySystem.Client,
   ) async throws -> Snapshot? {
     guard let launchDate = app.launchDate, let focused = try await WindowFocusTarget.focused(
             in: app,
-            using: accessibility
+            using: accessibility,
           ),
           focused.launchDate == launchDate,
           let rows = CGWindowListCopyWindowInfo(
             [.optionAll, .excludeDesktopElements],
-            kCGNullWindowID
+            kCGNullWindowID,
           ) as? [[String: Any]] else { return nil }
 
     let ids = Set(rows.compactMap { row -> CGWindowID? in

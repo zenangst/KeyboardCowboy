@@ -5,7 +5,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SYSTEM_FILL_FIXTURE"] != nil))
 @MainActor
-func liveFillAllWindows() async throws {
+func `live fill all windows`() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before the live Fill probe.")
   let fixture = try #require(ProcessInfo.processInfo.environment["KC_SYSTEM_FILL_FIXTURE"])
   let primary = try #require(NSScreen.screens.first)
@@ -28,11 +28,16 @@ func liveFillAllWindows() async throws {
   let allowedIDs = Set(ids)
   try #require(ids.count == expectedWindowCount && allowedIDs.count == ids.count && !allowedIDs
     .contains(kCGNullWindowID))
-  let primaryIDs = ids.prefix(2)
-  let controlID = ids.dropFirst(2).first
   try #require(NSWorkspace.shared.frontmostApplication?.isEqual(app) == true, "Keep the fixture frontmost.")
   try #require(NSScreen.main?.deviceDescription[screenNumber] as? NSNumber == displayID)
 
+  try await checkFill(app, ids: ids)
+}
+
+@MainActor private func checkFill(_ app: NSRunningApplication, ids: [CGWindowID]) async throws {
+  let allowedIDs = Set(ids)
+  let primaryIDs = ids.prefix(2)
+  let controlID = ids.dropFirst(2).first
   func frames() -> [CGWindowID: CGRect] {
     let rows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
     return Dictionary(uniqueKeysWithValues: rows.compactMap { row in
@@ -71,17 +76,29 @@ func liveFillAllWindows() async throws {
   }
 
   try await operation()
+  try await checkSettledFrames(ids, display: display, before: before, frames: frames)
+}
+
+@MainActor private func checkSettledFrames(
+  _ ids: [CGWindowID], display: SystemFeature.Operation.FillAllWindows.Display,
+  before: [CGWindowID: CGRect], frames: () -> [CGWindowID: CGRect],
+) async throws {
+  let primaryIDs = ids.prefix(2)
+  let controlID = ids.dropFirst(2).first
+  let bounds = display.visibleBounds
   let settleDeadline = ContinuousClock.now + .seconds(3)
   while ContinuousClock.now < settleDeadline {
     let after = frames()
-    if primaryIDs
-      .allSatisfy({ after[$0].map { isFilled($0, in: bounds, configuredMargin: display.spacing) } ?? false }) {
+    let filled = primaryIDs.allSatisfy { id in
+      after[id].map { isFilled($0, in: bounds, configuredMargin: display.spacing) } ?? false
+    }
+    if filled {
       if let id = controlID { #expect(after[id] == before[id]) }
       print(
         """
         Native Fill: configured margin \(display.spacing); settled frames \(after); secondary control \
         \(String(describing: controlID)).
-        """
+        """,
       )
       return
     }
@@ -96,7 +113,7 @@ private func isFilled(_ frame: CGRect, in bounds: CGRect, configuredMargin: CGFl
     frame.minX - bounds.minX,
     frame.minY - bounds.minY,
     bounds.maxX - frame.maxX,
-    bounds.maxY - frame.maxY
+    bounds.maxY - frame.maxY,
   ]
   let margin = edges[0]
   return margin >= -2 && margin <= max(configuredMargin, 8) + 2

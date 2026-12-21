@@ -7,7 +7,7 @@ import Testing
 private typealias Modifier = ModifierRemapping.Modifier
 
 @Test(arguments: Modifier.allCases)
-private func ordinaryModifierFlagTransitionsRoundTrip(side: Modifier) throws {
+private func `ordinary modifier flag transitions round trip`(side: Modifier) throws {
   let untouched: CGEventFlags = [.maskAlphaShift, .maskSecondaryFn, .maskNonCoalesced]
   let down = try #require(side.replacingPressedState(in: untouched, with: true))
   #expect(down.isSuperset(of: untouched) && down != untouched)
@@ -17,7 +17,7 @@ private func ordinaryModifierFlagTransitionsRoundTrip(side: Modifier) throws {
   #expect(Modifier.transition(keyCode: side.keyCode, flags: up)?.phase == .up)
 }
 
-@Test func releasingLeftControlWhileRightControlRemainsHeldKeepsAggregateAndRightSide() {
+@Test func `releasing left control while right control remains held keeps aggregate and right side`() {
   let left = CGEventFlags(rawValue: UInt64(NX_DEVICELCTLKEYMASK))
   let right = CGEventFlags(rawValue: UInt64(NX_DEVICERCTLKEYMASK))
   let both: CGEventFlags = [.maskControl, left, right, .maskShift]
@@ -27,7 +27,7 @@ private func ordinaryModifierFlagTransitionsRoundTrip(side: Modifier) throws {
   #expect(Modifier.transition(keyCode: Modifier.rightControl.keyCode, flags: rightOnly)?.phase == .down)
 }
 
-@Test func ambiguousFlagsAndSpecialModifierKeyCodesAreNotDecoded() {
+@Test func `ambiguous flags and special modifier key codes are not decoded`() {
   let left = CGEventFlags(rawValue: UInt64(NX_DEVICELCTLKEYMASK))
   for flags: CGEventFlags in [.maskControl, left] {
     #expect(Modifier.transition(keyCode: Modifier.leftControl.keyCode, flags: flags) == nil)

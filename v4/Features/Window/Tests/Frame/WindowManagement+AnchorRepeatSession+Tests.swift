@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import WindowFeature
 
-@Test func anchorRepeatSessionOnlyConsumesAMatchingRepeat() {
+@Test func `anchor repeat session only consumes A matching repeat`() {
   typealias Invocation = WindowManagement.AnchorRepeatSession.Invocation
   let command = UUID()
   let original = Invocation(commandID: command, pid: 42, direction: .top, padding: 0, minimumSize: nil)
@@ -35,7 +35,7 @@ import Testing
   #expect(session.takePoint(for: original, isRepeat: true) == nil)
 }
 
-@Test func failedOrUnavailableAnchorDoesNotRetainThePreviousPoint() async throws {
+@Test func `failed or unavailable anchor does not retain the previous point`() async throws {
   let command = UUID()
   let invocation = WindowManagement.AnchorRepeatSession.Invocation(commandID: command, pid: -1, direction: .top,
                                                                    padding: -1, minimumSize: nil)

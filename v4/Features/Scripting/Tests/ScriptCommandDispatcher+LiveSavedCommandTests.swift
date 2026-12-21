@@ -3,7 +3,7 @@ import Foundation
 import ScriptingFeature
 import Testing
 
-@Test @MainActor func savedScriptsExecuteThroughProductionDispatcher() async throws {
+@Test @MainActor func `saved scripts execute through production dispatcher`() async throws {
   struct Envelope: Decodable {
     let scriptCommand: Command.Script
   }
@@ -23,12 +23,18 @@ import Testing
   let regular = ["appleScript": ["variant": ["regular": [String: String]()]]]
   let jxa = ["appleScript": ["variant": ["jxa": [String: String]()]]]
   let shell = ["shellScript": [String: String]()]
-  let fixtures: [(kind: Any, source: String, contents: String, output: String)] = [
-    (regular, "inline", #"return "apple inline""#, "apple inline"),
-    ("scpt", "path", appleFile.path, "apple file"),
-    (shell, "inline", "#!/bin/sh\nprintf 'shell inline'", "shell inline"),
-    ("sh", "path", shellFile.path, "shell file"),
-    (jxa, "inline", "'jxa inline'", "jxa inline\n"),
+  struct Fixture {
+    let kind: Any
+    let source: String
+    let contents: String
+    let output: String
+  }
+  let fixtures: [Fixture] = [
+    .init(kind: regular, source: "inline", contents: #"return "apple inline""#, output: "apple inline"),
+    .init(kind: "scpt", source: "path", contents: appleFile.path, output: "apple file"),
+    .init(kind: shell, source: "inline", contents: "#!/bin/sh\nprintf 'shell inline'", output: "shell inline"),
+    .init(kind: "sh", source: "path", contents: shellFile.path, output: "shell file"),
+    .init(kind: jxa, source: "inline", contents: "'jxa inline'", output: "jxa inline\n"),
   ]
   let dispatcher = ScriptCommandDispatcher(.production)
   for (index, fixture) in fixtures.enumerated() {

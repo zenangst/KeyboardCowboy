@@ -16,7 +16,7 @@ struct WindowFocusEditingTests {
       name: "Next",
       isEnabled: enabled,
       kind: "windowFocusCommand",
-      content: .windowFocus(command)
+      content: .windowFocus(command),
     )
     let source = try snapshot(existing: row, assigned: true)
     let renamed = try await Writer.prepareEdit(in: source) {
@@ -146,13 +146,13 @@ struct WindowFocusEditingTests {
       name: name,
       isEnabled: true,
       kind: "windowFocusCommand",
-      content: .windowFocus(command)
+      content: .windowFocus(command),
     )
   }
 
   private func snapshot(
     existing: ConfigurationDocument.CommandRow? = nil,
-    assigned: Bool = false
+    assigned: Bool = false,
   ) throws -> ConfigurationDocument {
     let workflow = ConfigurationDocument.Workflow(
       id: Self.address.workflowID, name: "Focus", isEnabled: true, commands: existing.map { [$0] } ?? [],
@@ -164,7 +164,7 @@ struct WindowFocusEditingTests {
     )
     let file = ConfigurationFile(
       configurations: [.init(id: Self.address.configurationID, name: "Config", groups: [group])],
-      requiresActivationReview: false
+      requiresActivationReview: false,
     )
     return try ConfigurationReader.parse(file.encoded())
   }

@@ -2,7 +2,7 @@ import Configuration
 import Foundation
 import Testing
 
-@Test func readsCheckedInV3FixtureWithoutChangingIt() throws {
+@Test func `reads checked in V 3 fixture without changing it`() throws {
   let fixture = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent()
     .appendingPathComponent("../../../../Fixtures/json/designTime.json")
@@ -23,7 +23,7 @@ import Testing
   #expect(try Data(contentsOf: fixture) == original)
 }
 
-@Test func keepsMixedRowsAndDiagnosticsInSavedOrder() throws {
+@Test func `keeps mixed rows and diagnostics in saved order`() throws {
   let data = Data("""
   [{"id":"config","name":"Example","groups":[{"name":"Group","disabled":true,"workflows":[
     {"name":"Focus","enabled":true,"disabled":true,"commands":[
@@ -45,7 +45,8 @@ import Testing
   #expect(rows.first?.name == "Future")
   #expect(rows.first?.isEnabled == false)
   guard case .unsupported = rows[0].content, case let .windowFocus(command) = rows[1].content,
-        case .invalid = rows[2].content, case .invalid = rows[3].content else {
+        case .invalid = rows[2].content, case .invalid = rows[3].content
+  else {
     Issue.record("Expected unsupported, typed, and invalid rows without dropping any")
     return
   }
@@ -56,7 +57,7 @@ import Testing
   #expect(reloaded.configurations[0].groups[0].workflows[0].commands.map(\.id) == rows.map(\.id))
 }
 
-@Test func distinguishesEmptyMalformedMissingAndUnreadableDocuments() throws {
+@Test func `distinguishes empty malformed missing and unreadable documents`() throws {
   #expect(try ConfigurationReader.parse(Data("[]".utf8)).configurations.isEmpty)
   for invalid in ["", "{", "{}", #"[{"id":"a","name":"A"}]"#] {
     #expect(throws: ConfigurationReader.ReadError.self) {
@@ -70,19 +71,19 @@ import Testing
   do {
     _ = try ConfigurationReader.load(from: missing)
     Issue.record("A missing file unexpectedly loaded")
-  } catch ConfigurationReader.ReadError.missingFile(let url) {
+  } catch let ConfigurationReader.ReadError.missingFile(url) {
     #expect(url == missing)
   }
   #expect(!FileManager.default.fileExists(atPath: missing.path))
   do {
     _ = try ConfigurationReader.load(from: directory)
     Issue.record("A directory unexpectedly loaded as a file")
-  } catch ConfigurationReader.ReadError.unreadableFile(let url, _) {
+  } catch let ConfigurationReader.ReadError.unreadableFile(url, _) {
     #expect(url == directory)
   }
 }
 
-@Test func unknownTilingKindsRemainUnsupportedAndMalformedFillIsInvalid() throws {
+@Test func `unknown tiling kinds remain unsupported and malformed fill is invalid`() throws {
   let data = Data("""
   [{"id":"config","name":"Config","groups":[{"name":"Group","workflows":[
     {"name":"Tiling","commands":[
@@ -99,7 +100,7 @@ import Testing
   }
 }
 
-@Test func recognizesLegacyWindowFamiliesWithoutPromotingOtherSystemCommands() throws {
+@Test func `recognizes legacy window families without promoting other system commands`() throws {
   let data = Data("""
   [{"id":"config","name":"Config","groups":[{"name":"Group","workflows":[
     {"name":"Windows","commands":[
@@ -118,11 +119,12 @@ import Testing
   var workflow = document.configurations[0].groups[0].workflows[0]
   let rows = workflow.commands
   guard case .windowFocus = rows[0].content,
-        case .windowTiling(let tiling) = rows[1].content,
-        case .windowManagement(let management) = rows[2].content,
-        case .windowTidy(let tidy) = rows[3].content,
-        case .windowSystem(let system) = rows[4].content,
-        case .unsupported = rows[5].content else {
+        case let .windowTiling(tiling) = rows[1].content,
+        case let .windowManagement(management) = rows[2].content,
+        case let .windowTidy(tidy) = rows[3].content,
+        case let .windowSystem(system) = rows[4].content,
+        case .unsupported = rows[5].content
+  else {
     Issue.record("Expected typed window commands and an unsupported non-window System command")
     return
   }
@@ -134,7 +136,7 @@ import Testing
   #expect(document.file == nil)
 
   workflow.commands.removeLast()
-  guard case .steps(let steps) = workflow.executionSupport else {
+  guard case let .steps(steps) = workflow.executionSupport else {
     Issue.record("Expected supported window steps")
     return
   }
@@ -142,7 +144,7 @@ import Testing
   #expect(steps.count == 5)
 }
 
-@Test func recognizesPlainApplicationOpenAndLiteralOpenWithoutWideningActivation() throws {
+@Test func `recognizes plain application open and literal open without widening activation`() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[
     {"name":"Open","commands":[
@@ -161,8 +163,9 @@ import Testing
   }
 
   workflow.commands.removeLast()
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 2,
-        case .application(let application) = steps[0], case .open(let open) = steps[1] else {
+  guard case let .steps(steps) = workflow.executionSupport, steps.count == 2,
+        case let .application(application) = steps[0], case let .open(open) = steps[1]
+  else {
     Issue.record("Expected two ordered Open steps")
     return
   }
@@ -178,7 +181,7 @@ import Testing
   #expect(file.keyboardActivations().isEmpty)
 }
 
-@Test func readsLegacyApplicationLifecycleAndLaunchModifiers() throws {
+@Test func `reads legacy application lifecycle and launch modifiers`() throws {
   let app = #"{"bundleIdentifier":"com.example.fixture","bundleName":"Fixture","path":"/old/Fixture.app"}"#
   let actions = ["open", "hide", "unhide", "close"]
     .map { action in
@@ -193,18 +196,18 @@ import Testing
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Apps","commands":[\(actions)]}]}]}]
   """.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport else {
+  guard case let .steps(steps) = workflow.executionSupport else {
     Issue.record("Expected supported lifecycle steps")
     return
   }
 
   #expect(steps.count == 4)
   #expect(steps.compactMap { step -> String? in
-    guard case .application(let command) = step else { return nil }
+    guard case let .application(command) = step else { return nil }
 
     return command.action.rawValue
   } == ["open", "hide", "unhide", "close"])
-  guard let first = steps.first, case .application(let launch) = first else {
+  guard let first = steps.first, case let .application(launch) = first else {
     Issue.record("Expected an app launch")
     return
   }
@@ -212,7 +215,7 @@ import Testing
   #expect(launch.modifiers == [.background, .onlyIfNotRunning])
 }
 
-@Test func savedOpenCanUseAVariableFromAnEarlierEnabledStep() throws {
+@Test func `saved open can use A variable from an earlier enabled step`() throws {
   let document = try ConfigurationReader.parse(Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
     {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"on","name":"Probe","enabled":true,\
@@ -223,7 +226,7 @@ import Testing
   ]}]}]}]
   """.utf8))
   var workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport else {
+  guard case let .steps(steps) = workflow.executionSupport else {
     Issue.record("Expected Open to accept the earlier step's variable")
     return
   }
@@ -245,15 +248,16 @@ import Testing
   }
 }
 
-@Test func savedOpenCanUseTheFocusedDocumentWithoutAPrecedingStep() throws {
+@Test func `saved open can use the focused document without A preceding step`() throws {
   let document = try ConfigurationReader.parse(Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
     {"openCommand":{"path":"$FILEPATH","meta":{"id":"open","name":"Open document","enabled":true}}}
   ]}]}]}]
   """.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
-        case .open(let command) = steps[0] else {
+  guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
+        case let .open(command) = steps[0]
+  else {
     Issue.record("Expected a runnable Open template")
     return
   }
@@ -261,7 +265,7 @@ import Testing
   #expect(command.path == "$FILEPATH")
 }
 
-@Test func readsLegacyTextMetadataAndDefaultsToInstantMode() throws {
+@Test func `reads legacy text metadata and defaults to instant mode`() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Text","commands":[
     {"textCommand":{"kind":{"insertText":{"_0":{"input":"literal {{value}}","meta":{"id":"text","name":"Text",\
@@ -272,8 +276,9 @@ import Testing
   let workflow = document.configurations[0].groups[0].workflows[0]
   #expect(workflow.commands[0].id == "text")
   #expect(workflow.commands[0].isEnabled == true)
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1,
-        case .text(let insertion) = steps[0] else {
+  guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
+        case let .text(insertion) = steps[0]
+  else {
     Issue.record("Expected a runnable literal text insertion")
     return
   }
@@ -284,7 +289,7 @@ import Testing
   #expect(document.file == nil)
 }
 
-@Test func preservesLegacyShortcutNamesWithoutPromotingTriggers() throws {
+@Test func `preserves legacy shortcut names without promoting triggers`() throws {
   let data = Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"id":"shortcut","name":"Shortcut","commands":[
     {"runShortcut":{"shortcutIdentifier":"A shortcut (with spaces)","meta":{"id":"run","name":"Run","enabled":true,\
@@ -293,7 +298,7 @@ import Testing
   """.utf8)
   let document = try ConfigurationReader.parse(data)
   var workflow = document.configurations[0].groups[0].workflows[0]
-  guard case .steps(let steps) = workflow.executionSupport, steps.count == 1, case .shortcut(let command) = steps[0]
+  guard case let .steps(steps) = workflow.executionSupport, steps.count == 1, case let .shortcut(command) = steps[0]
   else {
     Issue.record("Expected a supported Shortcuts step")
     return

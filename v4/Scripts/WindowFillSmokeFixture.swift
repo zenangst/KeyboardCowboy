@@ -23,7 +23,7 @@ struct WindowFillSmokeFixture {
       styleMask: style,
       backing: .buffered,
       defer: false,
-      screen: screen
+      screen: screen,
     )
     window.setFrameOrigin(CGPoint(x: area.minX + 200, y: area.minY + 100))
     window.title = "Window Management Fill Fixture"
@@ -31,23 +31,31 @@ struct WindowFillSmokeFixture {
     if mode == "constrained" {
       window.maxSize = CGSize(width: 800, height: 600)
     }
-    let replacement: NSWindow?
-    if mode == "switch-focus" || mode == "system-fill" || minimizing {
+    let replacement = replacementWindow(mode: mode, screen: screen, style: style)
+    let control = systemMenu(app, screen: screen, mode: mode)
+    run(app, window: window, replacement: replacement, control: control, mode: mode)
+  }
+
+  private static func replacementWindow(mode: String, screen: NSScreen, style: NSWindow.StyleMask) -> NSWindow? {
+    let area = screen.visibleFrame
+    if mode == "switch-focus" || mode == "system-fill" || mode == "system-minimize" {
       let other = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 420, height: 250),
         styleMask: style,
         backing: .buffered,
         defer: false,
-        screen: screen
+        screen: screen,
       )
       other.title = "Window Management Fill Replacement"
       other.setFrameOrigin(CGPoint(x: area.minX + 310, y: area.minY + 140))
       other.orderFront(nil)
-      replacement = other
-    } else {
-      replacement = nil
+      return other
     }
-    var control: NSWindow?
+    return nil
+  }
+
+  private static func systemMenu(_ app: NSApplication, screen: NSScreen, mode: String) -> NSWindow? {
+    let minimizing = mode == "system-minimize"
     if mode == "system-fill" || minimizing {
       let menu = NSMenu()
       let windowItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
@@ -60,7 +68,7 @@ struct WindowFillSmokeFixture {
         let item = windowMenu.addItem(
           withTitle: "Minimize All",
           action: #selector(NSApplication.miniaturizeAll(_:)),
-          keyEquivalent: ""
+          keyEquivalent: "",
         )
         item.target = app
       } else if let secondary = NSScreen.screens.first(where: { $0 != screen }) {
@@ -70,13 +78,19 @@ struct WindowFillSmokeFixture {
           styleMask: [.titled, .resizable],
           backing: .buffered,
           defer: false,
-          screen: secondary
+          screen: secondary,
         )
         other.title = "Window Management Fill Control"
         other.orderFront(nil)
-        control = other
+        return other
       }
     }
+    return nil
+  }
+
+  private static func run(
+    _ app: NSApplication, window: NSWindow, replacement: NSWindow?, control: NSWindow?, mode: String,
+  ) {
     window.makeKeyAndOrderFront(nil)
     app.activate()
     let initialOrigin = window.frame.origin
@@ -95,7 +109,7 @@ struct WindowFillSmokeFixture {
       try numbers.map(String.init).joined(separator: " ").write(
         toFile: CommandLine.arguments[2],
         atomically: true,
-        encoding: .utf8
+        encoding: .utf8,
       )
     } catch {
       exit(1)

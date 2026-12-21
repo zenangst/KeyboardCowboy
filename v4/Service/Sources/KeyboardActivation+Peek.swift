@@ -54,7 +54,7 @@ extension KeyboardActivation {
       at timestamp: UInt64,
       source: NSRunningApplication,
       workflowID: String,
-      switchApp: @escaping LastApplication
+      switchApp: @escaping LastApplication,
     ) {
       self.init(key: key, at: timestamp, source: source, command: nil, perform: {
         await switchApp(workflowID, source, nil)
@@ -69,7 +69,7 @@ extension KeyboardActivation {
       source: NSRunningApplication,
       command: Command.Application?,
       perform: @escaping @MainActor () async -> Pressed?,
-      returnToSource: (@MainActor (Pressed) async -> Void)? = nil
+      returnToSource: (@MainActor (Pressed) async -> Void)? = nil,
     ) {
       self.key = key
       self.command = command
@@ -134,8 +134,9 @@ extension KeyboardActivation {
               !Task.isCancelled, let self,
               observedTarget.map({ Self.sameApplication($0, result.target) }) ?? true else { return }
 
-        if let command { await perform?(command, result) }
-        else { await returnToSource?(result) }
+        if let command {
+          await perform?(command, result)
+        } else { await returnToSource?(result) }
       }
     }
 

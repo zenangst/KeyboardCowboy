@@ -19,12 +19,14 @@ public extension Command {
       case variableName
     }
 
-    public init(delay: Double? = nil,
-                id: String = UUID().uuidString,
-                name: String = "",
-                isEnabled: Bool = true,
-                notification: Notification? = nil,
-                variableName: String? = nil) {
+    public init(
+      delay: Double? = nil,
+      id: String = UUID().uuidString,
+      name: String = "",
+      isEnabled: Bool = true,
+      notification: Notification? = nil,
+      variableName: String? = nil,
+    ) {
       self.delay = delay
       self.id = id
       self.name = name

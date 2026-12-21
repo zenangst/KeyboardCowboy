@@ -31,7 +31,7 @@ extension ConfigurationFile {
       code: Int,
       output: Bool,
       layoutDigest: Data,
-      workflowDigest: Data
+      workflowDigest: Data,
     ) {
       self.globalFallback = globalFallback
       self.sourceID = sourceID
@@ -51,20 +51,31 @@ extension ConfigurationFile {
     public let scopedAlternative: ConfigurationFile?
   }
 
+  private struct LayoutCandidate {
+    let conversion: LayoutConversion
+    let signature: KeyboardTriggers.Signature?
+    let bundle: String?
+  }
+
+  private struct LayoutConflictContext {
+    let baseline: ConfigurationFile
+    let copy: ConfigurationFile
+    let address: ConfigurationWriter.WorkflowAddress
+    let target: KeyCodeSystem.Layout.ShortcutLookup
+    let fallback: LayoutConversion.GlobalFallback?
+    let before: [String: ImportedKeyboardRoute]
+    let expected: [String: ImportedKeyboardRoute]
+  }
+
   public func previewLayoutConversion(
     at address: ConfigurationWriter.WorkflowAddress,
     sourceID: String,
     source: KeyCodeSystem.Layout.ShortcutLookup,
-    target: KeyCodeSystem.Layout.ShortcutLookup
+    target: KeyCodeSystem.Layout.ShortcutLookup,
   ) throws -> LayoutPreview {
     let before = legacyKeyboardRoutes(layout: target, requireMarker: true)
-    let (conversion, signature, bundle) = try layoutCandidate(
-      at: address,
-      sourceID: sourceID,
-      source: source,
-      target: target,
-      before: before
-    )
+    let candidate = try layoutCandidate(at: address, sourceID: sourceID, source: source, target: target, before: before)
+    let conversion = candidate.conversion
     let fallback = conversion.globalFallback
     var copy = self
     try copy.editWorkflow(at: address) { $0.reviewedLayoutConversion = conversion }
@@ -78,7 +89,7 @@ extension ConfigurationFile {
       at: address,
       conversion: conversion,
       before: before,
-      blockers: &blockers
+      blockers: &blockers,
     )
     if copy.legacyKeyboardRoutes(layout: target, requireMarker: true) != expected {
       blockers.append("An existing reviewed shortcut would change.")
@@ -89,34 +100,54 @@ extension ConfigurationFile {
     var conflicts = copy.archivedConflicts(
       at: address,
       target: target,
-      signature: signature,
-      bundle: bundle,
-      fallback: fallback
+      signature: candidate.signature,
+      bundle: candidate.bundle,
+      fallback: fallback,
     )
-    for (held, shell) in [(false, false), (true, false), (false, true)] {
-      let prior = baseline.legacyKeyboardRoutes(layout: target, requireMarker: false, heldOnly: held, shellOnly: shell)
-      let next = copy.legacyKeyboardRoutes(layout: target, requireMarker: false, heldOnly: held, shellOnly: shell)
-      for id in Set(prior.keys).union(next.keys) where id != address.workflowID && prior[id] != next[id] {
-        if !held, !shell, id == fallback?.id, prior[id] == before[id], next[id] == expected[id] { continue }
-        conflicts.insert(id)
-      }
-    }
-    for group in configurations.flatMap(\.groups) {
-      for peer in group.workflows where conflicts.contains(peer.id) {
-        blockers.append("Conflict: \(group.name) — \(peer.name)")
-      }
-    }
+    conflicts.formUnion(layoutConflicts(.init(baseline: baseline, copy: copy, address: address, target: target,
+                                              fallback: fallback, before: before, expected: expected)))
+    blockers.append(contentsOf: conflictBlockers(conflicts))
     copy.requiresActivationReview = true
     let scoped = blockers.isEmpty && fallback != nil ? copy : nil
     if let fallback {
       blockers
-        .append("\(fallback.name) owns this key globally. The scoped option replaces it only in \(fallback.bundle).") }
+        .append("\(fallback.name) owns this key globally. The scoped option replaces it only in \(fallback.bundle).")
+    }
     return .init(
       conversion: conversion,
       blockers: blockers,
       staged: blockers.isEmpty ? copy : nil,
-      scopedAlternative: scoped
+      scopedAlternative: scoped,
     )
+  }
+
+  private func conflictBlockers(_ conflicts: Set<String>) -> [String] {
+    configurations.flatMap(\.groups).flatMap { group in
+      group.workflows.filter { conflicts.contains($0.id) }.map { "Conflict: \(group.name) — \($0.name)" }
+    }
+  }
+
+  private func layoutConflicts(
+    _ context: LayoutConflictContext,
+  ) -> Set<String> {
+    var conflicts = Set<String>()
+    for (held, shell) in [(false, false), (true, false), (false, true)] {
+      let prior = context.baseline.legacyKeyboardRoutes(
+        layout: context.target, requireMarker: false, heldOnly: held, shellOnly: shell,
+      )
+      let next = context.copy.legacyKeyboardRoutes(
+        layout: context.target, requireMarker: false, heldOnly: held, shellOnly: shell,
+      )
+      for id in Set(prior.keys).union(next.keys) {
+        guard id != context.address.workflowID, prior[id] != next[id] else { continue }
+
+        let isExpectedFallback = !held && !shell && id == context.fallback?.id &&
+          prior[id] == context.before[id] && next[id] == context.expected[id]
+        if isExpectedFallback { continue }
+        conflicts.insert(id)
+      }
+    }
+    return conflicts
   }
 
   /// Keep large workflow and route temporaries out of the compiler's call stack.
@@ -125,9 +156,8 @@ extension ConfigurationFile {
     sourceID: String,
     source: KeyCodeSystem.Layout.ShortcutLookup,
     target: KeyCodeSystem.Layout.ShortcutLookup,
-    before: [String: ImportedKeyboardRoute]
-  ) throws
-    -> (LayoutConversion, KeyboardTriggers.Signature?, String?) {
+    before: [String: ImportedKeyboardRoute],
+  ) throws -> LayoutCandidate {
     let workflow = try workflow(at: address)
     guard workflow.reviewedLayoutConversion == nil, workflow.importedKeyboardRoute == nil,
           let input = workflow.singleInput,
@@ -159,14 +189,9 @@ extension ConfigurationFile {
     let physical = KeyboardTriggers.SavedShortcut(key: output ? input.key : destination, modifiers: input.modifiers)
     let signature = compiler.signature(for: physical)
     let bundle = configurations.first?.groups.first(where: { $0.id == address.groupID })?.originalKeyboardScope.bundle
-    var fallback: LayoutConversion.GlobalFallback?
-    if !output, workflow.originalMenuBar != nil, let bundle, let signature,
-       let owner = before.first(where: { _, route in
-         route.replacement != nil && route.keys.count == 1 && route.keys.first?.signature == signature &&
-           route.allowedBundles.isEmpty && route.excludedBundleIdentifiers == nil
-       }), let global = configurations.first?.groups.flatMap(\.workflows).first(where: { $0.id == owner.key }) {
-      fallback = try .init(id: global.id, name: global.name, bundle: bundle, digest: global.conversionDigest())
-    }
+    let fallback = !output && workflow.originalMenuBar != nil ? try globalFallback(
+      bundle: bundle, signature: signature, before: before,
+    ) : nil
     let conversion = try LayoutConversion(
       globalFallback: fallback,
       sourceID: sourceID,
@@ -175,21 +200,35 @@ extension ConfigurationFile {
       code: code,
       output: output,
       layoutDigest: target.fingerprint,
-      workflowDigest: workflow.conversionDigest()
+      workflowDigest: workflow.conversionDigest(),
     )
-    return (conversion, signature, bundle)
+    return LayoutCandidate(conversion: conversion, signature: signature, bundle: bundle)
+  }
+
+  private func globalFallback(
+    bundle: String?, signature: KeyboardTriggers.Signature?, before: [String: ImportedKeyboardRoute],
+  ) throws -> LayoutConversion.GlobalFallback? {
+    guard let bundle, let signature,
+          let owner = before.first(where: { _, route in
+            route.replacement != nil && route.keys.count == 1 && route.keys.first?.signature == signature &&
+              route.allowedBundles.isEmpty && route.excludedBundleIdentifiers == nil
+          }), let global = configurations.first?.groups.flatMap(\.workflows).first(where: { $0.id == owner.key })
+    else { return nil }
+
+    return try .init(id: global.id, name: global.name, bundle: bundle, digest: global.conversionDigest())
   }
 
   @inline(never) private func expectedLayoutRoutes(
     at address: ConfigurationWriter.WorkflowAddress,
     conversion: LayoutConversion,
     before: [String: ImportedKeyboardRoute],
-    blockers: inout [String]
+    blockers: inout [String],
   ) throws -> [String: ImportedKeyboardRoute] {
     let workflow = try workflow(at: address)
     let route = workflow.importedKeyboardRoute
-    if route?.allowedBundles
-      .count != 1 || (conversion.output ? route?.usesPlaybackEdges != true : workflow.originalMenuBar == nil) {
+    let hasInvalidScope = route?.allowedBundles.count != 1 ||
+      (conversion.output ? route?.usesPlaybackEdges != true : workflow.originalMenuBar == nil)
+    if hasInvalidScope {
       blockers.append("Only a scoped native menu or reviewed key playback can be converted.")
     }
     var expected = before
@@ -203,7 +242,7 @@ extension ConfigurationFile {
     target: KeyCodeSystem.Layout.ShortcutLookup,
     signature: KeyboardTriggers.Signature?,
     bundle: String?,
-    fallback: LayoutConversion.GlobalFallback?
+    fallback: LayoutConversion.GlobalFallback?,
   ) -> Set<String> {
     let compiler = KeyboardTriggers.Compiler(lookup: target.triggerKeyCode)
     var conflicts = Set<String>()
@@ -285,7 +324,7 @@ private extension ConfigurationDocument.Workflow {
 
     return try? JSONDecoder().decode(
       KeyboardTriggers.SavedShortcut.self,
-      from: JSONSerialization.data(withJSONObject: keys[0])
+      from: JSONSerialization.data(withJSONObject: keys[0]),
     )
   }
 
@@ -299,7 +338,7 @@ private extension ConfigurationDocument.Workflow {
 
   func translated(
     _ conversion: ConfigurationFile.LayoutConversion,
-    layout: KeyCodeSystem.Layout.ShortcutLookup
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
   ) -> Self? {
     guard layout.fingerprint == conversion.layoutDigest,
           layout.printableLabel(at: conversion.code) == conversion.destination,
@@ -321,11 +360,11 @@ private extension ConfigurationDocument.Workflow {
             let original = envelope["keyboardCommand"] as? [String: Any],
             case let .keyboardSequence(archived) = ConfigurationReader.parseCommandContent(
               kind: "keyboardCommand",
-              payload: original
+              payload: original,
             ), archived == saved,
             let updated = conversion.replacingKey(
               in: payload,
-              path: ["keyboardCommand", "kind", "key", "command", "keyboardShortcuts"]
+              path: ["keyboardCommand", "kind", "key", "command", "keyboardShortcuts"],
             ),
             let root = try? JSONSerialization.jsonObject(with: Data(updated.source.utf8)) as? [String: Any],
             let command = root["keyboardCommand"] as? [String: Any] else { return nil }
@@ -338,38 +377,11 @@ private extension ConfigurationDocument.Workflow {
         kind: row.kind,
         content: ConfigurationReader.parseCommandContent(
           kind: "keyboardCommand",
-          payload: command
+          payload: command,
         ),
-        legacyPayload: updated
+        legacyPayload: updated,
       )
     }
     return copy
-  }
-}
-
-private extension ConfigurationFile.LayoutConversion {
-  func replacingKey(in archive: LegacyJSON, path: [String]) -> LegacyJSON? {
-    func replace(_ value: Any, _ path: ArraySlice<String>) -> Any? {
-      if let field = path.first {
-        guard var object = value as? [String: Any], let child = object[field], let updated = replace(
-          child,
-          path.dropFirst()
-        ) else { return nil }
-
-        object[field] = updated
-        return object
-      }
-      guard var keys = value as? [[String: Any]], keys.count == 1,
-            keys[0]["key"] as? String == original else { return nil }
-
-      keys[0]["key"] = destination
-      return keys
-    }
-    let data = Data(archive.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let root = try? JSONSerialization.jsonObject(with: data), let updated = replace(root, path[...]),
-          let bytes = try? JSONSerialization.data(withJSONObject: updated) else { return nil }
-
-    return LegacyJSON(String(decoding: bytes, as: UTF8.self))
   }
 }

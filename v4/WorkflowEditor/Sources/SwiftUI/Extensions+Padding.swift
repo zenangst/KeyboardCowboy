@@ -13,7 +13,7 @@ private struct PaddingViewModifier: ViewModifier {
     let totalInset = inferredPadding + length
     let context = InferredLayoutContext(spacing: keyPath, inset: totalInset)
 
-    if let edges, edges != [.all] && !edges.isEmpty {
+    if let edges, edges != [.all], !edges.isEmpty {
       content
         .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
         .padding(edges, length)
@@ -41,7 +41,7 @@ private struct InheritedPaddingViewModifier: ViewModifier {
     let totalInset = inferredPadding + length
     let context = InferredLayoutContext(spacing: keyPath, inset: totalInset)
 
-    if let edges, edges != [.all] && !edges.isEmpty {
+    if let edges, edges != [.all], !edges.isEmpty {
       content
         .onPreferenceChange(InferredLayoutContextPreferenceKey.self) { inferredContext = $0 }
         .padding(edges, length)

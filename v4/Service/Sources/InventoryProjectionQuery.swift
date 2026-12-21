@@ -18,29 +18,11 @@ enum InventoryProjectionQuery {
     let wantsIndex = fields.contains("index")
     let wantsFocus = fields.contains("hasFocus")
     let wantsDisplaySpaceIDs = fields.contains("spaceIDs")
-    var ordered: Spaces.OrderedInventory?
-    var current: (inventory: Spaces.Inventory, displayID: UInt32?, spaceID: UInt64?)?
-    // Read the snapshot inside the selection so window membership still brackets it.
+    var state = Selection(wantsIndex: wantsIndex, wantsFocus: wantsFocus)
+    // Keep window membership reads on either side of the inventory snapshot.
     func readInventory() -> Spaces.Inventory {
-      if let current { return current.inventory }
-      if wantsFocus && wantsIndex {
-        let snapshot = relativeInventory()
-        ordered = snapshot.ordered
-        current = (snapshot.ordered.inventory, snapshot.displayID, snapshot.spaceID)
-        return snapshot.ordered.inventory
-      }
-      if wantsFocus {
-        let snapshot = currentInventory()
-        current = (snapshot.inventory, snapshot.displayID, snapshot.spaceID)
-        return snapshot.inventory
-      }
-      guard wantsIndex else { return inventory() }
-
-      let snapshot = ordered ?? orderedInventory()
-      ordered = snapshot
-      return snapshot.inventory
+      state.read(inventory, orderedInventory, currentInventory, relativeInventory)
     }
-
     var displayTopology: Spaces.Inventory?
     func readDisplayInventory() -> Spaces.Inventory {
       let snapshot = readInventory()
@@ -48,43 +30,77 @@ enum InventoryProjectionQuery {
       return snapshot
     }
 
+    let list: ServiceIPC.DisplayList
     switch query {
     case .displays:
-      let displays = wantsIndex || wantsFocus || wantsDisplaySpaceIDs ? readDisplayInventory()
-        .displays : onlineDisplays()
-      let list = try InventoryQuery.displays(displays)
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.displayID, topology: displayTopology)
-    case .displaysOnSpace(let id):
-      let list = try await InventoryQuery.displayOwner(.space(id), inventory: readDisplayInventory)
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.displayID, topology: displayTopology)
-    case .displaysOnWindow(let id):
-      let list = try await InventoryQuery.displayOwner(
+      let needsTopology = wantsIndex || wantsFocus || wantsDisplaySpaceIDs
+      list = try InventoryQuery.displays(needsTopology ? readDisplayInventory().displays : onlineDisplays())
+    case let .displaysOnSpace(id):
+      list = try await InventoryQuery.displayOwner(.space(id), inventory: readDisplayInventory)
+    case let .displaysOnWindow(id):
+      list = try await InventoryQuery.displayOwner(
         .window(id), using: windowDetailsSources, inventory: readDisplayInventory,
       )
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.displayID, topology: displayTopology)
     case .spaces:
       let list = try InventoryQuery.spaces(readInventory().spaceGroups)
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.spaceID)
-    case .spacesOnDisplay(let id):
+      return project(list, fields: fields, ordered: state.ordered, focusedID: state.spaceID)
+    case let .spacesOnDisplay(id):
       let list = try InventoryQuery.spaces(.display(id), in: readInventory())
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.spaceID)
-    case .spacesForWindow(let id):
+      return project(list, fields: fields, ordered: state.ordered, focusedID: state.spaceID)
+    case let .spacesForWindow(id):
       let list = try await InventoryQuery.spaces(forWindow: id, using: windowDetailsSources, inventory: readInventory)
-      return project(list, fields: fields, ordered: ordered, focusedID: current?.spaceID)
-    case .windows(let all):
+      return project(list, fields: fields, ordered: state.ordered, focusedID: state.spaceID)
+    case let .windows(all):
       return try await project(
         WindowQuery.list(all ? .all : .visible, includeFocus: false, using: windowSources), fields: fields,
       )
-    case .windowsOnDisplay(let id):
+    case let .windowsOnDisplay(id):
       return try await project(
         WindowQuery.windows(on: .display(id), includeFocus: false, inventory: inventory, using: windowSources),
         fields: fields,
       )
-    case .windowsOnSpace(let id):
+    case let .windowsOnSpace(id):
       return try await project(
         WindowQuery.windows(on: .id(id), includeFocus: false, inventory: inventory, using: windowSources),
         fields: fields,
       )
+    }
+    return project(list, fields: fields, ordered: state.ordered, focusedID: state.displayID, topology: displayTopology)
+  }
+
+  @MainActor private struct Selection {
+    let wantsIndex: Bool
+    let wantsFocus: Bool
+    var ordered: Spaces.OrderedInventory?
+    var focused: Spaces.Inventory?
+    var displayID: UInt32?
+    var spaceID: UInt64?
+
+    mutating func read(
+      _ inventory: () -> Spaces.Inventory, _ orderedInventory: () -> Spaces.OrderedInventory,
+      _ currentInventory: () -> Spaces.CurrentInventory, _ relativeInventory: () -> Spaces.RelativeInventory,
+    ) -> Spaces.Inventory {
+      if let focused { return focused }
+      if wantsFocus, wantsIndex {
+        let snapshot = relativeInventory()
+        ordered = snapshot.ordered
+        focused = snapshot.ordered.inventory
+        displayID = snapshot.displayID
+        spaceID = snapshot.spaceID
+        return snapshot.ordered.inventory
+      }
+      if wantsFocus {
+        let snapshot = currentInventory()
+        focused = snapshot.inventory
+        displayID = snapshot.displayID
+        spaceID = snapshot.spaceID
+        return snapshot.inventory
+      }
+      guard wantsIndex else { return inventory() }
+
+      let snapshot = ordered ?? orderedInventory()
+      ordered = snapshot
+      return snapshot.inventory
     }
   }
 
@@ -140,15 +156,21 @@ enum InventoryProjectionQuery {
           case "desktopNumber": space.desktopNumber.map { .integer(Int64($0)) } ?? .null
           case "isFullscreen": space.isFullscreen.map(Value.bool) ?? .null
           case "isVisible": space.isVisible.map(Value.bool) ?? .null
-          case "displayIdentifier": .string(group.displayIdentifier)
-          case "displayID": group.displayID.map { .integer(Int64($0)) } ?? .null
-          case "displayUUID": group.displayUUID.map { .string($0.uuidString) } ?? .null
-          case "currentSpaceID": group.currentSpaceID.map(Value.unsigned) ?? .null
-          default: .null
+          default: groupValue(field, in: group)
           }
         }
       }
     })
+  }
+
+  private static func groupValue(_ field: String, in group: ServiceIPC.SpaceList.Group) -> Value {
+    switch field {
+    case "displayIdentifier": .string(group.displayIdentifier)
+    case "displayID": group.displayID.map { .integer(Int64($0)) } ?? .null
+    case "displayUUID": group.displayUUID.map { .string($0.uuidString) } ?? .null
+    case "currentSpaceID": group.currentSpaceID.map(Value.unsigned) ?? .null
+    default: .null
+    }
   }
 
   private static func indexes<ID: Hashable>(_ order: [ID]?) -> [ID: Value] {

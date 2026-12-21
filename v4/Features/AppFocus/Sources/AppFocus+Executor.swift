@@ -45,19 +45,8 @@ public extension AppFocus {
         return .unavailableApplication
       }
 
-      let initial = snapshot()
+      try await activate(app, for: request)
       let bundle = app.bundleIdentifier
-      let running = initial.running.first { $0.bundleIdentifier == bundle }
-      let hasWindows = running.map { !initial.eligibleWindows(of: $0.pid).isEmpty } ?? false
-      if (request.targetsCurrent && request.createNewWindow) || !hasWindows {
-        try await open(app)
-        try Task.checkCancellation()
-      }
-      if let process = snapshot().running.first(where: { $0.bundleIdentifier == bundle && $0.pid > 0 }) {
-        try await activateAll(process)
-        try Task.checkCancellation()
-      }
-
       guard let active = try await wait(interval: .milliseconds(10), until: { state in
         state.frontmost.map { $0.bundleIdentifier == bundle && $0.pid > 0 } ?? false
       }), let target = active.frontmost else { return .activationTimedOut }
@@ -84,6 +73,21 @@ public extension AppFocus {
         try Task.checkCancellation()
       }
       return .completed
+    }
+
+    private func activate(_ app: ApplicationCatalog.Application, for request: Request) async throws {
+      let initial = snapshot()
+      let bundle = app.bundleIdentifier
+      let running = initial.running.first { $0.bundleIdentifier == bundle }
+      let hasWindows = running.map { !initial.eligibleWindows(of: $0.pid).isEmpty } ?? false
+      if (request.targetsCurrent && request.createNewWindow) || !hasWindows {
+        try await open(app)
+        try Task.checkCancellation()
+      }
+      if let process = snapshot().running.first(where: { $0.bundleIdentifier == bundle && $0.pid > 0 }) {
+        try await activateAll(process)
+        try Task.checkCancellation()
+      }
     }
 
     private func wait(interval: Duration, until condition: (Snapshot) -> Bool) async throws -> Snapshot? {

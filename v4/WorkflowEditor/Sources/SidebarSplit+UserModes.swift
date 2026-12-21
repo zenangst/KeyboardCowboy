@@ -22,7 +22,7 @@ extension SidebarSplit {
             Text(
               file?.requiresActivationReview == true
                 ? "Read-only · Pending activation review"
-                : "Read-only · Active keyboard set not shown"
+                : "Read-only · Active keyboard set not shown",
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -50,7 +50,7 @@ extension SidebarSplit {
         .onAppear { layout = try? KeyCodeSystem.Layout.current() }
         .onReceive(
           DistributedNotificationCenter.default()
-            .publisher(for: EditorShortcutBadge.inputSourceChanged)
+            .publisher(for: EditorShortcutBadge.inputSourceChanged),
         ) { _ in
           layout = try? KeyCodeSystem.Layout.current()
         }

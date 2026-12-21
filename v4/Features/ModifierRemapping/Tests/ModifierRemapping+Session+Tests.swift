@@ -17,7 +17,7 @@ private func rule() throws -> Remap.Rule {
   try #require(Remap.Rule(modifier: .leftControl, tapKeyCode: escape, holdDuration: threshold))
 }
 
-@Test func noRuleLeavesPhysicalEventsUnchanged() {
+@Test func `no rule leaves physical events unchanged`() {
   var session = Remap.Session()
   for phase in [Remap.Event.Phase.down, .repeated, .up] {
     let result = session.receive(event(control, phase), at: .zero)
@@ -29,8 +29,8 @@ private func rule() throws -> Remap.Rule {
 }
 
 @Test(arguments: [199, 200, 201])
-func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
-  var session = Remap.Session(rule: try rule())
+func `release without timer uses exact hold boundary`(milliseconds: Int) throws {
+  var session = try Remap.Session(rule: rule())
   let press = session.receive(event(control, .down), at: .zero)
   #expect(!press.forwardsInput && press.output.isEmpty)
   #expect(session.holdDeadline == threshold)
@@ -41,8 +41,8 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
   #expect(session.advance(to: .seconds(1)).isEmpty)
 }
 
-@Test func earlyChordCommitsHoldBeforeForwardingAndKeepsOtherSideIndependent() throws {
-  var session = Remap.Session(rule: try rule())
+@Test func `early chord commits hold before forwarding and keeps other side independent`() throws {
+  var session = try Remap.Session(rule: rule())
   _ = session.receive(event(control, .down), at: .zero)
   let repeatEvent = session.receive(event(control, .repeated), at: .milliseconds(10))
   #expect(!repeatEvent.forwardsInput && repeatEvent.output.isEmpty)
@@ -56,12 +56,12 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
   #expect(!release.forwardsInput && release.output == [event(control, .up)])
 }
 
-@Test func escapeTapsOnceAndChordsCommitControlBeforeTheOtherKey() throws {
+@Test func `escape taps once and chords commit control before the other key`() throws {
   let rule = try #require(Remap.Rule(
     source: .escape,
     tapKeyCode: escape,
     holdModifier: .leftControl,
-    holdDuration: threshold
+    holdDuration: threshold,
   ))
   var session = Remap.Session(rule: rule)
   #expect(!session.receive(event(escape, .down), at: .zero).forwardsInput)
@@ -77,12 +77,12 @@ func releaseWithoutTimerUsesExactHoldBoundary(milliseconds: Int) throws {
 }
 
 @Test(arguments: [false, true])
-func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted: Bool) throws {
+func `escape hold cleanup releases control but discards the original escape up`(interrupted: Bool) throws {
   let rule = try #require(Remap.Rule(
     source: .escape,
     tapKeyCode: escape,
     holdModifier: .leftControl,
-    holdDuration: threshold
+    holdDuration: threshold,
   ))
   var session = Remap.Session(rule: rule)
   _ = session.receive(event(escape, .down), at: .zero)
@@ -93,12 +93,12 @@ func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted:
   #expect(!physicalUp.forwardsInput && physicalUp.output.isEmpty)
 }
 
-@Test func escapeHoldDoesNotReleaseAPhysicallyHeldControl() throws {
+@Test func `escape hold does not release A physically held control`() throws {
   let rule = try #require(Remap.Rule(
     source: .escape,
     tapKeyCode: escape,
     holdModifier: .leftControl,
-    holdDuration: threshold
+    holdDuration: threshold,
   ))
   var session = Remap.Session(rule: rule)
   #expect(session.receive(event(control, .down), at: .zero).forwardsInput)
@@ -109,8 +109,8 @@ func escapeHoldCleanupReleasesControlButDiscardsTheOriginalEscapeUp(interrupted:
 }
 
 @Test(arguments: [false, true])
-func disablingMidPressOnlyReleasesAnEmittedHold(held: Bool) throws {
-  var session = Remap.Session(rule: try rule())
+func `disabling mid press only releases an emitted hold`(held: Bool) throws {
+  var session = try Remap.Session(rule: rule())
   _ = session.receive(event(control, .down), at: .zero)
   #expect(session.advance(to: threshold - .milliseconds(1)).isEmpty)
   if held {
@@ -125,8 +125,8 @@ func disablingMidPressOnlyReleasesAnEmittedHold(held: Bool) throws {
   #expect(session.receive(event(control, .up), at: .seconds(3)).forwardsInput)
 }
 
-@Test func resetDoesNotBlockAFreshPressWhenTheOldReleaseWasLost() throws {
-  var session = Remap.Session(rule: try rule())
+@Test func `reset does not block A fresh press when the old release was lost`() throws {
+  var session = try Remap.Session(rule: rule())
   _ = session.receive(event(control, .down), at: .zero)
   #expect(session.advance(to: threshold) == [event(control, .down)])
   #expect(session.reset() == [event(control, .up)])
@@ -139,8 +139,8 @@ func disablingMidPressOnlyReleasesAnEmittedHold(held: Bool) throws {
 }
 
 @Test(arguments: [false, true])
-func resetRequiresKnownReleasedTargetBeforeTapping(snapshotAvailable: Bool) throws {
-  var session = Remap.Session(rule: try rule())
+func `reset requires known released target before tapping`(snapshotAvailable: Bool) throws {
+  var session = try Remap.Session(rule: rule())
   _ = session.receive(event(control, .down), at: .zero)
   #expect(session.reset(physicallyHeldKeys: snapshotAvailable ? [] : nil).isEmpty)
   #expect(!session.receive(event(control, .up), at: .milliseconds(50)).forwardsInput)
@@ -151,7 +151,7 @@ func resetRequiresKnownReleasedTargetBeforeTapping(snapshotAvailable: Bool) thro
 }
 
 @Test(arguments: [false, true])
-func enablingWhileTheTapTargetIsHeldDoesNotReleaseIt(releaseBeforeTap: Bool) throws {
+func `enabling while the tap target is held does not release it`(releaseBeforeTap: Bool) throws {
   var session = Remap.Session()
   let targetDown = session.receive(event(escape, .down), at: .zero)
   #expect(targetDown.forwardsInput)

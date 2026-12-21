@@ -6,11 +6,11 @@ import Foundation
 import Testing
 import UserSpace
 
-@Test @MainActor func applicationExecutorPublicAPI() async throws {
+@Test @MainActor func `application executor public API`() async throws {
   let identifier = ApplicationSystem.BundleIdentifier("com.example.editor")
   let application = UserSpace.Application(
     bundleIdentifier: identifier,
-    runningApplication: ApplicationSystem.RunningApplication(.production(.current))
+    runningApplication: ApplicationSystem.RunningApplication(.production(.current)),
   )
   let snapshot = UserSpace.Snapshot(apps: .init(frontMost: application, previous: application))
   #expect(snapshot.apps.frontMost?.bundleIdentifier == identifier)
@@ -26,7 +26,7 @@ import UserSpace
     windowOwnerNames: { [] },
     willExecute: { _ in },
     selfApplication: .init(bundleIdentifier: .init("com.example.host"), open: {}),
-    sleep: { _ in }
+    sleep: { _ in },
   )
   .execute(command, cgEventType: nil, snapshot: snapshot)
 }

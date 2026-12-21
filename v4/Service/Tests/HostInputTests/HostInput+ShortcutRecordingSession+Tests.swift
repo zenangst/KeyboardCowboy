@@ -8,7 +8,7 @@ import MachPortSystem
 import Testing
 
 @MainActor
-@Test func shortcutRecordingStopsAfterOneRoutedShortcutAndNeverSuppressesInput() throws {
+@Test func `shortcut recording stops after one routed shortcut and never suppresses input`() throws {
   let fixture = try ShortcutRecordingFixture()
   try fixture.start()
   try fixture.start()
@@ -27,7 +27,7 @@ import Testing
 }
 
 @MainActor
-@Test func shortcutRecordingHandlesEscapeDisruptionAndExplicitStop() throws {
+@Test func `shortcut recording handles escape disruption and explicit stop`() throws {
   let fixture = try ShortcutRecordingFixture()
   try fixture.start()
   try fixture.send(kVK_Escape)
@@ -75,7 +75,7 @@ private final class ShortcutRecordingFixture {
         start: {},
         stop: { [weak self] in self?.stops += 1 },
         reload: {},
-        makePoster: { throw MachPortSystem.EventTap.Failure.eventSourceCreationFailed }
+        makePoster: { throw MachPortSystem.EventTap.Failure.eventSourceCreationFailed },
       )
     },
     layouts: layouts,
@@ -90,7 +90,7 @@ private final class ShortcutRecordingFixture {
     try session.start(
       onShortcut: { [weak self] in self?.shortcuts.append($0) },
       onDisruption: { [weak self] in self?.reasons.append($0) },
-      onCancel: { [weak self] in self?.cancellations += 1 }
+      onCancel: { [weak self] in self?.cancellations += 1 },
     )
   }
 
@@ -99,7 +99,7 @@ private final class ShortcutRecordingFixture {
     flags: CGEventFlags = [],
     repeated: Bool = false,
     tagged: Bool = false,
-    route: Int? = nil
+    route: Int? = nil,
   ) throws {
     let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true))
     event.flags = flags

@@ -80,9 +80,9 @@ public extension Spaces {
   @MainActor
   static func currentActiveDisplays() -> CurrentInventory {
     withActiveInventorySignals { readDisplayIdentifier, _ in
-      currentInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: { nil }) {
+      currentInventory(readDisplayIdentifier: readDisplayIdentifier, readSpaceID: { nil }, readInventory: {
         Inventory(displays: readDisplays(CGGetActiveDisplayList), spaceGroups: nil)
-      }
+      })
     }
   }
 
@@ -93,7 +93,7 @@ public extension Spaces {
       relativeInventory(
         readDisplayIdentifier: readDisplayIdentifier,
         readSpaceID: readSpaceID,
-        readOrderedInventory: orderedInventory
+        readOrderedInventory: orderedInventory,
       )
     }
   }
@@ -136,11 +136,10 @@ public extension Spaces {
     readSpaceID: () -> UInt64?,
     readInventory: () -> Inventory,
   ) -> CurrentInventory {
-    let (inventory, displayID, spaceID) = activeInventory(
+    activeInventory(
       readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
-      readTopology: readInventory, inventoryAt: \.self,
+      readTopology: readInventory, inventoryAt: \.self, make: CurrentInventory.init,
     )
-    return CurrentInventory(inventory: inventory, displayID: displayID, spaceID: spaceID)
   }
 
   internal static func relativeInventory(
@@ -148,19 +147,19 @@ public extension Spaces {
     readSpaceID: () -> UInt64?,
     readOrderedInventory: () -> OrderedInventory,
   ) -> RelativeInventory {
-    let (ordered, displayID, spaceID) = activeInventory(
+    activeInventory(
       readDisplayIdentifier: readDisplayIdentifier, readSpaceID: readSpaceID,
-      readTopology: readOrderedInventory, inventoryAt: \.inventory,
+      readTopology: readOrderedInventory, inventoryAt: \.inventory, make: RelativeInventory.init,
     )
-    return RelativeInventory(ordered: ordered, displayID: displayID, spaceID: spaceID)
   }
 
-  private static func activeInventory<Topology>(
+  private static func activeInventory<Topology, Result>(
     readDisplayIdentifier: () -> String?,
     readSpaceID: () -> UInt64?,
     readTopology: () -> Topology,
     inventoryAt inventoryPath: KeyPath<Topology, Inventory>,
-  ) -> (Topology, UInt32?, UInt64?) {
+    make: (Topology, UInt32?, UInt64?) -> Result,
+  ) -> Result {
     let displayBefore = validUUID(readDisplayIdentifier())
     let spaceBefore = readSpaceID()
     let topology = readTopology()
@@ -180,7 +179,7 @@ public extension Spaces {
       if groups?.count == 1, groups?.first?.currentSpaceID == spaceBefore { spaceID = spaceBefore }
     }
 
-    return (topology, displayID, spaceID)
+    return make(topology, displayID, spaceID)
   }
 
   /// Reads online displays without querying managed Space data.
@@ -207,7 +206,7 @@ public extension Spaces {
       return Display(
         id: id,
         uuid: uuid.flatMap { validUUID(CFUUIDCreateString(nil, $0) as String) },
-        frame: CGDisplayBounds(id)
+        frame: CGDisplayBounds(id),
       )
     }
   }
@@ -241,43 +240,50 @@ public extension Spaces {
       let currentSpaceID = (row["Current Space"] as? [String: Any]).flatMap(spaceID).flatMap {
         uniqueIDs.contains($0) ? $0 : nil
       }
-      var desktopCount: Int? = 0
-      var spaces: [Space] = []
-      for (id, spaceRow) in zip(ids, spaceRows) {
-        let type = unsignedInteger(spaceRow["type"])
-        if type == nil { desktopCount = nil }
-        if type == 0 { desktopCount = desktopCount.map { $0 + 1 } }
-        let isFullscreen: Bool? = switch type {
-        case 0: false
-        case 4: true
-        default: nil
-        }
-        spaces.append(Space(
-          id: id,
-          uuid: validUUID(spaceRow["uuid"]),
-          type: type,
-          desktopNumber: type == 0 ? desktopCount : nil,
-          isFullscreen: isFullscreen,
-          isVisible: currentSpaceID.map { $0 == id }
-        ))
-      }
-
+      let spaces = decodeSpaces(spaceRows, ids: ids, currentSpaceID: currentSpaceID)
       groups.append(SpaceGroup(
         displayIdentifier: identifier,
         displayID: display?.id,
         displayUUID: uuid ?? display?.uuid,
         spaces: spaces,
-        currentSpaceID: currentSpaceID
+        currentSpaceID: currentSpaceID,
       ))
     }
     return groups
   }
 
+  private static func decodeSpaces(
+    _ spaceRows: [[String: Any]], ids: [UInt64], currentSpaceID: UInt64?,
+  ) -> [Space] {
+    var desktopCount: Int? = 0
+    var spaces: [Space] = []
+    for (id, spaceRow) in zip(ids, spaceRows) {
+      let type = unsignedInteger(spaceRow["type"])
+      if type == nil { desktopCount = nil }
+      if type == 0 { desktopCount = desktopCount.map { $0 + 1 } }
+      let isFullscreen: Bool? = switch type {
+      case 0: false
+      case 4: true
+      default: nil
+      }
+      spaces.append(Space(
+        id: id,
+        uuid: validUUID(spaceRow["uuid"]),
+        type: type,
+        desktopNumber: type == 0 ? desktopCount : nil,
+        isFullscreen: isFullscreen,
+        isVisible: currentSpaceID.map { $0 == id },
+      ))
+    }
+
+    return spaces
+  }
+
   private static func spaceID(_ row: [String: Any]) -> UInt64? {
     let primary = unsignedInteger(row["id64"])
     let alternate = unsignedInteger(row["ManagedSpaceID"])
-    guard (row["id64"] == nil || primary != nil),
-          (row["ManagedSpaceID"] == nil || alternate != nil),
+    guard row["id64"] == nil || primary != nil,
+          row["ManagedSpaceID"] == nil || alternate != nil,
           let id = primary ?? alternate, id != 0,
           alternate == nil || alternate == id else { return nil }
 

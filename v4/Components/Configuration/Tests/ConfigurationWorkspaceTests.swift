@@ -11,7 +11,7 @@ private let fixtures = URL(filePath: #filePath)
   .appending(path: "Scripts/Fixtures")
 
 @Test(arguments: ["LegacyWorkspaceWorkflows.json", "LegacyDynamicWorkspaceWorkflows.json"])
-func legacyWorkspaceImportPreservesUnsupportedCommands(_ name: String) async throws {
+func `legacy workspace import preserves unsupported commands`(_ name: String) async throws {
   let preview = try await ConfigurationWriter.prepareLegacyImport(from: fixtures.appending(path: name))
   let file = try #require(preview.document.file)
   let workflows = file.configurations.flatMap(\.groups).flatMap(\.workflows)
@@ -27,7 +27,7 @@ func legacyWorkspaceImportPreservesUnsupportedCommands(_ name: String) async thr
   }
 }
 
-@Test func savedV4WorkspaceCommandsStillDecodeButCannotRunOrBind() async throws {
+@Test func `saved V 4 workspace commands still decode but cannot run or bind`() async throws {
   let preview = try await ConfigurationWriter
     .prepareLegacyImport(from: fixtures.appending(path: "LegacyWorkspaceWorkflows.json"))
   var file = try #require(preview.document.file)

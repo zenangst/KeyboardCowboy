@@ -38,7 +38,7 @@ extension Operation {
 
       let apps = applications()
       let opens = commands.filter { $0.action == .open || $0.action == .unhide }
-      let protectedIDs = Set(opens.map(\.application.bundleIdentifier) + [ownBundleID].compactMap { $0 })
+      let protectedIDs = Set(opens.map(\.application.bundleIdentifier) + [ownBundleID].compactMap(\.self))
       let finder = "com.apple.finder"
       let hideFinderFirst = !opens.isEmpty && opens.allSatisfy { $0.action == .unhide }
         && !protectedIDs.contains(finder)
@@ -53,15 +53,29 @@ extension Operation {
         frames.first { visiblePIDs(in: $0, windows: inventory).contains(pid) }
       } ?? main
       let visible = visiblePIDs(in: frame, windows: inventory)
-      let candidates = apps.filter { app in
-        guard app.pid != ownPID, app.pid != earlyFinder?.pid, visible.contains(app.pid),
-              app.isRegular, !app.isHidden(),
-              let url = app.bundleURL, url.pathExtension == "app", !url.path.contains("Frameworks/")
-        else { return false }
+      let candidates = candidates(
+        from: apps,
+        visible: visible,
+        targetID: targetID,
+        protectedIDs: protectedIDs,
+        excluding: earlyFinder?.pid,
+      )
 
-        return app.bundleID.map { $0 != targetID && !protectedIDs.contains($0) } ?? true
+      try await hide(candidates, canHide: canHide)
+      // Wait only for apps we tried to hide; unrelated windows may remain visible.
+      let attempted = Set(candidates.map(\.pid))
+      guard !attempted.isEmpty else { return }
+
+      for _ in 0 ..< 100 {
+        try Task.checkCancellation()
+        guard canHide() else { return }
+
+        if visiblePIDs(in: frame, windows: windows()).isDisjoint(with: attempted) { return }
+        try await pause()
       }
+    }
 
+    private func hide(_ candidates: [Application], canHide: @MainActor () -> Bool) async throws {
       for app in candidates {
         try Task.checkCancellation()
         guard canHide() else { return }
@@ -75,19 +89,6 @@ extension Operation {
           try await pause()
         }
       }
-
-      // Only wait for windows owned by apps we attempted to hide. A protected
-      // app need not have any windows, and unrelated windows may remain visible.
-      let attempted = Set(candidates.map(\.pid))
-      guard !attempted.isEmpty else { return }
-
-      for _ in 0 ..< 100 {
-        try Task.checkCancellation()
-        guard canHide() else { return }
-
-        if visiblePIDs(in: frame, windows: windows()).isDisjoint(with: attempted) { return }
-        try await pause()
-      }
     }
 
     private func visiblePIDs(in frame: CGRect, windows: [Window]) -> Set<Int32> {
@@ -98,6 +99,23 @@ extension Operation {
             && $0.alpha == 1 && $0.frame.intersects(frame)
         }
         .map(\.pid))
+    }
+
+    private func candidates(
+      from apps: [Application],
+      visible: Set<Int32>,
+      targetID: String?,
+      protectedIDs: Set<String>,
+      excluding excludedPID: Int32?,
+    ) -> [Application] {
+      apps.filter { app in
+        guard app.pid != ownPID, app.pid != excludedPID, visible.contains(app.pid),
+              app.isRegular, !app.isHidden(),
+              let url = app.bundleURL, url.pathExtension == "app", !url.path.contains("Frameworks/")
+        else { return false }
+
+        return app.bundleID.map { $0 != targetID && !protectedIDs.contains($0) } ?? true
+      }
     }
 
     static func live(limitingTo processIdentifiers: Set<Int32>? = nil) -> Self {
@@ -123,7 +141,8 @@ extension Operation {
                 bundleID: app.bundleIdentifier,
                 bundleURL: app.bundleURL,
                 isRegular: app.activationPolicy == .regular, isHidden: { app.isHidden },
-                hide: { _ = app.hide() })
+                hide: { _ = app.hide() },
+              )
             }
         },
         windows: {

@@ -10,17 +10,18 @@ import Spaces
 
 @MainActor
 final class ServiceDelegate: NSObject, NSApplicationDelegate {
-  private let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
+  let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "Configuration")
   private var watch: Task<Void, Never>?
   private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private lazy var runner = ServiceRunner(
+  private(set) lazy var runner = ServiceRunner(
     keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery },
-    presentNotification: keyboard.presentNotification
-  ) { [weak self] in
-    let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
-    try await EditorLauncher.open(arguments: arguments)
-  }
+    presentNotification: keyboard.presentNotification,
+    openEditor: { [weak self] in
+      let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
+      try await EditorLauncher.open(arguments: arguments)
+    },
+  )
 
   private let activation = ApplicationActivation()
   private let keyboard: KeyboardActivation
@@ -50,7 +51,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
 
   private var isQuitting = false
   private var isWaitingToTerminate = false
-  private let ipcState = OSAllocatedUnfairLock(initialState: (
+  let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main
         .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ??
@@ -79,7 +80,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-    if runSmokeIfRequested(arguments) { return }
+      if runSmokeIfRequested(arguments) { return }
     #endif
     RunDiagnostics
       .active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))
@@ -88,94 +89,14 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       .record(
         """
         launch version=\(version) workflows=\(preferences.workflowsEnabled) remapping=\(preferences.remappingRequested)
-        """
+        """,
       )
     runner.setWorkflowsEnabled(preferences.workflowsEnabled)
     runner.start()
     if arguments.contains("--enable-modifier-remaps") { preferences.requestRemappingForLaunch() }
     if preferences.remappingRequested { modifierRemaps.enable() }
     do {
-      let state = ipcState
-      ipcServer = try ServiceIPC.Server(at: .local(), workflowList: {
-        state.withLock {
-          guard let workflows = $0.workflows else { return nil }
-
-          return ServiceIPC.WorkflowList(workflows: workflows, isStale: $0.status.configuration == .reloadError)
-        }
-      }, runWorkflow: { [weak self] id async throws(ServiceIPC.Failure) in
-        guard let self else { throw .unavailable }
-
-        return try await self.runWorkflow(id)
-      }, runEditorWorkflow: { [weak self] id, digest async throws(ServiceIPC.Failure) in
-        guard let self else { throw .unavailable }
-
-        return try await self.runEditorWorkflow(id, digest: digest)
-      }, runCommand: { [weak self] id, argument, applicationBundleID, includeOutput async throws(ServiceIPC.Failure) in
-        guard let self else { throw .unavailable }
-
-        return try await self.runCommand(
-          id, argument: argument, applicationBundleID: applicationBundleID, includeOutput: includeOutput,
-        )
-      }, listWindows: { scope async throws(ServiceIPC.Failure) in
-        try await WindowQuery.list(scope)
-      }, listDisplays: { () async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.displays(Spaces.onlineDisplays())
-      }, listSpaces: { () async throws(ServiceIPC.Failure) in
-        let inventory = await Spaces.inventory()
-        return try InventoryQuery.spaces(inventory.spaceGroups)
-      }, queryDisplay: { id async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.display(id, in: Spaces.onlineDisplays())
-      }, querySpaces: { selector async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.spaces(selector, in: Spaces.inventory())
-      }, queryWindows: { selector async throws(ServiceIPC.Failure) in
-        try await WindowQuery.query(selector)
-      }, queryWindowDetails: { id, fields async throws(ServiceIPC.Failure) in
-        try await WindowDetailsQuery.query(id, fields: fields)
-      }, queryDisplayOwner: { selector async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.displayOwner(selector)
-      }, querySpacesForWindow: { id async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.spaces(forWindow: id)
-      }, projectInventory: { query, fields async throws(ServiceIPC.Failure) in
-        try await InventoryProjectionQuery.project(query, fields: fields)
-      }, currentDisplay: { () async throws(ServiceIPC.Failure) in
-        let current = await Spaces.currentInventory()
-        return try InventoryQuery.currentDisplay(current.displayID, in: current.inventory)
-      }, currentSpace: { () async throws(ServiceIPC.Failure) in
-        let current = await Spaces.currentInventory()
-        return try InventoryQuery.currentSpace(current.spaceID, in: current.inventory)
-      }, currentWindow: { () async throws(ServiceIPC.Failure) in
-        try await WindowQuery.current()
-      }, displayAtIndex: { index async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.displayAtIndex(index, in: Spaces.orderedInventory())
-      }, spaceAtIndex: { index async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.spaceAtIndex(index, in: Spaces.orderedInventory())
-      }, displayOrdered: { selector async throws(ServiceIPC.Failure) in
-        if selector.requiresCurrent {
-          let snapshot = await Spaces.relativeInventory()
-          return try InventoryQuery.displayOrdered(selector, in: snapshot.ordered, currentID: snapshot.displayID)
-        }
-
-        return try await InventoryQuery.displayOrdered(selector, in: Spaces.orderedInventory())
-      }, spaceOrdered: { selector async throws(ServiceIPC.Failure) in
-        if selector.requiresCurrent {
-          let snapshot = await Spaces.relativeInventory()
-          return try InventoryQuery.spaceOrdered(selector, in: snapshot.ordered, currentID: snapshot.spaceID)
-        }
-
-        return try await InventoryQuery.spaceOrdered(selector, in: Spaces.orderedInventory())
-      }, displayPosition: { position async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.display(position)
-      }, spaceMouse: { () async throws(ServiceIPC.Failure) in
-        try await InventoryQuery.mouseSpace()
-      }, windowMouse: { () async throws(ServiceIPC.Failure) in
-        try await WindowQuery.mouse()
-      }, status: { [modifierRemaps, preferences] in
-        DispatchQueue.main.sync {
-          var status = state.withLock { $0.status }
-          status.remapping = modifierRemaps.runtimeStatus(requested: preferences.remappingRequested)
-          return status
-        }
-      })
+      ipcServer = try makeServer()
     } catch {
       log.error("Could not start kc endpoint: \(error.localizedDescription, privacy: .public)")
     }
@@ -183,17 +104,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       let location = try ConfigurationLocation.resolve(in: arguments)
       try location.prepareForObservation()
       configurationLocation = location
-      if location.isDefault,
-         let observer = try? FileSystem.FileObserver(at: InlineShellApproval.keyboardApprovalURL(at: location)) {
-        shellWatch = Task { [weak self] in
-          defer { observer.cancel() }
-          for await _ in observer.changes {
-            guard let self, !runner.configurationReloadFailed else { continue }
-
-            refreshKeyboardActivation()
-          }
-        }
-      }
+      if location.isDefault { observeShellApprovals(at: location) }
       watch = Task { [weak self] in
         await ConfigurationReader.observe(from: location.url) { update in
           self?.apply(update, usingDefault: location.isDefault)
@@ -201,6 +112,20 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       }
     } catch {
       reportConfigurationError(error.localizedDescription)
+    }
+  }
+
+  private func observeShellApprovals(at location: ConfigurationLocation) {
+    let url = InlineShellApproval.keyboardApprovalURL(at: location)
+    guard let observer = try? FileSystem.FileObserver(at: url) else { return }
+
+    shellWatch = Task { [weak self] in
+      defer { observer.cancel() }
+      for await _ in observer.changes {
+        guard let self, !runner.configurationReloadFailed else { continue }
+
+        refreshKeyboardActivation()
+      }
     }
   }
 
@@ -269,21 +194,23 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     keyboard.stop()
     runner.stop()
   }
+}
 
-  private func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+extension ServiceDelegate {
+  func runWorkflow(_ id: String) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
 
     return try await runner.run(id, cliLocation: configurationLocation)
   }
 
-  private func runEditorWorkflow(_ id: String, digest: Data) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+  func runEditorWorkflow(_ id: String, digest: Data) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
     guard !isQuitting else { throw .unavailable }
     guard let configurationLocation else { throw .noConfigurationSnapshot }
 
     return try await runner.run(id, editorSnapshot: (configurationLocation, digest))
   }
 
-  private func runCommand(
+  func runCommand(
     _ id: ServiceIPC.CommandID, argument: String?, applicationBundleID: String?, includeOutput: Bool,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
     try await RunDiagnostics.trace("cli command=\(id.rawValue)") { () async throws(ServiceIPC.Failure) in
@@ -291,7 +218,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         id,
         argument: argument,
         applicationBundleID: applicationBundleID,
-        includeOutput: includeOutput
+        includeOutput: includeOutput,
       )
     }
   }
@@ -332,7 +259,9 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
     publishStatus(.loaded)
     return .succeeded
   }
+}
 
+extension ServiceDelegate {
   private func refreshActivation() {
     guard preferences.workflowsEnabled else { return }
 
@@ -366,7 +295,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         _ = try? await runner.run(
           id,
           origin: .keyboardTrigger(processIdentifier: pid),
-          keyboardShell: (location, review)
+          keyboardShell: (location, review),
         )
       },
       pressPeek: { [weak self] command, source in
@@ -379,67 +308,16 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
         let pressed = await self?.runner.switchLastApp(id, from: source, expected: expected)
         RunDiagnostics.active?.record(
           pressed == nil ? "lastApplication notConfirmed" : "lastApplication activated",
-          workflow: id
+          workflow: id,
         )
         return pressed
       },
-      run: { [weak self] id, pid in
-        guard let self else { return }
-
-        do throws(ServiceIPC.Failure) {
-          let outcome = try await runner.run(
-            id,
-            origin: .keyboardTrigger(processIdentifier: pid),
-          )
-          log.info("Keyboard activation finished: \(outcome.rawValue, privacy: .public)")
-        } catch {
-          log.info("Keyboard activation did not run: \(error.rawValue, privacy: .public)")
-        }
-      },
-      runMatchedMenu: { [weak self] id, application in
-        guard let self else { return }
-
-        do throws(ServiceIPC.Failure) {
-          let outcome = try await runner.run(
-            id,
-            origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
-            matchedApplication: application,
-          )
-          log.info("Keyboard menu activation finished: \(outcome.rawValue, privacy: .public)")
-        } catch {
-          log.info("Keyboard menu activation did not run: \(error.rawValue, privacy: .public)")
-        }
-      },
-      runWindow: { [weak self] id, application, window in
-        guard let self else { return }
-
-        log.notice("Window-bound keyboard activation dispatched")
-        do throws(ServiceIPC.Failure) {
-          let outcome = try await runner.run(
-            id,
-            origin: .keyboardTrigger(processIdentifier: application.processIdentifier),
-            matchedApplication: application,
-            matchedWindowID: window
-          )
-          log.notice("Window-bound keyboard activation finished: \(outcome.rawValue, privacy: .public)")
-        } catch {
-          log.notice("Window-bound keyboard activation did not run: \(error.rawValue, privacy: .public)")
-        }
-      },
+      run: { [weak self] id, pid in await self?.runKeyboard(id, pid: pid) },
+      runMatchedMenu: { [weak self] id, app in await self?.runKeyboardMenu(id, application: app) },
+      runWindow: { [weak self] id, app, window in await self?.runKeyboardWindow(id, application: app, window: window) },
       modeActivation: { [weak self] key, enabled in self?.runner.legacyUserModes.generation(key, enabled: enabled) },
       runInactive: { [weak self] id, app, generation in
-        guard let self else { return }
-
-        do throws(ServiceIPC.Failure) {
-          _ = try await runner.run(
-            id,
-            origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
-            matchedApplication: app,
-            inactiveGeneration: generation
-          )
-        } catch {
-          log.info("Inactive fallback did not run: \(error.rawValue, privacy: .public)")
-        }
+        await self?.runInactive(id, app: app, generation: generation)
       },
     )
   }

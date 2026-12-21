@@ -3,14 +3,14 @@ import CoreGraphics
 import Testing
 @testable import WindowFeature
 
-@Test func unresponsiveWindowEnumerationIsADirectionalMiss() throws {
+@Test func `unresponsive window enumeration is A directional miss`() throws {
   let result = try Operation.DirectionalFocus.resolveCandidate {
     throw AccessibilitySystem.Failure(.cannotComplete, operation: "AXWindows", rawAXStatus: -25204)
   }
   #expect(result == nil)
 }
 
-@Test func directionalCandidateResolutionDoesNotHideOtherFailures() {
+@Test func `directional candidate resolution does not hide other failures`() {
   for (kind, operation) in [
     (AccessibilitySystem.Failure.Kind.apiDisabled, "AXWindows"),
     (.cannotComplete, "AXRaise"),

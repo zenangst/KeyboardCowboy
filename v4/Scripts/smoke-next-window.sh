@@ -29,7 +29,8 @@ plutil -insert CFBundleName -string 'Next Window Fixture' "$plist"
 plutil -insert CFBundleExecutable -string Fixture "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 
-swiftc -parse-as-library "$root/Scripts/NextWindowSmokeFixture.swift" -o "$fixture/Contents/MacOS/Fixture"
+swiftc -parse-as-library "$root/Scripts/NextWindowSmokeFixture"{,+CrossApp,+Spatial}.swift \
+  -o "$fixture/Contents/MacOS/Fixture"
 if [[ "${fixture_args[1]:-}" == --cross-app || "${fixture_args[1]:-}" == --space-ring ||
       "${fixture_args[1]:-}" == --space-switch || "${fixture_args[1]:-}" == --stack ]]; then
   peer="$scratch/Next Window Peer.app"

@@ -26,7 +26,7 @@ struct UIElementButtonFields: View {
       .font(.caption)
       .foregroundStyle(.secondary)
     Text(
-      "Run the saved workflow manually with kc. The button must match uniquely in the frontmost app’s focused window."
+      "Run the saved workflow manually with kc. The button must match uniquely in the frontmost app’s focused window.",
     )
     .font(.caption)
     .foregroundStyle(.secondary)

@@ -28,7 +28,7 @@ private typealias Document = ModifierRemapping.Document
   #expect(session.advance(to: .milliseconds(1115)).first?.phase == .down)
   #expect(session.receive(up, at: .milliseconds(1120)).output == [.init(
     keyCode: rule.holdModifier.keyCode,
-    phase: .up
+    phase: .up,
   )])
 }
 

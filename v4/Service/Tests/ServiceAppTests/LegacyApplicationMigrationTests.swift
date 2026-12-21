@@ -18,7 +18,7 @@ struct LegacyApplicationMigrationTests {
     let trigger = #"{"application": [ \#(entry) ]}"#
     let draft = try await imported(
       trigger: trigger,
-      command: focus.replacingOccurrences(of: "moveFocusToNextWindowGlobal", with: kind)
+      command: focus.replacingOccurrences(of: "moveFocusToNextWindowGlobal", with: kind),
     )
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }
@@ -63,7 +63,7 @@ struct LegacyApplicationMigrationTests {
         focus,
         "",
         "",
-        false
+        false,
       ),
       (trigger, focus, #""userModes":["mode"],"#, "", false),
       (trigger, focus, #""rule":{"allowedBundleIdentifiers":["org.example.Other"]},"#, "", false),
@@ -79,7 +79,7 @@ struct LegacyApplicationMigrationTests {
         command: command,
         groupFields: groupFields,
         workflowFields: workflowFields,
-        twoRules: twoRules
+        twoRules: twoRules,
       ).document
       let file = try #require(pending.file)
       let review = file.activationReview()

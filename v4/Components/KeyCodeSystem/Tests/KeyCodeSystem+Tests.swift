@@ -3,7 +3,7 @@ import CoreGraphics
 import KeyCodeSystem
 import Testing
 
-@MainActor @Test func bundledLayoutsTranslateTheSamePhysicalKeyDifferently() throws {
+@MainActor @Test func `bundled layouts translate the same physical key differently`() throws {
   let us = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   let french = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.French")
   #expect(us.displayValue(for: kVK_ANSI_Q) == "q")
@@ -13,7 +13,7 @@ import Testing
   #expect(french.keyCode(for: "é") == kVK_ANSI_2)
 }
 
-@MainActor @Test func shiftedOptionAndDeadKeyTranslationsAreIndependent() throws {
+@MainActor @Test func `shifted option and dead key translations are independent`() throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   #expect(layout.keyCode(for: "A") == nil)
   #expect(layout.keyCode(for: "A", modifiers: .maskShift) == kVK_ANSI_A)
@@ -27,7 +27,7 @@ import Testing
   #expect(layout.keyCode(for: "A", modifiers: .maskAlphaShift) == kVK_ANSI_A)
 }
 
-@MainActor @Test func specialLabelsRoundTripAndRawCollisionsPreferTheMainKeyboard() throws {
+@MainActor @Test func `special labels round trip and raw collisions prefer the main keyboard`() throws {
   let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US")
   #expect(KeyCodeSystem.specialKeys.count == 47)
   #expect(KeyCodeSystem.specialKeys[kVK_F20] == "F20")
@@ -49,7 +49,7 @@ import Testing
   #expect(layout.displayValue(for: kVK_Return) == "↩")
 }
 
-@MainActor @Test func missingSourcesAndInvalidLookupsReturnExplicitMisses() throws {
+@MainActor @Test func `missing sources and invalid lookups return explicit misses`() throws {
   let missing = "com.keyboardcowboy.nonexistent-test-layout"
   #expect(throws: KeyCodeSystem.LookupError.inputSourceUnavailable(missing)) {
     try KeyCodeSystem.Layout(inputSourceID: missing)
@@ -61,7 +61,7 @@ import Testing
   #expect(layout.keyCode(for: "not a key") == nil)
 }
 
-@MainActor @Test func currentLayoutIsAvailableWithoutSelectingAnInputSource() throws {
+@MainActor @Test func `current layout is available without selecting an input source`() throws {
   let layout = try KeyCodeSystem.Layout.current()
   #expect(layout.keyCode(for: "F1") == kVK_F1)
 }

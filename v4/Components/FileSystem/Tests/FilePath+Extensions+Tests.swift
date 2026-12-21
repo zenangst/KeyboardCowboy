@@ -3,7 +3,7 @@ import FileSystem
 import System
 import Testing
 
-@Test func filePathExpandsTilde() {
+@Test func `file path expands tilde`() {
   let path = FilePath("~/Documents")
 
   #expect(

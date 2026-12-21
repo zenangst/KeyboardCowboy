@@ -7,21 +7,21 @@ func `a lost target during a menu miss is not an unavailable item`(missingRoot: 
   var current = true
   var reads = 0
   #expect(throws: MenuBar.ManualSelectionError.frontmostTargetChanged) {
-    try MenuBar.execute([.menuItem(name: "Export")], firstChildFallbackOnly: true, root: {
+    try MenuBar.execute([.menuItem(name: "Export")], firstChildFallbackOnly: true, tree: .init(root: {
       reads += 1
       if missingRoot { current = false }
       return missingRoot ? nil : 0
     }, children: { $0 == 0 ? [1] : [] }, enabled: { _ in true }, title: { _ in
       current = false
       return "Other"
-    }, checkpoint: {}, verifyMiss: {
+    }), checkpoint: {}, verifyMiss: {
       if !current { throw MenuBar.ManualSelectionError.frontmostTargetChanged }
     }, pick: { _ in Issue.record("Unexpected pick") })
   }
   #expect(reads == 1)
 }
 
-@Test func picksFirstEnabledPrefixAheadOfExactAndSupportsAlternateNestedTitle() throws {
+@Test func `picks first enabled prefix ahead of exact and supports alternate nested title`() throws {
   let fixture = Fixture(
     children: [0: [1, 2, 3, 4], 3: [5], 5: [6]],
     titles: [1: "File", 3: "File Actions", 4: "File", 6: "Save a Copy…"],
@@ -42,7 +42,7 @@ func `imported menu paths prefer the exact top level title over an application p
   )
   let picked = try fixture.execute(
     [.menuItem(name: "Device"), .menuItem(name: "Enter Resize Mode")],
-    firstChildFallbackOnly: true
+    firstChildFallbackOnly: true,
   )
   #expect(picked == (scenario != "disabled"))
   #expect(fixture.picks == (scenario == "absent" ? [5] : scenario == "enabled" ? [6] : []))
@@ -61,7 +61,7 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(!fixture.childReads.contains(3) && !fixture.childReads.contains(5))
 }
 
-@Test func searchesLaterSiblingSubtreeAfterMissAndSkipsCycles() throws {
+@Test func `searches later sibling subtree after miss and skips cycles`() throws {
   let fixture = Fixture(
     children: [0: [1, 2], 1: [0, 1], 2: [3], 3: [2, 4]],
     titles: [4: "Zoom"],
@@ -71,17 +71,17 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(fixture.picks == [4])
 }
 
-@Test func directMatchBeatsDescendantAndDoesNotTryLaterMatchesAfterNestedMiss() throws {
+@Test func `direct match beats descendant and does not try later matches after nested miss`() throws {
   let fixture = Fixture(
     children: [0: [1, 2, 3], 1: [4], 3: [5], 4: [6]],
-    titles: [2: "File Actions", 3: "File", 4: "File", 5: "Open", 6: "Open"]
+    titles: [2: "File Actions", 3: "File", 4: "File", 5: "Open", 6: "Open"],
   )
   #expect(try !fixture.execute([.menuItem(name: "File"), .menuItem(name: "Open")]))
   #expect(fixture.childReads == [0, 2])
   #expect(fixture.picks.isEmpty)
 }
 
-@Test func emptyTokensAndAbsentMenuBarAreDifferentFromNoMatch() throws {
+@Test func `empty tokens and absent menu bar are different from no match`() {
   let fixture = Fixture(hasRoot: false)
   #expect(throws: MenuBar.ExecutionError.emptyTokens) {
     try fixture.execute([])
@@ -94,7 +94,7 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(fixture.picks.isEmpty)
 }
 
-@Test func readAndPickFailuresPropagateWithoutRetry() throws {
+@Test func `read and pick failures propagate without retry`() {
   let fixture = Fixture(children: [0: [1, 2]], titles: [2: "File"])
   fixture.unreadable = 1
   #expect(throws: Fixture.Failure.read) {
@@ -109,7 +109,7 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(fixture.picks == [2])
 }
 
-@Test func boundsTraversalAcrossTokensAndChecksCancellationBeforePick() throws {
+@Test func `bounds traversal across tokens and checks cancellation before pick`() {
   let fixture = Fixture(children: [0: [1], 1: [2]], titles: [1: "File", 2: "Open"])
   let tokens: [MenuBar.Token] = [.menuItem(name: "File"), .menuItem(name: "Open")]
   #expect(throws: MenuBar.ExecutionError.traversalLimitReached) {
@@ -125,7 +125,7 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(fixture.picks.isEmpty)
 }
 
-@Test func decodesLegacyTokenLabels() throws {
+@Test func `decodes legacy token labels`() throws {
   let data = Data(#"[{"menuItem":{"name":"Window"}},{"menuItems":{"name":"Fill","fallbackName":"Zoom"}}]"#.utf8)
   #expect(try JSONDecoder().decode([MenuBar.Token].self, from: data) == [
     .menuItem(name: "Window"), .menuItems(name: "Fill", fallbackName: "Zoom"),
@@ -133,7 +133,7 @@ func `imported share picks only the first enabled prefix in the original branch`
 }
 
 @Test(arguments: [0, 1, 2, 3, 4])
-func onlyMenuReadFailuresAreMarkedForRetry(stage: Int) {
+func `only menu read failures are marked for retry`(stage: Int) {
   func failAt(_ step: Int) throws {
     if stage == step { throw Fixture.Failure.read }
   }
@@ -141,10 +141,10 @@ func onlyMenuReadFailuresAreMarkedForRetry(stage: Int) {
   func execute() throws -> Bool {
     try MenuBar.execute(
       [.menuItem(name: "File")],
-      root: { try failAt(0); return 0 },
-      children: { _ in try failAt(1); return [1] },
-      enabled: { _ in try failAt(2); return true },
-      title: { _ in try failAt(3); return "File" },
+      tree: .init(root: { try failAt(0); return 0 },
+                  children: { _ in try failAt(1); return [1] },
+                  enabled: { _ in try failAt(2); return true },
+                  title: { _ in try failAt(3); return "File" }),
       checkpoint: {},
       pick: { _ in try failAt(4) },
       mapReadError: { MenuBar.StartupReadFailure(underlying: $0) },
@@ -185,31 +185,31 @@ private final class Fixture {
     _ tokens: [MenuBar.Token],
     nodes: Int = 1000,
     depth: Int = 64,
-    firstChildFallbackOnly: Bool = false
+    firstChildFallbackOnly: Bool = false,
   ) throws -> Bool {
     try MenuBar.execute(
       tokens,
       budget: .init(maximumNodes: nodes, maximumDepth: depth),
       firstChildFallbackOnly: firstChildFallbackOnly,
-      root: {
-        rootReads += 1
-        return hasRoot ? 0 : nil
+      tree: .init(root: {
+        self.rootReads += 1
+        return self.hasRoot ? 0 : nil
       }, children: {
-        childReads.append($0)
-        return children[$0, default: []]
+        self.childReads.append($0)
+        return self.children[$0, default: []]
       }, enabled: {
-        !disabled.contains($0)
+        !self.disabled.contains($0)
       }, title: {
-        titleReads.append($0)
-        if $0 == unreadable { throw Failure.read }
-        if $0 == cancelAfterTitle { cancelled = true }
-        return titles[$0]
-      }, checkpoint: {
-        if cancelled { throw CancellationError() }
+        self.titleReads.append($0)
+        if $0 == self.unreadable { throw Failure.read }
+        if $0 == self.cancelAfterTitle { self.cancelled = true }
+        return self.titles[$0]
+      }), checkpoint: {
+        if self.cancelled { throw CancellationError() }
       }, pick: {
         picks.append($0)
         if failPick { throw Failure.pick }
-      }
+      },
     )
   }
 }

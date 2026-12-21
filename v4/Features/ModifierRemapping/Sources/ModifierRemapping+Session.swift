@@ -60,6 +60,10 @@ public extension ModifierRemapping {
         return .init(output: due + chord, forwardsInput: true)
       }
 
+      return receiveSource(event, at: time, rule: rule, due: due)
+    }
+
+    private mutating func receiveSource(_ event: Event, at time: Duration, rule: Rule, due: [Event]) -> Decision {
       switch (state, event.phase) {
       case (.idle, .down):
         state = .pending(since: time)

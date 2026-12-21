@@ -3,7 +3,7 @@ import CoreGraphics
 extension FrameOperation {
   struct FrameSettling: Sendable {
     let origin: CGPoint
-    var size: CGSize? = nil
+    var size: CGSize?
 
     func whenSettled<Result>(
       timeout: Duration = .seconds(1),

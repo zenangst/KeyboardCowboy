@@ -25,27 +25,11 @@ public extension HostInput {
     var source: AccessibilitySystem.Session.PointerFocus?
     return try await postSavedMouseClick(
       command,
-      isFrontmost: isFrontmost,
-      focusedWindow: {
-        guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else {
-          throw Mouse.PostingError.eventPostingUnavailable
-        }
-
-        let snapshot = try await accessibility.withApplication(processIdentifier: pid) { session -> (
-          CGWindowID,
-          AccessibilitySystem.Session.PointerFocus
-        )? in
-          guard let window = try session.focusedWindow(),
-                try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
-                try session.processIdentifier(of: window) == pid,
-                let id = try session.windowIDCandidate(for: window),
-                let focus = try session.pointerFocus(in: window) else { return nil }
-
-          return (id, focus)
-        }
+      focus: .init(isFrontmost: isFrontmost, focusedWindow: {
+        let snapshot = try await pointerSnapshot(pid, using: accessibility)
         source = snapshot?.1
         return snapshot?.0
-      },
+      }),
       resolve: { anchor in
         try await Mouse.focusedTarget(
           at: anchor,
@@ -68,16 +52,7 @@ public extension HostInput {
       },
       post: { kind, point, id, stillFrontmost in
         try Mouse.postClick(kind, at: point, to: pid) {
-          let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-          guard let rows = windowList as? [[String: Any]] else { return false }
-
-          let matches = rows.filter { $0[kCGWindowNumber as String] as? CGWindowID == id }
-          guard matches.count == 1, let row = matches.first,
-                row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowLayer as String] as? Int == 0,
-                let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-                let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-                [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
-                frame.contains(point) else { return false }
+          guard contains(point, window: id, pid: pid) else { return false }
 
           return stillFrontmost() && AXIsProcessTrusted() && CGPreflightPostEventAccess() &&
             !IsSecureEventInputEnabled()
@@ -85,12 +60,7 @@ public extension HostInput {
       },
       postAbsolute: { kind, x, y in
         try await postAbsoluteSavedMouseClick(
-          kind,
-          x: x,
-          y: y,
-          pid: pid,
-          isFrontmost: isFrontmost,
-          using: accessibility
+          kind, point: (x, y), pid: pid, isFrontmost: isFrontmost, using: accessibility,
         )
       },
     )
@@ -99,17 +69,58 @@ public extension HostInput {
 
 @MainActor
 extension HostInput {
+  private static func pointerSnapshot(
+    _ pid: pid_t, using accessibility: AccessibilitySystem.Client,
+  ) async throws -> (CGWindowID, AccessibilitySystem.Session.PointerFocus)? {
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else {
+      throw Mouse.PostingError.eventPostingUnavailable
+    }
+
+    return try await accessibility.withApplication(processIdentifier: pid) { session -> (
+      CGWindowID,
+      AccessibilitySystem.Session.PointerFocus
+    )? in
+      guard let window = try session.focusedWindow(),
+            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
+            try session.processIdentifier(of: window) == pid,
+            let id = try session.windowIDCandidate(for: window),
+            let focus = try session.pointerFocus(in: window) else { return nil }
+
+      return (id, focus)
+    }
+  }
+
+  private static func contains(_ point: CGPoint, window id: CGWindowID, pid: pid_t) -> Bool {
+    let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    guard let rows = windowList as? [[String: Any]] else { return false }
+
+    let matches = rows.filter { $0[kCGWindowNumber as String] as? CGWindowID == id }
+    guard matches.count == 1, let row = matches.first,
+          row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowLayer as String] as? Int == 0,
+          let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+          let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+          [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
+          frame.contains(point) else { return false }
+
+    return true
+  }
+
+  struct ClickFocus {
+    let isFrontmost: @MainActor () -> Bool
+    let focusedWindow: @MainActor () async throws -> CGWindowID?
+  }
+
   static func postSavedMouseClick(
-    _ command: Command.Mouse, isFrontmost: @escaping () -> Bool,
-    focusedWindow: () async throws -> CGWindowID?,
+    _ command: Command.Mouse, focus: ClickFocus,
     resolve: (Mouse.Anchor) async throws -> CGPoint?,
     matchesFocusedHit: (CGPoint, CGWindowID) async throws -> Bool,
     post: (Mouse.ClickKind, CGPoint, CGWindowID, () -> Bool) throws -> Bool,
     postAbsolute: ((Mouse.ClickKind, Int, Int) async throws -> Bool)? = nil,
   ) async throws -> Bool {
+    let isFrontmost = focus.isFrontmost
     var originalWindow: CGWindowID?
     return try await Mouse.executeSavedClick(command, resolve: { anchor in
-      guard isFrontmost(), let id = try await focusedWindow(), id != kCGNullWindowID,
+      guard isFrontmost(), let id = try await focus.focusedWindow(), id != kCGNullWindowID,
             isFrontmost() else { return nil }
 
       originalWindow = id
@@ -124,7 +135,7 @@ extension HostInput {
   }
 
   private static func postAbsoluteSavedMouseClick(
-    _ kind: Mouse.ClickKind, x: Int, y: Int, pid: pid_t, isFrontmost: @escaping @Sendable () -> Bool,
+    _ kind: Mouse.ClickKind, point: (x: Int, y: Int), pid: pid_t, isFrontmost: @escaping @Sendable () -> Bool,
     using accessibility: AccessibilitySystem.Client,
   ) async throws -> Bool {
     guard isFrontmost() else { return false }
@@ -141,14 +152,15 @@ extension HostInput {
       func subrole(of element: AccessibilitySystem.Element) throws -> String? {
         do {
           return try session.read(.subrole, of: element)
-        } catch let error as AccessibilitySystem.Failure
-          where error.kind == .noValue || error.kind == .attributeUnsupported {
+        } catch let error as AccessibilitySystem.Failure {
+          guard error.kind == .noValue || error.kind == .attributeUnsupported else { throw error }
+
           return nil
         }
       }
 
       return try Mouse.postVerifiedAbsoluteClick(
-        kind, legacyX: x, legacyY: y, to: pid, in: id,
+        kind, legacyPoint: point, target: (pid, id),
       ) { point, windowID in
         guard isFrontmost(), try session.focusedWindow() == window,
               try session.windowIDCandidate(for: window) == windowID,

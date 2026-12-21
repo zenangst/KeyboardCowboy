@@ -70,9 +70,9 @@ public extension FileSystem {
 
           let source = makeSource(descriptor, .write)
           let refresh: @Sendable () -> Void = { [weak self] in
-            guard let self, self.refreshFile() else { return }
+            guard let self, refreshFile() else { return }
 
-            self.continuation.yield()
+            continuation.yield()
           }
           source.setRegistrationHandler(handler: refresh)
           source.setEventHandler(handler: refresh)
@@ -114,19 +114,19 @@ public extension FileSystem {
         let baseline = Revision(info)
         let source = makeSource(descriptor, [.write, .extend, .attrib, .rename, .delete, .revoke])
         source.setRegistrationHandler { [weak self] in
-          guard let self, self.identity == opened else { return }
+          guard let self, identity == opened else { return }
 
           // Reconcile writes made after opening but before Dispatch registered the watch.
           var latest = stat()
-          if self.refreshFile() || (fstat(descriptor, &latest) == 0 && Revision(latest) != baseline) {
-            self.continuation.yield()
+          if refreshFile() || (fstat(descriptor, &latest) == 0 && Revision(latest) != baseline) {
+            continuation.yield()
           }
         }
         source.setEventHandler { [weak self] in
-          guard let self, self.identity == opened else { return }
+          guard let self, identity == opened else { return }
 
-          _ = self.refreshFile()
-          self.continuation.yield()
+          _ = refreshFile()
+          continuation.yield()
         }
         identity = opened
         fileSource = source

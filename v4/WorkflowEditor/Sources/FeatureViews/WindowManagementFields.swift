@@ -43,7 +43,7 @@ struct WindowManagementFields: View {
           String(distance),
           direction,
           String(padding),
-          constrained
+          constrained,
         )
       case let .increaseSize(distance, direction, padding, constrained):
         action = .grow
@@ -51,7 +51,7 @@ struct WindowManagementFields: View {
           String(distance),
           direction,
           String(padding),
-          constrained
+          constrained,
         )
       case let .decreaseSize(distance, direction, constrained):
         action = .shrink

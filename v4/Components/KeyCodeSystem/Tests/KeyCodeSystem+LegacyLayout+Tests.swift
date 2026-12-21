@@ -12,11 +12,11 @@ private struct LayoutRow: Decodable {
 @Test(arguments: [
   ("ABC", 101), ("US", 101), ("Swedish-Pro", 103), ("Norwegian", 103),
 ])
-func matchesLegacyLayoutLabels(name: String, expectedRows: Int) throws {
+func `matches legacy layout labels`(name: String, expectedRows: Int) throws {
   let url = try #require(Bundle.module.url(
     forResource: "LegacyLayouts",
     withExtension: "json",
-    subdirectory: "Fixtures"
+    subdirectory: "Fixtures",
   ))
   let fixture = try JSONDecoder().decode([String: [LayoutRow]].self, from: Data(contentsOf: url))
   let rows = try #require(fixture[name])
@@ -33,7 +33,7 @@ func matchesLegacyLayoutLabels(name: String, expectedRows: Int) throws {
       let expected: String? = label.isEmpty ? nil : label
       #expect(
         layout.displayValue(for: row.code, modifiers: flags) == expected,
-        "\(id), key code \(row.code), modifier flags \(flags.rawValue)"
+        "\(id), key code \(row.code), modifier flags \(flags.rawValue)",
       )
     }
   }

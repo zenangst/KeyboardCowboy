@@ -8,106 +8,6 @@ import KeyCodeSystem
 /// Isolated scratch slots. No event source, activation, persistence or live effects.
 @MainActor
 final class PhysicalMacroDrafts {
-  /// Independently sampled frontmost process, system focus and focused window.
-  struct FocusObservation: Equatable {
-    let scope: MacroSession.Scope
-    let frontmostPID: pid_t
-    let launchDate: Date
-    let systemFocusedPID: pid_t
-    let focusedWindow: WindowFocusTarget
-
-    func matches(_ context: Context) -> Bool {
-      scope == context.scope && frontmostPID == context.target.pid && launchDate == context.target.launchDate
-        && systemFocusedPID == frontmostPID && focusedWindow == context.target
-    }
-  }
-
-  struct Context {
-    let scope: MacroSession.Scope
-    let target: WindowFocusTarget
-    let revision: Int
-    let file: ConfigurationFile
-    let layout: KeyCodeSystem.Layout.ShortcutLookup
-
-    @MainActor func available(_ slot: KeyboardTriggers.SavedShortcut) -> MacroSession.Stroke? {
-      guard target.pid > 0, target.id != 0, target.launchDate?.timeIntervalSinceReferenceDate.isFinite == true,
-            layout.isCurrent,
-            let preview = file.previewMacroSlot(
-              key: slot.key,
-              modifiers: slot.modifiers,
-              bundleIdentifier: scope.bundleID,
-              layout: layout
-            ),
-            preview.claims.isEmpty, preview.unresolvedIDs.isEmpty else { return nil }
-
-      return preview.signature
-    }
-  }
-
-  enum Change {
-    case create([MacroSession.Step]), replace([MacroSession.Step]), delete, record(Recording)
-  }
-
-  enum Recording { case create, replace }
-  enum Input {
-    case keyDown(MacroSession.Stroke, repeating: Bool), keyUp(MacroSession.Stroke)
-    case workflow(String), stop
-  }
-
-  enum Result { case ignored, appended, stopped, rejected }
-
-  struct CommandRequest: Hashable {
-    let planID: UUID
-    let command: ConfigurationFile.MacroCommand
-  }
-
-  enum Effect: Equatable {
-    case command(CommandRequest)
-    // Directly recorded keys have no originating workflow command.
-    case keyDown(CommandRequest?, MacroSession.Stroke)
-    case keyUp(CommandRequest?, MacroSession.Stroke)
-  }
-
-  struct ProcessTermination {
-    let scope: MacroSession.Scope
-    let pid: pid_t
-    let launchDate: Date
-  }
-
-  struct OutstandingKey {
-    let id = UUID()
-    let scope: MacroSession.Scope
-    let target: WindowFocusTarget
-    let request: CommandRequest?
-    let stroke: MacroSession.Stroke
-  }
-
-  typealias Permissions = [CommandRequest: UUID]
-
-  struct Review {
-    let recordingID: UUID
-    let stroke: MacroSession.Stroke
-    let steps: [MacroSession.Step]
-    let iterations: Int
-    let references: [String: Data]
-    let commands: Set<CommandRequest>
-    let keyboardOutputs: [ConfigurationFile.MacroCommand: [MacroSession.Stroke]]
-    let scope: MacroSession.Scope
-    let target: WindowFocusTarget
-    let revision: Int
-    let layout: Data
-  }
-
-  struct Authorization: Equatable {
-    let planID: UUID
-    fileprivate let permissions: Permissions
-
-    fileprivate init(planID: UUID, permissions: Permissions) {
-      self.planID = planID
-      self.permissions = permissions
-    }
-  }
-
   private enum Phase: Equatable {
     case planned, reviewing, authorized(Authorization), running(Authorization)
   }
@@ -127,60 +27,24 @@ final class PhysicalMacroDrafts {
     return scope
   }
 
-  private struct Draft {
-    let id: UUID
-    let slot: KeyboardTriggers.SavedShortcut
-    let stroke: MacroSession.Stroke
-    let scope: MacroSession.Scope
-    let target: WindowFocusTarget
-    let revision: Int
-    let layout: Data
-    var recording: Bool
-    var references: [String: Data] = [:]
-    var commands = Set<ConfigurationFile.MacroCommand>()
-    var schedules: [String: [ConfigurationFile.MacroStep]] = [:]
-    var keyboardOutputs: [ConfigurationFile.MacroCommand: [MacroSession.Stroke]] = [:]
-
-    func matchesOrigin(_ context: Context) -> Bool {
-      scope == context.scope && target == context.target && revision == context.revision && layout == context.layout
-        .fingerprint
-    }
-
-    mutating func bind(_ step: MacroSession.Step, in context: Context) -> Bool {
-      guard case let .workflow(id) = step else { return true }
-      guard let review = context.file.macroWorkflowReview(id, in: scope.bundleID),
-            review.steps.contains(where: { if case .command = $0 { true } else { false } }) else { return false }
-
-      if let pinned = references[id] { return pinned == review.fingerprint }
-      for case let .command(command, .some(sequence)) in review.steps {
-        guard let pairs = try? HostInput.resolveKeyboardSequence(sequence, lookup: {
-          context.layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode)
-        }) else { return false }
-
-        keyboardOutputs[command] = pairs.map { .init(keyCode: $0.code, flags: $0.flags.rawValue) }
-      }
-      references[id] = review.fingerprint
-      commands.formUnion(review.commands)
-      schedules[id] = review.steps
-      return true
-    }
-
-    func matches(_ file: ConfigurationFile) -> Bool {
-      references.allSatisfy { file.macroWorkflowFingerprint($0.key, in: scope.bundleID) == $0.value }
-    }
-  }
-
   private var pending: Draft?
   private(set) var outstandingKey: OutstandingKey?
   private var edgeInFlight = false
   private var saved: [MacroSession.Key: Draft] = [:]
-  private var playback: (id: UUID, draft: Draft, review: Review, phase: Phase)?
+  private struct Playback {
+    let id: UUID
+    let draft: Draft
+    let review: Review
+    var phase: Phase
+  }
+
+  private var playback: Playback?
 
   init(
     current: @escaping () -> Context?,
     observeFocus: @escaping () -> FocusObservation?,
     observedTermination: @escaping () -> ProcessTermination? = { nil },
-    commandPermissions: @escaping () -> Permissions = { [:] }
+    commandPermissions: @escaping () -> Permissions = { [:] },
   ) {
     self.observeFocus = observeFocus
     self.observedTermination = observedTermination
@@ -230,7 +94,7 @@ final class PhysicalMacroDrafts {
       target: context.target,
       revision: context.revision,
       layout: context.layout.fingerprint,
-      recording: recording
+      recording: recording,
     )
     for step in steps ?? [] {
       guard draft.bind(step, in: context), slots.append(step, to: id) else {
@@ -305,7 +169,9 @@ final class PhysicalMacroDrafts {
     saved[key] = slots.recording(for: draft.stroke) == nil ? nil : draft
     return true
   }
+}
 
+extension PhysicalMacroDrafts {
   func planPlayback(at slot: KeyboardTriggers.SavedShortcut, iterations: Int = 1) -> UUID? {
     guard outstandingKey == nil, pending == nil, playback == nil, !Task.isCancelled, let context = current(),
           let stroke = context.available(slot),
@@ -324,15 +190,15 @@ final class PhysicalMacroDrafts {
       references: draft.references,
       commands: Set(draft.commands.map { CommandRequest(
         planID: id,
-        command: $0
+        command: $0,
       ) }),
       keyboardOutputs: draft.keyboardOutputs,
       scope: draft.scope,
       target: draft.target,
       revision: draft.revision,
-      layout: draft.layout
+      layout: draft.layout,
     )
-    playback = (id, draft, review, .planned)
+    playback = Playback(id: id, draft: draft, review: review, phase: .planned)
     return id
   }
 
@@ -424,65 +290,89 @@ final class PhysicalMacroDrafts {
   func simulate(
     _ authorization: Authorization,
     wait: (Duration) async throws -> Void,
-    perform: (Effect) async throws -> Bool
+    perform: (Effect) async throws -> Bool,
   ) async throws -> Bool {
     guard let plan = playback, plan.phase == .authorized(authorization) else { return false }
-
-    func pair(_ stroke: MacroSession.Stroke, from request: CommandRequest?) async throws -> Bool {
-      guard outstandingKey == nil, runningScope(for: authorization) != nil else { return false }
-
-      // Reserve before suspension: cancellation can clear the plan while the sink owns the down.
-      let key = OutstandingKey(scope: plan.draft.scope, target: plan.draft.target, request: request, stroke: stroke)
-      outstandingKey = key
-      edgeInFlight = true
-      defer { edgeInFlight = false }
-      do {
-        guard try await perform(.keyDown(request, stroke)) else {
-          outstandingKey = nil
-          return false
-        }
-      } catch {
-        // A throwing sink may have accepted the down before reporting cancellation.
-        _ = try? await release(key, perform: perform)
-        throw error
-      }
-      // Complete the accepted pair even if focus or permission changed on key-down.
-      return try await release(key, perform: perform)
-    }
 
     playback?.phase = .running(authorization)
     defer { cancel(plan.id) }
     return try await slots.play(plan.draft.stroke, iterations: plan.review.iterations, wait: wait) { step in
       switch step {
-      case let .tap(stroke): return try await pair(stroke, from: nil)
+      case let .tap(stroke): try await pair(
+          stroke, from: nil, plan: plan, authorization: authorization, perform: perform,
+        )
       case let .workflow(id):
-        guard let schedule = plan.draft.schedules[id] else { return false }
-
-        for step in schedule {
-          guard runningScope(for: authorization) != nil else { return false }
-
-          switch step {
-          case let .command(leaf, keyboard):
-            let request = CommandRequest(planID: plan.id, command: leaf)
-            guard authorization.permissions[request] != nil else { return false }
-
-            if keyboard == nil {
-              guard try await perform(.command(request)) else { return false }
-
-              continue
-            }
-            guard let outputs = plan.review.keyboardOutputs[leaf] else { return false }
-
-            for stroke in outputs {
-              guard try await pair(stroke, from: request) else { return false }
-            }
-
-          case let .delay(duration):
-            try await wait(duration)
-          }
-        }
-        return true
+        try await playWorkflow(id, plan: plan, authorization: authorization, wait: wait, perform: perform)
       }
     }
+  }
+
+  private func playWorkflow(
+    _ id: String, plan: Playback, authorization: Authorization,
+    wait: (Duration) async throws -> Void, perform: (Effect) async throws -> Bool,
+  ) async throws -> Bool {
+    guard let schedule = plan.draft.schedules[id] else { return false }
+
+    for step in schedule {
+      guard runningScope(for: authorization) != nil else { return false }
+
+      switch step {
+      case let .command(leaf, keyboard):
+        let request = CommandRequest(planID: plan.id, command: leaf)
+        guard authorization.permissions[request] != nil else { return false }
+
+        if keyboard == nil {
+          guard try await perform(.command(request)) else { return false }
+
+          continue
+        }
+        guard try await playKeys(request, plan: plan, authorization: authorization, perform: perform) else {
+          return false
+        }
+
+      case let .delay(duration):
+        try await wait(duration)
+      }
+    }
+    return true
+  }
+
+  private func playKeys(
+    _ request: CommandRequest, plan: Playback, authorization: Authorization, perform: (Effect) async throws -> Bool,
+  ) async throws -> Bool {
+    guard let outputs = plan.review.keyboardOutputs[request.command] else { return false }
+
+    for stroke in outputs {
+      guard try await pair(
+        stroke, from: request, plan: plan, authorization: authorization, perform: perform,
+      ) else { return false }
+    }
+
+    return true
+  }
+
+  private func pair(
+    _ stroke: MacroSession.Stroke, from request: CommandRequest?, plan: Playback, authorization: Authorization,
+    perform: (Effect) async throws -> Bool,
+  ) async throws -> Bool {
+    guard outstandingKey == nil, runningScope(for: authorization) != nil else { return false }
+
+    // Reserve before suspension: cancellation can clear the plan while the sink owns the down.
+    let key = OutstandingKey(scope: plan.draft.scope, target: plan.draft.target, request: request, stroke: stroke)
+    outstandingKey = key
+    edgeInFlight = true
+    defer { edgeInFlight = false }
+    do {
+      guard try await perform(.keyDown(request, stroke)) else {
+        outstandingKey = nil
+        return false
+      }
+    } catch {
+      // A throwing sink may have accepted the down before reporting cancellation.
+      _ = try? await release(key, perform: perform)
+      throw error
+    }
+    // Complete the accepted pair even if focus or permission changed on key-down.
+    return try await release(key, perform: perform)
   }
 }

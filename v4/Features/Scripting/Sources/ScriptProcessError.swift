@@ -15,9 +15,14 @@ public struct ScriptProcessError: Swift.Error, Sendable, LocalizedError {
 
   public var errorDescription: String? {
     let termination = reason == .signal ? "terminated by signal \(status)" : "exited with status \(status)"
-    let output = String(decoding: stdout, as: UTF8.self)
-    let error = String(decoding: stderr, as: UTF8.self)
+    let output = diagnostic(stdout)
+    let error = diagnostic(stderr)
     return "Script process \(termination)." + (output.isEmpty ? "" : "\nstdout: \(output)")
       + (error.isEmpty ? "" : "\nstderr: \(error)")
+  }
+
+  /// Preserve the readable parts of non-UTF-8 output and repair only malformed sequences.
+  private func diagnostic(_ bytes: Data) -> String {
+    String(unsafeUninitializedCapacity: bytes.count) { bytes.copyBytes(to: $0) }
   }
 }

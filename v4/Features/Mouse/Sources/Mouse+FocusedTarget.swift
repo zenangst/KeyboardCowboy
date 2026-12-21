@@ -19,63 +19,70 @@ public enum Mouse {
     try await accessibility.withFocusedElement(matching: source) { element -> CGPoint? in
       guard let kind = try targetKind(
         role: element.read(.role),
-        legacyDescription: { try element.read(.roleDescription) }
+        legacyDescription: { try element.read(.roleDescription) },
       )
       else { return nil }
 
       if kind == .group, let child = try element.firstChild(where: { child in
         isGroupTarget(
           focused: { try child.read(.focused) },
-          selected: { try child.read(.selected) }
+          selected: { try child.read(.selected) },
         )
       }) {
         return try anchor.point(in: CGRect(
           origin: child.read(.position),
-          size: child.read(.size)
+          size: child.read(.size),
         ))
       }
       return try target(
         kind: kind,
         at: anchor, selectedFrame: {
-          let child: AccessibilitySystem.FocusedElement.Child?
-          if kind == .list || kind == .collection {
-            child = try selectedItem(
-              in: element.children(), collection: kind == .collection,
-              children: { try $0.children() }, focused: { try $0.read(.focused) },
-              selected: { try $0.read(.selected) }, checkpoint: element.checkpoint,
-            )
-          } else if kind == .scrollArea {
-            child = try element.firstInSubtreeWithReadableChildren { node in
-              isGroupTarget(focused: { try node.read(.focused) }, selected: { try node.read(.selected) })
-            }
-          } else if kind == .webArea {
-            var selection = HTMLSelection(selectedText)
-            child = try element.firstLeaf { leaf in
-              selection.matchesLeaf(
-                text: { try? leaf.read(.textValue) },
-                isFocusedOrSelected: {
-                  isGroupTarget(focused: { try leaf.read(.focused) }, selected: { try leaf.read(.selected) })
-                },
-              )
-            }
-          } else {
-            child = try element.firstChild { (try? $0.read(.selected)) == true }
-          }
-          return try child.map { try CGRect(origin: $0.read(.position), size: $0.read(.size)) }
+          try selectedFrame(in: element, kind: kind, selectedText: selectedText)
         }, textBounds: {
           try textRangeFrame(
             at: anchor,
             applicationBundleIdentifier: kind == .textRange ? applicationBundleIdentifier : nil,
             selection: { try element.read(.selectedTextRange) },
-            bounds: element.bounds
-          ) {
-            try CGRect(origin: element.read(.position), size: element.read(.size))
-          }
+            bounds: element.bounds,
+            controlFrame: {
+              try CGRect(origin: element.read(.position), size: element.read(.size))
+            },
+          )
         }, frame: {
           try CGRect(origin: element.read(.position), size: element.read(.size))
         },
       )
     }
+  }
+
+  private static func selectedFrame(
+    in element: AccessibilitySystem.FocusedElement, kind: TargetKind, selectedText: String,
+  ) throws -> CGRect? {
+    let child: AccessibilitySystem.FocusedElement.Child?
+    if kind == .list || kind == .collection {
+      child = try selectedItem(
+        in: element.children(), collection: kind == .collection,
+        children: { try $0.children() }, state: (focused: { try $0.read(.focused) },
+                                                 selected: { try $0.read(.selected) }), checkpoint: element.checkpoint,
+      )
+    } else if kind == .scrollArea {
+      child = try element.firstInSubtreeWithReadableChildren { node in
+        isGroupTarget(focused: { try node.read(.focused) }, selected: { try node.read(.selected) })
+      }
+    } else if kind == .webArea {
+      var selection = HTMLSelection(selectedText)
+      child = try element.firstLeaf { leaf in
+        selection.matchesLeaf(
+          text: { try? leaf.read(.textValue) },
+          isFocusedOrSelected: {
+            isGroupTarget(focused: { try leaf.read(.focused) }, selected: { try leaf.read(.selected) })
+          },
+        )
+      }
+    } else {
+      child = try element.firstChild { (try? $0.read(.selected)) == true }
+    }
+    return try child.map { try CGRect(origin: $0.read(.position), size: $0.read(.size)) }
   }
 
   enum TargetKind {
@@ -86,24 +93,26 @@ public enum Mouse {
     role: AccessibilitySystem.Role, legacyDescription: () throws -> String,
   ) rethrows -> TargetKind? {
     switch role {
-    case .group: return .group
-    case .image, .textField: return .frame
-    case .table, .outline: return .selectedChild
-    case .list: return .list
-    case .scrollArea: return .scrollArea
-    case .webArea: return .webArea
-    case .textArea: return .textRange
-    default: break
+    case .group: .group
+    case .image, .textField: .frame
+    case .table, .outline: .selectedChild
+    case .list: .list
+    case .scrollArea: .scrollArea
+    case .webArea: .webArea
+    case .textArea: .textRange
+    default: try legacyTargetKind(legacyDescription())
     }
+  }
 
+  private static func legacyTargetKind(_ description: String) -> TargetKind? {
     // Keep the legacy distinctions until these targets have verified role/subrole mappings.
-    switch try legacyDescription() {
-    case "outline row", "text": return .frame
-    case "collection": return .collection
-    case "HTML content": return .webArea
-    case "editor": return .editor
-    case "text entry area": return .textRange
-    default: return nil
+    switch description {
+    case "outline row", "text": .frame
+    case "collection": .collection
+    case "HTML content": .webArea
+    case "editor": .editor
+    case "text entry area": .textRange
+    default: nil
     }
   }
 
@@ -137,18 +146,20 @@ public enum Mouse {
 
     let rect = try bounds(range)
     guard applicationBundleIdentifier == "com.apple.dt.Xcode",
-          [.leading, .topLeading, .trailing].contains(anchor) else {
+          [.leading, .topLeading, .trailing].contains(anchor)
+    else {
       return try textTargetFrame(
         rect,
         at: anchor,
         applicationBundleIdentifier: applicationBundleIdentifier,
-        controlFrame: controlFrame
+        controlFrame: controlFrame,
       )
     }
 
     let control = try controlFrame()
     let frame = try textTargetFrame(rect, at: anchor, applicationBundleIdentifier: applicationBundleIdentifier) {
-      control }
+      control
+    }
     // The legacy +5 offset can cross a row even when it stays inside the editor.
     let y = anchor.point(in: frame).y
     guard rect.size.height > 0, rect.size.width >= 0, rect.minY < y,

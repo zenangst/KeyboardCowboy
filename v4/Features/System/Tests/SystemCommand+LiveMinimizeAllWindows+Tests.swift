@@ -5,7 +5,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SYSTEM_MINIMIZE_FIXTURE"] != nil))
 @MainActor
-func liveMinimizeAllWindows() async throws {
+func `live minimize all windows`() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before the live Minimize probe.")
   let fixture = try #require(ProcessInfo.processInfo.environment["KC_SYSTEM_MINIMIZE_FIXTURE"])
   let screen = try #require(NSScreen.screens.first)
@@ -22,7 +22,7 @@ func liveMinimizeAllWindows() async throws {
   while !FileManager.default.fileExists(atPath: result.path), ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(100))
   }
-  let ids = Set(try String(contentsOf: result, encoding: .utf8).split(separator: " ").compactMap { CGWindowID($0) })
+  let ids = try Set(String(contentsOf: result, encoding: .utf8).split(separator: " ").compactMap { CGWindowID($0) })
   try #require(ids.count == 2 && !ids.contains(kCGNullWindowID))
 
   func visibleFixtureWindows() -> Set<CGWindowID> {
@@ -60,6 +60,10 @@ func liveMinimizeAllWindows() async throws {
   }
   #expect(!app.isTerminated)
   #expect(visibleFixtureWindows().isEmpty)
+  try checkMinimizedWindows(app)
+}
+
+@MainActor private func checkMinimizedWindows(_ app: NSRunningApplication) throws {
   let element = AXUIElementCreateApplication(app.processIdentifier)
   var windows: CFTypeRef?
   try #require(AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &windows) == .success)

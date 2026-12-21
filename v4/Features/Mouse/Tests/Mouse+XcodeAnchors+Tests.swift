@@ -5,7 +5,7 @@ import Testing
 
 @Test(
   arguments: [Mouse.Anchor.leading, .topLeading, .trailing],
-  ["caret", "selection", "wrapped", "multiple", "shifted", "scrolled", "resized", "short", "boundary", "overflow"]
+  ["caret", "selection", "wrapped", "multiple", "shifted", "scrolled", "resized", "short", "boundary", "overflow"],
 )
 func `editor anchors stay inside one stable visual row`(anchor: Mouse.Anchor, scenario: String) throws {
   let range = NSRange(location: scenario == "overflow" ? Int.max - 1 : 7, length: scenario == "caret" ? 0 : 3)
@@ -27,7 +27,7 @@ func `editor anchors stay inside one stable visual row`(anchor: Mouse.Anchor, sc
         x: 100,
         y: moved ? 60 : 40,
         width: requested.length == 0 ? 0 : 8,
-        height: requested.length == 0 && scenario == "multiple" ? 20 : height
+        height: requested.length == 0 && scenario == "multiple" ? 20 : height,
       )
     }, controlFrame: { CGRect(x: 0, y: 0, width: scenario == "resized" && reads > 1 ? 500 : 600, height: 400) })
     return anchor.point(in: frame)
@@ -58,7 +58,7 @@ func `trailing selection cannot target the next pane`(width: Int) throws {
     try Mouse.textTargetFrame(
       CGRect(x: 40, y: 20, width: width, height: 10),
       at: .trailing,
-      applicationBundleIdentifier: "com.apple.dt.Xcode"
+      applicationBundleIdentifier: "com.apple.dt.Xcode",
     ) {
       CGRect(x: -100, y: 0, width: 400, height: 200)
     }
@@ -81,13 +81,13 @@ func `trailing selection cannot target the next pane`(width: Int) throws {
     bounds,
     at: .center,
     applicationBundleIdentifier: "com.apple.dt.Xcode",
-    controlFrame: unexpectedFrame
+    controlFrame: unexpectedFrame,
   ) == bounds)
   #expect(try Mouse.textTargetFrame(
     bounds,
     at: .leading,
     applicationBundleIdentifier: "com.apple.TextEdit",
-    controlFrame: unexpectedFrame
+    controlFrame: unexpectedFrame,
   ) == bounds)
 }
 

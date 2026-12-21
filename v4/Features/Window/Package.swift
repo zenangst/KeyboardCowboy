@@ -8,7 +8,7 @@ let package = Package(
   products: [.library(name: "WindowFeature", targets: ["WindowFeature"])],
   dependencies: [
     .package(path: "../../Components/AccessibilitySystem"),
-    .package(path: "../../../Packages/RingBuffer")
+    .package(path: "../../../Packages/RingBuffer"),
   ],
   targets: [
     .target(name: "WindowFeature", dependencies: ["AccessibilitySystem", "RingBuffer"], path: "Sources"),

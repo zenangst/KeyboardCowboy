@@ -6,7 +6,7 @@ public enum AccessibilitySystem {}
 public extension AccessibilitySystem.Attribute where Value == AccessibilitySystem.Role {
   static var role: Self {
     Self(name: kAXRoleAttribute) { value in
-      guard case .string(let result) = value else {
+      guard case let .string(result) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: kAXRoleAttribute)
       }
 
@@ -18,7 +18,7 @@ public extension AccessibilitySystem.Attribute where Value == AccessibilitySyste
 public extension AccessibilitySystem.Attribute where Value == URL {
   static var url: Self {
     Self(name: kAXURLAttribute) { value in
-      guard case .url(let result) = value else {
+      guard case let .url(result) = value else {
         throw AccessibilitySystem.Failure(.malformedValue, operation: kAXURLAttribute)
       }
 

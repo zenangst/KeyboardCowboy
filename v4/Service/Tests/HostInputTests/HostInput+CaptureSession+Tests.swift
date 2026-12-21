@@ -5,7 +5,7 @@ import MachPortSystem
 import Testing
 
 @MainActor
-@Test func captureSessionRoutesCommandClickAndStopsOnEscape() async throws {
+@Test func `capture session routes command click and stops on escape`() async throws {
   var route: HostInput.TapSession.Handler?
   var stops = 0
   var cancellations = 0
@@ -21,7 +21,7 @@ import Testing
   }
   let (results, result) = AsyncStream<HostInput.CapturedElement>.makeStream()
   try session.start(onResult: {
-    if case .success(let captured) = $0 { result.yield(captured) }
+    if case let .success(captured) = $0 { result.yield(captured) }
     result.finish()
   }, onDisruption: { _ in Issue.record("Unexpected disruption") },
   onCancel: { cancellations += 1 })

@@ -14,7 +14,7 @@ final class NavigationMacroPanel: NSPanel {
     labels: (1 ... 9).map(String.init),
     trackingMode: .selectOne,
     target: nil,
-    action: nil
+    action: nil,
   )
   private let preview = NSTextField(wrappingLabelWithString: "")
   private let change = NSButton()
@@ -29,7 +29,7 @@ final class NavigationMacroPanel: NSPanel {
     remove: Bool,
     app: NSRunningApplication,
     windowID: CGWindowID,
-    current: @escaping () -> Bool
+    current: @escaping () -> Bool,
   ) async throws -> NavigationMacroPanel? {
     guard let bundle = app.bundleIdentifier, let date = app.launchDate, current() else { return nil }
 
@@ -67,7 +67,7 @@ final class NavigationMacroPanel: NSPanel {
     controls: NavigationMacros,
     pid: pid_t,
     current: @escaping () -> Bool,
-    focused: @escaping () async throws -> Bool
+    focused: @escaping () async throws -> Bool,
   ) {
     self.controls = controls
     self.pid = pid
@@ -77,7 +77,7 @@ final class NavigationMacroPanel: NSPanel {
       contentRect: NSRect(x: 0, y: 0, width: 480, height: 184),
       styleMask: [.titled, .nonactivatingPanel],
       backing: .buffered,
-      defer: true
+      defer: true,
     )
     level = .floating
     collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -115,7 +115,8 @@ final class NavigationMacroPanel: NSPanel {
     change.title = controls.removing ? "Delete…" : (controls.editing ? "Save" : empty ? "Record" : "Replace…")
     change.isEnabled = !controls
       .playing && (controls.removing ? !controls.editing && !empty : !controls.editing || !empty)
-    let steps = controls.steps.map { ($0.flags == 0 ? "" : "⇧") + (NavigationMacros.arrow($0.keyCode) ?? "") }
+    let steps = controls.steps
+      .map { ($0.flags == 0 ? "" : "⇧") + (NavigationMacros.arrow($0.keyCode) ?? "") }
       .joined(separator: " ")
     preview
       .stringValue = (controls.editing && !controls
@@ -157,7 +158,7 @@ final class NavigationMacroPanel: NSPanel {
       code: event.keyCode,
       flags: cg.flags,
       sourcePID: cg.getIntegerValueField(.eventSourceUnixProcessID),
-      repeated: event.isARepeat
+      repeated: event.isARepeat,
     )
     updateControls()
   }
@@ -169,15 +170,15 @@ final class NavigationMacroPanel: NSPanel {
       defer { dismiss() }
       let poster = MachPortSystem.KeyboardEventPoster(
         eventSource: nil,
-        syntheticSignature: KeyboardActivation.syntheticSignature
+        syntheticSignature: KeyboardActivation.syntheticSignature,
       )
-      let played = try? await controls.play(authorized: { self.authorized }, focused: focused) { stroke in
+      let played = try? await controls.play(authorized: { self.authorized }, focused: focused, tap: { stroke in
         let flags = CGEventFlags(rawValue: stroke.flags).union([.maskSecondaryFn, .maskNumericPad])
         let down = try poster.createEvent(keyCode: stroke.keyCode, action: .down, flags: flags)
         let up = try poster.createEvent(keyCode: stroke.keyCode, action: .up, flags: flags)
         down.postToPid(self.pid)
         up.postToPid(self.pid)
-      }
+      })
       if played != true, authorized { NSSound.beep() }
     }
   }

@@ -15,7 +15,7 @@ public extension ConfigurationFile {
       commandID: nil,
       action: .open,
       application: application,
-      modifiers: modifiers
+      modifiers: modifiers,
     )
   }
 
@@ -35,7 +35,7 @@ public extension ConfigurationFile {
       commandID: commandID,
       action: .open,
       application: application,
-      modifiers: modifiers
+      modifiers: modifiers,
     )
   }
 

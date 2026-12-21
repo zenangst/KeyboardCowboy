@@ -37,13 +37,7 @@ enum PlayerInteractionSimulation {
     case press(Item)
   }
 
-  static func simulate(
-    _ workflow: ConfigurationDocument.Workflow,
-    observe: (String) -> State?,
-    focusedHit: (CGPoint) -> Player?,
-    query: (String) -> [Item]?,
-    perform: (Effect) -> Bool
-  ) -> Bool {
+  private static func labels(_ workflow: ConfigurationDocument.Workflow) -> (source: String, actions: [String])? {
     let rows = workflow.commands
     guard workflow.isEnabled, workflow.execution == "serial", rows.count == 6, rows.allSatisfy(\.isEffectivelyEnabled),
           Set(rows.map(\.id)).count == rows.count,
@@ -56,8 +50,20 @@ enum PlayerInteractionSimulation {
           [source, enter, exit].allSatisfy({ $0.isValid && $0.role == .wildcard }),
           [source.meta, left.meta, first.meta, second.meta, enter.meta, exit.meta].allSatisfy({
             ($0.delay ?? 0) == 0 && $0.notification == nil && $0.variableName == nil
-          }),
-          !Task.isCancelled, let initial = observe(source.value), initial.menu == nil, initial.players.count == 1,
+          }) else { return nil }
+
+    return (source.value, [enter.value, exit.value])
+  }
+
+  static func simulate(
+    _ workflow: ConfigurationDocument.Workflow,
+    observe: (String) -> State?,
+    focusedHit: (CGPoint) -> Player?,
+    query: (String) -> [Item]?,
+    perform: (Effect) -> Bool,
+  ) -> Bool {
+    guard let labels = labels(workflow),
+          !Task.isCancelled, let initial = observe(labels.source), initial.menu == nil, initial.players.count == 1,
           let player = initial.players.first, player.window.id != 0, player.window.pid > 0,
           player.window.launchDate?.timeIntervalSinceReferenceDate.isFinite == true,
           initial.focusedPID == player.window.pid,
@@ -66,7 +72,7 @@ enum PlayerInteractionSimulation {
     else { return false }
 
     func snapshot() -> State? {
-      guard !Task.isCancelled, let state = observe(source.value), state.players == initial.players,
+      guard !Task.isCancelled, let state = observe(labels.source), state.players == initial.players,
             state.focusedPID == initial.focusedPID, !Task.isCancelled else { return nil }
 
       return state
@@ -97,17 +103,17 @@ enum PlayerInteractionSimulation {
 
     var pressed = false
     var dismissed = false
-    for action in [enter, exit] {
+    for action in labels.actions {
       // A press can dismiss the menu. Still run the next saved query, but never press a replacement.
       guard let state = snapshot(), state.menu == secondMenu || (pressed && state.menu == nil),
-            current(state.menu), let matches = query(action.value), matches.count <= 1,
-            current(state.menu), let verified = query(action.value), verified == matches,
+            current(state.menu), let matches = query(action), matches.count <= 1,
+            current(state.menu), let verified = query(action), verified == matches,
             current(state.menu) else { return false }
 
       dismissed = state.menu == nil
       guard let item = matches.first else { continue }
       guard state.menu == secondMenu, item.menu == secondMenu, item.enabled, item.pressable,
-            item.title.utf8.elementsEqual(action.value.utf8), verified[0].title.utf8.elementsEqual(action.value.utf8),
+            item.title.utf8.elementsEqual(action.utf8), verified[0].title.utf8.elementsEqual(action.utf8),
             perform(.press(item)), !Task.isCancelled else { return false }
 
       pressed = true

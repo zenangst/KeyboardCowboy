@@ -3,7 +3,7 @@ import KeyboardFeature
 import MachPortSystem
 import Testing
 
-@Test func duplicateDownsAndUnmatchedUpsDoNotAffectOtherHeldKeys() throws {
+@Test func `duplicate downs and unmatched ups do not affect other held keys`() throws {
   var input = RoutedKeys()
   try input.send(.keyDown, code: 12)
   try input.send(.keyDown, code: 12)
@@ -16,7 +16,7 @@ import Testing
   #expect(input.pressed.keyCodes.isEmpty)
 }
 
-@Test func autorepeatAndUnrelatedEventsDoNotChangeHeldKeys() throws {
+@Test func `autorepeat and unrelated events do not change held keys`() throws {
   var input = RoutedKeys()
   try input.send(.keyDown, code: 12)
   try input.send(.keyUp, code: 12, repeatEvent: true)
@@ -28,7 +28,7 @@ import Testing
   #expect(input.pressed.keyCodes.isEmpty)
 }
 
-@Test func theTapRoutersOwnSyntheticEventsNeverReachPressedKeys() throws {
+@Test func `the tap routers own synthetic events never reach pressed keys`() throws {
   var input = RoutedKeys()
   try input.send(.keyDown, code: 12)
   try input.send(.keyUp, code: 12, sourceTag: RoutedKeys.signature)
@@ -37,7 +37,7 @@ import Testing
   #expect(input.pressed.keyCodes == [12])
 }
 
-@Test func resettingAfterATapInterruptionDropsHeldKeysBeforeRoutingResumes() throws {
+@Test func `resetting after A tap interruption drops held keys before routing resumes`() throws {
   var input = RoutedKeys()
   try input.send(.keyDown, code: 12)
   try input.send(.keyDown, code: 13)

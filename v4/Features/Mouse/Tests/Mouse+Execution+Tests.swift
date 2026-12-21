@@ -3,7 +3,7 @@ import CoreGraphics
 import Testing
 
 @MainActor
-@Test func mouseExecutionPostsResolvedTargetAndReturnsPostingResult() async throws {
+@Test func `mouse execution posts resolved target and returns posting result`() async throws {
   let point = CGPoint(x: -40, y: 60)
   var resolved = false
   var posts = 0
@@ -22,9 +22,9 @@ import Testing
 }
 
 @MainActor
-@Test func mouseExecutionSkipsPostingOnMissOrResolutionFailure() async throws {
+@Test func `mouse execution skips posting on miss or resolution failure`() async throws {
   enum Failure: Error { case resolution }
-  func unexpectedPost(_ kind: Mouse.ClickKind, _ point: CGPoint) -> Bool {
+  func unexpectedPost(_: Mouse.ClickKind, _: CGPoint) -> Bool {
     Issue.record("Unexpected mouse post")
     return true
   }
@@ -36,7 +36,7 @@ import Testing
 }
 
 @MainActor
-@Test func mouseExecutionDoesNotPostIfCancelledDuringResolution() async {
+@Test func `mouse execution does not post if cancelled during resolution`() async {
   let task = Task {
     try await Mouse.execute(.click, resolve: {
       withUnsafeCurrentTask { $0?.cancel() }

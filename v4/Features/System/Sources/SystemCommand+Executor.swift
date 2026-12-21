@@ -66,14 +66,14 @@ public extension SystemCommand {
         try await Operation.FillAllWindows.live()()
       },
     ) {
-      self.dock = Operation.Dock(sendNotification: sendDockNotification)
-      self.activateLastApplication = Operation.ActivateLastApplication(
+      dock = Operation.Dock(sendNotification: sendDockNotification)
+      activateLastApplication = Operation.ActivateLastApplication(
         previousApplication: previousApplication,
         openApplication: openApplication,
       )
       self.hideAllApps = hideAllApps
       self.minimizeAllOpenWindows = minimizeAllOpenWindows
-      self.showNotificationCenter = Operation.ShowNotificationCenter(executeScript: executeScript)
+      showNotificationCenter = Operation.ShowNotificationCenter(executeScript: executeScript)
       self.fillAllOpenWindows = fillAllOpenWindows
     }
 
@@ -98,11 +98,8 @@ public extension SystemCommand {
       case .activateLastApplication: return try await activateLastApplication()
       case .missionControl: try dock(.missionControl)
       case .applicationWindows: try dock(.applicationWindows)
-      case .dismissNotification: return try await SystemCommand
-        .dismissNotification() ? .invoked : .noDismissibleNotification
-      case .openNotification: return try await SystemCommand.openNotification() ? .invoked : .noOpenableNotification
-      case .openNotificationDetails: return try await SystemCommand
-        .openNotificationDetails() ? .invoked : .noOpenableNotification
+      case .dismissNotification, .openNotification, .openNotificationDetails:
+        return try await notificationCompletion(for: action)
       case .showDesktop: try dock(.showDesktop)
       case .hideAllApps: try await hideAllApps(workflowApplications)
       case .minimizeAllOpenWindows: try await minimizeAllOpenWindows(visibleWindowOwners)
@@ -110,6 +107,19 @@ public extension SystemCommand {
       case .fillAllOpenWindows: try await fillAllOpenWindows()
       }
       return .invoked
+    }
+
+    private func notificationCompletion(for action: Action) async throws -> Completion {
+      switch action {
+      case .dismissNotification:
+        try await SystemCommand.dismissNotification() ? .invoked : .noDismissibleNotification
+      case .openNotification:
+        try await SystemCommand.openNotification() ? .invoked : .noOpenableNotification
+      case .openNotificationDetails:
+        try await SystemCommand.openNotificationDetails() ? .invoked : .noOpenableNotification
+      default:
+        preconditionFailure("Expected a notification action")
+      }
     }
   }
 }

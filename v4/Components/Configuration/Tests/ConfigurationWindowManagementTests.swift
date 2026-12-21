@@ -59,10 +59,10 @@ private func `window management adds runnable commands`(kind: Kind, hasActivatio
 private func `window management opens and edits round-trippable legacy commands`(kind: Kind) async throws {
   let payload = try JSONEncoder().encode(["windowManagementCommand": Command.WindowManagement(
     kind: kind,
-    meta: metadata
+    meta: metadata,
   )])
   var imported = windowManagementRow(kind)
-  imported.legacyPayload = LegacyJSON(String(decoding: payload, as: UTF8.self))
+  imported.legacyPayload = try LegacyJSON(#require(String(data: payload, encoding: .utf8)))
   let original = try windowManagementSnapshot([imported])
   let file = try #require(original.file)
   let row = try #require(file.workflow(at: address).commands.first)
@@ -85,7 +85,7 @@ private func `window management edits preserve metadata and revision`(hasActivat
   encoder.outputFormatting = .sortedKeys
   let payload = try encoder.encode(["windowManagementCommand": Command.WindowManagement(kind: .center, meta: metadata)])
   var imported = windowManagementRow(.center)
-  imported.legacyPayload = LegacyJSON(String(decoding: payload, as: UTF8.self))
+  imported.legacyPayload = try LegacyJSON(#require(String(data: payload, encoding: .utf8)))
   let row = imported
   let original = try windowManagementSnapshot([row], hasActivation: hasActivation)
   let noOp = try await Writer.prepareEdit(in: original) {
@@ -173,7 +173,7 @@ private func windowManagementRow(_ kind: Kind, envelope: String? = "windowManage
     name: "Window",
     isEnabled: false,
     kind: envelope,
-    content: .windowManagement(.init(kind: kind, meta: metadata))
+    content: .windowManagement(.init(kind: kind, meta: metadata)),
   )
 }
 
@@ -182,7 +182,7 @@ private func windowManagementSnapshot(_ rows: [Row], hasActivation: Bool = false
     id: address.workflowID,
     name: "Workflow",
     isEnabled: true,
-    commands: rows
+    commands: rows,
   )
   if hasActivation {
     workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

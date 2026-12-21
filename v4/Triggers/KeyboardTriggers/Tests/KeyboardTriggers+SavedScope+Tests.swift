@@ -12,7 +12,7 @@ private func rule(_ id: String, json: String) throws -> Triggers.Rule {
     workflowID: id,
     signature: signature,
     allowedBundleIdentifiers: scope.allowedBundleIdentifiers,
-    disallowedBundleIdentifiers: scope.disallowedBundleIdentifiers
+    disallowedBundleIdentifiers: scope.disallowedBundleIdentifiers,
   )
 }
 
@@ -22,13 +22,13 @@ private func rule(_ id: String, json: String) throws -> Triggers.Rule {
   #"{"allowedBundleIdentifiers":["*"]}"#,
   #"{"bundleIdentifiers":[],"allowedBundleIdentifiers":["com.example.editor"]}"#,
 ])
-func omittedEmptyAndWildcardScopesMatchGlobally(json: String) throws {
-  let matcher = Triggers.Matcher(rules: [try rule("global", json: json)])
+func `omitted empty and wildcard scopes match globally`(json: String) throws {
+  let matcher = try Triggers.Matcher(rules: [rule("global", json: json)])
   #expect(matcher.match(signature, frontmostBundleIdentifier: nil) == "global")
   #expect(matcher.match(signature, frontmostBundleIdentifier: "com.example.other") == "global")
 }
 
-@Test func legacyScopeFieldTakesPrecedenceAndExclusionsStillApply() throws {
+@Test func `legacy scope field takes precedence and exclusions still apply`() throws {
   let scoped = try rule("legacy", json: """
   {"bundleIdentifiers":["com.example.editor","com.example.blocked"],
    "allowedBundleIdentifiers":["*"],
@@ -40,7 +40,7 @@ func omittedEmptyAndWildcardScopesMatchGlobally(json: String) throws {
   #expect(matcher.match(signature, frontmostBundleIdentifier: nil) == nil)
 }
 
-@Test func mixedWildcardScopeKeepsSpecificPrecedenceAndPerRuleExclusions() throws {
+@Test func `mixed wildcard scope keeps specific precedence and per rule exclusions`() throws {
   let mixed = try rule("mixed", json: """
   {"allowedBundleIdentifiers":["*","com.example.editor"],
    "disallowedBundleIdentifiers":["com.example.blocked"]}

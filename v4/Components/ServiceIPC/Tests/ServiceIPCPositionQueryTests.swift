@@ -2,7 +2,7 @@ import Foundation
 @testable import ServiceIPC
 import Testing
 
-@Test @MainActor func positionQueriesReturnSingletonsWithoutRegisteringRuns() throws {
+@Test @MainActor func `position queries return singletons without registering runs`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let displays = ServiceIPC.DisplayList(displays: [
@@ -13,17 +13,14 @@ import Testing
       .init(id: 2, uuid: nil, type: 0, desktopNumber: 1, isFullscreen: false, isVisible: true),
     ]),
   ])
-  let windows = ServiceIPC.WindowList(windows: [
-    .init(id: 3, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: true,
-          frame: .init(x: 0, y: 0, width: 100, height: 100), spaceIDs: [2]),
-  ], focusedWindowID: nil)
+  let windows = pointerWindows()
   let server = try ServiceIPC.Server(at: endpoint, displayPosition: { position throws(ServiceIPC.Failure) in
     guard position == .north || position == .mouse else { throw .queryTargetNotFound }
 
     return displays
-  }, spaceMouse: { spaces }, windowMouse: { windows }) {
+  }, spaceMouse: { spaces }, windowMouse: { windows }, status: {
     .init(serviceVersion: "fixture", configuration: .loaded, hasSnapshot: true)
-  }
+  })
   defer { server.stop() }
 
   let north = try ServiceIPC.displayPosition(.north, at: endpoint)
@@ -37,7 +34,7 @@ import Testing
   #expect(try ServiceIPC.displayPosition(.west, at: endpoint).error == .queryTargetNotFound)
   for reply in [north, displayMouse, spaceMouse, windowMouse] {
     #expect(reply.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(reply.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(reply.requestID), at: endpoint).error == .runNotFound)
   }
 
   let invalid: [(String, [String: Any])] = [
@@ -51,7 +48,22 @@ import Testing
   }
 }
 
-@Test @MainActor func windowMouseRejectsAnUnfilteredPeerResponse() throws {
+private func pointerWindows() -> ServiceIPC.WindowList {
+  ServiceIPC.WindowList(windows: [
+    .init(
+      id: 3,
+      pid: 42,
+      app: "Fixture",
+      bundleID: nil,
+      layer: 0,
+      isOnScreen: true,
+      frame: .init(x: 0, y: 0, width: 100, height: 100),
+      spaceIDs: [2],
+    ),
+  ], focusedWindowID: nil)
+}
+
+@Test @MainActor func `window mouse rejects an unfiltered peer response`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) {

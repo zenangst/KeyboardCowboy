@@ -5,7 +5,7 @@ import Testing
 private typealias Geometry = KeyCodeSystem.KeyboardGeometry
 
 @Test(arguments: Geometry.allCases)
-func compactKeyboardHasUniqueKeysWithinItsBounds(_ geometry: KeyCodeSystem.KeyboardGeometry) {
+func `compact keyboard has unique keys within its bounds`(_ geometry: KeyCodeSystem.KeyboardGeometry) {
   let keys = geometry.keys
   #expect(Set(keys.map(\.id)).count == keys.count)
   for key in keys {
@@ -22,18 +22,19 @@ func compactKeyboardHasUniqueKeysWithinItsBounds(_ geometry: KeyCodeSystem.Keybo
         x: key.x + key.lowerInset,
         y: key.y + key.height / 2,
         width: key.width - key.lowerInset,
-        height: key.height / 2
+        height: key.height / 2,
       ),
     ]
   }
   for index in rectangles.indices {
     for other in rectangles.dropFirst(index + 1) {
-      #expect(rectangles[index].intersection(other).isEmpty)
+      let overlap = rectangles[index].intersection(other)
+      #expect(overlap.isEmpty)
     }
   }
 }
 
-@Test func regionalTemplatesIncludeTheirPhysicalDifferences() throws {
+@Test func `regional templates include their physical differences`() throws {
   func key(_ code: Int, in geometry: Geometry) -> Geometry.Key? { geometry.keys.first { $0.id == UInt16(code) } }
   #expect(key(kVK_ISO_Section, in: .ansi) == nil)
   #expect(key(kVK_ISO_Section, in: .iso) != nil)

@@ -30,6 +30,31 @@ extension ConfigurationDocument.Workflow {
 }
 
 extension ConfigurationFile {
+  private struct WebPeerClaims {
+    var exact: String?
+    var shared: String?
+    var incoming: String?
+    var sameURL: String?
+    var unresolved: Bool
+  }
+
+  private struct WebPeerContext {
+    let id: String
+    let wrapper: URL
+    let command: Command.Open
+    let path: [KeyboardTriggers.Signature]
+    let root: KeyboardTriggers.Signature
+    let compiler: KeyboardTriggers.Compiler
+  }
+
+  private struct WebClaimsSummary {
+    var exact = [String]()
+    var shared = [String]()
+    var incoming = [String]()
+    var sameURL = [String]()
+    var unresolved = 0
+  }
+
   public struct WebDestinationPreview: Sendable {
     public let savedHandler: String
     public let destination: String
@@ -53,9 +78,8 @@ extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
     wrapper: URL,
     layout: KeyCodeSystem.Layout.ShortcutLookup,
-    registrations: (String) -> [GuardedApplicationLaunch.Registration]
-  ) throws
-    -> WebDestinationPreview {
+    registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) throws -> WebDestinationPreview {
     try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations).preview
   }
 
@@ -65,9 +89,8 @@ extension ConfigurationFile {
     wrapper: URL,
     expectedHandler: String,
     layout: KeyCodeSystem.Layout.ShortcutLookup,
-    registrations: (String) -> [GuardedApplicationLaunch.Registration]
-  ) throws
-    -> Self {
+    registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) throws -> Self {
     let review = try webCopyReview(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
     guard review.preview.candidate == expectedHandler,
           let staged = review.staged else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
@@ -79,9 +102,8 @@ extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
     wrapper: URL,
     layout: KeyCodeSystem.Layout.ShortcutLookup,
-    registrations: (String) -> [GuardedApplicationLaunch.Registration]
-  ) throws
-    -> (preview: WebDestinationPreview, staged: Self?) {
+    registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) throws -> (preview: WebDestinationPreview, staged: Self?) {
     var result = try webClaims(at: address, wrapper: wrapper, layout: layout, registrations: registrations)
     guard result.matchesManifest, result.exactClaims.isEmpty, result.unresolved == 0,
           var probe = try replacementCopy(at: address, wrapper: wrapper, id: result.candidate),
@@ -100,7 +122,7 @@ extension ConfigurationFile {
       .legacyKeyboardRoutes(
         layout: layout,
         requireMarker: false,
-        shellOnly: true
+        shellOnly: true,
       )
     result.jointReview = .init(atRisk: atRisk, preservesRoutes: preserves)
     probe.requiresActivationReview = true
@@ -112,9 +134,8 @@ extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
     wrapper: URL,
     layout: KeyCodeSystem.Layout.ShortcutLookup,
-    registrations: (String) -> [GuardedApplicationLaunch.Registration]
-  ) throws
-    -> WebDestinationPreview {
+    registrations: (String) -> [GuardedApplicationLaunch.Registration],
+  ) throws -> WebDestinationPreview {
     let workflow = try workflow(at: address)
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     guard let config = configurations.first(where: { $0.id == address.configurationID }),
@@ -132,57 +153,101 @@ extension ConfigurationFile {
       $0 == id ? apps : registrations($0)
     }) != nil else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
 
-    var exact = [String](), shared = [String](), incoming = [String](), sameURL = [String]()
-    var unresolved = 0
-    for peerGroup in config.groups where peerGroup.isEnabled {
-      let scope = peerGroup.originalKeyboardScope
-      let applies = scope.claims.contains(id) || (scope.claims.contains(nil) && scope.excluded?.contains(id) != true)
-      for peer in peerGroup.workflows where peer.isEnabled && peer.id != workflow.id {
-        let name = "\(peerGroup.name) › \(peer.name)"
-        let marker = peer.importedKeyboardRoute
-        var paths = [[KeyboardTriggers.Signature]]()
-        if applies {
-          if let keys = peer.previewPath(compiler) { paths.append(keys) }
-          else { unresolved += 1 }
-        }
-        if let marker, marker.matchesScope(id) { paths.append(marker.keys.map(\.signature)) }
-        for key in [peer.keyboardActivation, peer.keyboardModeActivation].compactMap(\.self)
-          where key.bundleIdentifier == nil || key.bundleIdentifier == id {
-          paths.append([.init(keyCode: key.keyCode, workflowModifiers: key.modifiers)])
-        }
-        if let sequence = peer.keyboardSequenceActivation,
-           sequence.bundleIdentifier == nil || sequence.bundleIdentifier == id {
-          paths.append(sequence.chords.map { .init(keyCode: $0.keyCode, workflowModifiers: $0.modifiers) })
-        }
-        // Leader matching ignores side and transport bits. A longer path also needs this prefix.
-        if paths.contains(where: { $0.map(\.workflowSignature).starts(with: path.map(\.workflowSignature)) }) {
-          exact.append(name)
-          if let other = peer.archivedLiteralOpen, other.application?.bundleIdentifier == id,
-             other.application?.path == wrapper.path,
-             other.path.utf8.elementsEqual(command.path.utf8) { sameURL.append(name) }
-        } else if paths.contains(where: { $0.first?.workflowSignature == root.workflowSignature }) {
-          shared.append(name)
-        }
-        if paths.contains(where: { $0.dropFirst().contains(root) }) { incoming.append(name) }
-      }
-    }
+    let claims = peerClaims(
+      in: config,
+      excluding: workflow.id,
+      context: WebPeerContext(
+        id: id,
+        wrapper: wrapper,
+        command: command,
+        path: path,
+        root: root,
+        compiler: compiler,
+      ),
+    )
     return .init(
       savedHandler: saved,
       destination: command.path,
       candidate: id,
       matchesManifest: app.coversHTTPS(command.path),
-      exactClaims: exact,
-      sameURLClaims: sameURL,
-      prefixClaims: shared,
-      incomingClaims: incoming,
-      unresolved: unresolved
+      exactClaims: claims.exact,
+      sameURLClaims: claims.sameURL,
+      prefixClaims: claims.shared,
+      incomingClaims: claims.incoming,
+      unresolved: claims.unresolved,
+    )
+  }
+
+  private func peerClaims(
+    in config: ConfigurationDocument.Configuration,
+    excluding workflowID: String,
+    context: WebPeerContext,
+  ) -> WebClaimsSummary {
+    var result = WebClaimsSummary()
+    for peerGroup in config.groups where peerGroup.isEnabled {
+      let scope = peerGroup.originalKeyboardScope
+      let applies = scope.claims.contains(context.id) ||
+        (scope.claims.contains(nil) && scope.excluded?.contains(context.id) != true)
+      for peer in peerGroup.workflows where peer.isEnabled && peer.id != workflowID {
+        let claims = peerClaims(peer, groupName: peerGroup.name, applies: applies, context: context)
+        if let claim = claims.exact { result.exact.append(claim) }
+        if let claim = claims.shared { result.shared.append(claim) }
+        if let claim = claims.incoming { result.incoming.append(claim) }
+        if let claim = claims.sameURL { result.sameURL.append(claim) }
+        if claims.unresolved { result.unresolved += 1 }
+      }
+    }
+    return result
+  }
+
+  private func peerClaims(
+    _ peer: ConfigurationDocument.Workflow,
+    groupName: String,
+    applies: Bool,
+    context: WebPeerContext,
+  ) -> WebPeerClaims {
+    let name = "\(groupName) › \(peer.name)"
+    var paths = [[KeyboardTriggers.Signature]]()
+    var unresolved = false
+    if applies {
+      if let keys = peer.previewPath(context.compiler) {
+        paths.append(keys)
+      } else {
+        unresolved = true
+      }
+    }
+    if let marker = peer.importedKeyboardRoute, marker.matchesScope(context.id) {
+      paths.append(marker.keys.map(\.signature))
+    }
+    let applicableKeys = [peer.keyboardActivation, peer.keyboardModeActivation]
+      .compactMap(\.self)
+      .filter { $0.bundleIdentifier == nil || $0.bundleIdentifier == context.id }
+    for key in applicableKeys {
+      paths.append([.init(keyCode: key.keyCode, workflowModifiers: key.modifiers)])
+    }
+    let sequence = peer.keyboardSequenceActivation
+    if sequence?.bundleIdentifier == nil || sequence?.bundleIdentifier == context.id, let sequence {
+      paths.append(sequence.chords.map { .init(keyCode: $0.keyCode, workflowModifiers: $0.modifiers) })
+    }
+    // Leader matching ignores side and transport bits. A longer path also needs this prefix.
+    let exact = paths.contains { $0.map(\.workflowSignature).starts(with: context.path.map(\.workflowSignature)) }
+    let sameURL = exact && peer.archivedLiteralOpen.map {
+      $0.application?.bundleIdentifier == context.id && $0.application?.path == context.wrapper.path &&
+        $0.path.utf8.elementsEqual(context.command.path.utf8)
+    } == true
+    return WebPeerClaims(
+      exact: exact ? name : nil,
+      shared: !exact && paths.contains { $0.first?.workflowSignature == context.root.workflowSignature } ? name : nil,
+      incoming: paths.contains { $0.dropFirst().contains(context.root) } ? name : nil,
+      sameURL: sameURL ? name : nil,
+      unresolved: unresolved,
     )
   }
 
   @inline(never) private func replacementCopy(
     at address: ConfigurationWriter.WorkflowAddress,
     wrapper: URL,
-    id: String
+    id: String,
   ) throws -> Self? {
     guard configurations.count == 1, workflowIDCounts[address.workflowID] == 1,
           let g = configurations[0].groups.firstIndex(where: { $0.id == address.groupID }),
@@ -199,19 +264,21 @@ extension ConfigurationFile {
       application: .init(
         bundleIdentifier: id,
         bundleName: wrapper.deletingPathExtension().lastPathComponent,
-        path: wrapper.path
+        path: wrapper.path,
       ),
       path: command.path,
-      meta: command.meta.copy()
+      meta: command.meta.copy(),
     )
     let payload = try JSONEncoder().encode(["openCommand": application])
+    guard let payloadJSON = String(data: payload, encoding: .utf8) else { return nil }
+
     let copy = ConfigurationDocument.CommandRow(
       id: application.meta.id,
       name: row.name,
       isEnabled: row.isEnabled,
       kind: row.kind,
       content: .open(application),
-      legacyPayload: .init(String(decoding: payload, as: UTF8.self))
+      legacyPayload: .init(payloadJSON),
     )
     let leaf = ConfigurationDocument.Workflow(
       id: UUID().uuidString,
@@ -219,12 +286,14 @@ extension ConfigurationFile {
       isEnabled: true,
       commands: [copy],
       execution: source.execution,
-      trigger: source.trigger
+      trigger: source.trigger,
     )
     guard leaf.originalOpenDestination == application else { return nil }
 
     // A scope belongs to a group. Append a new one without moving the source or changing its siblings.
     let rule = try JSONEncoder().encode(["allowedBundleIdentifiers": [id]])
+    guard let ruleJSON = String(data: rule, encoding: .utf8) else { return nil }
+
     var probe = self
     probe.configurations[0].groups.append(.init(
       id: UUID().uuidString,
@@ -233,7 +302,7 @@ extension ConfigurationFile {
       color: group.color,
       isEnabled: true,
       workflows: [leaf],
-      rule: .init(String(decoding: rule, as: UTF8.self))
+      rule: .init(ruleJSON),
     ))
     return probe
   }
@@ -242,7 +311,7 @@ extension ConfigurationFile {
     _ workflowID: String,
     id: String,
     proposals: [String: ImportedKeyboardRoute],
-    expected: inout [String: ImportedKeyboardRoute]
+    expected: inout [String: ImportedKeyboardRoute],
   ) -> Bool {
     guard let route = proposals[workflowID], route.leaderKey == true, route.keys.count == 2,
           expected.values

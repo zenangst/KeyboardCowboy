@@ -6,8 +6,11 @@ public extension AccessibilitySystem.Session {
     try CGRect(origin: read(.position, of: element), size: read(.size, of: element))
   }
 
-  func write(_ attribute: AccessibilitySystem.WritableAttribute<CGPoint>,
-             value: CGPoint, to element: AccessibilitySystem.Element) throws {
+  func write(
+    _ attribute: AccessibilitySystem.WritableAttribute<CGPoint>,
+    value: CGPoint,
+    to element: AccessibilitySystem.Element,
+  ) throws {
     guard value.x.isFinite, value.y.isFinite else {
       throw AccessibilitySystem.Failure(.invalidConfiguration, operation: attribute.name)
     }
@@ -15,8 +18,11 @@ public extension AccessibilitySystem.Session {
     try transportWrite(attribute.name, position: value, to: element)
   }
 
-  func write(_ attribute: AccessibilitySystem.WritableAttribute<CGSize>,
-             value: CGSize, to element: AccessibilitySystem.Element) throws {
+  func write(
+    _ attribute: AccessibilitySystem.WritableAttribute<CGSize>,
+    value: CGSize,
+    to element: AccessibilitySystem.Element,
+  ) throws {
     guard value.width.isFinite, value.height.isFinite, value.width >= 0, value.height >= 0 else {
       throw AccessibilitySystem.Failure(.invalidConfiguration, operation: attribute.name)
     }
@@ -30,7 +36,8 @@ public extension AccessibilitySystem.Session {
     guard frame.origin.x.isFinite, frame.origin.y.isFinite,
           frame.size.width.isFinite, frame.size.height.isFinite,
           frame.size.width >= 0, frame.size.height >= 0,
-          frame.maxX.isFinite, frame.maxY.isFinite else {
+          frame.maxX.isFinite, frame.maxY.isFinite
+    else {
       throw AccessibilitySystem.Failure(.invalidConfiguration, operation: "setFrame")
     }
 

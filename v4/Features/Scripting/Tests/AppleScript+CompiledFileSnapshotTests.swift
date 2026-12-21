@@ -37,7 +37,7 @@ private typealias ReadError = AppleScript.FileSourceSnapshot.ReadError
       source: "return 17",
       from: file,
       languageInstance: language.sharedLanguageInstance(),
-      using: []
+      using: [],
     )
     #expect(original.url == file)
     let bytes = try #require(original.compiledData(forType: OSAStorageScriptType, using: .preventGetSource, error: nil))

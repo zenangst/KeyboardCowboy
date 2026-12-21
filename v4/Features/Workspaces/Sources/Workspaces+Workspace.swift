@@ -49,18 +49,44 @@ public extension Workspaces {
 
       let knownPIDs = Set(runningApplications.map(\.pid))
       let runningWindowCount = windowPIDs.count(where: knownPIDs.contains)
-      let windowPIDSet = Set(windowPIDs)
-      let wait: Set<Command.Application.Modifier> = [.waitForAppToLaunch]
-
-      var steps: [Step] = ids.enumerated().compactMap { offset, id in
+      let plan = ApplicationPlan(
+        runningApplications: runningApplications, runningIDs: runningIDs,
+        frontmostBundleIdentifier: frontmostBundleIdentifier,
+        stageManagerEnabled: stageManagerEnabled, rewriteToUnhide: rewriteToUnhide,
+        runningWindowCount: runningWindowCount, windowPIDs: windowPIDs, windowPIDSet: Set(windowPIDs),
+      )
+      var steps = ids.enumerated().compactMap { offset, id -> Step? in
         guard let app = catalog.first(where: { $0.bundleIdentifier == id }) else { return nil }
 
-        let isLast = offset == ids.count - 1
+        return plan.step(for: app, offset: offset, isLast: offset == ids.count - 1)
+      }
+
+      if !stageManagerEnabled, runningIDs.isDisjoint(with: windowManagerIDs) {
+        if let tiling { steps.append(.tiling(tiling)) }
+        if hideOtherApps {
+          steps.append(.hideAllApps(name: "Hide All Apps", delayMilliseconds: tiling == nil ? nil : 40))
+        }
+      }
+      return steps
+    }
+
+    private struct ApplicationPlan {
+      let runningApplications: [RunningApplication]
+      let runningIDs: Set<String>
+      let frontmostBundleIdentifier: String?
+      let stageManagerEnabled: Bool
+      let rewriteToUnhide: Bool
+      let runningWindowCount: Int
+      let windowPIDs: [pid_t]
+      let windowPIDSet: Set<pid_t>
+      let wait: Set<Command.Application.Modifier> = [.waitForAppToLaunch]
+
+      func step(for app: ApplicationCatalog.Application, offset: Int, isLast: Bool) -> Step? {
+        let id = app.bundleIdentifier
         let displayName = app.displayName
         let action: Command.Application.Action
         let name: String
         let modifiers: Set<Command.Application.Modifier>
-
         if stageManagerEnabled {
           guard isLast || !runningIDs.contains(id) else { return nil }
 
@@ -72,31 +98,17 @@ public extension Workspaces {
         } else if let running = runningApplications.first(where: { $0.bundleIdentifier == id }) {
           // Preserve the legacy ordered-window test, including its count of windows with running owners.
           let hasMatchingSlot = offset < runningWindowCount - 1 && windowPIDs[offset] == running.pid
-          let unhide = running
-            .isHidden ||
-            (windowPIDSet.contains(running.pid) &&
-              (hasMatchingSlot || running.isFinishedLaunching))
+          let unhide = running.isHidden || (windowPIDSet.contains(running.pid) &&
+            (hasMatchingSlot || running.isFinishedLaunching))
           (action, name, modifiers) = (unhide ? .unhide : .open, "\(unhide ? "Unhide" : "Open") \(displayName)",
                                        [.waitForAppToLaunch, .background])
         } else {
           (action, name, modifiers) = (.open, "Open \(displayName)", wait)
         }
-
         return .application(.init(
-          application: app,
-          name: name,
-          action: rewriteToUnhide ? .unhide : action,
-          modifiers: modifiers,
+          application: app, name: name, action: rewriteToUnhide ? .unhide : action, modifiers: modifiers,
         ))
       }
-
-      if !stageManagerEnabled, runningIDs.isDisjoint(with: windowManagerIDs) {
-        if let tiling { steps.append(.tiling(tiling)) }
-        if hideOtherApps {
-          steps.append(.hideAllApps(name: "Hide All Apps", delayMilliseconds: tiling == nil ? nil : 40))
-        }
-      }
-      return steps
     }
   }
 }

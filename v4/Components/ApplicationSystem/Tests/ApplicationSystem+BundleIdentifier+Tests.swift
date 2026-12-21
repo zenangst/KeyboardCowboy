@@ -2,7 +2,7 @@ import ApplicationSystem
 import Foundation
 import Testing
 
-@Test func bundleIdentifierRoundTripsAndExposesItsValue() throws {
+@Test func `bundle identifier round trips and exposes its value`() throws {
   let identifier = ApplicationSystem.BundleIdentifier("com.example.editor")
   let encoded = try JSONEncoder().encode(identifier)
 
@@ -11,7 +11,7 @@ import Testing
   #expect(try JSONDecoder().decode(ApplicationSystem.BundleIdentifier.self, from: encoded) == identifier)
 }
 
-@Test func bundleIdentifierWildcardsCompareInBothDirections() {
+@Test func `bundle identifier wildcards compare in both directions`() {
   let wildcard = ApplicationSystem.BundleIdentifier.WildCard.previous
   let identifier = ApplicationSystem.BundleIdentifier("*.*.previous")
 

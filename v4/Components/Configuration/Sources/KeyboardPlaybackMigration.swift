@@ -34,7 +34,8 @@ enum KeyboardPlaybackMigration {
         for workflow in children(fields(group)["workflows"]) {
           let object = fields(workflow)
           if let marker = oldKeyRange(in: fields(object["importedKeyboardRoute"])["generatedKeyboardSequence"]) {
-            edits.append(marker) }
+            edits.append(marker)
+          }
           for row in children(object["commands"]) {
             let wrapper = fields(fields(row)["content"])["keyboardSequence"]
             if let command = oldKeyRange(in: fields(wrapper)["_0"]) { edits.append(command) }

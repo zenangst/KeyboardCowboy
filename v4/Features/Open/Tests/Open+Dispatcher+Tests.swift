@@ -7,7 +7,7 @@ private func application(_ id: String) -> Open.TargetApplication {
     bundleIdentifier: id,
     bundleName: "Name",
     displayName: "Display",
-    path: "/Applications/App.app"
+    path: "/Applications/App.app",
   )
 }
 
@@ -24,12 +24,12 @@ private func application(_ id: String) -> Open.TargetApplication {
   ("http://[", "other", .generic),
   ("https://example.com", "host.id", .host),
 ])
-func selectsPrimaryRoute(path: String, id: String, expected: Open.Dispatcher.Route) {
+func `selects primary route`(path: String, id: String, expected: Open.Dispatcher.Route) {
   let dispatcher = Open.Dispatcher(hostBundleIdentifier: "host.id", hostBundleURL: URL(fileURLWithPath: "/host.app"))
   #expect(dispatcher.route(path: path, application: application(id)) == expected)
 }
 
-@Test func hostPathPrecedesFinderAndResolvesSymlinksAndTilde() throws {
+@Test func `host path precedes finder and resolves symlinks and tilde`() throws {
   let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: directory) }

@@ -27,14 +27,14 @@ public extension MachPortSystem {
       onDisruption: @escaping (Disruption) -> Void = { _ in },
     ) {
       self.configuration = configuration
-      self.owner = CFRunLoopGetCurrent()
-      self.context = Context(
+      owner = CFRunLoopGetCurrent()
+      context = Context(
         configuration: configuration,
         signature: syntheticSignature,
         handler: handler,
         onDisruption: onDisruption,
       )
-      self.operations = .live
+      operations = .live
     }
 
     private func checkOwner() {
@@ -115,23 +115,23 @@ public extension MachPortSystem {
     }
 
     #if DEBUG
-    init(
-      configuration: TapConfiguration = .init(),
-      syntheticSignature: Int64,
-      handler: @escaping (InterceptedEvent) -> EventDisposition,
-      onDisruption: @escaping (Disruption) -> Void = { _ in },
-      operations: Operations,
-    ) {
-      self.configuration = configuration
-      self.owner = CFRunLoopGetCurrent()
-      self.context = Context(
-        configuration: configuration,
-        signature: syntheticSignature,
-        handler: handler,
-        onDisruption: onDisruption,
-      )
-      self.operations = operations
-    }
+      init(
+        configuration: TapConfiguration = .init(),
+        syntheticSignature: Int64,
+        handler: @escaping (InterceptedEvent) -> EventDisposition,
+        onDisruption: @escaping (Disruption) -> Void = { _ in },
+        operations: Operations,
+      ) {
+        self.configuration = configuration
+        owner = CFRunLoopGetCurrent()
+        context = Context(
+          configuration: configuration,
+          signature: syntheticSignature,
+          handler: handler,
+          onDisruption: onDisruption,
+        )
+        self.operations = operations
+      }
     #endif
   }
 }

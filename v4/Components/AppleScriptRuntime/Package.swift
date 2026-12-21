@@ -18,7 +18,7 @@ let package = Package(
       name: "AppleScriptRuntime",
       dependencies: ["RuntimeEnvironment"],
       path: "Sources",
-      linkerSettings: linkerSettings
+      linkerSettings: linkerSettings,
     ),
     .testTarget(name: "AppleScriptRuntimeTests", dependencies: ["AppleScriptRuntime"], path: "Tests"),
   ],

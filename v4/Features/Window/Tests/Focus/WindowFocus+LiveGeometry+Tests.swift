@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_WINDOW_GEOMETRY_SMOKE"] == "1" ||
     ProcessInfo.processInfo.environment["KC_LEGACY_WINDOW_ID_SMOKE"] == "1"))
-func comparesLiveAXAndCGGeometryAgainstOwnedWindowNumbers() async throws {
+func `compares live AX and CG geometry against owned window numbers`() async throws {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   app.finishLaunching()
@@ -23,6 +23,11 @@ func comparesLiveAXAndCGGeometryAgainstOwnedWindowNumbers() async throws {
   }
   defer { windows.forEach { $0.close() } }
 
+  try await GeometryProbe(names: names).compare(windows)
+}
+
+@MainActor private struct GeometryProbe {
+  let names: [String]
   let pid = getpid()
   let client = AccessibilitySystem.Client()
   let checkLegacyID = ProcessInfo.processInfo.environment["KC_LEGACY_WINDOW_ID_SMOKE"] == "1"
@@ -50,49 +55,51 @@ func comparesLiveAXAndCGGeometryAgainstOwnedWindowNumbers() async throws {
     }
   }
 
-  let ids = try windows.map { try #require(CGWindowID(exactly: $0.windowNumber)) }
-  try #require(ids.allSatisfy { $0 != kCGNullWindowID } && ids[0] != ids[1])
-  try await Task.sleep(for: .milliseconds(200))
-  let distinctAX = try await axFrames()
-  #expect(try GeometryEvidence.assess(axFrames: distinctAX, pid: pid, cgWindows: cgWindows())
-    == ids.map(GeometryEvidence.candidate))
-  if checkLegacyID {
-    #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
-  }
+  func compare(_ windows: [NSWindow]) async throws {
+    let ids = try windows.map { try #require(CGWindowID(exactly: $0.windowNumber)) }
+    try #require(ids.allSatisfy { $0 != kCGNullWindowID } && ids[0] != ids[1])
+    try await Task.sleep(for: .milliseconds(200))
+    let distinctAX = try await axFrames()
+    #expect(try GeometryEvidence.assess(axFrames: distinctAX, pid: pid, cgWindows: cgWindows())
+      == ids.map(GeometryEvidence.candidate))
+    if checkLegacyID {
+      #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
+    }
 
-  let first = windows[0].frame
-  windows[0].setFrame(windows[1].frame, display: false)
-  windows[1].setFrame(first, display: false)
-  try await Task.sleep(for: .milliseconds(200))
-  #expect(windows.map(\.windowNumber) == ids.map(Int.init))
-  let swappedCG = try cgWindows()
-  // Both snapshots are individually unambiguous, but their pairing is wrong.
-  #expect(GeometryEvidence.assess(axFrames: distinctAX, pid: pid, cgWindows: swappedCG)
-    == ids.reversed().map(GeometryEvidence.candidate))
-  let swappedAX = try await axFrames()
-  #expect(GeometryEvidence.assess(axFrames: swappedAX, pid: pid, cgWindows: swappedCG)
-    == ids.map(GeometryEvidence.candidate))
-  if checkLegacyID {
-    #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
-  }
+    let first = windows[0].frame
+    windows[0].setFrame(windows[1].frame, display: false)
+    windows[1].setFrame(first, display: false)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(windows.map(\.windowNumber) == ids.map(Int.init))
+    let swappedCG = try cgWindows()
+    // Both snapshots are individually unambiguous, but their pairing is wrong.
+    #expect(GeometryEvidence.assess(axFrames: distinctAX, pid: pid, cgWindows: swappedCG)
+      == ids.reversed().map(GeometryEvidence.candidate))
+    let swappedAX = try await axFrames()
+    #expect(GeometryEvidence.assess(axFrames: swappedAX, pid: pid, cgWindows: swappedCG)
+      == ids.map(GeometryEvidence.candidate))
+    if checkLegacyID {
+      #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
+    }
 
-  windows[1].setFrame(windows[0].frame, display: false)
-  try await Task.sleep(for: .milliseconds(200))
-  let overlappingAX = try await axFrames()
-  #expect(overlappingAX[0] == overlappingAX[1])
-  #expect(try GeometryEvidence.assess(axFrames: overlappingAX, pid: pid, cgWindows: cgWindows())
-    == [.ambiguous, .ambiguous])
-  if checkLegacyID {
-    #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
-    windows[0].close()
-    let remaining = try await LegacyWindowIDProbe.read(pid: pid).compactMap(\.id)
-    #expect(remaining.contains(ids[1]))
-    #expect(!remaining.contains(ids[0]))
+    windows[1].setFrame(windows[0].frame, display: false)
+    try await Task.sleep(for: .milliseconds(200))
+    let overlappingAX = try await axFrames()
+    #expect(overlappingAX[0] == overlappingAX[1])
+    #expect(try GeometryEvidence.assess(axFrames: overlappingAX, pid: pid, cgWindows: cgWindows())
+      == [.ambiguous, .ambiguous])
+    if checkLegacyID {
+      #expect(try await LegacyWindowIDProbe.read(pid: pid, fixtureTitles: names).map(\.id) == ids.map(Optional.some))
+      windows[0].close()
+      let remaining = try await LegacyWindowIDProbe.read(pid: pid).compactMap(\.id)
+      #expect(remaining.contains(ids[1]))
+      #expect(!remaining.contains(ids[0]))
+    }
   }
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_LEGACY_WINDOW_ID_EXTERNAL_PID"] != nil))
-func legacyBridgeIDsBelongToTheExternalAppInCoreGraphics() async throws {
+func `legacy bridge I ds belong to the external app in core graphics`() async throws {
   let input = try #require(ProcessInfo.processInfo.environment["KC_LEGACY_WINDOW_ID_EXTERNAL_PID"])
   let pid = try #require(pid_t(input))
   try #require(pid > 0 && pid != getpid())

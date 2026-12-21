@@ -2,7 +2,7 @@ import Commands
 import Foundation
 import Testing
 
-@Test func applicationCommandRoundTripsEachModifierAndNotification() throws {
+@Test func `application command round trips each modifier and notification`() throws {
   for modifier in Command.Application.Modifier.allCases {
     for notification in Command.Notification.allCases {
       let fixture = #"""
@@ -25,7 +25,7 @@ import Testing
   }
 }
 
-@Test func applicationCommandNormalizesDuplicateModifiersAndCopiesIndependently() throws {
+@Test func `application command normalizes duplicate modifiers and copies independently`() throws {
   let fixture = #"""
   {"application":{"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"},\#
   "action":"open","modifiers":["hidden","background","hidden","addToStage","background"],"meta":{"id":"original",\#
@@ -50,7 +50,7 @@ import Testing
   #expect(original.meta.name == "Editor")
 }
 
-@Test func applicationCommandRejectsMalformedRequiredFieldsAndModifierContainers() throws {
+@Test func `application command rejects malformed required fields and modifier containers`() {
   let validApplication = #"""
   {"bundleIdentifier":"com.example.editor","bundleName":"Editor","path":"/Applications/Editor.app"}
   """#

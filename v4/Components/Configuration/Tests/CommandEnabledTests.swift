@@ -6,10 +6,16 @@ import Testing
 struct CommandEnabledTests {
   private typealias Row = ConfigurationDocument.CommandRow
   private typealias Writer = ConfigurationWriter
+  private struct ToggleExpectation {
+    let metadata: Command.Metadata
+    let payload: LegacyJSON
+    let hasActivation: Bool
+  }
+
   private static let address = Writer.WorkflowAddress(
     configurationID: "config",
     groupID: "group",
-    workflowID: "workflow"
+    workflowID: "workflow",
   )
 
   @Test(arguments: [false, true])
@@ -47,29 +53,45 @@ struct CommandEnabledTests {
     #expect(try encoder.encode(workflow.commands[0]) == encoder.encode(metadataDisabled))
     #expect(try encoder.encode(workflow.commands[2]) == encoder.encode(rowDisabled))
 
+    try await Self.verifyToggleRoundTrip(
+      enabled: enabled,
+      target: target,
+      expectation: .init(metadata: metadata, payload: payload, hasActivation: hasActivation),
+      encoder: encoder,
+    )
+  }
+
+  private static func verifyToggleRoundTrip(
+    enabled: Writer.Edit,
+    target: Row,
+    expectation: ToggleExpectation,
+    encoder: JSONEncoder,
+  ) async throws {
+    let file = try #require(enabled.document.file)
+    let workflow = try file.workflow(at: address)
     let updated = workflow.commands[1]
     #expect(updated.id == target.id && updated.name == target.name && updated.kind == target.kind)
-    #expect(updated.isEnabled == true && updated.legacyPayload?.source == payload.source)
+    #expect(updated.isEnabled == true && updated.legacyPayload?.source == expectation.payload.source)
     guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
-          case let .text(insertion) = steps[0] else {
+          case let .text(insertion) = steps[0]
+    else {
       Issue.record("Expected only the selected insertion to run")
       return
     }
 
-    var expectedMetadata = metadata
+    var expectedMetadata = expectation.metadata
     expectedMetadata.isEnabled = true
     #expect(insertion.meta == expectedMetadata && insertion.input == "chosen")
     #expect(insertion.mode == .typing && insertion.actions == [.insertEnter])
-
     let approved = try await Writer.prepareActivationApproval(in: enabled.document)
     let disabled = try await Self.toggle(false, id: target.id, in: approved.document)
     let disabledFile = try #require(disabled.document.file)
-    let disabledWorkflow = try disabledFile.workflow(at: Self.address)
-    #expect(disabledFile.requiresActivationReview == hasActivation)
+    let disabledWorkflow = try disabledFile.workflow(at: address)
+    #expect(disabledFile.requiresActivationReview == expectation.hasActivation)
     #expect(disabledWorkflow.commands.map(\.isEffectivelyEnabled) == [false, false, false])
     #expect(disabledWorkflow.commands[1].isEnabled == false)
     #expect(try encoder.encode(disabledWorkflow.commands[1].content) == encoder.encode(updated.content))
-    #expect(disabledWorkflow.commands[1].legacyPayload?.source == payload.source)
+    #expect(disabledWorkflow.commands[1].legacyPayload?.source == expectation.payload.source)
     guard case let .steps(disabledSteps) = disabledWorkflow.executionSupport else {
       Issue.record("Expected disabled commands to be skipped")
       return
@@ -86,7 +108,7 @@ struct CommandEnabledTests {
       isEnabled: nil,
       kind: "future",
       content: .unsupported,
-      legacyPayload: payload
+      legacyPayload: payload,
     )
     let original = try Self.snapshot([row])
     let disabled = try await Self.toggle(false, id: row.id, in: original)
@@ -142,8 +164,9 @@ struct CommandEnabledTests {
     .text(.init(kind: .insertText(.init(input: text, mode: .typing, actions: [.insertEnter], meta: metadata))))
   }
 
-  private static func toggle(_ enabled: Bool, id: String, in document: ConfigurationDocument) async throws -> Writer
-    .Edit {
+  private static func toggle(
+    _ enabled: Bool, id: String, in document: ConfigurationDocument,
+  ) async throws -> Writer.Edit {
     try await Writer.prepareEdit(in: document) { try $0.setCommandEnabled(enabled, commandID: id, at: address) }
   }
 

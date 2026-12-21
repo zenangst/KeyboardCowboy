@@ -69,7 +69,7 @@ public enum Keyboard {
       iterations: iterations,
       resolve: { lookup($0.uppercased()) ?? lookup($0) },
       canPost: canPost,
-      post: post
+      post: post,
     )
   }
 
@@ -93,8 +93,8 @@ public enum Keyboard {
         }
 
         let flags = shortcut.eventFlags(for: code)
-        events.append(try post(code, .down, flags))
-        events.append(try post(code, .up, flags))
+        try events.append(post(code, .down, flags))
+        try events.append(post(code, .up, flags))
       }
     }
     return events

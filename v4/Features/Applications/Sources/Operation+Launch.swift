@@ -10,7 +10,7 @@ extension Operation {
 
     init(_ env: RuntimeEnvironment.Mode) {
       self.env = env
-      self.workspace = Application.Workspace(env)
+      workspace = Application.Workspace(env)
     }
 
     func callAsFunction(at path: String, with modifiers: Set<Command.Application.Modifier>) async throws {

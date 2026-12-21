@@ -33,7 +33,7 @@ public extension Spaces {
       return direction == .next ? orderedIDs.first : orderedIDs.last
     }
 
-    // Full-screen Spaces are not numbered desktops but still count as swipe steps.
+    /// Full-screen Spaces are not numbered desktops but still count as swipe steps.
     public func route(toDesktop number: Int) -> (id: UInt64, steps: Int)? {
       guard number > 0, number <= desktopIDs.count else { return nil }
 

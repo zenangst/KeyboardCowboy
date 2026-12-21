@@ -4,7 +4,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SYSTEM_HIDE_FIXTURE"] != nil))
 @MainActor
-func liveHideAllApps() async throws {
+func `live hide all apps`() async throws {
   let fixture = try #require(ProcessInfo.processInfo.environment["KC_SYSTEM_HIDE_FIXTURE"])
   let screen = try #require(NSScreen.screens.first)
   let displayID = try #require(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
@@ -28,8 +28,10 @@ func liveHideAllApps() async throws {
   )
 
   let deadline = ContinuousClock.now + .seconds(5)
-  while (!FileManager.default.fileExists(atPath: result.path) || operation.windows().isEmpty),
-        ContinuousClock.now < deadline {
+  func waitingForFixture() -> Bool {
+    !FileManager.default.fileExists(atPath: result.path) || operation.windows().isEmpty
+  }
+  while waitingForFixture(), ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(100))
   }
   try #require(FileManager.default.fileExists(atPath: result.path))

@@ -15,15 +15,15 @@ import Testing
   (.bottomTrailing, CGPoint(x: -55, y: 45)),
   (.custom(x: -7, y: -8), CGPoint(x: -2, y: -3)),
 ])
-func mouseAnchorsUseGlobalCoordinatesAndLegacyOffset(_ anchor: Mouse.Anchor, _ expected: CGPoint) {
+func `mouse anchors use global coordinates and legacy offset`(_ anchor: Mouse.Anchor, _ expected: CGPoint) {
   #expect(anchor.point(in: CGRect(x: -100, y: 20, width: 40, height: 20)) == expected)
 }
 
 @Test(arguments: [Mouse.TargetKind.group, .frame])
-func directFrameRolesResolveAnchor(_ kind: Mouse.TargetKind) throws {
-  #expect(try Mouse.target(kind: kind, at: .center, selectedFrame: { nil }, textBounds: unexpectedTextBounds) {
+func `direct frame roles resolve anchor`(_ kind: Mouse.TargetKind) throws {
+  #expect(try Mouse.target(kind: kind, at: .center, selectedFrame: { nil }, textBounds: unexpectedTextBounds, frame: {
     CGRect(x: 0, y: 0, width: 10, height: 10)
-  } == CGPoint(x: 10, y: 10))
+  }) == CGPoint(x: 10, y: 10))
 }
 
 @Test(arguments: [
@@ -32,7 +32,7 @@ func directFrameRolesResolveAnchor(_ kind: Mouse.TargetKind) throws {
   (.outline, .selectedChild), (.list, .list), (.scrollArea, .scrollArea), (.webArea, .webArea),
   (.textArea, .textRange),
 ])
-func stableRolesDoNotReadLocalizedDescription(_ role: AccessibilitySystem.Role, _ kind: Mouse.TargetKind) {
+func `stable roles do not read localized description`(_ role: AccessibilitySystem.Role, _ kind: Mouse.TargetKind) {
   #expect(Mouse.targetKind(role: role) {
     Issue.record("Unexpected localized description read")
     return "collection"
@@ -40,7 +40,7 @@ func stableRolesDoNotReadLocalizedDescription(_ role: AccessibilitySystem.Role, 
 }
 
 @Test(arguments: ["outline row", "text", "collection", "row", "HTML content", "editor", "text entry area"])
-func unclassifiedRolesUseOnlySupportedLegacyDescriptions(_ description: String) {
+func `unclassified roles use only supported legacy descriptions`(_ description: String) {
   let expected: Mouse.TargetKind? = switch description {
   case "outline row", "text": .frame
   case "collection": .collection
@@ -53,17 +53,23 @@ func unclassifiedRolesUseOnlySupportedLegacyDescriptions(_ description: String) 
 }
 
 @Test(arguments: [Mouse.TargetKind.selectedChild, .list, .collection, .scrollArea, .webArea])
-func selectedRowUsesItsFrameWithoutContainerFallback(_ kind: Mouse.TargetKind) throws {
+func `selected row uses its frame without container fallback`(_ kind: Mouse.TargetKind) throws {
   let frame = CGRect(x: -100, y: 20, width: 40, height: 20)
-  let point = try Mouse.target(kind: kind, at: .center, selectedFrame: { frame }, textBounds: unexpectedTextBounds) {
-    Issue.record("Unexpected container frame read")
-    return .zero
-  }
+  let point = try Mouse.target(
+    kind: kind,
+    at: .center,
+    selectedFrame: { frame },
+    textBounds: unexpectedTextBounds,
+    frame: {
+      Issue.record("Unexpected container frame read")
+      return .zero
+    },
+  )
   #expect(point == CGPoint(x: -75, y: 35))
 }
 
 @Test(arguments: [Mouse.TargetKind.selectedChild, .list, .collection, .scrollArea, .webArea])
-func selectedRowResolutionPreservesMissingSelectionAndFrameFailure(_ kind: Mouse.TargetKind) {
+func `selected row resolution preserves missing selection and frame failure`(_ kind: Mouse.TargetKind) {
   enum Failure: Error { case frameUnavailable }
   func containerFrame() -> CGRect {
     Issue.record("Unexpected container frame fallback")
@@ -71,12 +77,22 @@ func selectedRowResolutionPreservesMissingSelectionAndFrameFailure(_ kind: Mouse
   }
 
   #expect(throws: Mouse.TargetError.noSelectedChild) {
-    try Mouse.target(kind: kind, at: .center, selectedFrame: { nil },
-                     textBounds: unexpectedTextBounds, frame: containerFrame)
+    try Mouse.target(
+      kind: kind,
+      at: .center,
+      selectedFrame: { nil },
+      textBounds: unexpectedTextBounds,
+      frame: containerFrame,
+    )
   }
   #expect(throws: Failure.frameUnavailable) {
-    try Mouse.target(kind: kind, at: .center, selectedFrame: { throw Failure.frameUnavailable },
-                     textBounds: unexpectedTextBounds, frame: containerFrame)
+    try Mouse.target(
+      kind: kind,
+      at: .center,
+      selectedFrame: { throw Failure.frameUnavailable },
+      textBounds: unexpectedTextBounds,
+      frame: containerFrame,
+    )
   }
 }
 
@@ -86,28 +102,34 @@ private func unexpectedTextBounds() -> CGRect {
 }
 
 @Test(arguments: [0, 20])
-func textRangeUsesCaretOrSelectionBounds(_ width: Int) throws {
+func `text range uses caret or selection bounds`(_ width: Int) throws {
   let point = try Mouse.target(kind: .textRange, at: .center, selectedFrame: {
     Issue.record("Unexpected child lookup")
     return nil
-  }, textBounds: { CGRect(x: -100, y: -50, width: width, height: 10) }) {
+  }, textBounds: { CGRect(x: -100, y: -50, width: width, height: 10) }, frame: {
     Issue.record("Unexpected control frame read")
     return .zero
-  }
+  })
   #expect(point == CGPoint(x: -95 + width / 2, y: -40))
 }
 
-@Test func textRangeFailureDoesNotFallBackToControlFrame() {
+@Test func `text range failure does not fall back to control frame`() {
   enum Failure: Error { case unavailable }
   #expect(throws: Failure.unavailable) {
-    try Mouse.target(kind: .textRange, at: .center, selectedFrame: { nil }, textBounds: { throw Failure.unavailable }) {
-      Issue.record("Unexpected control frame fallback")
-      return .zero
-    }
+    try Mouse.target(
+      kind: .textRange,
+      at: .center,
+      selectedFrame: { nil },
+      textBounds: { throw Failure.unavailable },
+      frame: {
+        Issue.record("Unexpected control frame fallback")
+        return .zero
+      },
+    )
   }
 }
 
-@Test func groupTargetToleratesMissingFocusAndShortCircuitsWhenFocused() {
+@Test func `group target tolerates missing focus and short circuits when focused`() {
   enum Failure: Error { case unavailable }
   #expect(Mouse.isGroupTarget(focused: { throw Failure.unavailable }, selected: { true }))
   #expect(Mouse.isGroupTarget(focused: { true }, selected: {

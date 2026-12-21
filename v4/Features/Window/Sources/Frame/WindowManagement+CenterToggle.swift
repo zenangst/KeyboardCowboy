@@ -32,7 +32,7 @@ public extension WindowManagement {
       let original = try session.frame(of: window)
       guard let onScreen = compositorFrame(id: id, owner: pid),
             let placement = center.togglePlacement(
-              in: pid, launchDate: launchDate, id: id, current: original, onScreen: onScreen, point: point,
+              in: (pid, launchDate), id: id, current: original, onScreen: onScreen, point: point,
             ),
             try session.focusedWindow() == window,
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }

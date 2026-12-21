@@ -14,7 +14,7 @@ extension Operation {
     let forwardOnly: Bool
 
     func callAsFunction(
-      anchorID: CGWindowID, candidates: [(id: CGWindowID, owner: pid_t, frame: CGRect)],
+      anchorID: CGWindowID, candidates: [WindowFocus.SpaceRing.Window],
       session: AccessibilitySystem.Session, isCurrent: @escaping () -> Bool,
     ) throws -> CGWindowID? {
       func checkpoint() throws -> Bool {
@@ -37,8 +37,8 @@ extension Operation {
 
           return try Self.resolveCandidate {
             var found = false
-            for window in try session.windows(in: owner)
-              where try session.windowIDCandidate(for: window) == candidate.id {
+            for window in try session.windows(in: owner) {
+              guard try session.windowIDCandidate(for: window) == candidate.id else { continue }
               guard !found else { return nil }
 
               found = true
@@ -46,23 +46,25 @@ extension Operation {
             return found ? candidate.id : nil
           }
         },
-      ) { point in
-        guard try checkpoint() else { return nil }
+        hitAt: { point in
+          guard try checkpoint() else { return nil }
 
-        return try Self.unavailableAsMiss {
-          guard let window = try session.window(at: point) else { return nil }
+          return try Self.unavailableAsMiss {
+            guard let window = try session.window(at: point) else { return nil }
 
-          return try session.windowIDCandidate(for: window)
-        }
-      }
+            return try session.windowIDCandidate(for: window)
+          }
+        },
+      )
       return try checkpoint() ? match?.windowID : nil
     }
 
     static func resolveCandidate(_ read: () throws -> CGWindowID?) throws -> CGWindowID? {
       do {
         return try unavailableAsMiss(read)
-      } catch let failure as AccessibilitySystem.Failure
-        where failure.kind == .cannotComplete && failure.operation == "AXWindows" {
+      } catch let failure as AccessibilitySystem.Failure {
+        guard failure.kind == .cannotComplete, failure.operation == "AXWindows" else { throw failure }
+
         // An unresponsive candidate cannot be verified. Keep scanning rather
         // than failing the direction command before a target is chosen.
         return nil
@@ -74,8 +76,9 @@ extension Operation {
     ) throws -> CGWindowID? {
       do {
         return try read()
-      } catch let failure as AccessibilitySystem.Failure
-        where failure.kind == .noValue || failure.kind == .attributeUnsupported || failure.kind == .invalidElement {
+      } catch let failure as AccessibilitySystem.Failure {
+        guard [.noValue, .attributeUnsupported, .invalidElement].contains(failure.kind) else { throw failure }
+
         return nil
       }
     }

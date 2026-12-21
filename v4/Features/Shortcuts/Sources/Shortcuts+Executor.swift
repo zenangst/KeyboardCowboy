@@ -19,7 +19,7 @@ public enum Shortcuts {
     }
 
     private init(environment: RuntimeEnvironment.Mode) {
-      self.execute = { identifier in
+      execute = { identifier in
         let output = try await launchShortcuts(["run", identifier], environment: environment)
         if output.status != 0 {
           throw ExecutionError.executionFailed(output.stderr.flatMap { String(data: $0, encoding: .utf8) } ?? "")
@@ -29,11 +29,11 @@ public enum Shortcuts {
     }
 
     #if DEBUG
-    init(execute: @escaping @Sendable (String) async throws -> String?) {
-      self.execute = { identifier in try await execute(identifier).map { Data($0.utf8) } }
-    }
+      init(execute: @escaping @Sendable (String) async throws -> String?) {
+        self.execute = { identifier in try await execute(identifier).map { Data($0.utf8) } }
+      }
 
-    static func testing() -> Self { Self(environment: .testing) }
+      static func testing() -> Self { Self(environment: .testing) }
     #endif
 
     public func run(_ identifier: String, cancellation: CancellationPolicy) async throws -> String? {

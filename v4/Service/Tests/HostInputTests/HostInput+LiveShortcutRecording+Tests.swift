@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_SHORTCUT_RECORDING_SMOKE"] == "1"))
-func liveShortcutRecording() throws {
+func `live shortcut recording`() throws {
   enum Outcome: Equatable {
     case matched
     case unexpectedShortcut(keyMatched: Bool, modifiersMatched: Bool)
@@ -62,7 +62,7 @@ func liveShortcutRecording() throws {
 @MainActor
 private func serviceRunLoop(seconds: Int, until done: () -> Bool) {
   let deadline = ContinuousClock.now + .seconds(seconds)
-  while ContinuousClock.now < deadline && !done() {
+  while ContinuousClock.now < deadline, !done() {
     if CFRunLoopRunInMode(.defaultMode, 0.05, false) == .finished {
       Thread.sleep(forTimeInterval: 0.05)
     }

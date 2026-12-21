@@ -43,8 +43,13 @@ struct ModifierRemapInput {
     armedAt = timestamp
   }
 
-  mutating func receive(code: UInt16, type: CGEventType, repeat isRepeat: Bool, flags: CGEventFlags,
-                        at time: Duration) throws -> Remap.Decision {
+  mutating func receive(
+    code: UInt16,
+    type: CGEventType,
+    repeat isRepeat: Bool,
+    flags: CGEventFlags,
+    at time: Duration,
+  ) throws -> Remap.Decision {
     let transition: Remap.Event
     if session.rule != nil, Self.control.replacingPressedState(in: flags, with: true) == nil {
       throw Failure.ambiguousInput
@@ -88,43 +93,12 @@ struct ModifierRemapInput {
     guard let code = UInt16(exactly: event.keyCode) else { return (true, false) }
 
     let isEscapeKey = code == Self.source && (event.type == .keyDown || event.type == .keyUp)
-    if isEscapeKey, reconciledRelease {
-      if event.type == .keyUp {
-        reconciledRelease = false
-        escapePassedThrough = false
-        return (false, false)
-      }
-      if event.isRepeat || event.event.timestamp < armedAt { return (false, false) }
-      reconciledRelease = false
-    }
-    if isEscapeKey, escapePassedThrough {
-      if event.type == .keyUp {
-        escapePassedThrough = false
-        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
-      }
-      return (true, false)
-    }
-    if isEscapeKey, session.awaitsSuppressedRelease, draining || session.rule != nil {
-      // Some held Escape downs lack the autorepeat flag.
-      if event.type == .keyUp {
-        escapeIsOwned = false
-        _ = session.receive(.init(keyCode: code, phase: .up), at: time)
-      }
-      return (false, false)
+    if isEscapeKey, let forwards = pendingEscape(event, at: time, draining: draining) {
+      return (forwards, false)
     }
     if draining, delivery.needsRecovery { return (true, false) }
-    if event.type == .keyDown, event.event.timestamp < armedAt {
-      if isEscapeKey {
-        if escapeIsOwned { return (false, false) }
-        escapePassedThrough = true
-      }
-      return (true, false)
-    }
-
-    if isEscapeKey, event.type == .keyDown, !escapeIsOwned,
-       let allowed = session.rule?.sourceFlags, !allowed.contains(event.event.flags.rawValue) {
-      escapePassedThrough = true
-      return (true, false)
+    if event.type == .keyDown, let forwards = earlyDown(event, escape: isEscapeKey) {
+      return (forwards, false)
     }
     let decision: Remap.Decision
     do {
@@ -139,8 +113,7 @@ struct ModifierRemapInput {
       }
       return (!owned, true)
     }
-    if isEscapeKey, event.type == .keyUp, session.rule?.tapDuration != nil,
-       decision.output == [.init(keyCode: Self.source, phase: .down), .init(keyCode: Self.source, phase: .up)] {
+    if isEscapeKey, event.type == .keyUp, session.rule?.tapDuration != nil, decision.output == Self.tap {
       // The shared matcher sees this tap once. Its final disposition owns
       // both replay edges, just as for the configured Tab source.
       event.event.type = .keyDown
@@ -148,6 +121,15 @@ struct ModifierRemapInput {
       event.event.flags = .maskNonCoalesced
       return (true, false)
     }
+    return deliver(decision, event: event.event, delivery: &delivery, post: post)
+  }
+
+  private static let tap = [Remap.Event(keyCode: source, phase: .down), Remap.Event(keyCode: source, phase: .up)]
+
+  private mutating func deliver(
+    _ decision: Remap.Decision, event: CGEvent, delivery: inout Remap.OutputDelivery,
+    post: (Remap.Event, CGEventFlags) throws -> Void,
+  ) -> (forwards: Bool, failed: Bool) {
     do {
       try delivery.send(decision.output) { try submit($0, post: post) }
     } catch {
@@ -155,15 +137,66 @@ struct ModifierRemapInput {
     }
     guard decision.forwardsInput else { return (false, false) }
 
-    if logicalControl { event.event.flags = forwardedFlags }
+    if logicalControl { event.flags = forwardedFlags }
     return (true, false)
+  }
+
+  private mutating func pendingEscape(
+    _ event: MachPortSystem.InterceptedEvent, at time: Duration, draining: Bool,
+  ) -> Bool? {
+    if reconciledRelease {
+      if event.type == .keyUp {
+        reconciledRelease = false
+        escapePassedThrough = false
+        return false
+      }
+      if event.isRepeat || event.event.timestamp < armedAt { return false }
+      reconciledRelease = false
+    }
+    if escapePassedThrough {
+      if event.type == .keyUp {
+        escapePassedThrough = false
+        _ = session.receive(.init(keyCode: Self.source, phase: .up), at: time)
+      }
+      return true
+    }
+    if session.awaitsSuppressedRelease, draining || session.rule != nil {
+      // Some held Escape downs lack the autorepeat flag.
+      if event.type == .keyUp {
+        escapeIsOwned = false
+        _ = session.receive(.init(keyCode: Self.source, phase: .up), at: time)
+      }
+      return false
+    }
+    return nil
+  }
+
+  private mutating func earlyDown(_ event: MachPortSystem.InterceptedEvent, escape: Bool) -> Bool? {
+    if event.event.timestamp < armedAt {
+      if escape {
+        if escapeIsOwned { return false }
+        escapePassedThrough = true
+      }
+      return true
+    }
+
+    guard escape, !escapeIsOwned, let allowed = session.rule?.sourceFlags else { return nil }
+
+    if !allowed.contains(event.event.flags.rawValue) {
+      escapePassedThrough = true
+      return true
+    }
+    return nil
+  }
+
+  private var physicalControlDown: Bool {
+    Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down
   }
 
   mutating func submit(_ event: Remap.Event, post: (Remap.Event, CGEventFlags) throws -> Void) throws {
     let isControl = event.keyCode == Self.control.keyCode
     let nextControl = isControl ? event.phase != .up : logicalControl
-    if isControl, event.phase == .up,
-       Remap.Modifier.transition(keyCode: Self.control.keyCode, flags: flags)?.phase == .down {
+    if isControl, event.phase == .up, physicalControlDown {
       // Transfer the press to the physical key, which will deliver its own up.
       logicalControl = false
       return

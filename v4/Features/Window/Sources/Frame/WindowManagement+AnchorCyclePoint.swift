@@ -12,10 +12,15 @@ public extension WindowManagement {
     let requested: CGRect
     let observed: CGRect
 
-    func band(in pid: pid_t, launchDate: Date?, id: CGWindowID, direction: Direction,
-              current: CGRect, onScreen: CGRect) -> CGRect? {
+    func band(
+      in app: (pid: pid_t, launchDate: Date?),
+      id: CGWindowID,
+      direction: Direction,
+      current: CGRect,
+      onScreen: CGRect,
+    ) -> CGRect? {
       let settling = FrameOperation.FrameSettling(origin: observed.origin, size: observed.size)
-      guard self.pid == pid, self.launchDate == launchDate, self.id == id, self.direction == direction,
+      guard pid == app.pid, launchDate == app.launchDate, self.id == id, self.direction == direction,
             settling.matches(current), settling.matches(onScreen) else { return nil }
 
       return requested

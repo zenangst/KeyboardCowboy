@@ -9,10 +9,10 @@ private let holdDuration = Duration.milliseconds(200)
 private enum SinkFailure: Error, Equatable { case notSubmitted }
 
 private func makeSession() throws -> Remap.Session {
-  .init(rule: try #require(Remap.Rule(modifier: .leftControl, tapKeyCode: escape, holdDuration: holdDuration)))
+  try .init(rule: #require(Remap.Rule(modifier: .leftControl, tapKeyCode: escape, holdDuration: holdDuration)))
 }
 
-@Test func failedHoldDownDoesNotSendAnUnmatchedReleaseDuringReset() throws {
+@Test func `failed hold down does not send an unmatched release during reset`() throws {
   var session = try makeSession()
   var delivery = Remap.OutputDelivery()
   _ = session.receive(.init(keyCode: control, phase: .down), at: .zero)
@@ -28,7 +28,7 @@ private func makeSession() throws -> Remap.Session {
   #expect(!delivery.needsRecovery)
 }
 
-@Test func failedTapReleaseIsRetriedWithoutResendingThePress() throws {
+@Test func `failed tap release is retried without resending the press`() throws {
   var session = try makeSession()
   var delivery = Remap.OutputDelivery()
   var submitted: [Remap.Event] = []

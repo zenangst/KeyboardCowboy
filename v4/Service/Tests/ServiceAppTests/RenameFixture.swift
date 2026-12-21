@@ -34,36 +34,17 @@ enum RenameFixture {
     "foreignReceipt",
     "noSessionGrant",
     "wrongSessionGrant",
-    "sessionRevoked"
+    "sessionRevoked",
   ]
 
   static func check(_ workflow: ConfigurationDocument.Workflow, fault: String) -> Bool {
-    let destination = XcodeChainSimulation.Destination(
-      bundleID: "com.apple.dt.Xcode",
-      window: .init(
-        id: 3,
-        pid: 42,
-        launchDate: Date(timeIntervalSince1970: 1)
-      ),
-      element: UUID(),
-      generation: UUID(),
-      systemFocusedPID: 42
-    )
-    let context = Sim.Context(
-      destination: destination,
-      configuration: UUID(),
-      layout: UUID(),
-      document: UUID(),
-      revision: UUID(),
-      symbol: UUID()
-    )
     let ids = workflow.commands.map(\.id)
-    var grant = Sim.Review(workflow: workflow.id, context: context, permissions: [ids[0]: UUID(), ids[1]: UUID()])
+    var grant = Sim.Review(workflow: workflow.id, context: context(), permissions: [ids[0]: UUID(), ids[1]: UUID()])
     if fault == "sameGrant" { grant.permissions[ids[1]] = grant.permissions[ids[0]] }
     if fault == "otherWorkflow" { grant.workflow = "unrelated" }
     if fault == "missingGrant" { grant.permissions[ids[1]] = nil }
-    let attempt = Sim(review: grant)
-    var state = Sim.Observation(context: context)
+    let plan = Sim(workflow: workflow, review: grant)
+    var state = Sim.Observation(context: grant.context)
     var approved: Sim.Session?
     if fault == "existing" { state.sheets = [UUID()] }
     var elapsed = Duration.zero
@@ -85,35 +66,7 @@ enum RenameFixture {
         guard key == .init(label: "r", modifiers: [.control, .option]) else { return false }
 
         trace.append("chord")
-        let sheet = UUID()
-        var button = Sim.Control(
-          id: UUID(),
-          owner: destination,
-          container: sheet,
-          role: .button,
-          property: .identifier,
-          value: "_NS:35"
-        )
-        var session = Sim.Session(
-          request: request,
-          generation: UUID(),
-          sheet: sheet,
-          button: button.id,
-          context: context
-        )
-        if fault != "noSessionGrant" { approved = session }
-        if fault == "wrongSessionGrant" { approved?.generation = UUID() }
-        if fault == "oldRequest" { session.request = UUID() }
-        if fault == "otherSymbol" { session.context.symbol = UUID() }
-        if fault == "wrongID" { button.value = "_NS:350" }
-        if fault == "otherButton" { button.id = UUID() }
-        if fault == "otherSheet" { button.container = UUID() }
-        if fault == "disabled" { button.enabled = false }
-        if fault == "notPressable" { button.pressable = false }
-        state.session = fault == "unrelated" ? nil : session
-        state.sheets = fault == "extraSheet" ? [sheet, UUID()] : [sheet]
-        state.controls = fault == "duplicate" ? [button, button] : [button]
-        return fault != "rejectedChord"
+        return present(request, fault: fault, state: &state, approved: &approved)
       case let .wait(delay):
         guard delay == .milliseconds(1000) else { return false }
 
@@ -126,29 +79,86 @@ enum RenameFixture {
         trace.append("press")
         guard state.session == session, state.controls == [button], fault != "failedPress" else { return false }
 
-        state = .init(context: context, confirmed: fault == "noReceipt" ? nil : session)
+        state = .init(context: grant.context, confirmed: fault == "noReceipt" ? nil : session)
         if fault == "foreignReceipt" { state.confirmed?.generation = UUID() }
       }
       return true
     }
     func run() -> Bool {
-      attempt.run(
-        workflow,
-        current: { grant },
-        observe: observe,
-        now: { elapsed },
-        approvedSession: { approved },
-        perform: perform
-      )
+      plan.run(current: { grant }, observe: observe, now: { elapsed }, approvedSession: { approved }, perform: perform)
     }
     let result = run()
+    let expected = expectedTrace(fault)
+    return result == (fault == "ok") && trace == expected && !run() && trace == expected
+  }
+
+  private static func expectedTrace(_ fault: String) -> [String] {
     let count = switch fault {
     case "existing", "missingGrant", "otherWorkflow", "sameGrant", "invalid": 0
     case "rejectedChord": 1
     case "ok", "failedPress", "noReceipt", "foreignReceipt": 3
     default: 2
     }
-    let expected = Array(["chord", "wait", "press"].prefix(count))
-    return result == (fault == "ok") && trace == expected && !run() && trace == expected
+    return Array(["chord", "wait", "press"].prefix(count))
+  }
+
+  private static func present(
+    _ request: UUID,
+    fault: String,
+    state: inout Sim.Observation,
+    approved: inout Sim.Session?,
+  ) -> Bool {
+    let context = state.context
+    let sheet = UUID()
+    var button = Sim.Control(
+      id: UUID(),
+      owner: context.destination,
+      container: sheet,
+      role: .button,
+      property: .identifier,
+      value: "_NS:35",
+    )
+    var session = Sim.Session(
+      request: request,
+      generation: UUID(),
+      sheet: sheet,
+      button: button.id,
+      context: context,
+    )
+    if fault != "noSessionGrant" { approved = session }
+    if fault == "wrongSessionGrant" { approved?.generation = UUID() }
+    if fault == "oldRequest" { session.request = UUID() }
+    if fault == "otherSymbol" { session.context.symbol = UUID() }
+    if fault == "wrongID" { button.value = "_NS:350" }
+    if fault == "otherButton" { button.id = UUID() }
+    if fault == "otherSheet" { button.container = UUID() }
+    if fault == "disabled" { button.enabled = false }
+    if fault == "notPressable" { button.pressable = false }
+    state.session = fault == "unrelated" ? nil : session
+    state.sheets = fault == "extraSheet" ? [sheet, UUID()] : [sheet]
+    state.controls = fault == "duplicate" ? [button, button] : [button]
+    return fault != "rejectedChord"
+  }
+
+  private static func context() -> Sim.Context {
+    let destination = XcodeChainSimulation.Destination(
+      bundleID: "com.apple.dt.Xcode",
+      window: .init(
+        id: 3,
+        pid: 42,
+        launchDate: Date(timeIntervalSince1970: 1),
+      ),
+      element: UUID(),
+      generation: UUID(),
+      systemFocusedPID: 42,
+    )
+    return Sim.Context(
+      destination: destination,
+      configuration: UUID(),
+      layout: UUID(),
+      document: UUID(),
+      revision: UUID(),
+      symbol: UUID(),
+    )
   }
 }

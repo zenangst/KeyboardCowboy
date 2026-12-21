@@ -6,61 +6,73 @@ import Testing
 
 private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .loaded, hasSnapshot: true)
 
-@Test @MainActor func routesInventorySelectorsWithoutRegisteringRuns() throws {
-  let endpoint = temporaryEndpoint()
-  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
-  let display = ServiceIPC.DisplayList.Row(
+private struct SelectorFixture: Sendable {
+  static let display = ServiceIPC.DisplayList.Row(
     id: .max, uuid: UUID(), frame: .init(x: 0, y: 0, width: 640, height: 480),
   )
-  let displays = ServiceIPC.DisplayList(displays: [display])
-  let windowDisplays = ServiceIPC.DisplayList(displays: [
+  static let displays = ServiceIPC.DisplayList(displays: [display])
+  static let windowDisplays = ServiceIPC.DisplayList(displays: [
     .init(id: 1, uuid: UUID(), frame: .init(x: 640, y: 0, width: 640, height: 480)),
   ])
-  let space = ServiceIPC.SpaceList.Row(
+  static let space = ServiceIPC.SpaceList.Row(
     id: .max, uuid: nil, type: nil, desktopNumber: nil, isFullscreen: nil, isVisible: nil,
   )
-  let spaces = ServiceIPC.SpaceList(groups: [
+  static let spaces = ServiceIPC.SpaceList(groups: [
     .init(
       displayIdentifier: "Fixture",
       displayID: display.id,
       displayUUID: nil,
       currentSpaceID: space.id,
-      spaces: [space]
+      spaces: [space],
     ),
   ])
-  let window = ServiceIPC.WindowList.Row(
+  static let window = ServiceIPC.WindowList.Row(
     id: .max, pid: 42, app: "Fixture", bundleID: nil, layer: 0, isOnScreen: true,
     frame: .init(x: 0, y: 0, width: 500, height: 300), spaceIDs: [space.id],
   )
-  let windows = ServiceIPC.WindowList(windows: [window], focusedWindowID: window.id)
-  let emptyWindows = ServiceIPC.WindowList(windows: [], focusedWindowID: nil)
-  let server = try ServiceIPC.Server(at: endpoint, queryDisplay: { id throws(ServiceIPC.Failure) in
-    guard id == display.id else { throw .queryTargetNotFound }
+  static let windows = ServiceIPC.WindowList(windows: [window], focusedWindowID: window.id)
+  static let emptyWindows = ServiceIPC.WindowList(windows: [], focusedWindowID: nil)
+  static func server(at endpoint: ServiceIPC.Endpoint) throws -> ServiceIPC.Server {
+    try ServiceIPC.Server(at: endpoint, queryDisplay: { id throws(ServiceIPC.Failure) in
+      guard id == display.id else { throw .queryTargetNotFound }
 
-    return displays
-  }, querySpaces: { selector throws(ServiceIPC.Failure) in
+      return displays
+    }, querySpaces: { selector throws(ServiceIPC.Failure) in
+      switch selector {
+      case .id(space.id), .display(display.id): spaces
+      default: throw .queryTargetNotFound
+      }
+    }, queryWindows: { selector throws(ServiceIPC.Failure) in
+      switch selector {
+      case .id(window.id), .space(space.id): windows
+      case .display(display.id): emptyWindows
+      default: throw .queryMembershipUnavailable
+      }
+    }, queryDisplayOwner: owner, querySpacesForWindow: { id throws(ServiceIPC.Failure) in
+      guard id == window.id else { throw .queryTargetNotFound }
+
+      return spaces
+    }, status: { status })
+  }
+
+  static func owner(_ selector: ServiceIPC.DisplayOwnerSelector) throws(ServiceIPC.Failure) -> ServiceIPC.DisplayList {
     switch selector {
-    case .id(space.id), .display(display.id): return spaces
-    default: throw .queryTargetNotFound
-    }
-  }, queryWindows: { selector throws(ServiceIPC.Failure) in
-    switch selector {
-    case .id(window.id), .space(space.id): return windows
-    case .display(display.id): return emptyWindows
-    default: throw .queryMembershipUnavailable
-    }
-  }, queryDisplayOwner: { selector throws(ServiceIPC.Failure) in
-    switch selector {
-    case .space(space.id): return displays
-    case .window(window.id): return windowDisplays
+    case .space(space.id): displays
+    case .window(window.id): windowDisplays
     case .space: throw .queryTargetNotFound
     case .window: throw .queryMembershipUnavailable
     }
-  }, querySpacesForWindow: { id throws(ServiceIPC.Failure) in
-    guard id == window.id else { throw .queryTargetNotFound }
+  }
+}
 
-    return spaces
-  }) { status }
+@Test @MainActor func `routes inventory selectors without registering runs`() throws {
+  let endpoint = temporaryEndpoint()
+  defer { try? FileManager.default.removeItem(at: endpoint.directory) }
+  typealias Fixture = SelectorFixture
+  let display = Fixture.display
+  let window = Fixture.window
+  let space = Fixture.space
+  let server = try Fixture.server(at: endpoint)
   defer { server.stop() }
 
   let displayReply = try ServiceIPC.displayGet(display.id, at: endpoint)
@@ -72,21 +84,21 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   let displaysOnSpace = try ServiceIPC.displayList(onSpace: space.id, at: endpoint)
   let displaysOnWindow = try ServiceIPC.displayList(onWindow: window.id, at: endpoint)
   let spacesForWindow = try ServiceIPC.spaceList(forWindow: window.id, at: endpoint)
-  #expect(displayReply.displayList == displays)
-  #expect(spaceReply.spaceList == spaces)
-  #expect(spacesOnDisplay.spaceList == spaces)
-  #expect(windowReply.windowList == windows)
-  #expect(windowsOnDisplay.windowList == emptyWindows)
-  #expect(windowsOnSpace.windowList == windows)
-  #expect(displaysOnSpace.displayList == displays)
-  #expect(displaysOnWindow.displayList == windowDisplays)
-  #expect(spacesForWindow.spaceList == spaces)
+  #expect(displayReply.displayList == Fixture.displays)
+  #expect(spaceReply.spaceList == Fixture.spaces)
+  #expect(spacesOnDisplay.spaceList == Fixture.spaces)
+  #expect(windowReply.windowList == Fixture.windows)
+  #expect(windowsOnDisplay.windowList == Fixture.emptyWindows)
+  #expect(windowsOnSpace.windowList == Fixture.windows)
+  #expect(displaysOnSpace.displayList == Fixture.displays)
+  #expect(displaysOnWindow.displayList == Fixture.windowDisplays)
+  #expect(spacesForWindow.spaceList == Fixture.spaces)
   for response in [
     displayReply, spaceReply, spacesOnDisplay, windowReply, windowsOnDisplay, windowsOnSpace,
     displaysOnSpace, displaysOnWindow, spacesForWindow,
   ] {
     #expect(response.run == nil)
-    #expect(try ServiceIPC.runStatus(try #require(response.requestID), at: endpoint).error == .runNotFound)
+    #expect(try ServiceIPC.runStatus(#require(response.requestID), at: endpoint).error == .runNotFound)
   }
   #expect(try ServiceIPC.displayGet(1, at: endpoint).error == .queryTargetNotFound)
   #expect(try ServiceIPC.windowList(onSpace: 1, at: endpoint).error == .queryMembershipUnavailable)
@@ -111,7 +123,7 @@ private let status = ServiceIPC.Status(serviceVersion: "4.0.0", configuration: .
   ("window.list-on-space", "spaceID", "displayID"),
 ])
 @MainActor
-func rejectsMalformedInventorySelectors(method: String, selector: String, otherSelector: String) throws {
+func `rejects malformed inventory selectors`(method: String, selector: String, otherSelector: String) throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(at: endpoint, queryDisplay: { _ in
@@ -129,7 +141,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   }, querySpacesForWindow: { _ in
     Issue.record("Invalid request invoked the window membership query")
     return .init(groups: [])
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   let version = ServiceIPC.protocolVersion
@@ -159,7 +171,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(legacyList.error == .invalidRequest)
 }
 
-@Test @MainActor func olderServiceRejectsSelectorsWithoutReturningItsUnfilteredLists() throws {
+@Test @MainActor func `older service rejects selectors without returning its unfiltered lists`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   // Emulate a peer that knows the original inventory methods and ignores extra request fields.
@@ -187,12 +199,13 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func reverseInventorySelectorsRequireExplicitHostCallbacks() throws {
+@Test @MainActor func `reverse inventory selectors require explicit host callbacks`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let server = try ServiceIPC.Server(
     at: endpoint, listDisplays: { .init(displays: []) }, listSpaces: { .init(groups: []) },
-  ) { status }
+    status: { status },
+  )
   defer { server.stop() }
 
   #expect(try ServiceIPC.displayList(at: endpoint).displayList != nil)
@@ -202,7 +215,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try ServiceIPC.spaceList(forWindow: 1, at: endpoint).error == .unsupportedMethod)
 }
 
-@Test @MainActor func inventorySelectorsRejectMismatchedReplyPayloads() throws {
+@Test @MainActor func `inventory selectors reject mismatched reply payloads`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let peer = try testPeer(at: endpoint) { request in
@@ -214,7 +227,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(throws: ServiceIPC.Failure.invalidResponse) { try ServiceIPC.spaceList(forWindow: 1, at: endpoint) }
 }
 
-@Test @MainActor func inventorySelectorsUseBoundedListFrames() throws {
+@Test @MainActor func `inventory selectors use bounded list frames`() throws {
   let endpoint = temporaryEndpoint()
   defer { try? FileManager.default.removeItem(at: endpoint.directory) }
   let row = ServiceIPC.WindowList.Row(
@@ -227,7 +240,7 @@ func rejectsMalformedInventorySelectors(method: String, selector: String, otherS
   #expect(try JSONEncoder().encode(largeList).count > ServiceIPC.Method.windowList.responseLimit)
   let server = try ServiceIPC.Server(at: endpoint, queryWindows: { selector in
     selector == .space(1) ? windows : largeList
-  }) { status }
+  }, status: { status })
   defer { server.stop() }
 
   #expect(try ServiceIPC.windowList(onSpace: 1, at: endpoint).windowList == windows)

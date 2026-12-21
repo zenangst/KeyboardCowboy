@@ -1,0 +1,204 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import Darwin
+import FileSystem
+import MachPortSystem
+import ModifierRemappingFeature
+import Observation
+import OSLog
+import ServiceIPC
+
+@MainActor
+extension ModifierRemapRuntime {
+  static func target(for app: NSRunningApplication?) -> Target? {
+    Target(app)
+  }
+
+  static func matchesTarget(_ target: Target, application: NSRunningApplication?) throws -> Bool {
+    guard let application, !application.isTerminated, application.processIdentifier == target.pid else { return false }
+
+    switch target.identity {
+    case let .undated(original):
+      return !original.isTerminated && original == application
+    case let .launched(date):
+      guard let current = application.launchDate else { throw PostFailure.targetUnavailable }
+
+      return current == date
+    }
+  }
+
+  enum PostFailure: Error { case targetUnavailable, permissionLost, secureInput }
+
+  func scheduleHold() {
+    guard let deadline = input.session.holdDeadline else {
+      timer?.cancel()
+      timer = nil
+      return
+    }
+    guard timer == nil else { return }
+
+    timer = Task { [weak self, clock, epoch] in
+      do { try await clock.sleep(until: epoch.advanced(by: deadline)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+
+      timer = nil
+      guard keyboard.isRemappingTapEnabled else {
+        suspendForDiscontinuity("Modifier remaps stopped because keyboard input is unavailable", code: .tapUnavailable)
+        return
+      }
+
+      if IsSecureEventInputEnabled() {
+        suspendForSecureInput()
+        return
+      }
+
+      do { try send(input.session.advance(to: epoch.duration(to: clock.now))) } catch {
+        pauseAndDrain("Modifier remaps stopped after hold output failed")
+      }
+    }
+  }
+
+  func send(_ events: [ModifierRemapping.Event]) throws {
+    try delivery.send(events, using: submit)
+  }
+
+  func submit(_ event: ModifierRemapping.Event) throws {
+    let poster = poster
+    try input.submit(event) { try Self.post($0, flags: $1, using: poster) }
+  }
+
+  static func post(
+    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
+    proxy: CGEventTapProxy? = nil,
+  ) throws {
+    if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
+    guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
+
+    let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)
+    if let proxy { edge.tapPostEvent(proxy) } else { edge.post(tap: .cgSessionEventTap) }
+  }
+
+  func recoverOutput() -> Bool {
+    do {
+      try delivery.recover(using: submit)
+      return true
+    } catch {
+      log.error("Could not submit modifier cleanup. Press and release physical Left Control if it stays active.")
+      return false
+    }
+  }
+
+  func refreshPhysicalState() {
+    let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
+      CGEventSource.keyState(.hidSystemState, key: $0)
+    })
+    input.reset(held: held, flags: CGEventSource.flagsState(.hidSystemState))
+  }
+
+  func rebaseEscape(streamGap: Bool, retaining arrivingUp: UInt16? = nil) {
+    let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
+      $0 == arrivingUp || CGEventSource.keyState(.hidSystemState, key: $0)
+    })
+    input.arm(
+      held: held,
+      flags: CGEventSource.flagsState(.hidSystemState),
+      at: DispatchTime.now().uptimeNanoseconds,
+      streamGap: streamGap,
+    )
+  }
+
+  @discardableResult
+  func clearEscapePressState() -> Bool {
+    timer?.cancel()
+    timer = nil
+    refreshPhysicalState()
+    _ = input.session.updateRule(nil)
+    return recoverOutput()
+  }
+
+  func finishOrDrain() {
+    updateDrainState()
+    if !wantsTap, !isDraining, !isWorkflowHoldDraining { stopTap() }
+  }
+
+  func updateDrainState() {
+    let hasTap = keyboard.isRemappingTapEnabled
+    isDraining = hasTap && input.session.rule == nil && input.session.awaitsSuppressedRelease
+    isWorkflowHoldDraining = hasTap && !isWorkflowHoldActive && functionInput.awaitsRelease
+  }
+
+  func stopTap() {
+    do {
+      try functionInput.releasePairs(emit: functionEmitter)
+    } catch {
+      workflowHoldStatus = "Could not release a translated key"
+    }
+    isDraining = false
+    isWorkflowHoldDraining = false
+    keyboard.stopRemapping()
+    if !isOptedIn, !isWorkflowHoldActive { removeBoundaryObservers() }
+  }
+
+  func releaseFunctionPairs(from target: Target) {
+    do {
+      try functionInput.releasePairs(includeUntranslated: true) { code, _, flags, _ in
+        guard !host.secureInput() else { return }
+
+        let app = NSRunningApplication(processIdentifier: target.pid)
+        if app == nil, kill(target.pid, 0) == 0 || errno != ESRCH { throw PostFailure.targetUnavailable }
+        guard try Self.matchesTarget(target, application: app) else { return }
+        guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
+
+        try poster.createEvent(keyCode: code, action: .up, flags: flags).postToPid(target.pid)
+      }
+      functionTarget = nil
+    } catch {
+      workflowHoldStatus = "Could not release a translated key in the previous application"
+    }
+  }
+
+  func recoverAndStopTap(_ message: String? = nil, code: TabReason = .notOptedIn) {
+    if let message, isWorkflowHoldActive { cancelTabHold(message, code: code) }
+    let cleanedUp = clearEscapePressState()
+    stopTap()
+    if let message {
+      status = cleanedUp ? message : "Press and release Left Control if it stays active"
+      log.info("\(message, privacy: .public)")
+    }
+  }
+
+  func pauseAndDrain(_ message: String, code: TabReason = .outputFailure) {
+    if isWorkflowHoldActive { cancelTabHold(message, code: code) }
+    status = clearEscapePressState() ? message : "Press and release Left Control if it stays active"
+    finishOrDrain()
+    log.info("\(message, privacy: .public)")
+  }
+
+  func suspendForSecureInput() {
+    keyboard.invalidateQueuedDispatch()
+    reconcileAfterSecureInput = true
+    escapeSuspended = isOptedIn
+    pauseAndDrain("Remapping paused by Secure Event Input", code: .secureInput)
+    scheduleRecovery()
+  }
+
+  func suspendForDiscontinuity(_ message: String, code: TabReason) {
+    keyboard.invalidateQueuedDispatch()
+    escapeSuspended = isOptedIn
+    recoverAndStopTap(message, code: code)
+  }
+
+  func disrupted(_ reason: MachPortSystem.EventTap.Disruption) {
+    functionInput = .init()
+    if quitReply != nil {
+      Task { [weak self] in self?.finishQuit() }
+    } else {
+      needsBindingRefresh = true
+      log.info("Modifier remap tap interrupted: \(String(describing: reason), privacy: .public)")
+      RunDiagnostics.active?.record("remap interrupted")
+      suspendForDiscontinuity("Remapping interrupted; waiting to reconnect", code: .interrupted)
+      scheduleRecovery()
+    }
+  }
+}

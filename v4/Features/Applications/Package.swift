@@ -50,7 +50,7 @@ let package = Package(
         "AppleScriptRuntime",
         "FileSystem",
         "ProcessSystem",
-        "ApplicationsFeature"
+        "ApplicationsFeature",
       ],
       path: "Tests",
     ),

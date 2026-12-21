@@ -10,18 +10,18 @@ import Testing
 import WorkflowRuntime
 
 @MainActor
-@Test func applicationActivationWithoutDocumentHasNoRule() {
+@Test func `application activation without document has no rule`() {
   #expect(ApplicationActivation.rule(in: nil) == nil)
 }
 
 @MainActor
-@Test func applicationActivationPendingReviewHasNoRule() throws {
+@Test func `application activation pending review has no rule`() throws {
   let document = try applicationActivationDocument(requiresActivationReview: true)
   #expect(ApplicationActivation.rule(in: document) == nil)
 }
 
 @MainActor
-@Test func applicationActivationApprovedRouteHasOnlyFrontMostContext() throws {
+@Test func `application activation approved route has only front most context`() throws {
   let document = try applicationActivationDocument(requiresActivationReview: false)
   let rule = try #require(ApplicationActivation.rule(in: document))
 
@@ -37,7 +37,7 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
   try file.setWindowFocus(
     at: .init(configurationID: "fixture", groupID: "focus", workflowID: "window-stack"),
     commandID: "stack-command",
-    kind: kind
+    kind: kind,
   )
   file.requiresActivationReview = false
   let runner = ServiceRunner { Issue.record("Unexpected editor launch") }
@@ -49,7 +49,8 @@ func `saved stage focus rejects nonmanual runs`(_ kind: Command.WindowFocus.Kind
   ]
   for origin in origins {
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-      try await runner.run("window-stack", origin: origin) }
+      try await runner.run("window-stack", origin: origin)
+    }
   }
 }
 
@@ -104,10 +105,146 @@ private final class LaunchingApplication: NSRunningApplication, @unchecked Senda
   "replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity",
 ])
 func `approved companion rejects stale launches without startup replay or repeat launch`(
-  _ scenario: String
+  _ scenario: String,
 ) async throws {
   let foreground = LaunchingApplication()
   let triggerID = try #require(foreground.bundleIdentifier)
+  let file = try makeApplicationActivationFile(triggerID: triggerID)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let approved = try await makeApplicationActivationApproved(triggerID: triggerID, file: file)
+  let fixture = CompanionLaunch(scenario: scenario, foreground: foreground, triggerID: triggerID)
+  try await fixture.run(approved)
+}
+
+@MainActor private final class CompanionLaunch {
+  let scenario: String
+  let foreground: LaunchingApplication
+  let triggerID: String
+  var running: LaunchingApplication
+  var receive: (@MainActor (ApplicationTriggers.Change) -> Void)?
+  var currentForeground: NSRunningApplication?
+  var lookups = 0
+  var launches: [Command.Application] = []
+  var alreadyRunning = false
+  var outcomes: [ServiceIPC.RunOutcome] = []
+  var dispatches = 0
+  init(scenario: String, foreground: LaunchingApplication, triggerID: String) {
+    self.scenario = scenario
+    self.foreground = foreground
+    self.triggerID = triggerID
+    running = foreground
+  }
+
+  func run(_ approved: ConfigurationDocument) async throws {
+    let activation = ApplicationActivation(source: .init(
+      snapshot: { [self] in .init(runningBundleIdentifiers: [triggerID], frontmostBundleIdentifier: nil) },
+      observe: { [self] handler in receive = handler; return AnyCancellable {} },
+    ), frontmost: { [self] in currentForeground }, running: { [self] bundle in
+      #expect(bundle == triggerID)
+      lookups += 1
+      return [running]
+    })
+    defer { activation.stop() }
+    let runner = ServiceRunner(frontmostApplication: { [self] in currentForeground },
+                               openSavedApplication: { [self] command in
+                                 if alreadyRunning, command.modifiers.contains(.onlyIfNotRunning) { return false }
+
+                                 launches.append(command)
+                                 alreadyRunning = true
+                                 return true
+                               }, openEditor: { Issue.record("Unexpected editor launch") })
+    defer { runner.stop() }
+    runner.loadConfiguration(approved)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("companion", origin: .applicationTrigger(bundleIdentifier: triggerID, context: "closed"))
+    }
+    activation.replace(from: approved) { [self] match, isCurrent in
+      dispatches += 1
+      if scenario == "replacedBeforeEffect" { running = LaunchingApplication() }
+      do {
+        try await outcomes.append(runner.run(
+          match.workflowID, origin: .applicationTrigger(
+            bundleIdentifier: match.bundleIdentifier,
+            context: match.context.rawValue,
+          ),
+          activationIsCurrent: isCurrent,
+        ))
+      } catch { Issue.record(error) }
+    }
+    try await verifyDelivery()
+  }
+
+  private func verifyDelivery() async throws {
+    let emit = try #require(receive)
+    emit(.runningApplications([triggerID]))
+    #expect(outcomes.isEmpty)
+    emit(.runningApplications([]))
+    let observed = ApplicationTriggers.Change.observedRunningApplications([foreground])
+    emitObservation(emit, observed: observed)
+    try verifyObservationLookup(emit)
+    if scenario == "terminated" || scenario == "replaced" {
+      if scenario == "terminated" { foreground.didExit = true } else { running = LaunchingApplication() }
+      let deadline = ContinuousClock.now + .seconds(1)
+      while lookups < 2, ContinuousClock.now < deadline { await Task.yield() }
+      #expect(lookups == 2)
+      #expect(dispatches == 0)
+      #expect(launches.isEmpty)
+      return
+    }
+    func awaitOutcomes(_ count: Int) async {
+      let deadline = ContinuousClock.now + .seconds(1)
+      while outcomes.count < count, ContinuousClock.now < deadline { await Task.yield() }
+    }
+    await awaitOutcomes(1)
+    if scenario == "replacedBeforeEffect" {
+      #expect(outcomes == [.noOp])
+      #expect(launches.isEmpty)
+      return
+    }
+    #expect(outcomes == [.succeeded])
+    #expect(dispatches == 1)
+    #expect(launches.first?.application.bundleIdentifier == "com.apple.calculator")
+    #expect(launches.first?.modifiers == [.background, .hidden, .onlyIfNotRunning])
+
+    currentForeground = foreground
+    emit(.frontmostApplication(triggerID))
+    await awaitOutcomes(2)
+    #expect(outcomes == [.succeeded, .noOp])
+    #expect(launches.count == 1)
+  }
+
+  private func verifyObservationLookup(_ emit: @MainActor (ApplicationTriggers.Change) -> Void) throws {
+    if ["replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity"].contains(scenario) {
+      // A rejected observation must not occupy the pending slot, even for one actor turn.
+      let before = lookups
+      emit(.runningApplications([]))
+      emit(.observedRunningApplications([running]))
+      try #require(lookups == before + 1)
+    } else {
+      try #require(lookups == 1)
+    }
+  }
+
+  private func emitObservation(
+    _ emit: @MainActor (ApplicationTriggers.Change) -> Void, observed: ApplicationTriggers.Change,
+  ) {
+    switch scenario {
+    case "replacedBeforeDelivery":
+      running = LaunchingApplication()
+      emit(observed)
+    case "ambiguousAtObservation":
+      emit(.observedRunningApplications([foreground, LaunchingApplication()]))
+    case "missingIdentity":
+      emit(.runningApplications([triggerID]))
+    default:
+      emit(observed)
+    }
+  }
+}
+
+@MainActor private func makeApplicationActivationFile(
+  triggerID: String,
+) throws -> URL {
   let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   let json = #"""
   [{"id":"config","name":"Test","userModes":[{"id":"mode","name":"Mode","isEnabled":true}],"groups":[{"id":"group",\#
@@ -125,7 +262,13 @@ func `approved companion rejects stale launches without startup replay or repeat
   ]}]}]
   """#
   try Data(json.utf8).write(to: file, options: .withoutOverwriting)
-  defer { try? FileManager.default.removeItem(at: file) }
+  return file
+}
+
+@MainActor private func makeApplicationActivationApproved(
+  triggerID: String,
+  file: URL,
+) async throws -> ConfigurationDocument {
   let draft = try await ConfigurationWriter.prepareLegacyImport(from: file)
   #expect(ApplicationActivation.rule(in: draft.document) == nil)
   var native = try #require(draft.document.file)
@@ -138,103 +281,7 @@ func `approved companion rejects stale launches without startup replay or repeat
   let withoutArchive = try ConfigurationReader.parse(JSONEncoder().encode(native))
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: withoutArchive).document
   #expect(ApplicationActivation.rule(in: approved)?.contexts == [.launched, .frontMost])
-
-  var receive: (@MainActor (ApplicationTriggers.Change) -> Void)?
-  var currentForeground: NSRunningApplication?
-  var running = foreground
-  var lookups = 0
-  let activation = ApplicationActivation(source: .init(
-    snapshot: { .init(runningBundleIdentifiers: [triggerID], frontmostBundleIdentifier: nil) },
-    observe: { receive = $0; return AnyCancellable {} },
-  ), frontmost: { currentForeground }, running: { bundle in
-    #expect(bundle == triggerID)
-    lookups += 1
-    return [running]
-  })
-  defer { activation.stop() }
-  var launches: [Command.Application] = []
-  var alreadyRunning = false
-  let runner = ServiceRunner(frontmostApplication: { currentForeground }, openSavedApplication: { command in
-    if alreadyRunning, command.modifiers.contains(.onlyIfNotRunning) { return false }
-
-    launches.append(command)
-    alreadyRunning = true
-    return true
-  }, openEditor: { Issue.record("Unexpected editor launch") })
-  defer { runner.stop() }
-  runner.loadConfiguration(approved)
-  await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-    try await runner.run("companion", origin: .applicationTrigger(bundleIdentifier: triggerID, context: "closed"))
-  }
-  var outcomes: [ServiceIPC.RunOutcome] = []
-  var dispatches = 0
-  activation.replace(from: approved) { match, isCurrent in
-    dispatches += 1
-    if scenario == "replacedBeforeEffect" { running = LaunchingApplication() }
-    do {
-      try await outcomes.append(runner.run(
-        match.workflowID, origin: .applicationTrigger(
-          bundleIdentifier: match.bundleIdentifier,
-          context: match.context.rawValue
-        ),
-        activationIsCurrent: isCurrent,
-      ))
-    } catch { Issue.record(error) }
-  }
-  let emit = try #require(receive)
-  emit(.runningApplications([triggerID]))
-  #expect(outcomes.isEmpty)
-  emit(.runningApplications([]))
-  let observed = ApplicationTriggers.Change.observedRunningApplications([foreground])
-  switch scenario {
-  case "replacedBeforeDelivery":
-    running = LaunchingApplication()
-    emit(observed)
-  case "ambiguousAtObservation":
-    emit(.observedRunningApplications([foreground, LaunchingApplication()]))
-  case "missingIdentity":
-    emit(.runningApplications([triggerID]))
-  default:
-    emit(observed)
-  }
-  if ["replacedBeforeDelivery", "ambiguousAtObservation", "missingIdentity"].contains(scenario) {
-    // A rejected observation must not occupy the pending slot, even for one actor turn.
-    let before = lookups
-    emit(.runningApplications([]))
-    emit(.observedRunningApplications([running]))
-    try #require(lookups == before + 1)
-  } else {
-    try #require(lookups == 1)
-  }
-  if scenario == "terminated" || scenario == "replaced" {
-    if scenario == "terminated" { foreground.didExit = true } else { running = LaunchingApplication() }
-    let deadline = ContinuousClock.now + .seconds(1)
-    while lookups < 2, ContinuousClock.now < deadline { await Task.yield() }
-    #expect(lookups == 2)
-    #expect(dispatches == 0)
-    #expect(launches.isEmpty)
-    return
-  }
-  func awaitOutcomes(_ count: Int) async {
-    let deadline = ContinuousClock.now + .seconds(1)
-    while outcomes.count < count, ContinuousClock.now < deadline { await Task.yield() }
-  }
-  await awaitOutcomes(1)
-  if scenario == "replacedBeforeEffect" {
-    #expect(outcomes == [.noOp])
-    #expect(launches.isEmpty)
-    return
-  }
-  #expect(outcomes == [.succeeded])
-  #expect(dispatches == 1)
-  #expect(launches.first?.application.bundleIdentifier == "com.apple.calculator")
-  #expect(launches.first?.modifiers == [.background, .hidden, .onlyIfNotRunning])
-
-  currentForeground = foreground
-  emit(.frontmostApplication(triggerID))
-  await awaitOutcomes(2)
-  #expect(outcomes == [.succeeded, .noOp])
-  #expect(launches.count == 1)
+  return approved
 }
 
 private func applicationActivationDocument(requiresActivationReview: Bool) throws -> ConfigurationDocument {

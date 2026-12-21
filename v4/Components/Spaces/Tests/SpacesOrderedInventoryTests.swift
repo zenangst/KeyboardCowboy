@@ -35,7 +35,7 @@ private func displaySample(
   })
 }
 
-@Test func orderedInventoryUsesEachNativeOrderAndIncludesFullscreenSpaces() {
+@Test func `ordered inventory uses each native order and includes fullscreen spaces`() {
   var calls: [String] = []
   let snapshot = Spaces.orderedInventory(
     readDisplayIdentifiers: {
@@ -63,7 +63,7 @@ private func displaySample(
   #expect(snapshot.spaceIDs == [42, UInt64.max, 5, 200])
 }
 
-@Test func relativeInventoryBracketsOneOrderedSnapshotWithGlobalSignals() {
+@Test func `relative inventory brackets one ordered snapshot with global signals`() {
   var calls: [String] = []
   let rows = relativeSpaceRows()
   let snapshot = Spaces.relativeInventory(
@@ -103,7 +103,7 @@ private func displaySample(
   #expect(snapshot.spaceID == UInt64.max)
 }
 
-@Test func relativeInventoryKeepsVerifiedOrderWhenAnAnchorChangesOrDisappears() {
+@Test func `relative inventory keeps verified order when an anchor changes or disappears`() {
   let rows = relativeSpaceRows()
   let ordered = Spaces.orderedInventory(readDisplayIdentifiers: { displayIdentifiers },
                                         readOnlineDisplayIdentities: { displaySample() },
@@ -129,7 +129,7 @@ private func displaySample(
   }
 }
 
-@Test func relativeInventoryCanVerifyAnchorsWithoutVerifiedOrder() {
+@Test func `relative inventory can verify anchors without verified order`() {
   let rows = relativeSpaceRows()
   let snapshot = Spaces.relativeInventory(
     readDisplayIdentifier: { secondDisplay.uuidString },
@@ -152,7 +152,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   return rows
 }
 
-@Test func orderedInventoryRequiresUniqueOnlineIDForEachNativeDisplay() {
+@Test func `ordered inventory requires unique online ID for each native display`() {
   let duplicateUUID = Spaces.Display(id: 55, uuid: firstDisplay, frame: .zero)
   let duplicateID = Spaces.Display(id: 11, uuid: nil, frame: .zero)
   let candidates: [[Spaces.Display]?] = [nil, [onlineDisplays[0]], onlineDisplays + [duplicateUUID],
@@ -175,7 +175,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   }
 }
 
-@Test func orderedInventoryRejectsDuplicateAndNonpositiveSpaceIDs() {
+@Test func `ordered inventory rejects duplicate and nonpositive space IDs`() {
   for id in [42, 0, -1] {
     let rows = spaceRows(secondDesktopID: id)
     let snapshot = Spaces.orderedInventory(readDisplayIdentifiers: { displayIdentifiers },
@@ -186,7 +186,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   }
 }
 
-@Test func orderedInventoryRejectsOnlyTheOrderThatChanged() {
+@Test func `ordered inventory rejects only the order that changed`() {
   var nativeDisplayReads = [displayIdentifiers, Array(displayIdentifiers.reversed())].makeIterator()
   let changedDisplays = Spaces.orderedInventory(
     readDisplayIdentifiers: { nativeDisplayReads.next() },
@@ -209,7 +209,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   #expect(changedSpaces.inventory.spaceGroups?.map(\.displayID) == [11, 33])
 }
 
-@Test func orderedInventoryRejectsDisplayReconnectWithTheSameNativeUUID() {
+@Test func `ordered inventory rejects display reconnect with the same native UUID`() {
   let reconnected = [onlineDisplays[0], Spaces.Display(id: 55, uuid: secondDisplay, frame: .zero)]
   var samples = [displaySample(), displaySample(reconnected)].makeIterator()
   let changed = Spaces.orderedInventory(
@@ -232,7 +232,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   #expect(inventoryMismatch.spaceIDs == [42, UInt64.max, 5, 200])
 }
 
-@Test func orderedInventoryRejectsPartialOrEmptyNativeOrderWithEligibleDisplays() {
+@Test func `ordered inventory rejects partial or empty native order with eligible displays`() {
   for identifiers in [[firstDisplay.uuidString], []] {
     let snapshot = Spaces.orderedInventory(
       readDisplayIdentifiers: { identifiers },
@@ -245,7 +245,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   }
 }
 
-@Test func orderedInventoryAllowsOmittingAnExplicitlyVerifiedMirrorFollower() {
+@Test func `ordered inventory allows omitting an explicitly verified mirror follower`() {
   let snapshot = Spaces.orderedInventory(
     readDisplayIdentifiers: { [firstDisplay.uuidString] },
     readOnlineDisplayIdentities: { displaySample(mirrors: [33: 11]) },
@@ -267,7 +267,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
   #expect(changed.spaceIDs == [42, UInt64.max, 5, 200])
 }
 
-@Test func orderedInventoryDistinguishesEmptyOrderFromUnavailableOrder() {
+@Test func `ordered inventory distinguishes empty order from unavailable order`() {
   let empty = Spaces.orderedInventory(readDisplayIdentifiers: { [] },
                                       readOnlineDisplayIdentities: { [:] }, readSpaceRows: { [] },
                                       readInventory: { inventory(displays: [], rows: []) })
@@ -284,7 +284,7 @@ private func relativeSpaceRows() -> [[String: Any]] {
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion != 27))
-@MainActor func orderedInventoryIsUnavailableOnUnsupportedSystems() {
+@MainActor func `ordered inventory is unavailable on unsupported systems`() {
   let snapshot = Spaces.orderedInventory()
   #expect(snapshot.displayIDs == nil)
   #expect(snapshot.spaceIDs == nil)

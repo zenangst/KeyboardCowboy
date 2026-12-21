@@ -36,13 +36,13 @@ public extension WindowManagement {
       displays: displays,
       padding: padding,
       mode: mode,
-      minimumSize: minimumSize
+      minimumSize: minimumSize,
     )
     return try await placeFocusedWindow(
       in: processIdentifier,
       using: accessibility,
       expectedWindowID: expectedWindowID,
-      requestedFrame: anchor.requestedFrame
+      requestedFrame: anchor.requestedFrame,
     )
   }
 
@@ -62,7 +62,7 @@ public extension WindowManagement {
       displays: displays,
       padding: padding,
       mode: point == nil ? .nearest : .cycle,
-      minimumSize: minimumSize
+      minimumSize: minimumSize,
     )
     let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
     guard let result = try await placeIdentifiedFocusedWindow(
@@ -71,18 +71,18 @@ public extension WindowManagement {
       expectedWindowID: expectedWindowID,
       request: { id, original, onScreen in
         let previous = point?.band(
-          in: pid,
-          launchDate: launchDate,
+          in: (pid, launchDate),
           id: id,
           direction: direction,
           current: original,
-          onScreen: onScreen
+          onScreen: onScreen,
         )
         return anchor.requestedFrame(
           for: original,
-          continuingFrom: previous
-        ).map(PlacementRequest.place)
-      }
+          continuingFrom: previous,
+        )
+        .map(PlacementRequest.place)
+      },
     ) else { return nil }
     guard let launchDate, NSRunningApplication(processIdentifier: pid)?.launchDate == launchDate else {
       return (result.frame, nil)
@@ -94,7 +94,7 @@ public extension WindowManagement {
       id: result.id,
       direction: direction,
       requested: result.frame.requested,
-      observed: result.frame.observed
+      observed: result.frame.observed,
     ))
   }
 }

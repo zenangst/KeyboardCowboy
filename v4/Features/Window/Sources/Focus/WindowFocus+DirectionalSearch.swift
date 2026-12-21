@@ -78,53 +78,71 @@ public extension WindowFocus {
       let bounds = candidates.dropFirst().reduce(first.frame) { $0.union($1.frame) }
       guard valid(bounds), (bounds.maxX + spacing).isFinite, (bounds.maxY + spacing).isFinite else { return nil }
 
-      let frame = anchor.frame
-      var probe = initialProbe(from: frame, direction: direction)
-      let tiling = displays.contains(where: { $0.intersects(probe) }) ? tiling : nil
-      switch tiling {
-      case .topLeft: probe.origin.x = frame.minX + spacing
-      case .topRight: probe.origin.x = frame.maxX - spacing - side
-      default: break
-      }
-
-      let initialDirection = direction
-      var direction = initialDirection
-      var visited = Set<Probe>()
-      let deadzones = deadzones(in: mainDisplayFrame, spacing: deadzoneSpacing ?? spacing)
-      for _ in 0 ..< maxProbes {
-        try Task.checkCancellation()
-        probe.origin = direction.advance(probe.origin, by: side)
-        guard valid(probe), direction.isInRange(probe, bounds: bounds, spacing: spacing),
-              visited.insert(.init(x: probe.minX, y: probe.minY, direction: direction)).inserted else { break }
-
-        let point = CGPoint(x: probe.midX, y: probe.midY)
-        // The source ray can leave all displays when their edges are offset.
-        // Do not hit-test there; the handoff ranks and resolves targets by ID.
-        if let sourceDisplay, !sourceDisplay.contains(point) { break }
-        let inDeadzone = deadzones.contains { $0.contains(point) }
-        let eligible = inDeadzone ? candidates.filter {
-          direction.accepts($0.frame, relativeTo: frame) && probe.intersects($0.frame)
-        } : candidates
-        // A clipped window can extend the search bounds past the display.
-        // An off-display point is a miss, not an Accessibility hit-test error.
-        if !eligible.isEmpty, displays.contains(where: { $0.contains(point) }) {
-          let hit = try hitAt(point)
-          try Task.checkCancellation()
-          if let hit, eligible.contains(where: {
-            $0.id == hit && (sourceDisplay == nil || display(containing: $0.frame, among: displays) == sourceDisplay)
-          }) {
-            return .init(windowID: hit, direction: direction, branch: inDeadzone ? .constrainedHit : .directHit)
-          }
-        }
-
-        guard let display = displays.first(where: { $0.intersects(probe) }) else { break }
-
-        if let tiling, direction.isPastEdge(probe, of: display) { direction = tiling.reroute(direction) }
-      }
+      let scan = Scan(frame: anchor.frame, candidates: candidates, bounds: bounds, displays: displays,
+                      sourceDisplay: sourceDisplay, spacing: spacing,
+                      deadzones: deadzones(in: mainDisplayFrame, spacing: deadzoneSpacing ?? spacing))
+      if let match = try scan.resolve(direction, tiling: tiling, maxProbes: maxProbes, hitAt: hitAt) { return match }
       guard let resolveAXIdentity else { return nil }
 
-      return try displayCenterFallback(from: anchor, candidates: candidates, direction: initialDirection,
+      return try displayCenterFallback(from: anchor, candidates: candidates, direction: direction,
                                        displays: displays, resolveAXIdentity: resolveAXIdentity)
+    }
+
+    private struct Scan {
+      let frame: CGRect
+      let candidates: [Window]
+      let bounds: CGRect
+      let displays: [CGRect]
+      let sourceDisplay: CGRect?
+      let spacing: CGFloat
+      let deadzones: [CGRect]
+
+      func resolve(
+        _ direction: Direction, tiling: Tiling?, maxProbes: Int, hitAt: (CGPoint) throws -> CGWindowID?,
+      ) throws -> Match? {
+        var probe = initialProbe(from: frame, direction: direction)
+        let tiling = displays.contains(where: { $0.intersects(probe) }) ? tiling : nil
+        switch tiling {
+        case .topLeft: probe.origin.x = frame.minX + spacing
+        case .topRight: probe.origin.x = frame.maxX - spacing - side
+        default: break
+        }
+
+        let initialDirection = direction
+        var direction = initialDirection
+        var visited = Set<Probe>()
+        for _ in 0 ..< maxProbes {
+          try Task.checkCancellation()
+          probe.origin = direction.advance(probe.origin, by: side)
+          guard valid(probe), direction.isInRange(probe, bounds: bounds, spacing: spacing),
+                visited.insert(.init(x: probe.minX, y: probe.minY, direction: direction)).inserted else { break }
+
+          let point = CGPoint(x: probe.midX, y: probe.midY)
+          // The source ray can leave all displays when their edges are offset.
+          // Do not hit-test there; the handoff ranks and resolves targets by ID.
+          if let sourceDisplay, !sourceDisplay.contains(point) { break }
+          let inDeadzone = deadzones.contains { $0.contains(point) }
+          let eligible = inDeadzone ? candidates.filter {
+            direction.accepts($0.frame, relativeTo: frame) && probe.intersects($0.frame)
+          } : candidates
+          // A clipped window can extend the search bounds past the display.
+          // An off-display point is a miss, not an Accessibility hit-test error.
+          if !eligible.isEmpty, displays.contains(where: { $0.contains(point) }) {
+            let hit = try hitAt(point)
+            try Task.checkCancellation()
+            if let hit, eligible.contains(where: {
+              $0.id == hit && (sourceDisplay == nil || display(containing: $0.frame, among: displays) == sourceDisplay)
+            }) {
+              return .init(windowID: hit, direction: direction, branch: inDeadzone ? .constrainedHit : .directHit)
+            }
+          }
+
+          guard let display = displays.first(where: { $0.intersects(probe) }) else { break }
+
+          if let tiling, direction.isPastEdge(probe, of: display) { direction = tiling.reroute(direction) }
+        }
+        return nil
+      }
     }
 
     private static let side: CGFloat = 50
@@ -136,7 +154,7 @@ public extension WindowFocus {
     }
 
     private static func initialProbe(from frame: CGRect, direction: Direction) -> CGRect {
-      let origin: CGPoint = switch direction {
+      let origin = switch direction {
       case .left: CGPoint(x: frame.minX - side, y: frame.minY)
       case .right: CGPoint(x: frame.maxX + side, y: frame.minY)
       case .up: CGPoint(x: frame.midX + side, y: frame.minY - side / 2)

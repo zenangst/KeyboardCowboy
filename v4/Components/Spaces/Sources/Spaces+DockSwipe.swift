@@ -77,7 +77,7 @@ public enum Spaces {
     return Swipe(phases: phases)
   }
 
-  // Experimental macOS 27 wire format. See noswoosh and iss for the reverse-engineering background.
+  /// Experimental macOS 27 wire format. See noswoosh and iss for the reverse-engineering background.
   enum Phase: UInt32, CaseIterable {
     case began = 1, changed = 2, ended = 4
   }
@@ -116,7 +116,7 @@ public enum Spaces {
     return sequence
   }
 
-  // Serialized CGEvent field 4205 wraps a packed LE IOHID queue record.
+  /// Serialized CGEvent field 4205 wraps a packed LE IOHID queue record.
   static func record(phase: Phase, sign: Double, timestamp: UInt64, travel: SwipeTravel = .standard) -> Data {
     let ended = phase == .ended
     var bytes = Data([0, ended ? 96 : 68, 0x10, 0x6D])

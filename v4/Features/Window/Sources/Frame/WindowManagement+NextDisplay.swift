@@ -30,7 +30,7 @@ public extension WindowManagement {
         in: processIdentifier,
         using: accessibility,
         expectedWindowID: expectedWindowID,
-        requestedFrame: operation.requestedFrame
+        requestedFrame: operation.requestedFrame,
       )
     }
     return try await accessibility.withApplication(processIdentifier: processIdentifier) { session in

@@ -2,7 +2,7 @@ import AppKit
 import Testing
 
 @MainActor
-@Test func appKitControlRoleMappings() {
+@Test func `app kit control role mappings`() {
   _ = NSApplication.shared
   // Use stock controls without assigning roles or depending on localized descriptions.
   let outline = NSOutlineView()

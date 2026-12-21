@@ -18,7 +18,7 @@ public extension Mouse {
   ) throws -> Bool {
     guard pid > 0, pid != getpid(), point.x.isFinite, point.y.isFinite else { return false }
 
-    return try postClick(kind, at: point, canPost: {
+    return try postClick((kind, point), canPost: {
       AXIsProcessTrusted() && CGPreflightPostEventAccess() && !IsSecureEventInputEnabled()
     }, stillVerified: stillVerified, makeEvent: { type, point, button in
       CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
@@ -26,14 +26,14 @@ public extension Mouse {
   }
 
   internal static func postClick(
-    _ kind: ClickKind, at point: CGPoint, canPost: () -> Bool, stillVerified: () throws -> Bool,
+    _ click: (kind: ClickKind, point: CGPoint), canPost: () -> Bool, stillVerified: () throws -> Bool,
     makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?,
     send: (CGEvent) -> Void,
   ) throws -> Bool {
     try Task.checkCancellation()
     guard canPost() else { throw PostingError.eventPostingUnavailable }
 
-    let (down, up) = try makeClickPair(kind, at: point, makeEvent: makeEvent)
+    let (down, up) = try makeClickPair(click.kind, at: click.point, makeEvent: makeEvent)
     guard try stillVerified() else { return false }
 
     // After mouse-down, send its matching up even if cancellation arrives.
@@ -49,8 +49,7 @@ public extension Mouse {
   @discardableResult
   static func post(_ kind: ClickKind, at point: CGPoint) async throws -> Bool {
     let source = CGEventSource(stateID: .hidSystemState)
-    return try await post(
-      kind, at: point,
+    return try await PointerPoster(
       pointer: { CGEvent(source: nil)?.location },
       canPost: CGPreflightPostEventAccess,
       makeEvent: { type, point, button in
@@ -58,32 +57,33 @@ public extension Mouse {
       },
       send: { $0.post(tap: $1) },
       wait: { try await Task.sleep(for: $0) },
-    )
+    ).post(kind, at: point)
   }
 
-  @MainActor
-  internal static func post(
-    _ kind: ClickKind, at point: CGPoint,
-    pointer: () -> CGPoint?, canPost: () -> Bool,
-    makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?,
-    send: (CGEvent, CGEventTapLocation) -> Void,
-    wait: (Duration) async throws -> Void,
-  ) async throws -> Bool {
-    try Task.checkCancellation()
-    guard let original = pointer() else { return false }
-    guard canPost() else { throw PostingError.eventPostingUnavailable }
+  @MainActor internal struct PointerPoster {
+    let pointer: () -> CGPoint?
+    let canPost: () -> Bool
+    let makeEvent: (CGEventType, CGPoint, CGMouseButton) -> CGEvent?
+    let send: (CGEvent, CGEventTapLocation) -> Void
+    let wait: (Duration) async throws -> Void
 
-    let (down, up) = try makeClickPair(kind, at: point, makeEvent: makeEvent)
-    guard let restore = makeEvent(.mouseMoved, original, .left) else { throw PostingError.eventCreationFailed }
+    func post(_ kind: ClickKind, at point: CGPoint) async throws -> Bool {
+      try Task.checkCancellation()
+      guard let original = pointer() else { return false }
+      guard canPost() else { throw PostingError.eventPostingUnavailable }
 
-    restore.flags = []
+      let (down, up) = try makeClickPair(kind, at: point, makeEvent: makeEvent)
+      guard let restore = makeEvent(.mouseMoved, original, .left) else { throw PostingError.eventCreationFailed }
 
-    try Task.checkCancellation()
-    send(down, .cghidEventTap)
-    defer { send(restore, .cghidEventTap) }
-    send(up, .cghidEventTap)
-    try await wait(.milliseconds(50))
-    return true
+      restore.flags = []
+
+      try Task.checkCancellation()
+      send(down, .cghidEventTap)
+      defer { send(restore, .cghidEventTap) }
+      send(up, .cghidEventTap)
+      try await wait(.milliseconds(50))
+      return true
+    }
   }
 
   private static func makeClickPair(

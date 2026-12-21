@@ -16,16 +16,17 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
   return try #require(document.configurations.first?.groups.first?.workflows.first)
 }
 
-@Test func shortcutWorkflowOutputUsesV3Formatting() {
+@Test func `shortcut workflow output uses V 3 formatting`() {
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: "\n🧪 result \n\n") == "Probe 🧪 result ")
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: "") == "Probe ")
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: nil) == "Probe")
 }
 
-@Test @MainActor func savedShortcutOutputReachesLaterTextStep() async throws {
+@Test @MainActor func `saved shortcut output reaches later text step`() async throws {
   let workflow = try loadWorkflowFixture("SavedShortcutOutputWorkflow.json")
-  guard case .steps(let supported) = workflow.executionSupport, supported.count == 2,
-        case .shortcut(let shortcut) = supported[0], case .text(let text) = supported[1] else {
+  guard case let .steps(supported) = workflow.executionSupport, supported.count == 2,
+        case let .shortcut(shortcut) = supported[0], case let .text(text) = supported[1]
+  else {
     Issue.record("Expected a saved shortcut followed by Text")
     return
   }
@@ -45,15 +46,16 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
   }
   let result = try await executor.run(
     request,
-    from: .init(snapshot: "", variables: ["other": "not recursively expanded"])
+    from: .init(snapshot: "", variables: ["other": "not recursively expanded"]),
   )
   #expect(result.context.snapshot == "[Shortcut result: 🧪 $other]")
 }
 
-@Test @MainActor func savedShortcutOutputReachesLaterOpenStep() async throws {
+@Test @MainActor func `saved shortcut output reaches later open step`() async throws {
   let workflow = try loadWorkflowFixture("SavedShortcutOutputOpenWorkflow.json")
-  guard case .steps(let supported) = workflow.executionSupport, supported.count == 2,
-        case .shortcut(let shortcut) = supported[0], case .open(let open) = supported[1] else {
+  guard case let .steps(supported) = workflow.executionSupport, supported.count == 2,
+        case let .shortcut(shortcut) = supported[0], case let .open(open) = supported[1]
+  else {
     Issue.record("Expected a saved shortcut followed by Open")
     return
   }
@@ -81,7 +83,7 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
   ])
 }
 
-@Test func savedOpenResolvesLocalPathsAndUsesThePathWhenUnnamed() throws {
+@Test func `saved open resolves local paths and uses the path when unnamed`() throws {
   let command = Command.Open(path: "$base/$file", meta: .init(name: ""))
   let result = try ServiceWorkflowValues.resolve(command, variables: ["base": "/tmp", "file": "a file.txt"])
   #expect(result.url.isFileURL && result.url.path == "/tmp/a file.txt")
@@ -92,13 +94,13 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
   "custom:payload", "file://remote.example/tmp/file", "https:/missing-host", "relative/file", "https://example.com/\0",
   String(repeating: "/", count: 16385),
 ])
-func savedOpenRejectsInvalidResolvedDestinations(_ value: String) {
+func `saved open rejects invalid resolved destinations`(_ value: String) {
   #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
     try ServiceWorkflowValues.resolve(Command.Open(path: "$value"), variables: ["value": value])
   }
 }
 
-@Test func savedTextExpansionKeepsModesActionsAndUnknownPlaceholders() throws {
+@Test func `saved text expansion keeps modes actions and unknown placeholders`() throws {
   let text = Command.Text.Insertion(input: "$name / $names / $unknown / $name", mode: .paste, actions: [.insertEnter])
   let expanded = try ServiceWorkflowValues.resolve(text, variables: ["name": "one", "names": "many", "": "ignored"])
   #expect(expanded.input == "one / many / $unknown / one")
@@ -114,7 +116,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(!resolved.permitsKeyboardInsertion)
 }
 
-@Test func savedTextExpansionEnforcesLimitsBeforeInsertion() throws {
+@Test func `saved text expansion enforces limits before insertion`() {
   let typing = Command.Text.Insertion(input: "$value", mode: .typing)
   let paste = Command.Text.Insertion(input: "$value$value", mode: .paste)
   #expect(throws: ServiceWorkflowValues.Failure.invalidText) {
@@ -128,7 +130,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   }
 }
 
-@Test func savedTextUsesCapturedSelectionAndFilePathBeforeRuntimeValues() throws {
+@Test func `saved text uses captured selection and file path before runtime values`() throws {
   let template = Command.Text.Insertion(input: "$SELECTED_TEXT\n$FILEPATH\n$result")
   let variables = ServiceWorkflowValues.inputVariables(
     ["SELECTED_TEXT": "not the snapshot", "result": "from earlier step"],
@@ -138,11 +140,11 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
     "selected $result\n/tmp/a file.txt\nfrom earlier step")
 }
 
-@Test func repeatedSelectionInAnInstantTemplateIsLiteralAndDoesNotSubmit() throws {
+@Test func `repeated selection in an instant template is literal and does not submit`() throws {
   let template = Command.Text.Insertion(input: "$SELECTED_TEXT_Suffix\n$SELECTED_TEXT()")
   let resolved = try ServiceWorkflowValues.resolve(
     template,
-    variables: ["SELECTED_TEXT": "A$other", "other": "expanded"]
+    variables: ["SELECTED_TEXT": "A$other", "other": "expanded"],
   )
   #expect(resolved.input == "A$other_Suffix\nA$other()")
   #expect(resolved.mode == .instant && resolved.actions.isEmpty)
@@ -157,13 +159,13 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(selected == [
     "FILEPATH": "/tmp/folder/a file.png",
     "FILENAME": "a file",
-    "CURRENT_WORKING_DIRECTORY": "/tmp/folder"
+    "CURRENT_WORKING_DIRECTORY": "/tmp/folder",
   ])
   let missing = ServiceWorkflowContext.documentVariables(folder, references: references) { nil }
   #expect(missing == ["CURRENT_WORKING_DIRECTORY": "/tmp/folder"])
 }
 
-@Test func focusedDocumentPathAcceptsOnlyLocalFiles() {
+@Test func `focused document path accepts only local files`() {
   func capture(_ value: String) -> [String: String] {
     ServiceWorkflowContext.documentVariables(value, references: [.filePath])
   }
@@ -174,7 +176,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(capture("relative/file").isEmpty)
 }
 
-@Test func savedDocumentVariablesUseTheLongestNameAndDecodeFileComponents() throws {
+@Test func `saved document variables use the longest name and decode file components`() throws {
   let template = Command.Text
     .Insertion(input: "$FILE | $FILENAME | $EXTENSION | $DIRECTORY | $CURRENT_WORKING_DIRECTORY")
   let requested = Command.ContextVariable.referenced(in: template.input)
@@ -185,7 +187,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(text.input == "a file.tar.gz | a file.tar | gz | /tmp/folder | /tmp/folder")
 }
 
-@Test func workingDirectoryDistinguishesDirectoriesFromExtensionlessFiles() {
+@Test func `working directory distinguishes directories from extensionless files`() {
   func capture(_ path: String) -> [String: String] {
     ServiceWorkflowContext.documentVariables(path, references: [.currentWorkingDirectory, .fileExtension])
   }
@@ -193,7 +195,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(capture("file:///tmp/smoke/Makefile") == ["CURRENT_WORKING_DIRECTORY": "/tmp/smoke", "EXTENSION": ""])
 }
 
-@Test func unavailableDocumentVariablesStayLiteralInTextAndFailInOpen() throws {
+@Test func `unavailable document variables stay literal in text and fail in open`() throws {
   let variables = ["FILE": "a runtime value"]
   let text = try ServiceWorkflowValues.resolve(Command.Text.Insertion(input: "$FILENAME"), variables: variables)
   #expect(text.input == "$FILENAME")
@@ -205,7 +207,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   #expect(resolved.url.absoluteString == "https://example.com/?ext=")
 }
 
-@Test func savedOpenFailsWhenItsRequestedFilePathIsUnavailable() throws {
+@Test func `saved open fails when its requested file path is unavailable`() throws {
   let command = Command.Open(path: "https://example.com/?document=$FILEPATH")
   #expect(throws: ServiceWorkflowValues.Failure.invalidOpenDestination) {
     try ServiceWorkflowValues.resolve(command, variables: [:])
@@ -249,7 +251,7 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   ) == ["FILEPATH": "/sample"])
 }
 
-@Test @MainActor func pasteboardIsReadOnceOnlyWhenRequestedAndDoesNotNeedAFocusedApp() async throws {
+@Test @MainActor func `pasteboard is read once only when requested and does not need A focused app`() async throws {
   var reads = 0
   let read = {
     reads += 1
@@ -264,14 +266,14 @@ func `keyboard typing checks the expanded value before posting`(separator: Strin
   let snapshot = try await ServiceWorkflowContext.capture(references, in: nil, readPasteboard: read)
   let variables = ServiceWorkflowValues.inputVariables(
     ["PASTEBOARD": "runtime", "result": "expanded"],
-    snapshot: snapshot
+    snapshot: snapshot,
   )
   #expect(try ServiceWorkflowValues.resolve(text, variables: variables)
     .input == "clipboard $result / clipboard $result")
   #expect(reads == 1)
 }
 
-@Test @MainActor func savedOpenUsesClipboardURLButRejectsMissingClipboardText() async throws {
+@Test @MainActor func `saved open uses clipboard URL but rejects missing clipboard text`() async throws {
   let open = Command.Open(path: "$PASTEBOARD")
   let snapshot = try await ServiceWorkflowContext.capture([.pasteboard], in: nil) { "file:///tmp/a%20file.txt" }
   #expect(try ServiceWorkflowValues.resolve(open, variables: snapshot).url.path == "/tmp/a file.txt")

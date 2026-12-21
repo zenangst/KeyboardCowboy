@@ -11,13 +11,14 @@ private enum NewWindowScenario: CaseIterable {
        tileRejected, staleRevision
 }
 
-@Test(arguments: NewWindowScenario.allCases)
-@MainActor private func `new window handoff`(_ scenario: NewWindowScenario) async throws {
+@MainActor private func windowSnapshots(
+  _ scenario: NewWindowScenario,
+) -> (WindowTilingNewWindow.Snapshot, [WindowTilingNewWindow.Snapshot]) {
   let launch = Date(timeIntervalSince1970: 1)
   func snapshot(
     _ ids: Set<CGWindowID>,
     _ focused: CGWindowID,
-    launchDate: Date? = Date(timeIntervalSince1970: 1)
+    launchDate: Date? = Date(timeIntervalSince1970: 1),
   ) -> WindowTilingNewWindow.Snapshot {
     .init(pid: 1, launchDate: launchDate, windows: ids, focused: focused)
   }
@@ -33,6 +34,12 @@ private enum NewWindowScenario: CaseIterable {
   case .relaunched: [snapshot([10, 11, 12], 12, launchDate: launch + 1)]
   case .unknownIdentity, .dispatchFailed: []
   }
+  return (before, snapshots)
+}
+
+@Test(arguments: NewWindowScenario.allCases)
+@MainActor private func `new window handoff`(_ scenario: NewWindowScenario) async throws {
+  let (before, snapshots) = windowSnapshots(scenario)
   var reads = snapshots.makeIterator()
   var effects: [String] = []
   var current = true
@@ -64,7 +71,7 @@ private enum SettingsScenario: CaseIterable {
 @Test(arguments: SettingsScenario.allCases, ["light", "dark"])
 @MainActor private func `Settings handoff requires independent ownership and confirmed selection`(
   _ scenario: SettingsScenario,
-  choice: String
+  choice: String,
 ) async throws {
   let launch = Date(timeIntervalSince1970: 1)
   let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
@@ -89,22 +96,23 @@ private enum SettingsScenario: CaseIterable {
   let remaining = scenario == .stillOpen ? opened.windows : before.windows
   let completed = try await WindowTilingNewWindow.openAndTile(
     before: before, dispatch: { scenario != .menuMiss }, read: { opened }, interval: .zero, attempts: 1,
-  ) { id in
-    reachedNewWindow = true
-    guard id == settingsOwner else { return false }
+    tile: { id in
+      reachedNewWindow = true
+      guard id == settingsOwner else { return false }
 
-    effects.append("General")
-    guard pane == "General", choices.filter({ $0 == choice }).count == 1 else { return false }
+      effects.append("General")
+      guard pane == "General", choices.filter({ $0 == choice }).count == 1 else { return false }
 
-    effects.append(choice)
-    guard selected == [choice], focused == id, closeOwner == id, sheets.isEmpty,
-          finalRevision == revision, finalElement == initialElement else { return false }
+      effects.append(choice)
+      guard selected == [choice], focused == id, closeOwner == id, sheets.isEmpty,
+            finalRevision == revision, finalElement == initialElement else { return false }
 
-    effects.append("close \(id)")
-    guard scenario != .closeRejected else { return false }
+      effects.append("close \(id)")
+      guard scenario != .closeRejected else { return false }
 
-    return remaining == before.windows
-  }
+      return remaining == before.windows
+    },
+  )
   let expected: [String] = switch scenario {
   case .menuMiss, .existing, .multiple, .relaunched, .unrelatedPanel: []
   case .wrongPane, .duplicateChoice: ["General"]
@@ -118,6 +126,109 @@ private enum SettingsScenario: CaseIterable {
 
 @Test(arguments: ["none", "protected", "unsupported"])
 @MainActor func `reviewed new window pair ignores protected incoming path`(incoming: String) async throws {
+  let (app, source) = try makeWindowTilingNewWindowAppSource(incoming: incoming)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  try Data(source.utf8).write(to: url)
+  let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let edit = try await ConfigurationWriter.prepareEdit(in: draft) {
+    try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
+  }
+  let approved = try await ConfigurationWriter.prepareActivationApproval(in: edit.document).document
+  let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout)
+  if incoming == "unsupported" {
+    #expect(routes["new"] == nil)
+    return
+  }
+  let route = try #require(routes["new"])
+  #expect(route.newWindowTiling == .top && route.claimsSharedPrefix == true)
+  #expect((route.newWindowIncomingPath != nil) == (incoming == "protected"))
+
+  var effects: [String] = []
+  let runner = newWindowRunner(app: app, route: route, record: { effects.append($0) })
+  defer { runner.stop() }
+  runner.loadConfiguration(approved)
+  try await verifyWindowPair(app: app, runner: runner, approved: approved, route: route, effects: { effects })
+}
+
+@MainActor private func newWindowRunner(
+  app: NSRunningApplication, route: ConfigurationFile.ImportedKeyboardRoute, record: @escaping (String) -> Void,
+) -> ServiceRunner {
+  ServiceRunner(
+    frontmostApplication: { app },
+    hasAccessibility: { true },
+    canPost: { true },
+    runNewWindowTiling: { sequence, kind, target, _ in
+      #expect(target == app && kind == .top && sequence == route.generatedKeyboardSequence)
+      let launch = Date(timeIntervalSince1970: 1)
+      let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
+      let after = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10, 11], focused: 11)
+      return try await WindowTilingNewWindow.openAndTile(before: before, dispatch: {
+        record("open")
+        return true
+      }, read: { after }, interval: .zero, tile: { id in
+        record("tile \(id)")
+        return true
+      })
+    },
+    openEditor: {},
+  )
+}
+
+@MainActor private func verifyWindowPair(
+  app: NSRunningApplication, runner: ServiceRunner, approved: ConfigurationDocument,
+  route: ConfigurationFile.ImportedKeyboardRoute, effects: () -> [String],
+) async throws {
+  var result: ServiceIPC.RunOutcome?
+  var tap: MachPortSystem.EventTap.Context?
+  let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
+    .init(
+      syntheticSignature: signature,
+      handler: handler,
+      onDisruption: disrupted,
+      operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in }),
+    )
+  }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
+  try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
+  defer { keyboard.stop(); keyboard.stopRemapping() }
+  keyboard.replace(
+    from: approved,
+    activeModeID: nil,
+    pressPeek: { _, _ in nil },
+    releasePeek: { _, _ in },
+    run: { id, pid in
+      do { result = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) } catch {
+        Issue.record(error)
+      }
+    },
+  )
+  let context = try #require(tap)
+  func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key) throws -> Bool {
+    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
+    event.flags = CGEventFlags(rawValue: key.flags)
+    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
+    let suppressed = context.deliver(type: .keyDown, event: event) == nil
+    event.type = .keyUp
+    #expect((context.deliver(type: .keyUp, event: event) == nil) == suppressed)
+    return suppressed
+  }
+  if let path = route.newWindowIncomingPath {
+    for key in path { #expect(try !press(key)) }
+    #expect(try !press(route.keys[1]))
+    #expect(result == nil && effects().isEmpty)
+  }
+  for key in route.keys { #expect(try press(key)) }
+  let deadline = ContinuousClock.now + .seconds(1)
+  while result == nil, ContinuousClock.now < deadline { await Task.yield() }
+  #expect(result == .succeeded)
+  #expect(effects() == ["open", "tile 11"])
+}
+
+@MainActor private func makeWindowTilingNewWindowAppSource(
+  incoming: String,
+) throws -> (NSRunningApplication, String) {
   let app = try #require(NSWorkspace.shared.frontmostApplication)
   let bundle = try #require(app.bundleIdentifier)
   let extra = incoming == "unsupported" ? #""passthrough":true,"# : ""
@@ -146,89 +257,5 @@ private enum SettingsScenario: CaseIterable {
       "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"w","modifiers":["fn"]},{"key":"q","modifiers":["fn"]}]}}}
   ]}\#(other)]}]
   """#
-  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: url) }
-  try Data(source.utf8).write(to: url)
-  let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
-  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-  let edit = try await ConfigurationWriter.prepareEdit(in: draft) {
-    try $0.importOriginalKeyboardTriggers(in: "g", layout: layout)
-  }
-  let approved = try await ConfigurationWriter.prepareActivationApproval(in: edit.document).document
-  let routes = try #require(approved.file).approvedImportedKeyboardRoutes(layout: layout)
-  if incoming == "unsupported" {
-    #expect(routes["new"] == nil)
-    return
-  }
-  let route = try #require(routes["new"])
-  #expect(route.newWindowTiling == .top && route.claimsSharedPrefix == true)
-  #expect((route.newWindowIncomingPath != nil) == (incoming == "protected"))
-
-  var effects: [String] = []
-  var result: ServiceIPC.RunOutcome?
-  let runner = ServiceRunner(
-    frontmostApplication: { app },
-    hasAccessibility: { true },
-    canPost: { true },
-    runNewWindowTiling: {
-      sequence, kind, target, _ in
-      #expect(target == app && kind == .top && sequence == route.generatedKeyboardSequence)
-      let launch = Date(timeIntervalSince1970: 1)
-      let before = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10], focused: 10)
-      let after = WindowTilingNewWindow.Snapshot(pid: 1, launchDate: launch, windows: [10, 11], focused: 11)
-      return try await WindowTilingNewWindow.openAndTile(before: before, dispatch: {
-        effects.append("open")
-        return true
-      }, read: { after }, interval: .zero, tile: { id in
-        effects.append("tile \(id)")
-        return true
-      })
-    },
-    openEditor: {}
-  )
-  defer { runner.stop() }
-  runner.loadConfiguration(approved)
-
-  var tap: MachPortSystem.EventTap.Context?
-  let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
-    .init(
-      syntheticSignature: signature,
-      handler: handler,
-      onDisruption: disrupted,
-      operations: .init(start: { _, _, context in tap = context; return context }, stop: { _, _, _ in })
-    )
-  }, frontmost: { app }, canPost: { true }, hasAccess: { true }, secureInput: { false })
-  try keyboard.startRemapping(remap: { _ in true }, onDisruption: { _ in })
-  defer { keyboard.stop(); keyboard.stopRemapping() }
-  keyboard.replace(
-    from: approved,
-    activeModeID: nil,
-    pressPeek: { _, _ in nil },
-    releasePeek: { _, _ in },
-    run: { id, pid in
-      do { result = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) }
-      catch { Issue.record(error) }
-    }
-  )
-  let context = try #require(tap)
-  func press(_ key: ConfigurationFile.ImportedKeyboardRoute.Key) throws -> Bool {
-    let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true))
-    event.flags = CGEventFlags(rawValue: key.flags)
-    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-    event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(app.processIdentifier))
-    let suppressed = context.deliver(type: .keyDown, event: event) == nil
-    event.type = .keyUp
-    #expect((context.deliver(type: .keyUp, event: event) == nil) == suppressed)
-    return suppressed
-  }
-  if let path = route.newWindowIncomingPath {
-    for key in path { #expect(try !press(key)) }
-    #expect(try !press(route.keys[1]))
-    #expect(result == nil && effects.isEmpty)
-  }
-  for key in route.keys { #expect(try press(key)) }
-  let deadline = ContinuousClock.now + .seconds(1)
-  while result == nil, ContinuousClock.now < deadline { await Task.yield() }
-  #expect(result == .succeeded)
-  #expect(effects == ["open", "tile 11"])
+  return (app, source)
 }

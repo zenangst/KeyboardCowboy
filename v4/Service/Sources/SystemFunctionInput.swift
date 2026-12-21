@@ -113,54 +113,69 @@ struct SystemFunctionInput {
     if key.type == .keyUp { held.remove(key.identity) }
 
     if key.identity == kVK_Tab {
-      if sourceOwned {
-        guard key.type == .keyUp else { return false }
+      if sourceOwned { return releaseTab(key, event: event, eligible: eligible) }
+      guard newDown, eligible else { return nil }
 
-        let wasActive = active
-        active = false
-        sourceOwned = false
-        deadline = nil
-        if committed {
-          committed = false
-          guard !nativeFn else { return false }
+      return beginTab(event, rawFlags: rawFlags)
+    }
+    return try routeKey(key, input: input, newDown: newDown, eligible: eligible, emit: emit)
+  }
 
-          event.type = .flagsChanged
-          event.setIntegerValueField(.keyboardEventKeycode, value: Int64(Self.fn))
-          event.flags.remove(.maskSecondaryFn)
-          return true
-        }
-        if wasActive, eligible, tapAllowed, let rule, event.timestamp <= tapLimit, !held.contains(rule.tapKeyCode) {
-          event.type = .keyDown
-          event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
-          event.setIntegerValueField(.keyboardEventKeycode, value: Int64(rule.tapKeyCode))
-          event.flags = tapFlags
-          return true
-        }
-        return false
-      }
-      guard newDown, eligible, let rule else { return nil }
+  private mutating func releaseTab(_ key: Key, event: CGEvent, eligible: Bool) -> Bool {
+    guard key.type == .keyUp else { return false }
 
-      tapFlags = .maskNonCoalesced
-      if !rule.sourceFlags.contains(rawFlags.rawValue) {
-        // The stock preset stores individual sides, not combinations. Respect custom restrictions.
-        guard rule.tapKeyCode == kVK_Tab, Set(rule.sourceFlags) == Set(ModifierRemapping.Document.legacyTabFlags),
-              rawFlags.rawValue != 0 else { return nil }
+    let wasActive = active
+    active = false
+    sourceOwned = false
+    deadline = nil
+    if committed {
+      committed = false
+      guard !nativeFn else { return false }
 
-        let combined = rule.sourceFlags.filter { rawFlags.rawValue & $0 == $0 }.reduce(0, |)
-        guard combined == rawFlags.rawValue else { return nil }
+      event.type = .flagsChanged
+      event.setIntegerValueField(.keyboardEventKeycode, value: Int64(Self.fn))
+      event.flags.remove(.maskSecondaryFn)
+      return true
+    }
+    if wasActive, eligible, tapAllowed, let rule, event.timestamp <= tapLimit, !held.contains(rule.tapKeyCode) {
+      event.type = .keyDown
+      event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+      event.setIntegerValueField(.keyboardEventKeycode, value: Int64(rule.tapKeyCode))
+      event.flags = tapFlags
+      return true
+    }
+    return false
+  }
 
-        tapFlags = rawFlags
-      }
+  private mutating func beginTab(_ event: CGEvent, rawFlags: CGEventFlags) -> Bool? {
+    guard let rule else { return nil }
 
-      sourceOwned = true
-      active = true
-      // Unrelated keys sampled at startup may never release. Only a subsequent chord cancels plain Tab.
-      tapAllowed = rule.tapKeyCode == kVK_Tab || held.count == 1
-      tapLimit = event.timestamp + UInt64(rule.tapMilliseconds) * 1_000_000
-      deadline = event.timestamp + UInt64(max(0, rule.tapMilliseconds - 10)) * 1_000_000
-      return false
+    tapFlags = .maskNonCoalesced
+    if !rule.sourceFlags.contains(rawFlags.rawValue) {
+      // The stock preset stores individual sides, not combinations. Respect custom restrictions.
+      guard rule.tapKeyCode == kVK_Tab, Set(rule.sourceFlags) == Set(ModifierRemapping.Document.legacyTabFlags),
+            rawFlags.rawValue != 0 else { return nil }
+
+      let combined = rule.sourceFlags.filter { rawFlags.rawValue & $0 == $0 }.reduce(0, |)
+      guard combined == rawFlags.rawValue else { return nil }
+
+      tapFlags = rawFlags
     }
 
+    sourceOwned = true
+    active = true
+    // Unrelated keys sampled at startup may never release. Only a subsequent chord cancels plain Tab.
+    tapAllowed = rule.tapKeyCode == kVK_Tab || held.count == 1
+    tapLimit = event.timestamp + UInt64(rule.tapMilliseconds) * 1_000_000
+    deadline = event.timestamp + UInt64(max(0, rule.tapMilliseconds - 10)) * 1_000_000
+    return false
+  }
+
+  private mutating func routeKey(
+    _ key: Key, input: MachPortSystem.InterceptedEvent, newDown: Bool, eligible: Bool, emit: Emit,
+  ) throws -> Bool? {
+    let event = input.event
+    let rawFlags = event.flags
     tapAllowed = false
     if let pair = pairs[key.identity] {
       if key.type == .keyUp { pairs.removeValue(forKey: key.identity) }
@@ -195,15 +210,18 @@ struct SystemFunctionInput {
     return true
   }
 
-  mutating func finishMatch(_ input: MachPortSystem.InterceptedEvent, forwards: Bool,
-                            emit: Emit) throws -> Bool {
+  mutating func finishMatch(
+    _ input: MachPortSystem.InterceptedEvent,
+    forwards: Bool,
+    emit: Emit,
+  ) throws -> Bool {
     try ModifierRemapRuntime.finishTap(input, forwards: forwards, emit: emit)
     guard let fresh else { return forwards }
 
     defer { self.fresh = nil }
     var pass = forwards
-    if pass, let key = UInt16(exactly: input.logicalKeyCode), let pair = pairs[fresh],
-       key != pair.output || input.event.flags != pair.downFlags {
+    let code = UInt16(exactly: input.logicalKeyCode)
+    if pass, let key = code, let pair = pairs[fresh], key != pair.output || input.event.flags != pair.downFlags {
       // Normal repeats/up still enter the next stage with the intermediate
       // code. If the stream breaks, release the output that actually left it.
       pairs[fresh]?.replacement = (key, input.event.flags)

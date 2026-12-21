@@ -12,7 +12,8 @@ let destructionOnly = arguments.dropFirst().elementsEqual(["--destruction"])
 let terminationOnly = arguments.dropFirst().elementsEqual(["--termination"])
 let revocationOnly = arguments.dropFirst().elementsEqual(["--revocation"])
 guard arguments.count == 1 || destructionOnly || terminationOnly || revocationOnly,
-      let rawPID = arguments.first, let pid = Int32(rawPID), pid > 0 else {
+      let rawPID = arguments.first, let pid = Int32(rawPID), pid > 0
+else {
   report("Usage: WindowObservationProbe PID [--destruction|--termination|--revocation]")
   exit(2)
 }
@@ -53,7 +54,7 @@ func windowCount(_ phase: String) -> Int {
 @MainActor
 func driveRunLoop(seconds: Int, until done: () -> Bool = { false }) {
   let deadline = ContinuousClock.now + .seconds(seconds)
-  while ContinuousClock.now < deadline && !done() {
+  while ContinuousClock.now < deadline, !done() {
     if CFRunLoopRunInMode(.defaultMode, 0.1, false) == .finished {
       Thread.sleep(forTimeInterval: 0.05)
     }
@@ -74,7 +75,8 @@ func start(_ pid: Int32, receive: @escaping @MainActor (AccessibilitySystem.Wind
 if revocationOnly {
   guard Bundle.main.bundleIdentifier == "org.keyboardcowboy.ax-revocation-probe",
         let target = NSRunningApplication(processIdentifier: pid),
-        target.bundleIdentifier == "com.apple.TextEdit" else {
+        target.bundleIdentifier == "com.apple.TextEdit"
+  else {
     report("Use the dedicated revocation app bundle and a running TextEdit PID.")
     finish(2)
   }
@@ -96,7 +98,7 @@ if revocationOnly {
     """
     Trust lost: \(trustLost); AX read status: \(status.rawValue); stop completed twice; callback quiet: \
     \(events == stoppedCount)
-    """
+    """,
   )
   finish(passed ? 0 : 2)
 }
@@ -149,7 +151,7 @@ if terminationOnly {
   // Give the restored window and the spoken reopen cue time to settle.
   driveRunLoop(seconds: 5)
   let baselineStatus = AXUIElementGetAttributeValueCount(
-    replacementApp, kAXWindowsAttribute as CFString, &before
+    replacementApp, kAXWindowsAttribute as CFString, &before,
   )
   guard baselineStatus == .success, before > 0 else {
     report("Inconclusive: the restored window is no longer readable.")
@@ -166,7 +168,7 @@ if terminationOnly {
     """
     Observer restarted. Open a separate TextEdit window, switch focus to the original window, and leave both windows \
     open.
-    """
+    """,
   )
   driveRunLoop(seconds: 30)
   observer.stop()

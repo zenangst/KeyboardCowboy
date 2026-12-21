@@ -6,7 +6,7 @@ public extension AccessibilitySystem {
     public static let sidebarSearch = Self(
       maximumNodes: controlSearch.maximumNodes,
       maximumDepth: controlSearch.maximumDepth,
-      elapsedLimit: .seconds(4)
+      elapsedLimit: .seconds(4),
     )
 
     public var maximumNodes: Int
@@ -16,7 +16,7 @@ public extension AccessibilitySystem {
     public init(
       maximumNodes: Int = 1000,
       maximumDepth: Int = 64,
-      elapsedLimit: Duration = .seconds(2)
+      elapsedLimit: Duration = .seconds(2),
     ) {
       self.maximumNodes = maximumNodes
       self.maximumDepth = maximumDepth

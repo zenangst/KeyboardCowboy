@@ -18,13 +18,19 @@ struct SystemFunctionInputTests {
     var pid: pid_t = 42
     var matches: [String] = []
     var observed: [(Int64, KeyboardTriggers.Signature)] = []
-    var emitted: [(UInt16, CGEventType, CGEventFlags)] = []
+    struct Emission {
+      let key: UInt16
+      let type: CGEventType
+      let flags: CGEventFlags
+    }
+
+    var emitted: [Emission] = []
     var eligible = true
 
     init() { state.rule = .init() }
 
     func emit(_ key: UInt16, _ type: CGEventType, _ flags: CGEventFlags, _: CGEventTapProxy?) {
-      emitted.append((key, type, flags))
+      emitted.append(Emission(key: key, type: type, flags: flags))
     }
 
     func deliver(_ event: CGEvent) -> CGEvent? {
@@ -62,7 +68,7 @@ struct SystemFunctionInputTests {
       _ type: CGEventType,
       repeat repeating: Bool = false,
       flags: CGEventFlags = .maskNonCoalesced,
-      milliseconds: Int = 0
+      milliseconds: Int = 0,
     ) throws -> CGEvent {
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: UInt16(code), keyDown: type == .keyDown))
       event.type = type
@@ -72,7 +78,9 @@ struct SystemFunctionInputTests {
       return event
     }
   }
+}
 
+extension SystemFunctionInputTests {
   @Test(arguments: [false, true])
   func `retained global sequence ends on native or translated Fn release`(tab: Bool) throws {
     let stream = Stream()
@@ -83,13 +91,13 @@ struct SystemFunctionInputTests {
         workflowID: "first",
         signature: chord(kVK_ANSI_A),
         continuation: [chord(kVK_ANSI_G)],
-        retainWhileModifierHeld: true
+        retainWhileModifierHeld: true,
       ),
       .init(
         workflowID: "second",
         signature: chord(kVK_ANSI_A),
         continuation: [chord(kVK_ANSI_X)],
-        retainWhileModifierHeld: true
+        retainWhileModifierHeld: true,
       ),
       .init(workflowID: "root", signature: .init(keyCode: UInt16(kVK_ANSI_X), flags: 0)),
     ])
@@ -143,11 +151,11 @@ struct SystemFunctionInputTests {
             workflowID: "consume",
             signature: .init(
               keyCode: UInt16(code),
-              flags: CGEventFlags.maskSecondaryFn.rawValue
+              flags: CGEventFlags.maskSecondaryFn.rawValue,
             ),
-            passthrough: false
-          )
-        ]
+            passthrough: false,
+          ),
+        ],
       )
     }
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
@@ -185,12 +193,12 @@ struct SystemFunctionInputTests {
     let stream = Stream()
     let flags = CGEventFlags(
       rawValue: CGEventFlags([.maskNonCoalesced, .maskCommand, .maskShift]).rawValue |
-        UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELSHIFTKEYMASK)
+        UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICELSHIFTKEYMASK),
     )
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown, flags: flags)) == nil)
     let up = try stream.key(kVK_Tab, .keyUp, flags: flags, milliseconds: 50)
     #expect(stream.deliver(up) === up)
-    #expect(stream.emitted.last?.0 == UInt16(kVK_Tab) && stream.emitted.last?.2 == flags && up.flags == flags)
+    #expect(stream.emitted.last?.key == UInt16(kVK_Tab) && stream.emitted.last?.flags == flags && up.flags == flags)
     stream.state.rule?.sourceFlags = [CGEventFlags.maskNonCoalesced.rawValue]
     let down = try stream.key(kVK_Tab, .keyDown, flags: flags)
     #expect(stream.deliver(down) === down)
@@ -202,14 +210,14 @@ struct SystemFunctionInputTests {
       #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown, flags: .init(rawValue: rawFlags))) == nil)
       let up = try stream.key(kVK_Tab, .keyUp, milliseconds: 125)
       #expect(stream.deliver(up) === up)
-      #expect(up.type == .keyUp && stream.emitted.last?.1 == .keyDown)
+      #expect(up.type == .keyUp && stream.emitted.last?.type == .keyDown)
     }
     let excluded = try stream.key(kVK_Tab, .keyDown, flags: [.maskNonCoalesced, .maskCommand])
     #expect(stream.deliver(excluded) === excluded)
     _ = try stream.deliver(stream.key(kVK_Tab, .keyUp))
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
     try stream.state.advance(at: 115_000_000, emit: stream.emit)
-    #expect(stream.emitted.last?.0 == UInt16(kVK_Function) && stream.emitted.last?.1 == .flagsChanged)
+    #expect(stream.emitted.last?.key == UInt16(kVK_Function) && stream.emitted.last?.type == .flagsChanged)
     let shift = try stream.key(kVK_Shift, .flagsChanged, flags: [.maskShift, .maskNonCoalesced])
     #expect(stream.deliver(shift) === shift && shift.flags.contains(.maskSecondaryFn))
     #expect(try stream.deliver(stream.key(kVK_Function, .flagsChanged, flags: .maskSecondaryFn)) == nil)
@@ -217,7 +225,9 @@ struct SystemFunctionInputTests {
     let nativeRelease = try stream.key(kVK_Function, .flagsChanged)
     #expect(stream.deliver(nativeRelease) === nativeRelease && !nativeRelease.flags.contains(.maskSecondaryFn))
   }
+}
 
+extension SystemFunctionInputTests {
   @Test
   func `auxiliary controls use their subtype and never interpret arbitrary zero fields as a virtual key`() throws {
     let stream = Stream()
@@ -231,7 +241,7 @@ struct SystemFunctionInputTests {
         context: nil,
         subtype: subtype,
         data1: Int(code << 16 | state << 8) | (repeating ? 1 : 0),
-        data2: 0
+        data2: 0,
       )?.cgEvent)
     }
     #expect(try stream.deliver(stream.key(kVK_Tab, .keyDown)) == nil)
@@ -263,7 +273,7 @@ struct SystemFunctionInputTests {
     try stream.state.cancel(emit: stream.emit)
     try stream.state.releasePairs(includeUntranslated: true, emit: stream.emit)
     stream.eligible = false
-    #expect(stream.emitted.filter { $0.0 == kVK_End && $0.1 == .keyUp }.count == 1)
+    #expect(stream.emitted.filter { $0.key == kVK_End && $0.type == .keyUp }.count == 1)
     for key in [kVK_End, kVK_RightArrow, kVK_Tab] { #expect(try stream.deliver(stream.key(key, .keyUp)) == nil) }
     #expect(!stream.state.awaitsRelease)
     let plain = try stream.key(kVK_RightArrow, .keyDown)
@@ -292,7 +302,7 @@ struct SystemFunctionInputTests {
       .init(
         workflowID: "observe",
         signature: .init(keyCode: UInt16(kVK_ANSI_D), flags: CGEventFlags.maskSecondaryFn.rawValue),
-        passthrough: true
+        passthrough: true,
       ),
       .init(workflowID: "tap", signature: .init(keyCode: UInt16(kVK_Tab), flags: 0), passthrough: false),
     ])
@@ -313,61 +323,61 @@ struct SystemFunctionInputTests {
     let release = try stream.key(kVK_Escape, .keyUp)
     #expect(stream.deliver(release) === release && release.type == .keyUp)
     #expect(stream.observed.map(\.1.keyCode) == [UInt16(kVK_Escape)])
-    #expect(stream.emitted.count == 1 && stream.emitted[0].0 == kVK_Escape && stream.emitted[0].1 == .keyDown)
+    #expect(stream.emitted.count == 1 && stream.emitted[0].key == kVK_Escape && stream.emitted[0].type == .keyDown)
   }
 
   #if DEBUG
-  @Test(arguments: [false, true])
-  func `an unrelated key in the startup snapshot does not swallow standalone Tab`(staleKey: Bool) throws {
-    var captured: MachPortSystem.EventTap.Context?
-    let keyboard = KeyboardActivation { signature, handler, disruption in
-      .init(
-        syntheticSignature: signature,
-        handler: handler,
-        onDisruption: disruption,
-        operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in })
+    @Test(arguments: [false, true])
+    func `an unrelated key in the startup snapshot does not swallow standalone Tab`(staleKey: Bool) throws {
+      var captured: MachPortSystem.EventTap.Context?
+      let keyboard = KeyboardActivation { signature, handler, disruption in
+        .init(
+          syntheticSignature: signature,
+          handler: handler,
+          onDisruption: disruption,
+          operations: .init(start: { _, _, context in captured = context; return context }, stop: { _, _, _ in }),
+        )
+      }
+      let target = ModifierRemapRuntime.Target(pid: 42, launchDate: .distantPast)
+      var emitted: [CGEvent] = []
+      var rule = ModifierRemapping.Document.WorkflowHold()
+      rule.isEnabled = true
+      var tabHeld = false
+      let host = ModifierRemapRuntime.Host(
+        hasAccess: { true },
+        secureInput: { false },
+        keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
+        frontmost: { target },
+        notifications: .init(),
+        postSystem: { event, _ in emitted.append(event) },
       )
+      let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
+      runtime.applyWorkflowHold(rule)
+      defer { runtime.applyWorkflowHold(nil) }
+      let context = try #require(captured)
+      let fixture = Stream()
+      func deliver(_ event: CGEvent) -> CGEvent? {
+        if event.getIntegerValueField(.keyboardEventKeycode) == kVK_Tab { tabHeld = event.type == .keyDown }
+        event.timestamp = DispatchTime.now().uptimeNanoseconds
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target.pid))
+        return context.deliver(type: event.type, event: event)
+      }
+      #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
+      for type in [CGEventType.keyDown, .keyUp] {
+        let edge = try fixture.key(kVK_LeftArrow, type)
+        #expect(deliver(edge) === edge)
+        #expect(edge.getIntegerValueField(.keyboardEventKeycode) == kVK_Home)
+        #expect(edge.flags.contains(.maskSecondaryFn))
+      }
+      let up = try fixture.key(kVK_Tab, .keyUp)
+      #expect(deliver(up) === up && up.type == .flagsChanged && !up.flags.contains(.maskSecondaryFn))
+      #expect(emitted.count == 1 && emitted[0].type == .flagsChanged)
+      #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
+      let tapUp = try fixture.key(kVK_Tab, .keyUp)
+      #expect(deliver(tapUp) === tapUp && tapUp.type == .keyUp)
+      #expect(emitted.last?.type == .keyDown && emitted.last?
+        .getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
     }
-    let target = ModifierRemapRuntime.Target(pid: 42, launchDate: .distantPast)
-    var emitted: [CGEvent] = []
-    var rule = ModifierRemapping.Document.WorkflowHold()
-    rule.isEnabled = true
-    var tabHeld = false
-    let host = ModifierRemapRuntime.Host(
-      hasAccess: { true },
-      secureInput: { false },
-      keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
-      frontmost: { target },
-      notifications: .init(),
-      postSystem: { event, _ in emitted.append(event) }
-    )
-    let runtime = ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
-    runtime.applyWorkflowHold(rule)
-    defer { runtime.applyWorkflowHold(nil) }
-    let context = try #require(captured)
-    let fixture = Stream()
-    func deliver(_ event: CGEvent) -> CGEvent? {
-      if event.getIntegerValueField(.keyboardEventKeycode) == kVK_Tab { tabHeld = event.type == .keyDown }
-      event.timestamp = DispatchTime.now().uptimeNanoseconds
-      event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target.pid))
-      return context.deliver(type: event.type, event: event)
-    }
-    #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
-    for type in [CGEventType.keyDown, .keyUp] {
-      let edge = try fixture.key(kVK_LeftArrow, type)
-      #expect(deliver(edge) === edge)
-      #expect(edge.getIntegerValueField(.keyboardEventKeycode) == kVK_Home)
-      #expect(edge.flags.contains(.maskSecondaryFn))
-    }
-    let up = try fixture.key(kVK_Tab, .keyUp)
-    #expect(deliver(up) === up && up.type == .flagsChanged && !up.flags.contains(.maskSecondaryFn))
-    #expect(emitted.count == 1 && emitted[0].type == .flagsChanged)
-    #expect(try deliver(fixture.key(kVK_Tab, .keyDown)) == nil)
-    let tapUp = try fixture.key(kVK_Tab, .keyUp)
-    #expect(deliver(tapUp) === tapUp && tapUp.type == .keyUp)
-    #expect(emitted.last?.type == .keyDown && emitted.last?
-      .getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Tab))
-  }
   #endif
 }

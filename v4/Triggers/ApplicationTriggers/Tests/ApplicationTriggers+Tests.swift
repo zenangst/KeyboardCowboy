@@ -6,7 +6,7 @@ private typealias Triggers = ApplicationTriggers
 private let previousApp = "com.example.previous"
 private let currentApp = "com.example.current"
 
-@Test func frontmostTransitionPreservesWildcardSpecificAndResignOrder() {
+@Test func `frontmost transition preserves wildcard specific and resign order`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "resign", bundleIdentifier: previousApp, contexts: [.resignFrontMost]),
     .init(workflowID: "specific", bundleIdentifier: currentApp, contexts: [.frontMost]),
@@ -21,7 +21,7 @@ private let currentApp = "com.example.current"
   #expect(matches.map(\.context) == [.frontMost, .frontMost, .frontMost, .frontMost, .resignFrontMost])
 }
 
-@Test func wildcardMatchesOnlyFrontmostArrival() {
+@Test func `wildcard matches only frontmost arrival`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "wildcard", bundleIdentifier: Triggers.anyApplication, contexts: Set(Triggers.Context.allCases)),
   ]
@@ -32,7 +32,7 @@ private let currentApp = "com.example.current"
     == ["wildcard"])
 }
 
-@Test func repeatedFrontmostAndMissingAppDoNotGenerateFalseTransitions() {
+@Test func `repeated frontmost and missing app do not generate false transitions`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "activate", bundleIdentifier: currentApp, contexts: [.frontMost]),
     .init(workflowID: "resign", bundleIdentifier: currentApp, contexts: [.resignFrontMost]),
@@ -46,7 +46,7 @@ private let currentApp = "com.example.current"
     == ["resign"])
 }
 
-@Test func matchingRequiresEnabledGroupWorkflowAndAllRequiredModes() {
+@Test func `matching requires enabled group workflow and all required modes`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "always", bundleIdentifier: currentApp, contexts: [.launched]),
     .init(workflowID: "both", bundleIdentifier: currentApp, contexts: [.launched], requiredModeIDs: ["one", "two"]),
@@ -55,7 +55,7 @@ private let currentApp = "com.example.current"
       workflowID: "disabled-workflow",
       bundleIdentifier: currentApp,
       contexts: [.launched],
-      isWorkflowEnabled: false
+      isWorkflowEnabled: false,
     ),
     .init(workflowID: "different-context", bundleIdentifier: currentApp, contexts: [.frontMost]),
   ]
@@ -64,11 +64,11 @@ private let currentApp = "com.example.current"
   #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["one"]).map(\.workflowID) == ["always"])
   #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["one", "two", "extra"]).map(\.workflowID) == [
     "always",
-    "both"
+    "both",
   ])
 }
 
-@Test func runningApplicationChangesMatchFirstLaunchAndLastExitOnly() {
+@Test func `running application changes match first launch and last exit only`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "launch", bundleIdentifier: currentApp, contexts: [.launched]),
     .init(workflowID: "close", bundleIdentifier: currentApp, contexts: [.closed]),
@@ -84,12 +84,12 @@ private let currentApp = "com.example.current"
     .map(\.workflowID) == ["close"])
   #expect(Triggers.match(
     .runningApplications(previous: [previousApp, currentApp], current: [currentApp, previousApp]),
-    rules: rules
+    rules: rules,
   )
   .isEmpty)
 }
 
-@Test func runningChangesMatchOnlyEligibleLifecycleContexts() {
+@Test func `running changes match only eligible lifecycle contexts`() {
   let rules: [Triggers.Rule] = [
     .init(workflowID: "activate", bundleIdentifier: currentApp, contexts: [.frontMost]),
     .init(workflowID: "launch", bundleIdentifier: currentApp, contexts: [.launched], isWorkflowEnabled: false),
@@ -101,7 +101,7 @@ private let currentApp = "com.example.current"
   #expect(Triggers.match(event, rules: rules, enabledModeIDs: ["mode"]).map(\.workflowID) == ["close"])
 }
 
-@Test func simultaneousChangesPreserveRemovalThenInsertionOrder() {
+@Test func `simultaneous changes preserve removal then insertion order`() {
   let rules = ["A", "B", "C", "D"].map {
     Triggers.Rule(workflowID: $0, bundleIdentifier: $0, contexts: [.closed, .launched])
   }
@@ -110,7 +110,7 @@ private let currentApp = "com.example.current"
   #expect(matches.map(\.context) == [.closed, .closed, .launched, .launched])
 }
 
-@Test func savedContextValuesRoundTrip() throws {
+@Test func `saved context values round trip`() throws {
   let fixture = Data(#"["closed","launched","frontMost","resignFrontMost"]"#.utf8)
   let contexts = try JSONDecoder().decode([Triggers.Context].self, from: fixture)
   #expect(contexts == [.closed, .launched, .frontMost, .resignFrontMost])

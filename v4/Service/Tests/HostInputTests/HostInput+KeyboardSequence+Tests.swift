@@ -14,9 +14,9 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
 @Test func `fixed keyboard sequence submits each pair in order`() async throws {
   var pairs: [UInt16] = []
   var sleeps = 0
-  let submitted = try await HostInput.postSequence(keys, sleep: { sleeps += 1 }, stillFocused: { true }) {
+  let submitted = try await HostInput.postSequence(keys, sleep: { sleeps += 1 }, stillFocused: { true }, postPair: {
     pairs.append($0.keyCode)
-  }
+  })
   #expect(submitted)
   #expect(pairs == [0, 11, 8])
   #expect(sleeps == 2)
@@ -29,10 +29,11 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
   let played = try await HostInput.playKeyboardSequence(
     sequence, lookup: { _ in Issue.record("Physical keys do not use label lookup"); return nil },
     layoutIsCurrent: { false }, stillFocused: { true },
-  ) { code, flags in
-    #expect(code == UInt16(kVK_ANSI_Keypad1))
-    submitted.append(flags)
-  }
+    postPair: { code, flags in
+      #expect(code == UInt16(kVK_ANSI_Keypad1))
+      submitted.append(flags)
+    },
+  )
   #expect(played)
   #expect(submitted == [[.maskShift, .maskNumericPad]])
 }
@@ -41,9 +42,9 @@ private let keys: [Command.KeyboardSequence.Key] = [.init(keyCode: 0), .init(key
 @Test func `fixed keyboard sequence stops when the target changes`() async {
   var pairs: [UInt16] = []
   await #expect(throws: HostInput.SequenceFailure.focusChanged) {
-    _ = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { pairs.isEmpty }) {
+    _ = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { pairs.isEmpty }, postPair: {
       pairs.append($0.keyCode)
-    }
+    })
   }
   #expect(pairs == [0])
 }
@@ -88,9 +89,9 @@ func `generated key pair uses one validated destination for both edges`(scenario
 
 @MainActor
 @Test func `fixed keyboard sequence does not post without an initial target`() async throws {
-  let submitted = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { false }) { _ in
+  let submitted = try await HostInput.postSequence(keys, sleep: {}, stillFocused: { false }, postPair: { _ in
     Issue.record("No key pairs should be posted")
-  }
+  })
   #expect(!submitted)
 }
 
@@ -113,18 +114,19 @@ func `generated key pair uses one validated destination for both edges`(scenario
   let submitted = try await HostInput.playKeyboardSequence(
     .init(layoutPlayback: playback, meta: .init()), lookup: { french.keyCode(
       for: $0.label,
-      expectedFixedCode: $0.expectedKeyCode
+      expectedFixedCode: $0.expectedKeyCode,
     ) },
     layoutIsCurrent: { true }, stillFocused: { true },
-  ) {
-    codes.append($0)
-    eventFlags.append($1)
-  }
+    postPair: {
+      codes.append($0)
+      eventFlags.append($1)
+    },
+  )
   let flags: CGEventFlags = [
     .maskNonCoalesced, .maskCommand, .maskAlternate, .maskControl, .maskShift,
     .init(rawValue: UInt64(
       NX_DEVICELCMDKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICELCTLKEYMASK |
-        NX_DEVICELSHIFTKEYMASK
+        NX_DEVICELSHIFTKEYMASK,
     )),
   ]
   #expect(submitted)
@@ -146,38 +148,17 @@ func `generated key pair uses one validated destination for both edges`(scenario
   let submitted = try await HostInput.playKeyboardSequence(
     .init(layoutPlayback: playback, meta: .init()), lookup: { layout.keyCode(
       for: $0.label,
-      expectedFixedCode: $0.expectedKeyCode
+      expectedFixedCode: $0.expectedKeyCode,
     ) },
     layoutIsCurrent: { true }, stillFocused: { true },
-  ) { code, flags in
-    try events.append(poster.createEvent(keyCode: code, action: .down, flags: flags))
-    try events.append(poster.createEvent(keyCode: code, action: .up, flags: flags))
-  }
+    postPair: { code, flags in
+      try events.append(poster.createEvent(keyCode: code, action: .down, flags: flags))
+      try events.append(poster.createEvent(keyCode: code, action: .up, flags: flags))
+    },
+  )
 
   let codes = [kVK_ANSI_A, kVK_UpArrow, kVK_F1, kVK_F1].flatMap { [Int64($0), Int64($0)] }
-  let flags: [CGEventFlags] = [
-    [
-      .maskNonCoalesced,
-      .maskSecondaryFn,
-      .maskAlphaShift,
-      .maskCommand,
-      .maskAlternate,
-      .maskControl,
-      .maskShift,
-      .init(rawValue: UInt64(
-        NX_DEVICERCMDKEYMASK | NX_DEVICERALTKEYMASK | NX_DEVICERCTLKEYMASK |
-          NX_DEVICERSHIFTKEYMASK
-      ))
-    ],
-    [
-      .maskNonCoalesced,
-      .maskNumericPad,
-      .maskCommand,
-      .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK))
-    ],
-    [.maskNonCoalesced, .maskSecondaryFn, .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK))],
-    .maskNonCoalesced,
-  ]
+  let flags = expectedSpecialFlags
   #expect(submitted)
   #expect(events.map(\.type) == Array(repeating: [CGEventType.keyDown, .keyUp], count: 4).flatMap(\.self))
   #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == codes)
@@ -194,7 +175,8 @@ func `generated key pair uses one validated destination for both edges`(scenario
     try await HostInput.playKeyboardSequence(
       .init(layoutPlayback: playback, meta: .init()), lookup: { $0.label == "a" ? kVK_ANSI_A : nil },
       layoutIsCurrent: { true }, stillFocused: { true },
-    ) { _, _ in Issue.record("An unresolved sequence must not post even its first pair") }
+      postPair: { _, _ in Issue.record("An unresolved sequence must not post even its first pair") },
+    )
   }
 }
 
@@ -209,7 +191,8 @@ func `native layout playback stops when focus or layout changes`(changeLayout: B
       .init(layoutPlayback: playback, meta: .init()), lookup: { _ in kVK_ANSI_A },
       layoutIsCurrent: { !changeLayout || codes.isEmpty },
       stillFocused: { changeLayout || codes.isEmpty },
-    ) { code, _ in codes.append(code) }
+      postPair: { code, _ in codes.append(code) },
+    )
   }
   #expect(codes == [UInt16(kVK_ANSI_A)])
 }
@@ -225,8 +208,33 @@ func `native layout playback stops when focus or layout changes`(changeLayout: B
       stillFocused: {
         withUnsafeCurrentTask { $0?.cancel() }
         return true
-      }
-    ) { _, _ in Issue.record("A cancelled sequence must not post") }
+      },
+      postPair: { _, _ in Issue.record("A cancelled sequence must not post") },
+    )
   }
   await #expect(throws: CancellationError.self) { try await playback.value }
 }
+
+private let expectedSpecialFlags: [CGEventFlags] = [
+  [
+    .maskNonCoalesced,
+    .maskSecondaryFn,
+    .maskAlphaShift,
+    .maskCommand,
+    .maskAlternate,
+    .maskControl,
+    .maskShift,
+    .init(rawValue: UInt64(
+      NX_DEVICERCMDKEYMASK | NX_DEVICERALTKEYMASK | NX_DEVICERCTLKEYMASK |
+        NX_DEVICERSHIFTKEYMASK,
+    )),
+  ],
+  [
+    .maskNonCoalesced,
+    .maskNumericPad,
+    .maskCommand,
+    .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK)),
+  ],
+  [.maskNonCoalesced, .maskSecondaryFn, .init(rawValue: UInt64(NX_DEVICELCMDKEYMASK))],
+  .maskNonCoalesced,
+]

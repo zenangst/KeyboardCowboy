@@ -1,4 +1,3 @@
-
 extension WindowTidy {
   private typealias Tile = WindowTiling.Action
   private static let quarters: [Tile] = [.topLeft, .bottomLeft, .topRight, .bottomRight]
@@ -11,14 +10,12 @@ extension WindowTidy {
     default:
       return windows.reversed().map { window in
         if window.id == anchor.id { return .init(window: window, action: left ? .left : .right) }
-        let action: Tile = switch (left, layout(window)) {
-        case (_, .topLeft), (_, .topRight): left ? .topRight : .topLeft
-        case (_, .bottomLeft), (_, .bottomRight): left ? .bottomRight : .bottomLeft
-        case (_, .right): left ? .topRight : .topLeft
-        case (_, .left): left ? .right : .left
-        case (_, .top), (_, .bottom): left ? .bottom : .top
-        case (_, .center): .center
-        case (_, .fill): .fill
+        let action: Tile = switch layout(window) {
+        case .topLeft, .topRight, .right: left ? .topRight : .topLeft
+        case .left: left ? .right : .left
+        case .top, .bottom: left ? .bottom : .top
+        case .center: .center
+        case .fill: .fill
         default: left ? .bottomRight : .bottomLeft
         }
         return .init(window: window, action: action)
@@ -36,8 +33,8 @@ extension WindowTidy {
     let order = windows.reversed()
 
     func rule(for window: Window) -> Tile? {
-      guard let bundle = window.bundleIdentifier else { return nil }
-      guard let action = rules.first(where: { $0.bundleIdentifier == bundle })?.tiling else { return nil }
+      guard let bundle = window.bundleIdentifier,
+            let action = rules.first(where: { $0.bundleIdentifier == bundle })?.tiling else { return nil }
 
       switch action {
       case .left, .right, .top, .bottom, .topLeft, .topRight, .bottomLeft, .bottomRight, .fill, .center:

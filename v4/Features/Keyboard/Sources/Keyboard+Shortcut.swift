@@ -17,7 +17,7 @@ public extension Keyboard {
       KeyCodeSystem.legacyOutputFlags(
         label: key,
         code: code,
-        modifiers: modifiers.reduce(into: []) { $0.formUnion($1.flags) }
+        modifiers: modifiers.reduce(into: []) { $0.formUnion($1.flags) },
       )
     }
   }

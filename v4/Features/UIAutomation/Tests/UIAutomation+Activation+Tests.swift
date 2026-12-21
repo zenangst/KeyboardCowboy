@@ -2,7 +2,7 @@ import CoreGraphics
 import Testing
 @testable import UIAutomationFeature
 
-@Test func pointerClickRequiresMouseBasedRoleAndKnownPosition() {
+@Test func `pointer click requires mouse based role and known position`() {
   #expect(UIAutomation.usesPointerClick(role: .staticText, pointer: .zero))
   #expect(UIAutomation.usesPointerClick(role: .cell, pointer: .zero))
   #expect(!UIAutomation.usesPointerClick(role: .cell, pointer: nil))
@@ -10,7 +10,7 @@ import Testing
 }
 
 @MainActor
-@Test func clickRestoresOriginalPointerAfterWait() async throws {
+@Test func `click restores original pointer after wait`() async throws {
   let point = CGPoint(x: -100, y: 80)
   let original = CGPoint(x: 40, y: 60)
   var events: [String] = []
@@ -25,7 +25,7 @@ import Testing
 }
 
 @MainActor
-@Test func clickRestoresOriginalPointerWhenWaitIsCancelled() async {
+@Test func `click restores original pointer when wait is cancelled`() async {
   let original = CGPoint(x: 40, y: 60)
   var restored: [CGPoint] = []
   await #expect(throws: CancellationError.self) {

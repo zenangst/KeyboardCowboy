@@ -71,7 +71,7 @@ private let dockFixture = URL(filePath: #filePath)
 func `legacy Dock action planning fails closed on unsupported payloads`(original: String, replacement: String) throws {
   let source = try String(contentsOf: dockFixture, encoding: .utf8).replacingOccurrences(
     of: original,
-    with: replacement
+    with: replacement,
   )
   let document = try ConfigurationReader.parse(Data(source.utf8))
   let workflow = document.configurations[0].groups[0].workflows[0]

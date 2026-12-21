@@ -36,7 +36,7 @@ struct MenuBarPathFields: View {
         """
         Enter a title or title prefix per level, starting from the menu bar. Add a fallback to match either title at \
         that level.
-        """
+        """,
       )
       Text("Manual Only. A chosen application must already be frontmost.")
         .padding(.bottom, 4)
@@ -52,7 +52,7 @@ struct MenuBarPathFields: View {
                 "Menu Item \(index + 1) Primary Title",
                 text: $item.name,
                 prompt: Text("Title or Prefix"),
-                axis: .vertical
+                axis: .vertical,
               )
               .textFieldStyle(.roundedBorder)
               Button {

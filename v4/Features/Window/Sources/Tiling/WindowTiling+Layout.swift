@@ -40,22 +40,22 @@ public extension WindowTiling {
     let top = inset.minY, bottom = inset.maxY
     let leftEnd = inset.midX - gap / 2, rightStart = inset.midX + gap / 2
     let topEnd = inset.midY - gap / 2, bottomStart = inset.midY + gap / 2
-    let candidates: [(Action, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-      (.fill, left, top, right, bottom),
-      (.left, left, top, leftEnd, bottom),
-      (.right, rightStart, top, right, bottom),
-      (.top, left, top, right, topEnd),
-      (.bottom, left, bottomStart, right, bottom),
-      (.topLeft, left, top, leftEnd, topEnd),
-      (.topRight, rightStart, top, right, topEnd),
-      (.bottomLeft, left, bottomStart, leftEnd, bottom),
-      (.bottomRight, rightStart, bottomStart, right, bottom),
-    ]
-    return candidates.compactMap { action, x1, y1, x2, y2 in
+    func tile(_ action: Action, _ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) -> (Action, CGRect)? {
       guard x1 < x2, y1 < y2 else { return nil }
 
       return (action, CGRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1))
     }
+    return [
+      tile(.fill, left, top, right, bottom),
+      tile(.left, left, top, leftEnd, bottom),
+      tile(.right, rightStart, top, right, bottom),
+      tile(.top, left, top, right, topEnd),
+      tile(.bottom, left, bottomStart, right, bottom),
+      tile(.topLeft, left, top, leftEnd, topEnd),
+      tile(.topRight, rightStart, top, right, topEnd),
+      tile(.bottomLeft, left, bottomStart, leftEnd, bottom),
+      tile(.bottomRight, rightStart, bottomStart, right, bottom),
+    ].compactMap(\.self)
   }
 
   private static func framesMatch(_ lhs: CGRect, _ rhs: CGRect, tolerance: CGFloat) -> Bool {

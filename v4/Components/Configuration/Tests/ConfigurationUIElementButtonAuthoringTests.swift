@@ -3,7 +3,7 @@ import Commands
 import Foundation
 import Testing
 
-struct ConfigurationUIElementButtonAuthoringTests {
+struct UIElementButtonAuthoringTests {
   private static let address = ConfigurationWriter.WorkflowAddress(
     configurationID: "config", groupID: "group", workflowID: "workflow",
   )
@@ -93,7 +93,7 @@ struct ConfigurationUIElementButtonAuthoringTests {
       in: approved,
       commandID: row.id,
       property: .identifier,
-      value: "button.confirm"
+      value: "button.confirm",
     )
 
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -130,7 +130,7 @@ struct ConfigurationUIElementButtonAuthoringTests {
       id: address.workflowID,
       name: "Workflow",
       isEnabled: true,
-      commands: commands
+      commands: commands,
     )
     if assigned {
       workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.control])

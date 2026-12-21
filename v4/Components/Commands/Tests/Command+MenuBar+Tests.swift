@@ -6,7 +6,7 @@ private struct MenuBarEnvelope: Codable {
   let menuBarCommand: Command.MenuBar
 }
 
-@Test func menuBarPayloadRoundTripsLegacyApplicationMetadataAndTokens() throws {
+@Test func `menu bar payload round trips legacy application metadata and tokens`() throws {
   let fixture = #"""
   {
     "menuBarCommand": {
@@ -43,15 +43,15 @@ private struct MenuBarEnvelope: Codable {
   var copyWithOriginalID = copy
   copyWithOriginalID.id = command.id
   #expect(copyWithOriginalID == command)
-  try expectSameJSON(try JSONEncoder().encode(envelope), data)
+  try expectSameJSON(JSONEncoder().encode(envelope), data)
 }
 
-@Test func menuBarPayloadPreservesAbsentApplicationAndEmptyTokens() throws {
+@Test func `menu bar payload preserves absent application and empty tokens`() throws {
   let data = Data(#"{"menuBarCommand":{"meta":{"id":"menu-id","name":"","enabled":true},"tokens":[]}}"#.utf8)
   let envelope = try JSONDecoder().decode(MenuBarEnvelope.self, from: data)
   #expect(envelope.menuBarCommand.application == nil)
   #expect(envelope.menuBarCommand.tokens.isEmpty)
-  try expectSameJSON(try JSONEncoder().encode(envelope), data)
+  try expectSameJSON(JSONEncoder().encode(envelope), data)
 }
 
 private func expectSameJSON(_ actual: Data, _ expected: Data) throws {

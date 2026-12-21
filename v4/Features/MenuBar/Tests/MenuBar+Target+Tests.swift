@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 @MainActor
-@Test func menuBarUsesFrontmostAppWithoutActivatingAndReturnsPickResult() async throws {
+@Test func `menu bar uses frontmost app without activating and returns pick result`() async throws {
   let fixture = TargetFixture()
   fixture.frontmost = 17
   fixture.pickResult = false
@@ -13,7 +13,7 @@ import Testing
 }
 
 @MainActor
-@Test func menuBarMissingFrontmostDoesNotPick() async throws {
+@Test func `menu bar missing frontmost does not pick`() async {
   let fixture = TargetFixture()
   await #expect(throws: MenuBar.TargetError.frontmostApplicationUnavailable) {
     try await fixture.execute(explicit: false)
@@ -23,7 +23,7 @@ import Testing
 
 @MainActor
 @Test(arguments: [true, false])
-func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost: Bool) async throws {
+func `menu bar uses first running instance and only activates when needed`(alreadyFrontmost: Bool) async throws {
   let fixture = TargetFixture()
   fixture.running = [17, 18]
   fixture.frontmost = alreadyFrontmost ? 17 : 19
@@ -33,7 +33,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarReresolvesAfterLaunchAndWaitsForRegistration() async throws {
+@Test func `menu bar reresolves after launch and waits for registration`() async throws {
   let fixture = TargetFixture()
   fixture.frontmost = 19
   fixture.onSleep = { fixture.running = [17, 18] }
@@ -46,7 +46,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarRegistrationPollingStopsAtDeadline() async throws {
+@Test func `menu bar registration polling stops at deadline`() async {
   let fixture = TargetFixture()
   await #expect(throws: MenuBar.TargetError.launchRegistrationTimedOut) {
     try await fixture.execute()
@@ -56,7 +56,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarDoesNotPickAfterLaunchOrActivationFailure() async throws {
+@Test func `menu bar does not pick after launch or activation failure`() async {
   let fixture = TargetFixture()
   fixture.launchFailure = true
   await #expect(throws: TargetFixture.Failure.launch) {
@@ -74,7 +74,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarRegistrationChecksCancellationEvenWhenSleepReturnsNormally() async throws {
+@Test func `menu bar registration checks cancellation even when sleep returns normally`() async {
   let fixture = TargetFixture()
   fixture.onSleep = { withUnsafeCurrentTask { $0?.cancel() } }
   let task = Task { try await fixture.execute() }
@@ -83,14 +83,14 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarRejectsEmptyTokensBeforeWorkspaceEffects() async throws {
+@Test func `menu bar rejects empty tokens before workspace effects`() async {
   let fixture = TargetFixture()
   await #expect(throws: MenuBar.ExecutionError.emptyTokens) { try await fixture.execute(tokens: []) }
   #expect(fixture.events.isEmpty)
 }
 
 @MainActor
-@Test func menuBarRetriesTransientStartupReadsWithoutRepeatingActivation() async throws {
+@Test func `menu bar retries transient startup reads without repeating activation`() async throws {
   let fixture = TargetFixture()
   fixture.runningAfterLaunch = [17]
   fixture.attemptErrors = [MenuBar.StartupReadFailure(underlying: TargetFixture.Failure.ax)]
@@ -102,7 +102,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarStartupRetryStopsAtDeadlineAndPropagatesOriginalFailure() async throws {
+@Test func `menu bar startup retry stops at deadline and propagates original failure`() async {
   let fixture = TargetFixture()
   fixture.runningAfterLaunch = [17]
   fixture.attemptErrors = Array(repeating: MenuBar.StartupReadFailure(underlying: TargetFixture.Failure.ax), count: 21)
@@ -112,7 +112,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarStartupRetryStopsWhenCancelledDuringSleep() async throws {
+@Test func `menu bar startup retry stops when cancelled during sleep`() async {
   let fixture = TargetFixture()
   fixture.runningAfterLaunch = [17]
   fixture.attemptErrors = [MenuBar.StartupReadFailure(underlying: TargetFixture.Failure.ax)]
@@ -123,7 +123,7 @@ func menuBarUsesFirstRunningInstanceAndOnlyActivatesWhenNeeded(alreadyFrontmost:
 }
 
 @MainActor
-@Test func menuBarDoesNotRetryExistingAppReadsOrUnmarkedStartupFailures() async throws {
+@Test func `menu bar does not retry existing app reads or unmarked startup failures`() async {
   let fixture = TargetFixture()
   fixture.running = [17]
   fixture.attemptErrors = [MenuBar.StartupReadFailure(underlying: TargetFixture.Failure.ax)]

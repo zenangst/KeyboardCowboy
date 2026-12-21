@@ -105,7 +105,7 @@ enum ApplicationSpaceOpen {
 
   private static func focus(
     _ target: WindowFocusTarget?, in pinned: PinnedApplication, using accessibility: AccessibilitySystem.Client,
-    validate: (NSRunningApplication) -> Bool
+    validate: (NSRunningApplication) -> Bool,
   ) async throws -> FocusOutcome {
     // With no trusted AX window ID, let the app choose its window after landing.
     guard let target else { return .notAttempted }
@@ -116,7 +116,7 @@ enum ApplicationSpaceOpen {
   }
 
   private static func destination(
-    for target: WindowFocusTarget?, app: PinnedApplication, on start: Spaces.Snapshot
+    for target: WindowFocusTarget?, app: PinnedApplication, on start: Spaces.Snapshot,
   ) -> UInt64? {
     if let target { return Spaces.destination(for: target.id, in: start) }
 

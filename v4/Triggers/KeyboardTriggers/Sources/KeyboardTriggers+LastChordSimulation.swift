@@ -20,7 +20,7 @@ extension KeyboardTriggers {
       _ path: [Signature],
       app: String,
       modes: [String],
-      approved: @escaping (String) -> Bool
+      approved: @escaping (String) -> Bool,
     ) -> String? {
       guard !app.isEmpty, app != "*", (1 ... 32).contains(path.count) else { return nil }
 

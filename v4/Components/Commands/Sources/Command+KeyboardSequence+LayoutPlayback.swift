@@ -38,7 +38,8 @@ public extension Command.KeyboardSequence {
           && !["⇪", "⌘", "⌥", "⌃", "⇧", "ƒ"].contains(label)
           && label.unicodeScalars
           .allSatisfy {
-            !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) }
+            !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0)
+          }
       }
 
       private static let fixedKeyCodes = [

@@ -10,21 +10,13 @@ import TextFeature
 
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_TEXTEDIT_TYPING_SMOKE"] == "1"))
-func liveTextEditTyping() async throws {
-  enum SmokeFailure: Error { case focusChanged, inputSourceChanged }
-
+func `live text edit typing`() async throws {
   try #require(AXIsProcessTrusted(), "Grant Accessibility to the runner before starting.")
   try #require(CGPreflightPostEventAccess(), "Grant event posting access before starting.")
   let app = try #require(NSWorkspace.shared.frontmostApplication)
   try #require(app.bundleIdentifier == "com.apple.TextEdit", "Focus a blank, disposable TextEdit document.")
   let pid = app.processIdentifier
   let layouts = HostInput.KeyboardLayoutSession()
-  let cases = [
-    (name: "US", quoteKey: "'", sample: "US: åæøäö ÅÆØÄÖ\n"),
-    (name: "Norwegian", quoteKey: "æ", sample: "Norwegian: åæø ÅÆØ\n"),
-    (name: "Swedish-Pro", quoteKey: "ä", sample: "Swedish: åäö ÅÄÖ"),
-  ]
-
   let client = AccessibilitySystem.Client()
   let id = try await client.withApplication(processIdentifier: pid) { session in
     let window = try #require(try session.focusedWindow())
@@ -66,6 +58,20 @@ func liveTextEditTyping() async throws {
     }
   }
 
+  try await verifyLayouts(layouts, executor: executor, documentMatches: documentMatches)
+}
+
+private enum SmokeFailure: Error { case focusChanged, inputSourceChanged }
+@MainActor private func verifyLayouts(
+  _ layouts: HostInput.KeyboardLayoutSession, executor: TextExecutor,
+  documentMatches: (String) async throws -> Bool,
+) async throws {
+  let cases = [
+    (name: "US", quoteKey: "'", sample: "US: åæøäö ÅÆØÄÖ\n"),
+    (name: "Norwegian", quoteKey: "æ", sample: "Norwegian: åæø ÅÆØ\n"),
+    (name: "Swedish-Pro", quoteKey: "ä", sample: "Swedish: åäö ÅÄÖ"),
+  ]
+
   let sources = try SmokeInputSources()
   defer { sources.restore() }
   let clock = ContinuousClock()
@@ -75,11 +81,13 @@ func liveTextEditTyping() async throws {
     let sourceID = "com.apple.keylayout.\(entry.name)"
     try sources.select(sourceID)
     let layoutDeadline = clock.now + .seconds(5)
-    while clock.now < layoutDeadline,
-          currentSourceID() != sourceID || layouts.layout?.displayValue(for: kVK_ANSI_Quote) != entry.quoteKey {
+    func ready() -> Bool {
+      currentSourceID() == sourceID && layouts.layout?.displayValue(for: kVK_ANSI_Quote) == entry.quoteKey
+    }
+    while clock.now < layoutDeadline, !ready() {
       try await Task.sleep(for: .milliseconds(50))
     }
-    try #require(currentSourceID() == sourceID && layouts.layout?.displayValue(for: kVK_ANSI_Quote) == entry.quoteKey,
+    try #require(ready(),
                  "The cached \(entry.name) layout did not become active.")
     try #require(try await documentMatches(expected))
     guard currentSourceID() == sourceID else { throw SmokeFailure.inputSourceChanged }

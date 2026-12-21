@@ -4,15 +4,16 @@ import SwiftSyntaxMacros
 
 public struct InjectableMacro: MemberMacro, MemberAttributeMacro {
   public static func expansion(
-    of node: AttributeSyntax,
-    attachedTo declaration: some DeclGroupSyntax,
+    of _: AttributeSyntax,
+    attachedTo _: some DeclGroupSyntax,
     providingAttributesFor member: some DeclSyntaxProtocol,
-    in context: some MacroExpansionContext,
+    in _: some MacroExpansionContext,
   ) throws -> [AttributeSyntax] {
     guard let property = member.as(VariableDeclSyntax.self),
           property.bindings.contains(where: {
             $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == "content"
-          }) else {
+          })
+    else {
       return []
     }
 
@@ -25,10 +26,10 @@ public struct InjectableMacro: MemberMacro, MemberAttributeMacro {
   }
 
   public static func expansion(
-    of node: AttributeSyntax,
+    of _: AttributeSyntax,
     providingMembersOf declaration: some DeclGroupSyntax,
-    conformingTo protocols: [TypeSyntax],
-    in context: some MacroExpansionContext,
+    conformingTo _: [TypeSyntax],
+    in _: some MacroExpansionContext,
   ) throws -> [DeclSyntax] {
     guard declaration.is(StructDeclSyntax.self) else {
       throw MacroExpansionErrorMessage("@Injectable requires a SwiftUI View struct")
@@ -39,7 +40,7 @@ public struct InjectableMacro: MemberMacro, MemberAttributeMacro {
       .compactMap {
         $0.decl.as(VariableDeclSyntax.self)
       }
-      .flatMap { $0.bindings }
+      .flatMap(\.bindings)
       .compactMap {
         $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
       }

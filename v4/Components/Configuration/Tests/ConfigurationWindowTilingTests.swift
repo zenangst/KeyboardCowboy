@@ -6,7 +6,7 @@ import Testing
 private let address = ConfigurationWriter.WorkflowAddress(
   configurationID: "config",
   groupID: "group",
-  workflowID: "workflow"
+  workflowID: "workflow",
 )
 private let metadata = Command.Metadata(
   delay: 0.5, id: "row", name: "Custom Tiling", isEnabled: false, notification: .capsule, variableName: "window",
@@ -41,7 +41,7 @@ func `window tiling append creates an enabled runnable step`(kind: Command.Windo
 func `window tiling edit preserves metadata and safe legacy payload`(assigned: Bool) async throws {
   let originalCommand = Command.WindowTiling(kind: .fill, meta: metadata)
   let data = try JSONEncoder().encode(["windowTilingCommand": originalCommand])
-  let row = tilingRow(legacyPayload: LegacyJSON(String(decoding: data, as: UTF8.self)))
+  let row = try tilingRow(legacyPayload: LegacyJSON(#require(String(data: data, encoding: .utf8))))
   let original = try snapshot([row], assigned: assigned)
   let noOp = try await ConfigurationWriter.prepareEdit(in: original) {
     try $0.setWindowTiling(at: address, commandID: row.id, kind: .fill)
@@ -96,7 +96,7 @@ private func tilingRow(legacyPayload: LegacyJSON? = nil) -> ConfigurationDocumen
 
 private func snapshot(
   _ rows: [ConfigurationDocument.CommandRow],
-  assigned: Bool = false
+  assigned: Bool = false,
 ) throws -> ConfigurationDocument {
   var workflow = ConfigurationDocument.Workflow(id: "workflow", name: "Workflow", isEnabled: true, commands: rows)
   if assigned {
