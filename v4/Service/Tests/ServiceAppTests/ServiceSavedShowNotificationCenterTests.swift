@@ -60,13 +60,18 @@ func `open notification dispatches once and reports a missing banner as noOp`(
 func `saved Show Notification Center runs manually after approval and propagates Automation denial`(
   denied: Bool,
 ) async throws {
-  var dispatched: [String] = []
-  let runner = ServiceRunner(runSavedSystemAction: { action in
-    dispatched.append(action.rawValue)
-    if denied {
-      throw AppleScriptRuntime.NSAppleScript.Error.unableToExecute(NSError(domain: NSOSStatusErrorDomain, code: -1743))
+  var dispatched = 0
+  let runner = ServiceRunner(makeScriptDispatcher: {
+    dispatched += 1
+    return makeDispatcher { source, id in
+      #expect(id == "showNotificationCenter")
+      #expect(source.contains("AXToggleUI"))
+      if denied {
+        let denial = NSError(domain: NSOSStatusErrorDomain, code: -1743)
+        throw AppleScriptRuntime.NSAppleScript.Error.unableToExecute(denial)
+      }
+      return nil
     }
-    return .invoked
   }, openEditor: { Issue.record("Unexpected editor launch") })
   defer { runner.stop() }
 
@@ -75,6 +80,31 @@ func `saved Show Notification Center runs manually after approval and propagates
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) { try await runner.run("show-center") }
 
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+  try verifyShowCenterImport(approved)
+  runner.loadConfiguration(approved)
+  let blocked = ServiceRunner(openEditor: {})
+  defer { blocked.stop() }
+  blocked.loadConfiguration(approved)
+  await #expect(throws: ServiceIPC.Failure.appleScriptHostApprovalRequired) { try await blocked.run("show-center") }
+  let automaticOrigins: [WorkflowRuntime.Origin] = [
+    .keyboardTrigger(processIdentifier: 1),
+    .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
+  ]
+  for origin in automaticOrigins {
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("show-center", origin: origin)
+    }
+  }
+  #expect(dispatched == 0)
+
+  if denied {
+    await #expect(throws: ServiceIPC.Failure.workflowFailed) { try await runner.run("show-center") }
+  } else {
+    #expect(try await runner.run("show-center") == .succeeded)
+  }
+  #expect(dispatched == 1)
+}
+
+private func verifyShowCenterImport(_ approved: ConfigurationDocument) throws {
   let file = try #require(approved.file)
   let workflow = try file.workflowForRun("show-center")
   let support = file.executionSupport(for: workflow)
@@ -97,22 +127,4 @@ func `saved Show Notification Center runs manually after approval and propagates
   #expect(!workflow.hasOnlyRepeatableCommands)
   #expect(!support.supportsKeyboardActivation)
   #expect(support.editorRunBlocker == .requiresExternalContext)
-
-  runner.loadConfiguration(approved)
-  let automaticOrigins: [WorkflowRuntime.Origin] = [
-    .keyboardTrigger(processIdentifier: 1),
-    .applicationTrigger(bundleIdentifier: "com.example.fixture", context: "activated"),
-  ]
-  for origin in automaticOrigins {
-    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("show-center", origin: origin)
-    }
-  }
-  #expect(dispatched.isEmpty)
-
-  if denied {
-    await #expect(throws: ServiceIPC.Failure.workflowFailed) { try await runner.run("show-center") }
-  } else {
-    #expect(try await runner.run("show-center") == .succeeded)
-  }
-  #expect(dispatched == ["showNotificationCenter"])
 }

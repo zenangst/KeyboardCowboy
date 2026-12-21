@@ -40,6 +40,31 @@ if [[ "${WINDOW_FOCUS_VALIDATION:-0}" == 1 ]]; then
     "$APP_PATH/Contents/Helpers/Keyboard Cowboy Editor.app"
 fi
 codesign --force --sign "$SIGNING_IDENTITY" "${sign_flags[@]}" "$APP_PATH/Contents/MacOS/kc"
+if [[ "$SIGNING_IDENTITY" != - ]]; then
+  team="$(codesign -dv --verbose=4 "$APP_PATH/Contents/MacOS/kc" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  [[ "$team" =~ '^[A-Z0-9]{10}$' ]] || { print -u2 'Missing signing team for AppleScript executor'; exit 1; }
+  info="$APP_PATH/Contents/Info.plist"
+  plutil -insert SigningTeam -string "$team" "$info"
+  identifier="$(plutil -extract CFBundleIdentifier raw "$info").AppleScriptExecutor"
+  executor="$APP_PATH/Contents/XPCServices/AppleScriptExecutor.xpc"
+  mkdir -p "$executor/Contents/MacOS"
+  build=(--package-path "$ROOT_DIR/Features/Scripting" --configuration "$CONFIGURATION")
+  swift build "${build[@]}" --product AppleScriptExecutor >&2
+  cp "$(swift build "${build[@]}" --show-bin-path)/AppleScriptExecutor" "$executor/Contents/MacOS/"
+  plist="$executor/Contents/Info.plist"
+  plutil -create xml1 "$plist"
+  plutil -insert CFBundleIdentifier -string "$identifier" "$plist"
+  plutil -insert CFBundleExecutable -string AppleScriptExecutor "$plist"
+  plutil -insert CFBundlePackageType -string 'XPC!' "$plist"
+  plutil -insert CFBundleVersion -string "$(plutil -extract CFBundleVersion raw "$info")" "$plist"
+  plutil -insert SigningTeam -string "$team" "$plist"
+  plutil -insert NSAppleEventsUsageDescription -string "$(plutil -extract NSAppleEventsUsageDescription raw "$info")" "$plist"
+  plutil -insert XPCService -json '{"ServiceType":"Application","RunLoopType":"NSRunLoop"}' "$plist"
+  codesign --force --sign "$SIGNING_IDENTITY" --options runtime \
+    --entitlements "$SERVICE_DIR/Resources/AppleScriptExecutor.entitlements" "$executor"
+  codesign --verify --strict -R="anchor apple generic and identifier \"$identifier\" and certificate leaf[subject.OU] = \"$team\"" "$executor"
+  sign_flags+=(--entitlements "$SERVICE_DIR/Resources/AppleScriptExecutor.entitlements")
+fi
 codesign --force --sign "$SIGNING_IDENTITY" "${sign_flags[@]}" "$APP_PATH"
 if [[ "${WINDOW_FOCUS_VALIDATION:-0}" == 1 ]]; then
   codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$APP_PATH"

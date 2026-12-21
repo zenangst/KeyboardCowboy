@@ -12,6 +12,7 @@ let package = Package(
   name: "ScriptingFeature",
   platforms: [.macOS(.v14)],
   products: [
+    .executable(name: "AppleScriptExecutor", targets: ["AppleScriptExecutor"]),
     .library(
       name: "ScriptingFeature",
       targets: ["ScriptingFeature"],
@@ -25,6 +26,7 @@ let package = Package(
     .package(path: "../../Components/ProcessSystem"),
   ],
   targets: [
+    .executableTarget(name: "AppleScriptExecutor", dependencies: ["ScriptingFeature"], path: "Executor"),
     .target(
       name: "ScriptingFeature",
       dependencies: [

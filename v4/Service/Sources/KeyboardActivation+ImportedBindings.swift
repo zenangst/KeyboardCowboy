@@ -14,6 +14,7 @@ extension KeyboardActivation {
     let modeActivation: ModeActivation?
     let runInactive: RunInactive?
     let switchLastApp: Peek.LastApplication?
+    let allowAppleScript: Bool
   }
 
   func installImported(
@@ -31,6 +32,14 @@ extension KeyboardActivation {
         approved[id] = fallback.route
       }
       self.runInactive = runInactive
+    }
+    if !callbacks.allowAppleScript {
+      let blocked = approved.filter { $0.value.systemAction == "showNotificationCenter" }.keys
+      for id in blocked {
+        approved[id] = nil
+        inactiveFallbacks[id] = nil
+      }
+      sharedRules.removeAll { blocked.contains($0.workflowID) }
     }
     switchLastApp = callbacks.switchLastApp
     lastAppIDs = Set(approved.compactMap { $0.value.peeksLastApplication ? $0.key : nil })

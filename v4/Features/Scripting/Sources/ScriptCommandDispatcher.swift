@@ -19,7 +19,7 @@ public actor ScriptCommandDispatcher {
   }
 
   /// The same AppleScript executor is retained for all requests and cache invalidation.
-  @MainActor public init(_ environment: RuntimeEnvironment.Mode) {
+  @MainActor public init(_ environment: RuntimeEnvironment.Mode, isolated: AppleScript.XPC? = nil) {
     let appleScript = AppleScript.Executor(environment)
     var configured = Routes(
       appleScriptInline: { source, key in try appleScript.execute(source, key: key) },
@@ -49,15 +49,17 @@ public actor ScriptCommandDispatcher {
       ))
     }
     configured.reviewedAppleScriptFile = { try appleScript.executeReviewed($0) }
+    isolated?.configure(&configured)
     routes = configured
   }
 
   @MainActor public func executeReviewedAppleScriptFile(
-    _ snapshot: AppleScript
-      .CompiledFileSnapshot,
-  ) throws -> String? {
+    _ snapshot: AppleScript.CompiledFileSnapshot,
+  ) async throws -> String? {
     try Task.checkCancellation()
-    return try routes.reviewedAppleScriptFile(snapshot)
+    let output = try await routes.reviewedAppleScriptFile(snapshot)
+    try Task.checkCancellation()
+    return output
   }
 
   public func clearAppleScriptCache() async {

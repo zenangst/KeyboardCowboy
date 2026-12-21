@@ -238,6 +238,7 @@ public extension ServiceIPC {
     case configurationMismatch, editorWorkflowRequiresExternalContext
     case workflowDisabled, workflowsPaused, unsupportedWorkflow, workflowBusy, accessibilityRequired
     case workflowFailed, workflowOutcomeUnknown, inlineShellApprovalRequired, keyboardScriptApprovalRequired
+    case appleScriptHostApprovalRequired
     case commandNotFound, commandBusy, commandFailed, commandOutcomeUnknown, shortcutOutputUnavailable
     case commandQueueFull, commandQueueTimedOut
     case keyboardModeNotFound, windowQueryFailed, displayQueryFailed, spaceQueryUnavailable
@@ -280,6 +281,8 @@ public extension ServiceIPC {
       case .inlineShellApprovalRequired:
         "Review and approve each enabled inline shell command before running this workflow."
       case .keyboardScriptApprovalRequired: "Review and approve this script’s saved keyboard shortcut."
+      case .appleScriptHostApprovalRequired:
+        "Review the isolated AppleScript helper in Keyboard Cowboy’s menu bar Settings before running this workflow."
       case .workflowBusy, .commandBusy: "The Service is already running a workflow or command."
       case .accessibilityRequired: "Grant the v4 Service Accessibility permission to control windows or post keys."
       case .workflowFailed: "The Service could not complete the workflow."

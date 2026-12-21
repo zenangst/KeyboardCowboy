@@ -19,11 +19,15 @@ enum ServiceWorkflowValues {
     return name + separator + (isEnabled ? "✅" : "⏸️")
   }
 
-  static func runAppleScript(
+  @MainActor static func runAppleScript(
     _ command: Command.Script,
     using dispatcher: ScriptCommandDispatcher,
   ) async throws -> String {
-    try await scriptOutput(command.meta, output: dispatcher.execute(command))
+    guard case .appleScript(variant: .regular) = command.kind, case let .inline(source) = command.source
+    else { throw CocoaError(.executableLoad) }
+
+    let output = try await dispatcher.executeReviewedAppleScript(id: command.id) { source }
+    return scriptOutput(command.meta, output: output)
   }
 
   static func scriptOutput(_ metadata: Command.Metadata, output: String?) -> String {

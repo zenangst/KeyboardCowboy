@@ -1,6 +1,8 @@
 import AccessibilitySystem
 import AppKit
 import Commands
+import ScriptingFeature
+import ServiceIPC
 import SystemFeature
 import WindowFeature
 
@@ -8,10 +10,25 @@ import WindowFeature
 final class ServiceWindowCommands {
   private let focus = Window.Spatial.Focus()
   private let accessibility: AccessibilitySystem.Client
-  private lazy var system = SystemCommand.Executor()
+  private let executeScript: @MainActor (ScriptRequest) async throws -> String?
+  private lazy var system = SystemCommand.Executor(executeScript: executeScript)
   private let appCycle: WindowFocus.AppCycleExecutor
 
-  init(appCycle: WindowFocus.AppCycleExecutor? = nil) {
+  init(
+    appCycle: WindowFocus.AppCycleExecutor? = nil,
+    makeDispatcher: (@MainActor () -> ScriptCommandDispatcher)? = nil,
+    consent: @escaping @MainActor () -> Bool = { false },
+  ) {
+    executeScript = { request in
+      guard let makeDispatcher, case .appleScript(.regular) = request.kind, case let .inline(source) = request.source
+      else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+      return try await makeDispatcher().executeReviewedAppleScript(id: request.id) {
+        guard consent() else { throw ServiceIPC.Failure.appleScriptHostApprovalRequired }
+
+        return source
+      }
+    }
     let accessibility = AccessibilitySystem.Client()
     self.accessibility = accessibility
     self.appCycle = appCycle ?? .init(using: accessibility)
@@ -299,7 +316,10 @@ extension ServiceWindowCommands {
   }
 
   func runSystem(_ action: SystemCommand.Action) async throws -> SystemCommand.Completion {
-    try await system.run(action)
+    // The Service uses PreviousWindowFocus, never the legacy Bring All to Front script fallback.
+    guard action != .activateLastApplication else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    return try await system.run(action)
   }
 
   private func focusedWindow(in app: NSRunningApplication) async throws -> WindowTidy.Window? {

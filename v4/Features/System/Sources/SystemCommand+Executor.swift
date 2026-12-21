@@ -17,14 +17,18 @@ public extension SystemCommand {
     private let fillAllOpenWindows: @MainActor () async throws -> Void
 
     /// Keep the executor (or its shared UserSpace) alive to accumulate activation history.
-    public init() {
+    public init(executeScript: (@MainActor (ScriptRequest) async throws -> String?)? = nil) {
       self.init(
         userSpace: UserSpace(.production),
         applicationExecutor: Application.Executor(.production),
+        executeScript: executeScript,
       )
     }
 
-    public init(userSpace: UserSpace, applicationExecutor: Application.Executor) {
+    public init(
+      userSpace: UserSpace, applicationExecutor: Application.Executor,
+      executeScript: (@MainActor (ScriptRequest) async throws -> String?)? = nil,
+    ) {
       self.init(
         sendDockNotification: Operation.Dock.sendToDock,
         previousApplication: {
@@ -42,6 +46,7 @@ public extension SystemCommand {
         openApplication: { command, event, snapshot in
           _ = try await applicationExecutor.execute(command, cgEventType: event, snapshot: snapshot)
         },
+        executeScript: executeScript,
       )
     }
 
@@ -59,9 +64,7 @@ public extension SystemCommand {
       minimizeAllOpenWindows: @escaping @MainActor ([String]?) async throws -> Void = {
         try await Operation.MinimizeAllWindows.live()($0)
       },
-      executeScript: @escaping @MainActor (ScriptRequest) async throws -> String? = {
-        try await ScriptCommandDispatcher(.production).execute($0)
-      },
+      executeScript: (@MainActor (ScriptRequest) async throws -> String?)? = nil,
       fillAllOpenWindows: @escaping @MainActor () async throws -> Void = {
         try await Operation.FillAllWindows.live()()
       },
@@ -73,7 +76,9 @@ public extension SystemCommand {
       )
       self.hideAllApps = hideAllApps
       self.minimizeAllOpenWindows = minimizeAllOpenWindows
-      showNotificationCenter = Operation.ShowNotificationCenter(executeScript: executeScript)
+      showNotificationCenter = Operation.ShowNotificationCenter(executeScript: executeScript ?? { _ in
+        throw ExecutionError.scriptExecutorUnavailable
+      })
       self.fillAllOpenWindows = fillAllOpenWindows
     }
 

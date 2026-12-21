@@ -1,6 +1,17 @@
 import ScriptingFeature
 import Testing
 
+@MainActor @Test func `idle executor shutdown is immediate and permanently rejects work`() async {
+  let client = AppleScript.XPC(host: "com.example.unavailable", team: "ABCDEFGHIJ")
+  let dispatcher = ScriptCommandDispatcher(.production, isolated: client)
+  for _ in 0 ..< 2 {
+    #expect(!client.prepareToQuit { Issue.record("Unexpected asynchronous shutdown") })
+    await #expect(throws: CancellationError.self) {
+      try await dispatcher.executeReviewedAppleScript(id: "stopped") { "return 1" }
+    }
+  }
+}
+
 @MainActor @Test func `interrupted reviewed AppleScript does not retry a submitted effect`() async {
   var trace: [String] = []
   let dispatcher = ScriptCommandDispatcher(routes: .init(

@@ -100,49 +100,64 @@ extension ServiceRunner.Dispatcher {
     return complete(step, state: state, changed: changed, output: output)
   }
 
+  func validateAppleScript(_ state: ServiceRunner.RunState, approval: ApprovedInlineShell? = nil) throws {
+    try Task.checkCancellation()
+    try state.validateRun()
+    guard appleScriptAllowed() else { throw ServiceIPC.Failure.appleScriptHostApprovalRequired }
+    guard state.handoffIsCurrent?() != false else { throw ServiceRunner.RunFailure.staleConfiguration }
+    guard state.activationIsCurrent?() != false else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+
+    if let target = state.keyboardTarget {
+      guard target.matches(frontmostApplication()), !secureInput(), hasAccessibility()
+      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+    }
+    if let review = approval?.review, let binding = review.binding {
+      guard let app = state.keyboardTarget?.application, let bundle = app.bundleIdentifier,
+            binding.matchesScope(bundle), review.shortcutLayout?.isCurrent == true,
+            !review.requiresPinnedKeyboardTarget || state.handoffIsCurrent != nil
+      else { throw ServiceRunner.RunFailure.staleConfiguration }
+    }
+  }
+
   func appleScript(_ input: Input) async throws -> Result {
     let step = input.step
     let request = input.request
     let state = input.context.snapshot
-    let changed: Bool
-    var output = ""
+    let output: String
     guard case let .appleScript(command, approval) = step.payload else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
     // A fresh dispatcher avoids reusing compiled source when saved steps share an ID or the file changes.
+    let dispatcher = makeScriptDispatcher()
+    try validateAppleScript(state, approval: approval)
     if let approval {
       if let snapshot = approval.review.compiledAppleScript {
-        let dispatcher = makeScriptDispatcher()
         switch (request.origin, approval.review.binding) {
-        case (.manual, nil): break
-
-        case (.keyboardTrigger, .some):
-          try Task.checkCancellation()
-          guard state.keyboardTarget?.matches(frontmostApplication()) == true
-          else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
-          guard approval.review.shortcutLayout?.isCurrent == true, !secureInput(), hasAccessibility(),
-                state.handoffIsCurrent?() == true
-          else { throw ServiceRunner.RunFailure.staleConfiguration }
-
+        case (.manual, nil), (.keyboardTrigger, .some): break
         default: throw ServiceIPC.Failure.unsupportedWorkflow
         }
-        _ = try approval.approvedSource()
-        let result = try dispatcher.executeReviewedAppleScriptFile(snapshot)
+        _ = try approvedAppleScript(approval)
+        let result = try await dispatcher.executeReviewedAppleScriptFile(snapshot)
         output = ServiceWorkflowValues.scriptOutput(command.meta, output: result)
       } else {
         guard case .keyboardTrigger = request.origin else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
-        let result = try await makeScriptDispatcher().executeReviewedAppleScript(id: command.id) {
-          do throws(ServiceIPC.Failure) {
-            return try approval.approvedSource()
-          } catch { throw InlineShellLaunchFailure.authorization(error) }
+        let result = try await dispatcher.executeReviewedAppleScript(id: command.id) {
+          try approvedAppleScript(approval)
         }
         output = ServiceWorkflowValues.scriptOutput(command.meta, output: result)
       }
     } else {
-      output = try await ServiceWorkflowValues.runAppleScript(command, using: makeScriptDispatcher())
+      output = try await ServiceWorkflowValues.runAppleScript(command, using: dispatcher)
     }
-    changed = true
-    return complete(step, state: state, changed: changed, output: output)
+    try validateAppleScript(state, approval: approval)
+    if let approval { _ = try approvedAppleScript(approval) }
+    return complete(step, state: state, changed: true, output: output)
+  }
+
+  private func approvedAppleScript(_ approval: ApprovedInlineShell) throws -> String {
+    do throws(ServiceIPC.Failure) {
+      return try approval.approvedSource()
+    } catch { throw InlineShellLaunchFailure.authorization(error) }
   }
 
   func shell(_ input: Input) async throws -> Result {

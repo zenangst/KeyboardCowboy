@@ -122,6 +122,15 @@ extension ServiceRunner {
       }
     }
 
+    var usesAppleScript: Bool {
+      switch self {
+      case .appleScript, .savedSystem(.showNotificationCenter), .originalSystem(.showNotificationCenter),
+           .notification(.showNotificationCenter): true
+      case let .runWorkflow(_, steps): steps.contains(where: \.payload.usesAppleScript)
+      default: false
+      }
+    }
+
     var inlineShellApprovals: [ApprovedInlineShell] {
       switch self {
       case let .literalInlineShell(approval): [approval]

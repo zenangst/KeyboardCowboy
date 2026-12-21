@@ -70,6 +70,7 @@ extension KeyboardActivation {
   func replace(
     from document: ConfigurationDocument?, activeModeID: String?,
     shellLocation: ConfigurationLocation? = nil,
+    allowAppleScript: Bool = true,
     canRunShell: (() -> Bool)? = nil,
     runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)? = nil,
     pressPeek: @escaping Peek.Press, releasePeek: @escaping Peek.Release,
@@ -96,7 +97,9 @@ extension KeyboardActivation {
       if case .repeatLastWorkflow = workflow.commands[0].content { repeatWorkflowIDs.insert(workflow.id) }
     }
     if let document, let location = shellLocation, location.isDefault, let runShell {
-      installShell(document, location: location, canRunShell: canRunShell, runShell: runShell)
+      installShell(
+        document, location: location, allowAppleScript: allowAppleScript, canRunShell: canRunShell, runShell: runShell,
+      )
     }
     let canReplay = canPost()
     let configuredSequences = file.keyboardSequenceActivations()
@@ -113,6 +116,7 @@ extension KeyboardActivation {
 
     let callbacks = ImportCallbacks(
       modeActivation: modeActivation, runInactive: runInactive, switchLastApp: switchLastApp,
+      allowAppleScript: allowAppleScript,
     )
     let importedLeaders = loadRoutes(
       file, routes: routes, callbacks: callbacks, canReplay: canReplay, needsPosting: &needsPosting,
@@ -155,7 +159,8 @@ extension KeyboardActivation {
   }
 
   private func installShell(
-    _ document: ConfigurationDocument, location: ConfigurationLocation, canRunShell: (() -> Bool)?,
+    _ document: ConfigurationDocument, location: ConfigurationLocation, allowAppleScript: Bool,
+    canRunShell: (() -> Bool)?,
     runShell: @escaping @MainActor (String, pid_t, InlineShellApproval.Review) async -> Void,
   ) {
     guard let revision = ShellBindingRevision(files: [
@@ -164,7 +169,9 @@ extension KeyboardActivation {
     ]),
       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return }
 
-    for (id, review) in InlineShellApproval.approvedKeyboardReviews(in: document, at: location) {
+    for (id, review) in InlineShellApproval.approvedKeyboardReviews(
+      in: document, at: location, allowAppleScript: allowAppleScript,
+    ) {
       if let prefixes = review.binding?.scopedScriptPrefixes {
         scopedScriptRoots.formUnion(prefixes.values.map(\.signature))
       }

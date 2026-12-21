@@ -38,6 +38,7 @@ extension ServiceRunner {
     let hasAccessibility: () -> Bool
     let canPost: () -> Bool
     let makeScriptDispatcher: @MainActor () -> ScriptCommandDispatcher
+    let appleScriptAllowed: @MainActor () -> Bool
     let runSavedSystemAction: @MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion
     let runOriginalWindowFocus:
       @MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool

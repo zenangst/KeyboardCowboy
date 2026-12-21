@@ -25,6 +25,7 @@ import WorkflowRuntime
       "revoked",
       "secure",
       "cancel",
+      "cancel after submission",
       "late change",
       "family",
       "family partial",
@@ -183,7 +184,11 @@ import WorkflowRuntime
         routes.reviewedAppleScriptFile = { snapshot in
           #expect(snapshot.bytes == bytes)
           calls += 1
-          return nil
+          guard scenario == "cancel after submission" else { return nil }
+
+          await Task.yield()
+          withUnsafeCurrentTask { $0?.cancel() }
+          return "late reply"
         }
         return .init(routes: routes)
       }, secureInput: { scenario == "secure" }, openEditor: { Issue.record("Unexpected editor") })
@@ -197,7 +202,7 @@ import WorkflowRuntime
         }
         if scenario == "cancel" { task.cancel() }
         #expect(await task.value != .succeeded)
-        #expect(calls == 0)
+        #expect(calls == (scenario == "cancel after submission" ? 1 : 0))
         return
       }
       let (keyboard, tap) = try LegacyKeyboardMigrationTests().playbackKeyboard(app)

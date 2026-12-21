@@ -126,6 +126,9 @@ extension ServiceRunner {
 
   private func checkPermissions(_ plan: ExecutionPlan) throws(ServiceIPC.Failure) {
     for approval in plan.inlineShellApprovals { _ = try approval.approvedSource() }
+    if plan.steps.contains(where: \.payload.usesAppleScript), !appleScriptAllowed() {
+      throw .appleScriptHostApprovalRequired
+    }
 
     if plan.steps.contains(where: \.payload.needsAccessibility) {
       guard hasAccessibility() else { throw .accessibilityRequired }
@@ -243,22 +246,18 @@ extension ServiceRunner {
     var state = state
     let origin = plan.origin
     let direct = plan.direct
+    let forwarded: [ServiceIPC.Failure] = [.workflowsPaused, .appleScriptHostApprovalRequired]
     let request = WorkflowRuntime.Request(
       workflowID: plan.id, origin: origin, steps: plan.steps,
     )
     do {
-      do {
-        guard try await capture(plan, state: &state) else { return .init(.noOp) }
-      } catch {
-        RunDiagnostics.active?.record("preflight failed reason=\(Self.failureReason(error))")
-        throw error
-      }
+      guard try await capture(plan, state: &state) else { return .init(.noOp) }
 
       return try await start(plan, request: request, state: &state, search: &search)
     } catch is CancellationError where origin == .manual {
       throw .runCancelled
-    } catch ServiceIPC.Failure.workflowsPaused {
-      throw .workflowsPaused
+    } catch let failure as ServiceIPC.Failure where forwarded.contains(failure) {
+      throw failure
     } catch RunFailure.staleConfiguration, ServiceIPC.Failure.staleConfiguration {
       throw .staleConfiguration
     } catch RunFailure.serviceStopped, ServiceIPC.Failure.unavailable {
@@ -269,6 +268,8 @@ extension ServiceRunner {
       throw direct ? .commandFailed : .workflowFailed
     } catch let InlineShellLaunchFailure.authorization(failure) {
       throw failure
+    } catch AppleScript.XPC.Failure.unconfirmed {
+      throw .workflowOutcomeUnknown
     } catch InlineShellLaunchFailure.dispatch {
       throw .workflowFailed
     } catch {
@@ -306,6 +307,15 @@ extension ServiceRunner {
   }
 
   private func capture(_ plan: ExecutionPlan, state: inout RunState) async throws -> Bool {
+    do {
+      return try await captureContextVariables(plan, state: &state)
+    } catch {
+      RunDiagnostics.active?.record("preflight failed reason=\(Self.failureReason(error))")
+      throw error
+    }
+  }
+
+  private func captureContextVariables(_ plan: ExecutionPlan, state: inout RunState) async throws -> Bool {
     let steps = plan.steps
     let origin = plan.origin
     let references = Set(steps.flatMap(\.payload.contextReferences))

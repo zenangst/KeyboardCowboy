@@ -56,6 +56,12 @@ private enum ScriptFailure: Error {
   case denied
 }
 
+@Test @MainActor func `notification center requires a host supplied script executor`() async {
+  await #expect(throws: SystemCommand.ExecutionError.scriptExecutorUnavailable) {
+    try await SystemCommand.Executor().run(.showNotificationCenter)
+  }
+}
+
 @Test @MainActor func `notification center propagates script failure`() async {
   let executor = notificationExecutor { _ in throw ScriptFailure.denied }
   await #expect(throws: ScriptFailure.denied) {
@@ -95,7 +101,8 @@ private enum ScriptFailure: Error {
       _ = AXUIElementPerformAction(app, "AXCloseNotificationCenter" as CFString)
     }
   }
-  #expect(try await SystemCommand.Executor().run(.showNotificationCenter) == .invoked)
+  let executor = SystemCommand.Executor { try await ScriptCommandDispatcher(.production).execute($0) }
+  #expect(try await executor.run(.showNotificationCenter) == .invoked)
   let deadline = ContinuousClock.now + .seconds(3)
   while try !panelIsExpanded(), ContinuousClock.now < deadline {
     try await Task.sleep(for: .milliseconds(100))

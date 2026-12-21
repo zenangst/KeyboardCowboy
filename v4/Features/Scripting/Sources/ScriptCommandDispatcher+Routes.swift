@@ -5,7 +5,7 @@ public extension ScriptCommandDispatcher {
   struct Routes: Sendable {
     public var appleScriptInline: @MainActor @Sendable (String, String) async throws -> String?
     public var appleScriptFile: @Sendable (String, String) async throws -> String?
-    public var reviewedAppleScriptFile: @MainActor @Sendable (AppleScript.CompiledFileSnapshot) throws
+    public var reviewedAppleScriptFile: @MainActor @Sendable (AppleScript.CompiledFileSnapshot) async throws
       -> String? = { _ in
         throw CocoaError(.executableLoad)
       }

@@ -1,14 +1,153 @@
 #if DEBUG
   import AppKit
+  import Commands
   import Configuration
   import KeyCodeSystem
   @testable import MachPortSystem
   @testable import ServiceApp
   import ServiceIPC
   import Testing
+  import WorkflowRuntime
 
   @MainActor
   struct ReviewedAppleScriptIntegrationTests {
+    enum Change: CaseIterable {
+      case reload, focus, host, grant, secure, access, reloadAndReenable
+
+      var failure: ServiceIPC.Failure {
+        switch self {
+        case .reload, .reloadAndReenable: .staleConfiguration
+        case .focus, .secure, .access: .workflowFailed
+        case .host: .appleScriptHostApprovalRequired
+        case .grant: .keyboardScriptApprovalRequired
+        }
+      }
+    }
+
+    @Test(arguments: Change.allCases, [false, true])
+    func `reviewed handoff rejects stale input and late replies`(change: Change, submitted: Bool) async throws {
+      let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+      try location.prepareForObservation()
+      defer { try? FileManager.default.removeItem(at: home) }
+      let app = try injectedKeyboardTarget()
+      let (document, review) = try await prepareReview(
+        scope: "scoped", home: home, location: location, bundle: #require(app.bundleIdentifier), excluded: "",
+      )
+      try InlineShellApproval.approve(review, at: location)
+      let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
+      let probe = Handoff()
+      let runner = probe.runner(app: app, submitted: submitted)
+      defer { runner.stop() }
+      try probe.prepare(change, runner: runner, document: document, review: review, location: location)
+      await #expect(throws: change.failure) {
+        try await runner.run(
+          "w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier), keyboardShell: (location, receipt),
+        )
+      }
+      #expect(probe.submissions == (submitted ? 1 : 0))
+    }
+
+    @Test(arguments: Change.allCases, [false, true])
+    func `compiled handoff never retries or continues a stale workflow`(change: Change, submitted: Bool) async throws {
+      let app = try injectedKeyboardTarget()
+      let fixture = try await MixedScriptTests.Fixture(keyboardBundle: #require(app.bundleIdentifier))
+      try Data("FasdUAS inert".utf8).write(to: fixture.home.appending(path: "fixture.scpt"))
+      let review = try #require(InlineShellApproval.keyboardReview(
+        in: fixture.document, at: fixture.location,
+        workflow: .init(configurationID: "config", groupID: "scripts", workflowID: "compiled"), commandID: "file",
+      ))
+      try InlineShellApproval.approve(review, at: fixture.location)
+      let reviews = InlineShellApproval.approvedKeyboardReviews(in: fixture.document, at: fixture.location)
+      let approval = try ApprovedInlineShell(
+        review: #require(reviews["compiled"]), location: fixture.location, revision: fixture.document.source,
+      )
+      let probe = Handoff()
+      let runner = probe.runner(app: app, submitted: submitted)
+      defer { runner.stop() }
+      try probe.prepare(change, runner: runner, document: fixture.document, review: review, location: fixture.location)
+      let script = Command.Script(
+        kind: .appleScript(variant: .regular), source: .path(fixture.home.appending(path: "fixture.scpt").path),
+        meta: .init(id: "file", name: "Compiled"),
+      )
+      let url = try #require(URL(string: "https://example.invalid/"))
+      let steps: [WorkflowRuntime.Step<ServiceRunner.Action>] = [
+        .init(metadata: script.meta, payload: .appleScript(script, approval: approval)),
+        .init(metadata: .init(id: "tail", name: "Tail"), payload: .openDestination(url, applicationBundleID: nil)),
+      ]
+      let saved = try ServiceRunner.SavedRun(
+        session: #require(runner.workflowSession), revision: runner.configurationRevision,
+      )
+      await #expect(throws: change.failure) {
+        try await runner.execute(
+          steps, id: "compiled", lane: .serial, origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+          savedRun: saved, inlineShellApprovals: [approval],
+        )
+      }
+      #expect(probe.submissions == (submitted ? 1 : 0))
+    }
+
+    @MainActor private final class Handoff {
+      var lostFocus = false
+      var access = true
+      var consent = true
+      var secure = false
+      var submissions = 0
+      var change: () -> Void = {}
+
+      func prepare(
+        _ event: Change, runner: ServiceRunner, document: ConfigurationDocument,
+        review: InlineShellApproval.Review, location: ConfigurationLocation,
+      ) throws {
+        runner.loadConfiguration(document)
+        let replacement = try ConfigurationReader.parse(document.source + Data(" ".utf8))
+        change = { [weak self, weak runner] in
+          guard let self, let runner else { return }
+
+          switch event {
+          case .reload: runner.loadConfiguration(replacement)
+          case .reloadAndReenable:
+            consent = false
+            runner.loadConfiguration(replacement)
+            runner.loadConfiguration(document)
+            consent = true
+          case .focus: lostFocus = true
+          case .host: consent = false
+          case .grant:
+            do { try InlineShellApproval.revoke(review, at: location) } catch { Issue.record(error) }
+          case .secure: secure = true
+          case .access: access = false
+          }
+        }
+      }
+
+      func runner(app: NSRunningApplication, submitted: Bool) -> ServiceRunner {
+        ServiceRunner(
+          frontmostApplication: { [self] in lostFocus ? nil : app }, hasAccessibility: { [self] in access },
+          appleScriptConsent: { [self] in consent },
+          makeScriptDispatcher: { [self] in
+            if !submitted { change() }
+            var routes = MixedScriptTests.fakeRoutes()
+            routes.appleScriptInline = { [self] _, _ in await reply() }
+            routes.reviewedAppleScriptFile = { [self] _ in await reply() }
+            return .init(routes: routes)
+          },
+          secureInput: { [self] in secure },
+          openSavedDestination: { _, _ in Issue.record("Stale workflow tail"); return false },
+          openEditor: {},
+        )
+      }
+
+      func reply() async -> String {
+        submissions += 1
+        await Task.yield()
+        change()
+        return "late"
+      }
+    }
+  }
+
+  extension ReviewedAppleScriptIntegrationTests {
     @Test(arguments: ["scoped", "excluded", "guarded"])
     func `keyboard script requires exact current independent consent before consuming`(scope: String) async throws {
       let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -89,18 +228,21 @@
       var revokeBeforeAppleScript = false
       var completed = false
       func makeRunner() -> ServiceRunner {
-        ServiceRunner(frontmostApplication: { [self] in app }, makeScriptDispatcher: { [self] in
-          if revokeBeforeAppleScript {
-            do { try InlineShellApproval.revoke(review, at: location) } catch { Issue.record(error) }
-            return makeDispatcher { _, _ in Issue.record("Revoked source reached the executor"); return nil }
-          }
-          dispatches += 1
-          return makeDispatcher { source, id in
-            #expect(source.utf8.elementsEqual("  fixture only\n".utf8))
-            #expect(id == "s")
-            return nil
-          }
-        }, openEditor: { Issue.record("Unexpected editor") })
+        ServiceRunner(
+          frontmostApplication: { [self] in app }, hasAccessibility: { true },
+          makeScriptDispatcher: { [self] in
+            if revokeBeforeAppleScript {
+              do { try InlineShellApproval.revoke(review, at: location) } catch { Issue.record(error) }
+              return makeDispatcher { _, _ in Issue.record("Revoked source reached the executor"); return nil }
+            }
+            dispatches += 1
+            return makeDispatcher { source, id in
+              #expect(source.utf8.elementsEqual("  fixture only\n".utf8))
+              #expect(id == "s")
+              return nil
+            }
+          }, secureInput: { false }, openEditor: { Issue.record("Unexpected editor") },
+        )
       }
 
       func makeKeyboard() throws -> (KeyboardActivation, MachPortSystem.EventTap.Context) {
@@ -117,11 +259,14 @@
         return try (keyboard, #require(context))
       }
 
-      func bind(_ keyboard: KeyboardActivation, document: ConfigurationDocument, runner: ServiceRunner) {
+      func bind(
+        _ keyboard: KeyboardActivation, document: ConfigurationDocument, runner: ServiceRunner, approved: Bool = true,
+      ) {
         keyboard.replace(
           from: document,
           activeModeID: nil,
           shellLocation: location,
+          allowAppleScript: approved,
           runShell: { [self] id, pid, token in
             do { #expect(try await runner.run(
               id,
@@ -161,6 +306,8 @@
         bind()
         #expect(try !press())
         try InlineShellApproval.approve(review, at: location)
+        self.bind(keyboard, document: document, runner: runner, approved: false)
+        #expect(try !press())
         let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
         bind()
         #expect(try !press(pid: 123))

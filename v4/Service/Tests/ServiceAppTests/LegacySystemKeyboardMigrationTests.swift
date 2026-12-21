@@ -34,10 +34,12 @@ struct LegacySystemKeyboardMigrationTests {
     let pending = try #require(draft.document.file)
     #expect(draft.requiresSeparateActivationReview && pending.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
     var dispatched: [String] = []
-    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, runSavedSystemAction: {
+    let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, makeScriptDispatcher: {
+      makeDispatcher { _, _ in Issue.record("Unexpected script"); return nil }
+    }, runSavedSystemAction: {
       dispatched.append($0.rawValue)
       return .invoked
-    }, openEditor: {})
+    }, secureInput: { false }, openEditor: {})
     defer { runner.stop() }
     runner.loadConfiguration(draft.document)
     await #expect(throws: ServiceIPC.Failure.activationReviewRequired) {
@@ -46,6 +48,7 @@ struct LegacySystemKeyboardMigrationTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
     let active = try #require(approved.file)
     let route = try #require(active.approvedImportedKeyboardRoutes(layout: layout)["w"])
+    checkBindingWithoutHost(active, layout: layout, action: action)
     #expect(route.systemAction == action && route.allowedBundles == [bundle])
     #expect(route.dispatchesRepeat != true)
     #expect(try !active.workflowForRun("w").hasOnlyRepeatableCommands)
@@ -57,6 +60,19 @@ struct LegacySystemKeyboardMigrationTests {
     runner.loadConfiguration(approved)
     #expect(try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
     #expect(dispatched == [action])
+  }
+
+  private func checkBindingWithoutHost(
+    _ active: ConfigurationFile, layout: KeyCodeSystem.Layout.LegacyShortcutLookup, action: String,
+  ) {
+    let keyboard = KeyboardActivation()
+    var needsPosting = false
+    _ = keyboard.installImported(
+      active, layout: layout,
+      callbacks: .init(modeActivation: nil, runInactive: nil, switchLastApp: nil, allowAppleScript: false),
+      canReplay: true, needsPosting: &needsPosting,
+    )
+    #expect((keyboard.importedSession == nil) == (action == "showNotificationCenter"))
   }
 
   @Test func `scoped system terminal wins over global`() async throws {

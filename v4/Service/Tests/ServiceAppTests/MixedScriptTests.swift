@@ -342,24 +342,26 @@ extension MixedScriptTests {
     let bytes = Data("FasdUAS fixture".utf8)
     try bytes.write(to: file)
     let address = ConfigurationWriter.WorkflowAddress(
-      configurationID: "config",
-      groupID: "group",
-      workflowID: "compiled",
+      configurationID: "config", groupID: "group", workflowID: "compiled",
     )
     let token = try #require(InlineShellApproval.review(
-      in: fixture.document,
-      at: fixture.location,
-      workflow: address,
-      commandID: "file",
+      in: fixture.document, at: fixture.location, workflow: address, commandID: "file",
     ))
     #expect(InlineShellApproval.keyboardReview(
-      in: fixture.document,
-      at: fixture.location,
-      workflow: address,
-      commandID: "file",
+      in: fixture.document, at: fixture.location, workflow: address, commandID: "file",
     ) == nil)
+    try await verifyCompiledConsent(fixture, token: token, bytes: bytes, file: file)
+  }
+
+  private func verifyCompiledConsent(
+    _ fixture: Fixture, token: InlineShellApproval.Review, bytes: Data, file: URL,
+  ) async throws {
+    let domain = "CompiledConsent.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let preferences = ServicePreferences(defaults: defaults, domain: domain)
     var calls = 0
-    let runner = ServiceRunner(makeScriptDispatcher: {
+    let runner = ServiceRunner(appleScriptConsent: { preferences.appleScriptHostApproved }, makeScriptDispatcher: {
       var routes = Self.fakeRoutes()
       routes.reviewedAppleScriptFile = { snapshot in
         #expect(snapshot.bytes == bytes)
@@ -374,7 +376,18 @@ extension MixedScriptTests {
       try await runner.run("compiled", cliLocation: fixture.location)
     }
     try InlineShellApproval.approve(token, at: fixture.location)
-    #expect(try await runner.run("compiled", cliLocation: fixture.location) == .succeeded)
+    for enabled in [false, true, false] {
+      preferences.setAppleScriptHostApproved(enabled)
+      #expect(InlineShellApproval.isApproved(token, at: fixture.location))
+      if enabled {
+        #expect(try await runner.run("compiled", cliLocation: fixture.location) == .succeeded)
+      } else {
+        await #expect(throws: ServiceIPC.Failure.appleScriptHostApprovalRequired) {
+          try await runner.run("compiled", cliLocation: fixture.location)
+        }
+      }
+    }
+    preferences.setAppleScriptHostApproved(true)
     try Data("FasdUAS replacement".utf8).write(to: file, options: .atomic)
     #expect(InlineShellApproval.approvedSource(for: token, at: fixture.location) == nil)
     #expect(throws: InlineShellApproval.Failure.self) { try InlineShellApproval.approve(token, at: fixture.location) }

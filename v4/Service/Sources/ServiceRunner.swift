@@ -26,6 +26,7 @@ final class ServiceRunner {
   let captureContext: @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws
     -> [String: String]
   let runGate = ServiceRunGate()
+  let appleScriptAllowed: @MainActor () -> Bool
   let modeHost: ModeLaunchHost
   let previousWindowFocus = PreviousWindowFocus()
   var windowSwitcher: WindowSwitcherPicker?
@@ -89,7 +90,7 @@ final class ServiceRunner {
   let presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool
 
   init(
-    windows: ServiceWindowCommands = .init(),
+    windows: ServiceWindowCommands? = nil,
     frontmostApplication: @escaping @MainActor @Sendable ()
       -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
     hasAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
@@ -97,7 +98,9 @@ final class ServiceRunner {
     keystrokeDelivery: @escaping @MainActor () -> HostInput.KeystrokeDelivery = { .systemWide },
     isApplicationRunning: @escaping (NSRunningApplication) -> Bool = { !$0.isTerminated },
     presentNotification: (@MainActor (String, SavedCommandNotification.Event) -> Bool)? = nil,
-    makeScriptDispatcher: @escaping @MainActor () -> ScriptCommandDispatcher = { .init(.production) },
+    appleScriptClient: AppleScript.XPC? = nil,
+    appleScriptConsent: (@MainActor () -> Bool)? = nil,
+    makeScriptDispatcher: (@MainActor () -> ScriptCommandDispatcher)? = nil,
     captureContext: @escaping @MainActor (Set<Command.ContextVariable>, NSRunningApplication?) async throws
       -> [String: String] = {
         try await ServiceWorkflowContext.capture($0, in: $1)
@@ -189,20 +192,24 @@ final class ServiceRunner {
     self.isApplicationRunning = isApplicationRunning
     self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
+    appleScriptAllowed = { [injected = makeScriptDispatcher != nil] in
+      (injected || appleScriptClient != nil) && (appleScriptConsent?() ?? injected)
+    }
+    let makeDispatcher = makeScriptDispatcher ?? { ScriptCommandDispatcher(.production, isolated: appleScriptClient) }
+    let windows = windows ?? ServiceWindowCommands(makeDispatcher: makeDispatcher, consent: appleScriptAllowed)
     let native = Native(openEditor: openEditor, previousWindowFocus: previousWindowFocus)
     previousWindowFocus.observedFocus = windows.observeStageFocus
     let checks = AccessibilityChecks(accessibility: native.accessibility)
-    let focusedButtonWindow = focusedButtonWindow ?? native.focusedButtonWindow
-    focusedWindow = focusedButtonWindow
+    focusedWindow = focusedButtonWindow ?? native.focusedButtonWindow
     let presentNotification = presentNotification ?? SavedCommandNotification().present
     self.presentNotification = presentNotification
     let dispatcher = Dispatcher(
       windows: windows, frontmostApplication: frontmostApplication,
       hasAccessibility: hasAccessibility, canPost: canPost,
-      makeScriptDispatcher: makeScriptDispatcher,
+      makeScriptDispatcher: makeDispatcher, appleScriptAllowed: appleScriptAllowed,
       runSavedSystemAction: runSavedSystemAction ?? windows.runSystem,
       runOriginalWindowFocus: runOriginalWindowFocus ?? windows.runOriginalWindowFocus,
-      focusedButtonWindow: focusedButtonWindow,
+      focusedButtonWindow: focusedWindow,
       sheetFree: sheetFree ?? checks.sheetFree, captureTab: captureTab ?? checks.captureTab,
       pressPredicate: pressPredicate,
       resizeChain: resizeChain ?? windows.resizeChain,

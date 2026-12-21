@@ -114,7 +114,25 @@ public extension MachPortSystem {
       }
     }
 
-    #if DEBUG
+    #if DEBUG || WINDOW_FOCUS_VALIDATION
+      public convenience init(
+        inMemory signature: Int64,
+        handler: @escaping (InterceptedEvent) -> EventDisposition,
+        onDisruption: @escaping (Disruption) -> Void,
+      ) {
+        self.init(
+          syntheticSignature: signature, handler: handler, onDisruption: onDisruption,
+          operations: .init(start: { _, _, context in context }, stop: { _, _, _ in }),
+        )
+      }
+
+      public func deliverForValidation(_ event: CGEvent) -> CGEvent? {
+        checkOwner()
+        guard isRunning else { return nil }
+
+        return context.deliver(type: event.type, event: event)
+      }
+
       init(
         configuration: TapConfiguration = .init(),
         syntheticSignature: Int64,

@@ -5,6 +5,7 @@ import FileSystem
 import HostInput
 import os
 import OSLog
+import ScriptingFeature
 import ServiceIPC
 import Spaces
 
@@ -14,14 +15,8 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   private var watch: Task<Void, Never>?
   private var shellWatch: Task<Void, Never>?
   private var ipcServer: ServiceIPC.Server?
-  private(set) lazy var runner = ServiceRunner(
-    keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery },
-    presentNotification: keyboard.presentNotification,
-    openEditor: { [weak self] in
-      let arguments = self?.configurationOverrideURL.map { ["--configuration", $0.path] } ?? []
-      try await EditorLauncher.open(arguments: arguments)
-    },
-  )
+  let appleScriptClient = AppleScript.XPC.embedded()
+  private(set) lazy var runner = makeRunner(keyboard: keyboard)
 
   private let activation = ApplicationActivation()
   private let keyboard: KeyboardActivation
@@ -50,7 +45,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   private var isQuitting = false
-  private var isWaitingToTerminate = false
+  private var quitBarriers = 0
   let ipcState = OSAllocatedUnfairLock(initialState: (
     status: ServiceIPC.Status(
       serviceVersion: Bundle.main
@@ -156,26 +151,29 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard !isQuitting else { return isWaitingToTerminate ? .terminateLater : .terminateNow }
+    prepareToQuit { [weak sender] in sender?.reply(toApplicationShouldTerminate: true) }
+  }
+
+  func prepareToQuit(reply: @escaping @MainActor () -> Void) -> NSApplication.TerminateReply {
+    guard !isQuitting else { return quitBarriers > 0 ? .terminateLater : .terminateNow }
 
     stopWork()
-    var pending = 0
-    let finished: @MainActor () -> Void = { [weak self, weak sender] in
-      pending -= 1
-      guard pending == 0 else { return }
+    let finished: @MainActor () -> Void = { [weak self] in
+      guard let self else { return }
 
-      self?.isWaitingToTerminate = false
-      sender?.reply(toApplicationShouldTerminate: true)
+      quitBarriers -= 1
+      if quitBarriers == 0 { reply() }
     }
-    // Both barriers call back asynchronously, and only when they return true.
-    if modifierRemaps.prepareToQuit(reply: finished) { pending += 1 }
-    if HostInput.prepareTextClipboardToQuit(reply: finished) { pending += 1 }
-    isWaitingToTerminate = pending > 0
-    return isWaitingToTerminate ? .terminateLater : .terminateNow
+    // Barriers call back asynchronously, and only when they return true.
+    if appleScriptClient?.prepareToQuit(reply: finished) == true { quitBarriers += 1 }
+    if modifierRemaps.prepareToQuit(reply: finished) { quitBarriers += 1 }
+    if HostInput.prepareTextClipboardToQuit(reply: finished) { quitBarriers += 1 }
+    return quitBarriers > 0 ? .terminateLater : .terminateNow
   }
 
   func applicationWillTerminate(_: Notification) {
     stopWork()
+    appleScriptClient?.cancelCurrentRequest()
     modifierRemaps.stop()
     RunDiagnostics.active?.record("terminate")
     RunDiagnostics.active?.close()
@@ -282,12 +280,13 @@ extension ServiceDelegate {
     refreshKeyboardActivation()
   }
 
-  private func refreshKeyboardActivation() {
+  func refreshKeyboardActivation() {
     guard preferences.workflowsEnabled else { return }
 
     keyboard.replace(
       from: configuration, activeModeID: keyboardModeID,
       shellLocation: configurationLocation,
+      allowAppleScript: runner.appleScriptAllowed(),
       canRunShell: { [weak self] in self?.runner.canRunKeyboardShell == true },
       runShell: { [weak self] id, pid, review in
         guard let self, let location = configurationLocation else { return }

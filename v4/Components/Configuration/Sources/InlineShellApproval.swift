@@ -110,9 +110,9 @@ public enum InlineShellApproval {
   }
 
   @MainActor public static func approvedKeyboardReviews(
-    in document: ConfigurationDocument, at location: ConfigurationLocation,
+    in document: ConfigurationDocument, at location: ConfigurationLocation, allowAppleScript: Bool = true,
   ) -> [String: Review] {
-    completeFamilies(in: keyboardGrants(in: document, at: location))
+    completeFamilies(in: keyboardGrants(in: document, at: location, allowAppleScript: allowAppleScript))
   }
 
   /// Simulate removing one keyboard grant through the same review and route resolution used for live grants.
@@ -150,7 +150,7 @@ public enum InlineShellApproval {
   }
 
   @MainActor private static func keyboardGrants(
-    in document: ConfigurationDocument, at location: ConfigurationLocation,
+    in document: ConfigurationDocument, at location: ConfigurationLocation, allowAppleScript: Bool = true,
   ) -> [String: Review] {
     guard location.isDefault, let bytes = try? FileSystem.RevisionedFile.read(at: keyboardApprovalURL(at: location)),
           let entries = try? grants(from: bytes), !entries.isEmpty, let file = document.file,
@@ -183,14 +183,13 @@ public enum InlineShellApproval {
 
       if review.requiresPinnedKeyboardTarget {
         guard entry.fingerprint != nil else { continue }
-
-        review.shortcutLayout = layout
       } else if entry.fingerprint == nil {
         review.grant.fingerprint = nil
         review.grant.documentDigest = digest
       }
-      guard entry == review.grant else { continue }
+      guard allowAppleScript || !review.isKeyboardAppleScript, entry == review.grant else { continue }
 
+      if review.requiresPinnedKeyboardTarget || review.isKeyboardAppleScript { review.shortcutLayout = layout }
       review.keyboardStoreRevision = bytes
       result[key.workflow] = review
     }

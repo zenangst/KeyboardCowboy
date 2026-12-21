@@ -20,6 +20,12 @@ public extension AppleScript {
       guard path.lowercased().hasSuffix(".scpt") else { throw FileSourceSnapshot.ReadError.unsupportedFormat }
 
       let bytes = try FileSourceSnapshot.readBytes(atAbsolutePath: path, rejectResourceFork: true)
+      try self.init(path: path, bytes: bytes)
+    }
+
+    init(path: String, bytes: Data) throws {
+      guard bytes.count <= FileSourceSnapshot.maximumByteCount
+      else { throw FileSourceSnapshot.ReadError.sourceTooLarge }
       guard bytes.starts(with: "FasdUAS ".utf8) else { throw FileSourceSnapshot.ReadError.unsupportedFormat }
 
       self.path = path

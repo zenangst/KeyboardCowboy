@@ -68,7 +68,9 @@ extension ServiceRunner.Dispatcher {
     var output = ""
     switch step.payload {
     case let .savedSystem(action), let .originalSystem(action), let .notification(action):
+      if step.payload.usesAppleScript { try validateAppleScript(state) }
       let completion = try await runSavedSystemAction(action)
+      if step.payload.usesAppleScript { try validateAppleScript(state) }
       switch completion {
       case .invoked, .applicationOpenCompleted: state.invokedSystemAction = true
       case .noPreviousApplication, .noDismissibleNotification, .noOpenableNotification: break

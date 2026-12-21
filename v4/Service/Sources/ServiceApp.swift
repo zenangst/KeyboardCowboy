@@ -61,7 +61,24 @@ struct ServiceApp: App {
           Text("System-wide").tag(HostInput.KeystrokeDelivery.systemWide)
           Text("Original app").tag(HostInput.KeystrokeDelivery.originalApp)
         }
+        Section {
+          Toggle("Allow workflow AppleScripts to run in the isolated helper", isOn: Binding(
+            get: { preferences.appleScriptHostApproved },
+            set: { delegate.setAppleScriptHostApproved($0) },
+          ))
+          .disabled(!delegate.hasAppleScriptHelper && !preferences.appleScriptHostApproved)
+          Text(delegate.hasAppleScriptHelper
+            ? """
+            Applies to existing and new workflows, including Show Notification Center. \
+            “current application” can identify a different host. \
+            Scripts time out after two minutes. Script and shortcut approvals are still required where applicable.
+            """
+            : "The signed AppleScript helper is unavailable. Workflow AppleScripts are blocked.")
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
+      .frame(width: 460)
       .padding()
     }
   }
