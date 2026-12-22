@@ -5,6 +5,7 @@ import Configuration
 import SwiftUI
 import UniformTypeIdentifiers
 
+@Injectable
 struct AppTargetPicker: View {
   enum Mode {
     case openWith, required, frontmost, keyboardPeek
@@ -15,7 +16,7 @@ struct AppTargetPicker: View {
   var initialFocus: CommandEditorFocus?
   @State private var error: String?
 
-  var body: some View {
+  var content: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(mode == .openWith ? "Open With" : "Application")
         .fontWeight(.medium)

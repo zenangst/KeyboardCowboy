@@ -5,6 +5,7 @@ import KeyCodeSystem
 import ModifierRemappingFeature
 import SwiftUI
 
+@Injectable
 struct ModifierRemappingEditor: View {
   private typealias Document = ModifierRemapping.Document
   private typealias Store = ModifierRemapping.DocumentStore
@@ -29,7 +30,7 @@ struct ModifierRemappingEditor: View {
   @AppStorage("modifierRemappingGeometry") private var geometryOverride: Geometry?
   @State private var layout: KeyCodeSystem.Layout?
 
-  var body: some View {
+  var content: some View {
     Form {
       Section("Tab tap / system-wide Fn hold") {
         if let rule = Binding($workflowHold) {

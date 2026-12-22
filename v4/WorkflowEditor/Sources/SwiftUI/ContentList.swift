@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Renders an optional collection without owning layout or selection.
+@Injectable
 struct ContentList<
   Items: RandomAccessCollection, Row: View, NoSource: View, Empty: View,
 >: View where Items.Element: Identifiable {
@@ -21,7 +22,7 @@ struct ContentList<
     self.empty = empty
   }
 
-  var body: some View {
+  var content: some View {
     switch items {
     case nil:
       noSource()

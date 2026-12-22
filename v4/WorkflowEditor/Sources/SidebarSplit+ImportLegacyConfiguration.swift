@@ -6,6 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension SidebarSplit {
+  @Injectable
   struct ImportLegacyConfiguration: View {
     @Environment(EditorConfiguration.self) private var configuration
     @State private var pickingFile = false
@@ -13,7 +14,7 @@ extension SidebarSplit {
     @State private var preview: Preview?
     @State private var error: String?
 
-    var body: some View {
+    var content: some View {
       VStack(alignment: .leading) {
         Button("Import v3 Configuration…") { pickingFile = true }
           .disabled(preparing)
@@ -50,6 +51,7 @@ extension SidebarSplit {
 }
 
 extension SidebarSplit.ImportLegacyConfiguration {
+  @Injectable
   private struct PreviewSheet: View {
     @Environment(EditorConfiguration.self) private var configuration
     @Environment(\.dismiss) private var dismiss
@@ -79,7 +81,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
       }
     }
 
-    var body: some View {
+    var content: some View {
       VStack(alignment: .leading, spacing: 12) {
         Text("Import v3 Configuration").font(.headline)
         Text(preview.draft.sourceName)

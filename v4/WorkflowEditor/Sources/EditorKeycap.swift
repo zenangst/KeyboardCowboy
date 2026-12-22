@@ -1,11 +1,12 @@
 import SwiftUI
 
+@Injectable
 struct EditorKeycap: View {
   let legend: String
   var modifierName: String?
   var selected = false
 
-  var body: some View {
+  var content: some View {
     let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
     VStack(alignment: .trailing, spacing: 2) {
       Text(legend)
@@ -31,11 +32,12 @@ struct EditorKeycap: View {
   }
 }
 
+@Injectable
 struct EditorChordChain<Chord, Badge: View>: View {
   let chords: [Chord]
   @ViewBuilder let badge: (Chord) -> Badge
 
-  var body: some View {
+  var content: some View {
     ScrollView(.horizontal) {
       HStack(spacing: 6) {
         ForEach(Array(chords.enumerated()), id: \.offset) { index, chord in

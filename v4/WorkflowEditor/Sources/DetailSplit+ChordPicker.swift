@@ -6,6 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension DetailSplit {
+  @Injectable
   struct ChordPicker: View {
     let title: String
     let keys: [UInt16]
@@ -13,7 +14,7 @@ extension DetailSplit {
     @Binding var keyCode: UInt16?
     @Binding var modifiers: Set<EditorShortcutBadge.Modifier>
 
-    var body: some View {
+    var content: some View {
       Picker(title, selection: $keyCode) {
         Text("Choose a key").tag(nil as UInt16?)
         if let keyCode, !keys.contains(keyCode) {

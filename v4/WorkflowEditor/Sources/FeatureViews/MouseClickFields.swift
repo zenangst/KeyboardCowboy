@@ -1,6 +1,7 @@
 import Commands
 import SwiftUI
 
+@Injectable
 struct MouseClickFields: View {
   private static let anchors: [Command.Mouse.Anchor] = [
     .topLeading, .top, .topTrailing,
@@ -11,7 +12,7 @@ struct MouseClickFields: View {
   @Binding var anchor: Command.Mouse.Anchor
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     GroupBox("Focused Window") {
       Picker("Left Click Position", selection: $anchor) {
         ForEach(Self.anchors, id: \.self) { anchor in

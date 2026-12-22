@@ -3,6 +3,7 @@ import KeyCodeSystem
 import SwiftUI
 
 extension DetailSplit {
+  @Injectable
   struct SequenceEditor: View {
     typealias Sequence = ConfigurationDocument.Workflow.KeyboardSequenceActivation
 
@@ -53,7 +54,7 @@ extension DetailSplit {
       allowRepeat = current?.allowRepeat == true
     }
 
-    var body: some View {
+    var content: some View {
       let canEdit = configuration.canEditKeyboardSequence
       let sequence = canEdit ? proposedSequence : nil
       let issue = sequence.flatMap { configuration.keyboardSequenceIssue(draft, sequence: $0) }

@@ -3,6 +3,7 @@ import Configuration
 import CryptoKit
 import SwiftUI
 
+@Injectable
 struct ShellReviewButton: View {
   @Environment(EditorConfiguration.self) private var configuration
   @State private var draft: EditorConfiguration.ShellReviewDraft?
@@ -11,7 +12,7 @@ struct ShellReviewButton: View {
   let revision: EditorConfiguration.RenameDraft
   let command: ConfigurationDocument.CommandRow
 
-  var body: some View {
+  var content: some View {
     let language = command.editableRunShortcut != nil ? "Shortcut Keyboard Access" :
       (command.originalInlineAppleScript != nil || command
         .reviewedAppleScriptFile != nil ? "AppleScript" : "Shell Script")
@@ -29,6 +30,7 @@ struct ShellReviewButton: View {
   }
 }
 
+@Injectable
 private struct ShellReviewSheet: View {
   @Environment(EditorConfiguration.self) private var configuration
   @Environment(\.dismiss) private var dismiss
@@ -39,7 +41,7 @@ private struct ShellReviewSheet: View {
 
   let draft: EditorConfiguration.ShellReviewDraft
 
-  var body: some View {
+  var content: some View {
     let isCurrent = configuration.matches(draft.revision)
     let isStale = becameStale || !isCurrent
     VStack(alignment: .leading, spacing: 12) {

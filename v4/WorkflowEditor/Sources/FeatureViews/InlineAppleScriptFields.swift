@@ -1,10 +1,11 @@
 import SwiftUI
 
+@Injectable
 struct InlineAppleScriptFields: View {
   @Binding var source: String
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     GroupBox("AppleScript Source") {
       TextEditor(text: $source)
         .font(.body.monospaced())

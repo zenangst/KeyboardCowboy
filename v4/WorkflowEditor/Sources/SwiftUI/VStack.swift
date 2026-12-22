@@ -1,15 +1,16 @@
 import SwiftUI
 
+@Injectable
 struct VStack<Content: View>: View {
   @Spacing var spacing
   let alignment: HorizontalAlignment
-  let content: () -> Content
+  private let makeContent: () -> Content
   let spacingKeyPath: KeyPath<SpacingSpec, Double>?
   let spacingOverride: Double?
 
   init(@ViewBuilder content: @escaping () -> Content) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     spacingKeyPath = nil
     spacingOverride = nil
   }
@@ -19,7 +20,7 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     spacingKeyPath = nil
     spacingOverride = nil
   }
@@ -29,7 +30,7 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     spacingKeyPath = nil
     spacingOverride = spacing
   }
@@ -39,7 +40,7 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     spacingKeyPath = spacing
     spacingOverride = nil
   }
@@ -50,7 +51,7 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     spacingKeyPath = nil
     spacingOverride = spacing
   }
@@ -61,7 +62,7 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     spacingKeyPath = spacing
     spacingOverride = nil
   }
@@ -72,16 +73,16 @@ struct VStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     spacingKeyPath = nil
     spacingOverride = spacing
   }
 
-  var body: some View {
+  var content: some View {
     let resolvedSpacing = spacingOverride ?? spacingKeyPath.map { spacing[keyPath: $0] } ?? spacing.medium
 
     SwiftUI.VStack(alignment: alignment, spacing: resolvedSpacing) {
-      content()
+      makeContent()
     }
   }
 }

@@ -2,6 +2,7 @@ import ApplicationCatalog
 import Commands
 import SwiftUI
 
+@Injectable
 struct AppFocusFields: View {
   struct Values {
     enum Target: Hashable {
@@ -42,7 +43,7 @@ struct AppFocusFields: View {
   @Binding var values: Values
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     VStack(alignment: .leading) {
       Picker("Focus", selection: $values.target) {
         Text("Current Application").tag(Values.Target.current)

@@ -1,11 +1,12 @@
 import Commands
 import SwiftUI
 
+@Injectable
 struct WindowSystemFields: View {
   @Binding var kind: Command.WindowSystem.Kind
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     Picker("Action", selection: $kind) {
       ForEach(Command.WindowSystem.Kind.allCases, id: \.self) { action in
         Text(action.actionLabel).tag(action)

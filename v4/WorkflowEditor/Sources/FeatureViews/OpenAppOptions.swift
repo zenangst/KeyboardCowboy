@@ -2,11 +2,12 @@ import Commands
 import Configuration
 import SwiftUI
 
+@Injectable
 struct OpenAppOptions: View {
   @Binding var modifiers: Set<Command.Application.Modifier>
   var action: Command.Application.Action = .open
 
-  var body: some View {
+  var content: some View {
     let options = action == .peek ? ConfigurationFile.keyboardPeekModifiers : ConfigurationFile.newOpenAppModifiers
     ForEach(options, id: \.self) { modifier in
       Toggle(modifier.displayValue, isOn: Binding(

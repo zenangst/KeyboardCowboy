@@ -2,6 +2,7 @@ import Carbon
 import KeyCodeSystem
 import SwiftUI
 
+@Injectable
 struct ModifierKeyboardDiagram: View {
   let geometry: KeyCodeSystem.KeyboardGeometry
   let layout: KeyCodeSystem.Layout?
@@ -12,7 +13,7 @@ struct ModifierKeyboardDiagram: View {
   let canChoose: (UInt16) -> Bool
   let onKey: (UInt16) -> Void
 
-  var body: some View {
+  var content: some View {
     GeometryReader { proxy in
       let unit = proxy.size.width / KeyCodeSystem.KeyboardGeometry.width
       ZStack(alignment: .topLeading) {

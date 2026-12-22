@@ -1,6 +1,7 @@
 import Commands
 import SwiftUI
 
+@Injectable
 struct WindowManagementFields: View {
   typealias Kind = Command.WindowManagement.Kind
   typealias Direction = Command.WindowManagement.Direction
@@ -89,7 +90,7 @@ struct WindowManagementFields: View {
   @Binding var draft: Draft
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     Picker("Action", selection: $draft.action) {
       ForEach(Action.allCases, id: \.self) { action in
         Text(action.label).tag(action)

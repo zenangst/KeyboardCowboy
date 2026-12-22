@@ -2,6 +2,7 @@ import Configuration
 import SwiftUI
 
 extension SidebarSplit {
+  @Injectable
   struct GroupNameSheet: View {
     @Environment(EditorConfiguration.self) private var configuration
     @Environment(\.dismiss) private var dismiss
@@ -17,7 +18,7 @@ extension SidebarSplit {
       _name = State(initialValue: draft.name)
     }
 
-    var body: some View {
+    var content: some View {
       let isStale = saveConflict || !configuration.matches(draft)
       VStack(alignment: .leading, spacing: 12) {
         Text(draft.isRename ? "Rename Group" : "Add Group").font(.headline)

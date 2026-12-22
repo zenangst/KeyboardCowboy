@@ -4,34 +4,37 @@ import KeyCodeSystem
 import SwiftUI
 import UniformTypeIdentifiers
 
+@Injectable
 struct WorkflowIconStack: View {
   let commands: [ConfigurationDocument.CommandRow]
 
-  var body: some View {
-    ZStack(alignment: .leading) {
+  var content: some View {
+    let layers = commands.prefix(3)
+    ZStack(alignment: .top) {
       if commands.isEmpty {
         Image(systemName: "app.dashed").foregroundStyle(.secondary)
       }
       // Layer positions stay distinct even for imported commands with conflicting IDs.
-      ForEach(Array(commands.prefix(3).enumerated()), id: \.offset) { depth, command in
-        let size = CGFloat(24 - depth * 3)
+      ForEach(Array(layers.enumerated()), id: \.offset) { depth, command in
+        let size = CGFloat(24 - depth * 4)
         CommandIcon(command: command)
           .frame(width: size, height: size)
-          .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
-          .offset(x: CGFloat(depth * 7), y: CGFloat(-depth * 3))
+          .shadow(color: .black.opacity(0.3), radius: 1, y: -1)
+          .padding(.top, CGFloat(layers.count - 1 - depth) * 4)
           .zIndex(-Double(depth))
       }
     }
-    .frame(width: 32, height: 30, alignment: .leading)
+    .frame(width: 24, height: 32)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
 }
 
+@Injectable
 struct CommandIcon: View {
   let command: ConfigurationDocument.CommandRow
 
-  var body: some View {
+  var content: some View {
     image
       .resizable()
       .scaledToFit()

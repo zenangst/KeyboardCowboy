@@ -1,6 +1,7 @@
 import Commands
 import SwiftUI
 
+@Injectable
 struct MenuBarPathFields: View {
   struct Item: Identifiable {
     let id = UUID()
@@ -30,7 +31,7 @@ struct MenuBarPathFields: View {
 
   @Binding var items: [Item]
 
-  var body: some View {
+  var content: some View {
     VStack(alignment: .leading) {
       Text(
         """

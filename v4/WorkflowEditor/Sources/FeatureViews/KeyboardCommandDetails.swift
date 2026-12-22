@@ -28,12 +28,13 @@ extension DetailSplit.CommandsSection {
   }
 }
 
+@Injectable
 private struct KeyboardCommandDetails: View {
   let command: Command.KeyboardSequence
 
   @State private var layout: KeyCodeSystem.Layout?
 
-  var body: some View {
+  var content: some View {
     let keys = command.keys
       .map { key in
         let name = EditorShortcutBadge.keyName(key.keyCode, layout: layout)

@@ -7,6 +7,7 @@ import InputSourceSystem
 import SwiftUI
 
 extension DetailSplit {
+  @Injectable
   struct CommandsSection: View {
     struct Removal {
       let revision: EditorConfiguration.RenameDraft
@@ -42,7 +43,7 @@ extension DetailSplit {
       Editing(configuration: configuration, commands: commands, values: $values, draft: $draft, error: $error)
     }
 
-    var body: some View {
+    var content: some View {
       let revision = configuration.renameDraft()
       let canReorder = revision.flatMap { $0.snapshot.file?.canReorderCommands(at: $0.address) } == true
       let matchesRevision = draft.map { configuration.matches($0.revision) }

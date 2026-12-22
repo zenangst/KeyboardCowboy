@@ -3,11 +3,12 @@ import KeyCodeSystem
 import SwiftUI
 
 extension SidebarSplit {
+  @Injectable
   struct UserModes: View {
     @Environment(EditorConfiguration.self) private var configuration
     @State private var layout: KeyCodeSystem.Layout?
 
-    var body: some View {
+    var content: some View {
       if let selected = configuration.selectedConfiguration {
         let file = configuration.document?.file
         let modes = file?.configuredKeyboardModes(in: selected.id) ?? []

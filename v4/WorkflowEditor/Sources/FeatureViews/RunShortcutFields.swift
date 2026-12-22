@@ -1,6 +1,7 @@
 import ShortcutsFeature
 import SwiftUI
 
+@Injectable
 struct RunShortcutFields: View {
   @Binding var identifier: String
   @Binding var variableName: String
@@ -10,7 +11,7 @@ struct RunShortcutFields: View {
   @State private var entries: [Shortcuts.Entry]?
   @State private var listingFailed = false
 
-  var body: some View {
+  var content: some View {
     let savedID = UUID(uuidString: savedIdentifier)
     Picker("Shortcut", selection: $identifier) {
       if savedIdentifier.isEmpty {

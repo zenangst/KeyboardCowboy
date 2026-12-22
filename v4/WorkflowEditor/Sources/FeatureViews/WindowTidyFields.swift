@@ -2,6 +2,7 @@ import ApplicationCatalog
 import Commands
 import SwiftUI
 
+@Injectable
 struct WindowTidyFields: View {
   struct Item: Identifiable {
     let id = UUID()
@@ -23,7 +24,7 @@ struct WindowTidyFields: View {
   @Binding var items: [Item]
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     VStack(alignment: .leading, spacing: 8) {
       if items.isEmpty {
         Text("No app-specific rules").font(.caption).foregroundStyle(.secondary)

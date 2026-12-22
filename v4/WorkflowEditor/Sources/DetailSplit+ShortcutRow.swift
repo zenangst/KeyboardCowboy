@@ -6,6 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension DetailSplit {
+  @Injectable
   struct ShortcutRow: View {
     private typealias Modifier = EditorShortcutBadge.Modifier
 
@@ -59,7 +60,7 @@ extension DetailSplit {
       }
     }
 
-    var body: some View {
+    var content: some View {
       let canClear = configuration.canClearKeyboardShortcut
       let canClearSequence = configuration.canClearKeyboardSequence
       VStack {

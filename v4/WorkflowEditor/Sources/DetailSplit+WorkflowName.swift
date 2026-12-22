@@ -2,6 +2,7 @@ import Configuration
 import SwiftUI
 
 extension DetailSplit {
+  @Injectable
   struct WorkflowName: View {
     @Environment(EditorConfiguration.self) private var configuration
     @Environment(\.dismiss) private var dismiss
@@ -16,7 +17,7 @@ extension DetailSplit {
       _name = State(initialValue: draft.name)
     }
 
-    var body: some View {
+    var content: some View {
       let isStale = saveConflict || !configuration.matches(draft)
       VStack(alignment: .leading, spacing: 12) {
         Text("Rename Workflow").font(.headline)

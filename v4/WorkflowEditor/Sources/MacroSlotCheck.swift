@@ -2,6 +2,7 @@ import Configuration
 import KeyCodeSystem
 import SwiftUI
 
+@Injectable
 struct MacroSlotCheck: View {
   typealias Modifier = ConfigurationFile.MacroSlotModifier
   let file: ConfigurationFile
@@ -12,7 +13,7 @@ struct MacroSlotCheck: View {
   @State private var result: ConfigurationFile.MacroSlotPreview?
   @State private var failed = false
 
-  var body: some View {
+  var content: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Check Macro Slot").font(.headline)
       Text("Check saved shortcuts, including inactive and mode-dependent claims. No keys are recorded or assigned.")

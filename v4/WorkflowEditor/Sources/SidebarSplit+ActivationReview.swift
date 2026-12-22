@@ -4,6 +4,7 @@ import KeyCodeSystem
 import SwiftUI
 
 extension SidebarSplit {
+  @Injectable
   struct ActivationReviewSheet: View {
     private enum ReviewRow: Hashable {
       case workflow(String), peek(String), legacy(Int), noWorkflows, noLegacyTriggers
@@ -18,7 +19,7 @@ extension SidebarSplit {
     @FocusState private var isReviewFocused: Bool
     let draft: EditorConfiguration.ActivationDraft
 
-    var body: some View {
+    var content: some View {
       VStack(alignment: .leading, spacing: 12) {
         Text("Review Configuration Activation")
           .font(.headline)

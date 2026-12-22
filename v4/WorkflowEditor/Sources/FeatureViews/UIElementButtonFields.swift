@@ -1,12 +1,13 @@
 import Commands
 import SwiftUI
 
+@Injectable
 struct UIElementButtonFields: View {
   @Binding var property: Command.UIElement.Property
   @Binding var value: String
   let initialFocus: CommandEditorFocus
 
-  var body: some View {
+  var content: some View {
     Picker("Match Button By", selection: $property) {
       Text("Title").tag(Command.UIElement.Property.title)
       Text("Accessibility Identifier").tag(Command.UIElement.Property.identifier)

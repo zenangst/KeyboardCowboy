@@ -3,6 +3,7 @@ import Configuration
 import KeyCodeSystem
 import SwiftUI
 
+@Injectable
 struct EditorShortcutBadge: View {
   typealias Activation = ConfigurationDocument.Workflow.KeyboardActivation
   typealias Modifier = Activation.Modifier
@@ -13,7 +14,7 @@ struct EditorShortcutBadge: View {
   let activation: Activation
   let layout: KeyCodeSystem.Layout?
 
-  var body: some View {
+  var content: some View {
     let modifiers = Self.modifiers.filter { activation.modifiers.contains($0) }
     let key = Self.keyLegend(activation.keyCode, layout: layout) ?? "Key \(activation.keyCode)"
     let spoken = modifiers.map(\.rawValue.capitalized) + [Self.keyName(activation.keyCode, layout: layout)]

@@ -1,16 +1,17 @@
 import SwiftUI
 
+@Injectable
 struct LazyVStack<Content: View>: View {
   @Spacing var spacing
   let alignment: HorizontalAlignment
-  let content: () -> Content
+  private let makeContent: () -> Content
   let pinnedViews: PinnedScrollableViews
   let spacingKeyPath: KeyPath<SpacingSpec, Double>?
   let spacingOverride: Double?
 
   init(@ViewBuilder content: @escaping () -> Content) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     pinnedViews = []
     spacingKeyPath = nil
     spacingOverride = nil
@@ -22,7 +23,7 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = nil
     spacingOverride = nil
@@ -34,7 +35,7 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = nil
     spacingOverride = spacing
@@ -46,7 +47,7 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     alignment = .leading
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = spacing
     spacingOverride = nil
@@ -59,7 +60,7 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = nil
     spacingOverride = spacing
@@ -72,7 +73,7 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = spacing
     spacingOverride = nil
@@ -85,13 +86,13 @@ struct LazyVStack<Content: View>: View {
     @ViewBuilder content: @escaping () -> Content,
   ) {
     self.alignment = alignment
-    self.content = content
+    makeContent = content
     self.pinnedViews = pinnedViews
     spacingKeyPath = nil
     spacingOverride = spacing
   }
 
-  var body: some View {
+  var content: some View {
     let resolvedSpacing = spacingOverride ?? spacingKeyPath.map { spacing[keyPath: $0] } ?? spacing.small
 
     SwiftUI.LazyVStack(
@@ -99,7 +100,7 @@ struct LazyVStack<Content: View>: View {
       spacing: resolvedSpacing,
       pinnedViews: pinnedViews,
     ) {
-      content()
+      makeContent()
     }
   }
 }

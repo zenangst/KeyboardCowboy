@@ -2,6 +2,7 @@ import Commands
 import KeyCodeSystem
 import SwiftUI
 
+@Injectable
 struct SentKeystrokeFields: View {
   typealias Sequence = Command.KeyboardSequence
 
@@ -15,7 +16,7 @@ struct SentKeystrokeFields: View {
   let initialFocus: CommandEditorFocus
   @State private var layout: KeyCodeSystem.Layout?
 
-  var body: some View {
+  var content: some View {
     let keys = availableKeys
     VStack(alignment: .leading) {
       Text("These keys are sent when the command runs. Set the workflow’s activation shortcut separately.")
