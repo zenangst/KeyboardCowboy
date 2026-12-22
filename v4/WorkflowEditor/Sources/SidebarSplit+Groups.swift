@@ -13,56 +13,43 @@ extension SidebarSplit {
     @State private var removal: EditorConfiguration.GroupNameDraft?
     @State private var editError: String?
     @State private var saving = false
-    @FocusState private var listFocused: Bool
 
     var content: some View {
       let groups = configuration.selectedConfiguration?.groups ?? []
       let draft = configuration.addGroupDraft()
+      let selection = Binding(get: { configuration.selectedGroupID }, set: { id in
+        if let id { configuration.selectGroup(id) }
+      })
       VStack {
-        Label("Groups").accessibilityAddTraits(.isHeader)
-        ScrollViewReader { proxy in
-          List {
-            if groups.isEmpty, configuration.selectedConfiguration != nil {
-              Text("No groups").foregroundStyle(.secondary).selectionDisabled()
-            }
-            ForEach(groups) { group in
-              groupRow(group)
-                .id(group.id)
-                .selectionDisabled()
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .moveDisabled(draft == nil || saving)
-                .contextMenu {
-                  if let draft {
-                    groupActionItems(group, draft: draft)
-                  }
+        Label("Groups").padding(.horizontal, 8).accessibilityAddTraits(.isHeader)
+        List(selection: selection) {
+          if groups.isEmpty, configuration.selectedConfiguration != nil {
+            Text("No groups").foregroundStyle(.secondary).selectionDisabled()
+          }
+          ForEach(groups) { group in
+            groupRow(group)
+              .tag(group.id)
+              .listRowInsets(EdgeInsets())
+              .listRowSeparator(.hidden)
+              .moveDisabled(draft == nil || saving)
+              .contextMenu {
+                if let draft {
+                  groupActionItems(group, draft: draft)
                 }
-            }
-            .onMove { offsets, destination in
-              guard let draft, offsets.count == 1, let index = offsets.first, groups.indices.contains(index)
-              else { return }
-
-              let id = groups[index].id
-              edit(draft) { try $0.moveGroup(id, in: draft.configurationID, toOffset: destination) }
-            }
-            UserModes().selectionDisabled().listRowSeparator(.hidden)
+              }
           }
-          .listStyle(.plain)
-          .contentMargins(.horizontal, 0, for: .scrollContent)
-          .scrollContentBackground(.hidden)
-          .focused($listFocused)
-          .onKeyPress(keys: [.upArrow, .downArrow]) { key in
-            guard let index = groups.firstIndex(where: { $0.id == configuration.selectedGroupID })
-            else { return .ignored }
+          .onMove { offsets, destination in
+            guard let draft, offsets.count == 1, let index = offsets.first, groups.indices.contains(index)
+            else { return }
 
-            let next = index + (key.key == .upArrow ? -1 : 1)
-            guard groups.indices.contains(next) else { return .handled }
-
-            configuration.selectGroup(groups[next].id)
-            proxy.scrollTo(groups[next].id)
-            return .handled
+            let id = groups[index].id
+            edit(draft) { try $0.moveGroup(id, in: draft.configurationID, toOffset: destination) }
           }
+          UserModes().selectionDisabled().listRowSeparator(.hidden)
         }
+        .listStyle(.plain)
+        .contentMargins(.horizontal, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
       }
       .alert("Delete Group?", isPresented: Binding(
         get: { removal != nil }, set: { if !$0 { removal = nil } },
@@ -98,11 +85,6 @@ extension SidebarSplit {
       } message: { Text(reviewMessage ?? "") }
     }
 
-    private func select(_ group: ConfigurationDocument.Group) {
-      listFocused = true
-      configuration.selectGroup(group.id)
-    }
-
     private func groupRow(_ group: ConfigurationDocument.Group) -> some View {
       let selected = group.id == configuration.selectedGroupID
       return HStack {
@@ -125,13 +107,8 @@ extension SidebarSplit {
             .allowsTightening(true)
             .lineLimit(1)
         }
-        .frame(minHeight: 42)
-        .contentShape(Rectangle())
-        .onTapGesture { select(group) }
+        .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default) { select(group) }
-        .accessibilityAddTraits(selected ? .isSelected : [])
 
         if selected, let draft = configuration.addGroupDraft() {
           Menu {
@@ -147,12 +124,8 @@ extension SidebarSplit {
         }
       }
       .frame(minHeight: 42)
-      .background {
-        if selected {
-          Color(hex: group.color).opacity(0.18).cornerRadius()
-        }
-      }
-      .contentShape(Rectangle())
+      .padding(.horizontal, 8)
+      .editorListRow(selected: selected)
     }
 
     @ViewBuilder

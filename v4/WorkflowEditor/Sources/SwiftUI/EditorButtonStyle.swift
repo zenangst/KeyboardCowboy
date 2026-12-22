@@ -17,6 +17,7 @@ struct EditorButtonStyle: ButtonStyle {
     let active = enabled && hovered
     let shape = RoundedRectangle(cornerRadius: brand.cornerRadius.medium, style: .continuous)
     let color = background(for: configuration.role)
+    let emphasized = positive || shortcut == .defaultAction
     let calm = configuration.role == .cancel && !active
     let highlight = scheme == .dark ? 0.14 : 0.48
     configuration.label
@@ -26,7 +27,7 @@ struct EditorButtonStyle: ButtonStyle {
       .padding(.vertical, brand.spacing.medium)
       .padding(.horizontal, brand.spacing.large)
       .background {
-        shape.fill(color.opacity(calm ? 0 : active ? 0.6 : 0.35))
+        shape.fill(color.opacity(calm ? 0 : active ? 0.6 : emphasized ? 0.5 : 0.35))
           .overlay {
             shape.fill(LinearGradient(
               stops: [
@@ -51,10 +52,9 @@ struct EditorButtonStyle: ButtonStyle {
       .onHover { hovered = $0 }
   }
 
-  private func background(for role: ButtonRole?) -> Color {
-    if role == .destructive { return .red }
-    if role == .cancel { return .gray }
-    if positive || shortcut == .defaultAction { return .green }
-    return .gray
+  private func background(for role: ButtonRole?) -> AnyShapeStyle {
+    if role == .destructive { return AnyShapeStyle(.red) }
+    if role == .cancel { return AnyShapeStyle(.gray) }
+    return AnyShapeStyle(.tint)
   }
 }

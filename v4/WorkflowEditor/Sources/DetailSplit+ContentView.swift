@@ -48,7 +48,6 @@ extension DetailSplit {
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
       }
-      .tint(configuration.selectedGroup.map { Color(hex: $0.color) })
       .sheet(item: $rename) { draft in
         WorkflowName(draft: draft)
           .padding(\.large)

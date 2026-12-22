@@ -29,6 +29,7 @@ struct MainContentView: View {
         open(result)
       }
     }
+    .tint(configuration.selectedGroup.map { Color(hex: $0.color) })
     .environment(configuration)
     .task { await configuration.watchConfiguration() }
   }

@@ -70,7 +70,6 @@ extension ContentSplit {
       .listStyle(.plain)
       .contentMargins(.horizontal, 0, for: .scrollContent)
       .scrollContentBackground(.hidden)
-      .tint(Color(hex: group.color))
     }
 
     private func workflowRow(_ workflow: ConfigurationDocument.Workflow) -> some View {
@@ -99,7 +98,7 @@ extension ContentSplit {
       .frame(minHeight: 36)
       .padding(\.small)
       .padding(.horizontal, \.small)
-      .contentShape(Rectangle())
+      .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id))
     }
   }
 }

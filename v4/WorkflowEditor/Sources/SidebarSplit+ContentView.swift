@@ -13,8 +13,6 @@ extension SidebarSplit {
           .surface()
         Groups { groupNameDraft = configuration.renameGroupDraft() }
           .padding(.vertical)
-          .padding(.horizontal, \.small)
-          .surface()
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .toolbar { Toolbar { groupNameDraft = configuration.addGroupDraft() } }
