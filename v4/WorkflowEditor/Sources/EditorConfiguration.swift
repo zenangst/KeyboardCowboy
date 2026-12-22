@@ -162,6 +162,8 @@ extension EditorConfiguration {
     return document
   }
 
+  static let pendingActivationReview = "Pending activation review."
+
   func keyboardShortcutStatus(for workflow: ConfigurationDocument.Workflow) -> String? {
     if workflow.keyboardModeActivation != nil || workflow.keyboardActivation?.modeID != nil {
       return "Keyboard mode shortcuts are read-only."
@@ -173,7 +175,7 @@ extension EditorConfiguration {
         : "This chord chain is unavailable in the saved configuration."
     }
 
-    return document?.file?.requiresActivationReview == true ? "Pending activation review." : nil
+    return document?.file?.requiresActivationReview == true ? Self.pendingActivationReview : nil
   }
 
   var canImportLegacy: Bool {

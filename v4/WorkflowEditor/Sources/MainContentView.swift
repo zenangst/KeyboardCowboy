@@ -3,6 +3,7 @@ import SwiftUI
 @Injectable
 struct MainContentView: View {
   @State private var configuration = EditorConfiguration()
+  @State private var columns: NavigationSplitViewVisibility = .all
   @State private var workflowQuery = ""
   @State private var isSearchPresented = false
 
@@ -11,8 +12,9 @@ struct MainContentView: View {
     let results = configuration.workflowSearchResults(matching: query)
     let groupTint = configuration.selectedGroup.map { Color(hex: $0.color) }
 
-    NavigationSplitView(sidebar: {
+    NavigationSplitView(columnVisibility: $columns, sidebar: {
       SidebarSplit.ContentView()
+        .toolbar(removing: .sidebarToggle)
     }, content: {
       if query.isEmpty {
         ContentSplit.ContentView()
@@ -24,6 +26,18 @@ struct MainContentView: View {
       DetailSplit.ContentView()
         .tint(groupTint)
     })
+    .toolbar {
+      ToolbarItem(placement: .navigation) {
+        let title: LocalizedStringKey = columns == .all ? "Hide Sidebar" : "Show Sidebar"
+        Button(title, systemImage: "sidebar.left") {
+          withAnimation { columns = columns == .all ? .doubleColumn : .all }
+        }
+        .buttonStyle(EditorButtonStyle(toolbar: true))
+        .labelStyle(.iconOnly)
+        .help(title)
+      }
+      .hideSharedBackground()
+    }
     .toolbarBackground(.hidden, for: .windowToolbar)
     .searchable(
       text: $workflowQuery, isPresented: $isSearchPresented, placement: .toolbar, prompt: "Search workflows by name",

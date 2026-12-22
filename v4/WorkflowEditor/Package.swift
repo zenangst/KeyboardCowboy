@@ -86,7 +86,7 @@ let package = Package(
         .product(name: "ShortcutsFeature", package: "Shortcuts"),
       ],
       path: "Sources",
-      resources: [.copy("Resources/WorkflowSample.json")],
+      resources: [.copy("Resources/WorkflowSample.json"), .process("Resources/CommandIcons")],
       swiftSettings: swiftSettings,
       linkerSettings: linkerSettings,
     ),

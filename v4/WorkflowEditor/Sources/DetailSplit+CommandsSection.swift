@@ -147,18 +147,9 @@ extension DetailSplit.CommandsSection {
   ) -> some View {
     VStack(alignment: .leading) {
       HStack(alignment: .top) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(command.name).font(.subheadline.weight(.medium))
-          if command.hasConflictingIdentity {
-            Text("Conflicting command IDs. This workflow cannot run until repaired.")
-              .font(.caption)
-          }
-          if !command.isEffectivelyEnabled {
-            Text("Disabled").font(.caption).foregroundStyle(.secondary)
-          }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        CommandIcon(command: command)
+          .frame(width: 24, height: 24)
+        commandTitle(command)
 
         if let revision, hasUniqueID, !command.hasConflictingIdentity {
           rowActions(command, revision: revision, canReorder: canReorder)
@@ -197,6 +188,21 @@ extension DetailSplit.CommandsSection {
           }
       }
     }
+  }
+
+  private func commandTitle(_ command: ConfigurationDocument.CommandRow) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(command.name).font(.subheadline.weight(.medium))
+      if command.hasConflictingIdentity {
+        Text("Conflicting command IDs. This workflow cannot run until repaired.")
+          .font(.caption)
+      }
+      if !command.isEffectivelyEnabled {
+        Text("Disabled").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   func editButton(for row: ConfigurationDocument.CommandRow, action: @escaping () -> Void) -> some View {

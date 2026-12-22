@@ -7,6 +7,949 @@
       "name": "Editor Dev",
       "groups": [
         {
+          "id": "command-gallery",
+          "name": "Command Gallery",
+          "symbol": "square.grid.2x2.fill",
+          "color": "#A36BE3",
+          "isEnabled": true,
+          "workflows": [
+            {
+              "id": "gallery-all",
+              "name": "All Commands · Visual Audit",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "audit-application",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "audit-application", "name": "Open TextEdit", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-script",
+                  "name": "Run AppleScript",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"appleScript": {"variant": {"regular": {}}}},
+                        "source": {"inline": {"_0": "set greeting to \"Hello\"\nreturn greeting"}},
+                        "meta": {"id": "audit-script", "name": "Run AppleScript", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-menuBar",
+                  "name": "Format › Font › Bold",
+                  "kind": "menuBarCommand",
+                  "content": {
+                    "menuBar": {
+                      "_0": {
+                        "tokens": [
+                          {"menuItem": {"name": "Format"}},
+                          {"menuItem": {"name": "Font"}},
+                          {"menuItem": {"name": "Bold"}}
+                        ],
+                        "meta": {"id": "audit-menuBar", "name": "Format › Font › Bold", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-text",
+                  "name": "Insert Meeting Notes",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "input": "Meeting notes\n\nDecisions:\n\nFollow-up (owner and due date):\n",
+                              "mode": "Instant",
+                              "actions": [],
+                              "meta": {"id": "audit-text", "name": "Insert Meeting Notes", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-keyboardSequence",
+                  "name": "Play Up Arrow Twice",
+                  "kind": "keyboardSequence",
+                  "content": {
+                    "keyboardSequence": {
+                      "_0": {
+                        "keys": [{"keyCode": 126, "modifiers": []}, {"keyCode": 126, "modifiers": []}],
+                        "meta": {"id": "audit-keyboardSequence", "name": "Play Up Arrow Twice", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-inputSource",
+                  "name": "Switch to US Keyboard",
+                  "kind": "inputSourceCommand",
+                  "content": {
+                    "inputSource": {
+                      "_0": {
+                        "inputSourceID": "com.apple.keylayout.US",
+                        "meta": {"id": "audit-inputSource", "name": "Switch to US Keyboard", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-mouse",
+                  "name": "Click Top Left",
+                  "kind": "mouseCommand",
+                  "content": {
+                    "mouse": {
+                      "_0": {
+                        "kind": {"click": {"_0": {"focused": {"_0": {"topLeading": {}}}}}},
+                        "meta": {"id": "audit-mouse", "name": "Click Top Left", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-uiElement",
+                  "name": "Press Sidebar Button",
+                  "kind": "uiElementCommand",
+                  "content": {
+                    "uiElement": {
+                      "_0": {
+                        "property": "title",
+                        "value": "Show Sidebar",
+                        "meta": {"id": "audit-uiElement", "name": "Press Sidebar Button", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-open",
+                  "name": "Open Example Page",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": {
+                      "_0": {
+                        "path": "https://example.com/",
+                        "meta": {"id": "audit-open", "name": "Open Example Page", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-shortcut",
+                  "name": "Run Shortcut",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": {
+                      "_0": {
+                        "shortcutIdentifier": "11111111-1111-4111-8111-111111111111",
+                        "meta": {"id": "audit-shortcut", "name": "Run Shortcut", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-windowFocus",
+                  "name": "Focus Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "audit-windowFocus", "name": "Focus Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-windowManagement",
+                  "name": "Center Window",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"center": {}},
+                        "meta": {"id": "audit-windowManagement", "name": "Center Window", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-windowTiling",
+                  "name": "Fill Window",
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {"kind": "fill", "meta": {"id": "audit-windowTiling", "name": "Fill Window", "enabled": true}}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-windowTidy",
+                  "name": "Tidy Windows",
+                  "kind": "bundledCommand",
+                  "content": {
+                    "windowTidy": {
+                      "_0": {
+                        "rules": [
+                          {"bundleIdentifier": "com.apple.TextEdit", "tiling": "left"},
+                          {"bundleIdentifier": "com.apple.Notes", "tiling": "right"}
+                        ],
+                        "meta": {"id": "audit-windowTidy", "name": "Tidy Windows", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-windowSystem",
+                  "name": "Fill All Windows",
+                  "kind": "systemCommand",
+                  "content": {
+                    "windowSystem": {
+                      "_0": {
+                        "kind": "fillAllOpenWindows",
+                        "meta": {"id": "audit-windowSystem", "name": "Fill All Windows", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-dock",
+                  "name": "Mission Control",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dock": {
+                      "_0": "missionControl",
+                      "metadata": {"id": "audit-dock", "name": "Mission Control", "enabled": true}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-navigation",
+                  "name": "Next Space",
+                  "kind": "systemCommand",
+                  "content": {
+                    "navigation": {
+                      "_0": {"nextSpace": {"wrap": true}},
+                      "metadata": {"id": "audit-navigation", "name": "Next Space", "enabled": true}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-showNotificationCenter",
+                  "name": "Show Notification Center",
+                  "kind": "systemCommand",
+                  "content": {
+                    "showNotificationCenter": {
+                      "_0": {"id": "audit-showNotificationCenter", "name": "Show Notification Center", "enabled": true}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-openNotification",
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotification": {"_0": {"id": "audit-openNotification", "name": "Open Notification", "enabled": true}}
+                  }
+                },
+                {
+                  "id": "audit-openNotificationDetails",
+                  "name": "Open Notification Details",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotificationDetails": {
+                      "_0": {"id": "audit-openNotificationDetails", "name": "Open Notification Details", "enabled": true}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-dismissNotification",
+                  "name": "Dismiss Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dismissNotification": {"_0": {"id": "audit-dismissNotification", "name": "Dismiss Notification", "enabled": true}}
+                  }
+                },
+                {
+                  "id": "audit-activateLastApplication",
+                  "name": "Previous Application",
+                  "kind": "systemCommand",
+                  "content": {
+                    "activateLastApplication": {"_0": {"id": "audit-activateLastApplication", "name": "Previous Application", "enabled": true}}
+                  }
+                },
+                {
+                  "id": "audit-runWorkflow",
+                  "name": "Run Fill Window",
+                  "kind": "runWorkflow",
+                  "content": {
+                    "runWorkflow": {
+                      "_0": {
+                        "workflowID": "fill-window",
+                        "meta": {"id": "audit-runWorkflow", "name": "Run Fill Window", "enabled": true}
+                      }
+                    }
+                  }
+                },
+                {
+                  "id": "audit-repeatLastWorkflow",
+                  "name": "Repeat Last Workflow",
+                  "kind": "repeatLastWorkflow",
+                  "content": {
+                    "repeatLastWorkflow": {"_0": {"id": "audit-repeatLastWorkflow", "name": "Repeat Last Workflow", "enabled": true}}
+                  }
+                },
+                {
+                  "id": "audit-legacyUserMode",
+                  "name": "Toggle User Mode",
+                  "content": {
+                    "legacyUserMode": {
+                      "_0": "toggle",
+                      "modeID": "writing",
+                      "metadata": {"id": "audit-legacyUserMode", "name": "Toggle User Mode", "enabled": true}
+                    }
+                  }
+                },
+                {
+                  "id": "audit-appFocus",
+                  "name": "App Focus (Deprecated)",
+                  "kind": "appFocusCommand",
+                  "content": {
+                    "appFocus": {
+                      "_0": {
+                        "bundleIdentifier": "com.apple.Notes",
+                        "meta": {"id": "audit-appFocus", "name": "App Focus (Deprecated)", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-application",
+              "name": "Open TextEdit",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-application",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
+                  "content": {
+                    "application": {
+                      "_0": {
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "example-application", "name": "Open TextEdit", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-script",
+              "name": "Run AppleScript",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-script",
+                  "name": "Run AppleScript",
+                  "kind": "scriptCommand",
+                  "content": {
+                    "script": {
+                      "_0": {
+                        "kind": {"appleScript": {"variant": {"regular": {}}}},
+                        "source": {"inline": {"_0": "set greeting to \"Hello\"\nreturn greeting"}},
+                        "meta": {"id": "example-script", "name": "Run AppleScript", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-menuBar",
+              "name": "Format › Font › Bold",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-menuBar",
+                  "name": "Format › Font › Bold",
+                  "kind": "menuBarCommand",
+                  "content": {
+                    "menuBar": {
+                      "_0": {
+                        "tokens": [
+                          {"menuItem": {"name": "Format"}},
+                          {"menuItem": {"name": "Font"}},
+                          {"menuItem": {"name": "Bold"}}
+                        ],
+                        "meta": {"id": "example-menuBar", "name": "Format › Font › Bold", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-text",
+              "name": "Insert Meeting Notes",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-text",
+                  "name": "Insert Meeting Notes",
+                  "kind": "textCommand",
+                  "content": {
+                    "text": {
+                      "_0": {
+                        "kind": {
+                          "insertText": {
+                            "_0": {
+                              "input": "Meeting notes\n\nDecisions:\n\nFollow-up (owner and due date):\n",
+                              "mode": "Instant",
+                              "actions": [],
+                              "meta": {"id": "example-text", "name": "Insert Meeting Notes", "enabled": true}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-keyboardSequence",
+              "name": "Play Up Arrow Twice",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-keyboardSequence",
+                  "name": "Play Up Arrow Twice",
+                  "kind": "keyboardSequence",
+                  "content": {
+                    "keyboardSequence": {
+                      "_0": {
+                        "keys": [{"keyCode": 126, "modifiers": []}, {"keyCode": 126, "modifiers": []}],
+                        "meta": {"id": "example-keyboardSequence", "name": "Play Up Arrow Twice", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-inputSource",
+              "name": "Switch to US Keyboard",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-inputSource",
+                  "name": "Switch to US Keyboard",
+                  "kind": "inputSourceCommand",
+                  "content": {
+                    "inputSource": {
+                      "_0": {
+                        "inputSourceID": "com.apple.keylayout.US",
+                        "meta": {"id": "example-inputSource", "name": "Switch to US Keyboard", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-mouse",
+              "name": "Click Top Left",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-mouse",
+                  "name": "Click Top Left",
+                  "kind": "mouseCommand",
+                  "content": {
+                    "mouse": {
+                      "_0": {
+                        "kind": {"click": {"_0": {"focused": {"_0": {"topLeading": {}}}}}},
+                        "meta": {"id": "example-mouse", "name": "Click Top Left", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-uiElement",
+              "name": "Press Sidebar Button",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-uiElement",
+                  "name": "Press Sidebar Button",
+                  "kind": "uiElementCommand",
+                  "content": {
+                    "uiElement": {
+                      "_0": {
+                        "property": "title",
+                        "value": "Show Sidebar",
+                        "meta": {"id": "example-uiElement", "name": "Press Sidebar Button", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-open",
+              "name": "Open Example Page",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-open",
+                  "name": "Open Example Page",
+                  "kind": "openCommand",
+                  "content": {
+                    "open": {
+                      "_0": {
+                        "path": "https://example.com/",
+                        "meta": {"id": "example-open", "name": "Open Example Page", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-shortcut",
+              "name": "Run Shortcut",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-shortcut",
+                  "name": "Run Shortcut",
+                  "kind": "runShortcut",
+                  "content": {
+                    "shortcut": {
+                      "_0": {
+                        "shortcutIdentifier": "11111111-1111-4111-8111-111111111111",
+                        "meta": {"id": "example-shortcut", "name": "Run Shortcut", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-windowFocus",
+              "name": "Focus Next Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-windowFocus",
+                  "name": "Focus Next Window",
+                  "kind": "windowFocusCommand",
+                  "content": {
+                    "windowFocus": {
+                      "_0": {
+                        "kind": "moveFocusToNextWindowGlobal",
+                        "meta": {"id": "example-windowFocus", "name": "Focus Next Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-windowManagement",
+              "name": "Center Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-windowManagement",
+                  "name": "Center Window",
+                  "kind": "windowManagementCommand",
+                  "content": {
+                    "windowManagement": {
+                      "_0": {
+                        "kind": {"center": {}},
+                        "meta": {"id": "example-windowManagement", "name": "Center Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-windowTiling",
+              "name": "Fill Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-windowTiling",
+                  "name": "Fill Window",
+                  "kind": "windowTilingCommand",
+                  "content": {
+                    "windowTiling": {
+                      "_0": {"kind": "fill", "meta": {"id": "example-windowTiling", "name": "Fill Window", "enabled": true}}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-windowTidy",
+              "name": "Tidy Windows",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-windowTidy",
+                  "name": "Tidy Windows",
+                  "kind": "bundledCommand",
+                  "content": {
+                    "windowTidy": {
+                      "_0": {
+                        "rules": [
+                          {"bundleIdentifier": "com.apple.TextEdit", "tiling": "left"},
+                          {"bundleIdentifier": "com.apple.Notes", "tiling": "right"}
+                        ],
+                        "meta": {"id": "example-windowTidy", "name": "Tidy Windows", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-windowSystem",
+              "name": "Fill All Windows",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-windowSystem",
+                  "name": "Fill All Windows",
+                  "kind": "systemCommand",
+                  "content": {
+                    "windowSystem": {
+                      "_0": {
+                        "kind": "fillAllOpenWindows",
+                        "meta": {"id": "example-windowSystem", "name": "Fill All Windows", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-dock",
+              "name": "Mission Control",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-dock",
+                  "name": "Mission Control",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dock": {
+                      "_0": "missionControl",
+                      "metadata": {"id": "example-dock", "name": "Mission Control", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-navigation",
+              "name": "Next Space",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-navigation",
+                  "name": "Next Space",
+                  "kind": "systemCommand",
+                  "content": {
+                    "navigation": {
+                      "_0": {"nextSpace": {"wrap": true}},
+                      "metadata": {"id": "example-navigation", "name": "Next Space", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-showNotificationCenter",
+              "name": "Show Notification Center",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-showNotificationCenter",
+                  "name": "Show Notification Center",
+                  "kind": "systemCommand",
+                  "content": {
+                    "showNotificationCenter": {
+                      "_0": {"id": "example-showNotificationCenter", "name": "Show Notification Center", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-openNotification",
+              "name": "Open Notification",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-openNotification",
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotification": {"_0": {"id": "example-openNotification", "name": "Open Notification", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-openNotificationDetails",
+              "name": "Open Notification Details",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-openNotificationDetails",
+                  "name": "Open Notification Details",
+                  "kind": "systemCommand",
+                  "content": {
+                    "openNotificationDetails": {
+                      "_0": {"id": "example-openNotificationDetails", "name": "Open Notification Details", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-dismissNotification",
+              "name": "Dismiss Notification",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-dismissNotification",
+                  "name": "Dismiss Notification",
+                  "kind": "systemCommand",
+                  "content": {
+                    "dismissNotification": {"_0": {"id": "example-dismissNotification", "name": "Dismiss Notification", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-activateLastApplication",
+              "name": "Previous Application",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-activateLastApplication",
+                  "name": "Previous Application",
+                  "kind": "systemCommand",
+                  "content": {
+                    "activateLastApplication": {"_0": {"id": "example-activateLastApplication", "name": "Previous Application", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-runWorkflow",
+              "name": "Run Fill Window",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-runWorkflow",
+                  "name": "Run Fill Window",
+                  "kind": "runWorkflow",
+                  "content": {
+                    "runWorkflow": {
+                      "_0": {
+                        "workflowID": "fill-window",
+                        "meta": {"id": "example-runWorkflow", "name": "Run Fill Window", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-repeatLastWorkflow",
+              "name": "Repeat Last Workflow",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-repeatLastWorkflow",
+                  "name": "Repeat Last Workflow",
+                  "kind": "repeatLastWorkflow",
+                  "content": {
+                    "repeatLastWorkflow": {"_0": {"id": "example-repeatLastWorkflow", "name": "Repeat Last Workflow", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-legacyUserMode",
+              "name": "Toggle User Mode",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-legacyUserMode",
+                  "name": "Toggle User Mode",
+                  "content": {
+                    "legacyUserMode": {
+                      "_0": "toggle",
+                      "modeID": "writing",
+                      "metadata": {"id": "example-legacyUserMode", "name": "Toggle User Mode", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-appFocus",
+              "name": "App Focus (Deprecated)",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-appFocus",
+                  "name": "App Focus (Deprecated)",
+                  "kind": "appFocusCommand",
+                  "content": {
+                    "appFocus": {
+                      "_0": {
+                        "bundleIdentifier": "com.apple.Notes",
+                        "meta": {"id": "example-appFocus", "name": "App Focus (Deprecated)", "enabled": true}
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-workspace",
+              "name": "Saved Workspace",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-workspace",
+                  "name": "Saved Workspace",
+                  "content": {
+                    "workspace": {
+                      "_0": {"id": "desk", "hideOtherApps": false},
+                      "metadata": {"id": "example-workspace", "name": "Saved Workspace", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-assignWorkspace",
+              "name": "Assign Workspace",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-assignWorkspace",
+                  "name": "Assign Workspace",
+                  "content": {
+                    "assignWorkspace": {
+                      "workspaceID": "desk",
+                      "metadata": {"id": "example-assignWorkspace", "name": "Assign Workspace", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-moveWorkspace",
+              "name": "Move Workspace",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-moveWorkspace",
+                  "name": "Move Workspace",
+                  "content": {
+                    "moveWorkspace": {
+                      "_0": {"id": "desk", "hideOtherApps": false},
+                      "metadata": {"id": "example-moveWorkspace", "name": "Move Workspace", "enabled": true}
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-previousWorkspace",
+              "name": "Previous Workspace",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-previousWorkspace",
+                  "name": "Previous Workspace",
+                  "content": {
+                    "previousWorkspace": {"_0": {"id": "example-previousWorkspace", "name": "Previous Workspace", "enabled": true}}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gallery-unsupported",
+              "name": "Unsupported Command",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-unsupported",
+                  "name": "Unsupported Command",
+                  "isEnabled": true,
+                  "kind": "futureCommand",
+                  "content": {"unsupported": {}},
+                  "legacyPayload": "{\"example\":\"Preserved when editing the document\"}"
+                }
+              ]
+            },
+            {
+              "id": "gallery-invalid",
+              "name": "Invalid Command",
+              "isEnabled": true,
+              "commands": [
+                {
+                  "id": "example-invalid",
+                  "name": "Invalid Command",
+                  "kind": "futureCommand",
+                  "content": {"invalid": {"_0": "Example of an invalid saved command."}}
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "windows",
           "name": "Windows",
           "symbol": "macwindow",
@@ -227,13 +1170,13 @@
               "commands": [
                 {
                   "id": "mod-1-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mod-1-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "mod-1-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -248,13 +1191,19 @@
               "commands": [
                 {
                   "id": "mod-2-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mod-2-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "mod-2-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -269,13 +1218,13 @@
               "commands": [
                 {
                   "id": "mod-3-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mod-3-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "mod-3-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -290,16 +1239,9 @@
               "commands": [
                 {
                   "id": "mod-4-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mod-4-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "mod-4-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -311,13 +1253,13 @@
               "commands": [
                 {
                   "id": "mod-5-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mod-5-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "mod-5-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -332,16 +1274,9 @@
               "commands": [
                 {
                   "id": "fn-only-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "fn-only-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "fn-only-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             }
@@ -362,13 +1297,13 @@
               "commands": [
                 {
                   "id": "scope-global-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "scope-global-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "scope-global-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -383,13 +1318,19 @@
               "commands": [
                 {
                   "id": "scope-notes-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "scope-notes-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "scope-notes-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -404,13 +1345,13 @@
               "commands": [
                 {
                   "id": "scope-textedit-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "scope-textedit-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "scope-textedit-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -461,13 +1402,13 @@
               "commands": [
                 {
                   "id": "chain-2-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-2-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-2-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -488,13 +1429,19 @@
               "commands": [
                 {
                   "id": "chain-3-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-3-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "chain-3-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -516,13 +1463,13 @@
               "commands": [
                 {
                   "id": "chain-4-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-4-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "chain-4-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -545,16 +1492,9 @@
               "commands": [
                 {
                   "id": "chain-5-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-5-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "chain-5-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -577,13 +1517,13 @@
               "commands": [
                 {
                   "id": "chain-8-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-8-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "chain-8-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -617,16 +1557,9 @@
               "commands": [
                 {
                   "id": "chain-16-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-16-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "chain-16-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             },
@@ -673,13 +1606,13 @@
               "commands": [
                 {
                   "id": "chain-32-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-32-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-32-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -707,13 +1640,13 @@
               "commands": [
                 {
                   "id": "leader-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "leader-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "leader-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -728,13 +1661,13 @@
               "commands": [
                 {
                   "id": "held-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "held-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "held-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -755,13 +1688,13 @@
               "commands": [
                 {
                   "id": "timed-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "timed-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "timed-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -786,13 +1719,13 @@
               "commands": [
                 {
                   "id": "notes-front-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "notes-front-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "notes-front-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -902,13 +1835,13 @@
               "commands": [
                 {
                   "id": "mode-writing-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mode-writing-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "mode-writing-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -923,13 +1856,13 @@
               "commands": [
                 {
                   "id": "mode-navigation-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "mode-navigation-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "mode-navigation-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -1866,13 +2799,13 @@
               "commands": [
                 {
                   "id": "disabled-group-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "disabled-group-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "disabled-group-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -1910,13 +2843,13 @@
               "commands": [
                 {
                   "id": "conflict-1-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "conflict-1-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "conflict-1-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -1931,13 +2864,13 @@
               "commands": [
                 {
                   "id": "conflict-2-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "conflict-2-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "conflict-2-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -1952,13 +2885,13 @@
               "commands": [
                 {
                   "id": "disabled-shortcut-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "disabled-shortcut-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "disabled-shortcut-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -1982,13 +2915,13 @@
               "commands": [
                 {
                   "id": "legacy-keys-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "legacy-keys-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "legacy-keys-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -2003,13 +2936,13 @@
               "commands": [
                 {
                   "id": "legacy-unknown-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "legacy-unknown-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "legacy-unknown-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2142,13 +3075,13 @@
               "commands": [
                 {
                   "id": "chain-6-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-6-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-6-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -2173,13 +3106,19 @@
               "commands": [
                 {
                   "id": "chain-7-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-7-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "chain-7-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -2206,13 +3145,13 @@
               "commands": [
                 {
                   "id": "chain-9-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-9-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "chain-9-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2240,16 +3179,9 @@
               "commands": [
                 {
                   "id": "chain-10-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-10-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "chain-10-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -2275,13 +3207,13 @@
               "commands": [
                 {
                   "id": "chain-11-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-11-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "chain-11-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2311,16 +3243,9 @@
               "commands": [
                 {
                   "id": "chain-12-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-12-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "chain-12-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             },
@@ -2348,13 +3273,13 @@
               "commands": [
                 {
                   "id": "chain-13-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-13-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-13-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -2386,13 +3311,19 @@
               "commands": [
                 {
                   "id": "chain-14-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-14-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "chain-14-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -2425,13 +3356,13 @@
               "commands": [
                 {
                   "id": "chain-15-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-15-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "chain-15-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2466,16 +3397,9 @@
               "commands": [
                 {
                   "id": "chain-17-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-17-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "chain-17-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -2508,13 +3432,13 @@
               "commands": [
                 {
                   "id": "chain-18-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-18-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "chain-18-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2551,16 +3475,9 @@
               "commands": [
                 {
                   "id": "chain-19-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-19-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "chain-19-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             },
@@ -2595,13 +3512,13 @@
               "commands": [
                 {
                   "id": "chain-20-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-20-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-20-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -2640,13 +3557,19 @@
               "commands": [
                 {
                   "id": "chain-21-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-21-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "chain-21-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -2686,13 +3609,13 @@
               "commands": [
                 {
                   "id": "chain-22-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-22-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "chain-22-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2733,16 +3656,9 @@
               "commands": [
                 {
                   "id": "chain-23-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-23-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "chain-23-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -2781,13 +3697,13 @@
               "commands": [
                 {
                   "id": "chain-24-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-24-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "chain-24-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -2830,16 +3746,9 @@
               "commands": [
                 {
                   "id": "chain-25-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-25-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "chain-25-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             },
@@ -2880,13 +3789,13 @@
               "commands": [
                 {
                   "id": "chain-26-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Space",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-26-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowGlobal",
+                        "meta": {"id": "chain-26-1", "name": "Previous Window in Space", "enabled": true}
                       }
                     }
                   }
@@ -2931,13 +3840,19 @@
               "commands": [
                 {
                   "id": "chain-27-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
+                  "name": "Open TextEdit",
+                  "kind": "applicationCommand",
                   "content": {
-                    "windowFocus": {
+                    "application": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-27-1", "name": "Next Window", "enabled": true}
+                        "application": {
+                          "bundleIdentifier": "com.apple.TextEdit",
+                          "bundleName": "TextEdit",
+                          "displayName": "TextEdit",
+                          "path": "/System/Applications/TextEdit.app"
+                        },
+                        "action": "open",
+                        "meta": {"id": "chain-27-1", "name": "Open TextEdit", "enabled": true}
                       }
                     }
                   }
@@ -2983,13 +3898,13 @@
               "commands": [
                 {
                   "id": "chain-28-1",
-                  "name": "Next Window",
+                  "name": "Next Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-28-1", "name": "Next Window", "enabled": true}
+                        "kind": "cycleWindowStack",
+                        "meta": {"id": "chain-28-1", "name": "Next Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -3036,16 +3951,9 @@
               "commands": [
                 {
                   "id": "chain-29-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-29-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Open Notification",
+                  "kind": "systemCommand",
+                  "content": {"openNotification": {"_0": {"id": "chain-29-1", "name": "Open Notification", "enabled": true}}}
                 }
               ]
             },
@@ -3090,13 +3998,13 @@
               "commands": [
                 {
                   "id": "chain-30-1",
-                  "name": "Next Window",
+                  "name": "Previous Window in Stack",
                   "kind": "windowFocusCommand",
                   "content": {
                     "windowFocus": {
                       "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-30-1", "name": "Next Window", "enabled": true}
+                        "kind": "moveFocusToPreviousWindowInStack",
+                        "meta": {"id": "chain-30-1", "name": "Previous Window in Stack", "enabled": true}
                       }
                     }
                   }
@@ -3145,16 +4053,9 @@
               "commands": [
                 {
                   "id": "chain-31-1",
-                  "name": "Next Window",
-                  "kind": "windowFocusCommand",
-                  "content": {
-                    "windowFocus": {
-                      "_0": {
-                        "kind": "moveFocusToNextWindowGlobal",
-                        "meta": {"id": "chain-31-1", "name": "Next Window", "enabled": true}
-                      }
-                    }
-                  }
+                  "name": "Show Options",
+                  "kind": "systemCommand",
+                  "content": {"openNotificationDetails": {"_0": {"id": "chain-31-1", "name": "Show Options", "enabled": true}}}
                 }
               ]
             }

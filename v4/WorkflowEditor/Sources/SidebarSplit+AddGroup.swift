@@ -10,6 +10,7 @@ extension SidebarSplit {
       Button(action: action) {
         SwiftUI.Label("Add Group", systemImage: "folder.badge.plus")
       }
+      .buttonStyle(EditorButtonStyle(toolbar: true))
       .labelStyle(.iconOnly)
       .help("Add Group")
       .disabled(!configuration.canAddGroup)

@@ -9,14 +9,14 @@ extension ContentSplit {
     @State private var layout: KeyCodeSystem.Layout?
     @State private var isMoving = false
     @State private var moveError: String?
+    @FocusState private var listFocused: Bool
 
     var content: some View {
-      VStack {
-        AddWorkflow()
-          .id(GroupSelection(
-            configurationID: configuration.selectedConfigurationID,
-            groupID: configuration.selectedGroupID,
-          ))
+      VStack(spacing: 4) {
+        Text("Workflows")
+          .font(.headline)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 8)
         if let group = configuration.selectedGroup, !group.workflows.isEmpty {
           workflowList(group)
         } else {
@@ -30,9 +30,19 @@ extension ContentSplit {
       )) {
         Button("OK") {}
       } message: { Text(moveError ?? "") }
-      .surface()
       .frame(maxWidth: .infinity, alignment: .leading)
       .navigationTitle(configuration.selectedGroup?.name ?? "Workflows")
+      .toolbar {
+        ToolbarItem(placement: .navigation) {
+          AddWorkflow()
+            .id(GroupSelection(
+              configurationID: configuration.selectedConfigurationID,
+              groupID: configuration.selectedGroupID,
+            ))
+            .tint(nil)
+        }
+        .hideSharedBackground()
+      }
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
@@ -67,6 +77,7 @@ extension ContentSplit {
           }
         }
       }
+      .focused($listFocused)
       .listStyle(.plain)
       .contentMargins(.horizontal, 0, for: .scrollContent)
       .scrollContentBackground(.hidden)
@@ -80,9 +91,16 @@ extension ContentSplit {
         nil as String?
       }
 
-      return HStack {
+      return HStack(spacing: 5) {
+        WorkflowIconStack(commands: workflow.commands)
         Text(workflow.name)
         Spacer()
+        if status == EditorConfiguration.pendingActivationReview {
+          Image(systemName: "clock.badge.exclamationmark")
+            .foregroundStyle(.orange)
+            .accessibilityLabel(EditorConfiguration.pendingActivationReview)
+            .help(EditorConfiguration.pendingActivationReview)
+        }
         VStack(alignment: .trailing, spacing: 3) {
           if let activation {
             EditorShortcutBadge(activation: activation, layout: layout)
@@ -90,15 +108,14 @@ extension ContentSplit {
           if !workflow.isEnabled {
             Text("Disabled").font(.caption2).foregroundStyle(.secondary)
           }
-          if let status {
+          if let status, status != EditorConfiguration.pendingActivationReview {
             Status(text: status)
           }
         }
       }
-      .frame(minHeight: 36)
-      .padding(\.small)
+      .frame(minHeight: 34)
       .padding(.horizontal, \.small)
-      .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id))
+      .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id), focused: listFocused)
     }
   }
 }

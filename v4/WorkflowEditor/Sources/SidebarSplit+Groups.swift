@@ -13,6 +13,7 @@ extension SidebarSplit {
     @State private var removal: EditorConfiguration.GroupNameDraft?
     @State private var editError: String?
     @State private var saving = false
+    @FocusState private var listFocused: Bool
 
     var content: some View {
       let groups = configuration.selectedConfiguration?.groups ?? []
@@ -47,6 +48,7 @@ extension SidebarSplit {
           }
           UserModes().selectionDisabled().listRowSeparator(.hidden)
         }
+        .focused($listFocused)
         .listStyle(.plain)
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
@@ -125,7 +127,7 @@ extension SidebarSplit {
       }
       .frame(minHeight: 42)
       .padding(.horizontal, 8)
-      .editorListRow(selected: selected, highlight: Color(hex: group.color))
+      .editorListRow(selected: selected, focused: listFocused, highlight: Color(hex: group.color))
     }
 
     @ViewBuilder

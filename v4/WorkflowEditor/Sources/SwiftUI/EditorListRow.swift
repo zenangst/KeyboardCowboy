@@ -1,13 +1,13 @@
 import SwiftUI
 
 extension View {
-  func editorListRow(selected: Bool, highlight: some ShapeStyle = .tint) -> some View {
+  func editorListRow(selected: Bool, focused: Bool, highlight: some ShapeStyle = .tint) -> some View {
     background {
       NativeSelectionOverride()
         .allowsHitTesting(false)
       if selected {
         Rectangle()
-          .fill(highlight.opacity(0.18))
+          .fill(highlight.opacity(focused ? 0.32 : 0.18))
           .cornerRadius(\.large)
           .allowsHitTesting(false)
       }

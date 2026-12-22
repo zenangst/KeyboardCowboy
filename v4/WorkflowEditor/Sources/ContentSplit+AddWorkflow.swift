@@ -8,19 +8,18 @@ extension ContentSplit {
     @State private var error: String?
 
     var content: some View {
-      VStack {
-        HStack {
-          Text("Workflows").font(.headline)
-          Spacer()
-          Button(action: add, label: {
-            Text("Add Workflow")
-          })
-          .disabled(!configuration.canAddWorkflow || isAdding)
-        }
-        if let error {
-          Text(error).font(.caption).foregroundStyle(.red)
-        }
+      Button(action: add) {
+        SwiftUI.Label("Add Workflow", systemImage: "plus")
       }
+      .buttonStyle(EditorButtonStyle(toolbar: true))
+      .labelStyle(.iconOnly)
+      .help("Add Workflow")
+      .disabled(!configuration.canAddWorkflow || isAdding)
+      .alert("Couldn’t add workflow", isPresented: Binding(
+        get: { error != nil }, set: { if !$0 { error = nil } },
+      )) {
+        Button("OK") {}
+      } message: { Text(error ?? "") }
     }
 
     private func add() {
