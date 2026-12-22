@@ -64,31 +64,81 @@ final class SavedCommandNotification {
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    let visible = screen.visibleFrame
+    let content = notificationView(text, color: color, visible: visible)
+    let size = content.frame.size
+    panel.contentView = content
+    panel.alphaValue = 1
+    let origin = NSPoint(x: visible.midX - size.width / 2, y: visible.minY + visible.width / 8 + size.height)
+    panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    panel.orderFrontRegardless()
+    return panel
+  }
+
+  private func animateAppearance(of view: NSView, label: NSTextField) {
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+
+    view.wantsLayer = true
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 1
+    fade.duration = 0.16
+    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    view.layer?.add(fade, forKey: "appear")
+
+    // Blur the foreground only, leaving the live glass backdrop intact.
+    guard let blur = CIFilter(name: "CIGaussianBlur") else { return }
+
+    label.wantsLayer = true
+    blur.name = "soften"
+    blur.setValue(0, forKey: kCIInputRadiusKey)
+    label.layer?.filters = [blur]
+    let sharpen = CABasicAnimation(keyPath: "filters.soften.inputRadius")
+    sharpen.fromValue = 6
+    sharpen.toValue = 0
+    sharpen.duration = 0.24
+    sharpen.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    label.layer?.add(sharpen, forKey: "sharpen")
+  }
+
+  private func notificationView(_ text: String, color: NSColor, visible: NSRect) -> NSView {
     let label = NSTextField(wrappingLabelWithString: text)
-    label.font = .systemFont(ofSize: 18)
+    let useGlass: Bool = if #available(macOS 26, *) {
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    } else {
+      false
+    }
+    label.font = .systemFont(ofSize: 18, weight: useGlass ? .medium : .regular)
     label.textColor = .white
     label.alignment = .center
-    let visible = screen.visibleFrame
     let width = min(max(128, label.fittingSize.width + 32), visible.width / 2)
     let height = min(
       max(38, label.sizeThatFits(.init(width: width - 32, height: .greatestFiniteMagnitude)).height + 16),
       visible.height / 2,
     )
     let content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-    content.wantsLayer = true
-    content.layer?.backgroundColor = (color.blended(withFraction: 0.5, of: .black) ?? color).cgColor
-    content.layer?.cornerRadius = min(24, height / 2)
     label.frame = content.bounds.insetBy(dx: 16, dy: 8)
     content.addSubview(label)
-    panel.contentView = content
-    panel.alphaValue = 1
-    panel.setFrame(NSRect(
-      x: visible.midX - width / 2,
-      y: visible.minY + visible.width / 8 + height,
-      width: width,
-      height: height,
-    ), display: true)
-    panel.orderFrontRegardless()
-    return panel
+    let radius = min(24, height / 2)
+    let tint = color.blended(withFraction: 0.5, of: .black) ?? color
+    content.wantsLayer = true
+    content.layer?.cornerRadius = radius
+    let view: NSView
+    if #available(macOS 26, *), useGlass {
+      content.layer?.backgroundColor = tint.withAlphaComponent(0.45).cgColor
+      content.layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
+      content.layer?.borderWidth = 1
+      let glass = NSGlassEffectView(frame: content.bounds)
+      glass.style = .clear
+      glass.cornerRadius = radius
+      glass.tintColor = color
+      glass.contentView = content
+      view = glass
+    } else {
+      content.layer?.backgroundColor = tint.cgColor
+      view = content
+    }
+    animateAppearance(of: view, label: label)
+    return view
   }
 }
