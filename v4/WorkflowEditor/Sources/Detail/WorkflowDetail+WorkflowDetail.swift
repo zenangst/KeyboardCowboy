@@ -24,7 +24,7 @@ extension DetailSplit {
     }
 
     @Environment(EditorConfiguration.self) private var configuration
-    @State private var rename: EditorConfiguration.RenameDraft?
+    @Binding var rename: EditorConfiguration.RenameDraft?
     @State private var removal: Removal?
     @State private var isSaving = false
     @State private var actionError: String?

@@ -5,7 +5,9 @@ struct MainContentView: View {
   @State private var configuration = EditorConfiguration(selectionDefaults: .standard)
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var workflowQuery = ""
-  @FocusState private var searchFocused: Bool
+  @State private var searchExpanded = false
+  @State private var detailWidth: CGFloat = 0
+  @State private var rename: EditorConfiguration.RenameDraft?
 
   var content: some View {
     let query = workflowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,8 +27,9 @@ struct MainContentView: View {
           .toolbarFade()
       }
     }, detail: {
-      DetailSplit.WorkflowDetail()
+      DetailSplit.WorkflowDetail(rename: $rename)
         .tint(groupTint)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { detailWidth = $0 })
     })
     .toolbar {
       ToolbarItem(placement: .navigation) {
@@ -40,9 +43,11 @@ struct MainContentView: View {
       }
       .hideSharedBackground()
       ToolbarItem(placement: .primaryAction) {
-        WorkflowSearchField(query: $workflowQuery, focused: $searchFocused) {
-          if results.count == 1, let result = results.first {
-            open(result)
+        DetailSplit.WorkflowToolbar(width: detailWidth, rename: $rename, groupTint: groupTint) {
+          WorkflowSearchField(query: $workflowQuery, expanded: $searchExpanded) {
+            if results.count == 1, let result = results.first {
+              open(result)
+            }
           }
         }
       }
@@ -57,6 +62,6 @@ struct MainContentView: View {
     guard configuration.selectWorkflowSearchResult(result) else { return }
 
     workflowQuery = ""
-    searchFocused = false
+    searchExpanded = false
   }
 }

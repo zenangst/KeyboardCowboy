@@ -28,10 +28,12 @@ extension DetailSplit {
               .background(.quaternary, in: Capsule())
               .accessibilityLabel("Workflow status: \(status)")
           }
-          if let error {
-            Text(error).font(.caption).foregroundStyle(.red)
-          }
         }
+        .alert("Couldn’t update workflow", isPresented: Binding(
+          get: { error != nil }, set: { if !$0 { error = nil } },
+        )) {
+          Button("OK") {}
+        } message: { Text(error ?? "") }
       }
     }
 

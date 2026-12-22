@@ -15,22 +15,10 @@ extension DetailSplit {
     var content: some View {
       let runBlocker = configuration.workflowRunBlocker
       VStack(alignment: .leading, spacing: \.extraLarge) {
-        VStack(alignment: .leading, spacing: \.large) {
-          HStack {
-            WorkflowIconStack(commands: workflow.commands)
-            Text(workflow.name)
-              .font(.title2)
-              .fixedSize(horizontal: false, vertical: true)
-              .onTapGesture(perform: onRename)
-            Spacer()
-            EnableButton()
-          }
-
-          WorkflowActions(
-            runBlocker: runBlocker, onRename: onRename,
-            onDelete: onDelete, onDuplicate: onDuplicate, isSaving: isSaving,
-          )
-        }
+        WorkflowActions(
+          runBlocker: runBlocker, onRename: onRename,
+          onDelete: onDelete, onDuplicate: onDuplicate, isSaving: isSaving,
+        )
         if let status = runBlocker ?? configuration.workflowRunStatus {
           Text(status).font(.caption).foregroundStyle(.secondary)
         }
