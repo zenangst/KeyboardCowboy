@@ -12,11 +12,11 @@ extension ContentSplit {
     @FocusState private var listFocused: Bool
 
     var content: some View {
-      VStack(spacing: 4) {
+      VStack(spacing: \.medium) {
         Text("Workflows")
           .font(.headline)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 8)
+          .padding(.horizontal, \.large)
         if let group = configuration.selectedGroup, !group.workflows.isEmpty {
           workflowList(group)
         } else {
@@ -91,7 +91,7 @@ extension ContentSplit {
         nil as String?
       }
 
-      return HStack(spacing: 5) {
+      return HStack(spacing: \.large) {
         WorkflowIconStack(commands: workflow.commands)
         Text(workflow.name)
         Spacer()
@@ -101,7 +101,7 @@ extension ContentSplit {
             .accessibilityLabel(EditorConfiguration.pendingActivationReview)
             .help(EditorConfiguration.pendingActivationReview)
         }
-        VStack(alignment: .trailing, spacing: 3) {
+        VStack(alignment: .trailing, spacing: \.small) {
           if let activation {
             EditorShortcutBadge(activation: activation, layout: layout)
           }
@@ -113,7 +113,7 @@ extension ContentSplit {
           }
         }
       }
-      .frame(minHeight: 34)
+      .padding(.vertical, \.large)
       .padding(.horizontal, \.small)
       .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id), focused: listFocused)
     }

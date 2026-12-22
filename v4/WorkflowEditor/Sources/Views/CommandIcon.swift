@@ -1,3 +1,4 @@
+import Bonzai
 import Commands
 import Configuration
 import KeyCodeSystem
@@ -6,25 +7,30 @@ import UniformTypeIdentifiers
 
 @Injectable
 struct WorkflowIconStack: View {
+  @Brand private var brand
   let commands: [ConfigurationDocument.CommandRow]
 
   var content: some View {
     let layers = commands.prefix(3)
+    let side = brand.commandIconSize
+    let step = brand.spacing.small
     ZStack(alignment: .top) {
       if commands.isEmpty {
         Image(systemName: "app.dashed").foregroundStyle(.secondary)
       }
       // Layer positions stay distinct even for imported commands with conflicting IDs.
       ForEach(Array(layers.enumerated()), id: \.offset) { depth, command in
-        let size = CGFloat(24 - depth * 4)
+        let size = side - CGFloat(depth) * step
         CommandIcon(command: command)
           .frame(width: size, height: size)
-          .shadow(color: .black.opacity(0.3), radius: 1, y: -1)
-          .padding(.top, CGFloat(layers.count - 1 - depth) * 4)
+          .background(Color(.windowBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: brand.cornerRadius.small * size / side))
+          .shadow(color: .black.opacity(0.3), radius: 2, y: -1)
+          .padding(.top, CGFloat(layers.count - 1 - depth) * step)
           .zIndex(-Double(depth))
       }
     }
-    .frame(width: 24, height: 32)
+    .frame(width: side, height: side + 2 * step)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
@@ -40,12 +46,14 @@ struct CommandIcon: View {
       .scaledToFit()
       .overlay {
         if case let .keyboardSequence(sequence) = command.content {
-          Text(keyLegend(sequence))
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .padding(2)
+          GeometryReader { proxy in
+            Text(keyLegend(sequence))
+              .font(.system(size: proxy.size.height * 0.46, weight: .semibold, design: .rounded))
+              .foregroundStyle(.white)
+              .lineLimit(1)
+              .minimumScaleFactor(0.5)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
         }
       }
       .opacity(command.isEffectivelyEnabled ? 1 : 0.5)
@@ -61,12 +69,17 @@ struct CommandIcon: View {
       if let app = open.application {
         application(app.bundleIdentifier)
       } else {
-        Image(nsImage: NSWorkspace.shared.icon(for: fileType(open.path)))
+        fittedIcon(NSWorkspace.shared.icon(for: fileType(open.path)))
       }
     case .shortcut: application("com.apple.shortcuts")
     case let .script(script):
       if case .path = script.source { application("com.apple.ScriptEditor2") } else { artwork("Script") }
-    case .runWorkflow: Image(systemName: "square.stack.3d.up.fill")
+    case .runWorkflow:
+      if let symbol = NSImage(systemSymbolName: "square.stack.3d.up.fill", accessibilityDescription: nil) {
+        fittedIcon(symbol).renderingMode(.template)
+      } else {
+        artwork("GenericApp")
+      }
     case .unsupported: artwork(legacyArtwork)
     case .invalid: artwork("Error")
     case let .windowFocus(focus): artwork(focus.kind.artworkName)
@@ -105,7 +118,35 @@ struct CommandIcon: View {
       return artwork("GenericApp")
     }
 
-    return Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+    return fittedIcon(NSWorkspace.shared.icon(forFile: url.path))
+  }
+
+  // Workspace icons include transparent margins that vary by app and file type.
+  private func fittedIcon(_ icon: NSImage) -> Image {
+    let samples = 64
+    let canvas = CGRect(x: 0, y: 0, width: samples, height: samples)
+    var rect = canvas
+    guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+          let mask = CGContext(
+            data: nil, width: samples, height: samples, bitsPerComponent: 8, bytesPerRow: samples,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue,
+          ), let data = mask.data else { return Image(nsImage: icon) }
+
+    mask.draw(source, in: canvas)
+    let alpha = data.assumingMemoryBound(to: UInt8.self)
+    var bounds = CGRect.null
+    // Ignore faint drop shadows when measuring the artwork.
+    let threshold = UInt8(0.3 * Double(UInt8.max))
+    for index in 0 ..< (samples * samples) where alpha[index] > threshold {
+      bounds = bounds.union(CGRect(x: index % samples, y: index / samples, width: 1, height: 1))
+    }
+    let scale = CGAffineTransform(
+      scaleX: CGFloat(source.width) / canvas.width,
+      y: CGFloat(source.height) / canvas.height,
+    )
+    guard !bounds.isNull, let cropped = source.cropping(to: bounds.applying(scale)) else { return Image(nsImage: icon) }
+
+    return Image(decorative: cropped, scale: 1)
   }
 
   private func fileType(_ path: String) -> UTType {

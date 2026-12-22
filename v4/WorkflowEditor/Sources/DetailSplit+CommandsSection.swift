@@ -149,7 +149,7 @@ extension DetailSplit.CommandsSection {
     VStack(alignment: .leading) {
       HStack(alignment: .top) {
         CommandIcon(command: command)
-          .frame(width: 24, height: 24)
+          .frame(width: brand.commandIconSize, height: brand.commandIconSize)
         commandTitle(command)
 
         if let revision, hasUniqueID, !command.hasConflictingIdentity {

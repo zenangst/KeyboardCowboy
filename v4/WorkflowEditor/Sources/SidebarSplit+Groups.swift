@@ -91,13 +91,13 @@ extension SidebarSplit {
       let selected = group.id == configuration.selectedGroupID
       return HStack {
         HStack {
-          RoundedRectangle(cornerRadius: 4)
+          RoundedRectangle(cornerRadius: 6)
             .fill(Color(hex: group.color))
             .overlay {
               Image(systemName: group.symbol)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 16)
+                .frame(width: 16, height: 16)
                 .bold()
             }
             .frame(width: 24, height: 24)
@@ -125,7 +125,7 @@ extension SidebarSplit {
           .frame(width: 22, height: 22)
         }
       }
-      .frame(minHeight: 42)
+      .frame(minHeight: 34)
       .padding(.horizontal, 8)
       .editorListRow(selected: selected, focused: listFocused, highlight: Color(hex: group.color))
     }

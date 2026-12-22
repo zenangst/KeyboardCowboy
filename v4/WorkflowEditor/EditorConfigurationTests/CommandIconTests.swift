@@ -21,15 +21,31 @@ import Testing
   #expect(audit.commands.map(\.name) == examples.prefix(26).map(\.name))
 
   for command in examples.flatMap(\.commands) {
-    let view = CommandIcon(command: command).frame(width: 24, height: 24)
-    let pixels = try renderedPixels(view)
-    #expect(pixels.contains { $0 != 0 }, "Missing artwork for \(command.name)")
+    for size: CGFloat in [24, 20, 16] {
+      let view = CommandIcon(command: command).frame(width: size, height: size)
+      let extent = try visibleExtent(view)
+      #expect(abs(extent - size) <= 1, "\(command.name): \(extent) pt at \(size) pt")
+    }
   }
   let firstTwo = WorkflowIconStack(commands: Array(audit.commands.prefix(2)))
   let firstThree = WorkflowIconStack(commands: Array(audit.commands.prefix(3)))
   let full = WorkflowIconStack(commands: audit.commands)
   #expect(try renderedPixels(firstThree) == renderedPixels(full))
   #expect(try renderedPixels(firstThree) != renderedPixels(firstTwo))
+}
+
+@MainActor
+private func visibleExtent(_ view: some View) throws -> CGFloat {
+  let renderer = ImageRenderer(content: view)
+  renderer.scale = 2
+  let bitmap = try NSBitmapImageRep(cgImage: #require(renderer.cgImage))
+  var bounds = CGRect.null
+  for x in 0 ..< bitmap.pixelsWide {
+    for y in 0 ..< bitmap.pixelsHigh where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.3 {
+      bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+    }
+  }
+  return max(bounds.width, bounds.height) / renderer.scale
 }
 
 @MainActor
