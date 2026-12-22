@@ -17,6 +17,7 @@ extension DetailSplit {
       VStack(alignment: .leading, spacing: \.extraLarge) {
         VStack(alignment: .leading, spacing: \.large) {
           HStack {
+            WorkflowIconStack(commands: workflow.commands)
             Text(workflow.name)
               .font(.title2)
               .fixedSize(horizontal: false, vertical: true)

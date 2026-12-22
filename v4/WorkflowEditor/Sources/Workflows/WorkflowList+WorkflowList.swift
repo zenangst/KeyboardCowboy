@@ -14,7 +14,12 @@ extension ContentSplit {
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, \.large)
         if let group = configuration.selectedGroup, !group.workflows.isEmpty {
-          WorkflowRows(group: group, moveError: $moveError)
+          ScrollViewReader { proxy in
+            WorkflowRows(group: group, moveError: $moveError)
+              .onAppear {
+                if let id = configuration.selectedWorkflowID { proxy.scrollTo(id) }
+              }
+          }
         } else {
           Text(configuration.selectedGroup == nil ? "Select a group" : "No workflows")
             .foregroundStyle(.secondary)

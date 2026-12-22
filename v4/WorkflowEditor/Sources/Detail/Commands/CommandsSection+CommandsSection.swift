@@ -92,12 +92,12 @@ extension DetailSplit {
           Text("No commands").foregroundStyle(.secondary)
         }
         if case .stale = editorPlacement, let draft {
-          editor(draft, title: draft.title, isStale: true)
+          editor(draft, isStale: true)
         }
         ForEach(rows) { row in
           if case let .command(commandID) = editorPlacement, let draft,
              row.unique, commandID == row.command.id {
-            editor(draft, title: row.command.name, isStale: false)
+            editor(draft, command: row.command, isStale: false)
           } else {
             commandRow(
               row.command, hasUniqueID: row.unique, revision: revision, canReorder: canReorder,
@@ -106,7 +106,7 @@ extension DetailSplit {
           }
         }
         if case .newCommand = editorPlacement, let draft {
-          editor(draft, title: draft.title, isStale: false)
+          editor(draft, isStale: false)
         }
       }
       .onChange(of: matchesRevision) { _, matches in

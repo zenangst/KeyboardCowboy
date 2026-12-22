@@ -37,6 +37,7 @@ extension SidebarSplit {
           Button("Cancel", role: .cancel) { dismiss() }
             .keyboardShortcut(.cancelAction)
           Button("Approve Configuration") { approve() }
+            .buttonStyle(EditorButtonStyle(positive: true))
         }
         .disabled(saving)
       }
@@ -78,7 +79,11 @@ extension SidebarSplit {
           Section {
             ForEach(peekRoutes, id: \.workflowID) { route in
               VStack(alignment: .leading) {
-                Text(route.workflowName)
+                if let workflow = peekWorkflow(id: route.workflowID) {
+                  ActivationWorkflowRow(workflow: workflow, review: nil, layout: layout)
+                } else {
+                  Text(route.workflowName)
+                }
                 if let target = route.peek?.application.bundleIdentifier {
                   Text("Peek at \(target).").font(.caption)
                 }
@@ -107,6 +112,17 @@ extension SidebarSplit {
       }
       .listStyle(.plain)
       .accessibilityLabel("Activation review details")
+    }
+
+    private func peekWorkflow(id: String) -> ConfigurationFile.ActivationReview.Workflow? {
+      for configuration in draft.snapshot.configurations {
+        for group in configuration.groups {
+          if let workflow = group.workflows.first(where: { $0.id == id }) {
+            return .init(source: workflow, groupName: group.name, configurationName: configuration.name)
+          }
+        }
+      }
+      return nil
     }
 
     private func approve() {

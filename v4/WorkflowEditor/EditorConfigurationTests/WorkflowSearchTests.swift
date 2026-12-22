@@ -25,7 +25,11 @@ struct WorkflowSearchTests {
       ]}
     ]}
     """
-    try await withEditor(source) { editor, location in
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    try await withEditor(source, defaults: defaults) { editor, location in
       #expect(editor.workflowSearchResults(matching: "").isEmpty)
       #expect(editor.workflowSearchResults(matching: "Tools").isEmpty)
       let results = editor.workflowSearchResults(matching: "CAFE")
@@ -43,6 +47,18 @@ struct WorkflowSearchTests {
       #expect(editor.selectedGroup?.name == "Work Tools")
       #expect(editor.selectedWorkflow?.isEnabled == false)
       #expect(try ConfigurationReader.read(from: location.url) == Data(source.utf8))
+    }
+
+    try await withEditor(source, defaults: defaults) { editor, _ in
+      #expect(editor.selectedConfigurationID == "work")
+      #expect(editor.selectedGroupID == "other")
+      #expect(editor.selectedWorkflowID == "coffee")
+    }
+
+    let removed = source.replacingOccurrences(of: "\"id\":\"work\"", with: "\"id\":\"replacement\"")
+    try await withEditor(removed, defaults: defaults) { editor, _ in
+      #expect(editor.selectedConfigurationID == "home")
+      #expect(editor.selectedWorkflowID == nil)
     }
   }
 
@@ -88,7 +104,8 @@ struct WorkflowSearchTests {
   }
 
   private func withEditor(
-    _ source: String, check: (EditorConfiguration, ConfigurationLocation) async throws -> Void,
+    _ source: String, defaults: UserDefaults? = nil,
+    check: (EditorConfiguration, ConfigurationLocation) async throws -> Void,
   ) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -97,7 +114,7 @@ struct WorkflowSearchTests {
 
     let bytes = Data(source.utf8)
     try bytes.write(to: location.url)
-    let editor = EditorConfiguration()
+    let editor = EditorConfiguration(selectionDefaults: defaults)
     let observer = Task { await editor.watchConfiguration(at: location) }
     defer { observer.cancel() }
 

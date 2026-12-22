@@ -6,12 +6,19 @@ public extension ConfigurationFile {
 
   struct ActivationReview: Sendable {
     public struct Workflow: Sendable {
-      public let id: String
-      public let name: String
+      public let source: ConfigurationDocument.Workflow
+      public var id: String { source.id }
+      public var name: String { source.name }
       public let groupName: String
       public let configurationName: String
-      public let importedKeyboardRoute: ImportedKeyboardRoute?
-      public let reviewedLayoutConversion: LayoutConversion?
+      public var importedKeyboardRoute: ImportedKeyboardRoute? { source.importedKeyboardRoute }
+      public var reviewedLayoutConversion: LayoutConversion? { source.reviewedLayoutConversion }
+
+      public init(source: ConfigurationDocument.Workflow, groupName: String, configurationName: String) {
+        self.source = source
+        self.groupName = groupName
+        self.configurationName = configurationName
+      }
     }
 
     public let runnableWorkflows: [Workflow]
@@ -180,9 +187,7 @@ public extension ConfigurationFile {
       for group in configuration.groups {
         for workflow in group.workflows {
           let row = ActivationReview.Workflow(
-            id: workflow.id, name: workflow.name, groupName: group.name, configurationName: configuration.name,
-            importedKeyboardRoute: workflow.importedKeyboardRoute,
-            reviewedLayoutConversion: workflow.reviewedLayoutConversion,
+            source: workflow, groupName: group.name, configurationName: configuration.name,
           )
           let enabled = group.isEnabled && workflow.isEnabled && !workflow.id.isEmpty && counts[workflow.id] == 1
           if enabled, !workflow.commands.contains(where: \.hasConflictingIdentity) {

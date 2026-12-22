@@ -5,16 +5,20 @@ import SwiftUI
 extension ContentSplit {
   @Injectable
   struct WorkflowRow: View {
-    @Environment(EditorConfiguration.self) private var configuration
     let workflow: ConfigurationDocument.Workflow
     let layout: KeyCodeSystem.Layout?
-    let focused: Bool
+    var status: ShortcutStatus?
+    var path: String?
 
     var content: some View {
-      let status = configuration.keyboardShortcutStatus(for: workflow)
       HStack(spacing: \.large) {
         WorkflowIconStack(commands: workflow.commands)
-        Text(workflow.name)
+        VStack(alignment: .leading, spacing: \.labelGap) {
+          Text(workflow.name)
+          if let path {
+            Text(path).font(.caption).foregroundStyle(.secondary)
+          }
+        }
         Spacer()
         switch status {
         case .pendingReview:
@@ -29,7 +33,6 @@ extension ContentSplit {
       }
       .padding(.vertical, \.large)
       .padding(.horizontal, \.small)
-      .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id), focused: focused)
     }
   }
 }

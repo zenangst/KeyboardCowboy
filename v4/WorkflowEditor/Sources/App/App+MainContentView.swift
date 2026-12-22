@@ -2,7 +2,7 @@ import SwiftUI
 
 @Injectable
 struct MainContentView: View {
-  @State private var configuration = EditorConfiguration()
+  @State private var configuration = EditorConfiguration(selectionDefaults: .standard)
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var workflowQuery = ""
   @State private var isSearchPresented = false

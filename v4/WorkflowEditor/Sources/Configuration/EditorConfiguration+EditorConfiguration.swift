@@ -42,35 +42,15 @@ final class EditorConfiguration {
   @ObservationIgnored private let baseline = ConfigurationReader.Baseline()
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
   private var isShowingSample = false
+  private let selectionDefaults: UserDefaults?
+  private static let lastWorkflowKey = "lastSelectedWorkflow"
+
+  init(selectionDefaults: UserDefaults? = nil) {
+    self.selectionDefaults = selectionDefaults
+  }
 }
 
 extension EditorConfiguration {
-  var configurations: [ConfigurationDocument.Configuration] {
-    guard case let .loaded(document) = state else { return [] }
-
-    return document.configurations
-  }
-
-  var selectedConfiguration: ConfigurationDocument.Configuration? {
-    configurations.first { $0.id == selectedConfigurationID }
-  }
-
-  var selectedGroup: ConfigurationDocument.Group? {
-    selectedConfiguration?.groups.first { $0.id == selectedGroupID }
-  }
-
-  var selectedWorkflow: ConfigurationDocument.Workflow? {
-    selectedGroup?.workflows.first { $0.id == selectedWorkflowID }
-  }
-
-  var workflowAddress: ConfigurationWriter.WorkflowAddress? {
-    guard let configurationID = selectedConfigurationID,
-          let groupID = selectedGroupID,
-          let workflowID = selectedWorkflowID else { return nil }
-
-    return .init(configurationID: configurationID, groupID: groupID, workflowID: workflowID)
-  }
-
   var canRenameWorkflow: Bool {
     location?
       .isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
@@ -310,7 +290,31 @@ extension EditorConfiguration {
   }
 
   func selectWorkflows(_ ids: Set<String>) {
-    selectedWorkflowIDs = ids.intersection(selectedGroup?.workflows.map(\.id) ?? [])
+    let selection = ids.intersection(selectedGroup?.workflows.map(\.id) ?? [])
+    guard selection != selectedWorkflowIDs else { return }
+
+    selectedWorkflowIDs = selection
+    guard hasUserSnapshot, location?.isDefault == true, let address = workflowAddress else { return }
+
+    selectionDefaults?.set(
+      [address.configurationID, address.groupID, address.workflowID], forKey: Self.lastWorkflowKey,
+    )
+  }
+
+  private func restoreWorkflowSelection() {
+    guard location?.isDefault == true,
+          let ids = selectionDefaults?.stringArray(forKey: Self.lastWorkflowKey), ids.count == 3,
+          let file = document?.file else { return }
+
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: ids[0], groupID: ids[1], workflowID: ids[2])
+    guard (try? file.workflow(at: address)) != nil else {
+      selectionDefaults?.removeObject(forKey: Self.lastWorkflowKey)
+      return
+    }
+
+    selectedConfigurationID = address.configurationID
+    selectedGroupID = address.groupID
+    selectedWorkflowIDs = [address.workflowID]
   }
 
   private func loadSampleIfNeeded() {
@@ -347,10 +351,12 @@ extension EditorConfiguration {
     await ConfigurationReader.observe(from: location.url, baseline: baseline) { update in
       switch update {
       case let .snapshot(document):
+        let firstSnapshot = !hasUserSnapshot
         hasUserSnapshot = true
         isShowingSample = false
         if reloadError != nil { reloadError = nil }
         apply(document)
+        if firstSnapshot { restoreWorkflowSelection() }
       case .failure(.missingFile) where location.isDefault && !hasUserSnapshot:
         loadSampleIfNeeded()
       case let .failure(error):

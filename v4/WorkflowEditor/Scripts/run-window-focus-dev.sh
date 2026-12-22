@@ -67,14 +67,14 @@ xcodebuild -scheme WorkflowEditor -configuration Debug -destination 'platform=ma
 BUILD_LOG=''
 for log in "$DERIVED_DATA"/Logs/Build/*.xcactivitylog(N.om); do
   if gzip -dc "$log" | tr '\r' '\n' |
-    grep -F " -primary-file $ROOT_DIR/Sources/FeatureViews/WindowFocusFields.swift " |
+    grep -F " -primary-file $ROOT_DIR/Sources/FeatureViews/FeatureViews+WindowFocusFields.swift " |
     grep -F 'SDKs/MacOSX' >/dev/null; then
     BUILD_LOG="$log"
     break
   fi
 done
 if [[ -z "$BUILD_LOG" ]]; then
-  print -u2 "No Debug build log contains WindowFocusFields.swift. Touch that file and rerun this script."
+  print -u2 "No Debug build log contains FeatureViews+WindowFocusFields.swift. Touch that file and rerun this script."
   exit 1
 fi
 

@@ -13,10 +13,9 @@ extension SidebarSplit {
 
     var content: some View {
       VStack(alignment: .leading) {
-        Text(workflow.name)
-        Text("\(workflow.configurationName) › \(workflow.groupName)")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        ContentSplit.WorkflowRow(
+          workflow: workflow.source, layout: layout, path: "\(workflow.configurationName) › \(workflow.groupName)",
+        )
         if review != nil, let route = workflow.importedKeyboardRoute {
           triggerDetails(workflow, route: route)
           launchDetails(route)

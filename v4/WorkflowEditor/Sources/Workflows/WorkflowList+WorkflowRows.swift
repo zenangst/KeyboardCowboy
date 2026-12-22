@@ -17,7 +17,8 @@ extension ContentSplit {
       let selection = Binding(get: { configuration.selectedWorkflowIDs }, set: configuration.selectWorkflows)
       List(selection: selection) {
         ForEach(group.workflows) { workflow in
-          WorkflowRow(workflow: workflow, layout: layout, focused: listFocused)
+          WorkflowRow(workflow: workflow, layout: layout, status: configuration.keyboardShortcutStatus(for: workflow))
+            .editorListRow(selected: configuration.selectedWorkflowIDs.contains(workflow.id), focused: listFocused)
             .tag(workflow.id)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)

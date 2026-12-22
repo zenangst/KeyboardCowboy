@@ -55,9 +55,15 @@ extension DetailSplit.CommandsSection {
     }
   }
 
-  func editor(_ draft: Draft, title: String, isStale: Bool) -> some View {
+  func editor(_ draft: Draft, command: ConfigurationDocument.CommandRow? = nil, isStale: Bool) -> some View {
     VStack {
-      Text(title).font(.subheadline.weight(.medium))
+      HStack {
+        if let command {
+          CommandIcon(command: command)
+            .frame(width: brand.commandIconSize, height: brand.commandIconSize)
+        }
+        Text(command?.name ?? draft.title).font(.subheadline.weight(.medium))
+      }
       if isStale {
         Text("Stale command draft").font(.subheadline.weight(.medium))
         Text("The configuration changed on disk. Your draft has been kept.")
