@@ -66,6 +66,7 @@ public extension ConfigurationDocument.Workflow {
       return steps.compactMap { step in
         switch step {
         case let .literalInlineShell(_, _, commandID): commandID
+        case let .inlineJXA(command): command.id
         case let .appleScript(command) where command.isSupportedAppleScriptFile: command.id
         default: nil
         }
@@ -124,6 +125,7 @@ public extension ConfigurationDocument.Workflow {
     case text(Command.Text.Insertion)
     case shortcut(Command.Shortcut)
     case appleScript(Command.Script)
+    case inlineJXA(Command.Script)
     case literalInlineShell(Command.Script, workflowID: String, commandID: String)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)

@@ -3,6 +3,7 @@ import Commands
 import Configuration
 import FileSystem
 import Foundation
+import KeyCodeSystem
 
 extension EditorConfiguration {
   struct RenameDraft: Identifiable {
@@ -160,11 +161,17 @@ extension EditorConfiguration {
   }
 
   func saveKeyboardPeek(
-    _ draft: RenameDraft, commandID: String, application: ApplicationCatalog.Application,
+    _ draft: RenameDraft, commandID: String?, application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>,
   ) async throws {
     try await saveWorkflow(draft) { file in
       try file.setKeyboardPeek(at: draft.address, commandID: commandID, application: application, modifiers: modifiers)
+    }
+  }
+
+  func addSystemCommand(_ draft: RenameDraft, command: ConfigurationFile.SystemCommand) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendSystemCommand(command, at: draft.address)
     }
   }
 
@@ -174,9 +181,25 @@ extension EditorConfiguration {
     }
   }
 
+  func saveInlineShell(_ draft: RenameDraft, commandID: String?, source: String) async throws {
+    try await saveWorkflow(draft) { file in
+      if let commandID {
+        try file.setLiteralInlineShellSource(source, commandID: commandID, at: draft.address)
+      } else {
+        try file.appendInlineShell(source, at: draft.address)
+      }
+    }
+  }
+
   func saveInlineAppleScript(_ draft: RenameDraft, commandID: String?, source: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setInlineAppleScript(at: draft.address, commandID: commandID, source: source)
+    }
+  }
+
+  func saveInlineJXA(_ draft: RenameDraft, commandID: String?, source: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setInlineJXA(at: draft.address, commandID: commandID, source: source)
     }
   }
 
@@ -277,14 +300,28 @@ extension EditorConfiguration {
 
   func keyboardShortcutIssue(
     _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+    layout: KeyCodeSystem.Layout? = nil,
   ) -> String? {
-    guard matches(draft), var file = draft.snapshot.file else {
+    guard matches(draft), let file = draft.snapshot.file else {
       return ConfigurationWriter.SaveError.conflict.localizedDescription
     }
 
     do {
-      try file.setKeyboardShortcut(at: draft.address, keyCode: keyCode, modifiers: modifiers)
-      return nil
+      let ids = try file.keyboardShortcutConflicts(at: draft.address, keyCode: keyCode, modifiers: modifiers)
+      guard !ids.isEmpty else { return nil }
+
+      var owners: [String] = []
+      for configuration in file.configurations {
+        for group in configuration.groups where group.isEnabled {
+          for workflow in group.workflows where workflow.isEnabled && ids.contains(workflow.id) {
+            let shortcut = EditorShortcutBadge.conflictLabel(workflow, layout: layout)
+            owners.append("\(shortcut) — \(configuration.name) › \(group.name) › \(workflow.name)")
+          }
+        }
+      }
+      guard !owners.isEmpty else { return ConfigurationWriter.SaveError.keyboardShortcutConflict.localizedDescription }
+
+      return "Conflicts with:\n" + owners.joined(separator: "\n")
     } catch {
       return error.localizedDescription
     }

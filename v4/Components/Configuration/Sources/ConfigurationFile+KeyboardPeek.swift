@@ -5,6 +5,16 @@ import Foundation
 public extension ConfigurationFile {
   static let keyboardPeekModifiers: [Command.Application.Modifier] = [.onlyIfNotRunning, .waitForAppToLaunch]
 
+  func checkKeyboardPeekEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {
+    let workflow = try workflow(at: address)
+    guard !workflow.id.isEmpty, workflowIDCounts[workflow.id] == 1, workflow.importedKeyboardRoute == nil,
+          workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
+          let chord = workflow.keyboardActivation, chord.modeID == nil, chord.isImportedWorkflowShortcut == nil,
+          explicitActivationWorkflows.contains(where: { $0.id == workflow.id }),
+          workflow.commands.allSatisfy({ !$0.isEffectivelyEnabled })
+    else { throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek }
+  }
+
   static func isKeyboardPeekTarget(_ bundleIdentifier: String) -> Bool {
     Command.Open.isBundleIdentifier(bundleIdentifier)
       && bundleIdentifier.caseInsensitiveCompare(serviceBundleIdentifier) != .orderedSame
@@ -25,11 +35,19 @@ public extension ConfigurationFile {
   }
 
   mutating func setKeyboardPeek(
-    at address: ConfigurationWriter.WorkflowAddress, commandID: String, application: ApplicationCatalog.Application,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, application: ApplicationCatalog.Application,
     modifiers: Set<Command.Application.Modifier>,
   ) throws {
-    guard var command = editableKeyboardPeek(at: address, commandID: commandID) else {
-      throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+    var command: Command.Application
+    if let commandID {
+      guard let editable = editableKeyboardPeek(at: address, commandID: commandID) else {
+        throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+      }
+
+      command = editable
+    } else {
+      try checkKeyboardPeekEligibility(at: address)
+      command = .init(action: .peek, application: application)
     }
     guard Self.isKeyboardPeekTarget(application.bundleIdentifier) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardPeekTarget
@@ -37,21 +55,42 @@ public extension ConfigurationFile {
     guard modifiers.isSubset(of: Self.keyboardPeekModifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardPeekModifiers
     }
-    guard command.application != application || command.modifiers != modifiers else { return }
+    guard command.application != application || command.modifiers != modifiers || commandID == nil else { return }
 
     command.application = application
     command.modifiers = modifiers
-    try editWorkflow(at: address) { workflow in
-      guard let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
-        throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
-      }
+    var edited = self
+    try edited.editWorkflow(at: address) { workflow in
+      if let commandID {
+        guard let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+          throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+        }
 
-      let row = workflow.commands[index]
-      workflow.commands[index] = .init(
-        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .application(command),
-      )
+        let row = workflow.commands[index]
+        workflow.commands[index] = .init(
+          id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .application(command),
+        )
+      } else {
+        workflow.commands.append(.init(
+          id: command.meta.id, name: command.meta.name, isEnabled: true, kind: "applicationCommand",
+          content: .application(command),
+        ))
+        guard let chord = workflow.keyboardActivation else {
+          throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+        }
+
+        workflow.keyboardActivation = .init(
+          keyCode: chord.keyCode, modifiers: chord.modifiers, bundleIdentifier: chord.bundleIdentifier,
+          consumesInput: true,
+        )
+      }
     }
-    requiresActivationReview = true
+    guard edited.editableKeyboardPeek(at: address, commandID: commandID ?? command.meta.id) != nil else {
+      throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+    }
+
+    edited.requiresActivationReview = true
+    self = edited
   }
 }
 

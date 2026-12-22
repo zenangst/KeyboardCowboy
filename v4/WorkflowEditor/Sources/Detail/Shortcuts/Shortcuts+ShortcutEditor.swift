@@ -24,7 +24,7 @@ extension DetailSplit {
       let canEdit = configuration.canEditKeyboardShortcut
       let selectedModifiers = EditorShortcutBadge.modifiers.filter { modifiers.contains($0) }
       let issue: String? = if canEdit, let keyCode {
-        configuration.keyboardShortcutIssue(draft, keyCode: keyCode, modifiers: selectedModifiers)
+        configuration.keyboardShortcutIssue(draft, keyCode: keyCode, modifiers: selectedModifiers, layout: layout)
       } else {
         nil
       }
@@ -54,7 +54,11 @@ extension DetailSplit {
           peekExplanation
         }
         if let message = error ?? issue {
-          Text(message).font(.caption).foregroundStyle(.red)
+          Text(message)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         controls
       }

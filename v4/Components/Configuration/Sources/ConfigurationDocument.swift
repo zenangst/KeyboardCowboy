@@ -23,11 +23,20 @@ public struct ConfigurationDocument: Sendable {
   public struct Group: Codable, Identifiable, Sendable {
     public let id: String
     public internal(set) var name: String
-    public let symbol: String
-    public let color: String
+    public var symbol: String
+    public var color: String
     public let isEnabled: Bool
     public var workflows: [Workflow]
     public var rule: LegacyJSON?
+    public var applicationRule: ConfigurationFile.GroupApplicationRule? {
+      get { ConfigurationFile.GroupApplicationRule.decode(rule) }
+      set {
+        guard let newValue else { return }
+
+        rule = newValue.encoded(preserving: rule)
+      }
+    }
+
     public var userModes: LegacyJSON?
     public var legacyFields: [String: LegacyJSON]?
   }

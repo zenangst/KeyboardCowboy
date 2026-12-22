@@ -13,20 +13,31 @@ extension InlineShellApproval {
     let usesLegacyDirectShell: Bool
     let executableShellArguments: [String]?
     let shortcutID: UUID?
+    let isInlineJXA: Bool
   }
 
   static func reviewedSource(
     _ row: ConfigurationDocument.CommandRow, single: Bool, keyboard: Bool,
   ) -> Source? {
+    guard !keyboard || row.editableInlineJXA == nil else { return nil }
+
     let shortcutID = keyboard ? row.keyboardShortcutTarget : nil
     let source: String
     var compiled: AppleScript.CompiledFileSnapshot?
     let nonce: UUID?
     let usesLegacyDirectShell: Bool
     var executableShellArguments: [String]?
-    if let shell = row.editableLiteralInlineShell, let revision = row.inlineShellRevision {
+    let isInlineJXA: Bool
+    if !keyboard, let jxa = row.editableInlineJXA, let revision = row.inlineShellRevision {
+      source = jxa
+      nonce = revision
+      usesLegacyDirectShell = false
+      executableShellArguments = nil
+      isInlineJXA = true
+    } else if let shell = row.editableLiteralInlineShell, let revision = row.inlineShellRevision {
       source = shell.source
       nonce = revision
+      isInlineJXA = false
       if case let .path(path) = shell.command.source {
         usesLegacyDirectShell = false
         executableShellArguments = [path]
@@ -38,17 +49,20 @@ extension InlineShellApproval {
       source = snapshot.path
       nonce = nil
       usesLegacyDirectShell = false
+      isInlineJXA = false
     } else if let shortcutID {
       source = shortcutID.uuidString
       nonce = nil
       usesLegacyDirectShell = false
+      isInlineJXA = false
     } else if keyboard, let script = row.originalInlineAppleScript, case let .inline(original) = script.source {
       source = original
       nonce = nil
       usesLegacyDirectShell = false
+      isInlineJXA = false
     } else { return nil }
     return Source(source: source, compiled: compiled, nonce: nonce, usesLegacyDirectShell: usesLegacyDirectShell,
-                  executableShellArguments: executableShellArguments, shortcutID: shortcutID)
+                  executableShellArguments: executableShellArguments, shortcutID: shortcutID, isInlineJXA: isInlineJXA)
   }
 
   private static func isDirect(_ row: ConfigurationDocument.CommandRow, source: String) -> Bool {

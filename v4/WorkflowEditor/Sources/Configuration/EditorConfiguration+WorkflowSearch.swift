@@ -4,9 +4,10 @@ import Foundation
 extension EditorConfiguration {
   struct WorkflowSearchResult: Identifiable {
     let id: ConfigurationWriter.WorkflowAddress
-    let name: String
+    let workflow: ConfigurationDocument.Workflow
     let configurationName: String
     let groupName: String
+    var name: String { workflow.name }
     fileprivate let source: Data
   }
 
@@ -20,7 +21,7 @@ extension EditorConfiguration {
         for workflow in uniquelyAddressable(group.workflows) where workflow.name.localizedStandardContains(query) {
           results.append(WorkflowSearchResult(
             id: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id),
-            name: workflow.name, configurationName: configuration.name, groupName: group.name,
+            workflow: workflow, configurationName: configuration.name, groupName: group.name,
             source: document.source,
           ))
         }

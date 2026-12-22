@@ -22,6 +22,9 @@ extension BonzaiBrand {
   var keycapRadius: CGFloat { 5 }
   var searchFieldWidth: ClosedRange<CGFloat> { 160 ... 320 }
   var preferredSearchFieldWidth: CGFloat { 260 }
+  var groupEditorWindowSize: CGSize { CGSize(width: 440, height: 520) }
+  var scriptEditorHeight: ClosedRange<CGFloat> { 120 ... 240 }
+  var preferredScriptEditorHeight: CGFloat { 160 }
 
   static let keyboardCowboy: Self = {
     let cornerRadius = Scale(extraLarge: 16, large: 12, medium: 8, small: 4)

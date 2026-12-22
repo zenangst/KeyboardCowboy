@@ -54,6 +54,23 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
     modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
   ) throws {
+    let conflicts = try applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers)
+    guard conflicts.isEmpty else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+  }
+
+  /// Validate the same proposal as a save without changing the saved file.
+  func keyboardShortcutConflicts(
+    at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
+    modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) throws -> Set<String> {
+    var preview = self
+    return try preview.applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers)
+  }
+
+  private mutating func applyKeyboardShortcut(
+    at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
+    modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) throws -> Set<String> {
     let (workflow, isImported) = try keyboardShortcutTarget(at: address)
     guard Self.isValidKeyboardChord(keyCode: keyCode, modifiers: modifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
@@ -64,34 +81,53 @@ public extension ConfigurationFile {
       keyCode: keyCode, modifiers: modifiers, bundleIdentifier: original?.bundleIdentifier,
       consumesInput: workflow.needsConsumingPeekShortcut ? true : original?.consumesInput,
     )
-    guard !importedKeyboardRootIsReserved(.init(
+    let root = WorkflowRoot(
       code: keyCode,
       modifiers: modifiers,
       bundle: chord.bundleIdentifier,
       acceptsFnAlias: !(chord.consumesInput == true && workflow
         .keyboardPeek != nil),
-    ))
-    else {
-      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+    )
+    if importedKeyboardRootIsReserved(root) {
+      return Set(configurations.flatMap(\.groups)
+        .filter(\.isEnabled)
+        .flatMap(\.workflows)
+        .filter {
+          $0.isEnabled && $0.importedKeyboardRoute.map(root.overlaps) == true
+        }
+        .map(\.id))
     }
 
     if isImported { chord.isImportedWorkflowShortcut = true }
     if original?.keyCode == keyCode, original.map({ Set($0.modifiers) }) == Set(modifiers) {
-      guard keyboardActivations().contains(where: { $0.workflowID == address.workflowID }) else {
-        throw ConfigurationWriter.SaveError.keyboardShortcutConflict
-      }
-
-      return
+      return try competingClaims(for: address.workflowID)
     }
 
     var edited = self
     try edited.editWorkflow(at: address) { $0.keyboardActivation = chord }
-    guard edited.keyboardActivations().contains(where: { $0.workflowID == address.workflowID }),
-          preservesOtherKeyboardRoutes(in: edited, editing: address.workflowID, from: original, to: chord)
-    else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+    let claims = try edited.competingClaims(for: address.workflowID)
+    if !claims.isEmpty { return claims }
+    let changed = changedKeyboardRoutes(in: edited, editing: address.workflowID, from: original, to: chord)
+    if !changed.isEmpty { return changed }
 
     edited.requiresActivationReview = true
     self = edited
+    return []
+  }
+
+  private func competingClaims(for id: String) throws -> Set<String> {
+    let candidates = keyboardCandidates()
+    if resolveKeyboardActivations(candidates, activeModeID: nil).contains(where: { $0.workflowID == id }) { return [] }
+    guard let target = candidates.first(where: { $0.workflowID == id }) else {
+      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+    }
+
+    let claims = candidates.filter {
+      $0.workflowID != id && $0.layer == target.layer && $0.chord.bundleIdentifier == target.chord.bundleIdentifier
+    }
+    guard !claims.isEmpty else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
+
+    return Set(claims.map(\.workflowID))
   }
 
   /// Includes declared modes with conflicting chords so selecting them still fails closed.
@@ -125,7 +161,7 @@ public extension ConfigurationFile {
     var occurrences: [String: [String: Int]] = [:]
     let candidates = keyboardCandidates().filter { $0.chord.modeID != nil }
     let available = resolveKeyboardActivations(candidates, activeModeID: nil, preview: true)
-    let routes = Dictionary(uniqueKeysWithValues: available.map { ($0.workflowID, $0) })
+    let routes = Dictionary(grouping: available, by: \.workflowID)
     for group in configuration.groups {
       for workflow in group.workflows {
         guard let chord = workflow.keyboardModeActivation, let modeID = chord.modeID, !modeID.isEmpty else { continue }
@@ -135,7 +171,7 @@ public extension ConfigurationFile {
         bindings[modeID, default: []].append(.init(
           id: .init(groupID: group.id, workflowID: workflow.id, occurrence: occurrence),
           workflowName: workflow.name, groupName: group.name, chord: chord,
-          excludedBundleIdentifiers: routes[workflow.id]?.excludedBundleIdentifiers,
+          excludedBundleIdentifiers: routes[workflow.id]?.first?.excludedBundleIdentifiers,
         ))
       }
     }

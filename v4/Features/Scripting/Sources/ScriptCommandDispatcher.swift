@@ -93,6 +93,15 @@ public actor ScriptCommandDispatcher {
     return output
   }
 
+  public func executeReviewedInlineJXA(source: @Sendable () throws -> String) throws -> String? {
+    try Task.checkCancellation()
+    let approvedSource = try source()
+    try Task.checkCancellation()
+    let output = try routes.jxaInline(approvedSource)
+    try Task.checkCancellation()
+    return output
+  }
+
   /// Resolve consent on the executor's actor, after any wait for the main thread.
   @MainActor public func executeReviewedAppleScript(id: String, source: () throws -> String) async throws -> String? {
     try Task.checkCancellation()

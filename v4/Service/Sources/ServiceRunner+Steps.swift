@@ -137,6 +137,9 @@ extension ServiceRunner {
           return .init(metadata: command.meta, payload: .appleScript(command, approval: approval))
         }
         return .init(metadata: command.meta, payload: .appleScript(command))
+      case let .inlineJXA(command):
+        let approval = try reviewInlineShell(workflowID, command.id)
+        return try jxaStep(command, workflowID: workflowID, approval: approval)
       case let .literalInlineShell(command, ownerID, commandID):
         guard ownerID == workflowID else { throw .unsupportedWorkflow }
 
@@ -145,7 +148,8 @@ extension ServiceRunner {
         }
 
         let approval = try reviewInlineShell(ownerID, commandID)
-        guard source.utf8.elementsEqual(approval.review.source.utf8) else { throw .unsupportedWorkflow }
+        guard !approval.review.isInlineJXA, source.utf8.elementsEqual(approval.review.source.utf8)
+        else { throw .unsupportedWorkflow }
 
         return .init(metadata: command.meta, payload: .literalInlineShell(approval))
       case let .runWorkflow(command, child):
@@ -154,6 +158,17 @@ extension ServiceRunner {
       default: return try ordinaryStep(step)
       }
     }
+  }
+
+  private static func jxaStep(
+    _ command: Command.Script, workflowID: String, approval: ApprovedInlineShell,
+  ) throws(ServiceIPC.Failure) -> WorkflowRuntime.Step<Action> {
+    let review = approval.review
+    guard review.isInlineJXA, review.binding == nil, review.workflowID == workflowID, review.commandID == command.id,
+          command.kind == .appleScript(variant: .jxa), case let .inline(source) = command.source,
+          source.utf8.elementsEqual(review.source.utf8) else { throw .unsupportedWorkflow }
+
+    return .init(metadata: command.meta, payload: .inlineJXA(approval))
   }
 
   private static func ordinaryStep(

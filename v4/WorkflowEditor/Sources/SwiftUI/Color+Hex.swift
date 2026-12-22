@@ -39,11 +39,9 @@ public extension Color {
   }
 
   func toHex() -> String {
-    let components = cgColor?.components ?? [0, 0, 0, 1]
-    let red = Int(components[0] * 255)
-    let green = Int(components[1] * 255)
-    let blue = Int(components[2] * 255)
-    let alpha = Int((components.count > 3 ? components[3] : 1) * 255)
-    return String(format: "#%02X%02X%02X%02X", red, green, blue, alpha)
+    let rgb = NSColor(self).usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+    return "#" + [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent]
+      .map { String(format: "%02X", Int((min(1, max(0, $0)) * 255).rounded())) }
+      .joined()
   }
 }

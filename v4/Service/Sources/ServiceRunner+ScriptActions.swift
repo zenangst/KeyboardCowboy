@@ -160,6 +160,34 @@ extension ServiceRunner.Dispatcher {
     } catch { throw InlineShellLaunchFailure.authorization(error) }
   }
 
+  func inlineJXA(_ input: Input) async throws -> Result {
+    guard case .manual = input.request.origin, case let .inlineJXA(approval) = input.step.payload,
+          approval.review.isInlineJXA, approval.review.binding == nil
+    else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    let state = input.context.snapshot
+    try state.validateRun()
+    let result: String?
+    do {
+      result = try await makeScriptDispatcher().executeReviewedInlineJXA {
+        do throws(ServiceIPC.Failure) {
+          return try approval.approvedSource()
+        } catch { throw InlineShellLaunchFailure.authorization(error) }
+      }
+    } catch let failure as InlineShellLaunchFailure {
+      throw failure
+    } catch {
+      try Task.checkCancellation()
+      if error is CancellationError { throw error }
+      throw InlineShellLaunchFailure.dispatch
+    }
+    try state.validateRun()
+    _ = try approval.approvedSource()
+    return complete(input.step, state: state, changed: true, output: ServiceWorkflowValues.scriptOutput(
+      input.step.metadata, output: result,
+    ))
+  }
+
   func shell(_ input: Input) async throws -> Result {
     let step = input.step
     let request = input.request

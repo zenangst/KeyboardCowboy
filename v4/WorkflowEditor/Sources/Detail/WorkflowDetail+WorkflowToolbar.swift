@@ -19,6 +19,9 @@ extension DetailSplit {
             .lineLimit(1)
             .help(workflow.name)
             .onTapGesture { rename = configuration.renameDraft() }
+          if configuration.canRenameWorkflow {
+            WorkflowActions(rename: $rename)
+          }
           Spacer(minLength: 0)
         }
         search()

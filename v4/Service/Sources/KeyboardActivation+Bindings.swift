@@ -122,9 +122,8 @@ extension KeyboardActivation {
       file, routes: routes, callbacks: callbacks, canReplay: canReplay, needsPosting: &needsPosting,
     )
     let allRules = singleRules(routes) + sequenceRules(sequences) + importedLeaders
-    let peeks = Dictionary(uniqueKeysWithValues: routes.compactMap { route in
-      route.peek.map { (route.workflowID, $0) }
-    })
+    var peeks: [String: Command.Application] = [:]
+    for route in routes { peeks[route.workflowID] = route.peek }
     let intercepts = !shellReviews.isEmpty || rebinding
       .isInstalled || importedSession != nil || sharedSession != nil || !original.routes.isEmpty || allRules
       .contains { !$0.passthrough }

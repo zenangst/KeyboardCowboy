@@ -26,7 +26,10 @@ public extension InlineShellApproval {
     public let affectedRoutes: [String]
   }
 
+  internal static let jxaPolicy = "manual/inline-jxa/no-origin/v1"
+
   internal static func policy(for value: Source) -> String {
+    if value.isInlineJXA { return jxaPolicy }
     let source = value.source
     let usesLegacyDirectShell = value.usesLegacyDirectShell
     let executableShellArguments = value.executableShellArguments

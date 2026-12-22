@@ -191,14 +191,14 @@ struct ServiceInlineShellTests {
     ))
   }
 
-  private final class Fixture {
+  final class Fixture {
     static let source = "  printf '%s\\n' \"$literal-é\"\n"
     static let directSource = "/nonexistent/fixture-script"
     static let explicitPath = "/nonexistent/fixture script"
 
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location: ConfigurationLocation
-    let document: ConfigurationDocument
+    var document: ConfigurationDocument
 
     init(source: String = Fixture.source, pathSource: Bool = false) async throws {
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -252,6 +252,19 @@ struct ServiceInlineShellTests {
         in: document, at: location,
         workflow: .init(configurationID: "config", groupID: "shells", workflowID: workflowID), commandID: commandID,
       ))
+    }
+
+    func withInlineJXA(_ source: String) async throws {
+      let edit = try await ConfigurationWriter.prepareEdit(in: document) { file in
+        file.configurations[0].groups[0].workflows[3].commands.removeLast(2)
+        try file.setInlineJXA(
+          at: .init(configurationID: "config", groupID: "shells", workflowID: "effect"),
+          commandID: nil, source: source,
+        )
+        file.requiresActivationReview = false
+      }
+      try ConfigurationWriter.save(edit, at: location)
+      document = edit.document
     }
 
     func changeSavedBytes() throws {

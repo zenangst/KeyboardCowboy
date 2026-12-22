@@ -279,7 +279,7 @@ public extension ServiceIPC {
       case .workflowsPaused: "Workflows are paused. Turn Workflows back on in the Keyboard Cowboy menu bar."
       case .unsupportedWorkflow: "The workflow contains an enabled command that is unsupported or invalid."
       case .inlineShellApprovalRequired:
-        "Review and approve each enabled inline shell command before running this workflow."
+        "Review and approve each enabled shell or JXA script before running this workflow."
       case .keyboardScriptApprovalRequired: "Review and approve this script’s saved keyboard shortcut."
       case .appleScriptHostApprovalRequired:
         "Review the isolated AppleScript helper in Keyboard Cowboy’s menu bar Settings before running this workflow."

@@ -82,6 +82,12 @@ extension DetailSplit.CommandsSection {
     private func automationEdit(_ row: ConfigurationDocument.CommandRow) -> (() -> Void)? {
       switch row.content {
       case .script:
+        if let shell = row.editableLiteralInlineShell, case .inline = shell.command.source {
+          return { editInlineShell(shell.source, commandID: row.id) }
+        }
+        if let jxa = row.editableInlineJXA {
+          return { editInlineJXA(jxa, commandID: row.id) }
+        }
         guard let script = row.editableInlineAppleScript else { return nil }
 
         return { editInlineAppleScript(script.source, commandID: row.id) }
@@ -198,6 +204,14 @@ extension DetailSplit.CommandsSection {
       draft = Draft(revision: revision, commandID: commandID, kind: .appFocus)
     }
 
+    func editInlineShell(_ source: String = "", commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      values.input = source
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .inlineShell)
+    }
+
     func editInlineAppleScript(_ source: String = "", commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 
@@ -206,11 +220,27 @@ extension DetailSplit.CommandsSection {
       draft = Draft(revision: revision, commandID: commandID, kind: .inlineAppleScript)
     }
 
+    func editInlineJXA(_ source: String = "", commandID: String? = nil) {
+      guard let revision = configuration.renameDraft() else { return }
+
+      values.input = source
+      error = nil
+      draft = Draft(revision: revision, commandID: commandID, kind: .inlineJXA)
+    }
+
     func editApplication(
       _ action: Command.Application.Action, command: Command.Application? = nil, commandID: String? = nil,
     ) {
       guard let revision = configuration.renameDraft() else { return }
 
+      if action == .peek, commandID == nil {
+        do {
+          try revision.snapshot.file?.checkKeyboardPeekEligibility(at: revision.address)
+        } catch {
+          self.error = error.localizedDescription
+          return
+        }
+      }
       values.application = command?.application
       values.openAppModifiers = command?.modifiers ?? []
       error = nil

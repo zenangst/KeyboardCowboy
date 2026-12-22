@@ -24,6 +24,7 @@ extension SidebarSplit {
                 .bold()
             }
             .frame(width: brand.groupIconSize, height: brand.groupIconSize)
+
           Text(group.name)
             .fontWeight(selected ? .semibold : .regular)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -47,7 +48,7 @@ extension SidebarSplit {
         }
       }
       .frame(minHeight: brand.groupRowHeight)
-      .padding(.horizontal, \.large)
+      .padding(.horizontal, \.medium)
       .editorListRow(selected: selected, focused: focused, highlight: Color(hex: group.color))
     }
   }

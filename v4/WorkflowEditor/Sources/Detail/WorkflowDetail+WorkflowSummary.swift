@@ -7,19 +7,25 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
 
     let workflow: ConfigurationDocument.Workflow
-    let onRename: () -> Void
-    let onDelete: () -> Void
-    let onDuplicate: () -> Void
-    let isSaving: Bool
 
     var content: some View {
       let runBlocker = configuration.workflowRunBlocker
       VStack(alignment: .leading, spacing: \.extraLarge) {
-        WorkflowActions(
-          runBlocker: runBlocker, onRename: onRename,
-          onDelete: onDelete, onDuplicate: onDuplicate, isSaving: isSaving,
-        )
-        if let status = runBlocker ?? configuration.workflowRunStatus {
+        HStack {
+          Button("Run Workflow", action: configuration.runSelectedWorkflow)
+            .buttonStyle(EditorButtonStyle(toolbar: true))
+            .disabled(runBlocker != nil || configuration.isRunningWorkflow)
+            .help(runBlocker ?? "Run the selected workflow from the current saved default configuration")
+          if let runBlocker {
+            let pending = !WorkflowEditorMain.isDevelopmentEditor && configuration.reloadError == nil &&
+              configuration.document?.file?.requiresActivationReview == true
+            InfoButton(
+              title: "Why Run Workflow is unavailable", message: runBlocker,
+              style: pending ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint),
+            )
+          }
+        }
+        if runBlocker == nil, let status = configuration.workflowRunStatus {
           Text(status).font(.caption).foregroundStyle(.secondary)
         }
         if let explanation = DetailSplit.unavailableTriggerExplanation(

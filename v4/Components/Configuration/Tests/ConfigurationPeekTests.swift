@@ -202,3 +202,29 @@ private func checkEditedPeek(
   #expect(edited.executionSupport(for: workflow).editorRunBlocker == .unsupported)
   #expect(edited.activationReview().runnableWorkflows.isEmpty)
 }
+
+@Test func `creating a keyboard peek requires activation review and makes its chord consuming`() throws {
+  let fixture = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .appending(path: "../../../Scripts/Fixtures/SavedAppActivationWorkflow.json")
+  var file = try #require(ConfigurationReader.load(from: fixture).file)
+  let address = ConfigurationWriter.WorkflowAddress(
+    configurationID: "app-activation-fixture", groupID: "app-activation", workflowID: "open-calculator",
+  )
+  try file.editWorkflow(at: address) { workflow in
+    workflow.commands = []
+    workflow.keyboardActivation = .init(keyCode: 12, modifiers: [.function, .shift], consumesInput: false)
+  }
+  try file.checkKeyboardPeekEligibility(at: address)
+  try file.setKeyboardPeek(at: address, commandID: nil, application: .init(
+    bundleIdentifier: "com.apple.calculator", bundleName: "Calculator", path: "/System/Applications/Calculator.app",
+  ), modifiers: [.onlyIfNotRunning])
+
+  let workflow = try file.workflow(at: address)
+  #expect(workflow.keyboardActivation?.consumesInput == true)
+  #expect(workflow.keyboardPeek?.application.bundleIdentifier == "com.apple.calculator")
+  #expect(file.requiresActivationReview)
+  #expect(
+    file.activationReview().keyboardActivations.first?.peek?.application.bundleIdentifier == "com.apple.calculator",
+  )
+}

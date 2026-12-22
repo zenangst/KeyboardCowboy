@@ -54,6 +54,57 @@ private let renamedSource = Data(sourceJSON
   }
 }
 
+@Test @MainActor func `workflow menu follows copies and moves and rejects a stale delete`() async throws {
+  try await withGroupEditor(source) { editor, location in
+    editor.selectConfiguration("config")
+    for _ in 0 ..< 2 { try await editor.addNextWindowWorkflow() }
+    let group = try #require(editor.selectedGroup)
+    let originals = Set(group.workflows.suffix(2).map(\.id))
+    editor.selectWorkflows(originals)
+    let draft = try #require(editor.renameGroupDraft())
+    try await editor.editWorkflows(originals, in: draft, edit: .duplicate)
+    let copies = editor.selectedWorkflowIDs
+    #expect(copies.count == 2)
+    #expect(copies.isDisjoint(with: originals))
+    let move = try #require(editor.renameGroupDraft())
+    try await editor.editWorkflows(copies, in: move, edit: .move(to: "sibling"))
+    #expect(editor.selectedGroupID == "sibling")
+    #expect(editor.selectedWorkflowIDs == copies)
+    let disable = try #require(editor.renameGroupDraft())
+    try await editor.editWorkflows(copies, in: disable, edit: .setEnabled(false))
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.editWorkflows(copies, in: disable, edit: .delete)
+    }
+    let saved = try ConfigurationReader.load(from: location.url)
+    #expect(saved.configurations[1].groups[1].workflows.map(\.isEnabled) == [false, false])
+    let delete = try #require(editor.renameGroupDraft())
+    try await editor.editWorkflows(copies, in: delete, edit: .delete)
+    #expect(editor.selectedWorkflowIDs.isEmpty)
+    #expect(editor.selectedGroup?.workflows.isEmpty == true)
+  }
+}
+
+@Test @MainActor func `group editor saves appearance and scope in one revision and rejects stale edits`() async throws {
+  try await withGroupEditor(source) { editor, location in
+    editor.selectConfiguration("config")
+    editor.selectGroup("sibling")
+    let draft = try #require(editor.renameGroupDraft())
+    try await editor.saveGroup(
+      draft, name: "Writing", symbol: "pencil.tip", color: "#123456", rule: .allow(["dev.app"]),
+    )
+    let saved = try ConfigurationReader.load(from: location.url)
+    let group = saved.configurations[1].groups[1]
+    #expect(group.id == "sibling" && group.name == "Writing")
+    #expect(group.symbol == "pencil.tip" && group.color == "#123456")
+    #expect(group.applicationRule == .allow(["dev.app"]))
+    #expect(saved.file?.requiresActivationReview == true)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.saveGroup(draft, name: "Old", symbol: "star", color: "#000", rule: .all)
+    }
+    #expect(try ConfigurationReader.read(from: location.url) == saved.source)
+  }
+}
+
 @Test @MainActor func `group saves preserve identifiers selection and opaque data`() async throws {
   try await withGroupEditor(source) { editor, location in
     editor.selectConfiguration("config")

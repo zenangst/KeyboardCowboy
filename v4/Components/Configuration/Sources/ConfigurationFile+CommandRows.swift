@@ -127,7 +127,7 @@ extension ConfigurationDocument.CommandRow {
     }
     return .init(
       id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy,
-      legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell ? UUID() : nil,
+      legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell || editableInlineJXA != nil ? UUID() : nil,
     )
   }
 

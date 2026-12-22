@@ -60,13 +60,9 @@ extension DetailSplit {
             .focused($keyboardFocus, equals: .heading)
           Spacer()
           if configuration.canRenameWorkflow {
-            Menu {
-              newCommands(editing) { action in
-                notificationDraft = configuration.renameDraft().map { ($0, action) }
-                error = nil
-              }
-            } label: {
-              Label("New Command", systemImage: "plus")
+            NewCommandMenu(editing: editing) { action in
+              notificationDraft = configuration.renameDraft().map { ($0, action) }
+              error = nil
             }
             .focused($keyboardFocus, equals: .newCommand)
             .disabled(draft != nil || isSaving || !canAddCommand)
@@ -99,10 +95,20 @@ extension DetailSplit {
              row.unique, commandID == row.command.id {
             editor(draft, command: row.command, isStale: false)
           } else {
-            commandRow(
-              row.command, hasUniqueID: row.unique, revision: revision, canReorder: canReorder,
-              offset: row.offset,
-            )
+            let editable = row.unique && !row.command.hasConflictingIdentity ? revision : nil
+            let available = draft == nil && !isSaving
+            CommandRow(
+              row: row, commands: commands, inputSources: values.inputSources,
+              dragToken: canReorder && editable != nil && available ? dragToken : nil,
+            ) {
+              if let editable { rowActions(row.command, revision: editable, canReorder: canReorder) }
+            } edits: {
+              if let editable, available { commandEdits(row.command, revision: editable, canReorder: canReorder) }
+            } move: { id, offset in
+              guard let editable else { return }
+
+              update { try await configuration.moveCommand(editable, commandID: id, toOffset: offset) }
+            }
           }
         }
         if case .newCommand = editorPlacement, let draft {

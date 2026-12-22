@@ -22,6 +22,7 @@ public enum ConfigurationWriter {
   public enum SaveError: LocalizedError, Equatable {
     case invalidName
     case invalidGroupName
+    case invalidGroupRule
     case workflowNotFound
     case unsupportedWorkflowDuplication
     case workflowReferenced([String])
@@ -86,6 +87,7 @@ public enum ConfigurationWriter {
       case .importRequired: "Import the legacy configuration before editing it."
       case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
       case .invalidGroupName: "Enter a group name."
+      case .invalidGroupRule: "Enter distinct application bundle IDs, such as com.apple.TextEdit."
       case .invalidInputSource: "Choose a valid input source."
       case .invalidInlineAppleScriptSource: "Enter nonblank AppleScript source without null characters."
       case .invalidKeyboardSequence: """
@@ -123,7 +125,7 @@ public enum ConfigurationWriter {
       case .unsupportedOpenAppCommand: "This Open App command cannot be safely edited."
       case .unsupportedApplicationCommand: "This application command cannot be safely saved."
       case .unsupportedKeyboardPeek:
-        "Peek editing requires a native Peek command on an available, consuming keyboard shortcut."
+        "Peek needs an available keyboard shortcut and must be the only enabled command."
       case .invalidKeyboardPeekTarget:
         "Choose an application with a valid bundle identifier other than the Keyboard Cowboy Service."
       case .invalidKeyboardPeekModifiers:

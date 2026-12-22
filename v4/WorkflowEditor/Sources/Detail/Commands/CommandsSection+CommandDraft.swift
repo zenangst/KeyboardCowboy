@@ -14,7 +14,8 @@ extension DetailSplit.CommandsSection {
       case application(Command.Application.Action)
       case sentKeystrokes, windowTiling, windowTidy, windowManagement, menuBar
       case mouseClick, uiElementButton
-      case windowSystem, appFocus, inlineAppleScript
+      case windowSystem, appFocus, inlineAppleScript, inlineJXA, inlineShell
+      case system(ConfigurationFile.SystemCommand)
       case runShortcut(savedIdentifier: String)
       case repeatLastWorkflow, activateLastApplication
     }
@@ -36,8 +37,12 @@ extension DetailSplit.CommandsSection {
       case let .application(action): "\(commandID == nil ? "New" : "Edit") \(action.displayValue) App"
       case .appFocus: "Edit App Focus (Deprecated)"
       case .inlineAppleScript: commandID == nil ? "New Inline AppleScript" : "Edit Inline AppleScript"
+      case .inlineJXA:
+        commandID == nil ? "New Inline JavaScript for Automation (JXA)" : "Edit Inline JavaScript for Automation (JXA)"
+      case .inlineShell: commandID == nil ? "New Inline Shell Script" : "Edit Inline Shell Script"
+      case let .system(command): "New \(command.name) Command"
       case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
-      case .sentKeystrokes: commandID == nil ? "New Play Keyboard Shortcuts Command" : "Edit Play Keyboard Shortcuts"
+      case .sentKeystrokes: commandID == nil ? "New Send Keystrokes Command" : "Edit Keystrokes"
       case .menuBar: commandID == nil ? "New Menu Bar Command" : "Edit Menu Bar Command"
       case .mouseClick: commandID == nil ? "New Mouse Click" : "Edit Mouse Click"
       case .uiElementButton: commandID == nil ? "New UI Element Button" : "Edit UI Element Button"
@@ -65,12 +70,7 @@ extension DetailSplit.CommandsSection {
         try file.checkRepeatLastWorkflowEligibility(at: revision.address)
         reviewedKind = draft.kind
       case .application(.peek):
-        guard let commandID = draft.commandID,
-              file.editableKeyboardPeek(at: revision.address, commandID: commandID) != nil
-        else {
-          throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
-        }
-
+        try checkPeek(in: file, at: revision.address)
         reviewedKind = draft.kind
       case .uiElementButton:
         if draft.commandID == nil, !workflow.commands.isEmpty {
@@ -85,6 +85,13 @@ extension DetailSplit.CommandsSection {
       }
       return reviewedKind
     }
+
+    private func checkPeek(in file: ConfigurationFile, at address: ConfigurationWriter.WorkflowAddress) throws {
+      guard let commandID else { return try file.checkKeyboardPeekEligibility(at: address) }
+      guard file.editableKeyboardPeek(at: address, commandID: commandID) != nil else {
+        throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
+      }
+    }
   }
 
   @MainActor struct Values {
@@ -93,6 +100,7 @@ extension DetailSplit.CommandsSection {
     var tidyRules: [WindowTidyFields.Item] = []
     var windowManagement = WindowManagementFields.Draft(.center)
     var windowSystemKind: Command.WindowSystem.Kind = .fillAllOpenWindows
+    var spaceOption = false
     var appFocus = AppFocusFields.Values()
     var input = ""
     var textMode: Command.Text.Insertion.Mode = .instant
@@ -122,13 +130,23 @@ extension DetailSplit.CommandsSection {
 
     private func validInput(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .inlineAppleScript: ConfigurationFile.isValidInlineAppleScriptSource(input)
+      case .inlineAppleScript, .inlineJXA, .inlineShell: validScriptSource(kind)
+      case let .system(command): systemCommand(command) != nil
       case .inputSource: inputSources.contains { $0.id == inputSourceID }
       case let .workflowCall(targets): targets.contains { $0.id == workflowID }
       case .sentKeystrokes: SentKeystrokeFields.validKeys(in: sentKeystrokes) != nil
       case .menuBar: !menuPath.isEmpty && menuPath.allSatisfy(\.isValid)
       case .uiElementButton: Command.UIElement.isValidMatchValue(input)
       case .runShortcut: !input.isEmpty
+      default: false
+      }
+    }
+
+    private func validScriptSource(_ kind: Draft.Kind) -> Bool {
+      switch kind {
+      case .inlineAppleScript: ConfigurationFile.isValidInlineAppleScriptSource(input)
+      case .inlineJXA: ConfigurationFile.isValidInlineJXASource(input)
+      case .inlineShell: ConfigurationFile.isValidLiteralInlineShellSource(input)
       default: false
       }
     }
@@ -175,12 +193,12 @@ extension DetailSplit.CommandsSection {
           reuseBrowserTab: reuseSafariTab == savedReuse ? nil : reuseSafariTab,
         )
       case .application(.peek):
-        guard let commandID = draft.commandID, let application else {
+        guard let application else {
           throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
         }
 
         try await configuration.saveKeyboardPeek(
-          draft.revision, commandID: commandID, application: application, modifiers: openAppModifiers,
+          draft.revision, commandID: draft.commandID, application: application, modifiers: openAppModifiers,
         )
       case let .application(action):
         guard let application else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
@@ -199,8 +217,22 @@ extension DetailSplit.CommandsSection {
           tiling: appFocus.tiling,
           options: (createNewWindow: appFocus.createNewWindow, hideOtherApps: appFocus.hideOtherApps),
         )
+      default: try await saveScriptOrSystem(draft, configuration: configuration)
+      }
+    }
+
+    private func saveScriptOrSystem(_ draft: Draft, configuration: EditorConfiguration) async throws {
+      switch draft.kind {
+      case let .system(template):
+        guard let command = systemCommand(template) else { throw ConfigurationWriter.SaveError.unsupportedSource }
+
+        try await configuration.addSystemCommand(draft.revision, command: command)
       case .inlineAppleScript:
         try await configuration.saveInlineAppleScript(draft.revision, commandID: draft.commandID, source: input)
+      case .inlineJXA:
+        try await configuration.saveInlineJXA(draft.revision, commandID: draft.commandID, source: input)
+      case .inlineShell:
+        try await configuration.saveInlineShell(draft.revision, commandID: draft.commandID, source: input)
       case .workflowCall:
         try await configuration.saveWorkflowCall(draft.revision, commandID: draft.commandID, workflowID: workflowID)
       default: try await saveAutomation(draft, configuration: configuration)

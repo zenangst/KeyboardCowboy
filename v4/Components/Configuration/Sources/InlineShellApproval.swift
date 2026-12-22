@@ -33,6 +33,7 @@ public enum InlineShellApproval {
     }
 
     public var commandID: String { grant.key.command }
+    public var isInlineJXA: Bool { grant.policy == InlineShellApproval.jxaPolicy }
     public var workflowID: String { grant.key.workflow }
   }
 
@@ -275,8 +276,8 @@ public enum InlineShellApproval {
       )
     }
     let policy = policy(for: value)
-    let digestInput = usesLegacyDirectShell || executableShellArguments != nil ? Data((policy + "\0" + source).utf8) :
-      Data(source.utf8)
+    let includesPolicy = value.isInlineJXA || usesLegacyDirectShell || executableShellArguments != nil
+    let digestInput = includesPolicy ? Data((policy + "\0" + source).utf8) : Data(source.utf8)
     return Review(
       source: source,
       usesLegacyDirectShell: usesLegacyDirectShell,
@@ -299,8 +300,7 @@ extension InlineShellApproval {
     try update(review, at: location, approve: false)
   }
 
-  /// Resolve from the current document and check again at use time. Execute only the returned source as literal
-  /// inline shell.
+  /// Resolve from the current document at use time. Dispatch only through the reviewed language's route.
   public static func approvedSource(for review: Review, at location: ConfigurationLocation) -> String? {
     guard review.shortcutID == nil, isApproved(review, at: location) else { return nil }
 

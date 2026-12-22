@@ -77,7 +77,7 @@ extension SidebarSplit {
         }
         if !peekRoutes.isEmpty {
           Section {
-            ForEach(peekRoutes, id: \.workflowID) { route in
+            ForEach(peekRoutes, id: \.routeID) { route in
               VStack(alignment: .leading) {
                 if let workflow = peekWorkflow(id: route.workflowID) {
                   ActivationWorkflowRow(workflow: workflow, review: nil, layout: layout)

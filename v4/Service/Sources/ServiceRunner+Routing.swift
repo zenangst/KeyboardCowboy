@@ -42,6 +42,7 @@ extension ServiceRunner.Dispatcher {
     case .keyboardShortcut, .shortcut: try await shortcut(input)
     case .appleScript: try await appleScript(input)
     case .literalInlineShell: try await shell(input)
+    case .inlineJXA: try await inlineJXA(input)
     default: try await performUI(input)
     }
   }

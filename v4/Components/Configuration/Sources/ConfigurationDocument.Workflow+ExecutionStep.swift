@@ -36,6 +36,12 @@ extension ConfigurationDocument.Workflow {
   ) -> ExecutionStep? {
     guard row.preservesSavedNotification(command.meta, kind: "scriptCommand") else { return nil }
 
+    if row.editableInlineJXA != nil {
+      guard allowsLiteralInlineShell, !id.isEmpty, ConfigurationFile.uniqueIndex(row.id, in: commands) != nil
+      else { return nil }
+
+      return .inlineJXA(command)
+    }
     let fileAllowed = allowsLiteralInlineShell && commands.count == 1
     if command.isSupportedInlineAppleScript || (fileAllowed && row.reviewedAppleScriptFile != nil) {
       return .appleScript(command)

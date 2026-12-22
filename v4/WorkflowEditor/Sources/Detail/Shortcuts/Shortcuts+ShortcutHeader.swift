@@ -17,6 +17,15 @@ extension DetailSplit {
     var content: some View {
       HStack {
         Label("Keyboard Shortcut", systemImage: "keyboard")
+        let saved = workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
+        let status = configuration.keyboardShortcutStatus(for: workflow)
+        if saved || status != nil {
+          InfoButton(
+            title: "Keyboard shortcut status",
+            message: saved ? String(localized: "Saved in configuration. Live activation is not verified here.") : "",
+            style: infoStyle(status), warning: status?.message,
+          )
+        }
         Spacer()
         if let activation = workflow.keyboardActivation ?? workflow.keyboardModeActivation {
           EditorShortcutBadge(activation: activation, layout: layout)
@@ -41,6 +50,14 @@ extension DetailSplit {
           let title = canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
           Button(title) { edit(true) }
         }
+      }
+    }
+
+    private func infoStyle(_ status: ShortcutStatus?) -> AnyShapeStyle {
+      switch status {
+      case .pendingReview: AnyShapeStyle(.orange)
+      case .unavailableShortcut, .unavailableSequence: AnyShapeStyle(.tint)
+      case .readOnly, nil: AnyShapeStyle(.secondary)
       }
     }
   }

@@ -1,6 +1,116 @@
 @testable import Configuration
 import Testing
 
+@Test func `group edits preserve opaque rules unless scope is explicitly changed`() throws {
+  var file = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [
+    .init(
+      id: "group", name: "Group", symbol: "folder", color: "#fff", isEnabled: true, workflows: [],
+      rule: LegacyJSON(#"{"opaque":12345678901234567890}"#),
+    ),
+  ])], requiresActivationReview: false)
+  let original = try #require(file.configurations[0].groups[0].rule?.source)
+  try file.editGroup("group", in: "config", name: "Edited", icon: ("star", "#000"), rule: nil)
+  #expect(file.configurations[0].groups[0].rule?.source == original)
+  #expect(file.configurations[0].groups[0].symbol == "star")
+  #expect(!file.requiresActivationReview)
+
+  try file.editGroup("group", in: "config", name: "Edited", icon: ("star", "#000"),
+                     rule: .allow(["com.example.App"]))
+  #expect(file.configurations[0].groups[0].applicationRule == .allow(["com.example.App"]))
+  #expect(file.requiresActivationReview)
+}
+
+@Test func `application rules map global scope and preserve scoped rule identifiers`() throws {
+  var file = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [
+    .init(id: "group", name: "Group", symbol: "folder", color: "#fff", isEnabled: true, workflows: []),
+  ])], requiresActivationReview: false)
+  #expect(file.configurations[0].groups[0].applicationRule == .all)
+
+  try file.editGroup(
+    "group", in: "config", name: "Group", icon: ("folder", "#fff"), rule: .allow(["com.example.App"]),
+  )
+  #expect(file.configurations[0].groups[0].rule?.source.contains("allowedBundleIdentifiers") == true)
+  #expect(file.requiresActivationReview)
+
+  var scoped = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [
+    .init(
+      id: "group", name: "Group", symbol: "folder", color: "#fff", isEnabled: true, workflows: [],
+      rule: LegacyJSON(#"{"id":"saved-rule","allowedBundleIdentifiers":["com.example.App"]}"#),
+    ),
+  ])])
+  try scoped.editGroup(
+    "group", in: "config", name: "Group", icon: ("folder", "#fff"),
+    rule: .disallow(["org.example.Other"]),
+  )
+  #expect(scoped.configurations[0].groups[0].rule?.source.contains(#""id":"saved-rule""#) == true)
+  #expect(scoped.configurations[0].groups[0].applicationRule == .disallow(["org.example.Other"]))
+  try scoped.editGroup("group", in: "config", name: "Group", icon: ("folder", "#fff"), rule: .all)
+  #expect(scoped.configurations[0].groups[0].rule == nil)
+  #expect(scoped.configurations[0].groups[0].applicationRule == .all)
+}
+
+@Test func `application rule edits reject inexact bundle identifiers without changing the group`() throws {
+  var file = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [
+    .init(
+      id: "group", name: "Group", symbol: "folder", color: "#fff", isEnabled: true, workflows: [],
+      rule: LegacyJSON(#"{"opaque":true}"#),
+    ),
+  ])])
+  let original = file.configurations[0].groups[0]
+  #expect(throws: ConfigurationWriter.SaveError.invalidGroupRule) {
+    try file.editGroup(
+      "group", in: "config", name: "Changed", icon: ("star", "#000"), rule: .allow(["not an id"]),
+    )
+  }
+  #expect(file.configurations[0].groups[0].name == original.name)
+  #expect(file.configurations[0].groups[0].rule?.source == original.rule?.source)
+}
+
+@Test func `workflow selection edits preserve order and internal references`() throws {
+  let caller = EditorFixture.Workflow(
+    id: "caller", name: "Caller", isEnabled: false, commands: [EditorFixture.workflowCall(to: "target")],
+  )
+  let snapshot = try EditorFixture.snapshot(chord: .init(keyCode: 12, modifiers: [.control]), others: [caller])
+  var file = try #require(snapshot.file)
+  let ids: Set<String> = ["caller", "target"]
+  try file.editWorkflows(ids, groupID: "group", configurationID: "config", edit: .duplicate)
+  let copies = file.configurations[0].groups[0].workflows.suffix(2)
+  #expect(copies.map(\.name) == ["Target Copy", "Caller Copy"])
+  let target = try #require(copies.first)
+  #expect(target.keyboardActivation == nil)
+  #expect(file.workflowCallers(of: target.id).count == 1)
+  #expect(file.workflowCallers(of: "target").count == 1)
+  #expect(!file.requiresActivationReview)
+
+  try file.appendGroup(id: "other", name: "Other", to: "config")
+  try file.editWorkflows(ids, groupID: "group", configurationID: "config", edit: .move(to: "other"))
+  #expect(file.requiresActivationReview)
+  #expect(file.configurations[0].groups[1].workflows.map(\.id) == ["target", "caller"])
+  #expect(file.configurations[0].groups[1].workflows.first?.keyboardActivation != nil)
+  try file.editWorkflows(ids, groupID: "other", configurationID: "config", edit: .setEnabled(true))
+  #expect(file.configurations[0].groups[1].workflows.map(\.isEnabled) == [true, true])
+  try file.editWorkflows(ids, groupID: "other", configurationID: "config", edit: .delete)
+  #expect(file.configurations[0].groups[1].workflows.isEmpty)
+  #expect(file.workflowCallers(of: target.id).count == 1)
+}
+
+@Test func `stale selections and external callers reject the entire workflow edit`() throws {
+  let caller = EditorFixture.Workflow(
+    id: "caller", name: "Caller", isEnabled: false, commands: [EditorFixture.workflowCall(to: "target")],
+  )
+  var file = try #require(EditorFixture.snapshot(others: [caller]).file)
+  #expect(throws: ConfigurationWriter.SaveError.workflowNotFound) {
+    try file.editWorkflows(["caller", "missing"], groupID: "group", configurationID: "config", edit: .setEnabled(true))
+  }
+  let callers = file.workflowCallers(of: "target")
+  #expect(throws: ConfigurationWriter.SaveError.workflowReferenced(callers)) {
+    try file.editWorkflows(["target"], groupID: "group", configurationID: "config", edit: .delete)
+  }
+  let workflows = file.configurations[0].groups[0].workflows
+  #expect(workflows.map(\.id) == ["target", "caller"])
+  #expect(workflows.last?.isEnabled == false)
+}
+
 @Test func `group copies keep internal calls local and leave activations on originals`() async throws {
   let caller = EditorFixture.Workflow(
     id: "caller", name: "Caller", isEnabled: false, commands: [EditorFixture.workflowCall(to: "target")],

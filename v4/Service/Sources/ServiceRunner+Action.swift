@@ -47,6 +47,7 @@ extension ServiceRunner {
     case keyboardShortcut(ApprovedInlineShell)
     case appleScript(Command.Script, approval: ApprovedInlineShell? = nil)
     case literalInlineShell(ApprovedInlineShell)
+    case inlineJXA(ApprovedInlineShell)
     case mouseClick(Command.Mouse)
     case menuBar(Command.MenuBar)
     case uiElement(Command.UIElement)
@@ -84,6 +85,7 @@ extension ServiceRunner {
       case .shortcut, .keyboardShortcut: "shortcut"
       case .appleScript: "appleScript"
       case .literalInlineShell: "shell"
+      case .inlineJXA: "jxa"
       case .mouseClick: "mouseClick"
       case .uiElement: "uiElement"
       case .buttonPredicate: "button"
@@ -102,7 +104,7 @@ extension ServiceRunner {
       switch self {
       case .open, .literalInlineShell: contextReferences.contains(where: \.usesAccessibility)
       case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application,
-           .inputSource, .shortcut, .appleScript,
+           .inputSource, .shortcut, .appleScript, .inlineJXA,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
       case let .originalSystem(action): action == .fillAllOpenWindows || action == .minimizeAllOpenWindows
       case let .runWorkflow(_, steps): steps.contains { $0.payload.needsAccessibility }
@@ -114,7 +116,7 @@ extension ServiceRunner {
       switch self {
       case let .focus(kind): kind.isStageCycle
       case .shortcut, .keyboardShortcut, .appleScript, .literalInlineShell, .mouseClick, .menuBar, .uiElement,
-           .activateLastApplication,
+           .activateLastApplication, .inlineJXA,
            .savedSystem, .legacyUserMode, .keyboardSequence: true
       case .originalMenuBar: false
       case let .runWorkflow(_, steps): steps.contains { $0.payload.requiresManualOrigin }
@@ -133,7 +135,7 @@ extension ServiceRunner {
 
     var inlineShellApprovals: [ApprovedInlineShell] {
       switch self {
-      case let .literalInlineShell(approval): [approval]
+      case let .literalInlineShell(approval), let .inlineJXA(approval): [approval]
       case let .appleScript(_, .some(approval)): [approval]
       case let .runWorkflow(_, steps): steps.flatMap(\.payload.inlineShellApprovals)
       default: []

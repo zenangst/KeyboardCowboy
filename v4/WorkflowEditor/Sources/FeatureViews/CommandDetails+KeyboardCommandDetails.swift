@@ -13,7 +13,7 @@ extension DetailSplit.CommandDetails {
           (key.modifiers.map(\.rawValue) + [key.label]).joined(separator: " + ")
         }
         .joined(separator: ", ")
-      Text("Play Keyboard Shortcuts Using Current Layout: \(keys)")
+      Text("Send Keystrokes Using Current Layout: \(keys)")
         .commandSummary()
       if playback.iterations > 1 {
         Text("Iterations: \(playback.iterations)")
@@ -44,7 +44,7 @@ private struct KeyboardCommandDetails: View {
       .joined(separator: ", ")
 
     VStack(alignment: .leading) {
-      Text("Play Keyboard Shortcuts: \(keys)")
+      Text("Send Keystrokes: \(keys)")
         .commandSummary()
       if let delay = command.meta.delay, delay > 0, delay < Double(Int64.max) {
         Text("Delay After Command: \(delay.formatted()) ms")

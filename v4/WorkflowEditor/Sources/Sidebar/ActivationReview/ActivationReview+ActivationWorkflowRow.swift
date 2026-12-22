@@ -30,10 +30,11 @@ extension SidebarSplit {
           Text("Also runs when \(route.bundleIdentifier) becomes frontmost.")
             .font(.caption)
         }
-        if let route = review?.keyboardActivations.first(where: { $0.workflowID == workflow.id }) {
+        ForEach(review?.keyboardActivations.filter { $0.workflowID == workflow.id } ?? [], id: \.routeID) { route in
           KeyboardActivationDetails(trigger: .chord(route), layout: layout)
         }
-        if let route = review?.keyboardSequenceActivations.first(where: { $0.workflowID == workflow.id }) {
+        let sequences = review?.keyboardSequenceActivations.filter { $0.workflowID == workflow.id } ?? []
+        ForEach(sequences, id: \.routeID) { route in
           KeyboardActivationDetails(trigger: .sequence(route), layout: layout)
         }
       }

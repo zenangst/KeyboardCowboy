@@ -57,12 +57,13 @@ public extension ConfigurationFile {
     let compatible = compatibleSequences(candidates)
     let resolved = resolvedSequences(compatible)
     let reachable = reachableSequences(resolved)
-    let routesByID = Dictionary(uniqueKeysWithValues: reachable.map { ($0.workflowID, $0) })
-    return resolved.compactMap { blocked.contains($0.workflowID) ? nil : routesByID[$0.workflowID] }
+    let routesByID = Dictionary(uniqueKeysWithValues: reachable.map { ($0.routeID, $0) })
+    return resolved.compactMap { blocked.contains($0.workflowID) ? nil : routesByID[$0.routeID] }
   }
 
   private func sequenceCandidates() -> ([KeyboardSequenceActivation], Set<String>) {
     let chords = keyboardCandidates()
+    let scopes = groupScopes
     var candidates: [KeyboardSequenceActivation] = []
     var blocked: Set<String> = []
     let held = heldWorkflowsInImportedConfigurations.filter { $0.keyboardSequenceActivation?.heldLeader == true }
@@ -81,11 +82,14 @@ public extension ConfigurationFile {
           workflow.executionSupport.supportsKeyboardActivation
         guard supported else { continue }
       }
-      guard !chords.contains(where: {
-        sequenceConflicts(sequence, first: first, route: $0)
-      }) else { continue }
+      let candidate = KeyboardSequenceActivation(workflowID: workflow.id, sequence: sequence)
+      for route in candidate.scoped(to: scopes[workflow.id] ?? .all) {
+        guard !chords.contains(where: {
+          sequenceConflicts(route.sequence, first: first, route: $0)
+        }) else { continue }
 
-      candidates.append(.init(workflowID: workflow.id, sequence: sequence))
+        candidates.append(route)
+      }
     }
     return (candidates, blocked)
   }
@@ -129,7 +133,7 @@ public extension ConfigurationFile {
             workflowIDCounts[candidate.workflowID] == 1 else { return nil }
 
       var route = candidate
-      if scope == nil { route.excludedBundleIdentifiers = Set(scopes.keys.compactMap(\.self)) }
+      if scope == nil { route.excludedBundleIdentifiers.formUnion(scopes.keys.compactMap(\.self)) }
       return route
     }
   }
@@ -157,9 +161,8 @@ public extension ConfigurationFile {
   }
 
   internal var explicitActivationWorkflows: [ConfigurationDocument.Workflow] {
-    configurations.filter { $0.userModes == nil }
-      .flatMap(\.groups)
-      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }
+    let groups = configurations.filter { $0.userModes == nil }.flatMap(\.groups)
+    return groups.filter { $0.isEnabled && $0.userModes == nil && $0.applicationRule?.isValid == true }
       .flatMap(\.workflows)
       .filter { $0.isEnabled && !$0.id.isEmpty }
   }
@@ -207,7 +210,8 @@ public extension ConfigurationFile {
     let native = explicitActivationWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut != true }
     let imported = importedKeyboardShortcutWorkflows
       .filter { $0.keyboardActivation?.isImportedWorkflowShortcut == true }
-    return reviewedOriginalBindings + (native + imported).compactMap { workflow in
+    let scopes = groupScopes
+    let candidates: [KeyboardActivation] = (native + imported).compactMap { workflow in
       guard workflow.keyboardSequenceActivation == nil,
             workflow.keyboardActivation == nil || workflow.keyboardModeActivation == nil,
             let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation,
@@ -228,6 +232,7 @@ public extension ConfigurationFile {
 
       return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: peek)
     }
+    return reviewedOriginalBindings + candidates.flatMap { $0.scoped(to: scopes[$0.workflowID] ?? .all) }
   }
 
   internal func resolveKeyboardActivations(
@@ -260,16 +265,16 @@ public extension ConfigurationFile {
       }
       if scope == nil {
         // A conflicting app-specific claim must not fall back to the global workflow.
-        route.excludedBundleIdentifiers = exclusions
+        route.excludedBundleIdentifiers.formUnion(exclusions)
       }
       return route
     }
   }
 
-  internal func preservesOtherKeyboardRoutes(
+  internal func changedKeyboardRoutes(
     in edited: Self, editing workflowID: String, from original: ConfigurationDocument.Workflow.KeyboardActivation?,
     to chord: ConfigurationDocument.Workflow.KeyboardActivation,
-  ) -> Bool {
+  ) -> Set<String> {
     let beforeCandidates = keyboardCandidates()
     let afterCandidates = edited.keyboardCandidates()
     let modes: [String?] = [nil] + Set(beforeCandidates.compactMap(\.chord.modeID)).map(Optional.some)
@@ -282,8 +287,10 @@ public extension ConfigurationFile {
       let otherBefore = before.filter { $0.workflowID != workflowID }
       let otherAfter = after.filter { $0.workflowID != workflowID }
       guard otherBefore.elementsEqual(otherAfter, by: {
-        $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
-      }) else { return false }
+        $0.routeID == $1.routeID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
+      }) else {
+        return Self.changedCoverage(otherBefore, otherAfter, id: \.routeID, exclusions: \.excludedBundleIdentifiers)
+      }
 
       // The Service also installs Fn aliases for non-Peek chords, with exact app scope taking priority.
       let scopes: [String?] = [nil] + Set((before + after).compactMap(\.chord.bundleIdentifier)).map(Optional.some)
@@ -291,11 +298,25 @@ public extension ConfigurationFile {
         for scope in scopes {
           let old = Self.fnRoute(signature, in: scope, routes: before)
           let new = Self.fnRoute(signature, in: scope, routes: after)
-          if (old == workflowID ? nil : old) != (new == workflowID ? nil : new) { return false }
+          if (old == workflowID ? nil : old) != (new == workflowID ? nil : new) {
+            return Set([old, new].compactMap { $0 }).subtracting([workflowID])
+          }
         }
       }
     }
-    return Self.sameKeyboardSequenceCoverage(keyboardSequenceActivations(), edited.keyboardSequenceActivations())
+    return Self.changedCoverage(
+      keyboardSequenceActivations(), edited.keyboardSequenceActivations(),
+      id: \.routeID, exclusions: \.excludedBundleIdentifiers,
+    )
+  }
+
+  private static func changedCoverage<Route>(
+    _ before: [Route], _ after: [Route], id: KeyPath<Route, RouteID>, exclusions: KeyPath<Route, Set<String>>,
+  ) -> Set<String> {
+    let previous = Dictionary(uniqueKeysWithValues: before.map { ($0[keyPath: id], $0[keyPath: exclusions]) })
+    let current = Dictionary(uniqueKeysWithValues: after.map { ($0[keyPath: id], $0[keyPath: exclusions]) })
+    let changed = Set(previous.keys).union(current.keys).filter { previous[$0] != current[$0] }
+    return Set(changed.map(\.workflow))
   }
 
   internal static func sameKeyboardSequenceCoverage(
@@ -303,7 +324,7 @@ public extension ConfigurationFile {
     _ after: [KeyboardSequenceActivation],
   ) -> Bool {
     before.elementsEqual(after, by: {
-      $0.workflowID == $1.workflowID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
+      $0.routeID == $1.routeID && $0.excludedBundleIdentifiers == $1.excludedBundleIdentifiers
     })
   }
 
@@ -324,9 +345,10 @@ public extension ConfigurationFile {
 
   /// Find the one eligible explicit rule. The caller must also enforce approval.
   func applicationActivation(excluding serviceID: String = Self.serviceBundleIdentifier) -> ApplicationActivation? {
+    let scopes = groupScopes
     var candidates: [ApplicationActivation] = explicitActivationWorkflows.compactMap { workflow in
       guard let bundleID = workflow.applicationActivationBundleID, bundleID != serviceID,
-            Self.isExactBundleID(bundleID),
+            Self.isExactBundleID(bundleID), scopes[workflow.id]?.permits(bundleID) != false,
             workflow.executionSupport.supportsApplicationActivation else { return nil }
 
       return .init(workflowID: workflow.id, bundleIdentifier: bundleID, contexts: ["frontMost"], companion: nil)

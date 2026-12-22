@@ -249,7 +249,7 @@ public extension ConfigurationFile {
   ) throws {
     let workflow = try workflow(at: address)
     guard let commandID else {
-      let name = "Play Keyboard Shortcuts"
+      let name = "Send Keystrokes"
       let command = Command.KeyboardSequence(keys: keys, meta: .init(name: name))
       guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
 

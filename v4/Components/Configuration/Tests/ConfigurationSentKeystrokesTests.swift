@@ -29,7 +29,7 @@ func `creating sent keystrokes appends runnable playback without changing activa
   #expect(workflow.commands.count == 2)
   #expect(UUID(uuidString: added.id) != nil)
   #expect(added.id == command.meta.id)
-  #expect(added.name == "Play Keyboard Shortcuts")
+  #expect(added.name == "Send Keystrokes")
   #expect(added.name == command.meta.name)
   #expect(added.isEnabled == true)
   #expect(added.kind == "keyboardSequence")

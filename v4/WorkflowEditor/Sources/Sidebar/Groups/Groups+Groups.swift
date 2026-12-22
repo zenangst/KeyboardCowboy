@@ -7,7 +7,7 @@ extension SidebarSplit {
   @Injectable
   struct Groups: View {
     @Environment(EditorConfiguration.self) private var configuration
-    let renameGroup: () -> Void
+    let editGroup: (ConfigurationDocument.Group) -> Void
     @State private var importError: String?
     @State private var reviewMessage: String?
     @State private var removal: EditorConfiguration.GroupNameDraft?
@@ -28,28 +28,14 @@ extension SidebarSplit {
             Text("No groups").foregroundStyle(.secondary).selectionDisabled()
           }
           ForEach(groups) { group in
-            let actions = draft.map { draft in
-              GroupActions(
-                saving: saving, canImportLayer: draft.snapshot.file?.migratedLayerSource == nil,
-                rename: {
-                  configuration.selectGroup(group.id)
-                  renameGroup()
-                },
-                importTriggers: { Task { await importTriggers(group, draft: draft) } },
-                importLayer: { Task { await importLayer(group, draft: draft) } },
-                duplicate: { duplicate(group, draft: draft) },
-                delete: { confirmRemoval(group, draft: draft) },
-              )
-            }
             GroupRow(
               group: group, selected: group.id == configuration.selectedGroupID, focused: listFocused,
-              actions: actions,
+              actions: draft.map { actions(for: group, draft: $0) },
             )
             .tag(group.id)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .moveDisabled(draft == nil || saving)
-            .contextMenu { actions }
           }
           .onMove { offsets, destination in
             guard let draft, offsets.count == 1, let index = offsets.first, groups.indices.contains(index)
@@ -59,6 +45,15 @@ extension SidebarSplit {
             edit(draft) { try $0.moveGroup(id, in: draft.configurationID, toOffset: destination) }
           }
           UserModes().selectionDisabled().listRowSeparator(.hidden)
+        }
+        .contextMenu(forSelectionType: String.self) { ids in
+          if let draft, let group = groups.first(where: { ids.contains($0.id) }) {
+            actions(for: group, draft: draft)
+          }
+        } primaryAction: { ids in
+          guard draft != nil, !saving, let group = groups.first(where: { ids.contains($0.id) }) else { return }
+
+          editGroup(group)
         }
         .focused($listFocused)
         .listStyle(.plain)
@@ -99,16 +94,25 @@ extension SidebarSplit {
       } message: { Text(reviewMessage ?? "") }
     }
 
+    private func actions(
+      for group: ConfigurationDocument.Group, draft: EditorConfiguration.GroupNameDraft,
+    ) -> GroupActions {
+      GroupActions(
+        saving: saving, canImportLayer: draft.snapshot.file?.migratedLayerSource == nil,
+        edit: { editGroup(group) },
+        importTriggers: { Task { await importTriggers(group, draft: draft) } },
+        importLayer: { Task { await importLayer(group, draft: draft) } },
+        duplicate: { duplicate(group, draft: draft) },
+        delete: {
+          configuration.selectGroup(group.id)
+          removal = configuration.renameGroupDraft()
+        },
+      )
+    }
+
     private func duplicate(_ group: ConfigurationDocument.Group, draft: EditorConfiguration.GroupNameDraft) {
       let id = UUID().uuidString
       edit(draft, select: id) { try $0.duplicateGroup(group.id, in: draft.configurationID, withID: id) }
-    }
-
-    private func confirmRemoval(_ group: ConfigurationDocument.Group, draft: EditorConfiguration.GroupNameDraft) {
-      configuration.selectGroup(group.id)
-      removal = .init(
-        snapshot: draft.snapshot, configurationID: draft.configurationID, groupID: group.id, name: group.name,
-      )
     }
 
     private func edit(

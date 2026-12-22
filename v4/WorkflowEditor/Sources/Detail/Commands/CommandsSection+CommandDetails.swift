@@ -42,6 +42,7 @@ extension DetailSplit.CommandsSection {
     guard case let .script(script) = command.content else { return false }
 
     return (command.inlineShellRevision != nil && script.kind == .shellScript) ||
+      command.editableInlineJXA != nil ||
       command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil
   }
 }
@@ -104,7 +105,7 @@ extension DetailSplit {
       case .windowTidy: command.editableWindowTidy == nil
       case .windowSystem: command.editableWindowSystem == nil
       case .appFocus: command.editableAppFocus == nil
-      case .script: command.editableInlineAppleScript == nil
+      case .script: command.editableInlineAppleScript == nil && command.editableInlineJXA == nil
       case .mouse: command.editableMouseClick == nil
       case .uiElement: !standalone || command.editableUIElementButton == nil
       default: false

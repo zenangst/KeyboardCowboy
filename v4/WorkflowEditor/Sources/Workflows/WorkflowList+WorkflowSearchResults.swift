@@ -1,8 +1,12 @@
+import Configuration
+import KeyCodeSystem
 import SwiftUI
 
 extension ContentSplit {
   @Injectable
   struct WorkflowSearchResults: View {
+    @Environment(EditorConfiguration.self) private var configuration
+    @State private var layout: KeyCodeSystem.Layout?
     let results: [EditorConfiguration.WorkflowSearchResult]
     let open: (EditorConfiguration.WorkflowSearchResult) -> Void
 
@@ -15,19 +19,25 @@ extension ContentSplit {
             Button {
               open(result)
             } label: {
-              VStack(alignment: .leading, spacing: \.labelGap) {
-                Text(result.name)
-                Text("\(result.configurationName) › \(result.groupName)")
-                  .font(.caption)
-                  .foregroundStyle(.secondary)
-              }
+              WorkflowRow(
+                workflow: result.workflow,
+                layout: layout,
+                status: configuration.keyboardShortcutStatus(for: result.workflow),
+                path: "\(result.configurationName) › \(result.groupName)",
+              )
               .frame(maxWidth: .infinity, alignment: .leading)
               .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(result.name), \(result.configurationName), \(result.groupName)")
+            .accessibilityElement(children: .combine)
           }
           .listStyle(.plain)
+          .onAppear { layout = try? KeyCodeSystem.Layout.current() }
+          .onReceive(
+            DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged),
+          ) { _ in
+            layout = try? KeyCodeSystem.Layout.current()
+          }
         }
       }
       .navigationTitle("Workflow Search")

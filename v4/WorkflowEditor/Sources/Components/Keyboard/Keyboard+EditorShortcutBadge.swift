@@ -29,6 +29,21 @@ struct EditorShortcutBadge: View {
     .accessibilityLabel(spoken.joined(separator: " + "))
   }
 
+  static func conflictLabel(_ workflow: ConfigurationDocument.Workflow, layout: KeyCodeSystem.Layout?) -> String {
+    func label(_ code: UInt16, _ flags: [Modifier]) -> String {
+      let prefix = modifiers.filter(flags.contains).map { symbol($0) }.joined()
+      return prefix + (keyLegend(code, layout: layout) ?? keyName(code, layout: layout))
+    }
+    if let route = workflow.importedKeyboardRoute { return route.keys.map(\.display).joined(separator: " → ") }
+    if let chord = workflow.keyboardActivation ?? workflow.keyboardModeActivation {
+      return label(chord.keyCode, chord.modifiers)
+    }
+    if let sequence = workflow.keyboardSequenceActivation {
+      return sequence.chords.map { label($0.keyCode, $0.modifiers) }.joined(separator: " → ")
+    }
+    return LegacyShortcutSummary(workflow: workflow)?.text ?? "Keyboard shortcut"
+  }
+
   static func keyLegend(_ code: UInt16, layout: KeyCodeSystem.Layout?) -> String? {
     (layout?.displayValue(for: Int(code)) ?? KeyCodeSystem.specialKeys[Int(code)])?.uppercased()
   }

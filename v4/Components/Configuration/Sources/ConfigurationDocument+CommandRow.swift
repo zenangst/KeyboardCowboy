@@ -12,7 +12,7 @@ public extension ConfigurationDocument {
     public var legacyPayload: LegacyJSON?
     /// Migration-only review state. It never changes execution or activation eligibility.
     public var migrationReview: MigrationReview?
-    /// Identity of this native inline shell source revision; this is not consent.
+    /// Identity of this shell or JXA source revision; this is not consent.
     public internal(set) var inlineShellRevision: UUID?
 
     public enum DockAction: String, Codable, Sendable {

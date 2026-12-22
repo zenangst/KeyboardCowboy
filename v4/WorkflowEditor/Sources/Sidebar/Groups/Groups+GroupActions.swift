@@ -5,14 +5,14 @@ extension SidebarSplit {
   struct GroupActions: View {
     let saving: Bool
     let canImportLayer: Bool
-    let rename: () -> Void
+    let edit: () -> Void
     let importTriggers: () -> Void
     let importLayer: () -> Void
     let duplicate: () -> Void
     let delete: () -> Void
 
     var content: some View {
-      Button("Rename Group…", action: rename)
+      Button("Edit Group…", action: edit)
       Button("Import Original Keyboard Triggers", action: importTriggers)
       if canImportLayer {
         Button("Import Saved Momentary Layer", action: importLayer)

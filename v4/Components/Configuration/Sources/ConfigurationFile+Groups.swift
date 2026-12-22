@@ -39,6 +39,64 @@ public extension ConfigurationFile {
     configurations[configuration].groups[group].workflows = workflows
   }
 
+  enum WorkflowSelectionEdit: Sendable {
+    case move(to: String)
+    case duplicate
+    case setEnabled(Bool)
+    case delete
+  }
+
+  mutating func editWorkflows(
+    _ ids: Set<String>, groupID: String, configurationID: String, edit: WorkflowSelectionEdit,
+  ) throws {
+    let (configuration, group) = try groupIndices(groupID, in: configurationID)
+    let workflows = configurations[configuration].groups[group].workflows.filter { ids.contains($0.id) }
+    guard !ids.isEmpty, !ids.contains(""), workflows.count == ids.count, Set(workflows.map(\.id)) == ids else {
+      throw ConfigurationWriter.SaveError.workflowNotFound
+    }
+
+    switch edit {
+    case let .move(destinationID):
+      let (_, destination) = try groupIndices(destinationID, in: configurationID)
+      guard destination != group else { return }
+
+      let target = configurations[configuration].groups[destination]
+      guard !target.workflows.contains(where: { ids.contains($0.id) }) else {
+        throw ConfigurationWriter.SaveError.workflowNotFound
+      }
+
+      configurations[configuration].groups[group].workflows.removeAll { ids.contains($0.id) }
+      configurations[configuration].groups[destination].workflows.append(contentsOf: workflows)
+      // Group changes can change scope, enabled state and imported shortcut priority.
+      requiresActivationReview = true
+    case .duplicate:
+      let copies = Dictionary(uniqueKeysWithValues: ids.map { ($0, UUID().uuidString) })
+      let counts = workflowIDCounts
+      let duplicates = try workflows.map { workflow in
+        var copy = try Self.workflowCopy(workflow, ids: copies, counts: counts)
+        copy.name += " Copy"
+        return copy
+      }
+      configurations[configuration].groups[group].workflows.append(contentsOf: duplicates)
+    case let .setEnabled(enabled):
+      for workflow in workflows where workflow.isEnabled != enabled {
+        try setWorkflowEnabled(enabled, at: .init(
+          configurationID: configurationID, groupID: groupID, workflowID: workflow.id,
+        ))
+      }
+    case .delete:
+      var edited = self
+      edited.configurations[configuration].groups[group].workflows.removeAll { ids.contains($0.id) }
+      let callers = edited.workflowCallers(ofAny: ids)
+      guard callers.isEmpty else { throw ConfigurationWriter.SaveError.workflowReferenced(callers) }
+
+      if workflows.contains(where: \.hasExplicitActivation) || !ids.isDisjoint(with: edited.workflowIDCounts.keys) {
+        edited.requiresActivationReview = true
+      }
+      self = edited
+    }
+  }
+
   mutating func duplicateGroup(_ id: String, in configurationID: String, withID newID: String) throws {
     let (configuration, index) = try groupIndices(id, in: configurationID)
     let group = configurations[configuration].groups[index]
@@ -96,5 +154,27 @@ public extension ConfigurationFile {
     }
 
     configurations[configuration].groups[group].name = name
+  }
+
+  mutating func editGroup(
+    _ id: String, in configurationID: String, name: String, icon: (symbol: String, color: String),
+    rule: GroupApplicationRule?,
+  ) throws {
+    let (configuration, group) = try groupIndices(id, in: configurationID)
+    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      throw ConfigurationWriter.SaveError.invalidGroupName
+    }
+
+    if let rule, !rule.isValid { throw ConfigurationWriter.SaveError.invalidGroupRule }
+
+    let original = configurations[configuration].groups[group]
+    let scopeChanged = rule != nil && rule != original.applicationRule
+    configurations[configuration].groups[group].name = name
+    configurations[configuration].groups[group].symbol = icon.symbol
+    configurations[configuration].groups[group].color = icon.color
+    if scopeChanged {
+      configurations[configuration].groups[group].applicationRule = rule
+      requiresActivationReview = true
+    }
   }
 }

@@ -11,6 +11,25 @@ private typealias Chain = EditorFixture.Chain
 private let target = EditorFixture.target
 private let app = EditorFixture.app
 
+@Test func `group rules narrow native shortcuts and sequences without rewriting triggers`() throws {
+  let snapshot = try EditorFixture.snapshot(chord: .init(keyCode: 12, modifiers: [.control]))
+  var file = try #require(snapshot.file)
+  let apps = [app, "example.second"]
+  try file.editGroup("group", in: "config", name: "Group", icon: ("folder", "#000"), rule: .allow(apps))
+  #expect(file.keyboardActivations().map(\.chord.bundleIdentifier) == apps)
+  #expect(try file.workflow(at: target).keyboardActivation?.bundleIdentifier == nil)
+  try file.clearKeyboardShortcut(at: target)
+  try file.setKeyboardSequence(at: target, sequence: .init(chords: [
+    .init(keyCode: 12, modifiers: [.control]), .init(keyCode: 13, modifiers: []),
+  ]))
+  #expect(file.keyboardSequenceActivations().map(\.sequence.bundleIdentifier) == apps)
+  try file.editGroup("group", in: "config", name: "Group", icon: ("folder", "#000"), rule: .disallow(apps))
+  #expect(file.keyboardSequenceActivations().first?.excludedBundleIdentifiers == Set(apps))
+  try file.clearKeyboardSequence(at: target)
+  try file.setKeyboardShortcut(at: target, keyCode: 12, modifiers: [.control])
+  #expect(file.keyboardActivations().first?.excludedBundleIdentifiers == Set(apps))
+}
+
 @Test(arguments: [nil, false, true] as [Bool?])
 func `shortcut save preserves scope and consumption and requires review`(consumesInput: Bool?) async throws {
   let original = try EditorFixture.snapshot(chord: .init(
@@ -108,6 +127,13 @@ func `shortcut save preserves scope and consumption and requires review`(consume
   }
 
   let restoresAnotherRoute = try EditorFixture.snapshot(chord: otherChord, others: [other])
+  for (snapshot, code, modifiers) in [
+    (duplicate, UInt16(12), otherChord.modifiers), (scoped, 12, [.control]), (fn, 12, [.control, .function]),
+    (prefix, 12, [.control]), (restoresAnotherRoute, 13, [.control]),
+  ] {
+    let file = try #require(snapshot.file)
+    #expect(try file.keyboardShortcutConflicts(at: target, keyCode: code, modifiers: modifiers) == ["other"])
+  }
   await #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
     try await EditorFixture.shortcut(restoresAnotherRoute, keyCode: 13)
   }

@@ -8,6 +8,9 @@ extension EditorConfiguration {
     let configurationID: String
     let groupID: String?
     let name: String
+    let symbol: String
+    let color: String
+    let applicationRule: ConfigurationFile.GroupApplicationRule?
 
     var isRename: Bool { groupID != nil }
   }
@@ -38,14 +41,41 @@ extension EditorConfiguration {
   func addGroupDraft() -> GroupNameDraft? {
     guard let snapshot = groupEditingSnapshot, let configuration = selectedConfiguration else { return nil }
 
-    return GroupNameDraft(snapshot: snapshot, configurationID: configuration.id, groupID: nil, name: "")
+    return GroupNameDraft(
+      snapshot: snapshot, configurationID: configuration.id, groupID: nil, name: "",
+      symbol: "folder", color: "#5783D0", applicationRule: .all,
+    )
+  }
+
+  func editWorkflows(
+    _ ids: Set<String>, in draft: GroupNameDraft, edit: ConfigurationFile.WorkflowSelectionEdit,
+  ) async throws {
+    guard let groupID = draft.groupID else { throw ConfigurationWriter.SaveError.groupNotFound }
+
+    let selection = selectedWorkflowIDs
+    try await saveRevision(draft.snapshot, while: {
+      matches(draft) && selectedWorkflowIDs == selection
+    }, update: { file in
+      try file.editWorkflows(ids, groupID: groupID, configurationID: draft.configurationID, edit: edit)
+    })
+    switch edit {
+    case let .move(destination):
+      selectGroup(destination)
+      selectWorkflows(ids)
+    case .duplicate:
+      if let group = selectedGroup { selectWorkflows(Set(group.workflows.suffix(ids.count).map(\.id))) }
+    case .setEnabled, .delete: break
+    }
   }
 
   func renameGroupDraft() -> GroupNameDraft? {
     guard let snapshot = groupEditingSnapshot, let configuration = selectedConfiguration,
           let group = selectedGroup else { return nil }
 
-    return GroupNameDraft(snapshot: snapshot, configurationID: configuration.id, groupID: group.id, name: group.name)
+    return GroupNameDraft(
+      snapshot: snapshot, configurationID: configuration.id, groupID: group.id, name: group.name,
+      symbol: group.symbol, color: group.color, applicationRule: group.applicationRule,
+    )
   }
 
   func matches(_ draft: GroupNameDraft) -> Bool {
@@ -63,5 +93,21 @@ extension EditorConfiguration {
       }
     })
     if !draft.isRename { selectGroup(groupID) }
+  }
+
+  func saveGroup(
+    _ draft: GroupNameDraft, name: String, symbol: String, color: String,
+    rule: ConfigurationFile.GroupApplicationRule?,
+  ) async throws {
+    guard let groupID = draft.groupID else {
+      try await saveGroupName(draft, name: name)
+      return
+    }
+
+    try await saveRevision(draft.snapshot, while: { matches(draft) }, update: { file in
+      try file.editGroup(
+        groupID, in: draft.configurationID, name: name, icon: (symbol, color), rule: rule,
+      )
+    })
   }
 }

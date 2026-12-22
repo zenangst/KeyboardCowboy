@@ -12,6 +12,7 @@ struct ShellReviewButton: View {
 
   private var language: String {
     if command.editableRunShortcut != nil { return "Shortcut Keyboard Access" }
+    if command.editableInlineJXA != nil { return "Inline JavaScript for Automation (JXA)" }
     if command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil { return "AppleScript" }
     return "Shell Script"
   }

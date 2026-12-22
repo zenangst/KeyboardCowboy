@@ -211,9 +211,14 @@ private extension ShellReviewSheet {
           """,
         )
       } else {
-        Text("Approval applies only to this source. It does not run the script or approve configuration activation.")
+        if draft.review.isInlineJXA {
+          Text("Manual approval applies only to this JXA source. It grants no shell or keyboard access.")
+          Text("It does not approve activation. JXA may request macOS Automation access to control apps.")
+        } else {
+          Text("Approval applies only to this source. It does not run the script or approve configuration activation.")
+        }
         let variables = Command.ContextVariable.referenced(inShell: draft.review.source)
-        if !draft.review.isKeyboardAppleScript, !variables.isEmpty {
+        if !draft.review.isKeyboardAppleScript, !draft.review.isInlineJXA, !variables.isEmpty {
           Text(
             """
             Provides document values as environment variables: \
@@ -228,6 +233,7 @@ private extension ShellReviewSheet {
   private var reviewTitle: String {
     if draft.review.shortcutID != nil { return "Review Shortcut Keyboard Access" }
     if draft.review.compiledAppleScript != nil { return "Review Compiled AppleScript" }
+    if draft.review.isInlineJXA { return "Review Inline JavaScript for Automation (JXA)" }
     return draft.review.isKeyboardAppleScript ? "Review Inline AppleScript" : "Review Shell Script"
   }
 

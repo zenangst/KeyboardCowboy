@@ -30,7 +30,9 @@ extension DetailSplit {
           canClear: canClear, canClearSequence: canClearSequence,
           edit: edit,
         )
-        shortcutSummary
+        if let sequence = workflow.keyboardSequenceActivation {
+          SequenceSummary(sequence: sequence, layout: layout)
+        }
         if let legacy = LegacyShortcutSummary(workflow: workflow) {
           LegacyShortcutDetails(
             workflow: workflow, legacy: legacy, layout: layout, revision: importRevision,
@@ -57,20 +59,6 @@ extension DetailSplit {
       .onAppear { layout = try? KeyCodeSystem.Layout.current() }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
-      }
-    }
-
-    @ViewBuilder private var shortcutSummary: some View {
-      if let sequence = workflow.keyboardSequenceActivation {
-        SequenceSummary(sequence: sequence, layout: layout)
-      }
-      if workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil {
-        Text("Saved in configuration. Live activation is not verified here.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      if let status = configuration.keyboardShortcutStatus(for: workflow) {
-        Text(status.message).font(.caption).foregroundStyle(.orange)
       }
     }
 

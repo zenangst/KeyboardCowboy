@@ -21,6 +21,7 @@ extension DetailSplit {
         case .windowTidy: WindowTidyFields(items: form.tidyRules, initialFocus: focus)
         case .windowManagement: WindowManagementFields(draft: form.windowManagement, initialFocus: focus)
         case .windowSystem: WindowSystemFields(kind: form.windowSystemKind, initialFocus: focus)
+        case let .system(command): SystemCommandFields(command: command, form: form, focus: focus)
         case .text:
           TextCommandFields(
             text: form.input,
@@ -60,7 +61,20 @@ extension DetailSplit {
         case .appFocus:
           AppFocusFields(values: form.appFocus, initialFocus: focus)
         case .inlineAppleScript:
-          InlineAppleScriptFields(source: form.input, initialFocus: focus)
+          InlineScriptFields(source: form.input, initialFocus: focus, title: "AppleScript Source")
+          Text("Manual Only • Review Activation after saving changes. Run the saved workflow with kc.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .inlineJXA:
+          InlineScriptFields(source: form.input, initialFocus: focus, title: "JavaScript for Automation (JXA) Source")
+          Text("Manual Only • JXA can control apps through macOS Automation. Review the saved source before running.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .inlineShell:
+          InlineScriptFields(source: form.input, initialFocus: focus, title: "Shell Script Source")
+          Text("Saving does not grant permission to run. Review the saved shell script separately.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
         case let .workflowCall(targets):
           let workflowID = form.wrappedValue.workflowID
           Picker("Target Workflow", selection: form.workflowID) {
@@ -100,53 +114,6 @@ extension DetailSplit {
             .foregroundStyle(.secondary)
         }
       }
-    }
-  }
-}
-
-extension DetailSplit.CommandsSection {
-  @ViewBuilder func newCommands(
-    _ editing: Editing, notify: @escaping (ConfigurationFile.NotificationAction) -> Void,
-  ) -> some View {
-    Menu("Window") {
-      Button("Next Window") { editing.edit(.moveFocusToNextWindowGlobal) }
-      Button("Previous Window") { editing.edit(.moveFocusToPreviousWindowGlobal) }
-      Button("Window Tiling") { editing.editTiling(.left) }
-      Button("Window Management") { editing.editWindowManagement(.center) }
-      Button("Tidy Windows") { editing.editWindowTidy() }
-      ForEach(Command.WindowSystem.Kind.allCases, id: \.self) { action in
-        Button(action.actionLabel) { editing.editWindowSystem(action) }
-      }
-    }
-    Menu("Input") {
-      Button("Insert Text") { editing.editText() }
-      Button("Play Keyboard Shortcuts") { editing.editSentKeystrokes() }
-      Button("Change Input Source") { editing.editInputSource() }
-      Button("Mouse Click") { editing.editMouseClick() }
-    }
-    Menu("Apps & System") {
-      Button("Open") { editing.editOpen() }
-      Button("Open App") { editing.editApplication(.open) }
-      Button("Close App") { editing.editApplication(.close) }
-      Button("Hide App") { editing.editApplication(.hide) }
-      Button("Unhide App") { editing.editApplication(.unhide) }
-      Button("Activate Last Application") { editing.newActivateLastApplication() }
-      Button("Menu Bar") { editing.editMenuBar() }
-      let buttonTitle: LocalizedStringKey = commands.isEmpty
-        ? "UI Element Button" : "UI Element Button (Empty Workflow Only)"
-      Button(buttonTitle) { editing.editUIElementButton() }
-        .disabled(!commands.isEmpty)
-      ForEach(ConfigurationFile.NotificationAction.allCases, id: \.self) { action in
-        Button("\(action.rawValue)…") {
-          notify(action)
-        }
-      }
-    }
-    Menu("Workflow") {
-      Button("Run Shortcut") { editing.editRunShortcut() }
-      Button("Inline AppleScript") { editing.editInlineAppleScript() }
-      Button("Run Workflow") { editing.editWorkflowCall() }
-      Button("Repeat Last Workflow") { editing.newRepeatLastWorkflow() }
     }
   }
 }
