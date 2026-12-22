@@ -4,6 +4,20 @@ import Testing
 @testable import WorkflowEditor
 
 @MainActor
+@Test func `command icon artwork reuses only matching native images`() throws {
+  let artwork = CommandIconArtwork()
+  let icon = try #require(NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil))
+  var loads = 0
+  for key in ["app:example", "app:example", "file:example"] {
+    _ = artwork.image(for: key) {
+      loads += 1
+      return icon
+    }
+  }
+  #expect(loads == 2)
+}
+
+@MainActor
 @Test func `gallery renders command icons and stacks only the first three`() throws {
   let fixture = URL(filePath: #filePath)
     .deletingLastPathComponent()

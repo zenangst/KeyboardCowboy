@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.MenuBar) -> some View {
     let application = command.application.map {
       Text(verbatim: $0.displayName.isEmpty ? $0.bundleIdentifier : $0.displayName)

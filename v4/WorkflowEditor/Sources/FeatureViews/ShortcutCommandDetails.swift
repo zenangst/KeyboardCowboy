@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Shortcut) -> some View {
     VStack {
       LabeledContent("Shortcut", value: command.shortcutIdentifier)

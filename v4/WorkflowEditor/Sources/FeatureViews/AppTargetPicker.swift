@@ -17,11 +17,11 @@ struct AppTargetPicker: View {
   @State private var error: String?
 
   var content: some View {
-    VStack(alignment: .leading, spacing: 4) {
+    VStack(alignment: .leading, spacing: \.medium) {
       Text(mode == .openWith ? "Open With" : "Application")
         .fontWeight(.medium)
         .accessibilityAddTraits(.isHeader)
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: \.compact) {
         if let application {
           if !application.displayName.isEmpty {
             Text(application.displayName)

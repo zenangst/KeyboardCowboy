@@ -40,52 +40,12 @@ struct MenuBarPathFields: View {
         """,
       )
       Text("Manual Only. A chosen application must already be frontmost.")
-        .padding(.bottom, 4)
+        .padding(.bottom, \.medium)
       ForEach($items) { $item in
         let id = item.id
         if let index = items.firstIndex(where: { $0.id == id }) {
-          VStack(alignment: .leading) {
-            Text("Menu Item \(index + 1) Primary Title")
-              .font(.caption)
-              .accessibilityHidden(true)
-            HStack {
-              TextField(
-                "Menu Item \(index + 1) Primary Title",
-                text: $item.name,
-                prompt: Text("Title or Prefix"),
-                axis: .vertical,
-              )
-              .textFieldStyle(.roundedBorder)
-              Button {
-                items.removeAll { $0.id == id }
-              } label: {
-                Image(systemName: "minus.circle")
-              }
-              .accessibilityLabel("Remove Menu Item \(index + 1)")
-              .disabled(items.count == 1)
-            }
-            if item.hasFallback {
-              Text("Fallback Title")
-                .font(.caption)
-                .accessibilityHidden(true)
-              HStack {
-                TextField(
-                  "Menu Item \(index + 1) Fallback Title", text: $item.fallbackName, prompt: Text("Title or Prefix"),
-                  axis: .vertical,
-                )
-                .textFieldStyle(.roundedBorder)
-                Button {
-                  item.hasFallback = false
-                  item.fallbackName = ""
-                } label: {
-                  Image(systemName: "minus.circle")
-                }
-                .accessibilityLabel("Remove Fallback for Menu Item \(index + 1)")
-              }
-            } else {
-              Button("Add Fallback") { item.hasFallback = true }
-                .accessibilityLabel("Add Fallback for Menu Item \(index + 1)")
-            }
+          MenuBarPathItem(item: $item, position: index + 1, canRemove: items.count > 1) {
+            items.removeAll { $0.id == id }
           }
         }
       }

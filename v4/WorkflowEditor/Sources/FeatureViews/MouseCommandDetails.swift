@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Mouse) -> some View {
     let (action, anchor): (Text, Command.Mouse.Anchor) = switch command.kind {
     case let .click(.focused(anchor)): (Text("Left Click"), anchor)

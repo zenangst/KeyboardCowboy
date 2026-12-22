@@ -74,7 +74,7 @@ struct LegacyShortcutSummaryTests {
     try await editor.saveKeyboardShortcut(draft, keyCode: 12, modifiers: [.control])
     let pending = try #require(editor.selectedWorkflow)
     #expect(editor.canEditKeyboardShortcut && editor.canClearKeyboardShortcut)
-    #expect(editor.keyboardShortcutStatus(for: pending) == "Pending activation review.")
+    #expect(editor.keyboardShortcutStatus(for: pending) == .pendingReview)
     #expect(LegacyShortcutSummary(workflow: pending) == .chords([["Left Command", "P"]]))
     let review = try #require(editor.activationDraft())
     let route = try #require(review.review.keyboardActivations.first)

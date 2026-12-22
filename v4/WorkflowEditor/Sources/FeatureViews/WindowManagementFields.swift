@@ -83,10 +83,6 @@ struct WindowManagementFields: View {
     }
   }
 
-  private static let directions: [Direction] = [
-    .topLeading, .top, .topTrailing, .leading, .trailing, .bottomLeading, .bottom, .bottomTrailing,
-  ]
-
   @Binding var draft: Draft
   let initialFocus: CommandEditorFocus
 
@@ -101,11 +97,11 @@ struct WindowManagementFields: View {
 
     switch draft.action {
     case .move, .grow, .shrink:
-      directionPicker("Direction")
-      numberField("Distance (pt)", text: $draft.distance)
+      WindowDirectionPicker(label: "Direction", direction: $draft.direction)
+      WindowNumberField(label: "Distance (pt)", text: $draft.distance)
       Toggle("Constrain to Usable Display", isOn: $draft.constrained)
       if draft.action != .shrink {
-        numberField("Padding (pt)", text: $draft.padding)
+        WindowNumberField(label: "Padding (pt)", text: $draft.padding)
         if !draft.constrained {
           Text("Padding only applies when constrained to the usable display.")
             .font(.caption)
@@ -113,10 +109,10 @@ struct WindowManagementFields: View {
         }
       }
     case .anchor:
-      directionPicker("Position")
-      numberField("Padding (pt)", text: $draft.padding)
+      WindowDirectionPicker(label: "Position", direction: $draft.direction)
+      WindowNumberField(label: "Padding (pt)", text: $draft.padding)
     case .fill:
-      numberField("Padding (pt)", text: $draft.padding)
+      WindowNumberField(label: "Padding (pt)", text: $draft.padding)
       Text("Fills the usable display area without entering a macOS full-screen Space.")
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -129,25 +125,5 @@ struct WindowManagementFields: View {
         .font(.caption)
         .foregroundStyle(.secondary)
     }
-  }
-
-  private func numberField(_ label: LocalizedStringResource, text: Binding<String>) -> some View {
-    LabeledContent {
-      TextField(text: text) { Text(label) }
-        .labelsHidden()
-    } label: {
-      Text(label)
-    }
-  }
-
-  private func directionPicker(_ label: LocalizedStringResource) -> some View {
-    Picker(selection: $draft.direction) {
-      ForEach(Self.directions, id: \.self) { direction in
-        Text(direction.windowManagementLabel).tag(direction)
-      }
-    } label: {
-      Text(label)
-    }
-    .pickerStyle(.menu)
   }
 }

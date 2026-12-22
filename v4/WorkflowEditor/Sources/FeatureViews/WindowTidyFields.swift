@@ -25,12 +25,12 @@ struct WindowTidyFields: View {
   let initialFocus: CommandEditorFocus
 
   var content: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: \.large) {
       if items.isEmpty {
         Text("No app-specific rules").font(.caption).foregroundStyle(.secondary)
       }
       ForEach($items) { $item in
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: \.medium) {
           AppTargetPicker(
             application: $item.application, mode: .required,
             initialFocus: item.id == items.first?.id ? initialFocus : nil,

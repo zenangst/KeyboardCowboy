@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Text) -> some View {
     switch command.kind {
     case let .insertText(insertion):

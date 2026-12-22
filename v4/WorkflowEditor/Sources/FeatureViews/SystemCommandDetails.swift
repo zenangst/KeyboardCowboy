@@ -2,7 +2,7 @@ import Commands
 import InputSourceSystem
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.InputSource, inputSources: [InputSource]) -> some View {
     if !command.isValid {
       Text("Invalid input source ID.")
@@ -13,6 +13,12 @@ extension DetailSplit.CommandsSection {
     }
   }
 
+  func dismissNotificationDetails() -> some View {
+    Text("Dismisses one notification or expands a collapsed notification stack.")
+  }
+}
+
+extension DetailSplit.CommandFields {
   func inputSourceFields(
     selection: Binding<String>, inputSources: [InputSource], initialFocus: CommandEditorFocus,
   ) -> some View {
@@ -37,9 +43,5 @@ extension DetailSplit.CommandsSection {
       .focused(initialFocus, equals: .editor)
       .disabled(inputSources.isEmpty)
     }
-  }
-
-  func dismissNotificationDetails() -> some View {
-    Text("Dismisses one notification or expands a collapsed notification stack.")
   }
 }

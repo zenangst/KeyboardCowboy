@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Open) -> some View {
     VStack(alignment: .leading) {
       if command.path.isEmpty {

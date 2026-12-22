@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Application) -> some View {
     let action: LocalizedStringKey = switch command.action {
     case .open: "Open"

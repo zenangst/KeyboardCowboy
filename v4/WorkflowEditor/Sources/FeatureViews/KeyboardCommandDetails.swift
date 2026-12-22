@@ -2,7 +2,7 @@ import Commands
 import KeyCodeSystem
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   @ViewBuilder
   func commandDetails(_ command: Command.KeyboardSequence) -> some View {
     if !command.isValid {

@@ -1,12 +1,12 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.WorkflowCall) -> some View {
     Text("Run Workflow with ID “\(command.workflowID)” (Manual Only)")
   }
 
-  func repeatLastWorkflowDetails() -> some View {
+  static var repeatLastWorkflow: Text {
     Text(
       """
       Repeats the last eligible workflow. Must be the only saved command. Run it from the command line or with an \
@@ -15,7 +15,7 @@ extension DetailSplit.CommandsSection {
     )
   }
 
-  func activateLastApplicationDetails() -> some View {
+  static var activateLastApplication: Text {
     Text("""
     Activates the previous distinct application observed by the Service if it is still running. It does not relaunch \
     an app.

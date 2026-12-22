@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.UIElement) -> some View {
     let role: LocalizedStringKey = switch command.role {
     case .button: "Button"

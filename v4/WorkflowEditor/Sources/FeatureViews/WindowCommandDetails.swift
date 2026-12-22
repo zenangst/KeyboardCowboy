@@ -2,7 +2,7 @@ import Commands
 import Foundation
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.WindowFocus) -> some View {
     Text(command.kind.focusLabel)
   }

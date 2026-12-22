@@ -1,7 +1,7 @@
 import Commands
 import SwiftUI
 
-extension DetailSplit.CommandsSection {
+extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Script) -> some View {
     let kind: LocalizedStringKey = switch command.kind {
     case .appleScript(variant: .regular): "AppleScript"
