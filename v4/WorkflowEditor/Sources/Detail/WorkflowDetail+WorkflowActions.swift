@@ -16,6 +16,7 @@ extension DetailSplit {
         HStack { actions }
         VStack(alignment: .leading) { actions }
       }
+      .buttonStyle(EditorButtonStyle(toolbar: true))
     }
 
     @ViewBuilder private var actions: some View {

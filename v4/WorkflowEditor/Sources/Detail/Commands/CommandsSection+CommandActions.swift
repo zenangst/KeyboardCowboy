@@ -36,6 +36,7 @@ extension DetailSplit.CommandsSection {
     HStack {
       if let action = editing.editAction(command) {
         editButton(for: command, action: action)
+          .buttonStyle(EditorButtonStyle(toolbar: true))
       }
       if canReview(command) {
         ShellReviewButton(revision: revision, command: command)
@@ -47,6 +48,7 @@ extension DetailSplit.CommandsSection {
         Label("Actions for \(command.name)", systemImage: "ellipsis")
           .labelStyle(.iconOnly)
       }
+      .buttonStyle(EditorButtonStyle(toolbar: true))
       .accessibilityLabel("Actions for \(command.name)")
       .help("Actions for \(command.name)")
       .focused($keyboardFocus, equals: .actions(command.id))

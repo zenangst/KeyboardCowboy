@@ -9,10 +9,6 @@ extension ContentSplit {
 
     var content: some View {
       VStack(spacing: \.medium) {
-        Text("Workflows")
-          .font(.headline)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, \.large)
         if let group = configuration.selectedGroup, !group.workflows.isEmpty {
           ScrollViewReader { proxy in
             WorkflowRows(group: group, moveError: $moveError)

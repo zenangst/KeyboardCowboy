@@ -5,7 +5,7 @@ struct MainContentView: View {
   @State private var configuration = EditorConfiguration(selectionDefaults: .standard)
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var workflowQuery = ""
-  @State private var isSearchPresented = false
+  @FocusState private var searchFocused: Bool
 
   var content: some View {
     let query = workflowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -18,9 +18,11 @@ struct MainContentView: View {
     }, content: {
       if query.isEmpty {
         ContentSplit.WorkflowList()
+          .toolbarFade()
           .tint(groupTint)
       } else {
         ContentSplit.WorkflowSearchResults(results: results, open: open)
+          .toolbarFade()
       }
     }, detail: {
       DetailSplit.WorkflowDetail()
@@ -37,16 +39,16 @@ struct MainContentView: View {
         .help(title)
       }
       .hideSharedBackground()
+      ToolbarItem(placement: .primaryAction) {
+        WorkflowSearchField(query: $workflowQuery, focused: $searchFocused) {
+          if results.count == 1, let result = results.first {
+            open(result)
+          }
+        }
+      }
+      .hideSharedBackground()
     }
     .toolbarBackground(.hidden, for: .windowToolbar)
-    .searchable(
-      text: $workflowQuery, isPresented: $isSearchPresented, placement: .toolbar, prompt: "Search workflows by name",
-    )
-    .onSubmit(of: .search) {
-      if results.count == 1, let result = results.first {
-        open(result)
-      }
-    }
     .environment(configuration)
     .task { await configuration.watchConfiguration() }
   }
@@ -55,6 +57,6 @@ struct MainContentView: View {
     guard configuration.selectWorkflowSearchResult(result) else { return }
 
     workflowQuery = ""
-    isSearchPresented = false
+    searchFocused = false
   }
 }

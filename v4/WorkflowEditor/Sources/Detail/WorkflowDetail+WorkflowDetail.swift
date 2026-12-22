@@ -54,6 +54,7 @@ extension DetailSplit {
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
       }
+      .toolbarFade()
       .sheet(item: $rename) { draft in
         WorkflowName(draft: draft)
           .padding(\.large)
