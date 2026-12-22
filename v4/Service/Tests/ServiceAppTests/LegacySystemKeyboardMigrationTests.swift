@@ -59,19 +59,26 @@ struct LegacySystemKeyboardMigrationTests {
     #expect(session.keyDown(signature, isRepeat: true, bundle: bundle).disposition == .suppress)
     runner.loadConfiguration(approved)
     #expect(try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
-    #expect(dispatched == [action])
+    #expect(runner.originalRoutes?.routes["w"] == route)
+    #expect(try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
+    #expect(dispatched == [action, action])
+    runner.loadConfiguration(draft.document)
+    #expect(runner.originalRoutes == nil)
   }
 
   private func checkBindingWithoutHost(
     _ active: ConfigurationFile, layout: KeyCodeSystem.Layout.LegacyShortcutLookup, action: String,
   ) {
     let keyboard = KeyboardActivation()
+    var installed: ServiceRunner.OriginalRoutes?
+    keyboard.cacheOriginalRoutes = { installed = $0 }
     var needsPosting = false
     _ = keyboard.installImported(
       active, layout: layout,
-      callbacks: .init(modeActivation: nil, runInactive: nil, switchLastApp: nil, allowAppleScript: false),
+      callbacks: .init(modeActivation: { _, _ in nil }, runInactive: nil, switchLastApp: nil, allowAppleScript: false),
       canReplay: true, needsPosting: &needsPosting,
     )
+    #expect(installed?.routes["w"]?.systemAction == action)
     #expect((keyboard.importedSession == nil) == (action == "showNotificationCenter"))
   }
 

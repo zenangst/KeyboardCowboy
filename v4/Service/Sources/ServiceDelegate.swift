@@ -41,6 +41,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       refreshKeyboardActivation()
     }
     keyboard.restoreKeyboardBindings = modifierRemaps.restoreKeyboardBindings
+    keyboard.cacheOriginalRoutes = { [weak self] in self?.runner.originalRoutes = $0 }
     keyboard.sessionActive = { [weak modifierRemaps] in modifierRemaps?.sessionReady == true }
   }
 
@@ -75,7 +76,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
     let arguments = Array(CommandLine.arguments.dropFirst())
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      if runSmokeIfRequested(arguments) { return }
+    if runSmokeIfRequested(arguments) { return }
     #endif
     RunDiagnostics
       .active = RunDiagnostics(directory: URL.homeDirectory.appending(path: "Library/Logs/Keyboard Cowboy v4"))

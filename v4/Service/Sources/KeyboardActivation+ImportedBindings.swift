@@ -27,6 +27,8 @@ extension KeyboardActivation {
     var approved = file.approvedImportedKeyboardRoutes(layout: layout) { sharedRules.append($0) }
     if let configuration = file.configurations.first, modeActivation != nil {
       let fallbacks = file.inactiveModeFallbacks(layout: layout, approved: approved)
+      // Keep conditional fallbacks separate from unconditional approvals.
+      cacheOriginalRoutes?(.init(layout: layout, routes: approved, inactive: fallbacks))
       for (id, fallback) in fallbacks where fallback.route.suppressForwardedRepeats == true || runInactive != nil {
         inactiveFallbacks[id] = (.init(configurationID: configuration.id, modeID: fallback.mode), fallback.route)
         approved[id] = fallback.route

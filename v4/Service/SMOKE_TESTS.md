@@ -227,6 +227,32 @@ remains unchanged. If `finished` appeared before cancellation, repeat with
 a longer wait. This tests that cancellation stops later workflow steps,
 not that it terminates or rolls back a running Shortcut.
 
+### Installed AppleScript isolation
+
+From `v4/`, `python3 Scripts/live-applescript-acceptance.py` checks signing
+and compiles the probes without running them. For live testing, keep v3
+closed, enable remapping and the isolated helper in v4 Settings, then quit
+v4 normally. Helper consent persists across launches and also applies to
+your normal configuration; the runner never changes it.
+
+Run `python3 Scripts/live-applescript-acceptance.py --live` in Terminal.
+The installed app uses a temporary workflow file and private socket, but
+retains your normal modifier remaps. Do not open the Editor or start another
+Service during the test.
+
+1. Follow the countdown with a blank TextEdit document frontmost. Type
+   through startup and check Tab/Fn for missed characters or stuck modifiers.
+2. Keep typing during the delay and CPU runs. Check that the menu opens
+   promptly. The runner checks cancellation and a fresh recovery run.
+   `kc status` times include CLI launch, not physical key latency.
+3. Return to Terminal. Optionally accept the Finder and System Events queries
+   and one Notification Center toggle. Note the app named by any prompt and
+   whether the panel opens. Don't reset permissions or retry uncertain effects.
+
+Wait for `Normal Service restored.` On interruption use Ctrl-C once and
+allow cleanup to finish. If restoration fails, quit the fixture before
+opening the installed app normally. Restore your preferred consent in Settings.
+
 ### Saved AppleScript output into Text
 
 In an isolated signed Service, use a reviewed, approved disposable copy of

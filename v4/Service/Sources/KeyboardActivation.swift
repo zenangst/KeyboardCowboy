@@ -20,6 +20,7 @@ final class KeyboardActivation {
   var matchedForDiagnostics: String?
   var bindingRecovery: Task<Void, Never>?
   var restoreKeyboardBindings: (() -> Void)?
+  var cacheOriginalRoutes: ((ServiceRunner.OriginalRoutes) -> Void)?
   var sessionActive: () -> Bool = { false }
   var tapIntercepts = false
   var applicationObserver: NSObjectProtocol?

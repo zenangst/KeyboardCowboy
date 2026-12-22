@@ -145,7 +145,7 @@ extension ServiceRunner {
 
     let routeMatches = if inactiveGeneration != nil {
       originalRoutes?.inactive[id]?.route == route
-    } else if playback || route.textDigest != nil {
+    } else if playback || route.textDigest != nil || route.systemAction != nil {
       cachedOriginalRoute(id, in: file) == route
     } else {
       (try? KeyCodeSystem.Layout.LegacyShortcutLookup.current())
