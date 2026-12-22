@@ -52,8 +52,8 @@ public final class UserSpace {
     case .production:
       runningApplication = NSWorkspace.shared.frontmostApplication.map { .init(.production($0)) }
     #if DEBUG
-      case .testing:
-        runningApplication = Testing.mock.frontmostApplication
+    case .testing:
+      runningApplication = Testing.mock.frontmostApplication
     #endif
     }
 

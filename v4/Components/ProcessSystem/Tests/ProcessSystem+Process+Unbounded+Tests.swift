@@ -85,36 +85,36 @@ private func `unbounded capture reaps live child and closes pipes after read fai
 }
 
 #if DEBUG
-  private final class Events: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [String] = []
-    func record(_ event: String) { lock.lock(); defer { lock.unlock() }; storage.append(event) }
-    var values: [String] { lock.lock(); defer { lock.unlock() }; return storage }
-  }
+private final class Events: @unchecked Sendable {
+  private let lock = NSLock()
+  private var storage: [String] = []
+  func record(_ event: String) { lock.lock(); defer { lock.unlock() }; storage.append(event) }
+  var values: [String] { lock.lock(); defer { lock.unlock() }; return storage }
+}
 
-  @Test(arguments: [CaptureFailure.launch, .stdout, .stderr])
-  private func `unbounded capture preserves failure and waits only after launch`(failure: CaptureFailure) {
-    let events = Events()
-    let mock = ProcessSystem.Process.Mock(run: {
-      events.record("launch")
-      if failure == .launch { throw failure }
-    }, waitUntilExit: { events.record("wait") }, readStandardOutput: {
-      events.record("stdout")
-      if failure == .stdout { throw failure }
-      return nil
-    }, readStandardError: {
-      events.record("stderr")
-      if failure == .stderr { throw failure }
-      return nil
-    })
-    ProcessSystem.Process.Testing.$mock.withValue(mock) {
-      let process = ProcessSystem.Process(.testing, launchStyle: .headless("test"))
-      #expect(throws: failure) { try process.runAndCaptureOutputUnbounded() }
-    }
-    switch failure {
-    case .launch: #expect(events.values == ["launch"])
-    case .stdout: #expect(events.values == ["launch", "stdout", "wait"])
-    case .stderr: #expect(events.values == ["launch", "stdout", "stderr", "wait"])
-    }
+@Test(arguments: [CaptureFailure.launch, .stdout, .stderr])
+private func `unbounded capture preserves failure and waits only after launch`(failure: CaptureFailure) {
+  let events = Events()
+  let mock = ProcessSystem.Process.Mock(run: {
+    events.record("launch")
+    if failure == .launch { throw failure }
+  }, waitUntilExit: { events.record("wait") }, readStandardOutput: {
+    events.record("stdout")
+    if failure == .stdout { throw failure }
+    return nil
+  }, readStandardError: {
+    events.record("stderr")
+    if failure == .stderr { throw failure }
+    return nil
+  })
+  ProcessSystem.Process.Testing.$mock.withValue(mock) {
+    let process = ProcessSystem.Process(.testing, launchStyle: .headless("test"))
+    #expect(throws: failure) { try process.runAndCaptureOutputUnbounded() }
   }
+  switch failure {
+  case .launch: #expect(events.values == ["launch"])
+  case .stdout: #expect(events.values == ["launch", "stdout", "wait"])
+  case .stderr: #expect(events.values == ["launch", "stdout", "stderr", "wait"])
+  }
+}
 #endif

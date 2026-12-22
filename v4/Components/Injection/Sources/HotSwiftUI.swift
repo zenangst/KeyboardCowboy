@@ -10,116 +10,116 @@
 
 import SwiftUI
 #if DEBUG
-  import Combine
+import Combine
 
-  @MainActor public let injectionObserver = InjectionObserver.shared
+@MainActor public let injectionObserver = InjectionObserver.shared
 
-  @MainActor
-  public class InjectionObserver: ObservableObject {
-    public static let shared = InjectionObserver()
-    public static var appResources =
-      "/Applications/InjectionIII.app/Contents/Resources/"
-    @Published var injectionNumber = 0
-    var cancellable: AnyCancellable?
-    let publisher = PassthroughSubject<Void, Never>()
-    init() {
-      _ = loadInjectionOnce // .enableInjection() optional with Xcode 16+
-      cancellable = NotificationCenter.default
-        .publisher(for:
-          Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))
-        .sink { [weak self] _ in
-          Task { @MainActor [weak self] in
-            self?.injectionNumber += 1
-            self?.publisher.send()
-          }
+@MainActor
+public class InjectionObserver: ObservableObject {
+  public static let shared = InjectionObserver()
+  public static var appResources =
+    "/Applications/InjectionIII.app/Contents/Resources/"
+  @Published var injectionNumber = 0
+  var cancellable: AnyCancellable?
+  let publisher = PassthroughSubject<Void, Never>()
+  init() {
+    _ = loadInjectionOnce // .enableInjection() optional with Xcode 16+
+    cancellable = NotificationCenter.default
+      .publisher(for:
+        Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))
+      .sink { [weak self] _ in
+        Task { @MainActor [weak self] in
+          self?.injectionNumber += 1
+          self?.publisher.send()
         }
-    }
+      }
+  }
+}
+
+@MainActor private let loadInjectionOnce: Void = {
+  guard objc_getClass("InjectionClient") == nil else {
+    return
   }
 
-  @MainActor private let loadInjectionOnce: Void = {
-    guard objc_getClass("InjectionClient") == nil else {
-      return
-    }
+  // If project has a "Build Phase" running script (works on device):
+  // /Applications/InjectionIII.app/Contents/Resources/copy_bundle.sh
+  let embedded = Bundle.main.path(forResource: "iOSInjection", ofType: "bundle") ??
+    Bundle.main.path(forResource: "macOSInjection", ofType: "bundle")
+  if let embedded, Bundle(path: embedded)?.load() == true { return }
+  #if os(macOS) || targetEnvironment(macCatalyst)
+  let bundleName = "macOSInjection.bundle"
+  #elseif os(tvOS)
+  let bundleName = "tvOSInjection.bundle"
+  #elseif os(visionOS)
+  let bundleName = "xrOSInjection.bundle"
+  #elseif os(watchOS)
+  let bundleName = "watchOSInjection.bundle"
+  #elseif targetEnvironment(simulator)
+  let bundleName = "iOSInjection.bundle"
+  #else
+  let bundleName = "maciOSInjection.bundle"
+  #endif
+  var bundlePath = InjectionObserver.appResources + bundleName
+  for app in ["InjectionIII", "InjectionNext"] {
+    bundlePath = bundlePath.replacingOccurrences(of: "InjectionIII", with: app)
+    if let bundle = Bundle(path: bundlePath), bundle.load() { return }
+  }
+  print("""
+  ⚠️ Could not load injection bundle from \(bundlePath). \
+  Have you downloaded the InjectionIII.app from either \
+  https://github.com/johnno1962/InjectionIII/releases \
+  or the Mac App Store? Build clean if you have been \
+  using the HotReloading Swift Package from github.
+  """)
+}()
 
-    // If project has a "Build Phase" running script (works on device):
-    // /Applications/InjectionIII.app/Contents/Resources/copy_bundle.sh
-    let embedded = Bundle.main.path(forResource: "iOSInjection", ofType: "bundle") ??
-      Bundle.main.path(forResource: "macOSInjection", ofType: "bundle")
-    if let embedded, Bundle(path: embedded)?.load() == true { return }
-    #if os(macOS) || targetEnvironment(macCatalyst)
-      let bundleName = "macOSInjection.bundle"
-    #elseif os(tvOS)
-      let bundleName = "tvOSInjection.bundle"
-    #elseif os(visionOS)
-      let bundleName = "xrOSInjection.bundle"
-    #elseif os(watchOS)
-      let bundleName = "watchOSInjection.bundle"
-    #elseif targetEnvironment(simulator)
-      let bundleName = "iOSInjection.bundle"
-    #else
-      let bundleName = "maciOSInjection.bundle"
-    #endif
-    var bundlePath = InjectionObserver.appResources + bundleName
-    for app in ["InjectionIII", "InjectionNext"] {
-      bundlePath = bundlePath.replacingOccurrences(of: "InjectionIII", with: app)
-      if let bundle = Bundle(path: bundlePath), bundle.load() { return }
-    }
-    print("""
-    ⚠️ Could not load injection bundle from \(bundlePath). \
-    Have you downloaded the InjectionIII.app from either \
-    https://github.com/johnno1962/InjectionIII/releases \
-    or the Mac App Store? Build clean if you have been \
-    using the HotReloading Swift Package from github.
-    """)
-  }()
-
-  @MainActor public extension SwiftUI.View {
-    func eraseToAnyView() -> some SwiftUI.View {
-      _ = loadInjectionOnce
-      return AnyView(self)
-    }
-
-    func enableInjection() -> some SwiftUI.View {
-      eraseToAnyView()
-    }
-
-    func loadInjection() -> some SwiftUI.View {
-      eraseToAnyView()
-    }
-
-    func onInjection(bumpState: @escaping () -> Void) -> some SwiftUI.View {
-      onReceive(InjectionObserver.shared.publisher, perform: bumpState)
-        .eraseToAnyView()
-    }
+@MainActor public extension SwiftUI.View {
+  func eraseToAnyView() -> some SwiftUI.View {
+    _ = loadInjectionOnce
+    return AnyView(self)
   }
 
-  @available(iOS 13.0, macOS 10.15, tvOS 13.0, watchOS 6.0, *)
-  @propertyWrapper
-  @MainActor
-  public struct ObserveInjection: DynamicProperty {
-    @ObservedObject private var iO = InjectionObserver.shared
-    public init() {}
-    public var wrappedValue: Int { 0 }
+  func enableInjection() -> some SwiftUI.View {
+    eraseToAnyView()
   }
+
+  func loadInjection() -> some SwiftUI.View {
+    eraseToAnyView()
+  }
+
+  func onInjection(bumpState: @escaping () -> Void) -> some SwiftUI.View {
+    onReceive(InjectionObserver.shared.publisher, perform: bumpState)
+      .eraseToAnyView()
+  }
+}
+
+@available(iOS 13.0, macOS 10.15, tvOS 13.0, watchOS 6.0, *)
+@propertyWrapper
+@MainActor
+public struct ObserveInjection: DynamicProperty {
+  @ObservedObject private var iO = InjectionObserver.shared
+  public init() {}
+  public var wrappedValue: Int { 0 }
+}
 
 #else
-  public extension SwiftUI.View {
-    @inline(__always)
-    func eraseToAnyView() -> some SwiftUI.View { self }
-    @inline(__always)
-    func enableInjection() -> some SwiftUI.View { self }
-    @inline(__always)
-    func loadInjection() -> some SwiftUI.View { self }
-    @inline(__always)
-    func onInjection(bumpState _: @escaping () -> Void) -> some SwiftUI.View {
-      self
-    }
+public extension SwiftUI.View {
+  @inline(__always)
+  func eraseToAnyView() -> some SwiftUI.View { self }
+  @inline(__always)
+  func enableInjection() -> some SwiftUI.View { self }
+  @inline(__always)
+  func loadInjection() -> some SwiftUI.View { self }
+  @inline(__always)
+  func onInjection(bumpState _: @escaping () -> Void) -> some SwiftUI.View {
+    self
   }
+}
 
-  @available(iOS 13.0, macOS 10.15, tvOS 13.0, watchOS 6.0, *)
-  @propertyWrapper
-  public struct ObserveInjection {
-    public init() {}
-    public var wrappedValue: Int { 0 }
-  }
+@available(iOS 13.0, macOS 10.15, tvOS 13.0, watchOS 6.0, *)
+@propertyWrapper
+public struct ObserveInjection {
+  public init() {}
+  public var wrappedValue: Int { 0 }
+}
 #endif

@@ -29,11 +29,11 @@ public enum Shortcuts {
     }
 
     #if DEBUG
-      init(execute: @escaping @Sendable (String) async throws -> String?) {
-        self.execute = { identifier in try await execute(identifier).map { Data($0.utf8) } }
-      }
+    init(execute: @escaping @Sendable (String) async throws -> String?) {
+      self.execute = { identifier in try await execute(identifier).map { Data($0.utf8) } }
+    }
 
-      static func testing() -> Self { Self(environment: .testing) }
+    static func testing() -> Self { Self(environment: .testing) }
     #endif
 
     public func run(_ identifier: String, cancellation: CancellationPolicy) async throws -> String? {

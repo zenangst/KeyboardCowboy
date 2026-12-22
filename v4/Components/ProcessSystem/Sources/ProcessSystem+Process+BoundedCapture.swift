@@ -20,7 +20,7 @@ extension ProcessSystem.Process {
 
   private func captureOutput() throws -> (stdout: Data?, stderr: Data?) {
     #if DEBUG
-      if case .testing = mode { return try captureTestOutput() }
+    if case .testing = mode { return try captureTestOutput() }
     #endif
     guard case let .production(child) = mode,
           let output = standardOutput?.readingDescriptor,
@@ -64,23 +64,23 @@ extension ProcessSystem.Process {
   }
 
   #if DEBUG
-    private func captureTestOutput() throws -> (stdout: Data?, stderr: Data?) {
-      try Task.checkCancellation()
-      try run()
-      let stdout: Data? = if let read = Testing.mock.readStandardOutput {
-        try read()
-      } else {
-        try standardOutput?.fileHandleForReading.readToEnd()
-      }
-      let stderr: Data? = if let read = Testing.mock.readStandardError {
-        try read()
-      } else {
-        try standardError?.fileHandleForReading.readToEnd()
-      }
-      waitUntilExit()
-      try Task.checkCancellation()
-      return (stdout, stderr)
+  private func captureTestOutput() throws -> (stdout: Data?, stderr: Data?) {
+    try Task.checkCancellation()
+    try run()
+    let stdout: Data? = if let read = Testing.mock.readStandardOutput {
+      try read()
+    } else {
+      try standardOutput?.fileHandleForReading.readToEnd()
     }
+    let stderr: Data? = if let read = Testing.mock.readStandardError {
+      try read()
+    } else {
+      try standardError?.fileHandleForReading.readToEnd()
+    }
+    waitUntilExit()
+    try Task.checkCancellation()
+    return (stdout, stderr)
+  }
   #endif
 
   private static func makeSpool() throws -> Int32 {

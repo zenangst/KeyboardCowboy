@@ -41,11 +41,11 @@ public extension AppleScript {
     private var quitReply: (@MainActor () -> Void)?
 
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      public private(set) var submissionCount = 0
-      public private(set) var completionCount = 0
-      public private(set) var interruptionCount = 0
-      public var peerProcessID: pid_t { connection.processIdentifier }
-      public var pendingProcessID: pid_t? { pending == nil ? nil : connection.processIdentifier }
+    public private(set) var submissionCount = 0
+    public private(set) var completionCount = 0
+    public private(set) var interruptionCount = 0
+    public var peerProcessID: pid_t { connection.processIdentifier }
+    public var pendingProcessID: pid_t? { pending == nil ? nil : connection.processIdentifier }
     #endif
 
     public init(host: String, team: String, timeoutSeconds: Int = 120) {
@@ -55,9 +55,9 @@ public extension AppleScript {
       connection.setCodeSigningRequirement(requirement(service, team: team))
       connection.remoteObjectInterface = NSXPCInterface(with: ScriptEndpoint.self)
       #if DEBUG || WINDOW_FOCUS_VALIDATION
-        connection.interruptionHandler = { [weak self] in
-          Task { @MainActor in self?.interruptionCount += 1 }
-        }
+      connection.interruptionHandler = { [weak self] in
+        Task { @MainActor in self?.interruptionCount += 1 }
+      }
       #endif
       connection.resume()
     }
@@ -130,7 +130,7 @@ public extension AppleScript {
       }
 
       #if DEBUG || WINDOW_FOCUS_VALIDATION
-        submissionCount += 1
+      submissionCount += 1
       #endif
       endpoint.execute(data, kind: kind.rawValue, id: id, deadline: deadline) { [weak self] success, output in
         Task { @MainActor in
@@ -163,7 +163,7 @@ public extension AppleScript {
 
       pending = nil
       #if DEBUG || WINDOW_FOCUS_VALIDATION
-        completionCount += 1
+      completionCount += 1
       #endif
       if let interruption = current.interruption {
         current.reply.resume(throwing: interruption)

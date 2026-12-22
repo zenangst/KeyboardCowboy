@@ -9,7 +9,7 @@ public extension ProcessSystem {
       switch env {
       case .production: Production.processInfo.environment
       #if DEBUG
-        case .testing: Testing.mock
+      case .testing: Testing.mock
       #endif
       }
     }

@@ -8,7 +8,7 @@ public extension ProcessSystem {
     enum Mode {
       case production(Production)
       #if DEBUG
-        case testing(ProcessSystem.FileHandle)
+      case testing(ProcessSystem.FileHandle)
       #endif
     }
 
@@ -31,10 +31,10 @@ public extension ProcessSystem {
         mode = .production(pipe)
         fileHandleForReading = ProcessSystem.FileHandle(.production(pipe.fileHandleForReading))
       #if DEBUG
-        case .testing:
-          let fileHandle = ProcessSystem.FileHandle(.testing)
-          mode = .testing(fileHandle)
-          fileHandleForReading = fileHandle
+      case .testing:
+        let fileHandle = ProcessSystem.FileHandle(.testing)
+        mode = .testing(fileHandle)
+        fileHandleForReading = fileHandle
       #endif
       }
     }

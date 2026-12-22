@@ -59,29 +59,29 @@ public extension AccessibilitySystem.Session {
   }
 
   #if DEBUG || WINDOW_FOCUS_VALIDATION
-    /// Diagnostic candidates only, not verified CG associations. A nil array
-    /// means the bridge is unavailable; nil entries mean individual lookups failed.
-    func debugWindowIDCandidates() throws -> [CGWindowID?]? {
-      try debugWindowIDCandidates(resolving: windows)
-    }
+  /// Diagnostic candidates only, not verified CG associations. A nil array
+  /// means the bridge is unavailable; nil entries mean individual lookups failed.
+  func debugWindowIDCandidates() throws -> [CGWindowID?]? {
+    try debugWindowIDCandidates(resolving: windows)
+  }
 
-    /// Returns unverified candidates in the supplied elements' order.
-    func debugWindowIDCandidates(for windows: [AccessibilitySystem.Element]) throws -> [CGWindowID?]? {
-      try debugWindowIDCandidates(resolving: { windows })
-    }
+  /// Returns unverified candidates in the supplied elements' order.
+  func debugWindowIDCandidates(for windows: [AccessibilitySystem.Element]) throws -> [CGWindowID?]? {
+    try debugWindowIDCandidates(resolving: { windows })
+  }
 
-    internal func debugWindowIDCandidates(
-      resolving windows: () throws -> [AccessibilitySystem.Element],
-    ) throws -> [CGWindowID?]? {
-      try checkpoint()
-      return try AccessibilitySystem.WindowID.withLookup { lookup in
-        try windows().map { window in
-          let id = try handle(for: window).native.flatMap(lookup)
-          try checkpoint()
-          return id
-        }
+  internal func debugWindowIDCandidates(
+    resolving windows: () throws -> [AccessibilitySystem.Element],
+  ) throws -> [CGWindowID?]? {
+    try checkpoint()
+    return try AccessibilitySystem.WindowID.withLookup { lookup in
+      try windows().map { window in
+        let id = try handle(for: window).native.flatMap(lookup)
+        try checkpoint()
+        return id
       }
     }
+  }
   #endif
 
   func children(of element: AccessibilitySystem.Element) throws -> [AccessibilitySystem.Element] {

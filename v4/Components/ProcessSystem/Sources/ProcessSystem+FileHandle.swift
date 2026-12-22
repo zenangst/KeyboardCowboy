@@ -5,7 +5,7 @@ public extension ProcessSystem {
     enum Mode {
       case production(Foundation.FileHandle)
       #if DEBUG
-        case testing
+      case testing
       #endif
     }
 
@@ -21,8 +21,8 @@ public extension ProcessSystem {
       case let .production(fileHandle):
         try fileHandle.readToEnd()
       #if DEBUG
-        case .testing:
-          Testing.mock.readToEnd
+      case .testing:
+        Testing.mock.readToEnd
       #endif
       }
     }

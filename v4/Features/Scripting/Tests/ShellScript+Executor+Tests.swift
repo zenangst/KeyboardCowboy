@@ -6,58 +6,58 @@ import Foundation
 import Testing
 
 #if DEBUG
-  final class TestResults: @unchecked Sendable {
-    var didRun: Bool = false
-    var didWaitUntilExit: Bool = false
-    var didCreateDirectory: Bool = false
-    var didRemoveDirectory: Bool = false
-  }
+final class TestResults: @unchecked Sendable {
+  var didRun: Bool = false
+  var didWaitUntilExit: Bool = false
+  var didCreateDirectory: Bool = false
+  var didRemoveDirectory: Bool = false
+}
 
-  enum ExecutorTestError: Error {
-    case launch, cleanup
-  }
+enum ExecutorTestError: Error {
+  case launch, cleanup
+}
 
-  @Test func `executation headless`() throws {
-    let builder = ShellScript.Builder(.testing)
-    let script = [builder.buildExecutable(at: URL(filePath: "/bin/ls"), arguments: ["-la"])]
-    let executor = ShellScript.Executor(.testing)
-    let results = TestResults()
+@Test func `executation headless`() throws {
+  let builder = ShellScript.Builder(.testing)
+  let script = [builder.buildExecutable(at: URL(filePath: "/bin/ls"), arguments: ["-la"])]
+  let executor = ShellScript.Executor(.testing)
+  let results = TestResults()
 
-    try FileSystem.FileManager.Testing.$mock.withValue(
-      .init(
-        contentsAtPath: nil,
-        createDirectoryAtUrl: {
-          URL(filePath: "/tmp/testExecutationShell")
-        },
-        createFile: false,
-        removeItem: {},
-      ),
-      operation: {
-        try ProcessSystem.Process.Testing.$mock.withValue(
-          .init(
-            run: { results.didRun = true },
-            waitUntilExit: {
-              results.didWaitUntilExit = true
-            },
-          ), operation: {
-            try executor.execute(script)
-          },
-        )
+  try FileSystem.FileManager.Testing.$mock.withValue(
+    .init(
+      contentsAtPath: nil,
+      createDirectoryAtUrl: {
+        URL(filePath: "/tmp/testExecutationShell")
       },
-    )
+      createFile: false,
+      removeItem: {},
+    ),
+    operation: {
+      try ProcessSystem.Process.Testing.$mock.withValue(
+        .init(
+          run: { results.didRun = true },
+          waitUntilExit: {
+            results.didWaitUntilExit = true
+          },
+        ), operation: {
+          try executor.execute(script)
+        },
+      )
+    },
+  )
 
-    #expect(script.count == 1)
-    #expect(script[0].arguments == ["-la"])
-    #expect(script[0].currentDirectoryURL == nil)
-    #expect(script[0].executableURL == URL(filePath: "/bin/ls"))
-    #expect(script[0].environment?["SHELL"] == "/bin/zsh")
-    #expect(script[0].environment?["TERM"] == "xterm-256color")
+  #expect(script.count == 1)
+  #expect(script[0].arguments == ["-la"])
+  #expect(script[0].currentDirectoryURL == nil)
+  #expect(script[0].executableURL == URL(filePath: "/bin/ls"))
+  #expect(script[0].environment?["SHELL"] == "/bin/zsh")
+  #expect(script[0].environment?["TERM"] == "xterm-256color")
 
-    #expect(results.didRun == true)
-    #expect(results.didWaitUntilExit == true)
-    #expect(results.didCreateDirectory == false)
-    #expect(results.didRemoveDirectory == false)
-  }
+  #expect(results.didRun == true)
+  #expect(results.didWaitUntilExit == true)
+  #expect(results.didCreateDirectory == false)
+  #expect(results.didRemoveDirectory == false)
+}
 
 #endif
 @Test func `shell source runs with real temporary file`() throws {
@@ -151,73 +151,73 @@ private func executePerl(_ source: String) throws -> String? {
 }
 
 #if DEBUG
-  @Test func `shell cleans up and preserves launch error`() throws {
-    let processes = try ShellScript.Builder(.testing).build("echo hello")
-    let results = TestResults()
-    FileSystem.FileManager.Testing.$mock.withValue(.init(createFile: true, removeItem: {
-      results.didRemoveDirectory = true
-      throw ExecutorTestError.cleanup
-    })) {
-      ProcessSystem.Process.Testing.$mock.withValue(.init(run: { throw ExecutorTestError.launch })) {
-        #expect(throws: ExecutorTestError.launch) {
-          try ShellScript.Executor(.testing).execute(processes)
-        }
+@Test func `shell cleans up and preserves launch error`() throws {
+  let processes = try ShellScript.Builder(.testing).build("echo hello")
+  let results = TestResults()
+  FileSystem.FileManager.Testing.$mock.withValue(.init(createFile: true, removeItem: {
+    results.didRemoveDirectory = true
+    throw ExecutorTestError.cleanup
+  })) {
+    ProcessSystem.Process.Testing.$mock.withValue(.init(run: { throw ExecutorTestError.launch })) {
+      #expect(throws: ExecutorTestError.launch) {
+        try ShellScript.Executor(.testing).execute(processes)
       }
     }
-    #expect(results.didRemoveDirectory)
   }
+  #expect(results.didRemoveDirectory)
+}
 
-  @Test func `executation shell`() throws {
-    let builder = ShellScript.Builder(.testing)
-    let source = "ls -la"
-    let script = try builder.build(source)
-    let executor = ShellScript.Executor(.testing)
-    let results = TestResults()
-    let data = Data("A,B,C".utf8)
-    var output: String?
+@Test func `executation shell`() throws {
+  let builder = ShellScript.Builder(.testing)
+  let source = "ls -la"
+  let script = try builder.build(source)
+  let executor = ShellScript.Executor(.testing)
+  let results = TestResults()
+  let data = Data("A,B,C".utf8)
+  var output: String?
 
-    try FileSystem.FileManager.Testing.$mock.withValue(
-      .init(
-        contentsAtPath: nil,
-        createDirectoryAtUrl: {
-          results.didCreateDirectory = true
-          return URL(filePath: "/tmp/testExecutationShell with spaces")
-        },
-        createFile: true,
-        removeItem: {
-          results.didRemoveDirectory = true
-        },
-      ),
-      operation: {
-        try ProcessSystem.Process.Testing.$mock.withValue(
-          .init(
-            run: { results.didRun = true },
-            waitUntilExit: {
-              results.didWaitUntilExit = true
-            },
-          ), operation: {
-            try ProcessSystem.FileHandle.Testing.$mock.withValue(.init(readToEnd: data)) {
-              output = try executor.execute(script)
-            }
-          },
-        )
+  try FileSystem.FileManager.Testing.$mock.withValue(
+    .init(
+      contentsAtPath: nil,
+      createDirectoryAtUrl: {
+        results.didCreateDirectory = true
+        return URL(filePath: "/tmp/testExecutationShell with spaces")
       },
-    )
+      createFile: true,
+      removeItem: {
+        results.didRemoveDirectory = true
+      },
+    ),
+    operation: {
+      try ProcessSystem.Process.Testing.$mock.withValue(
+        .init(
+          run: { results.didRun = true },
+          waitUntilExit: {
+            results.didWaitUntilExit = true
+          },
+        ), operation: {
+          try ProcessSystem.FileHandle.Testing.$mock.withValue(.init(readToEnd: data)) {
+            output = try executor.execute(script)
+          }
+        },
+      )
+    },
+  )
 
-    #expect(output == "A,B,C")
+  #expect(output == "A,B,C")
 
-    #expect(script.count == 1)
-    #expect(script[0].arguments == ["-i", "-l", "/tmp/testExecutationShell with spaces/script"])
-    #expect(script[0].currentDirectoryURL == nil)
-    #expect(script[0].executableURL == URL(filePath: "/bin/zsh"))
-    #expect(script[0].environment?["SHELL"] == "/bin/zsh")
-    #expect(script[0].environment?["TERM"] == "xterm-256color")
+  #expect(script.count == 1)
+  #expect(script[0].arguments == ["-i", "-l", "/tmp/testExecutationShell with spaces/script"])
+  #expect(script[0].currentDirectoryURL == nil)
+  #expect(script[0].executableURL == URL(filePath: "/bin/zsh"))
+  #expect(script[0].environment?["SHELL"] == "/bin/zsh")
+  #expect(script[0].environment?["TERM"] == "xterm-256color")
 
-    #expect(results.didRun == true)
-    #expect(results.didWaitUntilExit == true)
-    #expect(results.didCreateDirectory == true)
-    #expect(results.didRemoveDirectory == true)
-  }
+  #expect(results.didRun == true)
+  #expect(results.didWaitUntilExit == true)
+  #expect(results.didCreateDirectory == true)
+  #expect(results.didRemoveDirectory == true)
+}
 
 #endif
 @Test func `inline shell inherits working directory`() throws {

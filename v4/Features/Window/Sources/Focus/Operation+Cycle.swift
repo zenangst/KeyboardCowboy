@@ -2,7 +2,7 @@ import AccessibilitySystem
 import CoreGraphics
 import Darwin
 #if DEBUG || WINDOW_FOCUS_VALIDATION
-  import OSLog
+import OSLog
 #endif
 
 extension Operation {
@@ -24,10 +24,10 @@ extension Operation.Cycle {
   ) async throws -> Bool {
     let trace: @Sendable (String) -> Void
     #if DEBUG || WINDOW_FOCUS_VALIDATION
-      let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowFocusSmoke")
-      trace = { log.notice("Cycle PID \(processIdentifier, privacy: .public): \($0, privacy: .public)") }
+    let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "WindowFocusSmoke")
+    trace = { log.notice("Cycle PID \(processIdentifier, privacy: .public): \($0, privacy: .public)") }
     #else
-      trace = { _ in }
+    trace = { _ in }
     #endif
     // AX can execute a same-process action inline on this off-main worker.
     guard processIdentifier > 0, processIdentifier != getpid(), isAppActive() else {

@@ -17,8 +17,8 @@ public extension Shortcuts {
     public init() { environment = .production }
 
     #if DEBUG
-      private init(environment: RuntimeEnvironment.Mode) { self.environment = environment }
-      static func testing() -> Self { Self(environment: .testing) }
+    private init(environment: RuntimeEnvironment.Mode) { self.environment = environment }
+    static func testing() -> Self { Self(environment: .testing) }
     #endif
 
     /// Concurrent refreshes share one CLI invocation. Failures leave `entries` unchanged.

@@ -7,7 +7,7 @@ public extension ApplicationSystem {
     public enum Mode: Sendable {
       case production(NSRunningApplication)
       #if DEBUG
-        case testing(BundleIdentifier?)
+      case testing(BundleIdentifier?)
       #endif
     }
 
@@ -17,7 +17,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.bundleURL
       #if DEBUG
-        case .testing: Testing.mock.bundleURL
+      case .testing: Testing.mock.bundleURL
       #endif
       }
     }
@@ -27,7 +27,7 @@ public extension ApplicationSystem {
       case let .production(application):
         application.bundleIdentifier.map(BundleIdentifier.init)
       #if DEBUG
-        case let .testing(bundleIdentifier): bundleIdentifier ?? Testing.mock.bundleIdentifier
+      case let .testing(bundleIdentifier): bundleIdentifier ?? Testing.mock.bundleIdentifier
       #endif
       }
     }
@@ -36,7 +36,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.isFinishedLaunching
       #if DEBUG
-        case .testing: Testing.mock.isFinishedLaunching()
+      case .testing: Testing.mock.isFinishedLaunching()
       #endif
       }
     }
@@ -45,7 +45,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.isHidden
       #if DEBUG
-        case .testing: Testing.mock.isHidden
+      case .testing: Testing.mock.isHidden
       #endif
       }
     }
@@ -54,7 +54,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.isTerminated
       #if DEBUG
-        case .testing: Testing.mock.onIsTerminated?(self) ?? Testing.mock.isTerminated
+      case .testing: Testing.mock.onIsTerminated?(self) ?? Testing.mock.isTerminated
       #endif
       }
     }
@@ -68,8 +68,8 @@ public extension ApplicationSystem {
       case let (.production(application), .production(otherApplication)):
         application == otherApplication
       #if DEBUG
-        case (.testing, .testing): self === other
-        default: false
+      case (.testing, .testing): self === other
+      default: false
       #endif
       }
     }
@@ -80,8 +80,8 @@ public extension ApplicationSystem {
       case let .production(app):
         app.activate(options: options)
       #if DEBUG
-        case .testing:
-          Testing.mock.onActivate?(self, options) ?? Testing.mock.activate(options)
+      case .testing:
+        Testing.mock.onActivate?(self, options) ?? Testing.mock.activate(options)
       #endif
       }
     }
@@ -95,9 +95,9 @@ public extension ApplicationSystem {
       case let (.production(app), .production(fromApp)):
         app.activate(from: fromApp, options: options)
       #if DEBUG
-        case (.testing, .testing):
-          Testing.mock.activateFrom(fromApplication, options)
-        default: false
+      case (.testing, .testing):
+        Testing.mock.activateFrom(fromApplication, options)
+      default: false
       #endif
       }
     }
@@ -107,7 +107,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.hide()
       #if DEBUG
-        case .testing: Testing.mock.onHide?(self) ?? Testing.mock.hide
+      case .testing: Testing.mock.onHide?(self) ?? Testing.mock.hide
       #endif
       }
     }
@@ -117,7 +117,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.terminate()
       #if DEBUG
-        case .testing: Testing.mock.onTerminate?(self) ?? Testing.mock.terminate
+      case .testing: Testing.mock.onTerminate?(self) ?? Testing.mock.terminate
       #endif
       }
     }
@@ -127,7 +127,7 @@ public extension ApplicationSystem {
       switch mode {
       case let .production(application): application.unhide()
       #if DEBUG
-        case .testing: Testing.mock.onUnhide?(self) ?? Testing.mock.unhide
+      case .testing: Testing.mock.onUnhide?(self) ?? Testing.mock.unhide
       #endif
       }
     }
@@ -148,9 +148,9 @@ public extension ApplicationSystem {
         Cocoa.NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier.value)
           .map { RunningApplication(.production($0)) }
       #if DEBUG
-        case .testing:
-          Testing.mock.runningApplicationsLookup?(bundleIdentifier)
-            ?? Testing.mock.runningApplications.filter { $0.bundleIdentifier == bundleIdentifier }
+      case .testing:
+        Testing.mock.runningApplicationsLookup?(bundleIdentifier)
+          ?? Testing.mock.runningApplications.filter { $0.bundleIdentifier == bundleIdentifier }
       #endif
       }
     }

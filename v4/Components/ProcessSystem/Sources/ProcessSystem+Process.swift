@@ -10,7 +10,7 @@ public extension ProcessSystem {
     enum Mode {
       case production(Foundation.Process)
       #if DEBUG
-        case testing(Storage)
+      case testing(Storage)
       #endif
     }
 
@@ -22,7 +22,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.arguments
         #if DEBUG
-          case let .testing(storage): storage.arguments
+        case let .testing(storage): storage.arguments
         #endif
         }
       }
@@ -30,7 +30,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.arguments = newValue
         #if DEBUG
-          case let .testing(storage): storage.arguments = newValue
+        case let .testing(storage): storage.arguments = newValue
         #endif
         }
       }
@@ -41,7 +41,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.currentDirectoryURL
         #if DEBUG
-          case let .testing(storage): storage.currentDirectoryURL
+        case let .testing(storage): storage.currentDirectoryURL
         #endif
         }
       }
@@ -49,7 +49,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.currentDirectoryURL = newValue
         #if DEBUG
-          case let .testing(storage): storage.currentDirectoryURL = newValue
+        case let .testing(storage): storage.currentDirectoryURL = newValue
         #endif
         }
       }
@@ -60,7 +60,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.executableURL
         #if DEBUG
-          case let .testing(storage): storage.executableURL
+        case let .testing(storage): storage.executableURL
         #endif
         }
       }
@@ -68,7 +68,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.executableURL = newValue
         #if DEBUG
-          case let .testing(storage): storage.executableURL = newValue
+        case let .testing(storage): storage.executableURL = newValue
         #endif
         }
       }
@@ -79,7 +79,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.environment
         #if DEBUG
-          case let .testing(storage): storage.environment
+        case let .testing(storage): storage.environment
         #endif
         }
       }
@@ -87,7 +87,7 @@ public extension ProcessSystem {
         switch mode {
         case let .production(process): process.environment = newValue
         #if DEBUG
-          case let .testing(storage): storage.environment = newValue
+        case let .testing(storage): storage.environment = newValue
         #endif
         }
       }
@@ -128,9 +128,9 @@ public extension ProcessSystem {
       switch mode {
       case let .production(process): return process.terminationStatus
       #if DEBUG
-        case .testing:
-          Testing.mock.observeTerminationStatus?()
-          return Testing.mock.terminationStatus
+      case .testing:
+        Testing.mock.observeTerminationStatus?()
+        return Testing.mock.terminationStatus
       #endif
       }
     }
@@ -139,7 +139,7 @@ public extension ProcessSystem {
       switch mode {
       case let .production(process): process.terminationReason
       #if DEBUG
-        case .testing: Testing.mock.terminationReason
+      case .testing: Testing.mock.terminationReason
       #endif
       }
     }
@@ -151,7 +151,7 @@ public extension ProcessSystem {
       mode = switch env {
       case .production: .production(Foundation.Process())
       #if DEBUG
-        case .testing: .testing(Storage())
+      case .testing: .testing(Storage())
       #endif
       }
     }
@@ -161,14 +161,14 @@ public extension ProcessSystem {
       case let .production(process):
         try process.run()
       #if DEBUG
-        case let .testing(storage):
-          Testing.mock.observeLaunch?(LaunchConfiguration(
-            arguments: storage.arguments,
-            currentDirectoryURL: storage.currentDirectoryURL,
-            environment: storage.environment,
-            executableURL: storage.executableURL,
-          ))
-          try Testing.mock.run?()
+      case let .testing(storage):
+        Testing.mock.observeLaunch?(LaunchConfiguration(
+          arguments: storage.arguments,
+          currentDirectoryURL: storage.currentDirectoryURL,
+          environment: storage.environment,
+          executableURL: storage.executableURL,
+        ))
+        try Testing.mock.run?()
       #endif
       }
     }
@@ -178,8 +178,8 @@ public extension ProcessSystem {
       case let .production(process):
         process.waitUntilExit()
       #if DEBUG
-        case .testing:
-          Testing.mock.waitUntilExit?()
+      case .testing:
+        Testing.mock.waitUntilExit?()
       #endif
       }
     }
@@ -194,21 +194,21 @@ public extension ProcessSystem {
       read: @escaping @Sendable (Foundation.FileHandle, Int) throws -> Data?,
     ) throws -> (stdout: Data?, stderr: Data?) {
       #if DEBUG
-        if case .testing = mode {
-          try run()
-          defer { waitUntilExit() }
-          let stdout: Data? = if let read = Testing.mock.readStandardOutput {
-            try read()
-          } else {
-            try standardOutput?.fileHandleForReading.readToEnd()
-          }
-          let stderr: Data? = if let read = Testing.mock.readStandardError {
-            try read()
-          } else {
-            try standardError?.fileHandleForReading.readToEnd()
-          }
-          return (stdout, stderr)
+      if case .testing = mode {
+        try run()
+        defer { waitUntilExit() }
+        let stdout: Data? = if let read = Testing.mock.readStandardOutput {
+          try read()
+        } else {
+          try standardOutput?.fileHandleForReading.readToEnd()
         }
+        let stderr: Data? = if let read = Testing.mock.readStandardError {
+          try read()
+        } else {
+          try standardError?.fileHandleForReading.readToEnd()
+        }
+        return (stdout, stderr)
+      }
       #endif
       guard case let .production(child) = mode,
             case let .production(stdout) = standardOutput?.mode,

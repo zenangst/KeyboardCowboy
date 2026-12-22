@@ -8,9 +8,9 @@ import Testing
   }
 
   #if DEBUG
-    let testing: RuntimeEnvironment.Mode = .testing
-    if case .testing = testing {} else {
-      Issue.record("Expected testing mode")
-    }
+  let testing: RuntimeEnvironment.Mode = .testing
+  if case .testing = testing {} else {
+    Issue.record("Expected testing mode")
+  }
   #endif
 }

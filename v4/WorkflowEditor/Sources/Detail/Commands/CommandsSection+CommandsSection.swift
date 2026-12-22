@@ -81,15 +81,19 @@ extension DetailSplit {
           case .dismiss: Text("Dismisses one notification or expands a collapsed notification stack.")
           }
         }
+
         if draft == nil, let error {
           Text(error).font(.caption).foregroundStyle(.red)
         }
+
         if commands.isEmpty, draft == nil {
           Text("No commands").foregroundStyle(.secondary)
         }
+
         if case .stale = editorPlacement, let draft {
           editor(draft, isStale: true)
         }
+
         ForEach(rows) { row in
           if case let .command(commandID) = editorPlacement, let draft,
              row.unique, commandID == row.command.id {

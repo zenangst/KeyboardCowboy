@@ -21,12 +21,12 @@ func launchShortcuts(
     return .init(stdout: output.stdout, stderr: output.stderr, status: process.terminationStatus)
   }
   #if DEBUG
-    let mock = ProcessSystem.Process.Testing.mock
-    return try await Task.detached {
-      try ProcessSystem.Process.Testing.$mock.withValue(mock, operation: launch)
-    }
-    .value
+  let mock = ProcessSystem.Process.Testing.mock
+  return try await Task.detached {
+    try ProcessSystem.Process.Testing.$mock.withValue(mock, operation: launch)
+  }
+  .value
   #else
-    return try await Task.detached(operation: launch).value
+  return try await Task.detached(operation: launch).value
   #endif
 }

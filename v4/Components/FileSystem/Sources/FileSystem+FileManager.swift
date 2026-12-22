@@ -19,7 +19,7 @@ public extension FileSystem {
       return switch env {
       case .production: Production.default.contents(atPath: path)
       #if DEBUG
-        case .testing: Testing.mock.contentsAtPath
+      case .testing: Testing.mock.contentsAtPath
       #endif
       }
     }
@@ -37,7 +37,7 @@ public extension FileSystem {
           attributes: attr,
         )
       #if DEBUG
-        case .testing: Testing.mock.createFileAtPath?(path, data) ?? Testing.mock.createFile
+      case .testing: Testing.mock.createFileAtPath?(path, data) ?? Testing.mock.createFile
       #endif
       }
     }
@@ -52,8 +52,8 @@ public extension FileSystem {
         )
         return url
       #if DEBUG
-        case .testing:
-          return try Testing.mock.createDirectoryAtUrl()
+      case .testing:
+        return try Testing.mock.createDirectoryAtUrl()
       #endif
       }
     }
@@ -62,7 +62,7 @@ public extension FileSystem {
       switch env {
       case .production: Production.default.fileExists(atPath: path)
       #if DEBUG
-        case .testing: Testing.mock.fileExistsAtPath
+      case .testing: Testing.mock.fileExistsAtPath
       #endif
       }
     }
@@ -71,12 +71,12 @@ public extension FileSystem {
       switch env {
       case .production: try Production.default.removeItem(atPath: path)
       #if DEBUG
-        case .testing:
-          if let removeItemAtPath = Testing.mock.removeItemAtPath {
-            try removeItemAtPath(path)
-          } else {
-            try Testing.mock.removeItem?()
-          }
+      case .testing:
+        if let removeItemAtPath = Testing.mock.removeItemAtPath {
+          try removeItemAtPath(path)
+        } else {
+          try Testing.mock.removeItem?()
+        }
       #endif
       }
     }
