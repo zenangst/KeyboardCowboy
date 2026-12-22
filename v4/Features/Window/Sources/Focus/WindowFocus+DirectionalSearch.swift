@@ -18,7 +18,7 @@ public extension WindowFocus {
 
     public struct Match: Equatable, Sendable {
       public enum Branch: Equatable, Sendable {
-        case twoWindowToggle, directHit, constrainedHit, offAxis, displayCenter, displayEdge
+        case twoWindowToggle, adjacentPane, directHit, constrainedHit, offAxis, displayCenter, displayEdge
       }
 
       public let windowID: CGWindowID
@@ -70,6 +70,11 @@ public extension WindowFocus {
       let displays = visibleFrames.filter(valid)
       guard !displays.isEmpty else { return nil }
 
+      if forwardOnly, candidates.count > 1, let resolveAXIdentity,
+         let pane = adjacentPane(from: anchor.frame, candidates: candidates, direction: direction, displays: displays) {
+        return try verifiedPane(pane, candidates: candidates, direction: direction, resolve: resolveAXIdentity)
+      }
+
       // With exact resolution available, handoffs use window alignment instead
       // of accepting the first window touched by a single off-center probe.
       let sourceDisplay = resolveAXIdentity != nil && displays.count > 1
@@ -86,6 +91,46 @@ public extension WindowFocus {
 
       return try displayCenterFallback(from: anchor, candidates: candidates, direction: direction,
                                        displays: displays, resolveAXIdentity: resolveAXIdentity)
+    }
+
+    // A probe can skip a narrow accordion ribbon or land on a scroll column's overlay.
+    private static func adjacentPane(
+      from frame: CGRect, candidates: [Window], direction: Direction, displays: [CGRect],
+    ) -> CGRect? {
+      guard let source = display(containing: frame, among: displays) else { return nil }
+
+      var nearest: CGRect?
+      var distance = CGFloat.infinity
+      for candidate in candidates {
+        let pane = candidate.frame
+        let aligned = direction.isHorizontal
+          ? pane.minY == frame.minY && pane.height == frame.height
+          : pane.minX == frame.minX && pane.width == frame.width
+        guard aligned else { continue }
+
+        let gap = direction.forwardGap(from: frame, to: pane)
+        let offset = direction.isHorizontal ? abs(pane.midX - frame.midX) : abs(pane.midY - frame.midY)
+        guard (pane.size == frame.size && offset < side) || (gap >= 0 && gap < side) else { continue }
+        guard offset < distance, display(containing: pane, among: displays) == source else { continue }
+
+        nearest = pane
+        distance = offset
+      }
+      return nearest
+    }
+
+    private static func verifiedPane(
+      _ pane: CGRect, candidates: [Window], direction: Direction, resolve: (Window) throws -> CGWindowID?,
+    ) throws -> Match? {
+      for candidate in candidates where candidate.frame == pane {
+        try Task.checkCancellation()
+        let resolved = try resolve(candidate)
+        try Task.checkCancellation()
+        if resolved == candidate.id {
+          return .init(windowID: candidate.id, direction: direction, branch: .adjacentPane)
+        }
+      }
+      return nil
     }
 
     private struct Scan {

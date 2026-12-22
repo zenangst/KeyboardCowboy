@@ -1,5 +1,5 @@
 import AccessibilitySystem
-import CoreGraphics
+import AppKit
 
 extension Operation {
   struct DirectionalFocus: Sendable {
@@ -40,6 +40,13 @@ extension Operation {
             for window in try session.windows(in: owner) {
               guard try session.windowIDCandidate(for: window) == candidate.id else { continue }
               guard !found else { return nil }
+
+              // Some apps mirror each pane with a non-key system dialog.
+              if candidates.contains(where: {
+                $0.owner == owner && $0.id != candidate.id && $0.frame == candidate.frame
+              }), try session.read(.subrole, of: window) == NSAccessibility.Subrole.systemDialog.rawValue {
+                return nil
+              }
 
               found = true
             }
