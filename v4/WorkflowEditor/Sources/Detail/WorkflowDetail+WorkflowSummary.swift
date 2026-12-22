@@ -7,6 +7,7 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
 
     let workflow: ConfigurationDocument.Workflow
+    let scroll: ScrollViewProxy
 
     var content: some View {
       let runBlocker = configuration.workflowRunBlocker
@@ -45,7 +46,7 @@ extension DetailSplit {
         }
         ShortcutRow(workflow: workflow)
         Divider()
-        CommandsSection(commands: workflow.commands)
+        CommandsSection(commands: workflow.commands, scroll: scroll)
       }
     }
   }

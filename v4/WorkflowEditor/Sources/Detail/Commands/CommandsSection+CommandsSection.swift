@@ -38,6 +38,7 @@ extension DetailSplit {
     @State var error: String?
 
     let commands: [ConfigurationDocument.CommandRow]
+    let scroll: ScrollViewProxy
 
     var editing: Editing {
       Editing(configuration: configuration, commands: commands, values: $values, draft: $draft, error: $error)
@@ -94,7 +95,7 @@ extension DetailSplit {
           editor(draft, isStale: true)
         }
 
-        ForEach(rows) { row in
+        CommandRows(rows: rows, scroll: scroll, enabled: draft == nil && !isSaving) { row, selected, select in
           if case let .command(commandID) = editorPlacement, let draft,
              row.unique, commandID == row.command.id {
             editor(draft, command: row.command, isStale: false)
@@ -102,7 +103,7 @@ extension DetailSplit {
             let editable = row.unique && !row.command.hasConflictingIdentity ? revision : nil
             let available = draft == nil && !isSaving
             CommandRow(
-              row: row, commands: commands, inputSources: values.inputSources,
+              row: row, selected: selected, select: select, commands: commands, inputSources: values.inputSources,
               dragToken: canReorder && editable != nil && available ? dragToken : nil,
             ) {
               if let editable { rowActions(row.command, revision: editable, canReorder: canReorder) }
@@ -113,8 +114,10 @@ extension DetailSplit {
 
               update { try await configuration.moveCommand(editable, commandID: id, toOffset: offset) }
             }
+            .padding(.vertical, \.small)
           }
         }
+
         if case .newCommand = editorPlacement, let draft {
           editor(draft, isStale: false)
         }

@@ -8,6 +8,8 @@ extension DetailSplit.CommandsSection {
   struct CommandRow<Actions: View, Edits: View>: View {
     @Brand private var brand
     let row: Row
+    let selected: Bool
+    let select: () -> Void
     let commands: [ConfigurationDocument.CommandRow]
     let inputSources: [InputSource]
     let dragToken: String?
@@ -18,19 +20,25 @@ extension DetailSplit.CommandsSection {
     var content: some View {
       let command = row.command
       VStack(alignment: .leading) {
-        HStack(alignment: .top, spacing: \.large) {
+        HStack(spacing: \.large) {
           CommandIcon(command: command)
             .frame(width: brand.commandIconSize, height: brand.commandIconSize)
           DetailSplit.CommandTitle(command: command)
           actions()
         }
+        Divider()
         DetailSplit.CommandDetails(command: command, inputSources: inputSources, standalone: commands.count == 1)
           .font(.caption)
           .foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .surface(brand.card)
+      .padding(\.small)
+      .surface(brand.commandCardGradient, selectionWidth: selected ? brand.spacing.compact : 0)
+      .accessibilityAddTraits(selected ? .isSelected : [])
+      .shadow(color: .black.opacity(0.18), radius: brand.spacing.compact, y: brand.spacing.compact / 2)
       .contextMenu(menuItems: edits)
+      .contentShape(Rectangle())
+      .onTapGesture(perform: select)
       .draggable(dragToken.map { "\($0)|\(command.id)" } ?? "")
       .background {
         GeometryReader { geometry in

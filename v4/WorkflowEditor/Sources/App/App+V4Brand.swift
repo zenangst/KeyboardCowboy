@@ -14,6 +14,13 @@ extension BonzaiBrand.Scale {
 }
 
 extension BonzaiBrand {
+  var commandCardGradient: LinearGradient {
+    LinearGradient(
+      colors: [Color.primary.opacity(0.08), Color.primary.opacity(0.04)],
+      startPoint: .top, endPoint: .bottom,
+    )
+  }
+
   var commandIconSize: CGFloat { 24 }
   var groupIconSize: CGFloat { commandIconSize }
   var groupMenuSize: CGFloat { 22 }

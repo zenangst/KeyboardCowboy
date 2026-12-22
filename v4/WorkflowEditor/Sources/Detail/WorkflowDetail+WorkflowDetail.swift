@@ -21,22 +21,24 @@ extension DetailSplit {
     @Binding var rename: EditorConfiguration.RenameDraft?
 
     var content: some View {
-      ScrollView {
-        VStack(alignment: .leading, spacing: \.extraLarge) {
-          if let workflow = configuration.selectedWorkflow {
-            WorkflowSummary(workflow: workflow)
-              .padding(\.large)
-              .id(configuration.workflowAddress)
-          } else if configuration.selectedWorkflowIDs.count > 1 {
-            Text("\(configuration.selectedWorkflowIDs.count) workflows selected").foregroundStyle(.secondary)
-          } else {
-            Text("Select a workflow").foregroundStyle(.secondary)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: \.extraLarge) {
+            if let workflow = configuration.selectedWorkflow {
+              WorkflowSummary(workflow: workflow, scroll: proxy)
+                .padding(\.large)
+                .id(configuration.workflowAddress)
+            } else if configuration.selectedWorkflowIDs.count > 1 {
+              Text("\(configuration.selectedWorkflowIDs.count) workflows selected").foregroundStyle(.secondary)
+            } else {
+              Text("Select a workflow").foregroundStyle(.secondary)
+            }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .surface()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
+        .toolbarFade()
       }
-      .toolbarFade()
       .sheet(item: $rename) { draft in
         WorkflowName(draft: draft)
           .padding(\.large)
