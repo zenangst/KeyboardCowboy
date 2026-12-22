@@ -9,8 +9,8 @@ import ServiceIPC
 import Testing
 import WorkflowRuntime
 #if DEBUG
-  import KeyboardTriggers
-  @testable import MachPortSystem
+import KeyboardTriggers
+@testable import MachPortSystem
 #endif
 
 @MainActor
