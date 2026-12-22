@@ -16,17 +16,18 @@ enum ApplicationSpaceOpen {
     let application: NSRunningApplication
     let bundleIdentifier: String
     let processIdentifier: pid_t
-    let launchDate: Date
+    let launchDate: Date?
     let bundleURL: URL?
 
     init?(_ application: NSRunningApplication) {
-      guard let bundleIdentifier = application.bundleIdentifier, let launchDate = application.launchDate,
+      guard let bundleIdentifier = application.bundleIdentifier,
             application.processIdentifier > 0, !application.isTerminated else { return nil }
 
       self.application = application
       self.bundleIdentifier = bundleIdentifier
       processIdentifier = application.processIdentifier
-      self.launchDate = launchDate
+      // macOS can omit the launch date; matches still requires the same live NSRunningApplication.
+      launchDate = application.launchDate
       bundleURL = application.bundleURL
     }
 
