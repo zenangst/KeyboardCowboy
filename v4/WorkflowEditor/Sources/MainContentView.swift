@@ -9,18 +9,22 @@ struct MainContentView: View {
   var content: some View {
     let query = workflowQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     let results = configuration.workflowSearchResults(matching: query)
+    let groupTint = configuration.selectedGroup.map { Color(hex: $0.color) }
 
     NavigationSplitView(sidebar: {
       SidebarSplit.ContentView()
     }, content: {
       if query.isEmpty {
         ContentSplit.ContentView()
+          .tint(groupTint)
       } else {
         ContentSplit.WorkflowSearchResults(results: results, open: open)
       }
     }, detail: {
       DetailSplit.ContentView()
+        .tint(groupTint)
     })
+    .toolbarBackground(.hidden, for: .windowToolbar)
     .searchable(
       text: $workflowQuery, isPresented: $isSearchPresented, placement: .toolbar, prompt: "Search workflows by name",
     )
@@ -29,7 +33,6 @@ struct MainContentView: View {
         open(result)
       }
     }
-    .tint(configuration.selectedGroup.map { Color(hex: $0.color) })
     .environment(configuration)
     .task { await configuration.watchConfiguration() }
   }

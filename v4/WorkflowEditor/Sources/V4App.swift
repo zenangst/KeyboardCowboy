@@ -9,17 +9,17 @@ enum WorkflowEditorMain {
     let focusBundle = Bundle.main.bundleIdentifier == "com.zenangst.v4.window-focus-dev"
     if focusBundle || CommandLine.arguments.dropFirst().contains("--window-focus-dev") {
       #if DEBUG
-        WindowFocusDevApp.main()
+      WindowFocusDevApp.main()
       #else
-        print("Window Focus Dev requires a Debug build.")
+      print("Window Focus Dev requires a Debug build.")
       #endif
       return
     }
     #if !DEBUG
-      guard !isDevelopmentEditor else {
-        print("Workflow Editor Dev requires a Debug build.")
-        return
-      }
+    guard !isDevelopmentEditor else {
+      print("Workflow Editor Dev requires a Debug build.")
+      return
+    }
 
     #endif
     V4App.main()
@@ -37,6 +37,7 @@ struct V4App: App {
       content
         .buttonStyle(EditorButtonStyle())
     }
+    .windowToolbarStyle(.unified)
     .commands {
       CommandGroup(replacing: .appInfo) {
         Button("About Keyboard Cowboy") {
@@ -58,13 +59,13 @@ struct V4App: App {
       ModifierRemappingEditor()
     } else {
       #if DEBUG
-        if let preview = CapturePreview(arguments: Array(CommandLine.arguments.dropFirst())) {
-          preview
-        } else {
-          editor
-        }
-      #else
+      if let preview = CapturePreview(arguments: Array(CommandLine.arguments.dropFirst())) {
+        preview
+      } else {
         editor
+      }
+      #else
+      editor
       #endif
     }
   }

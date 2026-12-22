@@ -16,18 +16,20 @@ struct EditorButtonStyle: ButtonStyle {
     let pressed = configuration.isPressed
     let active = enabled && hovered
     let shape = RoundedRectangle(cornerRadius: brand.cornerRadius.medium, style: .continuous)
-    let color = background(for: configuration.role)
-    let emphasized = positive || shortcut == .defaultAction
+    let emphasis = actionColor(for: configuration.role)
+    let base = configuration.role == .cancel ? AnyShapeStyle(.gray) : AnyShapeStyle(.tint)
+    let color = emphasis.map { AnyShapeStyle($0) } ?? base
+    let opacity = emphasis == nil ? (active ? 0.6 : 0.35) : (active ? 0.8 : 0.65)
     let calm = configuration.role == .cancel && !active
     let highlight = scheme == .dark ? 0.14 : 0.48
     configuration.label
-      .font(.system(.body, design: .rounded, weight: .medium))
+      .font(.system(.body, design: .rounded, weight: emphasis == nil ? .medium : .semibold))
       .foregroundStyle(.primary)
       .frame(minHeight: 15)
       .padding(.vertical, brand.spacing.medium)
       .padding(.horizontal, brand.spacing.large)
       .background {
-        shape.fill(color.opacity(calm ? 0 : active ? 0.6 : emphasized ? 0.5 : 0.35))
+        shape.fill(color.opacity(calm ? 0 : opacity))
           .overlay {
             shape.fill(LinearGradient(
               stops: [
@@ -38,11 +40,11 @@ struct EditorButtonStyle: ButtonStyle {
             ))
             .opacity(calm ? 0 : 1)
           }
-          .overlay { shape.strokeBorder(color.opacity(active ? 0.85 : 0.45)) }
+          .overlay { shape.strokeBorder(color.opacity(active || emphasis != nil ? 0.85 : 0.45)) }
           .shadow(color: .black.opacity(active && !pressed ? 0.2 : 0), radius: 1, y: 2)
       }
       .overlay {
-        if focused { shape.strokeBorder(.tint, lineWidth: 1.5) }
+        if focused { shape.strokeBorder(color, lineWidth: 1.5) }
       }
       .contentShape(shape)
       .opacity(enabled ? 1 : 0.45)
@@ -52,9 +54,9 @@ struct EditorButtonStyle: ButtonStyle {
       .onHover { hovered = $0 }
   }
 
-  private func background(for role: ButtonRole?) -> AnyShapeStyle {
-    if role == .destructive { return AnyShapeStyle(.red) }
-    if role == .cancel { return AnyShapeStyle(.gray) }
-    return AnyShapeStyle(.tint)
+  private func actionColor(for role: ButtonRole?) -> Color? {
+    if role == .destructive { return .red }
+    if role == .cancel { return nil }
+    return positive || shortcut == .defaultAction ? .green : nil
   }
 }

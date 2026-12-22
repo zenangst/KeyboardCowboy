@@ -125,7 +125,7 @@ extension SidebarSplit {
       }
       .frame(minHeight: 42)
       .padding(.horizontal, 8)
-      .editorListRow(selected: selected)
+      .editorListRow(selected: selected, highlight: Color(hex: group.color))
     }
 
     @ViewBuilder
