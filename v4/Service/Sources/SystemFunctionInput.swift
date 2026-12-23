@@ -52,6 +52,8 @@ struct SystemFunctionInput {
     self.held = held
     self.nativeFn = nativeFn
     sourceOwned = sourceOwned && held.contains(UInt16(kVK_Tab))
+    // HID can retain Tab after a suppressed release. Only a fresh, non-repeat down can start a hold.
+    if !sourceOwned { self.held.remove(UInt16(kVK_Tab)) }
     pairs = pairs.filter { held.contains($0.key) }
   }
 

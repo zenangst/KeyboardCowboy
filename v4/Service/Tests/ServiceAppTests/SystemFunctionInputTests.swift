@@ -326,9 +326,20 @@ extension SystemFunctionInputTests {
     #expect(stream.emitted.count == 1 && stream.emitted[0].key == kVK_Escape && stream.emitted[0].type == .keyDown)
   }
 
+  @Test func `Tab already held at startup passes repeats and release through`() throws {
+    let stream = Stream()
+    stream.state.reconcile(held: [UInt16(kVK_Tab)], nativeFn: false)
+    let repeated = try stream.key(kVK_Tab, .keyDown)
+    repeated.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+    let up = try stream.key(kVK_Tab, .keyUp)
+    #expect(stream.deliver(repeated) === repeated)
+    #expect(stream.deliver(up) === up)
+    #expect(!stream.state.active && stream.emitted.isEmpty)
+  }
+
   #if DEBUG
-  @Test(arguments: [false, true])
-  func `an unrelated key in the startup snapshot does not swallow standalone Tab`(staleKey: Bool) throws {
+  @Test(arguments: [nil, kVK_ANSI_A, kVK_Tab])
+  func `stale startup keys do not block the first Tab hold or tap`(staleKey: Int?) throws {
     var captured: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation { signature, handler, disruption in
       .init(
@@ -346,7 +357,7 @@ extension SystemFunctionInputTests {
     let host = ModifierRemapRuntime.Host(
       hasAccess: { true },
       secureInput: { false },
-      keyHeld: { (tabHeld && $0 == kVK_Tab) || (staleKey && $0 == kVK_ANSI_A) },
+      keyHeld: { (tabHeld && $0 == kVK_Tab) || Int($0) == staleKey },
       frontmost: { target },
       notifications: .init(),
       postSystem: { event, _ in emitted.append(event) },
