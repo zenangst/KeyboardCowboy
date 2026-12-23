@@ -101,9 +101,10 @@ public enum InlineShellApproval {
         .sorted { ($0.code, $0.flags) < ($1.code, $1.flags) }
     }
     guard let digest = fingerprint(Fingerprint(
-      execution: workflow.execution, trigger: workflow.trigger, row: row,
+      execution: workflow.execution, trigger: workflow.trigger, keyboardBinding: workflow.keyboardBinding, row: row,
       handoff: review.copyHandoff == nil ? nil : workflow.commands, route: route,
-      groupRule: group.rule, groupEnabled: group.isEnabled, reserved: review.reservedLeaves,
+      groupRule: group.rule, applicationScope: group.applicationScope, groupEnabled: group.isEnabled,
+      reserved: review.reservedLeaves,
     )) else { return nil }
 
     review.grant.fingerprint = digest

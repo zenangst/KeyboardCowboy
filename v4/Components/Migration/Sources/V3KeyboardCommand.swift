@@ -113,10 +113,17 @@ public enum V3KeyboardCommand {
       let modifiers = names.compactMap(Playback.Key.Modifier.init(rawValue:))
       guard modifiers.count == names.count else { return .unsupported }
 
-      keys.append(.init(label: shortcut.key, modifiers: modifiers))
+      // Unnotified playback participates in existing archive-bound route digests.
+      let id = metadata.notification == nil ? nil : shortcut.id
+      keys.append(.init(label: shortcut.key, modifiers: shortcut.modifiers == nil ? nil : modifiers, shortcutID: id))
     }
     if count == 1, keys.count == 1, let key = keys.first, key.modifiers.isEmpty, let code = key.fixedKeyCode {
-      return .keyboardSequence(.init(keys: [.init(keyCode: code)], meta: metadata))
+      let fixed = Command.KeyboardSequence.Key(
+        keyCode: code, modifiers: decoded[0].modifiers == nil ? nil : [], shortcutID: key.shortcutID,
+      )
+      guard fixed.isValid else { return .unsupported }
+
+      return .keyboardSequence(.init(keys: [fixed], meta: metadata))
     }
     let sequence = Command.KeyboardSequence(layoutPlayback: .init(keys: keys, iterations: count), meta: metadata)
     return sequence.isValid ? .keyboardSequence(sequence) : .unsupported
@@ -155,7 +162,11 @@ public enum V3KeyboardCommand {
       let name = legacy.name ?? legacy.inputSourceId
       metadata.name = name.isEmpty ? "Change Input Source" : name
     }
-    let source = Command.InputSource(inputSourceID: legacy.inputSourceId, meta: metadata)
+    let source = Command.InputSource(
+      inputSourceID: legacy.inputSourceId, meta: metadata,
+      sourceCommandID: metadata.notification == nil ? nil : legacy.id,
+      sourceName: metadata.notification == nil ? nil : legacy.name,
+    )
     return source.isValid ? .inputSource(source) : .unsupported
   }
 }

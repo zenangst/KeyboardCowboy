@@ -27,23 +27,13 @@ final class SecondPartialGate {
     review: Review,
   ) {
     guard workflow.isEnabled, review.workflowID == workflow.id, review.layout == layout.fingerprint,
-          let trigger = workflow.trigger, let milliseconds = workflow.legacyLeaderDelay,
+          workflow.hasTrigger, let milliseconds = workflow.legacyLeaderDelay,
           milliseconds > 0 else { return nil }
-
-    let data = Data(trigger.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any], envelope.count == 1,
-          let fields = envelope["keyboardShortcuts"] as? [String: Any],
-          Set(fields.keys) == ["allowRepeat", "holdDuration", "shortcuts"],
-          let repeatFlag = fields["allowRepeat"] as? NSNumber, CFGetTypeID(repeatFlag) == CFBooleanGetTypeID(),
-          !repeatFlag.boolValue,
-          let raw = fields["shortcuts"] as? [[String: Any]], raw.count == 3,
-          raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-          let keys = try? JSONDecoder().decode(
-            [KeyboardTriggers.SavedShortcut].self,
-            from: JSONSerialization.data(withJSONObject: raw),
-          ),
-          let path = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signatures(for: keys) else { return nil }
+    guard let binding = try? workflow.resolvedKeyboardBinding(), binding.shortcuts.count == 3,
+          binding.allowRepeat == false, binding.passthrough == nil,
+          binding.leaderKey == nil, binding.keepLastPartialMatch == nil,
+          let path = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signatures(for: binding.savedShortcuts)
+    else { return nil }
 
     // Only the isolated copy can complete the leaf. It cannot acquire either partial.
     var family = rules.filter { $0.signature == path[0] }

@@ -1,5 +1,6 @@
 import AppKit
 @testable import Configuration
+import CryptoKit
 import Foundation
 import KeyCodeSystem
 @testable import MachPortSystem
@@ -64,6 +65,41 @@ func `reviewed Desktop fallback never executes a shell or overrides an active mo
   let app = try injectedKeyboardTarget()
   let fixture = DesktopFallback(operation: operation, paired: paired, app: app)
   try await fixture.verify(approved, routes: routes, verb: verb)
+}
+
+@MainActor
+@Test func `mode launch preserves archived reviews but does not transfer them to a typed binding`() async throws {
+  let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"2","modifiers":["fn"]}]}}"#
+  let verb = "space.desktop"
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let source = desktopSource(operation: "launch", paired: true, trigger: trigger, verb: verb)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let result = try await approveDesktop(url: url, operation: "launch", paired: true, trigger: trigger, verb: verb)
+  var file = try #require(result?.0.file)
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  let row = file.configurations[0].groups[0].workflows[0]
+  var marker = try #require(row.importedKeyboardRoute)
+  let launch = try #require(marker.modeLaunch)
+  let archived = try #require(row.trigger?.source)
+  let bytes = try JSONEncoder().encode([archived] + row.commands.compactMap(\.keyboardReviewSource))
+  let digest = Data(SHA256.hash(data: bytes))
+  #expect(digest != launch.digest)
+  marker.modeLaunch = .init(
+    ownerID: launch.ownerID, action: launch.action, output: launch.output, applications: launch.applications,
+    digest: digest,
+  )
+  file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = marker
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["conditional"] == marker)
+  file.configurations[0].groups[0].workflows[0].trigger = nil
+  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
+    shortcuts: [.init(key: "2", modifiers: [.function])], allowRepeat: false,
+  )
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["conditional"] == nil)
+  file.configurations[0].groups[0].workflows[0].importedKeyboardRoute = row.importedKeyboardRoute
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["conditional"]?.modeLaunch == launch)
+  file.configurations[0].groups[0].workflows[0].keyboardBinding?.shortcuts[0].id = "changed"
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["conditional"] == nil)
 }
 
 private func desktopSource(operation: String, paired: Bool, trigger: String, verb: String) -> String {

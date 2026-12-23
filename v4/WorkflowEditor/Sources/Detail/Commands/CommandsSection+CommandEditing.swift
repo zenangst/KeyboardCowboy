@@ -218,7 +218,9 @@ extension DetailSplit.CommandsSection {
     func editSentKeystrokes(_ command: Command.KeyboardSequence? = nil, commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 
-      values.sentKeystrokes = command?.keys.map { .init(keyCode: $0.keyCode, modifiers: $0.modifiers) } ?? [.init()]
+      values.sentKeystrokes = command?.keys.map {
+        .init(keyCode: $0.keyCode, savedModifiers: $0.savedModifiers, shortcutID: $0.shortcutID)
+      } ?? [.init()]
       values.usesLayoutPlayback = command?.layoutPlayback != nil
       values.layoutPlaybackKeys = command?.layoutPlayback?.keys.map(LayoutPlaybackFields.KeyDraft.init) ?? [.init()]
       values.layoutPlaybackIterations = command?.layoutPlayback?.iterations ?? 1
@@ -325,11 +327,7 @@ extension DetailSplit.CommandsSection.Editing {
 
   private func inlineScriptEdit(_ row: ConfigurationDocument.CommandRow) -> (() -> Void)? {
     if let shell = row.editableShellSource {
-      if case .path = shell.command.source {
-        return { editShell(shell.source, commandID: row.id, kind: .executable) }
-      }
-      let template = shell.command.shellExecution == .selectionTemplate
-      return { editShell(shell.source, commandID: row.id, kind: template ? .selectionTemplate : .inlineShell) }
+      return { editShell(shell.source, commandID: row.id, kind: .shell(shell.command)) }
     }
     if let jxa = row.editableInlineJXA {
       return { editInlineJXA(jxa, commandID: row.id) }

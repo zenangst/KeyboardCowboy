@@ -7,12 +7,67 @@ import Testing
 struct NativePublicationTests {
   typealias Publication = ConfigurationWriter.NativePublication
 
+  @Test func `ordered application bindings remain separate from activation`() throws {
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let app = #"{"bundleIdentifier":"example.app","bundleName":"App","displayName":"App","path":"/App.app"}"#
+    let trigger = LegacyJSON(#"""
+    {"application":[{"id":"b","application":\#(app),"contexts":["closed","resignFrontMost"]},
+                    {"id":"a","application":\#(app),"contexts":[]}]}
+    """#)
+    let workflow = ConfigurationDocument.Workflow(id: "w", name: "", isEnabled: true, commands: [], trigger: trigger)
+    let group = ConfigurationDocument.Group(
+      id: "g", name: "", symbol: "", color: "", isEnabled: true, workflows: [workflow],
+    )
+    let file = ConfigurationFile(configurations: [.init(id: "c", name: "", groups: [group])])
+    let native = try file.withholdingIncompleteWorkflows(layout: layout)
+    var saved = try #require(ConfigurationReader.parse(native.encoded()).file)
+    let row = saved.configurations[0].groups[0].workflows[0]
+    let bindings = try #require(row.applicationBindings)
+    #expect(bindings.map(\.id) == ["b", "a"])
+    #expect(bindings.map(\.contexts) == [[.closed, .resignFrontMost], []])
+    #expect(row.hasTrigger && row.trigger == nil && row.legacyApplicationTrigger == nil)
+    #expect(saved.applicationActivation() == nil && !row.hasExplicitActivation)
+    saved.configurations[0].groups[0].workflows[0].applicationBindings = bindings + bindings
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(saved.encoded()) }
+  }
+
+  @Test func `complete publications retain typed sided chords and reject ambiguous claims`() throws {
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let source = LegacyJSON(#"""
+    {"keyboardShortcuts":{"shortcuts":[{"id":"one","key":"a","modifiers":["r@"]},{"id":"two","key":"b"}],
+    "allowRepeat":false,"holdDuration":0.25,"leaderKey":true,"passthrough":false,"keepLastPartialMatch":true}}
+    """#)
+    let workflow = ConfigurationDocument.Workflow(id: "w", name: "", isEnabled: true, commands: [], trigger: source)
+    let group = ConfigurationDocument.Group(
+      id: "g", name: "", symbol: "", color: "", isEnabled: true, workflows: [workflow],
+    )
+    let file = ConfigurationFile(configurations: [.init(id: "c", name: "", groups: [group])])
+    var native = try file.withholdingIncompleteWorkflows(layout: layout)
+    let bytes = try native.encoded()
+    let saved = try #require(ConfigurationReader.parse(bytes).file)
+    let row = saved.configurations[0].groups[0].workflows[0]
+    #expect(row.trigger == nil && row.hasTrigger)
+    #expect(row.keyboardBinding == .init(
+      shortcuts: [.init(key: "a", id: "one", modifiers: [.rightCommand]), .init(key: "b", id: "two")],
+      allowRepeat: false, keepLastPartialMatch: true, leaderKey: true, passthrough: false, holdDuration: 0.25,
+    ))
+    #expect(try saved.encoded() == bytes)
+    native.schemaVersion = 1
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(native.encoded()) }
+    native.schemaVersion = 2
+    native.configurations[0].groups[0].workflows[0].trigger = source
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(native.encoded()) }
+    native.configurations[0].groups[0].workflows[0].trigger = nil
+    native.configurations[0].groups[0].workflows[0].keyboardBinding?.shortcuts = []
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(native.encoded()) }
+  }
+
   private let original = Data(#"""
   [{"id":"c","name":"Fixture","groups":[{"id":"g","name":"Group","workflows":[
     {"id":"blocked","name":"Mixed","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p"}]}},
      "commands":[{"windowTilingCommand":{"kind":"fill","meta":{"id":"first","name":"Fill","enabled":true}}},
                  {"bundledCommand":{"kind":{"appFocus":{}},"meta":{"id":"old","name":"Private","enabled":false}}}]},
-    {"id":"kept","name":"Before","commands":[
+    {"id":"kept","name":"Before","trigger":{"snippet":{"id":"s","text":" e\u0301\r\n"}},"commands":[
       {"windowTilingCommand":{"kind":"fill","meta":{"id":"step","name":"Fill","enabled":true}}}
     ]}
   ]}]}]
@@ -49,6 +104,18 @@ struct NativePublicationTests {
     }
     let edited = try #require(ConfigurationReader.parse(edit.document.source).file)
     #expect(edited.schemaVersion == 2 && edited.requiresActivationReview)
+    let kept = edited.configurations[0].groups[0].workflows[0]
+    #expect(kept.hasTrigger && kept.trigger == nil && kept.keyboardBinding == nil)
+    #expect(kept.snippetBinding?.id == "s")
+    #expect(kept.snippetBinding?.text.utf8.elementsEqual(" e\u{301}\r\n".utf8) == true)
+    #expect(!kept.hasExplicitActivation && edited.activationReview().legacyTriggerWorkflows.map(\.id) == ["kept"])
+    var mixed = edited
+    mixed.configurations[0].groups[0].workflows[0].keyboardBinding = .init(shortcuts: [.init(key: "p")])
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(mixed.encoded()) }
+    mixed = edited
+    mixed.schemaVersion = 1
+    mixed.configurations[0].groups[0].shortcutReservations = nil
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(mixed.encoded()) }
     #expect(edited.configurations[0].groups[0].shortcutReservations?.map(\.id) == ["blocked"])
     #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) { try plan.publish(at: bundle) }
     #expect(try Data(contentsOf: url) == source)
@@ -69,9 +136,21 @@ struct NativePublicationTests {
     let group = file.configurations[0].groups[0]
     #expect(group.workflows.map(\.name) == [fresh ? "Before" : "Edited"])
     #expect(group.shortcutReservations?.map(\.id) == ["blocked"])
+    let claim = try #require(group.shortcutReservations?.first)
+    #expect(claim.trigger == nil && claim.keyboardBinding?.shortcuts == [.init(key: "p")])
+    var previous = file
+    previous.configurations[0].groups[0].shortcutReservations = [.init(
+      id: claim.id, position: claim.position, isEnabled: claim.isEnabled,
+      trigger: .init(#"{"keyboardShortcuts":{"shortcuts":[{"key":"p"}]}}"#),
+      keyboardBinding: nil, generatedModifiers: nil,
+    )]
+    let older = try previous.encoded()
+    #expect(try ConfigurationReader.parse(older).file?.encoded() == older)
     #expect(plan.report.workflows.map(\.withheld) == [true, false])
     #expect(plan.report.workflows[0].commandIDs == ["first", "old"])
     #expect(plan.report.workflows[0].retiredCommandIDs == ["old"])
+    #expect(plan.report.workflows[0].blockingCommandIDs == ["old"])
+    #expect(plan.report.workflows[1].blockingCommandIDs == nil)
     let report = try Data(contentsOf: bundle.appending(path: "report.json"))
     #expect(report.range(of: Data("Private".utf8)) == nil)
     for version in [1, 3] {

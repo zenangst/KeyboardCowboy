@@ -2,6 +2,7 @@ import Commands
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 extension ConfigurationDocument.Workflow {
   public var missingWebHandler: String? {
@@ -13,19 +14,17 @@ extension ConfigurationDocument.Workflow {
   }
 
   fileprivate func previewPath(_ compiler: KeyboardTriggers.Compiler) -> [KeyboardTriggers.Signature]? {
-    struct Trigger: Decodable {
-      struct Keyboard: Decodable { let shortcuts: [KeyboardTriggers.SavedShortcut] }
-      let keyboardShortcuts: Keyboard
-    }
+    if let keyboardBinding { return compiler.signatures(for: keyboardBinding.savedShortcuts) }
     guard let trigger else { return [] }
 
     let data = Data(trigger.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    guard fields["keyboardShortcuts"] != nil else { return [] }
-    guard let decoded = try? JSONDecoder().decode(Trigger.self, from: data) else { return nil }
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { return nil }
 
-    return compiler.signatures(for: decoded.keyboardShortcuts.shortcuts)
+    do {
+      guard let shortcuts = try V3KeyboardBinding.preview(data, as: .webTrigger) else { return [] }
+
+      return compiler.signatures(for: shortcuts)
+    } catch { return nil }
   }
 }
 
@@ -283,6 +282,7 @@ extension ConfigurationFile {
       commands: [copy],
       execution: source.execution,
       trigger: source.trigger,
+      keyboardBinding: source.keyboardBinding,
     )
     guard leaf.originalOpenDestination == application else { return nil }
 

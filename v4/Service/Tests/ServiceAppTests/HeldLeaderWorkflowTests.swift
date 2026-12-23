@@ -11,8 +11,8 @@ import Testing
 
 @MainActor
 struct HeldLeaderWorkflowTests {
-  @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"] != nil))
-  func `daily held bindings dispatch the saved keyboard payloads in order`() async throws {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"] != nil), arguments: [false, true])
+  func `daily held bindings dispatch the saved keyboard payloads in order`(rekey: Bool) async throws {
     let path = try #require(ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"])
     let url = URL(filePath: path)
     let bytes = try Data(contentsOf: url)
@@ -28,18 +28,29 @@ struct HeldLeaderWorkflowTests {
       try #require(row.commands.count == 1 && row.commands[0].legacyPayload == nil)
       return try #require(row.commands[0].editableKeyboardSequence)
     }
-    let keys = try routes.map { route in
+    var keys = try routes.map { route in
       let chords = route.sequence.chords
       try #require(chords.count == 2 && chords[0].keyCode == root && chords.allSatisfy { $0.modifiers.isEmpty })
       return chords[1].keyCode
     }
     // Simulate approval only for the isolated keyboard-only group, never the stored snapshot.
     file.configurations[0].groups = [group]
+    if rekey {
+      let sequence = routes[0].sequence
+      let target = ConfigurationWriter.WorkflowAddress(
+        configurationID: file.configurations[0].id, groupID: group.id, workflowID: routes[0].workflowID,
+      )
+      try #require(!keys.contains(35))
+      keys[0] = 35
+      try file.setKeyboardSequence(at: target, sequence: .init(
+        chords: [sequence.chords[0], .init(keyCode: 35, modifiers: [])], heldLeader: true,
+        minimumHoldMilliseconds: sequence.minimumHoldMilliseconds, allowRepeat: sequence.allowRepeat,
+      ), layout: KeyCodeSystem.Layout.ShortcutLookup.current())
+    }
     file.requiresActivationReview = false
-    let target = RepeatTestApplication()
-    let fixture = Playback(target: target, root: root, layout: try KeyCodeSystem.Layout.LegacyShortcutLookup.current())
+    let fixture = Playback(target: RepeatTestApplication(), root: root, layout: try .current())
     let keyboard = fixture.makeKeyboard()
-    let runtime = makeHeldLeaderWorkflowRuntime(target: target, keyboard: keyboard)
+    let runtime = makeHeldLeaderWorkflowRuntime(target: fixture.target, keyboard: keyboard)
     let runner = fixture.makeRunner()
     defer { keyboard.stop(); runtime.stop(); runner.stop() }
     try fixture.bind(ConfigurationReader.parse(file.encoded()), runner: runner, keyboard: keyboard)

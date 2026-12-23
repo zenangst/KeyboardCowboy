@@ -137,4 +137,28 @@ struct SecondPartialGateTests {
       LegacyJSON(#"{"keyboardShortcuts":{"holdDuration":0.05,"shortcuts":[{"key":"a"},{"key":"b"},{"key":"c"}]}}"#)
     #expect(SecondPartialGate(row, rules: rules, layout: layout, review: review) == nil)
   }
+
+  @Test func `native three-key claim retains its own hold and requires explicit no-repeat`() throws {
+    var row = workflow
+    row.trigger = nil
+    row.keyboardBinding = .init(
+      shortcuts: [.init(key: "a"), .init(key: "b"), .init(key: "c")], allowRepeat: false, holdDuration: 0.1,
+    )
+    let gate = try #require(SecondPartialGate(row, rules: rules, layout: layout, review: review))
+    #expect(gate.receive(path[0], at: .zero, review: review) == .partial)
+    #expect(gate.receive(path[1], at: .milliseconds(57), review: review) == .partial)
+    #expect(gate.receive(path[2], at: .milliseconds(170), review: review) == .unavailable)
+    row.keyboardBinding?.allowRepeat = nil
+    #expect(SecondPartialGate(row, rules: rules, layout: layout, review: review) == nil)
+  }
+
+  @Test func `ambiguous archived and native paths cannot complete the same reserved leaf`() throws {
+    var row = workflow
+    row.keyboardBinding = try #require(try workflow.resolvedKeyboardBinding())
+    #expect(SecondPartialGate(row, rules: rules, layout: layout, review: review) == nil)
+    row.keyboardBinding = nil
+    let source = try #require(workflow.trigger?.source)
+    row.trigger = LegacyJSON(source.replacingOccurrences(of: #""key":"a""#, with: #""key":"b","key":"a""#))
+    #expect(SecondPartialGate(row, rules: rules, layout: layout, review: review) == nil)
+  }
 }

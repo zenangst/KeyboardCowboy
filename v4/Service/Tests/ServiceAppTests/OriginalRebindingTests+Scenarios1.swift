@@ -10,6 +10,52 @@ import Testing
 
 @MainActor
 extension OriginalRebindingTests {
+  @Test func `keyboard only notified output retains edges but editing cannot inherit its review`() async throws {
+    let output = #"{"id":"nested","key":".","modifiers":["^","~","@"]}"#
+    let meta = #""notification":"bezel","#
+    let draft = try await fixture(
+      repeatField: "", output: output, rule: nil, modifiers: #"["@"]"#, key: "F3", commandMeta: meta,
+    )
+    var file = try #require(draft.document.file)
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let index = try #require(file.configurations[0].groups[0].workflows.firstIndex { $0.id == "w" })
+    let native = file.configurations[0].groups[0].workflows[index].commands[0]
+    markFirstWorkflowOpaque(&file, index: index, archive: archivedOutput(output, commandMeta: meta))
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let original = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["w"])
+    let address = ConfigurationWriter.WorkflowAddress(
+      configurationID: file.configurations[0].id, groupID: "g", workflowID: "w",
+    )
+    try file.editWorkflow(at: address) {
+      $0.commands[0] = native
+      $0.preventsManualExecution = true
+    }
+    let reloaded = try ConfigurationReader.parse(file.encoded())
+    file = try #require(reloaded.file)
+    let guarded = try file.workflow(at: address)
+    #expect(!guarded.executionSupport.isRunnable && !guarded.hasOnlyRepeatableCommands)
+    let routes = file.approvedImportedKeyboardRoutes(layout: layout)
+    #expect(routes["w"] == original)
+    let key = try #require(original.keys.first)
+    let replacement = try #require(original.replacement)
+    var input = Input()
+    input.rebind.replace(with: routes)
+    try verifyNotifiedReplacementEdges(input: &input, key: key, output: replacement)
+    try await verifyNotifiedReplacementPlayback(approved: reloaded, key: key, output: replacement)
+    try file.setLayoutPlayback(at: address, commandID: native.id, playback: .init(
+      keys: [.init(label: "x", modifiers: [.rightCommand], shortcutID: "nested")], iterations: 1,
+    ))
+    #expect(file.requiresActivationReview)
+    file.requiresActivationReview = false
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+    let edited = try file.workflow(at: address)
+    #expect(guarded.commands[0].editableKeyboardSequence?.layoutPlayback?.keys.first?.shortcutID == "nested")
+    #expect(edited.commands[0].editableKeyboardSequence?.layoutPlayback?.keys.first?.shortcutID == "nested")
+    #expect(edited.commands[0].editableKeyboardSequence?.meta == original.replacementNotification)
+    #expect(!edited.executionSupport.isRunnable && !edited.hasOnlyRepeatableCommands)
+  }
+
   @Test(
     arguments: [
       "bezel",

@@ -85,9 +85,14 @@ extension DetailSplit {
           Text("Runs the file directly without arguments. Approval covers the path, not the file contents.")
             .font(.caption)
             .foregroundStyle(.secondary)
-        case .selectionTemplate:
+        case .fileInterpreter:
+          InlineScriptFields(source: form.input, initialFocus: focus, title: "Interpreter Script")
+          Text("This script requires a file interpreter. You can edit it, but it cannot run.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .shellTemplate:
           InlineScriptFields(source: form.input, initialFocus: focus, title: "Disabled Shell Template")
-          Text("Selection interpolation is unavailable. Replace the template with a literal script before enabling.")
+          Text("Runtime interpolation is unavailable. Replace the template with a literal script before enabling.")
             .font(.caption)
             .foregroundStyle(.secondary)
         case .inlineShell:

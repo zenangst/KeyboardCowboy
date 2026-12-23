@@ -6,6 +6,105 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @MainActor @Test func `archived scope decoding never normalizes a keyboard grant`() async throws {
+    let fixture = try Fixture()
+    let trigger = #"""
+    {"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[
+      {"key":"Space","modifiers":["fn"]},{"key":"q","modifiers":["fn"]}]}}
+    """#
+    let scope = #""rule":{"id":"scope","allowedBundleIdentifiers":["com.example.fixture"]},"#
+    let (_, draft) = try await fixture.previewLegacy(trigger: trigger, scope: scope)
+    let document = try ConfigurationWriter.saveImport(draft, at: fixture.location, approveAll: true)
+    let prior = try #require(InlineShellApproval.keyboardReview(
+      in: document, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    try InlineShellApproval.approve(prior, at: fixture.location)
+    let store = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    let grant = try Data(contentsOf: store)
+    var file = try #require(document.file)
+    let group = file.configurations[0].groups[0]
+    let archived = try #require(group.rule)
+    #expect(group.applicationRule == .allow(["com.example.fixture"]))
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
+    file.configurations[0].groups[0].rule = LegacyJSON(" " + archived.source)
+    let changed = try ConfigurationReader.parse(file.encoded())
+    try changed.source.write(to: fixture.location.url)
+    let next = try #require(InlineShellApproval.keyboardReview(
+      in: changed, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    #expect(next.binding == prior.binding)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: changed, at: fixture.location).isEmpty)
+    #expect(try Data(contentsOf: store) == grant)
+  }
+
+  @MainActor @Test func `native scope identity is part of keyboard consent even for identical bundles`() async throws {
+    let fixture = try Fixture()
+    let trigger = #"""
+    {"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[
+      {"key":"Space","modifiers":["fn"]},{"key":"q","modifiers":["fn"]}]}}
+    """#
+    let scope = #""rule":{"id":"scope","allowedBundleIdentifiers":["com.example.fixture"]},"#
+    let (_, draft) = try await fixture.previewLegacy(trigger: trigger, scope: scope)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let bytes = try await ConfigurationWriter.prepareNativeUpgrade(draft.document.source, layout: layout)
+    let upgraded = try #require(ConfigurationReader.parse(bytes).file)
+    let pending = try ConfigurationReader.parse(upgraded.withholdingIncompleteWorkflows(layout: layout).encoded())
+    let document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    try document.source.write(to: fixture.location.url)
+    let prior = try #require(InlineShellApproval.keyboardReview(
+      in: document, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    try InlineShellApproval.approve(prior, at: fixture.location)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
+    var file = try #require(document.file)
+    let group = file.configurations[0].groups[0]
+    #expect(group.applicationScope?.id == "scope" && group.rule == nil)
+    file.configurations[0].groups[0].applicationScope = .init(.allow(["com.example.fixture"]), id: "other")
+    let changed = try ConfigurationReader.parse(file.encoded())
+    try changed.source.write(to: fixture.location.url)
+    let next = try #require(InlineShellApproval.keyboardReview(
+      in: changed, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    #expect(next.binding == prior.binding)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: changed, at: fixture.location).isEmpty)
+  }
+
+  @MainActor @Test func `native shell rekey never carries keyboard consent or replay eligibility`() async throws {
+    let fixture = try Fixture()
+    let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"p","modifiers":["fn"]}]}}"#
+    let (_, draft) = try await fixture.previewLegacy(trigger: trigger)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let bytes = try await ConfigurationWriter.prepareNativeUpgrade(draft.document.source, layout: layout)
+    let upgraded = try #require(ConfigurationReader.parse(bytes).file)
+    let pending = try ConfigurationReader.parse(upgraded.withholdingIncompleteWorkflows(layout: layout).encoded())
+    let document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    try document.source.write(to: fixture.location.url)
+    func review(_ document: ConfigurationDocument) -> InlineShellApproval.Review? {
+      InlineShellApproval.keyboardReview(
+        in: document, at: fixture.location, workflow: Fixture.address, commandID: "first",
+      )
+    }
+    let prior = try #require(review(document))
+    try InlineShellApproval.approve(prior, at: fixture.location)
+    let store = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    let grant = try Data(contentsOf: store)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: fixture.location).count == 1)
+    let edit = try await ConfigurationWriter.prepareEdit(in: document) {
+      try $0.setBindingChords(at: Fixture.address, chords: [.init(keyCode: 6, modifiers: [.function])], layout: layout)
+    }
+    try ConfigurationWriter.save(edit, at: fixture.location)
+    #expect(review(edit.document) == nil)
+    let approval = try await ConfigurationWriter.prepareActivationApproval(in: edit.document)
+    try ConfigurationWriter.save(approval, at: fixture.location)
+    let saved = approval.document
+    let row = try #require(try saved.file?.workflow(at: Fixture.address))
+    let proposal = try #require(review(saved))
+    #expect(proposal.binding?.keys.first?.code == 6 && proposal.source.utf8.elementsEqual(prior.source.utf8))
+    #expect(row.importedKeyboardRoute == nil && !row.hasOnlyRepeatableCommands)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: saved, at: fixture.location).isEmpty)
+    #expect(try Data(contentsOf: store) == grant)
+  }
+
   @Test func `legacy direct launch requires its own consent and exact archived source`() async throws {
     let fixture = try Fixture()
     let original = "\(fixture.home.appending(path: "fixture-tool").path)  --fixture result"

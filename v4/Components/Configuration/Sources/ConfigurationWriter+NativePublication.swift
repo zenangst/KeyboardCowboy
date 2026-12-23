@@ -14,6 +14,8 @@ extension ConfigurationWriter {
         let workflowID: String
         let commandIDs: [String]
         let retiredCommandIDs: [String]
+        // Older recovery reports predate command-level reconciliation.
+        let blockingCommandIDs: [String]?
         let withheld: Bool
       }
 
@@ -41,7 +43,8 @@ extension ConfigurationWriter {
     }
 
     fileprivate init(url: URL, source: Data, upgraded: Data, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
-      let file = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
+      var file = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
+      file.migrateGuardedPeeks(layout: layout)
       let withheld = file.incompleteMigrationWorkflowIDs
       var native = try file.withholdingIncompleteWorkflows(layout: layout)
       native.schemaVersion = ConfigurationFile.nativeVersion
@@ -53,6 +56,9 @@ extension ConfigurationWriter {
 
       sourceURL = url
       self.source = source
+      let modes = file.legacyUserModeIDs
+      let counts = file.workflowIDCounts
+      let unavailable = file.fileInterpreterWorkflowIDs
       report = Report(
         sourceSHA256: Data(SHA256.hash(data: source)), candidateSHA256: Data(SHA256.hash(data: bytes)),
         workflows: file.configurations.flatMap { configuration in
@@ -62,6 +68,9 @@ extension ConfigurationWriter {
                 configurationID: configuration.id, groupID: group.id, workflowID: row.id,
                 commandIDs: row.commands.map(\.id),
                 retiredCommandIDs: row.commands.filter { $0.retiredCommandName != nil }.map(\.id),
+                blockingCommandIDs: row.blockingCommandIDs(
+                  modeIDs: modes[configuration.id], counts: counts, withheld: withheld, unavailable: unavailable,
+                ),
                 withheld: withheld.contains(row.id),
               )
             }

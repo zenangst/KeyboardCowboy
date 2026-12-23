@@ -94,7 +94,7 @@ struct NativeRuntimeAcceptanceTests {
   ) -> [ConfigurationDocument.Workflow] {
     for index in file.configurations.indices {
       var groups = file.configurations[index].groups.filter {
-        $0.isEnabled && $0.rule == nil && $0.userModes == nil
+        $0.isEnabled && !$0.hasApplicationScope && !$0.hasUserModes
       }
       for i in groups.indices {
         groups[i].workflows.removeAll { row in

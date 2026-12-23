@@ -59,7 +59,9 @@ func `private IPC loads the pending snapshot and rejects every execution channel
   let server = try start()
   defer { server.stop() }
   #expect(try ServiceIPC.status(at: endpoint).status?.serviceVersion == "private-acceptance")
-  #expect(try ServiceIPC.workflowList(at: endpoint).workflowList?.workflows.count == 1370)
+  let expected = try ConfigurationReader.parse(bytes).configurations.flatMap(\.groups).flatMap(\.workflows)
+  let listed = try #require(ServiceIPC.workflowList(at: endpoint).workflowList)
+  #expect(listed.workflows.map(\.id) == expected.map(\.id))
   #expect(try ServiceIPC.runWorkflow("fixture", at: endpoint).error == .unsupportedMethod)
   #expect(try ServiceIPC.runCommand("window.fill", at: endpoint).error == .unsupportedMethod)
   #expect(throws: ServiceIPC.Failure.unsupportedMethod) {

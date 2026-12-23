@@ -54,6 +54,19 @@ import Testing
   let saved = try #require(playback(source))
   #expect(saved.meta.notification == .capsule && saved.layoutPlayback?.keys.map(\.label) == ["a", "b"])
   #expect(playback(source, content: .keyboardSequence(saved)) == saved)
+  let identified = source.replacingOccurrences(of: #""key":"a""#, with: #""id":"inner","key":"a""#)
+  #expect(playback(identified) == saved)
+  #expect(playback(identified, content: .keyboardSequence(saved)) == saved)
+  let native = Command.KeyboardSequence(layoutPlayback: .init(
+    keys: [.init(label: "a", shortcutID: "inner"), .init(label: "b")], iterations: 1,
+  ), meta: saved.meta)
+  let row = ConfigurationDocument.CommandRow(
+    id: "step", name: "Keys", isEnabled: true, kind: "keyboardSequence", content: .keyboardSequence(native),
+  )
+  #expect(row.editableKeyboardSequence == native)
+  #expect(ConfigurationDocument.Workflow.originalGeneratedKeyboardSequence(
+    row, layout: layout, allowNotification: true,
+  ) == saved)
   #expect(playback(source, allowed: false) == nil)
   #expect(playback(source, enabled: false) == nil)
   #expect(playback(source, id: "other") == nil)

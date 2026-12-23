@@ -5,6 +5,19 @@ import Testing
 
 @MainActor
 struct LegacyShortcutSummaryTests {
+  @Test func `typed shortcut labels preserve sides and reject oversized paths`() throws {
+    let chord = #"{"key":"P","modifiers":["r@"]}"#
+    func summary(_ entries: String) throws -> LegacyShortcutSummary? {
+      let data = #"""
+      {"id":"w","name":"W","isEnabled":true,"commands":[],"keyboardBinding":{"shortcuts":[\#(entries)]}}
+      """#
+      let workflow = try JSONDecoder().decode(ConfigurationDocument.Workflow.self, from: Data(data.utf8))
+      return LegacyShortcutSummary(workflow: workflow)
+    }
+    #expect(try summary(chord + #",{"key":"Space"}"#)?.text == "Right Command + P, then Space")
+    #expect(try summary(Array(repeating: chord, count: 17).joined(separator: ",")) == .unavailable)
+  }
+
   @Test(arguments: [
     (#""keyboardShortcuts":[{"key":"P","modifiers":["@","$"]}]"#, "Left Command + Left Shift + P"),
     (

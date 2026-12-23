@@ -11,9 +11,10 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let group: ConfigurationDocument.Group
     let workflow: ConfigurationDocument.Workflow
     let scope: ConfigurationDocument.Group.KeyboardScope
-    let envelope: [String: Any]
-    let fields: [String: Any]?
-    let raw: [[String: Any]]
+    let keyboardOnly: Bool
+    let options: KeyboardTriggers.ClaimOptions?
+    let knownChords: Bool
+    let omitsModifiers: Bool
     let shortcuts: [KeyboardTriggers.SavedShortcut]
     let signatures: [KeyboardTriggers.Signature]
     let root: KeyboardTriggers.Signature
@@ -30,15 +31,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let workflow = source.workflow
     guard source.scope.bundle != nil, source.scope.claims.count > 1, source.sameModifiers,
           source.signatures.count == 2, source.root.workflowSignature.flags == CGEventFlags.maskControl.rawValue,
-          !preferred.contains(source.group.id), source.group.userModes == nil, workflow.importedKeyboardRoute == nil,
+          !preferred.contains(source.group.id), !source.group.hasUserModes, workflow.importedKeyboardRoute == nil,
           workflow.commands.count == 1, workflow.commands[0].isNativeKeyboardOutput,
-          workflow.commands[0].isEffectivelyEnabled, let fields = source.fields,
-          Set(fields.keys) == ["shortcuts", "allowRepeat", "passthrough"],
-          let pass = fields["passthrough"], CFGetTypeID(pass as CFTypeRef) == CFBooleanGetTypeID(),
-          let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID()
+          workflow.commands[0].isEffectivelyEnabled, let options = source.options,
+          options.present == [.allowRepeat, .passthrough],
+          options.validRepeat
     else { return false }
 
-    return pass as? Bool == true && repeats as? Bool == false
+    return options.passthrough == true && options.allowRepeat == false
   }
 
   private func continuationPaths(_ source: TriggerPath) -> ContinuationPaths {
@@ -50,23 +50,20 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let root = source.root
     let sameModifiers = source.sameModifiers
     // A global two-stroke continuation may change modifiers (e.g. Fn to Command).
-    let playbackPrefix = group.rule == nil && !preferred.contains(group.id) && shortcuts.count == 2 &&
+    let playbackPrefix = !group.hasApplicationScope && !preferred.contains(group.id) && shortcuts.count == 2 &&
       shortcuts.allSatisfy { !$0.modifiers.isEmpty }
     let passthrough = isScopedPassthrough(source)
-    guard !heldOnly, !shellOnly, source.envelope.count == 1, scope.supported, counts[workflow.id] == 1,
-          let fields = source.fields, (2 ... 3).contains(shortcuts.count), signatures.count == shortcuts.count,
+    guard !heldOnly, !shellOnly, source.keyboardOnly, scope.supported, counts[workflow.id] == 1,
+          let options = source.options, (2 ... 3).contains(shortcuts.count), signatures.count == shortcuts.count,
           !signatures.dropFirst().contains(root),
-          source.raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
+          source.knownChords,
           passthrough || playbackPrefix || signatures
             .allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }) ||
             ((scope.bundle != nil || signatures.count == 2) && scope.claims.count == 1 && !preferred
               .contains(group.id) &&
               root.workflowSignature.flags != 0 && sameModifiers &&
-              (Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
-                (scope.bundle != nil && signatures.count == 2 && Set(fields.keys) == [
-                  "shortcuts",
-                  "holdDuration",
-                ])))
+              (options.present.isSubset(of: [.allowRepeat]) ||
+                (scope.bundle != nil && signatures.count == 2 && options.present == [.holdDuration])))
     else { return .init() }
 
     let path: [ImportedKeyboardRoute.Key] = zip(shortcuts, signatures).map { shortcut, signature in
@@ -81,12 +78,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       passthroughPaths[workflow.id] = path
       return .init()
     }
-    let repeatFlag = fields["allowRepeat"].map { CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() } ?? true
-    if Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]), repeatFlag {
+    if options.present.isSubset(of: [.allowRepeat]), options.validRepeat {
       return .init(incoming: sameModifiers ? path : nil, playback: playbackPrefix ? path : nil)
     }
     guard let bundle = scope.bundle, scope.claims.count == 1, !preferred.contains(group.id),
-          Set(fields.keys) == ["shortcuts", "holdDuration"], workflow.legacyLeaderDelay != nil else { return .init() }
+          options.present == [.holdDuration], workflow.legacyLeaderDelay != nil else { return .init() }
 
     if path.count == 2 { timedPrefixes[signatures[1]] = (bundle, path[0]) }
     return .init(window: Set(signatures).count == 3 ? path : nil)
@@ -156,12 +152,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
   private func recordScriptPrefix(_ key: KeyboardTriggers.Signature, source: TriggerPath) {
     let scope = source.scope
     let root = source.root
-    guard scope.supported, scope.bundle != nil, !preferred.contains(source.group.id), source.envelope.count == 1,
+    guard scope.supported, scope.bundle != nil, !preferred.contains(source.group.id), source.keyboardOnly,
           source.shortcuts.count == 2, source.signatures.count == 2, key != root, let prefix = source.shortcuts.first,
-          !prefix.modifiers.isEmpty, let fields = source.fields,
-          Set(fields.keys) == ["shortcuts"] ||
-          (Set(fields.keys) == ["shortcuts", "holdDuration"] && source.workflow.legacyLeaderDelay != nil),
-          source.raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) })
+          !prefix.modifiers.isEmpty, let options = source.options,
+          options.present.isEmpty ||
+          (options.present == [.holdDuration] && source.workflow.legacyLeaderDelay != nil),
+          source.knownChords
     else {
       uncertainPrefixes[key, default: []].formUnion(scope.claims)
       return
@@ -183,12 +179,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let scope = source.scope
     let root = source.root
     guard source.shortcuts.count == 2, source.signatures.count == 2, key != root,
-          let fields = source.fields, Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]) ||
-          (scope.supported && scope.bundle != nil && source.envelope.count == 1 &&
-            Set(fields.keys) == ["shortcuts", "allowRepeat", "holdDuration"] &&
-            CFGetTypeID(fields["allowRepeat"] as CFTypeRef) == CFBooleanGetTypeID() &&
-            source.raw.allSatisfy { Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) } &&
-            fields["allowRepeat"] as? Bool == false && source.workflow.legacyLeaderDelay != nil),
+          let options = source.options, options.present.isSubset(of: [.allowRepeat]) ||
+          (scope.supported && scope.bundle != nil && source.keyboardOnly &&
+            options.present == [.allowRepeat, .holdDuration] &&
+            options.validRepeat &&
+            source.knownChords &&
+            options.allowRepeat == false && source.workflow.legacyLeaderDelay != nil),
           let prefix = source.shortcuts.first
     else {
       complexContinuationScopes[key, default: []].formUnion(scope.claims)
@@ -229,12 +225,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let workflow = source.workflow
     let root = source.root
     let shortcuts = source.shortcuts
-    guard group.rule == nil, group.legacyFields == nil, !preferred.contains(group.id),
-          counts[workflow.id] == 1, !workflow.id.isEmpty, source.envelope.count == 1, let fields = source.fields,
-          Set(fields.keys) == ["shortcuts", "allowRepeat"], let repeats = fields["allowRepeat"] as? NSNumber,
-          CFGetTypeID(repeats) == CFBooleanGetTypeID(), !repeats.boolValue,
+    guard !group.hasApplicationScope, group.legacyFields == nil, !preferred.contains(group.id),
+          counts[workflow.id] == 1, !workflow.id.isEmpty, source.keyboardOnly, let options = source.options,
+          options.present == [.allowRepeat], options.validRepeat, options.allowRepeat == false,
           shortcuts.count == 1, root.keyCode <= 50, !shortcuts[0].modifiers.isEmpty,
-          Set(source.raw[0].keys).isSubset(of: ["id", "key", "modifiers"]),
+          source.knownChords,
           workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil
     else { return }
 
@@ -254,7 +249,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       )
       return
     }
-    guard group.userModes == nil, root.flags & CGEventFlags.maskSecondaryFn.rawValue != 0,
+    guard !group.hasUserModes, root.flags & CGEventFlags.maskSecondaryFn.rawValue != 0,
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
           workflow.reviewedOriginalKeyCode == nil,

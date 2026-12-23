@@ -13,6 +13,10 @@ extension EditorConfiguration {
     let isKeyboardApproved: Bool
     let hasNarrowerKeyboardApproval: Bool
     let keyboardRevocationPreview: InlineShellApproval.RevocationPreview?
+
+    var needsReview: Bool {
+      keyboardReview != nil ? !isKeyboardApproved : !isManuallyApproved
+    }
   }
 
   enum ShellReviewError: Error {

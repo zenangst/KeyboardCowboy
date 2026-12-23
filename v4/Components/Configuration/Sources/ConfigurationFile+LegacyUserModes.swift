@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import Migration
 
 public extension ConfigurationFile.ImportedKeyboardRoute {
   final class ModeSwitch: Codable, Equatable, Sendable {
@@ -47,14 +48,9 @@ public extension ConfigurationFile.ImportedKeyboardRoute {
 
 extension ConfigurationFile {
   func singleLegacyMode(_ group: ConfigurationDocument.Group, configurationID: String) -> String? {
-    guard let modes = group.userModes, group.legacyFields == nil else { return nil }
-
-    let data = Data(modes.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let objects = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], objects.count == 1,
-          Set(objects[0].keys) == ["id", "name", "isEnabled"],
-          let definitions = try? JSONDecoder().decode([LegacyUserModeDefinition].self, from: data),
-          let id = definitions.first?.id, legacyUserModeIDs[configurationID]?.contains(id) == true else { return nil }
+    guard group.legacyFields == nil, let modes = group.modeMemberships ?? UserModeDefinition.exact(group.userModes),
+          modes.count == 1, let id = modes.first?.id, legacyUserModeIDs[configurationID]?.contains(id) == true
+    else { return nil }
 
     return id
   }
@@ -64,7 +60,7 @@ extension ConfigurationFile {
     _ workflow: ConfigurationDocument.Workflow,
     configurationID: String,
   ) -> String? {
-    guard let trigger = workflow.trigger, workflow.legacyFields == nil, workflow.metadata == nil,
+    guard workflow.hasTrigger, workflow.legacyFields == nil, workflow.metadata == nil,
           workflow.execution == nil || workflow.execution == "serial" || workflow.execution == "concurrent",
           workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil,
           workflow.applicationCompanionActivation == nil,
@@ -73,24 +69,41 @@ extension ConfigurationFile {
           case let .userMode(.disable, modeID, metadata) = row.validatedMode(in: ids),
           metadata.delay == nil, metadata.notification == nil, metadata.variableName == nil,
           singleLegacyMode(group, configurationID: configurationID) == modeID,
-          let envelope = try? JSONSerialization.jsonObject(with: Data(trigger.source.utf8)) as? [String: Any],
-          envelope.count == 1,
-          let fields = envelope["keyboardShortcuts"] as? [String: Any], Set(fields.keys) == [
-            "shortcuts",
-            "passthrough",
-          ],
-          let pass = fields["passthrough"] as? NSNumber, CFGetTypeID(pass) == CFBooleanGetTypeID(), pass.boolValue,
-          let keys = fields["shortcuts"] as? [[String: Any]], keys.count == 1,
-          Set(keys[0].keys).isSubset(of: ["id", "key"]) else { return nil }
+          let binding = try? workflow.resolvedKeyboardBinding(),
+          binding.passthrough == true, binding.allowRepeat == nil, binding.leaderKey == nil,
+          binding.holdDuration == nil, binding.keepLastPartialMatch == nil,
+          binding.shortcuts.count == 1, binding.shortcuts[0].modifiers == nil else { return nil }
 
     return modeID
   }
 }
 
-struct LegacyUserModeDefinition: Decodable {
+struct UserModeDefinition: Codable, Sendable {
   let id: String
   let name: String
   let isEnabled: Bool
+
+  static func archived(_ archive: LegacyJSON?) -> [Self]? {
+    guard let archive else { return nil }
+
+    let bytes = Data(archive.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let modes = try? V3UserMode.decode(bytes) else { return nil }
+
+    return modes.map { .init(id: $0.id, name: $0.name, isEnabled: $0.isEnabled) }
+  }
+
+  static func exact(_ archive: LegacyJSON?) -> [Self]? {
+    guard let archive, let modes = archived(archive), valid(modes),
+          (try? ConfigurationWriter.canRoundTrip(Data(archive.source.utf8), as: JSONEncoder().encode(modes))) == true
+    else { return nil }
+
+    return modes
+  }
+
+  static func valid(_ modes: [Self]) -> Bool {
+    modes.allSatisfy { isValidID($0.id) } && Set(modes.map(\.id)).count == modes.count
+  }
 
   static func isValidID(_ id: String) -> Bool {
     !id.isEmpty && id == id.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,20 +135,20 @@ public extension ConfigurationFile {
     validatedUserModes.mapValues { Set($0.map(\.id)) }
   }
 
-  internal var validatedUserModes: [String: [LegacyUserModeDefinition]] {
+  internal var validatedUserModes: [String: [UserModeDefinition]] {
     Dictionary(grouping: configurations, by: \.id).compactMapValues { matches in
       guard matches.count == 1, let configuration = matches.first,
-            LegacyUserModeDefinition.isValidID(configuration.id), let source = configuration.userModes?.source
+            UserModeDefinition.isValidID(configuration.id)
       else { return nil }
 
-      let bytes = Data(source.utf8)
-      guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
-            let definitions = try? JSONDecoder().decode([LegacyUserModeDefinition].self, from: bytes),
-            definitions.allSatisfy({ LegacyUserModeDefinition.isValidID($0.id) })
+      if let modes = configuration.modeDefinitions {
+        return configuration.userModes == nil && UserModeDefinition.valid(modes) ? modes : nil
+      }
+      guard let definitions = UserModeDefinition.archived(configuration.userModes),
+            UserModeDefinition.valid(definitions)
       else { return nil }
 
-      let ids = Set(definitions.map(\.id))
-      return ids.count == definitions.count ? definitions : nil
+      return definitions
     }
   }
 }

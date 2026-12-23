@@ -70,7 +70,7 @@ public struct ConfigurationFile: Codable, Sendable {
       try edited.setSentKeystrokes(at: address, commandID: nil, keys: [.init(keyCode: binding.output)])
       try edited.setKeyboardSequence(at: address, sequence: .init(chords: [
         .init(keyCode: source, modifiers: []), .init(keyCode: binding.input, modifiers: []),
-      ], heldLeader: true, allowRepeat: true))
+      ], heldLeader: true, allowRepeat: true), layout: layout)
       if !enabled { disabled.append(address) }
     }
     for address in disabled { try edited.setWorkflowEnabled(false, at: address) }
@@ -79,7 +79,7 @@ public struct ConfigurationFile: Codable, Sendable {
     self = edited
   }
 
-  private func originalHeldRoutes(
+  func originalHeldRoutes(
     _ configuration: Int, layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
   ) -> [String: ImportedKeyboardRoute] {
     // Reconstruct the original family even when a newer importer has installed its held triggers.
@@ -223,6 +223,10 @@ public struct ConfigurationFile: Codable, Sendable {
   public mutating func setWorkflowEnabled(_ isEnabled: Bool, at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
     guard workflow.isEnabled != isEnabled else { return }
+
+    if isEnabled, workflow.commands.contains(where: \.requiresDisabledWorkflow) {
+      throw ConfigurationWriter.SaveError.unsupportedSource
+    }
 
     try editWorkflow(at: address) { $0.isEnabled = isEnabled }
     if workflow.hasExplicitActivation { requiresActivationReview = true }

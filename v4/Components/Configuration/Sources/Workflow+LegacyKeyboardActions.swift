@@ -119,15 +119,11 @@ public extension ConfigurationDocument.Workflow {
     let enabled = commands.filter(\.isEffectivelyEnabled)
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          enabled.count == 1, let row = enabled.first, let command = row.editableMenuBarCommand,
+          enabled.count == 1, let row = enabled.first, let command = row.menuBarCommand(requiringOriginal: true),
           !row.hasConflictingIdentity, command.application == nil, command.meta.variableName == nil,
           case let .steps(steps) = executionSupport, steps.count == 1
     else { return nil }
 
-    if let payload = row.legacyPayload {
-      guard let original = try? JSONDecoder().decode([String: Command.MenuBar].self, from: Data(payload.source.utf8)),
-            original["menuBarCommand"] == command else { return nil }
-    }
     return command
   }
 

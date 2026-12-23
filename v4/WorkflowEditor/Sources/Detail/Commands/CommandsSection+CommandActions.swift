@@ -6,6 +6,9 @@ extension DetailSplit.CommandsSection {
   func commandEdits(
     _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft, canReorder: Bool,
   ) -> some View {
+    if canReview(command) {
+      Button("Manage Permissions…") { reviewPermissions(revision, commandID: command.id) }
+    }
     if case .unsupported = command.content, let shell = command.editableLiteralInlineShell {
       Button("Restore Imported Shell Script") {
         restoreShell(shell.source, commandID: command.id, revision: revision)
@@ -14,7 +17,7 @@ extension DetailSplit.CommandsSection {
     Button(command.isEffectivelyEnabled ? "Disable" : "Enable") {
       setEnabled(!command.isEffectivelyEnabled, commandID: command.id, revision: revision)
     }
-    .disabled(command.editableShellSource?.command.shellExecution == .selectionTemplate)
+    .disabled(command.editableShellSource?.command.shellExecution?.isTemplate == true)
     if canReorder {
       Button("Move Up") { move(command.id, direction: .up, revision: revision) }
         .disabled(command.id == commands.first?.id)
@@ -39,9 +42,11 @@ extension DetailSplit.CommandsSection {
         editButton(for: command, action: action)
           .buttonStyle(EditorButtonStyle(toolbar: true))
       }
-      if canReview(command) {
-        ShellReviewButton(revision: revision, command: command)
-          .disabled(draft != nil || isSaving)
+      if canReview(command), command.isEffectivelyEnabled, configuration.selectedWorkflow?.isEnabled == true {
+        ShellReviewButton(revision: revision, command: command, isPresented: showingShellReview) {
+          reviewPermissions(revision, commandID: command.id)
+        }
+        .disabled(draft != nil || isSaving)
       }
       Menu {
         commandEdits(command, revision: revision, canReorder: canReorder)

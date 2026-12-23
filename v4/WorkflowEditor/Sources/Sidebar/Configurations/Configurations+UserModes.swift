@@ -40,7 +40,7 @@ extension SidebarSplit {
                 .font(.subheadline.weight(.semibold))
             }
           }
-          if selected.userModes != nil || selected.groups.contains(where: { $0.userModes != nil }) {
+          if selected.hasUserModes || selected.groups.contains(where: \.hasUserModes) {
             Text("Loading a session mode does not enable it.")
               .font(.caption)
               .foregroundStyle(.secondary)

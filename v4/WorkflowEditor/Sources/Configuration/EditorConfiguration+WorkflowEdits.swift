@@ -6,22 +6,20 @@ import Foundation
 import KeyCodeSystem
 
 extension EditorConfiguration {
-  struct RenameDraft: Identifiable {
-    let address: ConfigurationWriter.WorkflowAddress
-    let snapshot: ConfigurationDocument
-    let name: String
-
-    var id: ConfigurationWriter.WorkflowAddress { address }
-  }
-
   var canEditKeyboardShortcut: Bool {
     guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
 
+    if let length = draft.bindingLength { return length == 1 }
     return (try? file.checkKeyboardShortcutEligibility(at: draft.address)) != nil
   }
 
   var canClearKeyboardShortcut: Bool {
-    guard let draft = renameDraft() else { return false }
+    guard let draft = renameDraft(), let file = draft.snapshot.file,
+          let workflow = try? file.workflow(at: draft.address) else { return false }
+
+    if let binding = workflow.keyboardBinding {
+      return workflow.keyboardSequenceActivation?.heldLeader != true && binding.shortcuts.count <= 1
+    }
 
     return draft.snapshot.file?.canClearKeyboardShortcut(at: draft.address) == true
   }
@@ -29,11 +27,17 @@ extension EditorConfiguration {
   var canEditKeyboardSequence: Bool {
     guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
 
+    if let length = draft.bindingLength { return length > 1 }
     return (try? file.checkKeyboardSequenceEligibility(at: draft.address)) != nil
   }
 
   var canClearKeyboardSequence: Bool {
-    guard let draft = renameDraft() else { return false }
+    guard let draft = renameDraft(), let file = draft.snapshot.file,
+          let workflow = try? file.workflow(at: draft.address) else { return false }
+
+    if let binding = workflow.keyboardBinding {
+      return workflow.keyboardSequenceActivation?.heldLeader == true || binding.shortcuts.count > 1
+    }
 
     return draft.snapshot.file?.canClearKeyboardSequence(at: draft.address) == true
   }
@@ -95,12 +99,6 @@ extension EditorConfiguration {
   func moveCommand(_ draft: RenameDraft, commandID: String, toOffset offset: Int) async throws {
     try await saveWorkflow(draft) { file in
       try file.moveCommand(commandID, toOffset: offset, at: draft.address)
-    }
-  }
-
-  func clearKeyboardShortcut(_ draft: RenameDraft) async throws {
-    try await saveWorkflow(draft) { file in
-      try file.clearKeyboardShortcut(at: draft.address)
     }
   }
 
@@ -319,44 +317,6 @@ extension EditorConfiguration {
     }
   }
 
-  func saveKeyboardShortcut(
-    _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
-  ) async throws {
-    try await saveWorkflow(draft) { file in
-      try file.setKeyboardShortcut(at: draft.address, keyCode: keyCode, modifiers: modifiers)
-    }
-  }
-
-  func saveKeyboardSequence(
-    _ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
-  ) async throws {
-    try await saveWorkflow(draft) { file in
-      try file.setKeyboardSequence(at: draft.address, sequence: sequence)
-    }
-  }
-
-  func clearKeyboardSequence(_ draft: RenameDraft) async throws {
-    try await saveWorkflow(draft) { file in
-      try file.clearKeyboardSequence(at: draft.address)
-    }
-  }
-
-  func keyboardSequenceIssue(
-    _ draft: RenameDraft,
-    sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
-  ) -> String? {
-    guard matches(draft), var file = draft.snapshot.file else {
-      return ConfigurationWriter.SaveError.conflict.localizedDescription
-    }
-
-    do {
-      try file.setKeyboardSequence(at: draft.address, sequence: sequence)
-      return nil
-    } catch {
-      return error.localizedDescription
-    }
-  }
-
   func keyboardShortcutIssue(
     _ draft: RenameDraft, keyCode: UInt16, modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
     layout: KeyCodeSystem.Layout? = nil,
@@ -366,7 +326,9 @@ extension EditorConfiguration {
     }
 
     do {
-      let ids = try file.keyboardShortcutConflicts(at: draft.address, keyCode: keyCode, modifiers: modifiers)
+      let ids = try file.keyboardShortcutConflicts(
+        at: draft.address, keyCode: keyCode, modifiers: modifiers, layout: try? layout?.legacyShortcutLookup(),
+      )
       guard !ids.isEmpty else { return nil }
 
       var owners: [String] = []
@@ -386,7 +348,7 @@ extension EditorConfiguration {
     }
   }
 
-  private func saveWorkflow(
+  func saveWorkflow(
     _ draft: RenameDraft, update: @Sendable (inout ConfigurationFile) throws -> Void,
   ) async throws {
     try await saveRevision(draft.snapshot, while: { matches(draft) }, update: update)

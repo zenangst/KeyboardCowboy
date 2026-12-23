@@ -8,7 +8,7 @@ extension ConfigurationFile {
 
   var groupScopes: [String: GroupApplicationRule] {
     var result: [String: GroupApplicationRule] = [:]
-    for group in configurations.flatMap(\.groups) where group.isEnabled && group.rule != nil {
+    for group in configurations.flatMap(\.groups) where group.isEnabled && group.hasApplicationScope {
       guard let rule = group.applicationRule, rule.isValid else { continue }
 
       for workflow in group.workflows { result[workflow.id] = rule }

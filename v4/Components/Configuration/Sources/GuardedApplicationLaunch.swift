@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 public extension ConfigurationFile {
   final class WrapperOpen: Codable, Sendable, Equatable {
@@ -326,7 +327,7 @@ extension ConfigurationDocument.Configuration {
     let workflows = groups.lazy.flatMap(\.workflows)
     guard let workflow = workflows.first(where: { $0.id == id }), workflow.keyboardActivation == nil,
           workflow.keyboardModeActivation == nil, workflow.keyboardSequenceActivation == nil,
-          workflow.reviewedOriginalKeyCode == nil, let trigger = workflow.trigger,
+          workflow.reviewedOriginalKeyCode == nil, workflow.hasTrigger,
           let plan = GuardedApplicationLaunch.plan(workflow, layout: layout),
           let saved = workflows.first(where: { $0.id == ownerID }), saved.commands.count == 1,
           owner.keys.count == 1, owner.allowedBundles.isEmpty,
@@ -346,8 +347,21 @@ extension ConfigurationDocument.Configuration {
     }
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
     let sources = rows.compactMap(\.keyboardReviewSource)
-    guard sources.count == rows.count,
-          let data = try? JSONEncoder().encode([trigger.source] + sources) else { return nil }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    // Compare new proposals by binding, but never rewrite a review tied to the exact archived bytes.
+    let archived = workflow.trigger?.source
+    let binding = workflow.keyboardBinding ?? archived.flatMap { try? V3KeyboardBinding.convert(Data($0.utf8)) }
+    let data: Data?
+    if let archived, let previous = try? encoder.encode([archived] + sources),
+       binding == nil || workflow.importedKeyboardRoute?.modeLaunch?.digest == Data(SHA256.hash(data: previous)) {
+      data = previous
+    } else if let binding, let bytes = try? encoder.encode(binding), let key = String(data: bytes, encoding: .utf8) {
+      data = try? encoder.encode([key] + sources)
+    } else {
+      return nil
+    }
+    guard let data, sources.count == rows.count else { return nil }
 
     let apps = plan.apps.map { $0.application.path + ($0.modifiers.contains(.background) ? " (background)" : "") }
     return .init(

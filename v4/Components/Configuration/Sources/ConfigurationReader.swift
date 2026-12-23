@@ -42,7 +42,7 @@ public enum ConfigurationReader {
         let version = try decoder.decode(Version.self, from: data).schemaVersion
         if version == ConfigurationFile.nativeVersion {
           let file = try decoder.decode(ConfigurationFile.self, from: data)
-          guard file.incompleteMigrationWorkflowIDs.isEmpty,
+          guard file.incompleteMigrationWorkflowIDs.isEmpty, file.hasValidTriggerBindings,
                 try ConfigurationWriter.canRoundTrip(data, as: file.encoded()) else {
             throw ReadError.invalidDocument("Incomplete or unsupported native configuration.")
           }
@@ -57,8 +57,8 @@ public enum ConfigurationReader {
         let playbackUpgrade = KeyboardPlaybackMigration.upgradedFile(applicationUpgrade ?? data) ?? applicationUpgrade
         let upgraded = try reparseRetainedCommands(in: playbackUpgrade ?? data) ?? playbackUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
-        guard !file.configurations.flatMap(\.groups).contains(where: { $0.shortcutReservations != nil }) else {
-          throw ReadError.invalidDocument("Shortcut reservations require the native schema.")
+        guard file.hasValidTriggerBindings else {
+          throw ReadError.invalidDocument("Trigger bindings and shortcut reservations require the native schema.")
         }
 
         return ConfigurationDocument(

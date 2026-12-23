@@ -3,8 +3,12 @@ public extension Command {
   struct Script: MetaDataProviding {
     public enum ShellExecution: String, Codable, Sendable {
       case shell, direct, executable
-      /// Requires selection interpolation. Never dispatch as a literal shell script.
-      case selectionTemplate
+      /// Requires a script file, not the inline shell runner. Storage only.
+      case fileInterpreter
+      /// Requires runtime context. Never dispatch as a literal shell script.
+      case selectionTemplate, lastKeyTemplate
+
+      public var isTemplate: Bool { self == .selectionTemplate || self == .lastKeyTemplate }
     }
 
     public var shellExecution: ShellExecution?

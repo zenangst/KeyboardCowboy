@@ -1,5 +1,58 @@
 @testable import Configuration
+import KeyCodeSystem
 import Testing
+
+@Test func `compatibility scope claims cannot become lossy native rules`() {
+  var group = ConfigurationDocument.Group(id: "g", name: "", symbol: "", color: "", isEnabled: true, workflows: [])
+  for source in [
+    #"{"bundleIdentifiers":["example.a"]}"#,
+    #"{"id":null,"allowedBundleIdentifiers":["example.a"]}"#,
+    #"{"id":3,"allowedBundleIdentifiers":["example.a"]}"#,
+    #"{"allowedBundleIdentifiers":["example.a","example.a"]}"#,
+  ] {
+    group.rule = LegacyJSON(source)
+    group.convertApplicationScope()
+    #expect(group.applicationScope == nil && group.rule?.source == source)
+    #expect(group.originalKeyboardScope.claims == ["example.a"])
+  }
+  #expect(group.applicationRule == nil)
+  for source in [
+    #"{"allowedBundleIdentifiers":[]}"#,
+    #"{"allowedBundleIdentifiers":["*"]}"#,
+    #"{"allowedBundleIdentifiers":["example.a"],"allowedBundleIdentifiers":["example.b"]}"#,
+    #"{"id":"a","id":"b","allowedBundleIdentifiers":["example.a"]}"#,
+    #"{"allowedBundleIdentifiers":["example.a"],"disallowedBundleIdentifiers":["example.b"]}"#,
+  ] {
+    group.rule = LegacyJSON(source)
+    group.convertApplicationScope()
+    #expect(group.applicationRule == nil && !group.originalKeyboardScope.supported)
+    #expect(group.hasApplicationScope && group.rule?.source == source)
+  }
+}
+
+@MainActor @Test func `native scope edits preserve rule identity and cannot widen mixed scopes`() throws {
+  let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  let rule = LegacyJSON(#"{"id":"scope","allowedBundleIdentifiers":["example.b","example.a"]}"#)
+  let group = ConfigurationDocument.Group(
+    id: "g", name: "G", symbol: "", color: "", isEnabled: true, workflows: [], rule: rule,
+  )
+  let file = ConfigurationFile(configurations: [.init(id: "c", name: "C", groups: [group])])
+  var native = try file.withholdingIncompleteWorkflows(layout: layout)
+  let saved = try #require(ConfigurationReader.parse(native.encoded()).file?.configurations.first?.groups.first)
+  #expect(saved.rule == nil && saved.hasApplicationScope && saved.applicationScope?.id == "scope")
+  #expect(saved.applicationRule == .allow(["example.b", "example.a"]))
+  #expect(saved.originalKeyboardScope.claims == ["example.a", "example.b"])
+  native.requiresActivationReview = false
+  try native.editGroup("g", in: "c", name: "G", icon: ("", ""), rule: .disallow(["example.a"]))
+  try native.duplicateGroup("g", in: "c", withID: "copy")
+  #expect(native.requiresActivationReview)
+  for copy in native.configurations[0].groups {
+    #expect(copy.applicationScope?.id == "scope" && copy.rule == nil)
+    #expect(copy.originalKeyboardScope.excluded == ["example.a"] && !copy.originalKeyboardScope.supported)
+  }
+  native.configurations[0].groups[0].rule = rule
+  #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(native.encoded()) }
+}
 
 @Test func `group edits preserve opaque rules unless scope is explicitly changed`() throws {
   var file = ConfigurationFile(configurations: [.init(id: "config", name: "Config", groups: [

@@ -12,12 +12,14 @@ let package = Package(
     .package(path: "../FileSystem"),
     .package(path: "../KeyCodeSystem"),
     .package(path: "../Migration"),
+    .package(path: "../../Triggers/ApplicationTriggers"),
     .package(path: "../../Triggers/KeyboardTriggers"),
     .package(path: "../../Features/Scripting"),
   ],
   targets: [
     .target(name: "Configuration", dependencies: [
       "ApplicationCatalog",
+      "ApplicationTriggers",
       "Commands",
       "FileSystem",
       "KeyCodeSystem",

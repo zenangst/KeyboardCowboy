@@ -7,22 +7,15 @@ struct LayoutPlaybackFields: View {
 
   struct KeyDraft: Identifiable {
     let id = UUID()
-    var label = ""
-    var modifiers: [Playback.Key.Modifier] = []
+    var key: Playback.Key
 
-    init() {}
-
-    init(label: String, modifiers: [Playback.Key.Modifier] = []) {
-      self.label = label
-      self.modifiers = modifiers
+    init(label: String = "", modifiers: [Playback.Key.Modifier] = []) {
+      key = .init(label: label, modifiers: modifiers)
     }
 
     init(_ key: Playback.Key) {
-      label = key.label
-      modifiers = key.modifiers
+      self.key = key
     }
-
-    var key: Playback.Key { .init(label: label, modifiers: modifiers) }
   }
 
   @Binding var keys: [KeyDraft]
@@ -37,7 +30,7 @@ struct LayoutPlaybackFields: View {
         .foregroundStyle(.secondary)
       ForEach($keys) { $key in
         if let index = keys.firstIndex(where: { $0.id == key.id }) {
-          keyFields($key, index: index)
+          keyFields($key.key, index: index)
         }
       }
       if !single {
@@ -54,7 +47,7 @@ struct LayoutPlaybackFields: View {
     }
   }
 
-  @ViewBuilder private func keyFields(_ key: Binding<KeyDraft>, index: Int) -> some View {
+  @ViewBuilder private func keyFields(_ key: Binding<Playback.Key>, index: Int) -> some View {
     let position = index + 1
     VStack(alignment: .leading) {
       TextField("Keystroke \(position) Label", text: key.label)

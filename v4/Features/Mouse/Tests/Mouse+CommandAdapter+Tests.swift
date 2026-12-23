@@ -42,6 +42,21 @@ func `unsupported saved mouse click skips resolution`(_ command: Command.Mouse) 
   #expect(!result)
 }
 
+@MainActor @Test func `disabled custom point never reaches an available absolute submitter`() async throws {
+  let command = Command.Mouse(kind: .click(.focused(.custom(x: -40, y: 20))), meta: .init(isEnabled: false))
+  let result = try await Mouse.executeSavedClick(command, resolve: { _ in
+    Issue.record("Unexpected target resolution")
+    return nil
+  }, submitVerifiedAbsoluteClick: { _, _, _ in
+    Issue.record("Unexpected absolute click")
+    return true
+  }, submitVerifiedClick: { _, _ in
+    Issue.record("Unexpected relative click")
+    return true
+  })
+  #expect(!result)
+}
+
 @MainActor
 @Test(arguments: [
   (Command.Mouse.Kind.click(.focused(.top)), Mouse.ClickKind.click),

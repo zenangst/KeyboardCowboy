@@ -63,6 +63,9 @@ func `wildcard promotion refuses extra effects and mode transitions`(_ scenario:
     #expect(file.legacyUserModeIDs["c"] == ["shared"])
     #expect(workflow.commands.last?.editableUserMode?.action == .disable)
     #expect(workflow.commands.first?.legacyPayload != nil)
+    var projected = file
+    projected.configurations[0].groups[0].workflows[0].commands[0] = try #require(workflow.commands[0].migratedButton())
+    #expect(projected.incompleteMigrationWorkflowIDs == ["w"])
   }
 }
 

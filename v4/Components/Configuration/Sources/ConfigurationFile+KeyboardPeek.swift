@@ -40,7 +40,7 @@ public extension ConfigurationFile {
 
     guard row.kind == "applicationCommand", workflowIDCounts[workflow.id] == 1 else { return nil }
 
-    if workflow.trigger != nil { return command }
+    if workflow.hasTrigger { return command }
     guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil, workflow.importedKeyboardRoute == nil else { return nil }
 

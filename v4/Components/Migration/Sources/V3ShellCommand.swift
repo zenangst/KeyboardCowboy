@@ -3,7 +3,19 @@ import Foundation
 
 public enum V3ShellCommand {
   public static func convert(_ bytes: Data) throws -> Command.Script? {
-    try decode(bytes, selectionTemplate: false)
+    guard let script = try decode(bytes, selectionTemplate: false) else { return nil }
+
+    if case let .inline(source) = script.source, source.contains("$LAST_KEY") { return nil }
+    return script
+  }
+
+  public static func disabledLastKeyTemplate(_ bytes: Data) throws -> Command.Script? {
+    guard var script = try decode(bytes, selectionTemplate: false), !script.meta.isEnabled,
+          case let .inline(source) = script.source,
+          source.firstMatch(of: /\$LAST_KEY(?![A-Za-z0-9_])/) != nil else { return nil }
+
+    script.shellExecution = .lastKeyTemplate
+    return script
   }
 
   public static func disabledSelectionTemplate(_ bytes: Data) throws -> Command.Script? {
@@ -27,8 +39,9 @@ public enum V3ShellCommand {
           Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
           meta["notification"] == nil || meta["notification"] is NSNull ||
           (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
-          literal.firstMatch(of: /\$PASTEBOARD(?![A-Za-z0-9_])/) == nil,
-          (literal.firstMatch(of: /\$SELECTED_TEXT(?![A-Za-z0-9_])/) != nil) == selectionTemplate,
+          // V3 substitutes substrings before shell parsing, including quoted and suffixed references.
+          !literal.contains("$PASTEBOARD"), literal.contains("$SELECTED_TEXT") == selectionTemplate,
+          literal.firstMatch(of: /\$SELECTED_TEXT[A-Za-z0-9_]/) == nil,
           let script = try JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"]
     else { return nil }
 

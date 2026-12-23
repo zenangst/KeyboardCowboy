@@ -42,8 +42,11 @@ public extension ConfigurationFile {
     let row = workflow.commands[index]
     guard row.isEffectivelyEnabled != isEnabled else { return }
 
+    if isEnabled, row.isDisabledCustomPoint { throw ConfigurationWriter.SaveError.unsupportedSource }
+
     if isEnabled, case let .script(script) = row.content,
-       script.shellExecution == .selectionTemplate || Self.isMenuSelectionChain(workflow.commands) {
+       script.shellExecution?.isTemplate == true || (row.requiresFileInterpreter && !script.meta.isEnabled) ||
+       Self.isMenuSelectionChain(workflow.commands) {
       throw ConfigurationWriter.SaveError.unsupportedSource
     }
 
@@ -319,7 +322,10 @@ public extension ConfigurationFile {
           throw ConfigurationWriter.SaveError.unsupportedInputSourceCommand
         }
 
-        let command = Command.InputSource(inputSourceID: inputSourceID, meta: previous.meta)
+        let command = Command.InputSource(
+          inputSourceID: inputSourceID, meta: previous.meta,
+          sourceCommandID: previous.sourceCommandID, sourceName: previous.sourceName,
+        )
         guard command.isValid else { throw ConfigurationWriter.SaveError.invalidInputSource }
         guard previous.inputSourceID != inputSourceID else { return }
 

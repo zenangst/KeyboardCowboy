@@ -10,7 +10,7 @@ extension DetailSplit {
 
       return "The application trigger is preserved but cannot start this workflow in the current configuration."
     }
-    guard workflow.trigger != nil, workflow.importedKeyboardRoute == nil else { return nil }
+    guard workflow.hasTrigger, workflow.importedKeyboardRoute == nil else { return nil }
 
     return "The original trigger is preserved but has no matching v4 activation. It cannot start this workflow."
   }

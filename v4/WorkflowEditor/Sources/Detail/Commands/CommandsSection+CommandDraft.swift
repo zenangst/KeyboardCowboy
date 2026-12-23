@@ -16,12 +16,18 @@ extension DetailSplit.CommandsSection {
       case mouseClick, mouseText, buttonPredicate, menuButtons, menuSelection, finalKey(menu: Bool)
       case uiElementButton(standalone: Bool, handoff: Bool = false, manualChain: Bool = false)
       case windowSystem, inlineAppleScript, compiledAppleScriptPath, inlineJXA
-      case inlineShell, executable, selectionTemplate
+      case inlineShell, executable, shellTemplate, fileInterpreter(disabledStep: Bool)
       case system(ConfigurationFile.SystemCommand)
       case runShortcut(savedIdentifier: String)
       case repeatLastWorkflow, activateLastApplication
       case userMode([(id: String, name: String)])
       case keyboardPanel
+
+      static func shell(_ command: Command.Script) -> Self {
+        if case .path = command.source { return .executable }
+        if command.shellExecution == .fileInterpreter { return .fileInterpreter(disabledStep: !command.meta.isEnabled) }
+        return command.shellExecution?.isTemplate == true ? .shellTemplate : .inlineShell
+      }
     }
 
     let revision: EditorConfiguration.RenameDraft
@@ -44,7 +50,8 @@ extension DetailSplit.CommandsSection {
       case .inlineJXA:
         commandID == nil ? "New Inline JavaScript for Automation (JXA)" : "Edit Inline JavaScript for Automation (JXA)"
       case .inlineShell: commandID == nil ? "New Inline Shell Script" : "Edit Inline Shell Script"
-      case .selectionTemplate: "Edit Disabled Selection Template"
+      case .shellTemplate: "Edit Disabled Shell Template"
+      case .fileInterpreter: "Edit Disabled Interpreter Script"
       case .executable: commandID == nil ? "New Executable File" : "Edit Executable File"
       case let .system(command): commandID == nil ? "New \(command.name) Command" : "Edit \(command.name)"
       case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
@@ -208,7 +215,8 @@ extension DetailSplit.CommandsSection {
 
     private func validInput(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .inlineAppleScript, .inlineJXA, .inlineShell, .compiledAppleScriptPath, .executable, .selectionTemplate:
+      case .inlineAppleScript, .inlineJXA, .inlineShell, .compiledAppleScriptPath, .executable, .shellTemplate,
+           .fileInterpreter:
         validScriptSource(kind)
       case let .system(command): systemCommand(command) != nil
       case .inputSource: inputSources.contains { $0.id == inputSourceID }
@@ -230,8 +238,10 @@ extension DetailSplit.CommandsSection {
       case .inlineAppleScript: ConfigurationFile.isValidInlineAppleScriptSource(input)
       case .inlineJXA: ConfigurationFile.isValidInlineJXASource(input)
       case .inlineShell: ConfigurationFile.isValidLiteralInlineShellSource(input)
-      case .selectionTemplate:
-        ConfigurationFile.isValidSelectionTemplateEdit(input)
+      case let .fileInterpreter(disabledStep):
+        ConfigurationFile.isFileInterpreterSource(input, disabledStep: disabledStep)
+      case .shellTemplate:
+        ConfigurationFile.isValidShellTemplateEdit(input)
       case .compiledAppleScriptPath: ConfigurationFile.isValidAppleScriptPath(input)
       case .executable:
         Command.Script.isAbsoluteExecutablePath(input) && ConfigurationFile.isValidLiteralInlineShellSource(input)
@@ -325,7 +335,7 @@ extension DetailSplit.CommandsSection {
         try await configuration.saveAppleScriptPath(draft.revision, commandID: draft.commandID, path: input)
       case .inlineJXA:
         try await configuration.saveInlineJXA(draft.revision, commandID: draft.commandID, source: input)
-      case .inlineShell, .selectionTemplate:
+      case .inlineShell, .shellTemplate, .fileInterpreter:
         try await configuration.saveShell(draft.revision, commandID: draft.commandID, source: input, executable: false)
       case .executable:
         try await configuration.saveShell(draft.revision, commandID: draft.commandID, source: input, executable: true)

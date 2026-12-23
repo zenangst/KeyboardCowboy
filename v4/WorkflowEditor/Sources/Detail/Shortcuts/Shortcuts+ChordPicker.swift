@@ -13,6 +13,7 @@ extension DetailSplit {
     let layout: KeyCodeSystem.Layout?
     @Binding var keyCode: UInt16?
     @Binding var modifiers: Set<EditorShortcutBadge.Modifier>
+    var allowsModifiers = true
 
     var content: some View {
       Picker(title, selection: $keyCode) {
@@ -24,9 +25,11 @@ extension DetailSplit {
           Text(EditorShortcutBadge.keyName(key, layout: layout)).tag(Optional(key))
         }
       }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: \.modifierGap) { modifierKeys }
-        VStack(alignment: .leading, spacing: \.modifierGap) { modifierKeys }
+      if allowsModifiers {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: \.modifierGap) { modifierKeys }
+          VStack(alignment: .leading, spacing: \.modifierGap) { modifierKeys }
+        }
       }
     }
 

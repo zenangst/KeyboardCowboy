@@ -2,6 +2,23 @@ import Foundation
 import Migration
 import Testing
 
+@Test func `last key templates require an explicitly disabled inline script`() throws {
+  let json = #"""
+  {"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"echo $LAST_KEY\r\n"}},
+  "meta":{"id":"s","name":"Event","enabled":false,"notification":"bezel"}}}
+  """#
+  let data = Data(json.utf8)
+  #expect(try V3ShellCommand.convert(data) == nil)
+  let script = try #require(try V3ShellCommand.disabledLastKeyTemplate(data))
+  #expect(script.shellExecution == .lastKeyTemplate && script.source == .inline("echo $LAST_KEY\r\n"))
+  #expect(!script.meta.isEnabled && script.meta.notification != nil)
+  for (from, to) in [("false", "true"), ("inline", "path"), ("LAST_KEY", "LAST_KEY_CODE"),
+                     ("LAST_KEY", "SELECTED_TEXT"), ("notification", "unknown")] {
+    let invalid = Data(json.replacingOccurrences(of: from, with: to).utf8)
+    #expect(try V3ShellCommand.disabledLastKeyTemplate(invalid) == nil)
+  }
+}
+
 @Test func `selection substitution is disabled-only and never a literal shell`() throws {
   let json = #"""
   {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"printf '$SELECTED_TEXT'\r\n"}},
@@ -14,9 +31,11 @@ import Testing
   #expect(script.meta.delay == 12 && script.meta.variableName == "output")
   #expect(script.source == .inline("printf '$SELECTED_TEXT'\r\n"))
   for (from, to) in [("false", "true"), ("inline", "path"), ("SELECTED_TEXT", "PASTEBOARD"),
-                     ("SELECTED_TEXT", "SELECTED_TEXT_SUFFIX"), ("\"delay\"", "\"unknown\"")] {
+                     ("SELECTED_TEXT", "SELECTED_TEXT_SUFFIX"), ("SELECTED_TEXT", "SELECTED_TEXT $PASTEBOARD2"),
+                     ("SELECTED_TEXT", "SELECTED_TEXT $SELECTED_TEXT_SUFFIX"), ("\"delay\"", "\"unknown\"")] {
     let invalid = Data(json.replacingOccurrences(of: from, with: to).utf8)
     #expect(try V3ShellCommand.disabledSelectionTemplate(invalid) == nil)
+    #expect(try V3ShellCommand.convert(invalid) == nil)
   }
 }
 

@@ -156,6 +156,8 @@ extension InlineShellApprovalTests {
     #"{"inline":{"_0":" "}}"#,
     #"{"inline":{"_0":"before\u0000after"}}"#,
     #"{"inline":{"_0":"printf '$SELECTED_TEXT'"}}"#,
+    #"{"inline":{"_0":"printf '$SELECTED_TEXT_SUFFIX'"}}"#,
+    #"{"inline":{"_0":"printf '\\$PASTEBOARD2'"}}"#,
     #"{"inline":{"_0":"printf '\\$PASTEBOARD'"}}"#,
     #"{"inline":{"_0":"printf '$LAST_KEY_CODE'"}}"#,
     ##"{"inline":{"_0":"#!/usr/bin/osascript -l JavaScript\nno-op"}}"##,

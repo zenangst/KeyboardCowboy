@@ -7,6 +7,16 @@ import KeyboardTriggers
 import KeyCodeSystem
 import Migration
 
+private extension Command.KeyboardSequence {
+  // Historical route reviews bind the ordered output and notification, not the editor's nested IDs.
+  var reviewedPlayback: Self {
+    guard let playback = layoutPlayback, playback.keys.contains(where: { $0.shortcutID != nil }) else { return self }
+
+    let keys = playback.keys.map { LayoutPlayback.Key(label: $0.label, modifiers: $0.modifiers) }
+    return .init(layoutPlayback: .init(keys: keys, iterations: playback.iterations), meta: meta)
+  }
+}
+
 extension ConfigurationDocument.CommandRow {
   var keyboardReviewSource: String? {
     if let legacyPayload { return legacyPayload.source }
@@ -296,7 +306,7 @@ extension ConfigurationDocument.Workflow {
         .flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid,
         allowReturn || ![kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(code)) else { return nil }
     }
-    return sequence
+    return sequence.reviewedPlayback
   }
 
   private static func archivedPlayback(
@@ -312,7 +322,7 @@ extension ConfigurationDocument.Workflow {
           sequence.meta.notification == nil || !row.id.isEmpty else { return nil }
 
     switch row.content {
-    case let .keyboardSequence(current) where current == sequence: break
+    case let .keyboardSequence(current) where current == sequence || current == sequence.reviewedPlayback: break
     case .unsupported
       where sequence.meta.notification != nil && row.id == sequence.meta.id: break
     default: return nil

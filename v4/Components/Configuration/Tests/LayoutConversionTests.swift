@@ -1,5 +1,6 @@
 @testable import Configuration
 import Foundation
+import KeyboardTriggers
 import KeyCodeSystem
 import Testing
 
@@ -163,4 +164,56 @@ func `converted playback keeps the disabled sibling and original command`(archiv
   let preview = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
   #expect(preview.staged == nil && preview.scopedAlternative == nil)
   #expect(preview.blockers.contains("Only a scoped native menu or reviewed key playback can be converted."))
+}
+
+@Test func `typed bindings convert one shortcut and reject unsupported bindings`() async throws {
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let json = """
+  [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["org.example.App"]},
+    "workflows":[{"id":"w","name":"Menu","execution":"concurrent","commands":[{"menuBarCommand":{
+      "meta":{"enabled":true,"id":"menu","name":""},"tokens":[{"menuItem":{"name":"View"}},{"menuItem":{"name":"Show"}}]
+    }}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[\
+    {"key":"¨","id":"preserved","modifiers":["r@"]}]}}}]}]}]
+  """
+  try Data(json.utf8).write(to: url)
+  var file = try #require((await ConfigurationWriter.prepareLegacyImport(from: url)).document.file)
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+  let sourceID = "com.apple.keylayout.Swedish"
+  let source = try await KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
+  let target = try await KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  file = try file.withholdingIncompleteWorkflows(layout: target)
+  let preview = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  let staged = try #require(preview.staged)
+  let approved = try await ConfigurationWriter
+    .prepareActivationApproval(in: ConfigurationReader.parse(staged.encoded()))
+  let converted = try #require(approved.document.file?.workflow(at: address).keyboardBinding)
+  #expect(converted.shortcuts == [.init(key: "¨", id: "preserved", modifiers: [.rightCommand])])
+  #expect(approved.document.file?.approvedImportedKeyboardRoutes(layout: target)["w"]?.keys.first?.code == 30)
+  #expect(try staged.workflow(at: address).trigger == nil)
+
+  for archived in [false, true] {
+    var reserved = file
+    reserved.configurations[0].groups[0].shortcutReservations = [.init(
+      id: "held", position: 0, isEnabled: true,
+      trigger: archived ? .init(#"{"keyboardShortcuts":{"shortcuts":[{"key":"]","modifiers":["r@"]}]}}"#) : nil,
+      keyboardBinding: archived ? nil : .init(shortcuts: [.init(key: "]", modifiers: [.rightCommand])]),
+      generatedModifiers: nil,
+    )]
+    let conflict = try reserved.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+    #expect(conflict.staged == nil && conflict.scopedAlternative == nil)
+    #expect(conflict.blockers.contains("Conflict: Group — Reserved shortcut"))
+  }
+
+  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
+    shortcuts: [.init(key: "¨", modifiers: [.rightCommand]), .init(key: "a")],
+  )
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardShortcut) {
+    try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  }
+  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
+    shortcuts: [.init(key: "¨", modifiers: [.rightCommand])], allowRepeat: true, leaderKey: true,
+  )
+  let flags = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  #expect(flags.staged == nil)
 }

@@ -37,6 +37,17 @@ private let fixture = URL(filePath: #filePath)
   #expect(workflow.commands[0].legacyPayload == nil && workflow.commands[0].kind == "repeatLastWorkflow")
   #expect(workflow.commands[0].content.commandMetadata?.name == "Edited")
 
+  var published = try native.withholdingIncompleteWorkflows(layout: layout)
+  #expect(published.reviewedOriginalBindings.first?.workflowID == original.workflowID)
+  for generated in [false, true] {
+    published.configurations[0].groups[0].shortcutReservations = [.init(
+      id: "reserved", position: 1, isEnabled: true, trigger: nil,
+      keyboardBinding: .init(shortcuts: [.init(key: ".", modifiers: generated ? nil : [.function])]),
+      generatedModifiers: generated ? [.function] : nil,
+    )]
+    #expect(published.reviewedOriginalBindings.isEmpty)
+  }
+
   var unknown = row
   unknown.legacyPayload = .init(#"""
   {"builtInCommand":{"kind":{"repeatLastWorkflow":{"extra":true}},"meta":{"id":"r","name":"Original","enabled":true}}}

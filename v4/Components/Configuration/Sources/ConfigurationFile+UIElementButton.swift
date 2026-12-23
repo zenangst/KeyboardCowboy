@@ -116,6 +116,20 @@ extension ConfigurationDocument.Workflow {
     return true
   }
 
+  var importedMenuScriptButtons: [ConfigurationDocument.CommandRow]? {
+    guard isEnabled, execution == "serial", !hasExplicitActivation, commands.count == 4,
+          Set(commands.map(\.id)).count == 4, commands[0].isEnabled == false, commands[0].isHandoffMenu,
+          commands[1].isEnabled == false, let button = commands[1].migratedButton(),
+          let match = button.editableUIElementButton, match.role == .button, match.property == .description,
+          commands[2].isEffectivelyEnabled, commands[2].isHandoffMenu,
+          commands[3].isEffectivelyEnabled, commands[3].pinnedShell?.shellExecution == .shell,
+          executionSupport.literalInlineShellCommandIDsRequiringApproval == [commands[3].id] else { return nil }
+
+    var rows = commands
+    rows[1] = button
+    return rows
+  }
+
   var migratedUIElements: [ConfigurationDocument.CommandRow]? {
     if commands.count == 1, execution == "concurrent", let row = commands.first?.migratedButtonPredicate {
       return [row]

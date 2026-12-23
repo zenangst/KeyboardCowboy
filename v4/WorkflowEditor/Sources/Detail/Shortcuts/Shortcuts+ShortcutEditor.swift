@@ -23,7 +23,7 @@ extension DetailSplit {
     var content: some View {
       let canEdit = configuration.canEditKeyboardShortcut
       let selectedModifiers = EditorShortcutBadge.modifiers.filter { modifiers.contains($0) }
-      let issue: String? = if canEdit, let keyCode {
+      let issue: String? = if canEdit, draft.bindingLength == nil, let keyCode {
         configuration.keyboardShortcutIssue(draft, keyCode: keyCode, modifiers: selectedModifiers, layout: layout)
       } else {
         nil

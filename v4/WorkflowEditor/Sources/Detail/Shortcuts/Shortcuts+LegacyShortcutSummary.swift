@@ -19,6 +19,18 @@ enum LegacyShortcutSummary: Equatable {
   private typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
 
   init?(workflow: ConfigurationDocument.Workflow) {
+    if let binding = workflow.keyboardBinding {
+      guard (1 ... 16).contains(binding.shortcuts.count) else {
+        self = .unavailable
+        return
+      }
+
+      let labels = binding.shortcuts.compactMap {
+        Self.chordLabel(key: $0.key, tokens: $0.modifiers?.map(\.rawValue) ?? [])
+      }
+      self = labels.count == binding.shortcuts.count ? .chords(labels) : .unavailable
+      return
+    }
     let trigger = Self.json(workflow.trigger) as? [String: Any]
     let payload = trigger?["keyboardShortcuts"] ?? Self.json(workflow.keyboardShortcuts)
     guard !(payload is NSNull), payload != nil || workflow.keyboardShortcuts != nil else { return nil }
@@ -41,14 +53,18 @@ enum LegacyShortcutSummary: Equatable {
   }
 
   private static func chordLabel(_ chord: [String: Any]) -> [String]? {
-    guard let key = chord["key"] as? String, key.utf8.count <= 32,
+    let rawModifiers = chord["modifiers"]
+    let tokens = rawModifiers == nil || rawModifiers is NSNull ? [] : rawModifiers as? [String]
+    guard let key = chord["key"] as? String, let tokens else { return nil }
+
+    return chordLabel(key: key, tokens: tokens)
+  }
+
+  private static func chordLabel(key: String, tokens: [String]) -> [String]? {
+    guard tokens.count <= 10, key.utf8.count <= 32,
           key == " " || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           key.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
     else { return nil }
-
-    let rawModifiers = chord["modifiers"]
-    let tokens = rawModifiers == nil || rawModifiers is NSNull ? [] : rawModifiers as? [String]
-    guard let tokens, tokens.count <= 10 else { return nil }
 
     let modifiers = tokens.compactMap(Key.Modifier.init(rawValue:))
     guard modifiers.count == tokens.count, Set(modifiers).count == modifiers.count else { return nil }

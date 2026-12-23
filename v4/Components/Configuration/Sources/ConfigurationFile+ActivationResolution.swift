@@ -160,8 +160,8 @@ public extension ConfigurationFile {
   }
 
   internal var explicitActivationWorkflows: [ConfigurationDocument.Workflow] {
-    let groups = configurations.filter { $0.userModes == nil }.flatMap(\.groups)
-    return groups.filter { $0.isEnabled && $0.userModes == nil && $0.applicationRule?.isValid == true }
+    let groups = configurations.filter { !$0.hasUserModes }.flatMap(\.groups)
+    return groups.filter { $0.isEnabled && !$0.hasUserModes && $0.applicationRule?.isValid == true }
       .flatMap(\.workflows)
       .filter { $0.isEnabled && !$0.id.isEmpty }
   }
@@ -170,10 +170,10 @@ public extension ConfigurationFile {
     // shortcut: Only a single v3 import with no group rules or memberships is supported until their semantics
     // are implemented.
     guard configurations.count == 1, let configuration = configurations.first,
-          configuration.userModes != nil else { return [] }
+          configuration.hasUserModes else { return [] }
 
     return configuration.groups
-      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil }
+      .filter { $0.isEnabled && !$0.hasApplicationScope && !$0.hasUserModes }
       .flatMap(\.workflows)
       .filter { workflow in
         workflow.isEnabled && !workflow.id.isEmpty
@@ -343,7 +343,8 @@ public extension ConfigurationFile {
     // A mode definition does not scope a group that has no mode rule.
     if configurations.count == 1, let configuration = configurations.first, configuration.legacyFields == nil {
       for group in configuration.groups {
-        guard group.isEnabled, group.rule == nil, group.userModes == nil, group.legacyFields == nil else { continue }
+        guard group.isEnabled, !group.hasApplicationScope, !group.hasUserModes, group.legacyFields == nil
+        else { continue }
 
         for workflow in group.workflows where workflow.isEnabled && !workflow.id.isEmpty {
           guard !workflow.commands.contains(where: \.hasConflictingIdentity),

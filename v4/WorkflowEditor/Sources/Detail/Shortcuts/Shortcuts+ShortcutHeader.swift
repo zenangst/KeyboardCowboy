@@ -8,6 +8,7 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
 
     let workflow: ConfigurationDocument.Workflow
+    let bindingChords: [ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord]?
     let layout: KeyCodeSystem.Layout?
     let hasDraft: Bool
     let canClear: Bool
@@ -17,7 +18,8 @@ extension DetailSplit {
     var content: some View {
       HStack {
         Label("Keyboard Shortcut", systemImage: "keyboard")
-        let saved = workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
+        let isTypedBinding = bindingChords != nil
+        let saved = isTypedBinding || workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
         let status = configuration.keyboardShortcutStatus(for: workflow)
         if saved || status != nil {
           InfoButton(
@@ -31,13 +33,20 @@ extension DetailSplit {
           EditorShortcutBadge(activation: activation, layout: layout)
         } else if workflow.keyboardSequenceActivation != nil {
           Text("Chord Chain").foregroundStyle(.secondary)
+        } else if isTypedBinding {
+          Text(
+            (bindingChords?.count ?? 0) > 1 ? "Chord Chain" :
+              workflow.editableBindingChords == nil ? "Unreviewed Binding" : "Reviewed Binding",
+          )
+          .foregroundStyle(.secondary)
         } else if workflow.importedKeyboardRoute != nil || workflow.reviewedOriginalKeyCode != nil {
           Text("Original v3 Shortcut").foregroundStyle(.secondary)
         } else {
           Text("None").foregroundStyle(.secondary)
         }
-        if !hasDraft, canClear || configuration.canEditKeyboardShortcut {
-          let title: LocalizedStringKey = if canClear || workflow.keyboardActivation != nil {
+        if !hasDraft, (bindingChords?.count ?? 0) <= 1,
+           canClear || configuration.canEditKeyboardShortcut {
+          let title: LocalizedStringKey = if isTypedBinding || canClear || workflow.keyboardActivation != nil {
             "Edit Shortcut…"
           } else if workflow.needsConsumingPeekShortcut {
             "Add Peek Shortcut…"
@@ -46,8 +55,9 @@ extension DetailSplit {
           }
           Button(title) { edit(false) }
         }
-        if !hasDraft, canClearSequence || configuration.canEditKeyboardSequence {
-          let title = canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
+        if !hasDraft, (bindingChords?.count ?? 0) != 1,
+           canClearSequence || configuration.canEditKeyboardSequence {
+          let title = isTypedBinding || canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
           Button(title) { edit(true) }
         }
       }

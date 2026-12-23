@@ -136,7 +136,7 @@ extension LegacyKeyboardMigrationTests {
       #expect(ordinary["script"] == nil)
       let index = try #require(rules.firstIndex { $0.workflowID == "script" })
       #expect(!rules[index].isAvailable)
-      rules[index] = KeyboardActivation.sharedShellRule(rules[index], binding: route)
+      rules[index] = route.sharedShellRule(rules[index])
       #expect(!rules[index].allowRepeat && rules[index].requiresOwnedPrefix)
       for (bundle, owner, script) in [
         (scope, true, true),

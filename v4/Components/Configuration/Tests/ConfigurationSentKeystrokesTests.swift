@@ -15,6 +15,31 @@ private let metadata = Command.Metadata(
   delay: 125, id: "playback", name: "Playback", notification: .capsule, variableName: "result",
 )
 
+@Test func `notified source edit preserves nested name and ID separately from row and metadata`() async throws {
+  let source = #"""
+  [{"id":"config","name":"C","groups":[{"id":"group","name":"G","workflows":[
+  {"id":"workflow","name":"W","disabled":true,"execution":"serial","commands":[
+  {"keyboardCommand":{"kind":{"inputSource":{"command":{"id":"inner","name":"e\u0301 ","inputSourceId":"old"}}},
+  "meta":{"id":"step","name":"Outer","enabled":true,"notification":"capsule"}}}]}]}]}]
+  """#
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let draft = try await Writer.prepareLegacyImport(from: url)
+  var file = try #require(draft.document.file)
+  try file.editWorkflow(at: address) { $0.preventsManualExecution = true }
+  try file.setInputSource(at: address, commandID: "step", inputSourceID: "new")
+  let saved = try #require(ConfigurationReader.parse(file.encoded()).file)
+  let workflow = try saved.workflow(at: address)
+  let row = workflow.commands[0]
+  guard case let .inputSource(command) = row.content else { Issue.record("Missing source"); return }
+
+  #expect(command.sourceCommandID == "inner" && command.sourceName?.utf8.elementsEqual("e\u{301} ".utf8) == true)
+  #expect(command.inputSourceID == "new" && command.meta.name == "Outer" && command.meta.notification == .capsule)
+  #expect(row.legacyPayload == nil && row.name == "Outer" && row.id == "step" && row.isEffectivelyEnabled)
+  #expect(!workflow.isEnabled && !workflow.hasOnlyRepeatableCommands && !workflow.executionSupport.isRunnable)
+}
+
 @Test(arguments: ["↩", "⌅"], [true, false])
 @MainActor func `a reviewed repeating playback cannot authorize a submission edit`(
   label: String, modifiedFirst: Bool,

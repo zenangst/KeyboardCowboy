@@ -5,6 +5,25 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @Test func `edited direct single migrates as shell without pinning its new bytes`() throws {
+    let old = "/usr/bin/printf original"
+    let source = "/bin/sh /fixture/toggle.sh"
+    let payload = LegacyJSON(Fixture.legacyPayload.replacingOccurrences(of: Fixture.source, with: old))
+    var script = try #require(ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload))
+    script.source = .inline(source)
+    let row = ConfigurationDocument.CommandRow(
+      id: "first", name: "Shell", isEnabled: true, kind: "scriptCommand",
+      content: .script(script), legacyPayload: payload, inlineShellRevision: UUID(),
+    )
+    let migrated = try #require(row.migratedNativeCommand(rows: [row]))
+    #expect(migrated.legacyPayload == nil && migrated.inlineShellRevision == row.inlineShellRevision)
+    #expect(migrated.nativeShell?.source == .inline(source) && migrated.nativeShell?.shellExecution == .shell)
+    #expect(migrated.pinnedShell == nil && migrated.keyboardScriptDigest != nil)
+    let native = try #require(migrated.nativeShell)
+    #expect(migrated.editedInlineShell(native, source: old).shellExecution == .direct)
+    #expect(row.migratedNativeCommand(rows: [row, row]) == nil)
+  }
+
   @Test(arguments: [true, false])
   func `only already projected opaque shells acquire a native revision`(_ projected: Bool) async throws {
     let fixture = try Fixture()

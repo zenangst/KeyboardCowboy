@@ -106,6 +106,9 @@ extension EditorConfiguration {
   }
 
   func keyboardShortcutStatus(for workflow: ConfigurationDocument.Workflow) -> ShortcutStatus? {
+    if workflow.editableBindingChords != nil {
+      return document?.file?.requiresActivationReview == true ? .pendingReview : nil
+    }
     if workflow.keyboardModeActivation != nil || workflow.keyboardActivation?.modeID != nil {
       return .readOnly
     }

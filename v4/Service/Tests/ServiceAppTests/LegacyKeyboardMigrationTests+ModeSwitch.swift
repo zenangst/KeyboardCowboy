@@ -15,6 +15,7 @@ import WorkflowRuntime
 extension LegacyKeyboardMigrationTests {
   @Test(arguments: [
     "fresh", "opaque", "upgraded", "repeat", "same", "missing", "duplicate", "enabled", "last", "serial", "unknown",
+    "fish",
   ])
   func `reviewed mode switch uses session IDs and later untimed owners`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
@@ -30,6 +31,7 @@ extension LegacyKeyboardMigrationTests {
       #expect(commands[1].editableUserMode?.action == .disable && commands[1].editableUserMode?.modeID == "b")
     }
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    if scenario == "fish" { file = try file.withholdingIncompleteWorkflows(layout: layout) }
     if scenario == "opaque" || scenario == "upgraded" {
       let saved = file.configurations[0].groups[0].workflows[1].commands[0]
       file.configurations[0].groups[0].workflows[1].commands[0] = .init(
@@ -53,7 +55,7 @@ extension LegacyKeyboardMigrationTests {
       .document
     file = try #require(approved.file)
     let route = file.approvedImportedKeyboardRoutes(layout: layout)["switch"]
-    guard ["fresh", "opaque", "upgraded"].contains(scenario) else {
+    guard ["fresh", "opaque", "upgraded", "fish"].contains(scenario) else {
       #expect(route == nil)
       return
     }
@@ -71,16 +73,16 @@ extension LegacyKeyboardMigrationTests {
     """#
   }
 
-  private func modeSwitchSource(
-    branch: String,
-    scenario: String,
-  ) -> String {
+  private func modeSwitchSource(branch: String, scenario: String) -> String {
     let action = modeToggle(scenario)
     let disable = #"""
     {"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":{"id":"\#(scenario == "same" ? "a" : "b")",\#
     "name":"Second","isEnabled":false}}},"meta":{"id":"off","enabled":true,"name":"Off"}}}
     """#
-    let disabled = #"{"futureCommand":{"meta":{"id":"extra","name":"Other","enabled":\#(scenario == "enabled")}}}"#
+    let disabled = scenario == "fish" ? #"""
+    {"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"#!/opt/homebrew/bin/fish\necho $value"}},
+    "meta":{"id":"extra","name":"Other","enabled":false}}}
+    """# : #"{"futureCommand":{"meta":{"id":"extra","name":"Other","enabled":\#(scenario == "enabled")}}}"#
     let change = row(
       "switch",
       branch + #"{"key":"s"}"#,

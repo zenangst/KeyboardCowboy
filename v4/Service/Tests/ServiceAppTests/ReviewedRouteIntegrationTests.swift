@@ -12,8 +12,8 @@ import Testing
 @MainActor
 struct ReviewedRouteIntegrationTests {
   @Test(arguments: [
-    "first",
-    "second",
+    "first", "native first", "native partial", "native stale", "native keyboard changed",
+    "second", "native second", "native revoked",
     "partial",
     "revoked",
     "duplicate",
@@ -25,18 +25,18 @@ struct ReviewedRouteIntegrationTests {
     "keyboard changed",
     "miss",
   ])
-  func `isolated Shortcut family needs every grant and exact physical strokes`(scenario: String) async throws {
+  func `isolated Shortcut family needs every grant and exact physical strokes`(fixture: String) async throws {
+    let scenario = String(fixture.dropFirst(fixture.hasPrefix("native ") ? 7 : 0))
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     try location.prepareForObservation()
     defer { try? FileManager.default.removeItem(at: home) }
     let targets = [UUID(), UUID()]
-    let (document, reviews) = try await reviewShortcutFamily(
-      home: home,
-      location: location,
-      targets: targets,
-      scenario: scenario,
+    var (document, reviews) = try await reviewShortcutFamily(
+      home: home, location: location, targets: targets, scenario: scenario,
     )
+    let original = reviews.first?.binding?.keys.last?.code
+    if fixture != scenario { (document, reviews) = try await rekeyNativeFamily(document, location: location) }
     if ["duplicate", "single", "mixed", "timed"].contains(scenario) {
       #expect(reviews.isEmpty)
       return
@@ -59,11 +59,7 @@ struct ReviewedRouteIntegrationTests {
     defer { keyboard.stop(); keyboard.stopRemapping(); runner.stop() }
     runner.loadConfiguration(document)
     bindShortcut(keyboard, document: document, location: location, runner: runner)
-    let (selected, runs) = try deliverShortcutFamily(
-      reviews: reviews,
-      tap: tap,
-      scenario: scenario,
-    )
+    let (selected, runs) = try deliverShortcutFamily(reviews: reviews, tap: tap, scenario: scenario, original: original)
     let deadline = ContinuousClock.now + .seconds(2)
     while runs, calls.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
     #expect(calls == (runs ? [targets[selected]] : []))
@@ -138,15 +134,17 @@ struct ReviewedRouteIntegrationTests {
     reviews: [InlineShellApproval.Review],
     tap: MachPortSystem.EventTap.Context,
     scenario: String,
+    original: UInt16?,
   ) throws -> (Int, Bool) {
     let selected = scenario == "second" ? 1 : 0
     let keys = try #require(reviews[selected].binding?.keys)
     let ownsRoot = !["wrong side", "partial", "revoked"].contains(scenario)
     let runs = ["first", "second"].contains(scenario)
+    let leaf = scenario == "stale" ? try #require(original) : nil
     for (i, key) in keys.enumerated() {
       let event = try #require(CGEvent(
         keyboardEventSource: nil,
-        virtualKey: i == 1 && scenario == "miss" ? 0 : key.code,
+        virtualKey: i == 0 ? key.code : leaf ?? (scenario == "miss" ? 0 : key.code),
         keyDown: true,
       ))
       event.flags = i == 0 && scenario == "wrong side" ? KeyboardTriggers.Modifier.leftShift
@@ -252,7 +250,7 @@ extension ReviewedRouteIntegrationTests {
       _ = file.approvedImportedKeyboardRoutes(layout: layout) { rules.append($0) }
       let index = try #require(rules.firstIndex { $0.workflowID == "leaf" })
       let binding = try #require(review.binding)
-      rules[index] = KeyboardActivation.sharedShellRule(rules[index], binding: binding, requiresOwner: true)
+      rules[index] = binding.sharedShellRule(rules[index], requiresOwner: true)
       var session = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
       let blocked = session.receiveDecision(
         rules[index].signature,

@@ -50,7 +50,12 @@ func `right click chains reserve their trigger without publishing an executable 
   #expect(workflow.commands.map(\.id) == (pointer ? ["source", "left", "first", "second", "a", "b"] :
       ["open", "keys", "right", "item", "finish"]))
   let archived = workflow.commands.filter { $0.legacyPayload != nil }
-  #expect(archived.map(\.id) == (pointer ? ["source", "a", "b"] : ["item"]))
+  #expect(archived.map(\.id) == (pointer ? ["a", "b"] : ["item"]))
+  if pointer {
+    let source = try #require(workflow.commands[0].editableUIElementButton)
+    #expect(source.predicateID == "p" && source.value == "Source" && source.meta.delay == 0)
+    #expect(source.role == .wildcard && source.property == .description)
+  }
   #expect(archived.allSatisfy { $0.migratedButton() != nil })
   #expect(workflow.migratedUIElements == nil && !file.executionSupport(for: workflow).isRunnable)
   var projected = workflow
@@ -59,12 +64,57 @@ func `right click chains reserve their trigger without publishing an executable 
   #expect(!projected.executionSupport.isRunnable && !projected.hasPinnedUIChain)
   #expect(file.incompleteMigrationWorkflowIDs == ["w"])
   let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  if pointer { try await verifyStoredPrefix(file, layout: layout) }
+  try verifyNativeHandoffRefusal(file, projected, layout: layout)
   let plan = try ConfigurationWriter.NativePublication(importing: draft, layout: layout)
   let published = try #require(plan.document.file)
   let group = published.configurations[0].groups[0]
   #expect(group.workflows.isEmpty && published.requiresActivationReview)
   let claim = try #require(group.shortcutReservations?.first)
-  #expect(claim.id == "w" && claim.isEnabled == pointer && claim.trigger.source == workflow.trigger?.source)
+  #expect(claim.id == "w" && claim.isEnabled == pointer && claim.trigger == nil)
+  #expect(claim.keyboardBinding?.shortcuts == [.init(key: "a", modifiers: [.leftCommand]), .init(key: "b")])
   #expect(plan.report.workflows.first?.commandIDs == workflow.commands.map(\.id))
   #expect(plan.report.workflows.first?.withheld == true)
+  #expect(plan.report.workflows.first?.blockingCommandIDs == (pointer ? ["a", "b"] : ["item"]))
+}
+
+private func verifyStoredPrefix(_ file: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup) async throws {
+  var stored = file
+  let archive = #"""
+  {"uiElementCommand":{"meta":{"id":"source","enabled":true,"name":"","delay":0},"predicates":[
+  {"id":"p","kind":"*","compare":{"equals":{}},"properties":["description"],"value":"e\u0301 "}]}}
+  """#
+  stored.configurations[0].groups[0].workflows[0].commands[0] = .init(
+    id: "source", name: "Edited", isEnabled: true, kind: "uiElementCommand",
+    content: .unsupported, legacyPayload: .init(archive),
+  )
+  let data = try await ConfigurationWriter.prepareNativeUpgrade(stored.encoded(), layout: layout)
+  let upgraded = try JSONDecoder().decode(ConfigurationFile.self, from: data)
+  let first = upgraded.configurations[0].groups[0].workflows[0].commands[0]
+  #expect(first.name == "Edited" && first.editableUIElementButton?.predicateID == "p")
+  #expect(first.editableUIElementButton?.value.utf8.elementsEqual("e\u{301} ".utf8) == true)
+  #expect(upgraded.incompleteMigrationWorkflowIDs == ["w"])
+}
+
+private func verifyNativeHandoffRefusal(
+  _ file: ConfigurationFile, _ projected: ConfigurationDocument.Workflow, layout: KeyCodeSystem.Layout.ShortcutLookup,
+) throws {
+  var native = file
+  native.configurations[0].groups[0].workflows = [projected]
+  #expect(native.incompleteMigrationWorkflowIDs == ["w"])
+  let pending = try native.withholdingIncompleteWorkflows(layout: layout)
+  let group = pending.configurations[0].groups[0]
+  #expect(group.workflows.isEmpty && group.shortcutReservations?.map(\.id) == ["w"])
+  var bypass = pending
+  var row = projected
+  row.trigger = nil
+  row.keyboardBinding = group.shortcutReservations?.first?.keyboardBinding
+  bypass.configurations[0].groups[0].shortcutReservations = nil
+  bypass.configurations[0].groups[0].workflows = [row]
+  #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(bypass.encoded()) }
+  bypass.configurations[0].groups[0].workflows[0].commands.removeAll {
+    if case let .mouse(mouse) = $0.content, case .rightClick = mouse.kind { return true }
+    return false
+  }
+  #expect(try ConfigurationReader.parse(bypass.encoded()).file != nil)
 }

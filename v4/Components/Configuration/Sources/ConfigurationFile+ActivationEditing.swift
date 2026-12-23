@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import KeyCodeSystem
 
 extension ConfigurationFile {
   // Validate conflicts as if the group were enabled, but never save the preview's enablement.
@@ -15,16 +16,16 @@ extension ConfigurationFile {
   }
 
   private var unscopedWorkflowsWithModes: [ConfigurationDocument.Workflow] {
-    configurations.filter { $0.userModes != nil && $0.legacyFields == nil }
+    configurations.filter { $0.hasUserModes && $0.legacyFields == nil }
       .flatMap(\.groups)
-      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil && $0.legacyFields == nil }
+      .filter { $0.isEnabled && !$0.hasApplicationScope && !$0.hasUserModes && $0.legacyFields == nil }
       .flatMap(\.workflows)
       .filter { $0.isEnabled && !$0.id.isEmpty }
   }
 
   // A mode catalog does not put a newly authored workflow in a mode.
   private func isNativeKeyboardTarget(_ row: ConfigurationDocument.Workflow) -> Bool {
-    schemaVersion == Self.nativeVersion && row.trigger == nil && row.keyboardShortcuts == nil &&
+    schemaVersion == Self.nativeVersion && !row.hasTrigger && row.keyboardShortcuts == nil &&
       row.legacyFields == nil && row.metadata == nil && row.keyboardModeActivation == nil &&
       row.importedKeyboardRoute == nil && row.reviewedOriginalKeyCode == nil &&
       row.reviewedQuoteLayerTap == nil && row.reviewedLayoutConversion == nil &&
@@ -96,8 +97,9 @@ public extension ConfigurationFile {
   mutating func setKeyboardShortcut(
     at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
     modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+    layout: KeyCodeSystem.Layout.ShortcutLookup? = nil,
   ) throws {
-    let conflicts = try applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers)
+    let conflicts = try applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers, layout: layout)
     guard conflicts.isEmpty else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
   }
 
@@ -105,14 +107,16 @@ public extension ConfigurationFile {
   func keyboardShortcutConflicts(
     at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
     modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+    layout: KeyCodeSystem.Layout.ShortcutLookup? = nil,
   ) throws -> Set<String> {
     var preview = self
-    return try preview.applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers)
+    return try preview.applyKeyboardShortcut(at: address, keyCode: keyCode, modifiers: modifiers, layout: layout)
   }
 
   private mutating func applyKeyboardShortcut(
     at address: ConfigurationWriter.WorkflowAddress, keyCode: UInt16,
     modifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+    layout: KeyCodeSystem.Layout.ShortcutLookup?,
   ) throws -> Set<String> {
     let preview = try shortcutPreview(at: address)
     let (workflow, isImported) = try preview.keyboardShortcutTarget(at: address)
@@ -148,6 +152,7 @@ public extension ConfigurationFile {
       return try preview.competingClaims(for: address.workflowID)
     }
 
+    try preview.checkReservedRoot(root, layout: layout)
     var edited = preview
     try edited.editWorkflow(at: address) { $0.keyboardActivation = chord }
     let claims = try edited.competingClaims(for: address.workflowID)
@@ -247,7 +252,8 @@ public extension ConfigurationFile {
   }
 
   mutating func clearKeyboardSequence(at address: ConfigurationWriter.WorkflowAddress) throws {
-    guard canClearKeyboardSequence(at: address) else { throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence }
+    guard canClearKeyboardSequence(at: address), try workflow(at: address).keyboardBinding == nil
+    else { throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence }
 
     try editWorkflow(at: address) { $0.keyboardSequenceActivation = nil }
     requiresActivationReview = true
@@ -256,6 +262,7 @@ public extension ConfigurationFile {
   mutating func setKeyboardSequence(
     at address: ConfigurationWriter.WorkflowAddress,
     sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
+    layout: KeyCodeSystem.Layout.ShortcutLookup? = nil,
   ) throws {
     let preview = try shortcutPreview(at: address)
     try preview.validateSequenceTarget(at: address)
@@ -284,7 +291,25 @@ public extension ConfigurationFile {
        original.sequence.minimumHoldMilliseconds == sequence.minimumHoldMilliseconds,
        (original.sequence.allowRepeat == true) == (sequence.allowRepeat == true) { return }
 
-    try editWorkflow(at: address) { $0.keyboardSequenceActivation = sequence }
+    let row = try workflow(at: address)
+    if row.keyboardBinding == nil, let first = sequence.chords.first {
+      try preview.checkReservedRoot(.init(
+        code: first.keyCode, modifiers: first.modifiers, bundle: sequence.bundleIdentifier, acceptsFnAlias: false,
+      ), layout: layout)
+    }
+    if row.keyboardBinding != nil, let saved = row.keyboardSequenceActivation, saved.heldLeader == true {
+      guard sequence.heldLeader == true, sequence.bundleIdentifier == saved.bundleIdentifier else {
+        throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence
+      }
+
+      if saved.chords.map(\.keyCode) != sequence.chords.map(\.keyCode) ||
+        saved.chords.map(\.modifiers) != sequence.chords.map(\.modifiers) {
+        guard let layout else { throw ConfigurationWriter.SaveError.unsupportedKeyboardSequence }
+
+        try synchronizeHeldPath(at: address, row: row, candidate: &edited, layout: layout)
+      }
+    }
+    try editWorkflow(at: address) { $0 = try edited.workflow(at: address) }
     requiresActivationReview = true
   }
 }

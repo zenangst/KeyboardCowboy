@@ -126,7 +126,13 @@ func `missing native mode withholds even disabled rows and callers`(_ enabled: B
     id: "foreign", name: "Foreign", groups: [],
     userModes: .init(#"[{"id":"work","name":"Work","isEnabled":false}]"#),
   ))
-  #expect(file.incompleteMigrationWorkflowIDs == ["workflow", "caller"])
+  let withheld = file.incompleteMigrationWorkflowIDs
+  #expect(withheld == ["workflow", "caller"])
+  let modes = try #require(file.legacyUserModeIDs[userModeAddress.configurationID])
+  let blockers = file.configurations[0].groups[0].workflows.map {
+    $0.blockingCommandIDs(modeIDs: modes, counts: file.workflowIDCounts, withheld: withheld)
+  }
+  #expect(blockers == [[id], ["call"]])
   file.schemaVersion = ConfigurationFile.nativeVersion
   let bytes = try file.encoded()
   #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(bytes) }
@@ -178,6 +184,48 @@ func `missing native mode withholds even disabled rows and callers`(_ enabled: B
   let row = try #require(ConfigurationReader.parse(upgraded).file?.workflow(at: address).commands.first)
   #expect(row.editableUserMode?.action == .enable && row.editableUserMode?.modeID == "shared")
   #expect(row.legacyPayload == nil)
+}
+
+@Test func `archived mode previews never authorize lossy conversion or ambiguous membership`() throws {
+  let future = LegacyJSON(#"[{"id":"work","name":"Work","isEnabled":true,"future":1}]"#)
+  #expect(UserModeDefinition.archived(future)?.first?.id == "work")
+  #expect(UserModeDefinition.exact(future) == nil)
+  let file = try #require(userModeSnapshot().file)
+  var group = file.configurations[0].groups[0]
+  for source in [
+    future.source,
+    #"[{"id":"work","id":"work","name":"Work","isEnabled":true}]"#,
+    #"[{"id":"work","name":"Work","isEnabled":1}]"#,
+    #"[{"id":"work","name":"A","isEnabled":true},{"id":"work","name":"B","isEnabled":false}]"#,
+    #"[{"id":" work","name":"Work","isEnabled":true}]"#,
+  ] {
+    group.userModes = LegacyJSON(source)
+    #expect(UserModeDefinition.exact(group.userModes) == nil)
+    #expect(group.hasUserModes && !group.originalKeyboardScope.supported)
+    #expect(file.singleLegacyMode(group, configurationID: "config") == nil)
+  }
+}
+
+@MainActor @Test func `native mode membership preserves scope and never selects by name`() throws {
+  let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  var file = try #require(userModeSnapshot().file)
+  file.configurations[0].groups[0].userModes = .init(#"[{"id":"work","name":"Other","isEnabled":false}]"#)
+  let published = try file.withholdingIncompleteWorkflows(layout: layout)
+  var saved = try #require(ConfigurationReader.parse(published.encoded()).file)
+  let config = saved.configurations[0]
+  let group = config.groups[0]
+  #expect(config.userModes == nil && config.hasUserModes && group.userModes == nil && group.hasUserModes)
+  #expect(config.modeDefinitions?.map(\.isEnabled) == [true, false])
+  #expect(group.modeMemberships?.first?.isEnabled == false && !group.originalKeyboardScope.supported)
+  #expect(saved.singleLegacyMode(group, configurationID: config.id) == "work")
+  #expect(saved.userModeOptions(configurationID: config.id).map(\.name) == ["Work", "Personal"])
+  saved.configurations[0].modeDefinitions = [.init(id: "foreign", name: "Other", isEnabled: true)]
+  #expect(saved.singleLegacyMode(group, configurationID: config.id) == nil)
+  saved.configurations[0].groups[0].userModes = .init("[]")
+  #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(saved.encoded()) }
+  saved = published
+  saved.schemaVersion = 1
+  #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(saved.encoded()) }
 }
 
 private func userModeSnapshot(assigned: Bool = false) throws -> ConfigurationDocument {

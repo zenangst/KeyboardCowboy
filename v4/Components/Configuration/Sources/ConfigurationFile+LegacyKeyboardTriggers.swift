@@ -61,17 +61,17 @@ public extension ConfigurationFile {
     var owners: [KeyboardTriggers.Signature: [String]] = [:]
     var view = self
     for (g, group) in configuration.groups.enumerated() {
-      guard group.isEnabled, group.rule == nil, group.userModes != nil,
+      guard group.isEnabled, !group.hasApplicationScope, group.hasUserModes,
             let mode = singleLegacyMode(group, configurationID: configuration.id),
             configuration.preferredImportedKeyboardGroupIDs?.contains(group.id) != true else { continue }
 
       for (w, row) in group.workflows.enumerated() where row.isEnabled && row.importedKeyboardRoute == nil {
-        guard !row.id.isEmpty, counts[row.id] == 1, let trigger = row.trigger, row.legacyFields == nil,
+        guard !row.id.isEmpty, counts[row.id] == 1, row.hasTrigger, row.legacyFields == nil,
               row.keyboardActivation == nil, row.keyboardSequenceActivation == nil,
               row.keyboardModeActivation == nil, row.reviewedOriginalKeyCode == nil,
               row.reviewedLayoutConversion == nil,
               !row.commands.contains(where: \.mayCreateWorkspaceBindings),
-              let shortcut = trigger.singleShortcut(for: .inactiveModeFallback),
+              let shortcut = row.inactiveModeFallbackShortcut,
               let root = compiler.signature(for: shortcut), candidates.values.contains(root) else { continue }
 
         owners[root, default: []].append(mode)
@@ -96,7 +96,7 @@ public extension ConfigurationFile {
     in configuration: ConfigurationDocument.Configuration, approved: [String: ImportedKeyboardRoute],
   ) -> [String: KeyboardTriggers.Signature] {
     var candidates: [String: KeyboardTriggers.Signature] = [:]
-    for row in configuration.groups.filter({ $0.isEnabled && $0.userModes == nil }).flatMap(\.workflows) {
+    for row in configuration.groups.filter({ $0.isEnabled && !$0.hasUserModes }).flatMap(\.workflows) {
       guard row.isEnabled, !row.commands.contains(where: \.hasConflictingIdentity), approved[row.id] == nil,
             let route = row.importedKeyboardRoute, route.keys.count == 1,
             route.claimsSharedPrefix != true, route.leaderKey != true, route.dispatchesRepeat != true,
@@ -115,7 +115,7 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
     layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
   ) -> String? {
-    guard let workflow = try? workflow(at: address), workflow.isEnabled, workflow.trigger != nil,
+    guard let workflow = try? workflow(at: address), workflow.isEnabled, workflow.hasTrigger,
           workflow.execution == "serial", workflow.importedKeyboardRoute == nil,
           let group = configurations.first(where: { $0.id == address.configurationID })?
             .groups
@@ -130,9 +130,7 @@ public extension ConfigurationFile {
           insertion.mode == .instant, insertion.actions.isEmpty, insertion.input.hasPrefix("$"),
           let source = rows[0].legacyPayload?.source, let data = source.data(using: .utf8),
           ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let archive = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let script = archive["scriptCommand"] as? [String: Any], let meta = script["meta"] as? [String: Any],
-          let variable = meta["variableName"] as? String, !variable.isEmpty,
+          let variable = V3CommandEnvelope.scriptOutputName(data),
           insertion.input == "$" + variable else { return nil }
 
     let peers = group.workflows.filter { peer in
@@ -189,6 +187,19 @@ public extension ConfigurationFile {
   }
 }
 
+private extension ConfigurationDocument.Workflow {
+  var inactiveModeFallbackShortcut: KeyboardTriggers.SavedShortcut? {
+    if let binding = keyboardBinding {
+      guard binding.shortcuts.count == 1, binding.holdDuration == nil,
+            binding.keepLastPartialMatch == nil, binding.leaderKey == nil
+      else { return nil }
+
+      return binding.savedShortcuts.first
+    }
+    return trigger?.singleShortcut(for: .inactiveModeFallback)
+  }
+}
+
 extension ConfigurationFile {
   struct WorkflowRoot {
     let signature: KeyboardTriggers.Signature
@@ -215,8 +226,12 @@ extension ConfigurationFile {
            .contains(bundle) == true ||
            (!route.allowedBundles.isEmpty && !route.allowedBundles.contains(bundle)) { return false }
       if route.replacement != nil, root.functionKeyFallbacks.contains(signature) { return true }
-      return root.flags == signature
-        .flags || (acceptsFnAlias && root.flags == (signature.flags | CGEventFlags.maskSecondaryFn.rawValue))
+      return matches(root)
+    }
+
+    func matches(_ root: KeyboardTriggers.Signature) -> Bool {
+      root.keyCode == signature.keyCode && (root.flags == signature.flags ||
+        (acceptsFnAlias && root.flags == (signature.flags | CGEventFlags.maskSecondaryFn.rawValue)))
     }
   }
 

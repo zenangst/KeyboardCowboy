@@ -4,24 +4,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
-
-struct SlotTrigger: Decodable {
-  struct Keys: Decodable {
-    let shortcuts: [KeyboardTriggers.SavedShortcut]
-
-    init(from decoder: Decoder) throws {
-      struct Fields: Decodable { let shortcuts: [KeyboardTriggers.SavedShortcut] }
-      let value = try decoder.singleValueContainer()
-      if let list = try? value.decode([KeyboardTriggers.SavedShortcut].self) {
-        shortcuts = list
-      } else {
-        shortcuts = try value.decode(Fields.self).shortcuts
-      }
-    }
-  }
-
-  let keyboardShortcuts: Keys?
-}
+import Migration
 
 public extension ConfigurationFile {
   struct MacroCommand: Hashable, Sendable {
@@ -131,7 +114,7 @@ public extension ConfigurationFile {
     }
     guard matches.count == 1, let (group, row) = matches.first, group.isEnabled, row.isEnabled,
           !row.supportsMacroSlotPreview,
-          group.userModes == nil, row.keyboardModeActivation == nil,
+          !group.hasUserModes, row.keyboardModeActivation == nil,
           row.importedKeyboardRoute?.matchesScope(bundle) != false else { return nil }
 
     let scope = group.originalKeyboardScope
@@ -242,6 +225,9 @@ public extension ConfigurationFile {
           add(position(index, route.keys.count))
         }
       }
+      if let binding = row.keyboardBinding {
+        inspect(binding.savedShortcuts, row: row, unresolved: &unresolved, add: add)
+      }
       for (wrapped, source) in [(true, row.trigger), (false, row.keyboardShortcuts)] {
         guard let source else { continue }
 
@@ -250,12 +236,8 @@ public extension ConfigurationFile {
         else { unresolved.insert(row.id); continue }
 
         do {
-          let decoder = JSONDecoder()
-          let keys = try wrapped ? decoder.decode(SlotTrigger.self, from: data).keyboardShortcuts : decoder.decode(
-            SlotTrigger.Keys.self,
-            from: data,
-          )
-          guard let shortcuts = keys?.shortcuts else { continue }
+          let shape: V3KeyboardBinding.Preview = wrapped ? .slotTrigger : .slotField
+          guard let shortcuts = try V3KeyboardBinding.preview(data, as: shape) else { continue }
 
           inspect(shortcuts, row: row, unresolved: &unresolved, add: add)
         } catch { unresolved.insert(row.id) }

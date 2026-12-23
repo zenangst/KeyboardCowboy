@@ -53,8 +53,8 @@ func `private native session edits a disposable copy but cannot activate it`() a
   let groups = try #require(original.configurations.first?.groups)
   let index = try #require(groups.firstIndex { !$0.workflows.isEmpty })
   let workflows = groups.flatMap(\.workflows)
-  #expect(workflows.count == 1370)
-  #expect(workflows.flatMap(\.commands).count == 1926)
+  #expect(workflows.count == 1371)
+  #expect(workflows.flatMap(\.commands).count == 1929)
   let edit = try await ConfigurationWriter.prepareEdit(in: original) {
     $0.configurations[0].groups[index].workflows[0].name = "Private session"
   }

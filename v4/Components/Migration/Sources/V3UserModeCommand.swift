@@ -7,13 +7,23 @@ public struct V3UserModeCommand: Sendable {
   public let metadata: Command.Metadata
 
   public static func convert(_ bytes: Data, modeIDs: Set<String>) throws -> Self? {
+    try decode(bytes, accepting: modeIDs.contains)
+  }
+
+  public static func isMissingDisabledExit(_ bytes: Data, commandID: String, modeIDs: Set<String>) throws -> Bool {
+    guard let saved = try decode(bytes, accepting: { !$0.isEmpty && !modeIDs.contains($0) }) else { return false }
+
+    return saved.action == "disable" && saved.metadata.id == commandID && !saved.metadata.isEnabled
+  }
+
+  private static func decode(_ bytes: Data, accepting: (String) -> Bool) throws -> Self? {
     guard let envelope = try JSONSerialization.jsonObject(with: bytes) as? [String: Any], envelope.count == 1,
           let fields = envelope["builtInCommand"] as? [String: Any], fields.count == 2,
           let kind = fields["kind"] as? [String: Any], kind.count == 1,
           let command = kind["userMode"] as? [String: Any], command.count == 2,
           let action = command["action"] as? String, ["enable", "disable", "toggle"].contains(action),
           let mode = command["mode"] as? [String: Any], mode.count == 3,
-          let id = mode["id"] as? String, modeIDs.contains(id), mode["name"] is String,
+          let id = mode["id"] as? String, accepting(id), mode["name"] is String,
           let enabled = mode["isEnabled"] as? NSNumber, CFGetTypeID(enabled) == CFBooleanGetTypeID(),
           var meta = fields["meta"] as? [String: Any] else { return nil }
 

@@ -22,7 +22,7 @@ public extension ConfigurationDocument.CommandRow {
   var editableUserMode: (action: UserModeAction, modeID: String)? {
     guard kind == "userMode", legacyPayload == nil, !id.isEmpty, !hasConflictingIdentity,
           case let .userMode(action, modeID, metadata) = content,
-          LegacyUserModeDefinition.isValidID(modeID), metadata.supportsSavedStatusOutput else { return nil }
+          UserModeDefinition.isValidID(modeID), metadata.supportsSavedStatusOutput else { return nil }
 
     return (action, modeID)
   }

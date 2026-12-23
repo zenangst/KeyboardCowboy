@@ -6,6 +6,20 @@ import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
 
+extension ConfigurationDocument.Workflow {
+  func guardedPeek(at index: Int, layout: KeyCodeSystem.Layout.ShortcutLookup) -> ConfigurationDocument.CommandRow? {
+    let row = commands[index]
+    guard case .unsupported = row.content, row.kind == "applicationCommand",
+          !hasExplicitActivation, row.migrationReview == nil, row.inlineShellRevision == nil,
+          row.keyboardScriptDigest == nil, Set(commands.map(\.id)).count == commands.count,
+          let plan = GuardedApplicationLaunch.plan(self, layout: layout),
+          plan.apps.count == 1, let command = plan.apps.first, command.action == .peek,
+          command.meta.id == row.id else { return nil }
+
+    return .init(id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .application(command))
+  }
+}
+
 /// Registration identifies a wrapper, not a running instance or permission to launch it.
 public struct GuardedApplicationLaunch: Equatable {
   private static let safariHost = "com.apple.Safari.WebApp"
@@ -285,10 +299,8 @@ public struct GuardedApplicationLaunch: Equatable {
     case let .application(command):
       return row.matchesSavedApplication(command) ? command : nil
     case .unsupported where allowsOpaquePeek:
-      guard let source = row.legacyPayload?.source,
-            let command = try? JSONDecoder()
-              .decode([String: Command.Application].self, from: Data(source.utf8))["applicationCommand"],
-            command.action == .peek, row.matchesSavedApplication(command) else { return nil }
+      guard let command = row.archivedCommand("applicationCommand", as: Command.Application.self),
+            command.action == .peek else { return nil }
 
       return command
     default: return nil

@@ -4,9 +4,10 @@ import Foundation
 import KeyCodeSystem
 import Testing
 
-@Test func `legacy keyboard import preserves the fixed key and remains manual`() async throws {
+@Test(arguments: [true, false])
+func `legacy keyboard import preserves the fixed key and remains manual`(_ identified: Bool) async throws {
   let enabled = legacyKeyboardCommand(
-    keys: #"[{"key":"↩","modifiers":null}]"#,
+    keys: identified ? #"[{"id":"inner","key":"↩"}]"# : #"[{"key":"↩","modifiers":null}]"#,
     meta: #"{"id":"return","name":"Send Return","enabled":true,"delay":42.5,"notification":"bezel"}"#,
   )
   let disabled = legacyKeyboardCommand(
@@ -41,10 +42,12 @@ import Testing
   #expect(workflow.commands.compactMap(\.editableKeyboardSequence).count == 2)
   #expect(try Data(contentsOf: url) == data)
 
-  checkFixedKey(&file, workflow: workflow)
+  checkFixedKey(&file, workflow: workflow, identified: identified)
 }
 
-private func checkFixedKey(_ file: inout ConfigurationFile, workflow: ConfigurationDocument.Workflow) {
+private func checkFixedKey(
+  _ file: inout ConfigurationFile, workflow: ConfigurationDocument.Workflow, identified: Bool,
+) {
   guard case let .steps(steps) = file.executionSupport(for: workflow),
         case let .keyboardSequence(sequence) = steps.first,
         case let .keyboardSequence(disabledSequence) = workflow.commands[1].content,
@@ -55,7 +58,7 @@ private func checkFixedKey(_ file: inout ConfigurationFile, workflow: Configurat
   }
 
   #expect(steps.count == 1)
-  #expect(sequence.keys == [.init(keyCode: UInt16(kVK_Return))])
+  #expect(sequence.keys == [.init(keyCode: UInt16(kVK_Return), modifiers: nil, shortcutID: identified ? "inner" : nil)])
   #expect(sequence.meta.id == "return" && sequence.meta.name == "Send Return")
   #expect(sequence.meta.isEnabled && sequence.meta.delay == 42.5)
   #expect(sequence.meta.notification?.displayValue == "Notification")

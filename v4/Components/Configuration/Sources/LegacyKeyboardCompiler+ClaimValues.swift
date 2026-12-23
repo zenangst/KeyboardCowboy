@@ -20,19 +20,17 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
 
   func resolveControlDelay() -> Int? {
     guard root.workflowSignature.flags == CGEventFlags.maskControl.rawValue, root.keyCode <= 50,
-          scope.supported, scope.bundle != nil, scope.claims.count == 1, envelope.count == 1, let fields,
-          Set(fields.keys).isSubset(of: ["shortcuts", "holdDuration", "allowRepeat", "keepLastPartialMatch"]),
-          ["allowRepeat", "keepLastPartialMatch"]
-            .allSatisfy({ key in
-              fields[key].map { CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() } ?? true }),
+          scope.supported, scope.bundle != nil, scope.claims.count == 1, source.keyboardOnly, let options,
+          options.present.isSubset(of: [.holdDuration, .allowRepeat, .keepLastPartialMatch]),
+          options.validRepeat, options.validPartialMatch,
           signatures.count == shortcuts.count, (2 ... 3).contains(signatures.count),
           !signatures.dropFirst().contains(root),
-          raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }) else { return nil }
+          source.knownChords else { return nil }
 
-    if fields["keepLastPartialMatch"] as? Bool == true {
-      guard signatures.count == 2, sameModifiers, fields["allowRepeat"] as? Bool == false else { return nil }
+    if options.keepLastPartialMatch == true {
+      guard signatures.count == 2, sameModifiers, options.allowRepeat == false else { return nil }
     }
-    if fields["holdDuration"] == nil { return 0 }
+    if !options.present.contains(.holdDuration) { return 0 }
     guard let delay = workflow.legacyLeaderDelay, delay > 0 else { return nil }
 
     return delay
@@ -42,7 +40,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
     guard (controlDelay ?? 0) > 0, signatures.count == 2, shortcuts[1].modifiers.isEmpty,
           KeyCodeSystem.keypad.contains(Int(signatures[1].keyCode)),
           signatures[1].keyCode != kVK_ANSI_KeypadEnter,
-          fields?["keepLastPartialMatch"] == nil, workflow.commands.count == 1,
+          options?.present.contains(.keepLastPartialMatch) != true, workflow.commands.count == 1,
           case let .text(command) = workflow.commands[0].content,
           case let .insertText(insertion) = command.kind,
           insertion.mode == .instant,
@@ -65,28 +63,24 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
 
   func enabledLeaf() -> ConfigurationDocument.Workflow {
     var leafBinding = workflow
-    if group.rule == nil,
+    if !group.hasApplicationScope,
        plainFunctionPath { leafBinding.commands = workflow.commands.filter(\.isEffectivelyEnabled) }
     return leafBinding
   }
 
   func isBulkLeaf() -> Bool {
-    if functionLeaf, plainFunctionPath, fields?["allowRepeat"] as? Bool == false,
+    if functionLeaf, plainFunctionPath, options?.allowRepeat == false,
        case .windowSystem = leafBinding.commands[0].content { true } else { false }
   }
 
   func resolveModeSwitch() -> ImportedKeyboardRoute.ModeSwitch? {
-    guard group.rule == nil, group.userModes == nil,
+    guard !group.hasApplicationScope, !group.hasUserModes,
           group.legacyFields == nil, plainFunctionPath,
           signatures.count == 3,
           Set(signatures.map(\.keyCode)).count == 3,
           workflow.commands.first?.kind == "builtInCommand" || workflow.commands.first?.kind == "userMode",
-          let fields, Set(fields.keys) == [
-            "shortcuts",
-            "allowRepeat",
-            "holdDuration",
-          ], fields["allowRepeat"] as? Bool == false,
-          let hold = fields["holdDuration"] as? Double,
+          let options, options.present == [.allowRepeat, .holdDuration], options.allowRepeat == false,
+          let hold = options.holdDuration,
           (workflow.legacyLeaderDelay ?? 0) > 0,
           let ids = owner.file.legacyUserModeIDs[owner.configuration.id] else { return nil }
 
@@ -97,21 +91,22 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
     let playback = (ordinaryScopedChord || timedPlayback) && !shortcuts[0].modifiers.isEmpty
       ? workflow.originalMultiKeyPlayback(
         layout: owner.layout,
-        allowNotification: ordinaryScopedChord && fields?["allowRepeat"] as? Bool == false,
+        allowNotification: ordinaryScopedChord && options?.allowRepeat == false,
       ) : nil
     // v3 checks all rows for direct rebinding, but plays only enabled rows in the runner.
     guard ordinaryChord, !shortcuts[0].modifiers.isEmpty,
-          group.rule == nil || (ordinaryScopedChord && scope.claims.count == 1 && workflow.commands.count == 2 &&
+          !group.hasApplicationScope || (ordinaryScopedChord && scope.claims.count == 1 &&
+            workflow.commands.count == 2 &&
             workflow.commands[0].id != workflow.commands[1].id &&
             workflow.commands.contains { $0.kind == "menuBarCommand" && !$0.isEffectivelyEnabled }),
-          fields?["allowRepeat"] as? Bool != false, workflow.commands.count > 1 else { return playback }
+          options?.allowRepeat != false, workflow.commands.count > 1 else { return playback }
 
     var enabled = workflow
     enabled.commands = workflow.commands.filter(\.isEffectivelyEnabled)
     guard let sequence = enabled.originalGeneratedKeyboardSequence(layout: owner.layout, allowReturn: false),
           sequence.meta.id == enabled.commands.first?.id, let keys = sequence.layoutPlayback?.keys,
           keys.count == 1, !keys[0].modifiers.isEmpty,
-          group.rule == nil || enabled.originalReplacement(layout: owner.layout, allowFixed: false) != nil
+          !group.hasApplicationScope || enabled.originalReplacement(layout: owner.layout, allowFixed: false) != nil
     else { return playback }
 
     return sequence
@@ -119,7 +114,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
 
   private var filtersDisabledKeys: Bool {
     ordinaryScopedChord && scope.claims.count == 1 && !shortcuts[0].modifiers.isEmpty &&
-      fields?["allowRepeat"] as? Bool != false && workflow.commands.count > 1 &&
+      options?.allowRepeat != false && workflow.commands.count > 1 &&
       workflow.commands.allSatisfy(\.isKeyboardClaim)
   }
 }

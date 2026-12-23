@@ -43,29 +43,6 @@ extension KeyboardActivation {
   typealias ApprovedRoutes = [String: ConfigurationFile.ImportedKeyboardRoute]
   typealias ModeActivation = (LegacyUserModeState.Key, Bool) -> UUID?
   typealias RunInactive = @MainActor (String, NSRunningApplication, UUID) async -> Void
-  static func sharedShellRule(
-    _ rule: KeyboardTriggers.Rule,
-    binding: ConfigurationFile.ImportedKeyboardRoute,
-    requiresOwner: Bool = false,
-  ) -> KeyboardTriggers.Rule {
-    guard !rule.isAvailable, binding.claimsSharedPrefix == true,
-          rule.holdDuration == binding.prefixHoldMilliseconds.map({ .milliseconds($0) }),
-          rule.allowedBundleIdentifiers == Set(binding.allowedBundles),
-          rule.disallowedBundleIdentifiers == Set(binding.excludedBundleIdentifiers ?? []),
-          rule.signature == binding.keys.first?.signature,
-          rule.continuation == binding.keys.dropFirst().map(\.signature) else { return rule }
-
-    return .init(
-      workflowID: rule.workflowID,
-      signature: rule.signature,
-      allowedBundleIdentifiers: rule.allowedBundleIdentifiers,
-      disallowedBundleIdentifiers: rule.disallowedBundleIdentifiers,
-      continuation: rule.continuation,
-      allowRepeat: false,
-      holdDuration: rule.holdDuration,
-      requiresOwnedPrefix: requiresOwner || !rule.allowedBundleIdentifiers.isEmpty,
-    )
-  }
 
   func replace(
     from document: ConfigurationDocument?, activeModeID: String?,

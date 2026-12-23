@@ -26,6 +26,15 @@ extension DetailSplit {
     @State private var returnFocus: FocusTarget?
     @FocusState var keyboardFocus: FocusTarget?
     @State var removal: Removal?
+    @State private var shellReview: EditorConfiguration.ShellReviewDraft?
+
+    func reviewPermissions(_ revision: EditorConfiguration.RenameDraft, commandID: String) {
+      shellReview = configuration.shellReviewDraft(revision, commandID: commandID)
+      if shellReview == nil { error = "This saved command does not have an eligible review." }
+    }
+
+    var showingShellReview: Bool { shellReview != nil }
+
     @State private var notificationDraft: (
       revision: EditorConfiguration.RenameDraft,
       action: ConfigurationFile.NotificationAction,
@@ -122,6 +131,7 @@ extension DetailSplit {
           editor(draft, isStale: false)
         }
       }
+      .sheet(item: $shellReview) { ShellReviewSheet(draft: $0) }
       .onChange(of: matchesRevision) { _, matches in
         if matches == false, let draft, !configuration.matches(draft.revision) {
           requiresReview = true

@@ -161,7 +161,7 @@ extension MixedScriptTests {
   ) throws {
     var rules = rules
     let index = try #require(rules.firstIndex { $0.workflowID == "w" })
-    let rule = KeyboardActivation.sharedShellRule(rules[index], binding: binding)
+    let rule = binding.sharedShellRule(rules[index])
     #expect(rule.requiresOwnedPrefix && !rule.allowRepeat && rule.holdDuration == .milliseconds(57))
     rules[index] = rule
     let first = binding.keys[0].signature

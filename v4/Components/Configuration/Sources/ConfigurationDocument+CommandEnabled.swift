@@ -10,6 +10,10 @@ public extension ConfigurationDocument.CommandRow {
   var isEffectivelyEnabled: Bool {
     isEnabled != false && content.commandMetadata?.isEnabled != false
   }
+
+  internal var requiresDisabledWorkflow: Bool {
+    isDisabledCustomPoint || (requiresFileInterpreter && content.commandMetadata?.isEnabled != false)
+  }
 }
 
 extension ConfigurationDocument.CommandRow.Content {

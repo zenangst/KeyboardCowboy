@@ -149,19 +149,25 @@ public extension ConfigurationFile {
     }
     guard staged == expected else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
+    try Self.validateSharedPath(route, id: workflow.id, family: family)
+    return copy
+  }
+
+  internal static func validateSharedPath(
+    _ route: ImportedKeyboardRoute, id: String, family: [KeyboardTriggers.Rule],
+  ) throws {
     if route.claimsSharedPrefix == true {
+      let path = route.keys.map(\.signature)
       let matcher = KeyboardTriggers.Matcher(rules: family)
       var scopes: [String?] = route.allowedBundles
       if scopes.isEmpty {
         let named = Set(family.flatMap { $0.allowedBundleIdentifiers.union($0.disallowedBundleIdentifiers) })
         scopes = [nil] + named.filter(route.matchesScope)
       }
-      guard scopes.allSatisfy({ matcher.canReach(workflow.id, path: path, frontmostBundleIdentifier: $0) }) else {
+      guard scopes.allSatisfy({ matcher.canReach(id, path: path, frontmostBundleIdentifier: $0) }) else {
         throw ConfigurationWriter.SaveError.keyboardShortcutConflict
       }
     }
-
-    return copy
   }
 
   /// Explain a failed individual preview only when both separate reviews succeed in order.

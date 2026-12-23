@@ -10,7 +10,7 @@ extension ConfigurationWriter {
   ) async throws -> Data {
     var file = try JSONDecoder().decode(ConfigurationFile.self, from: source)
     guard file.schemaVersion == ConfigurationFile.currentVersion,
-          !file.configurations.flatMap(\.groups).contains(where: { $0.shortcutReservations != nil }),
+          file.hasValidTriggerBindings,
           try canRoundTrip(source, as: file.encoded()) else { throw SaveError.unsupportedSource }
 
     // Consult only the reader's existing exact projections. Persist a row only if conversion succeeds.
@@ -65,11 +65,24 @@ extension ConfigurationDocument.CommandRow {
     else { return nil }
 
     if kind == "scriptCommand" {
-      if let native = migratedShell ?? migratedInlineAppleScript { return native }
+      if let native = migratedShell(allowEditedSingle: rows.count == 1) ?? migratedInlineAppleScript { return native }
       if let file = migratedAppleScriptFile(standalone: rows.count == 1) { return file }
       return rows.count == 1 ? migratedInlineJXA : nil
     }
     guard inlineShellRevision == nil else { return nil }
+
+    // The initial match precedes both right clicks. Neither later menu target is proven.
+    if kind == "uiElementCommand", rows.count == 6, rows[0].id == id, Set(rows.map(\.id)).count == rows.count,
+       case let .mouse(left) = rows[1].content, case .click = left.kind,
+       case let .mouse(first) = rows[2].content, case .rightClick = first.kind,
+       case let .mouse(second) = rows[3].content, case .rightClick = second.kind,
+       rows.suffix(2).allSatisfy({
+         guard case let .uiElement(match) = $0.content else { return false }
+
+         return match.role == .wildcard && match.property == .title
+       }), case let .uiElement(match) = content, match.role == .wildcard, match.property == .description {
+      return migratedButton()
+    }
 
     return migratedAction(shortcuts: shortcuts, modeIDs: modeIDs)
   }
@@ -191,6 +204,27 @@ extension ConfigurationDocument.CommandRow {
 }
 
 extension ConfigurationFile {
+  /// Only an existing unreviewed mode-launch proposal can consume this background Peek.
+  mutating func migrateGuardedPeeks(layout: KeyCodeSystem.Layout.ShortcutLookup) {
+    guard configurations.count == 1 else { return }
+
+    lazy var proposals = legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    lazy var counts = workflowIDCounts
+    for g in configurations[0].groups.indices {
+      let group = configurations[0].groups[g]
+      guard group.hasUserModes else { continue }
+
+      for (w, workflow) in group.workflows.enumerated() {
+        guard let index = workflow.commands.lastIndex(where: \.isEffectivelyEnabled),
+              let native = workflow.guardedPeek(at: index, layout: layout),
+              counts[workflow.id] == 1, proposals[workflow.id]?.modeLaunch != nil else { continue }
+
+        configurations[0].groups[g].workflows[w].commands[index] = native
+        requiresActivationReview = true
+      }
+    }
+  }
+
   /// Explicit upgrade only. A changed snapshot is never ready to activate.
   mutating func migrateNativeCommands(layout: KeyCodeSystem.Layout.ShortcutLookup, projected: Self? = nil) {
     let before = projected ?? self

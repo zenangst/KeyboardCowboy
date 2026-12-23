@@ -71,18 +71,18 @@ public extension ConfigurationDocument.CommandRow {
   }
 
   internal func canRoundTripLegacyPayload<Payload: Codable>(
-    _ key: String, as _: Payload.Type, accepting: (Payload) -> Bool = { _ in true },
+    _ key: String, as type: Payload.Type, accepting: (Payload) -> Bool = { _ in true },
   ) -> Bool {
-    guard let legacyPayload else { return true }
+    legacyPayload == nil || archivedCommand(key, as: type).map(accepting) == true
+  }
 
-    // A decoded import may have omitted fields that the editor cannot represent.
+  internal func archivedCommand<Payload: Codable>(_ key: String, as type: Payload.Type) -> Payload? {
+    guard let legacyPayload else { return nil }
+
     let source = Data(legacyPayload.source.utf8)
-    guard let envelope = try? JSONDecoder().decode([String: Payload].self, from: source),
-          envelope.count == 1, let payload = envelope[key], accepting(payload),
-          let encoded = try? JSONEncoder().encode(envelope)
-    else { return false }
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: source) else { return nil }
 
-    return (try? ConfigurationWriter.canRoundTrip(source, as: encoded)) == true
+    return try? V3CommandEnvelope.exact(source, key: key, as: type)
   }
 }
 
@@ -90,7 +90,7 @@ extension ConfigurationDocument.Workflow {
   var hasImportedShortcutSource: Bool {
     commands.contains { row in
       if row.legacyPayload != nil { return true }
-      guard trigger != nil, !row.hasConflictingIdentity else { return false }
+      guard hasTrigger, !row.hasConflictingIdentity else { return false }
 
       return row.editableUserMode != nil || row.isPlainRepeatLast || row.systemAction != nil ||
         row.editableWindowFocus != nil || row.editableWindowTidy != nil ||

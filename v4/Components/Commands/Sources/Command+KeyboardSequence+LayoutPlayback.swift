@@ -11,12 +11,29 @@ public extension Command.KeyboardSequence {
         case function = "fn", capsLock = "⇪"
       }
 
-      public let label: String
-      public let modifiers: [Modifier]
+      public let shortcutID: String?
+      public var label: String
+      private var savedModifiers: [Modifier]?
+      public var modifiers: [Modifier] {
+        get { savedModifiers ?? [] }
+        set { savedModifiers = newValue }
+      }
 
-      public init(label: String, modifiers: [Modifier] = []) {
+      public init(label: String, modifiers: [Modifier]? = [], shortcutID: String? = nil) {
+        self.shortcutID = shortcutID
         self.label = label
-        self.modifiers = modifiers
+        savedModifiers = shortcutID == nil ? modifiers ?? [] : modifiers
+      }
+
+      private enum CodingKeys: String, CodingKey { case shortcutID, label, savedModifiers = "modifiers" }
+
+      public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        shortcutID = try fields.decodeIfPresent(String.self, forKey: .shortcutID)
+        label = try fields.decode(String.self, forKey: .label)
+        if shortcutID == nil || fields.contains(.savedModifiers) {
+          savedModifiers = try fields.decode([Modifier].self, forKey: .savedModifiers)
+        }
       }
 
       /// Only keys that can use native fixed playback without losing special-event flags.
@@ -74,7 +91,9 @@ public extension Command.KeyboardSequence {
     }
 
     public var isValid: Bool {
-      Command.KeyboardSequence.supportedLengths.contains(keys.count)
+      let ids = keys.compactMap(\.shortcutID)
+      return !ids.contains("") && Set(ids).count == ids.count
+        && Command.KeyboardSequence.supportedLengths.contains(keys.count)
         && iterations > 0 && iterations <= Command.KeyboardSequence.supportedLengths.upperBound / keys.count
         && keys.allSatisfy(\.isValid)
     }

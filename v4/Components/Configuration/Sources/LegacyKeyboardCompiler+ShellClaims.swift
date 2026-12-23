@@ -8,23 +8,17 @@ import KeyCodeSystem
 
 extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   @inline(never) func compileShellRoute() {
-    let reservedLeaf = group.rule == nil && plainFunctionPath && Set(signatures).count == signatures.count && owner
-      .installedRoots
-      .contains(root)
+    let reservedLeaf = !group.hasApplicationScope && plainFunctionPath &&
+      Set(signatures).count == signatures.count && owner.installedRoots.contains(root)
     let compiled = isCompiled(reservedLeaf)
     let isolated = isolatedShortcut()
     let shortcut = isShortcut(isolated, reservedLeaf: reservedLeaf)
-    guard !owner.file.requiresActivationReview, envelope.count == 1,
+    guard !owner.file.requiresActivationReview, source.keyboardOnly,
           compiled || shortcut || inheritedLeaf || timedShell || scopedPair ||
-          (explicitOnce && (raw.count <= 2 || group.rule == nil)),
-          (1 ... 4).contains(raw.count), signatures.count == shortcuts.count,
-          Set(raw.flatMap(\.keys)).isSubset(of: [
-            "id",
-            "key",
-            "modifiers",
-          ]),
+          (explicitOnce && (shortcuts.count <= 2 || !group.hasApplicationScope)),
+          (1 ... 4).contains(shortcuts.count), signatures.count == shortcuts.count, source.knownChords,
           scopedPair || (shortcut && isolated) ||
-          ((raw.count > 2 || shortcuts.allSatisfy { !$0.modifiers.isEmpty }) && signatures
+          ((shortcuts.count > 2 || shortcuts.allSatisfy { !$0.modifiers.isEmpty }) && signatures
             .allSatisfy { $0.keyCode <= 50 }),
           scope.supported, owner.counts[workflow.id] == 1,
           workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
@@ -36,12 +30,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           shortcut || compiled || row.legacyPayload != nil ||
           (row.keyboardScriptDigest != nil && (row.nativeShell != nil || row.originalInlineAppleScript != nil)),
           compiled || shortcut ||
-          (raw.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: owner.layout) != nil) ||
+          (shortcuts.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: owner.layout) != nil) ||
           (workflow.commands
             .count == 1 &&
             (workflow
               .execution == "serial" || timedShell || scopedPair ||
-              (raw.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row
+              (shortcuts.count > 2 && workflow.execution == "concurrent")) && row.inlineShellRevision != nil && row
             .editableLiteralInlineShell != nil &&
             workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
           (workflow.commands.count == 1 && ["serial", "concurrent"].contains(workflow.execution) && row
@@ -77,54 +71,46 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           (row.keyboardScriptDigest != nil && row.keyboardScriptDigest == ConfigurationDocument.CommandRow
             .scriptDigest(script)) else { return false }
 
-    return group.userModes == nil && group.legacyFields == nil &&
+    return !group.hasUserModes && group.legacyFields == nil &&
       (reservedLeaf ||
         (scope.bundle != nil && scope.claims.count == 1 && shortcuts.count == 1 && !shortcuts[0].modifiers
           .isEmpty)) &&
-      fields?.count == 1 && workflow.execution == "concurrent" && workflow.executionSupport.isRunnable
+      options?.present.isEmpty == true && workflow.execution == "concurrent" && workflow.executionSupport.isRunnable
   }
 
   private func isShortcut(_ isolated: Bool, reservedLeaf: Bool) -> Bool {
-    group.rule == nil && group.userModes == nil && group.legacyFields == nil &&
+    !group.hasApplicationScope && !group.hasUserModes && group.legacyFields == nil &&
       (isolated || (reservedLeaf && signatures.count == 3)) &&
-      fields
-      .map {
-        Set($0.keys)
-          .isSubset(of: ["shortcuts", "allowRepeat"]) &&
-          ($0["allowRepeat"].map { CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() } ?? true)
-      } == true &&
+      options?.present.isSubset(of: [.allowRepeat]) == true && options?.validRepeat == true &&
       workflow.execution == "concurrent" && workflow.commands.count == 1 && workflow.commands[0]
       .keyboardShortcutTarget != nil
   }
 
   /// v3 never caches repeat execution for a script. Only fill a reserved leaf, never arm a prefix.
   private var inheritedLeaf: Bool {
-    raw.count > 2 && owner.installedRoots
-      .contains(root) && (group.rule == nil || (scope.bundle != nil && raw.count == 3)) &&
-      fields?.count == 1 && fields?["shortcuts"] != nil && workflow.hasPinnedInlineShell
+    shortcuts.count > 2 && owner.installedRoots
+      .contains(root) && (!group.hasApplicationScope || (scope.bundle != nil && shortcuts.count == 3)) &&
+      options?.present.isEmpty == true && workflow.hasPinnedInlineShell
   }
 
   private var timedShell: Bool {
-    (controlDelay ?? 0) > 0 && fields?.count == 2 && shortcuts.count == 2 &&
+    (controlDelay ?? 0) > 0 && options?.present.count == 1 && shortcuts.count == 2 &&
       shortcuts[0].modifiers == shortcuts[1].modifiers && owner.installedRoots.contains(root) &&
-      group.userModes == nil && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
+      !group.hasUserModes && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
       .hasPinnedInlineShell
   }
 
   private var scopedPair: Bool {
     scope.bundle != nil && scope.claims.count == 1 && owner.installedRoots.contains(root) &&
-      shortcuts.count == 2 && fields?.count == 1 && fields?["shortcuts"] != nil && shortcuts
+      shortcuts.count == 2 && options?.present.isEmpty == true && shortcuts
       .allSatisfy { $0.modifiers == [.function] } &&
       (root.keyCode <= 50 || root.keyCode == kVK_Escape) && signatures.last
       .map { $0.keyCode <= 50 && $0 != root } == true &&
-      group.userModes == nil && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
+      !group.hasUserModes && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
       .hasPinnedInlineShell
   }
 
   private var explicitOnce: Bool {
-    guard let fields, Set(fields.keys) == ["shortcuts", "allowRepeat"],
-          let repeats = fields["allowRepeat"] else { return false }
-
-    return CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID() && repeats as? Bool == false
+    options?.present == [.allowRepeat] && options?.validRepeat == true && options?.allowRepeat == false
   }
 }

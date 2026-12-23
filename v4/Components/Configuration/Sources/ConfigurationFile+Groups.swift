@@ -101,7 +101,7 @@ public extension ConfigurationFile {
     let (configuration, index) = try groupIndices(id, in: configurationID)
     let group = configurations[configuration].groups[index]
     guard !newID.isEmpty, !configurations[configuration].groups.contains(where: { $0.id == newID }),
-          group.userModes == nil, group.legacyFields == nil
+          !group.hasUserModes, group.legacyFields == nil
     else {
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     }
@@ -111,7 +111,7 @@ public extension ConfigurationFile {
     let workflows = try group.workflows.map { try Self.workflowCopy($0, ids: ids, counts: counts) }
     configurations[configuration].groups.insert(.init(
       id: newID, name: "\(group.name) Copy", symbol: group.symbol, color: group.color,
-      isEnabled: group.isEnabled, workflows: workflows, rule: group.rule,
+      isEnabled: group.isEnabled, workflows: workflows, rule: group.rule, applicationScope: group.applicationScope,
     ), at: index + 1)
   }
 
@@ -128,7 +128,7 @@ public extension ConfigurationFile {
     guard callers.isEmpty else { throw ConfigurationWriter.SaveError.workflowReferenced(callers) }
 
     let exposesDuplicate = !ids.isDisjoint(with: edited.workflowIDCounts.keys)
-    if group.userModes != nil || group.workflows.contains(where: \.hasExplicitActivation) || exposesDuplicate {
+    if group.hasUserModes || group.workflows.contains(where: \.hasExplicitActivation) || exposesDuplicate {
       edited.requiresActivationReview = true
     }
     self = edited
@@ -172,7 +172,13 @@ public extension ConfigurationFile {
     configurations[configuration].groups[group].name = name
     configurations[configuration].groups[group].symbol = icon.symbol
     configurations[configuration].groups[group].color = icon.color
-    if scopeChanged { configurations[configuration].groups[group].applicationRule = rule }
+    if scopeChanged, let rule {
+      if schemaVersion == Self.nativeVersion, original.rule == nil {
+        configurations[configuration].groups[group].applicationScope = .init(rule, id: original.applicationScope?.id)
+      } else {
+        configurations[configuration].groups[group].applicationRule = rule
+      }
+    }
     let enabled = isEnabled ?? original.isEnabled
     configurations[configuration].groups[group].isEnabled = enabled
     if scopeChanged || enabled != original.isEnabled { requiresActivationReview = true }

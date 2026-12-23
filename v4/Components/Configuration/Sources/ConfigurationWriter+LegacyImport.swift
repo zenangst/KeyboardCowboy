@@ -149,10 +149,14 @@ extension ConfigurationWriter {
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: "userMode", content: mode,
             )
           }
-          workflows[index].commands[command] = row.migratedShell ?? row
+          workflows[index].commands[command] = row.migratedShell() ?? row
         }
-        if let buttons = workflows[index].migratedUIElements { workflows[index].commands = buttons }
+        if let buttons = workflows[index].migratedUIElements ?? workflows[index].importedMenuScriptButtons {
+          workflows[index].commands = buttons
+        }
         if let template = workflows[index].importingDisabledSelectionTemplate { workflows[index] = template }
+        let workflow = workflows[index]
+        workflows[index] = workflow.importingDisabledCommands(modeIDs: modeIDs) ?? workflow
       }
     }
 

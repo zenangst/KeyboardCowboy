@@ -63,8 +63,10 @@ public extension ConfigurationDocument.CommandRow {
 
   var editableInlineJXA: String? {
     guard !id.isEmpty, kind == "scriptCommand", legacyPayload == nil, inlineShellRevision != nil,
+          keyboardScriptDigest == nil,
           case let .script(script) = content, script.id == id, script.kind == .appleScript(variant: .jxa),
-          case let .inline(source) = script.source, ConfigurationFile.isValidInlineJXASource(source)
+          script.shellExecution == nil, case let .inline(source) = script.source,
+          ConfigurationFile.isValidInlineJXASource(source)
     else { return nil }
 
     return source

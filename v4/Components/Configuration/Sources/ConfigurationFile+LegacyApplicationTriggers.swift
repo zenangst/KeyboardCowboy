@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import Migration
 
 extension ConfigurationFile {
   mutating func migrateLegacyApplicationTriggers() {
@@ -16,7 +17,8 @@ extension ConfigurationFile {
     }
     var candidate: Candidate?
     for (groupIndex, group) in configuration.groups.enumerated() {
-      guard group.isEnabled, group.rule == nil, group.userModes == nil, group.legacyFields == nil else { continue }
+      guard group.isEnabled, !group.hasApplicationScope, !group.hasUserModes, group.legacyFields == nil
+      else { continue }
 
       for (workflowIndex, workflow) in group.workflows.enumerated() {
         guard workflow.isEnabled, !workflow.id.isEmpty, counts[workflow.id] == 1,
@@ -25,7 +27,7 @@ extension ConfigurationFile {
               let trigger = workflow.legacyApplicationTrigger,
               Self.isExactBundleID(trigger.bundle), trigger.bundle != Self.serviceBundleIdentifier else { continue }
 
-        let eligible = configuration.userModes == nil && trigger.contexts == ["frontMost"]
+        let eligible = !configuration.hasUserModes && trigger.contexts == ["frontMost"]
         let windowFocus = eligible && workflow.supportsApplicationFocus
         let companion = workflow.migratedApplicationCompanion
         guard windowFocus || companion != nil else { continue }
@@ -48,21 +50,18 @@ extension ConfigurationFile {
 
 extension ConfigurationDocument.Workflow {
   var legacyApplicationTrigger: (bundle: String, contexts: Set<String>)? {
+    if let bindings = applicationBindings {
+      guard bindings.count == 1, let binding = bindings.first, !binding.contexts.isEmpty,
+            binding.contexts.allSatisfy({ $0 == .launched || $0 == .frontMost }) else { return nil }
+
+      return (binding.application.bundleIdentifier, Set(binding.contexts.map(\.rawValue)))
+    }
     guard let trigger else { return nil }
 
     let data = Data(trigger.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-          envelope.count == 1, let entries = envelope["application"] as? [[String: Any]],
-          entries.count == 1, let entry = entries.first,
-          Set(entry.keys) == ["id", "contexts", "application"], entry["id"] is String,
-          let contexts = entry["contexts"] as? [String], !contexts.isEmpty,
-          Set(contexts).count == contexts.count, Set(contexts).isSubset(of: ["launched", "frontMost"]),
-          let app = entry["application"] as? [String: String],
-          Set(app.keys).isSubset(of: ["bundleIdentifier", "bundleName", "displayName", "path"]),
-          app["bundleName"] != nil, app["path"] != nil, let bundle = app["bundleIdentifier"] else { return nil }
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { return nil }
 
-    return (bundle, Set(contexts))
+    return try? V3ApplicationTrigger.singleActivation(from: data)
   }
 
   fileprivate var migratedApplicationCompanion: ApplicationCompanionActivation? {

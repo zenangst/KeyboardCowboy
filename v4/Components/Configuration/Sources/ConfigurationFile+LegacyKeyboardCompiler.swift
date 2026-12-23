@@ -159,7 +159,6 @@ extension ConfigurationFile {
     var reservedRoots: [WorkflowRoot] = []
     var reviewedCodes: Set<UInt16> = []
     var workspaceRootFlags: [UInt16: Set<UInt64>] = [:]
-    let decoder = JSONDecoder()
     var result: [String: ImportedKeyboardRoute] = [:]
     var overlappingMenus: [(Claim, ImportedKeyboardRoute)] = []
     struct ControlMenu {

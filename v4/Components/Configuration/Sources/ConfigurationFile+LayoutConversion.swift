@@ -124,7 +124,7 @@ extension ConfigurationFile {
 
   private func conflictBlockers(_ conflicts: Set<String>) -> [String] {
     configurations.flatMap(\.groups).flatMap { group in
-      group.workflows.filter { conflicts.contains($0.id) }.map { "Conflict: \(group.name) — \($0.name)" }
+      group.keyboardClaimRows.filter { conflicts.contains($0.id) }.map { "Conflict: \(group.name) — \($0.name)" }
     }
   }
 
@@ -254,7 +254,8 @@ extension ConfigurationFile {
         guard scope.claims.contains(bundle) || (scope.claims.contains(nil) && scope.excluded?.contains(bundle) != true)
         else { continue }
 
-        for peer in group.workflows where peer.isEnabled && peer.id != address.workflowID && peer.id != fallback?.id {
+        for peer in group.keyboardClaimRows where peer.isEnabled &&
+          peer.id != address.workflowID && peer.id != fallback?.id {
           if let key = peer.singleInput, compiler.signature(for: key) == signature { conflicts.insert(peer.id) }
         }
       }
@@ -274,7 +275,7 @@ extension ConfigurationFile {
         if let fallback = conversion.globalFallback {
           guard group.isEnabled, workflow.isEnabled, group.originalKeyboardScope.claims == [fallback.bundle],
                 let owner = configurations[0].groups.first(where: { $0.workflows.contains { $0.id == fallback.id } }),
-                owner.isEnabled, owner.rule == nil, owner.userModes == nil,
+                owner.isEnabled, !owner.hasApplicationScope, !owner.hasUserModes,
                 let global = owner.workflows.first(where: { $0.id == fallback.id }), global.isEnabled,
                 global.importedKeyboardRoute?.replacement != nil, (try? global.conversionDigest()) == fallback.digest
           else {
@@ -317,7 +318,10 @@ extension ConfigurationDocument.Workflow {
 
 private extension ConfigurationDocument.Workflow {
   var singleInput: KeyboardTriggers.SavedShortcut? {
-    trigger?.singleShortcut(for: .layoutInspection)
+    if let keyboardBinding {
+      return keyboardBinding.shortcuts.count == 1 ? keyboardBinding.savedShortcuts.first : nil
+    }
+    return trigger?.singleShortcut(for: .layoutInspection)
   }
 
   var singleOutput: Command.KeyboardSequence.LayoutPlayback.Key? {
@@ -338,12 +342,19 @@ private extension ConfigurationDocument.Workflow {
 
     var copy = self
     if !conversion.output {
-      guard originalMenuBar != nil, input.key == conversion.original, let trigger,
-            KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signature(for: input) == nil,
-            let updated = conversion.replacingKey(in: trigger, path: ["keyboardShortcuts", "shortcuts"])
-      else { return nil }
+      guard originalMenuBar != nil, input.key == conversion.original,
+            KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode).signature(for: input) == nil else { return nil }
 
-      copy.trigger = updated
+      if var binding = copy.keyboardBinding, binding.shortcuts.count == 1 {
+        binding.shortcuts[0].key = conversion.destination
+        copy.keyboardBinding = binding
+      } else {
+        guard let trigger,
+              let updated = conversion.replacingKey(in: trigger, path: ["keyboardShortcuts", "shortcuts"])
+        else { return nil }
+
+        copy.trigger = updated
+      }
     } else {
       guard let index = commands.firstIndex(where: \.isEffectivelyEnabled),
             singleOutput?.label == conversion.original, layout.keyCode(for: conversion.original) == nil,
@@ -360,9 +371,8 @@ private extension ConfigurationDocument.CommandRow {
     guard case let .keyboardSequence(saved) = content else { return nil }
 
     if isNativeKeyboardOutput, let playback = saved.layoutPlayback, playback.keys.count == 1 {
-      let key = Command.KeyboardSequence.LayoutPlayback.Key(
-        label: conversion.destination, modifiers: playback.keys[0].modifiers,
-      )
+      var key = playback.keys[0]
+      key.label = conversion.destination
       let output = Command.KeyboardSequence.LayoutPlayback(keys: [key], iterations: playback.iterations)
       return .init(
         id: id, name: name, isEnabled: isEnabled, kind: kind,

@@ -37,6 +37,15 @@ private let fixtures = URL(filePath: #filePath)
   #expect(file.incompleteMigrationWorkflowIDs == [
     "root", "parent", "partial", "missing", "a", "b", "duplicate", "ambiguous", "repeated",
   ])
+  let withheld = file.incompleteMigrationWorkflowIDs
+  let counts = file.workflowIDCounts
+  let blockers = group.workflows.map {
+    $0.blockingCommandIDs(modeIDs: nil, counts: counts, withheld: withheld)
+  }
+  #expect(blockers == [
+    ["root-0"], ["parent-0"], ["disabled"], ["missing-0"], ["a-0"], ["b-0"], [], [],
+    ["ambiguous-0"], nil, nil, ["repeated-0", "repeated-0"],
+  ])
   #expect(try file.encoded() == original)
 }
 
@@ -108,7 +117,9 @@ func `retired commands import as unsupported archives`(_ name: String, kinds: [S
     let decoded = try JSONDecoder().decode(ConfigurationFile.self, from: JSONEncoder().encode(file))
     let workflow = decoded.configurations[0].groups[0].workflows[0]
     #expect(workflow.commands.first?.retiredCommandName != nil)
-    #expect(decoded.incompleteMigrationWorkflowIDs.contains(workflow.id))
+    let withheld = decoded.incompleteMigrationWorkflowIDs
+    let blockers = workflow.blockingCommandIDs(modeIDs: nil, counts: decoded.workflowIDCounts, withheld: withheld)
+    #expect(blockers == ["command"])
     guard case .unsupported = decoded.executionSupport(for: workflow) else {
       Issue.record("Expected saved retired command to be unsupported")
       continue

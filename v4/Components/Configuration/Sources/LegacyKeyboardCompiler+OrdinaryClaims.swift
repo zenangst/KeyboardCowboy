@@ -17,21 +17,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   }
 
   private func compileHeld() {
-    guard root.flags == CGEventFlags.maskNonCoalesced.rawValue, envelope.count == 1, let fields,
-          Set(fields.keys) == [
-            "shortcuts",
-            "allowRepeat",
-            "holdDuration",
-            "keepLastPartialMatch",
-          ],
+    guard root.flags == CGEventFlags.maskNonCoalesced.rawValue, source.keyboardOnly, let options,
+          options.present == [.allowRepeat, .holdDuration, .keepLastPartialMatch],
           workflow.legacyLeaderDelay != nil,
-          let keep = fields["keepLastPartialMatch"], CFGetTypeID(keep as CFTypeRef) == CFBooleanGetTypeID(),
-          keep as? Bool == true,
-          let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(),
-          repeats as? Bool == false,
-          raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key"]) }), signatures.count == 2,
-          let leaf = signatures.last, leaf.flags == root.flags, scope.supported, group.rule == nil,
-          group.userModes == nil, owner.counts[workflow.id] == 1,
+          options.validPartialMatch, options.keepLastPartialMatch == true,
+          options.validRepeat, options.allowRepeat == false,
+          shortcuts.count == 2, source.knownChords, source.omitsModifiers, signatures.count == 2,
+          let leaf = signatures.last, leaf.flags == root.flags, scope.supported, !group.hasApplicationScope,
+          !group.hasUserModes, owner.counts[workflow.id] == 1,
           let target = workflow.originalReplacement(layout: owner.layout, allowFixed: true),
           target.flags == root.flags else { return }
 
@@ -43,10 +36,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   }
 
   private func compileNotified() -> Bool {
-    guard ordinaryChord, envelope.count == 1, fields?.count == 1, group.rule == nil, group.userModes == nil,
+    guard ordinaryChord, source.keyboardOnly, options?.present.isEmpty == true,
+          !group.hasApplicationScope, !group.hasUserModes,
           group.legacyFields == nil, owner.counts[workflow.id] == 1, !workflow.id.isEmpty,
           workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
-          Set(raw[0].keys).isSubset(of: ["id", "key", "modifiers"]),
+          source.knownChords,
           shortcuts[0].modifiers.contains(where: { $0 != .function }),
           shortcuts[0].key.hasPrefix("F"), KeyCodeSystem.specialKeys[Int(root.keyCode)] == shortcuts[0].key,
           let sequence = workflow.originalGeneratedKeyboardSequence(
@@ -72,33 +66,22 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   }
 
   private func compileTimed() -> Bool {
-    guard envelope.count == 1, let fields,
-          Set(fields.keys).isSubset(of: [
-            "shortcuts",
-            "allowRepeat",
-            "holdDuration",
-            "keepLastPartialMatch",
-          ]) ||
-          (Set(fields.keys) == ["shortcuts", "allowRepeat", "leaderKey"] &&
-            fields["leaderKey"] as? Bool == true && CFGetTypeID(fields["leaderKey"] as CFTypeRef) ==
-            CFBooleanGetTypeID()),
-          fields["keepLastPartialMatch"]
-            .map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
-          let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID(),
-          repeats as? Bool == false,
+    guard source.keyboardOnly, let options,
+          options.present.isSubset(of: [.allowRepeat, .holdDuration, .keepLastPartialMatch]) ||
+          (options.present == [.allowRepeat, .leaderKey] &&
+            options.leaderKey == true),
+          options.validPartialMatch, options.validRepeat, options.allowRepeat == false,
           scope.supported, let bundle = scope.bundle,
-          fields["leaderKey"] != nil || (scope.claims.count == 1 && (workflow.legacyLeaderDelay ?? 0) > 0),
+          options.present.contains(.leaderKey) || (scope.claims.count == 1 && (workflow.legacyLeaderDelay ?? 0) > 0),
           owner.counts[workflow.id] == 1, !workflow.id.isEmpty, workflow.applicationActivationBundleID == nil,
           workflow.applicationCompanionActivation == nil,
-          raw.count == 2, raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
+          shortcuts.count == 2, source.knownChords,
           signatures.count == 2, signatures[0].keyCode != signatures[1].keyCode,
           signatures.allSatisfy({ $0.keyCode <= 50 }),
           (timedMenu && !timedFunctionMenu) || workflow.originalOpenDestination?.literalURL?
             .scheme == "https" ||
             (
-              keyboardSequence != nil && fields["leaderKey"] == nil && fields[
-                "keepLastPartialMatch",
-              ] as? Bool ==
+              keyboardSequence != nil && !options.present.contains(.leaderKey) && options.keepLastPartialMatch ==
                 true &&
                 signatures.allSatisfy { $0.workflowSignature.flags == 0 }
             ) else { return false }
@@ -114,25 +97,23 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       bundleIdentifier: bundle,
       generatedKeyboardSequence: keyboardSequence,
       prefixHoldMilliseconds: workflow.legacyLeaderDelay,
-      leaderKey: fields["leaderKey"] as? Bool,
+      leaderKey: options.leaderKey,
     )
-    if timedMenu { owner.timedSequences[workflow.id]?.menuHoldDuration = fields["holdDuration"] as? Double }
+    if timedMenu { owner.timedSequences[workflow.id]?.menuHoldDuration = options.holdDuration }
     return true
   }
 
-  @inline(never) func ordinaryRouteFields() -> [String: Any]? {
-    guard envelope.count == 1, let fields,
-          keypadText || sheet != nil || searchKey != nil || modeSwitch != nil || Set(fields.keys).isSubset(of: [
-            "shortcuts",
-            "allowRepeat",
-          ]) ||
+  @inline(never) func ordinaryRouteFields() -> KeyboardTriggers.ClaimOptions? {
+    guard source.keyboardOnly, let options,
+          keypadText || sheet != nil || searchKey != nil || modeSwitch != nil ||
+          options.present.isSubset(of: [.allowRepeat]) ||
           passthroughMenu || (timedMenu && signatures.count == 1) || timedFunctionMenu || nestedMenu ||
           (timedPlayback && playback != nil) || timedFunctionTap || timedCycle || (timedSerial && pair != nil) ||
           (keyboardSequence == nil && sharedDestinationSequence && workflow.legacyLeaderDelay != nil &&
-            Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])) ||
+            options.present.isSubset(of: [.allowRepeat, .holdDuration])) ||
           (replacement != nil && workflow.legacyLeaderDelay != nil && scope.supported && scope.claims.count == 1 &&
-            Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"])),
-          fields["allowRepeat"].map({ CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() }) ?? true,
+            options.present.isSubset(of: [.allowRepeat, .holdDuration])),
+          options.validRepeat,
           signatures.count == shortcuts.count, (1 ... 32).contains(signatures.count),
           keypadText || signatures
             .allSatisfy({ $0.keyCode <= 50 }) || ((timedMenu || passthroughMenu) && root.keyCode == kVK_Escape) ||
@@ -140,8 +121,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
               .contains(Int(root.keyCode)) && (replacement != nil || chain != nil)) ||
             ((text != nil || sharedOutput != nil || sharedPair) && signatures.count == 2 && root
               .keyCode == kVK_Escape && signatures[1].keyCode <= 50),
-          raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-          scope.supported || (replacement != nil && scope.excluded != nil && group.userModes == nil),
+          source.knownChords,
+          scope.supported || (replacement != nil && scope.excluded != nil && !group.hasUserModes),
           scope.claims
             .count == 1 || sheet != nil || replacement != nil || savedFocus != nil || hide != nil || isMenu ||
             keyboardSequence != nil || playback != nil || sharedOutput != nil,
@@ -161,13 +142,13 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           workflow.applicationActivationBundleID == nil,
           workflow.applicationCompanionActivation == nil else { return nil }
 
-    return fields
+    return options
   }
 
-  @inline(never) func compileOrdinaryRoute(_ fields: [String: Any]) {
+  @inline(never) func compileOrdinaryRoute(_ options: KeyboardTriggers.ClaimOptions) {
     let dispatchesRepeat =
       ((replacement != nil || playback != nil || pair != nil || resize != nil || timedMenu || passthroughMenu ||
-          sharedMenuLeaf) && fields["allowRepeat"] as? Bool != false) ||
+          sharedMenuLeaf) && options.allowRepeat != false) ||
       (keyboardSequence != nil && repeatGeneratedSequence)
     route = ImportedKeyboardRoute(
       keys: zip(shortcuts, signatures).map { shortcut, signature in

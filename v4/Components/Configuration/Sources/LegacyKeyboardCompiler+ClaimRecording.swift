@@ -33,8 +33,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         .editableLiteralInlineShell != nil,
       hasScript: owner.shellOnly && workflow.commands
         .contains { $0.kind == "scriptCommand" },
-      scriptPair: group.rule == nil && incomingPath?
-        .count == 2 && fields?["allowRepeat"] as? Bool == false &&
+      scriptPair: !group.hasApplicationScope && incomingPath?
+        .count == 2 && options?.allowRepeat == false &&
         workflow.commands.count == 1 && workflow.commands.first?
         .kind == "scriptCommand",
       fixedOutput: workflow.commands.first?.fixedKeyboardOutput == true,
@@ -42,7 +42,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         nil || sheet != nil || resize != nil ||
         ((hide != nil || pair != nil || text != nil) && signatures
           .count == 1),
-      globalOpen: globalOpenSequence && fields?["holdDuration"] == nil,
+      globalOpen: globalOpenSequence && options?.present.contains(.holdDuration) != true,
       sharedDestination: sharedDestinationSequence ||
         (sharedApp && signatures.count == 2) ||
         (text != nil && signatures.count == 2),
@@ -51,29 +51,21 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         (sharedApp && signatures.count == 3),
       applicationDestination: applicationSequence && signatures
         .count == 2,
-      plainPrefix: fields.map { Set($0.keys).isSubset(of: [
-        "shortcuts",
-        "allowRepeat",
-      ]) } == true,
+      plainPrefix: options?.present.isSubset(of: [.allowRepeat]) == true,
       delayedGlobalPair: delayedGlobalPair,
       timedFunctionDelay: timedFunctionDelay,
       controlDelay: controlDelay,
-      keepsControlPrefix: fields?["keepLastPartialMatch"] as? Bool ==
-        true,
-      allowsRepeat: fields?["allowRepeat"] as? Bool != false,
-      unconditional: group.userModes == nil,
+      keepsControlPrefix: options?.keepLastPartialMatch == true,
+      allowsRepeat: options?.allowRepeat != false,
+      unconditional: !group.hasUserModes,
       isMenu: isMenu,
     ))
   }
 
   private var delayedGlobalPair: Bool {
-    group.rule == nil && shortcuts
-      .count == 2 && fields?["holdDuration"] != nil &&
-      envelope.count == 1 && workflow.legacyLeaderDelay != nil &&
-      fields.map { Set($0.keys).isSubset(of: [
-        "shortcuts",
-        "allowRepeat",
-        "holdDuration",
-      ]) } == true
+    !group.hasApplicationScope && shortcuts
+      .count == 2 && options?.present.contains(.holdDuration) == true &&
+      source.keyboardOnly && workflow.legacyLeaderDelay != nil &&
+      options?.present.isSubset(of: [.allowRepeat, .holdDuration]) == true
   }
 }

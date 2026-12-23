@@ -4,11 +4,12 @@ import SwiftUI
 @Injectable
 struct ShellReviewButton: View {
   @Environment(EditorConfiguration.self) private var configuration
-  @State private var draft: EditorConfiguration.ShellReviewDraft?
-  @State private var reviewUnavailable = false
+  @State private var needsReview = false
 
   let revision: EditorConfiguration.RenameDraft
   let command: ConfigurationDocument.CommandRow
+  let isPresented: Bool
+  let review: () -> Void
 
   private var language: String {
     if command.editableRunShortcut != nil { return "Shortcut Keyboard Access" }
@@ -18,16 +19,19 @@ struct ShellReviewButton: View {
   }
 
   var content: some View {
-    Button("Review \(language)…") {
-      draft = configuration.shellReviewDraft(revision, commandID: command.id)
-      reviewUnavailable = draft == nil
+    HStack {
+      if needsReview {
+        Button("Review \(language)…", action: review)
+          .accessibilityLabel("Review \(language) for \(command.name)")
+      }
     }
-    .accessibilityLabel("Review \(language) for \(command.name)")
-    .sheet(item: $draft) { draft in
-      ShellReviewSheet(draft: draft)
+    .task(id: revision.snapshot.source) { refresh() }
+    .onChange(of: isPresented) {
+      if !isPresented { refresh() }
     }
-    .alert("Review Unavailable", isPresented: $reviewUnavailable) {} message: {
-      Text("This saved command does not have an eligible review.")
-    }
+  }
+
+  private func refresh() {
+    needsReview = configuration.shellReviewDraft(revision, commandID: command.id)?.needsReview == true
   }
 }

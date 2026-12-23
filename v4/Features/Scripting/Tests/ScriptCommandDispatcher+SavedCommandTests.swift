@@ -47,6 +47,11 @@ func `saved script command preserves metadata and routes`(kind: String, source: 
   ))
   let interpolation = ScriptInterpolation([.init(token: "<<value>>", value: "expanded")])
   #expect(try await dispatcher.execute(command, interpolation: interpolation) == expected)
+  if command.kind == .shellScript {
+    var stored = command
+    stored.shellExecution = .fileInterpreter
+    await #expect(throws: CocoaError.self) { try await dispatcher.execute(stored, interpolation: interpolation) }
+  }
 }
 
 @Test(arguments: [#""unknown""#, #"{"appleScript":{"variant":{"unsupported":{}}}}"#])

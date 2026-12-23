@@ -22,6 +22,8 @@ extension DetailSplit {
     @State private var allowRepeat: Bool
     @State private var confirmingRemoval = false
 
+    let bindingChords: [Sequence.Chord]?
+    let heldBinding: Bool
     let keys: [UInt16]
     let layout: KeyCodeSystem.Layout?
     let draft: EditorConfiguration.RenameDraft
@@ -31,10 +33,15 @@ extension DetailSplit {
     let commit: (Sequence?) -> Void
 
     init(
-      current: Sequence?, keys: [UInt16], layout: KeyCodeSystem.Layout?,
+      current: Sequence?, bindingChords: [Sequence.Chord]?, keys: [UInt16], layout: KeyCodeSystem.Layout?,
       draft: EditorConfiguration.RenameDraft, canClear: Bool, error: String?,
       cancel: @escaping () -> Void, commit: @escaping (Sequence?) -> Void,
     ) {
+      self.bindingChords = bindingChords
+      heldBinding = current?.heldLeader == true && (try? draft.snapshot
+        .file?
+        .workflow(at: draft.address)
+        .keyboardBinding) != nil
       self.keys = keys
       self.layout = layout
       self.draft = draft
@@ -42,7 +49,7 @@ extension DetailSplit {
       self.error = error
       self.cancel = cancel
       self.commit = commit
-      chords = current?.chords.map { chord in
+      chords = (bindingChords ?? current?.chords)?.map { chord in
         ChordDraft(keyCode: chord.keyCode, modifiers: Set(chord.modifiers.compactMap {
           EditorShortcutBadge.Modifier(rawValue: $0.rawValue)
         }))
@@ -55,14 +62,15 @@ extension DetailSplit {
     }
 
     var content: some View {
+      let typedBinding = bindingChords != nil
       let canEdit = configuration.canEditKeyboardSequence
       let sequence = canEdit ? proposedSequence : nil
-      let issue = sequence.flatMap { configuration.keyboardSequenceIssue(draft, sequence: $0) }
+      let issue = typedBinding ? nil : sequence.flatMap { configuration.keyboardSequenceIssue(draft, sequence: $0) }
 
       VStack(alignment: .leading) {
         if canEdit {
-          chordFields
-          scopeFields
+          chordFields(typedBinding: typedBinding)
+          if !typedBinding { scopeFields }
         } else {
           Text("This chord chain can be removed, but the workflow isn’t eligible for editing it.")
             .font(.caption)
@@ -97,13 +105,15 @@ extension DetailSplit {
     }
 
     @ViewBuilder
-    private var chordFields: some View {
-      Text(
-        heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." :
-          "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.",
-      )
-      .font(.caption)
-      .foregroundStyle(.secondary)
+    private func chordFields(typedBinding: Bool) -> some View {
+      if !typedBinding {
+        Text(
+          heldLeader ? "Hold the first key and press the second. Tap the first key alone to send it normally." :
+            "The first chord needs Control, Option, Command, or Fn. Later chords can be unmodified.",
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      }
       ForEach($chords) { $chord in
         let id = chord.id
         let position = (chords.firstIndex { $0.id == id } ?? 0) + 1
@@ -111,7 +121,7 @@ extension DetailSplit {
           HStack {
             Text("Chord \(position)").font(.subheadline.bold())
             Spacer()
-            if chords.count > Sequence.supportedLengths.lowerBound {
+            if !typedBinding, chords.count > Sequence.supportedLengths.lowerBound {
               Button("Remove Chord") { chords.removeAll { $0.id == id } }
                 .accessibilityLabel("Remove Chord \(position)")
             }
@@ -122,25 +132,31 @@ extension DetailSplit {
             layout: layout,
             keyCode: $chord.keyCode,
             modifiers: $chord.modifiers,
+            allowsModifiers: !heldBinding,
           )
         }
       }
-      Button("Add Chord") { chords.append(ChordDraft()) }
-        .disabled(heldLeader || chords.count >= Sequence.supportedLengths.upperBound)
+      if !typedBinding, !heldBinding {
+        Button("Add Chord") { chords.append(ChordDraft()) }
+          .disabled(heldLeader || chords.count >= Sequence.supportedLengths.upperBound)
+      }
     }
 
     @ViewBuilder
     private var scopeFields: some View {
-      TextField("Application Bundle ID", text: $bundleIdentifier, prompt: Text("com.example.App"))
-      Toggle("Keep first key held across matches", isOn: $heldLeader)
-        .disabled(chords.count != 2)
+      if !heldBinding {
+        TextField("Application Bundle ID", text: $bundleIdentifier, prompt: Text("com.example.App"))
+        Toggle("Keep first key held across matches", isOn: $heldLeader)
+          .disabled(chords.count != 2)
+      }
       if heldLeader {
         TextField("Minimum hold (ms)", value: $minimumHold, format: .number)
         Toggle("Repeat when the second key repeats", isOn: $allowRepeat)
       }
       if !heldLeader { Toggle("Suppress keystrokes (leader key)", isOn: $suppressesInput) }
       Text(
-        heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
+        heldBinding ? "Changing either key requires a new review. The saved scope stays the same." :
+          heldLeader ? "Leave the bundle ID blank for a global held leader." : suppressesInput
           ? "Enter an exact bundle ID. A match consumes the keys; an unused prefix is replayed."
           : "Keystrokes pass through. Leave the bundle ID blank for a global chain.",
       )

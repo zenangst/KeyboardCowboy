@@ -5,9 +5,9 @@ let package = Package(
   name: "Migration",
   platforms: [.macOS(.v14)],
   products: [.library(name: "Migration", targets: ["Migration"])],
-  dependencies: [.package(path: "../Commands")],
+  dependencies: [.package(path: "../Commands"), .package(path: "../../Triggers/KeyboardTriggers")],
   targets: [
-    .target(name: "Migration", dependencies: ["Commands"], path: "Sources"),
-    .testTarget(name: "MigrationTests", dependencies: ["Migration"], path: "Tests"),
+    .target(name: "Migration", dependencies: ["Commands", "KeyboardTriggers"], path: "Sources"),
+    .testTarget(name: "MigrationTests", dependencies: ["Migration", "KeyboardTriggers"], path: "Tests"),
   ],
 )

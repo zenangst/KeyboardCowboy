@@ -9,7 +9,12 @@ struct SentKeystrokeFields: View {
   struct Stroke: Identifiable {
     let id = UUID()
     var keyCode: UInt16?
-    var modifiers: [Sequence.Modifier] = []
+    var savedModifiers: [Sequence.Modifier]? = []
+    var shortcutID: String?
+    var modifiers: [Sequence.Modifier] {
+      get { savedModifiers ?? [] }
+      set { savedModifiers = newValue }
+    }
   }
 
   @Binding var strokes: [Stroke]
@@ -43,7 +48,7 @@ struct SentKeystrokeFields: View {
 
   static func validKeys(in strokes: [Stroke]) -> [Sequence.Key]? {
     let keys = strokes.compactMap { stroke in
-      stroke.keyCode.map { Sequence.Key(keyCode: $0, modifiers: stroke.modifiers) }
+      stroke.keyCode.map { Sequence.Key(keyCode: $0, modifiers: stroke.savedModifiers, shortcutID: stroke.shortcutID) }
     }
     return keys.count == strokes.count && Sequence(keys: keys).isValid ? keys : nil
   }

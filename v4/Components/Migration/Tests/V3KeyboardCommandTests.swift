@@ -2,6 +2,60 @@ import Foundation
 import Migration
 import Testing
 
+@Test(arguments: ["↩", "⇥"])
+func `notified fixed keys keep physical playback and reject an empty nested identity`(_ label: String) throws {
+  let source = #"""
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[
+  {"id":"nested","key":"\#(label)"}]}}},"meta":{"id":"step","name":"Key","enabled":true,"notification":"bezel"}}}
+  """#
+  guard case let .keyboardSequence(sequence) = try V3KeyboardCommand.nativeOutput(from: Data(source.utf8)) else {
+    Issue.record("Missing fixed playback")
+    return
+  }
+
+  #expect(sequence.layoutPlayback == nil && sequence.keys.count == 1 && sequence.meta.notification == .bezel)
+  let data = try JSONEncoder().encode(sequence.keys)
+  let keys = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+  #expect(keys[0]["shortcutID"] as? String == "nested")
+  #expect(keys[0]["modifiers"] == nil)
+  let empty = source.replacingOccurrences(of: "nested", with: "")
+  if case .unsupported = try V3KeyboardCommand.nativeOutput(from: Data(empty.utf8)) { return }
+  Issue.record("Empty identity normalized into a physical key")
+}
+
+@Test func `notified layout output preserves nested identities and rejects ambiguity`() throws {
+  let source = #"""
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[
+  {"id":"first","key":"a","modifiers":["r@"]},{"id":"second","key":"b"}]}}},
+  "meta":{"id":"step","name":"","enabled":true,"notification":"capsule"}}}
+  """#
+  guard case let .keyboardSequence(sequence) = try V3KeyboardCommand.nativeOutput(from: Data(source.utf8)) else {
+    Issue.record("Missing notified layout playback")
+    return
+  }
+
+  #expect(sequence.layoutPlayback?.keys.map(\.shortcutID) == ["first", "second"])
+  #expect(sequence.meta.name.isEmpty && sequence.meta.notification == .capsule)
+  let missing = try #require(sequence.layoutPlayback?.keys.last)
+  let data = try JSONEncoder().encode(missing)
+  #expect(try JSONDecoder().decode(type(of: missing), from: data) == missing)
+  #expect(try (JSONSerialization.jsonObject(with: data) as? [String: Any])?["modifiers"] == nil)
+  let explicit = source.replacingOccurrences(of: #""key":"b""#, with: #""key":"b","modifiers":[]"#)
+  guard case let .keyboardSequence(other) = try V3KeyboardCommand.nativeOutput(from: Data(explicit.utf8)) else {
+    Issue.record("Missing explicit empty modifier list")
+    return
+  }
+
+  #expect(other != sequence && other.layoutPlayback?.keys.last?.modifiers == missing.modifiers)
+  for id in ["first", ""] {
+    let changed = source.replacingOccurrences(of: "second", with: id)
+    guard case .unsupported = try V3KeyboardCommand.nativeOutput(from: Data(changed.utf8)) else {
+      Issue.record("Ambiguous shortcut identity accepted")
+      continue
+    }
+  }
+}
+
 @Test func `archived editing accepts sibling fields without granting replacement eligibility`() throws {
   let source = #"""
   {"other":{},"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a"}]}}},

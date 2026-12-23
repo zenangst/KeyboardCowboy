@@ -141,11 +141,7 @@ extension KeyboardActivation {
       if route.isolatedShellContinuations != nil {
         sharedRules.append(contentsOf: route.isolatedShellRules(for: rule))
       } else {
-        sharedRules[index] = Self.sharedShellRule(
-          rule,
-          binding: route,
-          requiresOwner: review.requiresPinnedKeyboardTarget,
-        )
+        sharedRules[index] = route.sharedShellRule(rule, requiresOwner: review.requiresPinnedKeyboardTarget)
       }
     }
   }

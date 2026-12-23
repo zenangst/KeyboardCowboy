@@ -22,6 +22,32 @@ private func loadWorkflowFixture(_ filename: String) throws -> ConfigurationDocu
   #expect(ServiceWorkflowValues.shortcutOutput(name: "Probe", stdout: nil) == "Probe")
 }
 
+@MainActor @Test(arguments: ["", "\r\ne\u{301} $SELECTED_TEXT $result\n "])
+func `named output survives an intervening step without becoming a second template`(_ output: String) async throws {
+  let text = Command.Text.Insertion(input: "$result")
+  let request = WorkflowRuntime.Request<String>(workflowID: "fixture", origin: .manual, steps: [
+    .init(metadata: .init(name: "Display", variableName: "result"), payload: "producer"),
+    .init(metadata: .init(), payload: "intermediate"),
+    .init(metadata: text.meta, payload: "consumer"),
+    .init(metadata: .init(isEnabled: false), payload: "disabled"),
+  ])
+  let executor = WorkflowRuntime.Executor<String, [String]> { step, _, context in
+    let result: String
+    switch step.payload {
+    case "producer": result = ServiceWorkflowValues.scriptOutput(step.metadata, output: output)
+    case "intermediate": result = "unrelated"
+    default:
+      let resolved = try ServiceWorkflowValues.resolve(text, variables: context.variables)
+      #expect(resolved.input.utf8.elementsEqual(output.utf8))
+      result = ""
+    }
+    return .init(snapshot: context.snapshot + [step.payload], output: result)
+  }
+  let initial = WorkflowRuntime.Context<[String]>(snapshot: [], variables: ["SELECTED_TEXT": "not expanded"])
+  let result = try await executor.run(request, from: initial, lane: .serial)
+  #expect(result.context.snapshot == ["producer", "intermediate", "consumer"])
+}
+
 @Test @MainActor func `saved shortcut output reaches later text step`() async throws {
   let workflow = try loadWorkflowFixture("SavedShortcutOutputWorkflow.json")
   guard case let .steps(supported) = workflow.executionSupport, supported.count == 2,

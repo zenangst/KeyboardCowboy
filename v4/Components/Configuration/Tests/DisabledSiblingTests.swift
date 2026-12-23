@@ -130,6 +130,73 @@ struct DisabledSiblingTests {
     #expect(replaced.keyboardScriptDigest == nil && replaced.inlineShellRevision != edited.inlineShellRevision)
   }
 
+  @Test(arguments: [false, true])
+  func `disabled event template survives both import paths without execution or consent`(_ fresh: Bool) async throws {
+    let json = #"""
+    [{"id":"c","name":"C","groups":[{"id":"g","name":"G","workflows":[{
+    "id":"w","name":"Event","execution":"serial","disabled":true,
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"j","modifiers":["r@"]}]}},
+    "commands":[{"textCommand":{"kind":{"insertText":{"_0":{"input":"Text","mode":"Typing","actions":[],
+    "meta":{"id":"text","name":"","enabled":true}}}}}},
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"a","modifiers":[]}]}}},
+    "meta":{"id":"key","name":"","enabled":false}}},
+    {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"echo $LAST_KEY\r\n"}},
+    "meta":{"id":"shell","name":"Event","enabled":false,"notification":"bezel"}}}]}]}]}]
+    """#
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data(json.utf8).write(to: url, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
+    var file = try #require(draft.document.file)
+    let target = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+    if !fresh {
+      try file.editWorkflow(at: target) { $0.commands[2] = shell(#"echo $LAST_KEY\r\n"#, enabled: false) }
+      let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+      file = try #require(ConfigurationReader.parse(upgraded).file)
+    }
+    let published = try file.withholdingIncompleteWorkflows(layout: layout)
+    var saved = try #require(ConfigurationReader.parse(published.encoded()).file)
+    let workflow = try saved.workflow(at: target)
+    #expect(!workflow.isEnabled && !workflow.hasOnlyRepeatableCommands && workflow.importedKeyboardRoute == nil)
+    #expect(workflow.commands.map(\.id) == ["text", "key", "shell"])
+    #expect(workflow.commands.filter(\.isEffectivelyEnabled).map(\.id) == ["text"])
+    let row = workflow.commands[2]
+    #expect(row.editableShellSource?.source.utf8.elementsEqual("echo $LAST_KEY\r\n".utf8) == true)
+    #expect(row.inlineShellRevision == nil && row.keyboardScriptDigest == nil && row.legacyPayload == nil)
+    for keyboard in [false, true] {
+      #expect(InlineShellApproval.reviewedSource(row, single: false, keyboard: keyboard) == nil)
+    }
+    #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+      try saved.setCommandEnabled(true, commandID: "shell", at: target)
+    }
+    try saved.setLiteralInlineShellSource("printf '$LAST_KEY'", commandID: "shell", at: target)
+    #expect(try saved.workflow(at: target).commands[2].nativeShell == nil)
+    try checkDisabledCaller(saved, target)
+  }
+
+  private func checkDisabledCaller(
+    _ snapshot: ConfigurationFile, _ target: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    var file = snapshot
+    let caller = ConfigurationDocument.Workflow(id: "caller", name: "Caller", isEnabled: true, commands: [
+      .init(id: "call", name: "Call", isEnabled: true, kind: "runWorkflow",
+            content: .runWorkflow(.init(workflowID: target.workflowID, meta: .init(id: "call")))),
+    ])
+    file.configurations[0].groups[0].workflows.append(caller)
+    file.requiresActivationReview = false
+    #expect(!file.executionSupport(for: caller).isRunnable)
+    #expect(throws: ConfigurationFile.RunBlocker.disabled) { try file.workflowForRun(target.workflowID) }
+    let row = try file.workflow(at: target).commands[2]
+    #expect(InlineShellApproval.reviewedSource(row, single: false, keyboard: false) == nil)
+    #expect(InlineShellApproval.reviewedSource(row, single: false, keyboard: true) == nil)
+    try file.editWorkflow(at: target) {
+      $0.commands[2] = .init(id: row.id, name: row.name, isEnabled: true, kind: row.kind, content: row.content)
+    }
+    #expect(file.incompleteMigrationWorkflowIDs == [target.workflowID, caller.id])
+    #expect(throws: ConfigurationReader.ReadError.self) { try ConfigurationReader.parse(file.encoded()) }
+  }
+
   @Test(arguments: [
     #"printf '$LAST_KEY'"#, #"#!/opt/homebrew/bin/fish\necho fixture"#,
     #"#!/usr/bin/env python3\npass"#, #"#!/usr/bin/env -S uv run --script\npass"#,

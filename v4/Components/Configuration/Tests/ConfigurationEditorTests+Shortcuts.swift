@@ -2,6 +2,7 @@ import ApplicationCatalog
 import Commands
 @testable import Configuration
 import Foundation
+import KeyCodeSystem
 import Testing
 
 private typealias Writer = EditorFixture.Writer
@@ -10,6 +11,43 @@ private typealias Chord = EditorFixture.Chord
 private typealias Chain = EditorFixture.Chain
 private let target = EditorFixture.target
 private let app = EditorFixture.app
+
+@MainActor @Test func `authored chords and sequences honor sided generated and Fn reservations`() throws {
+  let layout = try KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  let unmarked = Workflow(
+    id: "unmarked", name: "Pending", isEnabled: true, commands: Workflow.nextWindow.commands,
+    keyboardBinding: .init(shortcuts: [.init(key: "f", modifiers: [.leftControl])]),
+  )
+  var file = try #require(EditorFixture.snapshot().file)
+  file.schemaVersion = ConfigurationFile.nativeVersion
+  file.configurations[0].groups[0].workflows.append(unmarked)
+  file.configurations[0].groups[0].shortcutReservations = [
+    .init(id: "base", position: 0, isEnabled: true, trigger: nil,
+          keyboardBinding: .init(shortcuts: [.init(key: "a", modifiers: [.rightControl])]),
+          generatedModifiers: [.leftShift]),
+    .init(id: "alias", position: 1, isEnabled: true, trigger: nil,
+          keyboardBinding: .init(shortcuts: [.init(key: "s", modifiers: [.rightControl, .function])]),
+          generatedModifiers: nil),
+  ]
+  let original = try file.encoded()
+  for (key, modifiers) in [(UInt16(0), [Chord.Modifier.control]), (0, [.control, .shift]), (1, [.control]),
+                           (3, [.control])] {
+    #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
+      try file.setKeyboardShortcut(at: target, keyCode: key, modifiers: modifiers, layout: layout)
+    }
+  }
+  #expect(throws: Writer.SaveError.keyboardShortcutConflict) {
+    try file.setKeyboardSequence(at: target, sequence: .init(chords: [
+      .init(keyCode: 0, modifiers: [.control]), .init(keyCode: 2, modifiers: []),
+    ]), layout: layout)
+  }
+  #expect(throws: Writer.SaveError.unsupportedKeyboardShortcut) {
+    try file.setKeyboardShortcut(at: target, keyCode: 0, modifiers: [.control])
+  }
+  #expect(try file.encoded() == original)
+  try file.setKeyboardShortcut(at: target, keyCode: 2, modifiers: [.control], layout: layout)
+  #expect(file.requiresActivationReview && file.keyboardActivations().map(\.workflowID) == [target.workflowID])
+}
 
 @Test func `group rules narrow native shortcuts and sequences without rewriting triggers`() throws {
   let snapshot = try EditorFixture.snapshot(chord: .init(keyCode: 12, modifiers: [.control]))

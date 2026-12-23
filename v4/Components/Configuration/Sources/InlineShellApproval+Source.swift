@@ -2,6 +2,7 @@ import Commands
 import CryptoKit
 import FileSystem
 import Foundation
+import KeyboardTriggers
 import KeyCodeSystem
 import ScriptingFeature
 
@@ -113,10 +114,12 @@ extension InlineShellApproval {
   struct Fingerprint: Encodable {
     let execution: String?
     let trigger: LegacyJSON?
+    let keyboardBinding: KeyboardTriggers.Binding?
     let row: ConfigurationDocument.CommandRow
     let handoff: [ConfigurationDocument.CommandRow]?
     let route: ConfigurationFile.ImportedKeyboardRoute
     let groupRule: LegacyJSON?
+    let applicationScope: ConfigurationDocument.Group.ApplicationScope?
     let groupEnabled: Bool
     let reserved: [ConfigurationFile.ImportedKeyboardRoute.Key]
   }

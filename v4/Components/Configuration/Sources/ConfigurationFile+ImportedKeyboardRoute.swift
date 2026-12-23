@@ -7,7 +7,7 @@ import KeyboardTriggers
 import KeyCodeSystem
 
 public extension ConfigurationFile {
-  /// Review snapshot. The Service reconstructs it from the archived trigger and current layout before use.
+  /// Review snapshot. The Service reconstructs it from the binding and current layout before use.
   struct ImportedKeyboardRoute: Codable, Equatable, Sendable {
     public struct Key: Codable, Equatable, Sendable {
       public let display: String
@@ -17,7 +17,7 @@ public extension ConfigurationFile {
       public var signature: KeyboardTriggers.Signature { .init(keyCode: code, flags: flags) }
     }
 
-    public let keys: [Key]
+    public internal(set) var keys: [Key]
     public let bundleIdentifier: String?
     public internal(set) var additionalBundleIdentifiers: [String]?
     public var allowedBundles: [String] {
@@ -192,6 +192,25 @@ public extension ConfigurationFile {
     public internal(set) var guardedIncomingPaths: [[Key]]?
     public internal(set) var claimsSharedPrefix: Bool?
     public internal(set) var isolatedShellContinuations: [Key]?
+
+    public func sharedShellRule(
+      _ rule: KeyboardTriggers.Rule, requiresOwner: Bool = false,
+    ) -> KeyboardTriggers.Rule {
+      guard !rule.isAvailable, claimsSharedPrefix == true,
+            rule.holdDuration == prefixHoldMilliseconds.map({ .milliseconds($0) }),
+            rule.allowedBundleIdentifiers == Set(allowedBundles),
+            rule.disallowedBundleIdentifiers == Set(excludedBundleIdentifiers ?? []),
+            rule.signature == keys.first?.signature,
+            rule.continuation == keys.dropFirst().map(\.signature) else { return rule }
+
+      return .init(
+        workflowID: rule.workflowID, signature: rule.signature,
+        allowedBundleIdentifiers: rule.allowedBundleIdentifiers,
+        disallowedBundleIdentifiers: rule.disallowedBundleIdentifiers,
+        continuation: rule.continuation, allowRepeat: false, holdDuration: rule.holdDuration,
+        requiresOwnedPrefix: requiresOwner || !rule.allowedBundleIdentifiers.isEmpty,
+      )
+    }
 
     /// A scoped grant must not make previously unreachable global leaves runnable.
     public func isolatedShellRules(for reservation: KeyboardTriggers.Rule) -> [KeyboardTriggers.Rule] {

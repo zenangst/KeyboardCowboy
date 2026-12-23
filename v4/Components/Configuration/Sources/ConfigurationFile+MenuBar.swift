@@ -47,10 +47,14 @@ public extension ConfigurationFile {
 
 public extension ConfigurationDocument.CommandRow {
   var editableMenuBarCommand: Command.MenuBar? {
+    menuBarCommand(requiringOriginal: false)
+  }
+
+  internal func menuBarCommand(requiringOriginal: Bool) -> Command.MenuBar? {
     guard !id.isEmpty, kind == nil || kind == "menuBarCommand",
           case let .menuBar(command) = content, command.isSupportedSavedMenuPath,
           canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: {
-            $0.meta.id == id && $0.isSupportedSavedMenuPath
+            $0.meta.id == id && $0.isSupportedSavedMenuPath && (!requiringOriginal || $0 == command)
           })
     else { return nil }
 

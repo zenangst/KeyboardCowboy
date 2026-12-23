@@ -41,11 +41,6 @@ private struct KeyboardClaimReview {
     let mode: String?
   }
 
-  struct Trigger: Decodable {
-    struct Keyboard: Decodable { let shortcuts: [KeyboardTriggers.SavedShortcut] }
-    let keyboardShortcuts: Keyboard
-  }
-
   struct Toggle {
     let claim: Claim
     let group: Group
@@ -57,15 +52,18 @@ private struct KeyboardClaimReview {
   var occupied = Set<Claim>()
   var toggles: [Toggle] = []
 
-  func triggers(in group: Group) -> [(Workflow, Trigger)] {
+  func triggers(in group: Group) -> [(Workflow, [KeyboardTriggers.SavedShortcut])] {
     group.keyboardClaimRows.compactMap { workflow in
-      guard workflow.isEnabled, let source = workflow.trigger?.source else { return nil }
+      guard workflow.isEnabled else { return nil }
+
+      if let binding = workflow.keyboardBinding { return (workflow, binding.savedShortcuts) }
+      guard let source = workflow.trigger?.source else { return nil }
 
       let data = Data(source.utf8)
       guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-            let trigger = try? JSONDecoder().decode(Trigger.self, from: data) else { return nil }
+            let claim = try? V3KeyboardBinding.claim(data), claim.options != nil else { return nil }
 
-      return (workflow, trigger)
+      return (workflow, claim.shortcuts)
     }
   }
 
@@ -91,22 +89,22 @@ private struct KeyboardClaimReview {
   }
 
   mutating func record(
-    _ workflows: [(Workflow, Trigger)], in group: Group, compiler: KeyboardTriggers.Compiler, report: Report,
+    _ workflows: [(Workflow, [KeyboardTriggers.SavedShortcut])], in group: Group,
+    compiler: KeyboardTriggers.Compiler, report: Report,
   ) {
     let scope = group.originalKeyboardScope
     var appScope = group
     appScope.userModes = nil
+    appScope.modeMemberships = nil
     let supported = appScope.originalKeyboardScope.supported
-    let modes: [LegacyUserModeDefinition?]
-    if let source = group.userModes?.source {
-      let data = Data(source.utf8)
-      modes = ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data)
-        ? (try? JSONDecoder().decode([LegacyUserModeDefinition].self, from: data)) ?? [] : []
+    let modes: [UserModeDefinition?] = if let memberships = group.modeMemberships {
+      memberships
+    } else if let archive = group.userModes {
+      UserModeDefinition.archived(archive) ?? []
     } else {
-      modes = [nil]
+      [nil]
     }
-    for (workflow, trigger) in workflows.reversed() {
-      let shortcuts = trigger.keyboardShortcuts.shortcuts
+    for (workflow, shortcuts) in workflows.reversed() {
       guard let path = compiler.signatures(for: shortcuts) else {
         let unresolved = shortcuts.filter { $0.key != "any" && compiler.signature(for: $0) == nil }
         if !unresolved.isEmpty {
@@ -146,7 +144,7 @@ private struct KeyboardClaimReview {
 
   mutating func recordToggles(
     for workflow: Workflow, in group: Group, path: [KeyboardTriggers.Signature],
-    shortcuts: [KeyboardTriggers.SavedShortcut], modes: [LegacyUserModeDefinition?],
+    shortcuts: [KeyboardTriggers.SavedShortcut], modes: [UserModeDefinition?],
   ) {
     let modifiers = group.generatedModifiers(for: workflow) ?? []
     guard let last = path.last, !modifiers.isEmpty else { return }
@@ -218,22 +216,21 @@ extension ConfigurationDocument.Group {
 
   var originalKeyboardScope: KeyboardScope {
     guard legacyFields == nil else { return .init(supported: false) }
-    guard let rule else { return .init(supported: userModes == nil) }
 
-    let data = Data(rule.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let fields = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-    else { return .init(supported: false) }
+    if let applicationScope {
+      switch applicationScope.rule {
+      case let .allow(ids): return .init(supported: !hasUserModes, claims: ids.sorted())
+      case let .disallow(ids): return .init(supported: false, excluded: ids.sorted())
+      default: return .init(supported: false)
+      }
+    }
+    guard let rule else { return .init(supported: !hasUserModes) }
+    guard let saved = rule.archivedGroupScope, !saved.bundles.isEmpty,
+          saved.bundles.allSatisfy(ConfigurationFile.isExactBundleID) else { return .init(supported: false) }
 
-    let keys = Set(fields.keys).subtracting(["id"])
-    let disallowed = keys == ["disallowedBundleIdentifiers"]
-    let allowed = keys == ["allowedBundleIdentifiers"] || keys == ["bundleIdentifiers"]
-    guard allowed || disallowed, let key = keys.first, let ids = fields[key] as? [String],
-          !ids.isEmpty, ids.allSatisfy(ConfigurationFile.isExactBundleID) else { return .init(supported: false) }
-
-    let bundles = Set(ids).sorted()
-    if disallowed { return .init(supported: false, excluded: bundles) }
-    return .init(supported: userModes == nil, claims: bundles)
+    let bundles = Set(saved.bundles).sorted()
+    if saved.list == .disallowedBundleIdentifiers { return .init(supported: false, excluded: bundles) }
+    return .init(supported: !hasUserModes, claims: bundles)
   }
 }
 
@@ -267,14 +264,13 @@ extension ConfigurationDocument.Workflow {
   public var supportsMacroSlotPreview: Bool { navigationMacro != nil }
 
   var legacyLeaderDelay: Int? {
-    guard let trigger,
-          let envelope = try? JSONSerialization.jsonObject(with: Data(trigger.source.utf8)) as? [String: Any],
-          let fields = envelope["keyboardShortcuts"] as? [String: Any],
-          let seconds = fields["holdDuration"] as? NSNumber,
-          CFGetTypeID(seconds) != CFBooleanGetTypeID(), seconds.doubleValue > 0 else { return nil }
+    let hold = keyboardBinding == nil
+      ? trigger.flatMap { V3KeyboardBinding.holdDuration(Data($0.source.utf8)) }
+      : keyboardBinding?.holdDuration
+    guard let seconds = hold, seconds > 0 else { return nil }
 
     // v3's TapHeldCoordinator schedules this transition with a 1.15 multiplier.
-    let milliseconds = seconds.doubleValue * 1.15 * 1000
+    let milliseconds = seconds * 1.15 * 1000
     return milliseconds <= 60000 ? Int(milliseconds) : nil
   }
 }

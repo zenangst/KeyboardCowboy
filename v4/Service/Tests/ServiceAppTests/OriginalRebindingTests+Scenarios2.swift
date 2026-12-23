@@ -216,6 +216,30 @@ extension OriginalRebindingTests {
     )
   }
 
+  @Test(arguments: ["identity", "menu", "system"])
+  func `native mode claims only restore unambiguous single-key fallbacks`(_ kind: String) async throws {
+    let setup = try await prepareInactiveOwnership(kind, bundle: "example.app")
+    var file = try setup.file.withholdingIncompleteWorkflows(layout: setup.layout)
+    file.requiresActivationReview = false
+    let approved = file.approvedImportedKeyboardRoutes(layout: setup.layout)
+    #expect(approved == setup.blocked)
+    let fallback = file.inactiveModeFallbacks(layout: setup.layout, approved: approved)
+    #expect(fallback[setup.id]?.mode == "layer")
+    #expect(fallback[setup.id]?.route.keys.first == setup.key)
+    let binding = try #require(file.configurations[0].groups[2].workflows[0].keyboardBinding)
+    for option in ["leader", "hold", "keep", "sequence"] {
+      var invalid = binding
+      switch option {
+      case "leader": invalid.leaderKey = false
+      case "hold": invalid.holdDuration = 0
+      case "keep": invalid.keepLastPartialMatch = false
+      default: invalid.shortcuts.append(.init(key: "a"))
+      }
+      file.configurations[0].groups[2].workflows[0].keyboardBinding = invalid
+      #expect(file.inactiveModeFallbacks(layout: setup.layout, approved: approved).isEmpty)
+    }
+  }
+
   func waitForInactiveDispatch(_ shouldWait: Bool, hasCalls: () -> Bool) async {
     if shouldWait {
       let deadline = ContinuousClock.now + .seconds(1)

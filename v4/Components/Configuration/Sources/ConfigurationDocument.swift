@@ -1,5 +1,8 @@
+import ApplicationCatalog
+import ApplicationTriggers
 import Commands
 import Foundation
+import KeyboardTriggers
 
 public struct ConfigurationDocument: Sendable {
   /// The bytes read from disk, used as the optimistic save revision.
@@ -17,6 +20,8 @@ public struct ConfigurationDocument: Sendable {
     /// Opt-in priority among original imported keyboard claims, in this configuration only.
     public var preferredImportedKeyboardGroupIDs: [String]?
     public var userModes: LegacyJSON?
+    var modeDefinitions: [UserModeDefinition]?
+    public var hasUserModes: Bool { modeDefinitions != nil || userModes != nil }
     public var legacyFields: [String: LegacyJSON]?
   }
 
@@ -29,20 +34,42 @@ public struct ConfigurationDocument: Sendable {
     public var workflows: [Workflow]
     var shortcutReservations: [ShortcutReservation]?
     public var rule: LegacyJSON?
+    var applicationScope: ApplicationScope?
+    var hasApplicationScope: Bool { applicationScope != nil || rule != nil }
     public var applicationRule: ConfigurationFile.GroupApplicationRule? {
-      get { ConfigurationFile.GroupApplicationRule.decode(rule) }
+      get {
+        if let applicationScope { return applicationScope.rule }
+        return ConfigurationFile.GroupApplicationRule.decode(rule)
+      }
       set {
         guard let newValue else { return }
 
-        rule = newValue.encoded(preserving: rule)
+        if let applicationScope {
+          self.applicationScope = .init(newValue, id: applicationScope.id)
+        } else {
+          rule = newValue.encoded(preserving: rule)
+        }
       }
     }
 
     public var userModes: LegacyJSON?
+    var modeMemberships: [UserModeDefinition]?
+    public var hasUserModes: Bool { modeMemberships != nil || userModes != nil }
     public var legacyFields: [String: LegacyJSON]?
   }
 
   public struct Workflow: Codable, Identifiable, Sendable {
+    public struct ApplicationBinding: Codable, Sendable {
+      public let id: String
+      public let application: ApplicationCatalog.Application
+      public let contexts: [ApplicationTriggers.Context]
+    }
+
+    public struct SnippetBinding: Codable, Equatable, Sendable {
+      public let id: String
+      public let text: String
+    }
+
     public let id: String
     public var name: String
     public var isEnabled: Bool
@@ -51,6 +78,13 @@ public struct ConfigurationDocument: Sendable {
     public internal(set) var preventsManualExecution: Bool?
     public var execution: String?
     public var trigger: LegacyJSON?
+    public internal(set) var keyboardBinding: KeyboardTriggers.Binding?
+    public internal(set) var snippetBinding: SnippetBinding?
+    public internal(set) var applicationBindings: [ApplicationBinding]?
+    public var hasTrigger: Bool {
+      trigger != nil || keyboardBinding != nil || snippetBinding != nil || applicationBindings != nil
+    }
+
     /// An explicit v4 rule, including exact frontmost rules retained by the v3 importer.
     public var applicationActivationBundleID: String?
     public var applicationCompanionActivation: ApplicationCompanionActivation?

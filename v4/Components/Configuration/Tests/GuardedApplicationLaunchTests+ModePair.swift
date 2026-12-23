@@ -6,6 +6,8 @@ import Testing
 
 @Test(arguments: [
   "active",
+  "peek",
+  "nativePeek",
   "inactive",
   "staleDesktop",
   "staleMode",
@@ -20,7 +22,12 @@ import Testing
 ])
 @MainActor func `mode pair never falls back after a partial press`(_ scenario: String) async throws {
   typealias App = GuardedApplicationLaunch
-  let workflow = try await modeWorkflow(scenario)
+  let peek = scenario == "peek" || scenario == "nativePeek"
+  var workflow = try await modeWorkflow(peek ? "peek" : scenario)
+  if scenario == "nativePeek" {
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    workflow.commands[2] = try #require(workflow.guardedPeek(at: 2, layout: layout))
+  }
   let generation = UUID()
   var active = scenario.hasPrefix("stale") ? UUID() : generation
   let enabled = !["inactive", "staleDesktop"].contains(scenario)
@@ -35,7 +42,8 @@ import Testing
       events.append("tap")
       if scenario == (events.count == 1 ? "first" : "second") { active = UUID() }
       return scenario != "failedTap"
-    }, launchAndWait: { path, _, _ in
+    }, launchAndWait: { path, foreground, _ in
+      #expect(foreground == !peek)
       let name = path.deletingPathExtension().lastPathComponent
       events.append(name)
       if scenario == "launch" { active = UUID() }
@@ -51,15 +59,44 @@ import Testing
       return process
     },
   )
-  #expect(result == (scenario == "active" ? .completed : scenario == "inactive" ? .desktop : .stopped))
+  #expect(result == (scenario == "active" || peek ? .completed : scenario == "inactive" ? .desktop : .stopped))
   let expected: [String] = switch scenario {
   case "active": ["tap", "tap", "One", "Two", "Three"]
+  case "peek", "nativePeek": ["tap", "tap", "One"]
   case "first", "failedTap": ["tap"]
   case "second": ["tap", "tap"]
   case "launch", "timeout": ["tap", "tap", "One"]
   default: []
   }
   #expect(events == expected)
+}
+
+@MainActor @Test func `guarded background Peek preserves its exact launch plan without becoming an ordinary Peek`()
+  async throws {
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  var workflow = try await modeWorkflow("peek")
+  let prior = try #require(GuardedApplicationLaunch.plan(workflow, layout: layout))
+  let row = try #require(workflow.guardedPeek(at: 2, layout: layout))
+  #expect(row.legacyPayload == nil && row.editableApplicationCommand == nil)
+  #expect(row.id == workflow.commands[2].id && row.name == workflow.commands[2].name)
+  #expect(row.isEnabled == workflow.commands[2].isEnabled)
+  var native = workflow
+  native.commands[2] = row
+  let plan = try #require(GuardedApplicationLaunch.plan(native, layout: layout))
+  #expect(plan.key == prior.key && plan.apps == prior.apps)
+  #expect(plan.apps.first?.action == .peek && plan.apps.first?.modifiers == [.background, .onlyIfNotRunning])
+  native.commands = [row]
+  #expect(native.keyboardPeek == nil && !native.needsConsumingPeekShortcut)
+  workflow.reviewedOriginalKeyCode = 1
+  #expect(workflow.guardedPeek(at: 2, layout: layout) == nil)
+  workflow.reviewedOriginalKeyCode = nil
+  let source = try #require(workflow.commands[2].legacyPayload?.source)
+  for extra in [#""future":true,"#, #""action":"open",""#] {
+    workflow.commands[2].legacyPayload = LegacyJSON(source.replacingOccurrences(
+      of: #""action":"peek""#, with: extra + #""action":"peek""#,
+    ))
+    #expect(workflow.guardedPeek(at: 2, layout: layout) == nil)
+  }
 }
 
 @MainActor private func modeWorkflow(_ scenario: String) async throws -> ConfigurationDocument.Workflow {
@@ -70,11 +107,13 @@ import Testing
     """#
   }
   let label = scenario == "submit" ? "↩" : "2"
-  let apps = ["One", "Two", "Three"].map { name in
-    #"""
-    {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"example.\#(name)",\#
+  let apps = (scenario == "peek" ? ["One"] : ["One", "Two", "Three"]).map { name in
+    let action = scenario == "peek" ? "peek" : "open"
+    let options = scenario == "peek" ? #""background","onlyIfNotRunning""# : #""onlyIfNotRunning""#
+    return #"""
+    {"applicationCommand":{"action":"\#(action)","application":{"bundleIdentifier":"example.\#(name)",\#
     "bundleName":"\#(name)","displayName":"\#(name)","path":"/Applications/\#(name).app"},"meta":{"id":"\#(name)",\#
-    "name":"","enabled":true},"modifiers":["onlyIfNotRunning"]}}
+    "name":"","enabled":true},"modifiers":[\#(options)]}}
     """#
   }
   let rows = [key("a", label), key("b", scenario == "changedKey" ? "3" : label)] + apps

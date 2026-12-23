@@ -79,6 +79,7 @@ func `mode-gated passthrough Escape is not promoted to an unconditional disable`
   file = try #require(reviewed.file)
   let exit = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["disable"])
   #expect(exit.disableModeID == "m")
+  try verifyNativeModeExit(file, layout: layout, exit: exit)
   var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
   let key = try #require(exit.keys.first)
   #expect(session.keyDown(key.signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
@@ -130,6 +131,23 @@ func `mode-gated passthrough Escape is not promoted to an unconditional disable`
   let current = try #require(runner.sessionModeMenu.items.first)
   #expect(runner.toggleSessionMode(current))
   #expect(runner.legacyUserModes.enabledModes == [.init(configurationID: "c", modeID: "m")])
+}
+
+private func verifyNativeModeExit(
+  _ file: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup, exit: ConfigurationFile.ImportedKeyboardRoute,
+) throws {
+  var native = file
+  try native.configurations[0].groups[1].reserveShortcuts(withholding: [])
+  native.schemaVersion = ConfigurationFile.nativeVersion
+  #expect(native.approvedImportedKeyboardRoutes(layout: layout)["disable"] == exit)
+  let group = native.configurations[0].groups[1]
+  var row = group.workflows[0]
+  #expect(native.originalModeExit(group, row, configurationID: "c") == "m")
+  row.keyboardBinding?.shortcuts[0].modifiers = []
+  #expect(native.originalModeExit(group, row, configurationID: "c") == nil)
+  row = group.workflows[0]
+  row.keyboardBinding?.allowRepeat = false
+  #expect(native.originalModeExit(group, row, configurationID: "c") == nil)
 }
 
 @MainActor private func deliverEscape(

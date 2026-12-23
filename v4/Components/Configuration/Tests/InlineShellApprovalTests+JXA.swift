@@ -5,6 +5,50 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @MainActor @Test(arguments: ["archive", "missingRevision", "shellMode", "keyboardPin", "literal"])
+  func `output dependent JXA cannot silently become a reviewed literal`(_ scenario: String) async throws {
+    let fixture = try Fixture()
+    var script = Command.Script(
+      kind: .appleScript(variant: .jxa), source: .inline("'$result'\r\n"),
+      meta: .init(id: "jxa", name: "Consumer", notification: .capsule),
+    )
+    let payload = try JSONEncoder().encode(["scriptCommand": script])
+    let tail = Command.Script(
+      kind: .appleScript(variant: .regular), source: .path("/tmp/unused.scpt"),
+      meta: .init(id: "tail", name: "Tail", isEnabled: false),
+    )
+    let end = try JSONEncoder().encode(["scriptCommand": tail])
+    let commands = try [Fixture.legacyPayload, #require(String(data: payload, encoding: .utf8)),
+                        #require(String(data: end, encoding: .utf8))]
+    let (_, draft) = try await fixture.previewLegacy(
+      commands.joined(separator: ","), trigger: #"{"keyboardShortcuts":{"shortcuts":[{"key":"k","modifiers":["@"]}]}}"#,
+    )
+    var file = try #require(draft.document.file)
+    try file.setWorkflowEnabled(false, at: Fixture.address)
+    if scenario != "archive" {
+      if scenario == "shellMode" { script.shellExecution = .shell }
+      try file.editWorkflow(at: Fixture.address) {
+        $0.commands[1] = .init(
+          id: "jxa", name: "Consumer", isEnabled: true, kind: "scriptCommand", content: .script(script),
+          inlineShellRevision: scenario == "missingRevision" ? nil : UUID(),
+          keyboardScriptDigest: scenario == "keyboardPin" ? Data([1]) : nil,
+        )
+      }
+    }
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let workflow = try file.workflow(at: Fixture.address)
+    let literal = scenario == "literal"
+    #expect(workflow.executionSupport.isRunnable == literal)
+    #expect((workflow.commands[1].editableInlineJXA != nil) == literal)
+    let pending = try file.withholdingIncompleteWorkflows(layout: layout)
+    let group = pending.configurations[0].groups[0]
+    #expect(group.workflows.isEmpty == !literal)
+    if !literal {
+      #expect(group.shortcutReservations?.map(\.id) == ["workflow"])
+      #expect(fixture.review(try ConfigurationReader.parse(file.encoded()), "jxa") == nil)
+    }
+  }
+
   @Test @MainActor func `literal JXA import and stored upgrade require new independent manual consent`() async throws {
     let fixture = try Fixture()
     let source = "  'e\u{301}'\r\n"

@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import Migration
 
 public extension ConfigurationFile {
   static let serviceBundleIdentifier = "com.zenangst.keyboardcowboy.v4"
@@ -202,7 +203,7 @@ public extension ConfigurationFile {
             $0.workflowID == workflow.id && (workflow.applicationCompanionActivation != nil
               || workflow.legacyApplicationTrigger?.bundle == $0.bundleIdentifier)
           } ?? false
-          if (workflow.trigger != nil && !migrated && workflow.importedKeyboardRoute == nil)
+          if (workflow.hasTrigger && !migrated && workflow.importedKeyboardRoute == nil)
             || workflow.keyboardShortcuts != nil { entries.legacy.append(row) }
         }
       }
@@ -246,13 +247,8 @@ extension ConfigurationDocument.CommandRow {
 
     // Older imports could decode an unknown option as nil. Check the retained bytes before dispatch.
     let data = Data(legacyPayload.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]],
-          let meta = envelope[kind]?["meta"] as? [String: Any] else { return false }
-    guard let option = meta["notification"], !(option is NSNull) else { return metadata.notification == nil }
-    guard let saved = option as? String else { return false }
-
-    return saved == metadata.notification?.rawValue
+    return ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) &&
+      V3CommandEnvelope.preservesNotification(data, key: kind, current: metadata.notification)
   }
 }
 

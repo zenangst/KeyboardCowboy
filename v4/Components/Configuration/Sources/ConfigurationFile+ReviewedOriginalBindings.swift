@@ -7,7 +7,10 @@ extension ConfigurationFile {
     guard configurations.count == 1, let groups = configurations.first?.groups else { return [] }
 
     // Keep existing bindings (including mode and sequence prefixes and their Fn aliases) intact.
-    let enabled = groups.filter(\.isEnabled).flatMap(\.workflows).filter(\.isEnabled)
+    let enabled = groups.filter(\.isEnabled).flatMap(\.keyboardClaimRows).filter(\.isEnabled)
+    let generated = Set(groups.flatMap { group in
+      (group.shortcutReservations ?? []).filter { $0.generatedModifiers != nil }.map(\.id)
+    })
     let occupied = Set(enabled.flatMap {
       [
         $0.keyboardActivation?.keyCode,
@@ -16,7 +19,7 @@ extension ConfigurationFile {
       ].compactMap(\.self)
     })
 
-    return groups.filter { $0.isEnabled && $0.userModes == nil }.flatMap { group in
+    return groups.filter { $0.isEnabled && !$0.hasUserModes }.flatMap { group in
       group.workflows.compactMap { workflow -> KeyboardActivation? in
         guard let code = workflow.reviewedOriginalKeyCode, !occupied.contains(code),
               workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
@@ -28,6 +31,7 @@ extension ConfigurationFile {
                   key: key,
                   isGlobalRepeat: route.chord.bundleIdentifier == nil,
                   workflow: other,
+                  generated: generated.contains(other.id),
                 )
               }) else { return nil }
 
@@ -38,18 +42,24 @@ extension ConfigurationFile {
 
   /// The full v3 resolver is audited at migration. Fail closed if a later edit introduces a
   /// potential competing root, including a mode, partial sequence or dynamic workspace alias.
-  private func mayClaimOriginal(key: String, isGlobalRepeat: Bool, workflow: ConfigurationDocument.Workflow) -> Bool {
+  private func mayClaimOriginal(
+    key: String, isGlobalRepeat: Bool, workflow: ConfigurationDocument.Workflow, generated: Bool,
+  ) -> Bool {
+    let modifiers: Set<String> = isGlobalRepeat ? ["fn"] : ["$", "^", "~", "@"]
+    func matches(_ label: String?, _ saved: [String]?) -> Bool {
+      guard label?.lowercased() == key else { return false }
+
+      let flags = Set(saved ?? [])
+      return flags == modifiers || (flags.isSubset(of: modifiers) && (generated || workflow.commands.contains {
+        $0.kind == "bundledCommand" && $0.legacyPayload?.source.contains("\"appToggleModifiers\"") == true
+      }))
+    }
+    if let binding = workflow.keyboardBinding {
+      return binding.shortcuts.contains { matches($0.key, $0.modifiers?.map(\.rawValue)) }
+    }
     let value = object(workflow.trigger)?["keyboardShortcuts"]
     let chords = (value as? [String: Any])?["shortcuts"] as? [[String: Any]] ?? value as? [[String: Any]] ?? []
-    let modifiers: Set<String> = isGlobalRepeat ? ["fn"] : ["$", "^", "~", "@"]
-    return chords.contains { chord in
-      guard (chord["key"] as? String)?.lowercased() == key else { return false }
-
-      let flags = Set(chord["modifiers"] as? [String] ?? [])
-      return flags == modifiers || (flags.isSubset(of: modifiers) && workflow.commands.contains {
-        $0.kind == "bundledCommand" && $0.legacyPayload?.source.contains("\"appToggleModifiers\"") == true
-      })
-    }
+    return chords.contains { matches($0["key"] as? String, $0["modifiers"] as? [String]) }
   }
 
   private func reviewedOriginalBinding(
@@ -58,20 +68,19 @@ extension ConfigurationFile {
     guard workflow.isEnabled, let code = workflow.reviewedOriginalKeyCode, code < 128, !workflow.id.isEmpty,
           workflow.commands.count == 1, workflow.commands.first?.legacyPayload != nil ||
           workflow.commands.first?.kind == "applicationCommand" || workflow.commands.first?.isPlainRepeatLast == true,
-          let trigger = object(workflow.trigger)?["keyboardShortcuts"] as? [String: Any],
-          Set(trigger.keys) == ["allowRepeat", "shortcuts"], trigger["allowRepeat"] as? Bool == false,
-          let shortcuts = trigger["shortcuts"] as? [[String: Any]], shortcuts.count == 1,
-          let shortcut = shortcuts.first, let key = shortcut["key"] as? String,
-          let modifiers = shortcut["modifiers"] as? [String] else { return nil }
+          let binding = try? workflow.resolvedKeyboardBinding(), binding.allowRepeat == false,
+          binding.holdDuration == nil, binding.leaderKey == nil, binding.keepLastPartialMatch == nil,
+          binding.passthrough == nil, binding.shortcuts.count == 1, let shortcut = binding.shortcuts.first,
+          let modifiers = shortcut.modifiers?.map(\.rawValue) else { return nil }
 
+    let key = shortcut.key
     let chord: ConfigurationDocument.Workflow.KeyboardActivation
     switch workflow.executionSupport {
     case let .steps(steps):
       guard steps.count == 1, workflow.reviewedOriginalOpen != nil,
             key.utf8.count == 1, key.first?.isLowercase == true,
             modifiers.count == 4, Set(modifiers) == ["$", "^", "~", "@"],
-            let rule = object(group.rule), Set(rule.keys).isSubset(of: ["id", "allowedBundleIdentifiers"]),
-            let bundles = rule["allowedBundleIdentifiers"] as? [String], bundles.count == 1,
+            let bundles = reviewedBundles(group), bundles.count == 1,
             let bundle = bundles.first, bundle.contains("."), !bundle.contains("*") else { return nil }
 
       chord = .init(
@@ -81,12 +90,20 @@ extension ConfigurationFile {
         consumesInput: true,
       )
     case .repeatLastWorkflow:
-      guard group.rule == nil, key == ".", modifiers == ["fn"] else { return nil }
+      guard !group.hasApplicationScope, key == ".", modifiers == ["fn"] else { return nil }
 
       chord = .init(keyCode: code, modifiers: [.function], consumesInput: true)
     default: return nil
     }
     return .init(workflowID: workflow.id, workflowName: workflow.name, chord: chord, peek: nil, originalKey: key)
+  }
+
+  private func reviewedBundles(_ group: ConfigurationDocument.Group) -> [String]? {
+    if let scope = group.applicationScope { return scope.allowedBundleIdentifiers }
+    guard let rule = group.rule?.archivedGroupScope, rule.list == .allowedBundleIdentifiers
+    else { return nil }
+
+    return rule.bundles
   }
 
   private func object(_ json: LegacyJSON?) -> [String: Any]? {

@@ -7,7 +7,7 @@ import KeyboardTriggers
 import KeyCodeSystem
 
 extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
-  @inline(never) func classifyPrefix(_ fields: [String: Any]) -> Bool {
+  @inline(never) func classifyPrefix(_ options: KeyboardTriggers.ClaimOptions) -> Bool {
     if repeatedChord, hasModifiedKey {
       route?.claimsSharedPrefix = true
       route?.guardedSharedPlayback = true
@@ -31,15 +31,15 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       route?.windowSwitcherDigest = switcher
       owner.globalFunctionPairs[workflow.id] = route
       route = nil
-    } else { return classifyMenu(fields) }
+    } else { return classifyMenu(options) }
     return true
   }
 
-  private func classifyMenu(_ fields: [String: Any]) -> Bool {
+  private func classifyMenu(_ options: KeyboardTriggers.ClaimOptions) -> Bool {
     if globalFunctionPair, var candidate = route, isMenu || keyboardSequence != nil {
       if isMenu {
         candidate.sharedMenuLeaf = true
-        candidate.dispatchesRepeat = fields["allowRepeat"] as? Bool == false ? nil : true
+        candidate.dispatchesRepeat = options.allowRepeat == false ? nil : true
         owner.globalFunctionPairs[workflow.id] = candidate
       } else if hasModifiedKey {
         candidate.guardedSharedPlayback = true
@@ -48,7 +48,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       route = nil
     } else if nestedMenu || sheet?.tabTitle != nil {
       route?.prefixHoldMilliseconds = workflow.legacyLeaderDelay
-      route?.menuHoldDuration = fields["holdDuration"] as? Double
+      route?.menuHoldDuration = options.holdDuration
       route?.claimsSharedPrefix = true
       if nestedMenu { route?.sharedMenuLeaf = true }
       owner.nestedMenus[workflow.id] = route
@@ -59,14 +59,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       owner.timedControlLeaves[workflow.id] = route
       route = nil
     } else if timedCycle || timedFunctionMenu || searchKey != nil {
-      if timedFunctionMenu || searchKey != nil { route?.menuHoldDuration = fields["holdDuration"] as? Double }
+      if timedFunctionMenu || searchKey != nil { route?.menuHoldDuration = options.holdDuration }
       route?.prefixHoldMilliseconds = workflow.legacyLeaderDelay
       route?.claimsSharedPrefix = true
       owner.functionLeaves[workflow.id] = route
       route = nil
     } else if timedFunctionTap {
       route?.guardedSharedPlayback = true
-      route?.playbackHoldDuration = fields["holdDuration"] as? Double
+      route?.playbackHoldDuration = options.holdDuration
       owner.sharedPlayback[workflow.id] = route
       route = nil
     } else if tidy != nil || modeSwitch != nil {
@@ -78,12 +78,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
     return true
   }
 
-  @inline(never) func classifyPlayback(_ fields: [String: Any]) {
+  @inline(never) func classifyPlayback(_ options: KeyboardTriggers.ClaimOptions) {
     if functionLeaf, var leaf = route {
       classifyFunctionLeaf(&leaf)
       route = nil
     } else if playback != nil {
-      route?.playbackHoldDuration = fields["holdDuration"] as? Double
+      route?.playbackHoldDuration = options.holdDuration
       owner.standalonePlayback[workflow.id] = route
       route = nil
     } else if let sharedOutput, var shared = route {
@@ -98,14 +98,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         owner.sharedPlayback[workflow.id] = shared
       }
       if keyboardSequence == nil { route = nil }
-    } else { classifyReplacement(fields) }
+    } else { classifyReplacement(options) }
   }
 
-  private func classifyReplacement(_ fields: [String: Any]) {
+  private func classifyReplacement(_ options: KeyboardTriggers.ClaimOptions) {
     if timedMenu || (timedSerial && pair != nil) {
-      route?.menuHoldDuration = fields["holdDuration"] as? Double
+      route?.menuHoldDuration = options.holdDuration
       // v3 rewrites an exact single-key replacement before consulting the hold scheduler.
-    } else if fields["holdDuration"] != nil, !sharedDestinationSequence {
+    } else if options.present.contains(.holdDuration), !sharedDestinationSequence {
       owner.timedReplacements[workflow.id] = route
       route = nil
     } else if let replacement, workflow.commands.count > 1 {

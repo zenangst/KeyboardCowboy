@@ -152,7 +152,7 @@ extension Command.Script {
     let source: String
     switch self.source {
     case let .inline(text):
-      guard shellExecution != .executable, shellExecution != .selectionTemplate,
+      guard shellExecution != .executable, shellExecution != .fileInterpreter, shellExecution?.isTemplate != true,
             shellExecution != .direct || Self.legacyDirectInlineArguments(text) != nil else { return nil }
 
       source = text

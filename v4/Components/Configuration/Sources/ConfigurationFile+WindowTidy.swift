@@ -71,10 +71,8 @@ extension ConfigurationDocument.CommandRow {
     guard let legacyPayload else { return nil }
 
     let source = Data(legacyPayload.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: source),
-          let envelope = try? JSONSerialization.jsonObject(with: source) as? [String: Any], envelope.count == 1,
-          let fields = envelope["bundledCommand"] as? [String: Any] else { return nil }
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: source) else { return nil }
 
-    return try? V3WindowTidy.convert(fields)
+    return try? V3WindowTidy.convertArchived(source)
   }
 }

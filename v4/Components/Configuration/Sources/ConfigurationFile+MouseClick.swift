@@ -77,6 +77,15 @@ extension ConfigurationDocument.Workflow {
   }
 }
 
+extension ConfigurationDocument.CommandRow {
+  var isDisabledCustomPoint: Bool {
+    guard kind == "mouseCommand", !id.isEmpty, legacyPayload == nil, isEnabled == false,
+          case let .mouse(command) = content, case .click(.focused(.custom)) = command.kind else { return false }
+
+    return command.meta.id == id && !command.meta.isEnabled && command.meta.variableName == nil
+  }
+}
+
 public extension ConfigurationDocument.CommandRow {
   fileprivate var isTextChainPopup: Bool {
     guard let popup = editableUIElementButton else { return false }
