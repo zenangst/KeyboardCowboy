@@ -39,6 +39,8 @@ private let fixture = URL(filePath: #filePath)
 
   var published = try native.withholdingIncompleteWorkflows(layout: layout)
   #expect(published.reviewedOriginalBindings.first?.workflowID == original.workflowID)
+  checkCompetingRepeatClaims(published)
+  try checkGeneratedRepeatClaims(published, layout: layout)
   for generated in [false, true] {
     published.configurations[0].groups[0].shortcutReservations = [.init(
       id: "reserved", position: 1, isEnabled: true, trigger: nil,
@@ -53,6 +55,52 @@ private let fixture = URL(filePath: #filePath)
   {"builtInCommand":{"kind":{"repeatLastWorkflow":{"extra":true}},"meta":{"id":"r","name":"Original","enabled":true}}}
   """#)
   #expect(unknown.migratedNativeCommand() == nil && !unknown.isPlainRepeatLast)
+}
+
+private func checkGeneratedRepeatClaims(
+  _ file: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup,
+) throws {
+  for (fields, modifiers) in [
+    (#""appToggle\u004dodifiers":["fn","r@","@"]"#, ["fn", "r@", "@"]),
+    (#""future":true"#, []),
+  ] {
+    let archive = LegacyJSON(#"""
+    {"bundledCommand":{"kind":{"workspace":{"command":{\#(fields)}}},"meta":{"id":"old","enabled":false}}}
+    """#)
+    var draft = file
+    draft.configurations[0].groups[0].workflows.append(.init(
+      id: "workspace", name: "Retired", isEnabled: true, commands: [
+        .init(id: "old", name: "", isEnabled: false, kind: "bundledCommand",
+              content: .unsupported, legacyPayload: archive),
+      ], keyboardBinding: .init(shortcuts: [.init(key: ".", id: "root")]),
+    ))
+    #expect(draft.reviewedOriginalBindings.isEmpty)
+    let saved = try draft.withholdingIncompleteWorkflows(layout: layout)
+    let group = saved.configurations[0].groups[0]
+    let claim = try #require(group.shortcutReservations?.first)
+    #expect(claim.id == "workspace" && claim.position == 1)
+    #expect(claim.keyboardBinding?.shortcuts == [.init(key: ".", id: "root")])
+    #expect(claim.generatedModifiers?.map(\.rawValue) == modifiers)
+    #expect(saved.reviewedOriginalBindings.isEmpty)
+  }
+}
+
+private func checkCompetingRepeatClaims(_ file: ConfigurationFile) {
+  let chord = #"{"key":".","modifiers":["fn"]}"#
+  for (path, blocks) in [
+    (#"[\#(chord)]"#, true),
+    (#"{"shortcuts":[{"key":"x"},\#(chord)]}"#, true),
+    (#"[{"key":".","modifiers":["fn"],"modifiers":[]}]"#, true),
+    (#"[{"key":".","modifiers":"fn"}]"#, true),
+    (#"[{"key":".","modifiers":["r@"]}]"#, false),
+  ] {
+    var candidate = file
+    candidate.configurations[0].groups[0].shortcutReservations = [.init(
+      id: "reserved", position: 0, isEnabled: true, trigger: .init(#"{"keyboardShortcuts":\#(path)}"#),
+      keyboardBinding: nil, generatedModifiers: nil,
+    )]
+    #expect(candidate.reviewedOriginalBindings.isEmpty == blocks)
+  }
 }
 
 @Test func `repeat last imports for review but older opaque rows stay inert`() async throws {

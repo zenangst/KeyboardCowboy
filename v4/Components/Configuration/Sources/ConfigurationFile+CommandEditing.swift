@@ -42,6 +42,8 @@ public extension ConfigurationFile {
     let row = workflow.commands[index]
     guard row.isEffectivelyEnabled != isEnabled else { return }
 
+    if case .unresolvedUserMode = row.content { throw ConfigurationWriter.SaveError.unsupportedSource }
+
     if isEnabled, row.isDisabledCustomPoint { throw ConfigurationWriter.SaveError.unsupportedSource }
 
     if isEnabled, case let .script(script) = row.content,
@@ -146,6 +148,7 @@ public extension ConfigurationFile {
         workflow.commands.append(.windowFocus(kind, name: name))
       }
       needsReview = workflow.hasExplicitActivation
+      if commandID != nil, workflow.commands.count == 1 { workflow.importedKeyboardRoute = nil }
     }
     if needsReview { requiresActivationReview = true }
   }
@@ -300,6 +303,11 @@ public extension ConfigurationFile {
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
         content: .keyboardSequence(command), legacyPayload: row.legacyPayload,
       )
+      if let route = $0.importedKeyboardRoute,
+         route.replacementNotification != nil || route.generatedKeyboardSequence?.meta.notification != nil,
+         command.reviewedPlayback != previous.reviewedPlayback {
+        $0.importedKeyboardRoute = nil
+      }
       guard !workflow.hasPinnedUIChain || $0.hasPinnedUIChain
       else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
     }

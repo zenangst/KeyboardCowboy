@@ -34,7 +34,7 @@ extension ConfigurationDocument.CommandRow.Content {
       case let .insertText(insertion): insertion.meta
       }
     case let .shortcut(command): command.meta
-    case let .script(command): command.meta
+    case let .script(command), let .selectionProducer(command, _), let .outputJXA(command, _, _): command.meta
     case let .mouse(command): command.meta
     case let .menuBar(command): command.meta
     case let .uiElement(command): command.meta
@@ -43,7 +43,8 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata),
          let .dismissNotification(metadata), let .openNotification(metadata), let .openNotificationDetails(metadata),
          let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .userMode(_, _, metadata),
-         let .keyboardPanel(_, _, metadata), let .repeatLastWorkflow(metadata):
+         let .unresolvedUserMode(_, _, _, _, metadata), let .keyboardPanel(_, _, metadata),
+         let .repeatLastWorkflow(metadata):
       metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       nil

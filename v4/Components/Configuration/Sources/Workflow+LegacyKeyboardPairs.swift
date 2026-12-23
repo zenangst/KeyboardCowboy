@@ -7,9 +7,12 @@ import KeyboardTriggers
 import KeyCodeSystem
 import Migration
 
-private extension Command.KeyboardSequence {
+extension Command.KeyboardSequence {
   // Historical route reviews bind the ordered output and notification, not the editor's nested IDs.
   var reviewedPlayback: Self {
+    if keys.contains(where: { $0.shortcutID != nil }) {
+      return .init(keys: keys.map { .init(keyCode: $0.keyCode, modifiers: $0.modifiers) }, meta: meta)
+    }
     guard let playback = layoutPlayback, playback.keys.contains(where: { $0.shortcutID != nil }) else { return self }
 
     let keys = playback.keys.map { LayoutPlayback.Key(label: $0.label, modifiers: $0.modifiers) }
@@ -32,7 +35,8 @@ extension ConfigurationDocument.CommandRow {
       data = try? encoder.encode(command)
     case let .text(command) where kind == "textCommand" && !hasConflictingIdentity:
       data = try? encoder.encode(command)
-    case let .keyboardSequence(sequence) where isNativeKeyboardOutput: data = try? encoder.encode(sequence)
+    case let .keyboardSequence(sequence) where isNativeKeyboardOutput:
+      data = try? encoder.encode(sequence.reviewedPlayback)
     case let .menuBar(menu) where !hasConflictingIdentity && editableMenuBarCommand != nil:
       data = try? encoder.encode(menu)
     default: return nil
@@ -74,7 +78,7 @@ extension ConfigurationDocument.Workflow {
           case let .keyboardSequence(copy) = commands[1].content, copy.meta.id == commands[1].id,
           copy.meta.notification == nil, copy.meta.variableName == nil, let delay = copy.meta.delay,
           (1 ... 1000).contains(delay),
-          copy.layoutPlayback?.keys == [.init(label: "c", modifiers: [.command])],
+          copy.reviewedPlayback.layoutPlayback?.keys == [.init(label: "c", modifiers: [.command])],
           middle.originalReplacement(layout: layout, allowFixed: false, allowDelay: true) != nil else { return nil }
 
     return .init(start: start, copy: copy, finish: finish, arguments: args, finalSource: finalSource, layout: layout)

@@ -5,6 +5,48 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @MainActor
+  @Test func `compiled file keyboard claims reject mixed archive and pin evidence`() async throws {
+    let fixture = try Fixture()
+    let script = Command.Script(
+      kind: .appleScript(variant: .regular), source: .path("~/e\u{301}.scpt"), meta: .init(id: "first", name: "File"),
+    )
+    let data = try JSONEncoder().encode(["scriptCommand": script])
+    let payload = try #require(String(data: data, encoding: .utf8))
+    let trigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":"g","modifiers":["^","~","@"]}]}}"#
+    let (_, preview) = try await fixture.previewLegacy(
+      payload, trigger: trigger, scope: #""rule":{"allowedBundleIdentifiers":["org.example.Source"]},"#,
+    )
+    var file = try #require(preview.document.file)
+    try file.editWorkflow(at: Fixture.address) { $0.execution = "concurrent" }
+    file.requiresActivationReview = false
+    let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    func candidate(_ copy: ConfigurationFile) -> Bool {
+      let routes = copy.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+      return routes[Fixture.address.workflowID] != nil
+    }
+    try #require(candidate(file))
+    var stale = file
+    try stale.editWorkflow(at: Fixture.address) { $0.commands[0].keyboardScriptDigest = Data([0]) }
+    #expect(!candidate(stale))
+    #expect(try stale.workflow(at: Fixture.address).commands[0].editableAppleScriptPath != nil)
+    var archived = file
+    try archived.editWorkflow(at: Fixture.address) {
+      $0.commands[0].legacyPayload = .init(payload)
+      $0.commands[0].keyboardScriptDigest = nil
+    }
+    try #require(candidate(archived))
+    try archived.editWorkflow(at: Fixture.address) { $0.commands[0].keyboardScriptDigest = Data([0]) }
+    #expect(!candidate(archived))
+    #expect(try archived.workflow(at: Fixture.address).commands[0].reviewedAppleScriptFile == nil)
+    try file.setAppleScriptFile(at: Fixture.address, commandID: "first", path: "~/é.scpt")
+    file = try #require(ConfigurationReader.parse(file.encoded()).file)
+    try file.setAppleScriptFile(at: Fixture.address, commandID: "first", path: "~/e\u{301}.scpt")
+    file.requiresActivationReview = false
+    #expect(!candidate(file))
+    #expect(try file.workflow(at: Fixture.address).commands[0].keyboardScriptDigest == nil)
+  }
+
   @Test(arguments: [true, false])
   func `composed compiled imports preserve disabled steps without inheriting keyboard consent`(
     enabled: Bool,

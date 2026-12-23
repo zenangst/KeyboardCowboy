@@ -19,6 +19,7 @@ struct CommandIconResolver {
         fileIcon(fileType(open.path))
       }
     case .shortcut: application("com.apple.shortcuts")
+    case .selectionProducer, .outputJXA: artwork("Script")
     case let .script(script):
       if case .path = script.source { application("com.apple.ScriptEditor2") } else { artwork("Script") }
     case .runWorkflow:
@@ -55,7 +56,7 @@ struct CommandIconResolver {
     case .menuBar: artwork("Menu")
     case .uiElement, .buttonPredicate: artwork("UIElement")
     case .activateLastApplication: artwork("ActivateLastApplication")
-    case .legacyUserMode, .userMode: artwork("UserMode")
+    case .legacyUserMode, .userMode, .unresolvedUserMode: artwork("UserMode")
     case .repeatLastWorkflow: artwork("RepeatLastWorkflow")
     }
   }

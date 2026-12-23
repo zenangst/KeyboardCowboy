@@ -275,7 +275,8 @@ extension Command.Script {
   }
 
   var isSupportedInlineAppleScript: Bool {
-    guard case .appleScript(.regular) = kind, case let .inline(source) = source else { return false }
+    guard case .appleScript(.regular) = kind, case let .inline(source) = source, shellExecution == nil
+    else { return false }
 
     return ConfigurationFile.isValidInlineAppleScriptSource(source)
   }

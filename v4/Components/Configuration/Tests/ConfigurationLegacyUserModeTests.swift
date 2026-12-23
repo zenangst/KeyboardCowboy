@@ -105,6 +105,14 @@ func `invalid User Mode definitions, targets and metadata stay unrunnable`(
   let file = try #require(pending.file)
   #expect(!file.activationReview().runnableWorkflows.contains { $0.id == "enable" })
   let row = try #require(pending.configurations.first?.groups.first?.workflows.first?.commands.first)
+  if replacement.contains(#""id":"renamed""#) {
+    guard case let .unresolvedUserMode(.enable, id, name, flag, meta) = row.content
+    else { Issue.record("Lost missing reference"); return }
+
+    #expect(id == "shared" && name == "Old Mode Name" && !flag)
+    #expect(meta.delay == 0 && meta.variableName == "modeStatus" && row.legacyPayload != nil)
+    return
+  }
   guard case .unsupported = row.content else {
     Issue.record("Expected the invalid User Mode row to stay opaque")
     return

@@ -122,7 +122,7 @@ private extension WindowTidy {
     ) throws -> AccessibilitySystem.Element? {
       guard window.owner != getpid() else { return nil }
 
-      let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == window.id }
+      let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: window.id) != nil }
       return matches.count == 1 ? matches.first : nil
     }
 

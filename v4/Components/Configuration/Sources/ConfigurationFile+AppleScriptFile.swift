@@ -48,7 +48,7 @@ public extension ConfigurationFile {
 
 public extension ConfigurationDocument.CommandRow {
   internal func migratedAppleScriptFile(standalone: Bool) -> Self? {
-    guard legacyPayload != nil, keyboardScriptDigest == nil, let script = reviewedAppleScriptFile else { return nil }
+    guard legacyPayload != nil, let script = reviewedAppleScriptFile else { return nil }
 
     return .init(
       id: id, name: name, isEnabled: isEnabled, kind: kind, content: .script(script),
@@ -73,7 +73,7 @@ public extension ConfigurationDocument.CommandRow {
     }
 
     let bytes = Data(legacyPayload.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+    guard keyboardScriptDigest == nil, ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let command = try? V3AppleScript.compiled(bytes), command.isSupportedAppleScriptFile,
           command.id == id, command.meta.isEnabled == (isEnabled ?? true), case let .path(path) = command.source
     else { return nil }

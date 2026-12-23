@@ -117,6 +117,11 @@ func `retired commands import as unsupported archives`(_ name: String, kinds: [S
     let decoded = try JSONDecoder().decode(ConfigurationFile.self, from: JSONEncoder().encode(file))
     let workflow = decoded.configurations[0].groups[0].workflows[0]
     #expect(workflow.commands.first?.retiredCommandName != nil)
+    if case .workspace = content {
+      #expect(workflow.workspaceToggleModifiers == [.leftOption])
+    } else {
+      #expect(workflow.workspaceToggleModifiers == nil)
+    }
     let withheld = decoded.incompleteMigrationWorkflowIDs
     let blockers = workflow.blockingCommandIDs(modeIDs: nil, counts: decoded.workflowIDCounts, withheld: withheld)
     #expect(blockers == ["command"])

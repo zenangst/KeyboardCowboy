@@ -38,7 +38,8 @@ extension Operation {
           return try Self.resolveCandidate {
             var found = false
             for window in try session.windows(in: owner) {
-              guard try session.windowIDCandidate(for: window) == candidate.id else { continue }
+              guard try session.windowIDCandidate(for: window, ownedBy: owner, matching: candidate.id) != nil
+              else { continue }
               guard !found else { return nil }
 
               // Some apps mirror each pane with a non-key system dialog.
@@ -59,7 +60,7 @@ extension Operation {
           return try Self.unavailableAsMiss {
             guard let window = try session.window(at: point) else { return nil }
 
-            return try session.windowIDCandidate(for: window)
+            return try session.windowIDCandidate(for: window, ownedBy: session.processIdentifier(of: window))
           }
         },
       )

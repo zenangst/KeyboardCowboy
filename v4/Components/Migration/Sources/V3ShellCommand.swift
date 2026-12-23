@@ -2,6 +2,17 @@ import Commands
 import Foundation
 
 public enum V3ShellCommand {
+  public static func selectionProducer(_ bytes: Data) throws -> Command.Script? {
+    guard let script = try decode(bytes, selectionTemplate: true), script.meta.isEnabled,
+          case let .inline(source) = script.source, !source.utf8.contains(0),
+          !source.replacingOccurrences(of: "$SELECTED_TEXT", with: "").contains("$"),
+          let fields = try JSONSerialization.jsonObject(with: bytes) as? [String: [String: Any]],
+          let body = fields["scriptCommand"], try decodeExact(Command.Script.self, fields: body) != nil
+    else { return nil }
+
+    return script
+  }
+
   public static func convert(_ bytes: Data) throws -> Command.Script? {
     guard let script = try decode(bytes, selectionTemplate: false) else { return nil }
 
@@ -12,7 +23,7 @@ public enum V3ShellCommand {
   public static func disabledLastKeyTemplate(_ bytes: Data) throws -> Command.Script? {
     guard var script = try decode(bytes, selectionTemplate: false), !script.meta.isEnabled,
           case let .inline(source) = script.source,
-          source.firstMatch(of: /\$LAST_KEY(?![A-Za-z0-9_])/) != nil else { return nil }
+          source.contains("$LAST_KEY"), source.firstMatch(of: /\$LAST_KEY[A-Za-z0-9_]/) == nil else { return nil }
 
     script.shellExecution = .lastKeyTemplate
     return script
@@ -20,7 +31,7 @@ public enum V3ShellCommand {
 
   public static func disabledSelectionTemplate(_ bytes: Data) throws -> Command.Script? {
     guard var script = try decode(bytes, selectionTemplate: true), !script.meta.isEnabled,
-          case .inline = script.source else { return nil }
+          case let .inline(source) = script.source, !source.contains("$LAST_KEY") else { return nil }
 
     script.shellExecution = .selectionTemplate
     return script

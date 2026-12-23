@@ -32,6 +32,8 @@ func `disabled popup converts without releasing the missing mode or its shortcut
   let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
   var file = try #require(draft.document.file)
   let original = file.configurations[0].groups[0].workflows[0]
+  #expect(!file.executionSupport(for: original).isRunnable)
+  #expect(file.executionSupport(for: original).literalInlineShellCommandIDsRequiringApproval.isEmpty)
   var archived = original
   let match = try #require(original.commands[1].editableUIElementButton)
   #expect(match.predicateID == "predicate" && match.value.utf8.elementsEqual("e\u{301} ".utf8))

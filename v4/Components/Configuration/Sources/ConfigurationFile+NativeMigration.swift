@@ -71,7 +71,10 @@ extension ConfigurationDocument.CommandRow {
     }
     guard inlineShellRevision == nil else { return nil }
 
-    // The initial match precedes both right clicks. Neither later menu target is proven.
+    // Store exact post-click predicates in the draft; publication still requires a verified recipient.
+    if requiresRightClickTarget(in: rows), rows.allSatisfy(\.isEffectivelyEnabled),
+       Set(rows.map(\.id)).count == rows.count { return migratedButton() }
+
     if kind == "uiElementCommand", rows.count == 6, rows[0].id == id, Set(rows.map(\.id)).count == rows.count,
        case let .mouse(left) = rows[1].content, case .click = left.kind,
        case let .mouse(first) = rows[2].content, case .rightClick = first.kind,
@@ -132,7 +135,7 @@ extension ConfigurationDocument.CommandRow {
     if let panel = archivedKeyboardPanel {
       return .init(id: id, name: name, isEnabled: isEnabled, kind: "keyboardPanel", content: panel)
     }
-    guard let mode = validatedMode(in: modeIDs) else { return nil }
+    guard let mode = validatedMode(in: modeIDs) else { return unresolvedMode(in: modeIDs) }
 
     return .init(id: id, name: name, isEnabled: isEnabled, kind: "userMode", content: mode)
   }
@@ -186,20 +189,51 @@ extension ConfigurationDocument.CommandRow {
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let original = try? V3KeyboardCommand.nativeOutput(from: bytes) else { return nil }
 
-    let nativeKind: String
     switch (original, content) {
     case let (.keyboardSequence(source), .keyboardSequence(current)):
-      // A v4 physical-key edit (including a held-layer remap) supersedes the old output.
-      guard source == current || (kind == "keyboardSequence" && editableKeyboardSequence != nil) else { return nil }
+      guard let output = migratedPlayback(source, current) else { return nil }
 
-      nativeKind = "keyboardSequence"
+      return .init(
+        id: id, name: name, isEnabled: isEnabled, kind: "keyboardSequence", content: .keyboardSequence(output),
+      )
     case let (.inputSource(source), .inputSource(current)):
-      guard source.meta == current.meta, current.isValid else { return nil }
+      guard source.meta == current.meta, current.isValid, let inner = source.sourceCommandID else { return nil }
 
-      nativeKind = "inputSourceCommand"
+      if let stored = current.sourceCommandID {
+        guard stored.utf8.elementsEqual(inner.utf8),
+              current.sourceName?.data(using: .utf8) == source.sourceName?.data(using: .utf8) else { return nil }
+      }
+
+      // Older v4 projections retained the destination but not the nested command identity.
+      let command = Command.InputSource(
+        inputSourceID: current.inputSourceID, meta: current.meta, sourceCommandID: inner, sourceName: source.sourceName,
+      )
+      return .init(id: id, name: name, isEnabled: isEnabled, kind: "inputSourceCommand", content: .inputSource(command))
     default: return nil
     }
-    return .init(id: id, name: name, isEnabled: isEnabled, kind: nativeKind, content: content)
+  }
+
+  private func migratedPlayback(
+    _ source: Command.KeyboardSequence, _ current: Command.KeyboardSequence,
+  ) -> Command.KeyboardSequence? {
+    if source == current { return current }
+    let reviewed = source.reviewedPlayback
+    if reviewed == current {
+      var restored = source
+      restored.meta = current.meta
+      return restored
+    }
+    guard kind == "keyboardSequence", editableKeyboardSequence != nil else { return nil }
+
+    if source == reviewed { return current }
+
+    // Preserve the physical held-layer override. Never pair edited sequences by position.
+    guard let key = current.keys.first, current.keys.count == 1, key.shortcutID == nil,
+          (source.layoutPlayback?.keys.count ?? source.keys.count) == 1,
+          let inner = source.layoutPlayback?.keys.first?.shortcutID ?? source.keys.first?.shortcutID
+    else { return nil }
+
+    return .init(keys: [.init(keyCode: key.keyCode, modifiers: key.modifiers, shortcutID: inner)], meta: current.meta)
   }
 }
 
@@ -238,12 +272,13 @@ extension ConfigurationFile {
           let workflow = before.configurations[c].groups[g].workflows[w]
           let rows = workflow.commands
           let marker = workflow.importedKeyboardRoute
+          let needsOwner = marker?.requiresPriorOwner == true || rows.contains { $0.kind == "uiElementCommand" } ||
+            (rows.count == 1 && rows.first?.kind == "windowFocusCommand")
           // Never revive a stale marker by removing its original evidence.
           guard Set(rows.map(\.id)).count == rows.count,
                 marker?.hasArchiveBoundBridge != true || !rows.contains(where: { $0.kind == "scriptCommand" }),
                 marker?.systemAction == nil || workflow.originalSystemAction != nil,
-                (marker?.requiresPriorOwner != true && !rows.contains(where: { $0.kind == "uiElementCommand" })) ||
-                marker == nil || previous[workflow.id] == marker
+                !needsOwner || marker == nil || previous[workflow.id] == marker
           else { continue }
 
           let buttons = workflow.migratedUIElements
@@ -251,16 +286,16 @@ extension ConfigurationFile {
             guard let native = buttons?[index] ?? rows[index].migratedNativeCommand(modeIDs: modeIDs, rows: rows)
             else { continue }
 
-            if let marker, marker.windowFocusKind == nil,
-               let focus = workflow.importedOriginalWindowFocus {
-              guard previous[workflow.id] == marker else { continue }
-
+            if let marker, marker.windowFocusKind == nil, let focus = workflow.importedOriginalWindowFocus {
               configurations[c].groups[g].workflows[w].importedKeyboardRoute?.windowFocusKind = focus.kind
             }
             configurations[c].groups[g].workflows[w].commands[index] = native
             if marker != nil { reviews.insert(workflow.id) }
             requiresActivationReview = true
           }
+          let converted = configurations[c].groups[g].workflows[w].migrateWithheldMatch(projected: workflow)
+          let dependency = configurations[c].groups[g].workflows[w].migrateScriptDependency()
+          requiresActivationReview = requiresActivationReview || converted || dependency
         }
       }
     }

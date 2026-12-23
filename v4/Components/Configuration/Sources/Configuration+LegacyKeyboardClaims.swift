@@ -243,7 +243,12 @@ extension ConfigurationDocument.CommandRow {
   var mayCreateWorkspaceBindings: Bool { reservedToggleModifiers != nil }
 
   fileprivate var reservedToggleModifiers: [String]? {
+    if case let .workspace(workspace, _) = content, legacyPayload == nil {
+      return workspace.appToggleModifiers ?? []
+    }
     guard kind == "bundledCommand", let legacyPayload else { return nil }
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(legacyPayload.source.utf8))
+    else { return [] }
 
     return V3RetiredCommand.reservedToggleModifiers(in: legacyPayload.source)
   }
@@ -253,8 +258,6 @@ extension ConfigurationDocument.Workflow {
   var workspaceToggleModifiers: [KeyboardTriggers.Modifier]? {
     for row in commands {
       guard let modifiers = row.reservedToggleModifiers else { continue }
-      guard let payload = row.legacyPayload,
-            ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)) else { return [] }
 
       return modifiers.compactMap(KeyboardTriggers.Modifier.init(rawValue:))
     }

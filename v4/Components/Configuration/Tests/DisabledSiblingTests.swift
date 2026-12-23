@@ -106,6 +106,13 @@ struct DisabledSiblingTests {
     #expect(InlineShellApproval.reviewedSource(row, single: false, keyboard: false) == nil)
   }
 
+  @Test(arguments: ["'$SELECTED_TEXT_SUFFIX'", #"\$SELECTED_TEXT"#, "'$PASTEBOARD_SUFFIX'", "'$PASTEBOARD'"])
+  func `event template edits cannot smuggle a second context dependency`(_ extra: String) {
+    let source = "printf '$LAST_KEY' \(extra)"
+    #expect(!ConfigurationFile.isValidShellTemplateEdit(source))
+    #expect(ConfigurationFile.templateKind(source) == nil)
+  }
+
   @Test func `selection template is editable but cannot be enabled approved or replayed`() throws {
     let script = shell(#"printf '$SELECTED_TEXT'\r\n"#, enabled: false)
     var file = try fixture([script, menu])
@@ -117,6 +124,11 @@ struct DisabledSiblingTests {
     #expect(row.editableLiteralInlineShell == nil && !converted.hasOnlyRepeatableCommands)
     #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
       try file.setCommandEnabled(true, commandID: "shell", at: address)
+    }
+    for invalid in ["echo $SELECTED_TEXT '$SELECTED_TEXT_SUFFIX'", "echo $SELECTED_TEXT '$PASTEBOARD_SUFFIX'"] {
+      #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+        try file.setLiteralInlineShellSource(invalid, commandID: "shell", at: address)
+      }
     }
     try file.setLiteralInlineShellSource("echo $SELECTED_TEXT", commandID: "shell", at: address)
     let edited = try file.workflow(at: address).commands[0]

@@ -130,7 +130,8 @@ public extension ConfigurationFile {
           !command.hasConflictingIdentity else { return false }
 
     switch command.content {
-    case .unsupported, .invalid, .appFocus, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
+    case .unsupported, .invalid, .unresolvedUserMode, .selectionProducer, .outputJXA, .appFocus, .workspace,
+         .assignWorkspace, .moveWorkspace, .previousWorkspace:
       return false
     case let .shortcut(shortcut):
       return UUID(uuidString: shortcut.shortcutIdentifier) != nil

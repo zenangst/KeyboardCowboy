@@ -103,7 +103,8 @@ extension ConfigurationDocument.Workflow {
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
           // v3's single-key rewrite and its repeat runner bypass the workflow command delay.
           let original = try? V3KeyboardCommand.archivedReplacement(from: data, allowDelay: tap || allowDelay),
-          original.sequence == sequence, allowFixed || sequence.layoutPlayback != nil else { return nil }
+          original.sequence == sequence || original.sequence.reviewedPlayback == sequence,
+          allowFixed || sequence.layoutPlayback != nil else { return nil }
 
     return Self.replacementKey(sequence.layoutPlayback?.keys.first ?? original.key, layout: layout)
   }

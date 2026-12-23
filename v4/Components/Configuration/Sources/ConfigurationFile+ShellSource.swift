@@ -78,7 +78,8 @@ public extension ConfigurationFile {
 
   internal static func templateKind(_ source: String) -> Command.Script.ShellExecution? {
     if isSelectionTemplate(source) { return .selectionTemplate }
-    guard source.firstMatch(of: /\$LAST_KEY(?![A-Za-z0-9_])/) != nil,
+    guard !source.contains("$SELECTED_TEXT"), !source.contains("$PASTEBOARD"),
+          source.firstMatch(of: /\$LAST_KEY(?![A-Za-z0-9_])/) != nil,
           isValidLiteralInlineShellSource(source.replacing(/\$LAST_KEY(?![A-Za-z0-9_])/, with: "key"))
     else { return nil }
 
@@ -86,7 +87,8 @@ public extension ConfigurationFile {
   }
 
   internal static func isSelectionTemplate(_ source: String) -> Bool {
-    source.firstMatch(of: /\$SELECTED_TEXT(?![A-Za-z0-9_])/) != nil &&
+    source.contains("$SELECTED_TEXT") && !source.contains("$PASTEBOARD") &&
+      source.firstMatch(of: /\$SELECTED_TEXT[A-Za-z0-9_]/) == nil &&
       isValidLiteralInlineShellSource(source.replacingOccurrences(of: "$SELECTED_TEXT", with: "selection"))
   }
 }

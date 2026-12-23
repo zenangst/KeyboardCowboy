@@ -1,5 +1,7 @@
 import Commands
 import Foundation
+import KeyboardTriggers
+import Migration
 
 extension ConfigurationFile {
   /// The migration reviews original winners before marking individual rows in the full import.
@@ -46,20 +48,26 @@ extension ConfigurationFile {
     key: String, isGlobalRepeat: Bool, workflow: ConfigurationDocument.Workflow, generated: Bool,
   ) -> Bool {
     let modifiers: Set<String> = isGlobalRepeat ? ["fn"] : ["$", "^", "~", "@"]
-    func matches(_ label: String?, _ saved: [String]?) -> Bool {
-      guard label?.lowercased() == key else { return false }
+    func matches(_ label: String, _ saved: [KeyboardTriggers.Modifier]) -> Bool {
+      guard label.lowercased() == key else { return false }
 
-      let flags = Set(saved ?? [])
-      return flags == modifiers || (flags.isSubset(of: modifiers) && (generated || workflow.commands.contains {
-        $0.kind == "bundledCommand" && $0.legacyPayload?.source.contains("\"appToggleModifiers\"") == true
-      }))
+      let flags = Set(saved.map(\.rawValue))
+      return flags == modifiers ||
+        (flags.isSubset(of: modifiers) && (generated || workflow.workspaceToggleModifiers != nil))
     }
     if let binding = workflow.keyboardBinding {
-      return binding.shortcuts.contains { matches($0.key, $0.modifiers?.map(\.rawValue)) }
+      return binding.shortcuts.contains { matches($0.key, $0.modifiers ?? []) }
     }
-    let value = object(workflow.trigger)?["keyboardShortcuts"]
-    let chords = (value as? [String: Any])?["shortcuts"] as? [[String: Any]] ?? value as? [[String: Any]] ?? []
-    return chords.contains { matches($0["key"] as? String, $0["modifiers"] as? [String]) }
+    guard let trigger = workflow.trigger else { return false }
+
+    let data = Data(trigger.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { return true }
+
+    do {
+      return try V3KeyboardBinding.preview(data, as: .slotTrigger)?.contains { matches($0.key, $0.modifiers) } == true
+    } catch {
+      return true
+    }
   }
 
   private func reviewedOriginalBinding(
@@ -105,15 +113,24 @@ extension ConfigurationFile {
 
     return rule.bundles
   }
-
-  private func object(_ json: LegacyJSON?) -> [String: Any]? {
-    guard let json else { return nil }
-
-    return (try? JSONSerialization.jsonObject(with: Data(json.source.utf8))) as? [String: Any]
-  }
 }
 
 public extension ConfigurationDocument.Workflow {
+  /// Display only. Never use a truncated or fallback shortcut to decide ownership.
+  func shortcutSummary() throws -> [KeyboardTriggers.SavedShortcut]? {
+    if let keyboardBinding { return keyboardBinding.savedShortcuts }
+    func bytes(_ archive: LegacyJSON?) throws -> Data? {
+      guard let archive else { return nil }
+
+      let data = Data(archive.source.utf8.prefix(4097))
+      guard data.count <= 4096, ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data)
+      else { throw ConfigurationWriter.SaveError.unsupportedSource }
+
+      return data
+    }
+    return try V3KeyboardBinding.summary(trigger: bytes(trigger), field: bytes(keyboardShortcuts))
+  }
+
   /// For original keyboard dispatch v3 opened the saved application URL. Never substitute a bundle-ID lookup.
   var reviewedOriginalOpen: (url: URL, command: Command.Application)? {
     let enabled = commands.filter(\.isEffectivelyEnabled)

@@ -88,8 +88,9 @@ enum SafariWebAppOpen {
       }
 
       var matching: [CGWindowID] = []
-      for window in try session.windows() {
-        guard let id = try session.windowIDCandidate(for: window),
+      let windows = try session.windows()
+      for (window, candidate) in try zip(windows, session.windowIDCandidates(for: windows)) {
+        guard let id = candidate,
               target.replacingWindow(with: id).exists(onScreenOnly: true),
               try matches(window, url: url, in: session) else { continue }
 

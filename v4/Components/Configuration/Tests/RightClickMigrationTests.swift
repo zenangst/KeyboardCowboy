@@ -49,18 +49,18 @@ func `right click chains reserve their trigger without publishing an executable 
   #expect(workflow.isEnabled == pointer)
   #expect(workflow.commands.map(\.id) == (pointer ? ["source", "left", "first", "second", "a", "b"] :
       ["open", "keys", "right", "item", "finish"]))
-  let archived = workflow.commands.filter { $0.legacyPayload != nil }
-  #expect(archived.map(\.id) == (pointer ? ["a", "b"] : ["item"]))
+  #expect(workflow.commands.allSatisfy { $0.legacyPayload == nil })
+  let targets = workflow.commands.compactMap(\.editableUIElementButton)
+  #expect(targets.map(\.predicateID) == (pointer ? ["p", "pa", "pb"] : ["pi"]))
+  #expect(targets.map(\.value) == (pointer ? ["Source", "First", "Second"] : ["item-id"]))
   if pointer {
     let source = try #require(workflow.commands[0].editableUIElementButton)
     #expect(source.predicateID == "p" && source.value == "Source" && source.meta.delay == 0)
     #expect(source.role == .wildcard && source.property == .description)
   }
-  #expect(archived.allSatisfy { $0.migratedButton() != nil })
   #expect(workflow.migratedUIElements == nil && !file.executionSupport(for: workflow).isRunnable)
   var projected = workflow
   projected.isEnabled = true
-  projected.commands = workflow.commands.map { $0.migratedButton() ?? $0 }
   #expect(!projected.executionSupport.isRunnable && !projected.hasPinnedUIChain)
   #expect(file.incompleteMigrationWorkflowIDs == ["w"])
   let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
@@ -88,11 +88,22 @@ private func verifyStoredPrefix(_ file: ConfigurationFile, layout: KeyCodeSystem
     id: "source", name: "Edited", isEnabled: true, kind: "uiElementCommand",
     content: .unsupported, legacyPayload: .init(archive),
   )
+  let title = archive.replacingOccurrences(of: "source", with: "a")
+    .replacingOccurrences(of: "description", with: "title")
+    .replacingOccurrences(of: #""p""#, with: #""pa""#)
+  stored.configurations[0].groups[0].workflows[0].commands[4] = .init(
+    id: "a", name: "Edited title", isEnabled: true, kind: "uiElementCommand",
+    content: .unsupported, legacyPayload: .init(title),
+  )
   let data = try await ConfigurationWriter.prepareNativeUpgrade(stored.encoded(), layout: layout)
   let upgraded = try JSONDecoder().decode(ConfigurationFile.self, from: data)
   let first = upgraded.configurations[0].groups[0].workflows[0].commands[0]
   #expect(first.name == "Edited" && first.editableUIElementButton?.predicateID == "p")
   #expect(first.editableUIElementButton?.value.utf8.elementsEqual("e\u{301} ".utf8) == true)
+  let target = upgraded.configurations[0].groups[0].workflows[0].commands[4]
+  #expect(target.name == "Edited title" && target.legacyPayload == nil)
+  #expect(target.editableUIElementButton?.predicateID == "pa" && target.editableUIElementButton?.property == .title)
+  #expect(target.editableUIElementButton?.value.utf8.elementsEqual("e\u{301} ".utf8) == true)
   #expect(upgraded.incompleteMigrationWorkflowIDs == ["w"])
 }
 

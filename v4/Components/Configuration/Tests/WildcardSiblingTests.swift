@@ -62,10 +62,40 @@ func `wildcard promotion refuses extra effects and mode transitions`(_ scenario:
   if scenario == "mode" {
     #expect(file.legacyUserModeIDs["c"] == ["shared"])
     #expect(workflow.commands.last?.editableUserMode?.action == .disable)
-    #expect(workflow.commands.first?.legacyPayload != nil)
-    var projected = file
-    projected.configurations[0].groups[0].workflows[0].commands[0] = try #require(workflow.commands[0].migratedButton())
-    #expect(projected.incompleteMigrationWorkflowIDs == ["w"])
+    #expect(workflow.commands.allSatisfy { $0.legacyPayload == nil })
+    let match = try #require(workflow.commands[0].editableUIElementButton)
+    #expect(match.predicateID == "p" && match.value == " Exact " && match.role == .staticText)
+    checkDisabledHandoffPadding(file)
+  }
+}
+
+@MainActor @Test func `stored mode exit requires exact AX bytes and retains the edited row name`() async throws {
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+  var file = try await importedMatch("mode")
+  let source = #"""
+  {"uiElementCommand":{"meta":{"id":"ax","enabled":true,"name":""},"predicates":[
+  {"id":"p","kind":"staticText","compare":{"equals":{}},"properties":["value"],"value":"e\u0301 "}]}}
+  """#
+  for archive in [source, source.replacingOccurrences(of: #"e\u0301"#, with: "é"),
+                  source.replacingOccurrences(of: #""id":"p""#, with: #""id":"p","id":"p""#)] {
+    let match = Command.UIElement(
+      role: .staticText, property: .value, value: "e\u{301} ", meta: .init(id: "ax", name: ""),
+    )
+    try file.editWorkflow(at: address) {
+      $0.commands[0] = .init(id: "ax", name: "Edited", isEnabled: true, kind: "uiElementCommand",
+                             content: .uiElement(match), legacyPayload: .init(archive))
+    }
+    let data = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+    let saved = try JSONDecoder().decode(ConfigurationFile.self, from: data)
+    let row = try saved.workflow(at: address).commands[0]
+    #expect(row.name == "Edited" && saved.incompleteMigrationWorkflowIDs == ["w"])
+    if archive.utf8.elementsEqual(source.utf8) {
+      #expect(row.editableUIElementButton?.predicateID == "p")
+      #expect(row.editableUIElementButton?.value.utf8.elementsEqual(match.value.utf8) == true)
+    } else {
+      #expect(row.legacyPayload?.source.utf8.elementsEqual(archive.utf8) == true)
+    }
   }
 }
 

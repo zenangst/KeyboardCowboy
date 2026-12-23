@@ -84,6 +84,7 @@ private func `frame write reports failed step without rollback`(step: AXS.FrameW
 
 @Test func `window identity rejects substitution and foreign workers`() throws {
   try withGeometryFixture { fixture, session, window in
+    #expect(throws: AXS.Failure.self) { try session.windowIdentity(session.application) }
     let identity = try session.windowIdentity(window)
     #expect(try session.matchesWindow(identity, window))
     fixture.sheets = [fixture.first]
@@ -119,6 +120,57 @@ private func `frame write reports failed step without rollback`(step: AXS.FrameW
   try withGeometryFixture { _, session, window in
     let id = try session.windowIDCandidate(for: window)
     #expect(id == nil)
+  }
+}
+
+@Test func `application aliases and foreign AX windows never reach the ID bridge`() throws {
+  try withGeometryFixture { fixture, session, window in
+    fixture.focusedWindow = fixture.app
+    #expect(throws: AXS.Failure.self) { try session.focusedWindow() }
+    let other = try session.element(fixture.otherApp)
+    fixture.owners[try session.handle(for: window)] = 43
+    for (target, pid) in [(session.application, 42), (other, 43), (window, 42), (window, 0)] {
+      let id = try session.verifiedWindowID(for: target, ownedBy: pid_t(pid), lookup: { _ in
+        Issue.record("Unexpected bridge lookup")
+        return 7
+      }, rows: { _ in nil })
+      #expect(id == nil)
+    }
+  }
+}
+
+@Test func `window ID requires one matching compositor row and a nonzero bridge result`() throws {
+  try withGeometryFixture { _, session, window throws in
+    let match: NSDictionary = [kCGWindowNumber: 7, kCGWindowOwnerPID: 42]
+    func candidate(_ rows: [NSDictionary]?, id: CGWindowID? = 7) throws -> CGWindowID? {
+      try session.verifiedWindowID(for: window, ownedBy: 42, lookup: { _ in id }, rows: { _ in rows })
+    }
+    #expect(try candidate([match]) == 7)
+    #expect(try candidate([match], id: nil) == nil)
+    #expect(try candidate([match], id: 0) == nil)
+    #expect(try candidate(nil) == nil)
+    #expect(try candidate([]) == nil)
+    #expect(try candidate([match, match]) == nil)
+    #expect(try candidate([[kCGWindowNumber: 7]]) == nil)
+    #expect(try candidate([[kCGWindowNumber: 8, kCGWindowOwnerPID: 42]]) == nil)
+    #expect(try candidate([[kCGWindowNumber: 7, kCGWindowOwnerPID: 43]]) == nil)
+  }
+}
+
+@Test func `a direct window hit and an explicitly requested peer retain their own identities`() throws {
+  try withGeometryFixture { fixture, session, _ in
+    let hit = try AXS.Session(
+      root: fixture.first, transport: fixture, timeout: 1, queue: session.queue, request: .init(),
+    )
+    defer { hit.invalidate() }
+    fixture.owners[fixture.nested] = 43
+    let peer = try #require(try session.windows(in: 43).first)
+    for (scope, target, pid) in [(hit, hit.application, pid_t(42)), (session, peer, pid_t(43))] {
+      let id = try scope.verifiedWindowID(for: target, ownedBy: pid, lookup: { _ in 7 }, rows: { id in
+        [[kCGWindowNumber: id, kCGWindowOwnerPID: pid]]
+      })
+      #expect(id == 7)
+    }
   }
 }
 

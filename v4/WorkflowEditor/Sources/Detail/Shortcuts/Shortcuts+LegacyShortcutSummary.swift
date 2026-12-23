@@ -19,45 +19,20 @@ enum LegacyShortcutSummary: Equatable {
   private typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
 
   init?(workflow: ConfigurationDocument.Workflow) {
-    if let binding = workflow.keyboardBinding {
-      guard (1 ... 16).contains(binding.shortcuts.count) else {
+    do {
+      guard let chords = try workflow.shortcutSummary() else { return nil }
+      guard (1 ... 16).contains(chords.count) else {
         self = .unavailable
         return
       }
 
-      let labels = binding.shortcuts.compactMap {
-        Self.chordLabel(key: $0.key, tokens: $0.modifiers?.map(\.rawValue) ?? [])
+      let labels = chords.compactMap {
+        Self.chordLabel(key: $0.key, tokens: $0.modifiers.map(\.rawValue))
       }
-      self = labels.count == binding.shortcuts.count ? .chords(labels) : .unavailable
-      return
-    }
-    let trigger = Self.json(workflow.trigger) as? [String: Any]
-    let payload = trigger?["keyboardShortcuts"] ?? Self.json(workflow.keyboardShortcuts)
-    guard !(payload is NSNull), payload != nil || workflow.keyboardShortcuts != nil else { return nil }
-
-    let entries = (payload as? [String: Any])?["shortcuts"] ?? payload
-    // shortcut: Unusually large bindings are hidden; raise the display limits if valid v3 exports need them.
-    guard let chords = entries as? [[String: Any]], (1 ... 16).contains(chords.count) else {
+      self = labels.count == chords.count ? .chords(labels) : .unavailable
+    } catch {
       self = .unavailable
-      return
     }
-
-    let labels = chords.compactMap(Self.chordLabel)
-    self = labels.count == chords.count ? .chords(labels) : .unavailable
-  }
-
-  private static func json(_ legacy: LegacyJSON?) -> Any? {
-    guard let bytes = legacy?.source.utf8.prefix(4097), bytes.count <= 4096 else { return nil }
-
-    return try? JSONSerialization.jsonObject(with: Data(bytes), options: .fragmentsAllowed)
-  }
-
-  private static func chordLabel(_ chord: [String: Any]) -> [String]? {
-    let rawModifiers = chord["modifiers"]
-    let tokens = rawModifiers == nil || rawModifiers is NSNull ? [] : rawModifiers as? [String]
-    guard let key = chord["key"] as? String, let tokens else { return nil }
-
-    return chordLabel(key: key, tokens: tokens)
   }
 
   private static func chordLabel(key: String, tokens: [String]) -> [String]? {

@@ -153,7 +153,9 @@ extension SidebarSplit.ImportLegacyConfiguration {
       switch command.content {
       case let .invalid(message):
         return message
-      case .unsupported:
+      case let .unresolvedUserMode(_, id, name, _, _):
+        return "Missing User Mode: \(name) (\(id)). This workflow cannot run."
+      case .selectionProducer, .outputJXA, .unsupported:
         let alternative = command.kind == "scriptCommand" && command.isEffectivelyEnabled ? layout.flatMap {
           file.selectionSearchAlternative(
             at: address,

@@ -237,10 +237,10 @@ extension MixedScriptTests {
     file.requiresActivationReview = false
     let document = try ConfigurationReader.parse(file.encoded())
     let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "mixed")
-    let commands = try file.workflow(at: address).commands
-    #expect(commands.map(\.isEffectivelyEnabled) == (directory ? [true, true] : [true, true, true, false]))
-    #expect(commands.filter { $0.legacyPayload != nil }.map(\.id) == (directory ? [] : ["s"]))
-    #expect(commands[1].editableMenuBarCommand != nil && (directory || commands.last?.isNativeKeyboardOutput == true))
+    let rows = try file.workflow(at: address).commands
+    #expect(rows.map(\.isEffectivelyEnabled) == (directory ? [true, true] : [true, true, true, false]))
+    #expect(rows.filter { $0.legacyPayload != nil }.map(\.id) == (directory || scenario == "selection" ? [] : ["s"]))
+    #expect(rows[1].editableMenuBarCommand != nil && (directory || rows.last?.isNativeKeyboardOutput == true))
     let manual = InlineShellApproval.review(in: document, at: fixture.location, workflow: address, commandID: "s")
     #expect((manual != nil) == directory)
     if let manual {

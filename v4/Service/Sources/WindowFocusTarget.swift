@@ -206,7 +206,7 @@ struct WindowFocusTarget: Equatable, Sendable {
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
       let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
-        let matches = try session.windows().filter { try session.windowIDCandidate(for: $0) == id }
+        let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: id) != nil }
         incomplete = matches.isEmpty
         guard matches.count == 1, let window = matches.first,
               try session.processIdentifier(of: window) == pid,

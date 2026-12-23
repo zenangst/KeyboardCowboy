@@ -2,6 +2,16 @@ import Commands
 import Foundation
 
 public enum V3AppleScript {
+  public static func outputJXA(_ data: Data, variable: String) throws -> Command.Script? {
+    guard let command = try decode(data, normalizeKind: false, variant: .jxa), command.meta.isEnabled,
+          case let .inline(source) = command.source, !source.utf8.contains(0),
+          Command.ContextVariable.referenced(in: source).isEmpty,
+          let reference = source.firstMatch(of: /\$([A-Za-z_][A-Za-z0-9_]*)/),
+          reference.1 == variable, source.utf8.count(where: { $0 == 36 }) == 1 else { return nil }
+
+    return command
+  }
+
   public static func compiled(_ data: Data) throws -> Command.Script? {
     guard let command = try decode(data, normalizeKind: false, variant: .regular),
           case .path = command.source else { return nil }

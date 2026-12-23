@@ -213,7 +213,7 @@ enum WindowDetailsQuery {
       var match: AccessibilitySystem.Element?
       for window in try session.windows(limit: 128) {
         guard ContinuousClock.now < deadline else { return nil }
-        guard try session.windowIDCandidate(for: window) == id else { continue }
+        guard try session.windowIDCandidate(for: window, matching: id) != nil else { continue }
         guard match == nil else { return nil }
 
         match = window

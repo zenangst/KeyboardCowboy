@@ -67,6 +67,8 @@ extension DetailSplit {
         case .dock, .showNotificationCenter, .legacyUserMode:
           Text("Read-only in Editor")
         case let .userMode(action, modeID, _): Text("\(action.rawValue.capitalized) User Mode (\(modeID))")
+        case let .unresolvedUserMode(action, id, name, _, _):
+          Text("\(action.rawValue.capitalized) User Mode: \(name) (\(id)). Missing definition; execution unavailable.")
         case .dismissNotification: dismissNotificationDetails()
         case .openNotification: Text("Opens the first visible notification directly.")
         case .openNotificationDetails: Text(
@@ -99,6 +101,8 @@ extension DetailSplit {
         case let .buttonPredicate(.anyTitle(values), _, _):
           Text("Match any title: \(values.joined(separator: ", ")) (Keyboard Only)")
         case let .keyboardSequence(value): commandDetails(value)
+        case .selectionProducer: Text("Requires selected text. Execution unavailable.")
+        case let .outputJXA(_, _, variable): Text("Requires script output $\(variable). Execution unavailable.")
         case .unsupported:
           Text("Unsupported command: \(command.kind ?? "Unknown")")
         case let .invalid(message):

@@ -70,6 +70,9 @@ public extension ConfigurationDocument {
       case text(Command.Text)
       case shortcut(Command.Shortcut)
       case script(Command.Script)
+      // Draft-only dependencies. Neither source is a literal execution or approval candidate.
+      case selectionProducer(Command.Script, consumerID: String)
+      case outputJXA(Command.Script, producerID: String, variable: String)
       case mouse(Command.Mouse)
       case menuBar(Command.MenuBar)
       case uiElement(Command.UIElement)
@@ -77,6 +80,10 @@ public extension ConfigurationDocument {
       case activateLastApplication(Command.Metadata)
       case keyboardPanel(KeyboardPanelAction, macroID: String?, metadata: Command.Metadata)
       case userMode(UserModeAction, modeID: String, metadata: Command.Metadata)
+      // Draft evidence only. A saved label and flag cannot restore a missing definition.
+      case unresolvedUserMode(
+        UserModeAction, modeID: String, name: String, savedEnabled: Bool, metadata: Command.Metadata,
+      )
       case legacyUserMode(UserModeAction, modeID: String, metadata: Command.Metadata)
       case repeatLastWorkflow(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)

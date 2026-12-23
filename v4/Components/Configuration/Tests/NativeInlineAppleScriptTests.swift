@@ -6,6 +6,45 @@ import Testing
 
 extension InlineShellApprovalTests {
   @MainActor
+  @Test(arguments: ["shell", "direct", "executable", "fileInterpreter", "selectionTemplate", "lastKeyTemplate"])
+  func `AppleScript with conflicting shell semantics cannot run or claim a shortcut`(_ mode: String) async throws {
+    let fixture = try Fixture()
+    let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"q","modifiers":["fn"]}]}}"#
+    var script = Command.Script(
+      kind: .appleScript(variant: .regular), source: .inline("  -- e\u{301}\r\n"),
+      meta: .init(id: "first", name: "Script"),
+    )
+    script.shellExecution = try #require(Command.Script.ShellExecution(rawValue: mode))
+    let data = try JSONEncoder().encode(["scriptCommand": script])
+    let payload = try #require(String(data: data, encoding: .utf8))
+    let (_, preview) = try await fixture.previewLegacy(payload, trigger: trigger)
+    var file = try #require(preview.document.file)
+    let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let imported = try file.workflow(at: Fixture.address)
+    #expect(imported.commands[0].legacyPayload?.source.utf8.elementsEqual(payload.utf8) == true)
+    #expect(!imported.executionSupport.isRunnable)
+    let pending = try file.withholdingIncompleteWorkflows(layout: layout)
+    let group = pending.configurations[0].groups[0]
+    #expect(group.workflows.isEmpty && group.shortcutReservations?.map(\.id) == [imported.id])
+    #expect(group.shortcutReservations?.first?.keyboardBinding?.shortcuts == [.init(key: "q", modifiers: [.function])])
+    file.requiresActivationReview = false
+    for archive in [LegacyJSON(payload), nil] {
+      try file.editWorkflow(at: Fixture.address) {
+        $0.commands[0] = .init(
+          id: "first", name: "Script", isEnabled: true, kind: "scriptCommand",
+          content: .script(script), legacyPayload: archive,
+        )
+      }
+      let workflow = try file.workflow(at: Fixture.address)
+      #expect(!workflow.executionSupport.isRunnable)
+      #expect(!workflow.hasOnlyRepeatableCommands)
+      #expect(workflow.commands[0].editableInlineAppleScript == nil)
+      #expect(file.incompleteMigrationWorkflowIDs.contains(workflow.id))
+      #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)[workflow.id] == nil)
+    }
+  }
+
+  @MainActor
   @Test func `inline AppleScript upgrade preserves proposals but not prior keyboard consent`() async throws {
     let fixture = try Fixture()
     let script = Command.Script(

@@ -133,7 +133,7 @@ extension ConfigurationWriter {
           }
           row.legacyPayload = payload
           let rows = workflows[index].commands
-          if let native = row.migratedNativeCommand(shortcuts: shortcuts, rows: rows) {
+          if let native = row.migratedNativeCommand(shortcuts: shortcuts, modeIDs: modeIDs, rows: rows) {
             workflows[index].commands[command] = native
             continue
           }
@@ -157,6 +157,8 @@ extension ConfigurationWriter {
         if let template = workflows[index].importingDisabledSelectionTemplate { workflows[index] = template }
         let workflow = workflows[index]
         workflows[index] = workflow.importingDisabledCommands(modeIDs: modeIDs) ?? workflow
+        _ = workflows[index].migrateWithheldMatch()
+        workflows[index].migrateScriptDependency()
       }
     }
 

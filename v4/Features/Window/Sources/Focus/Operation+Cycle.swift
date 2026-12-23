@@ -42,7 +42,7 @@ extension Operation.Cycle {
         isAppActive: isAppActive,
         inventory: Inventory(focusedWindow: session.focusedWindow,
                              windows: session.windows,
-                             candidates: { try $0.map { try session.windowIDCandidate(for: $0) } },
+                             candidates: session.windowIDCandidates(for:),
                              onScreenOwners: Self.onScreenOwners),
         raise: { try session.perform(.raise, on: $0) },
         trace: trace,

@@ -249,7 +249,8 @@ extension Operation.SpatialFocus {
     let filter = context.filter
     return try await accessibility.withApplication(processIdentifier: candidate.owner) { [revision] session in
       try Operation.RaiseVerifiedWindow.run(
-        id: candidate.id, windows: session.windows, identity: session.windowIDCandidate(for:),
+        id: candidate.id, windows: session.windows,
+        identity: { try session.windowIDCandidate(for: $0, matching: candidate.id) },
         isCurrent: {
           if source == target {
             guard let current = try session.focusedWindow(),

@@ -51,12 +51,16 @@ extension ConfigurationDocument.Workflow {
           case .script = commands[2].content, commands[2].isEffectivelyEnabled,
           let mode = commands[3].editableUserMode, mode.action == .enable, modeIDs.contains(mode.modeID),
           commands[3].isEffectivelyEnabled, commands[4].isEnabled == false, commands[4].kind == "builtInCommand",
-          case .unsupported = commands[4].content, let archive = commands[4].legacyPayload else { return nil }
-
-    let bytes = Data(archive.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
-          (try? V3UserModeCommand.isMissingDisabledExit(bytes, commandID: commands[4].id, modeIDs: modeIDs)) == true
+          case let .unresolvedUserMode(.disable, id, _, _, meta) = commands[4].content,
+          !modeIDs.contains(id), !meta.isEnabled
     else { return nil }
+
+    if let archive = commands[4].legacyPayload {
+      let bytes = Data(archive.source.utf8)
+      guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+            let saved = try? V3UserModeCommand.missingReference(bytes, modeIDs: modeIDs),
+            saved.action == "disable", saved.modeID.utf8.elementsEqual(id.utf8), saved.metadata == meta else { return nil }
+    }
 
     var copy = self
     copy.commands[1] = popup

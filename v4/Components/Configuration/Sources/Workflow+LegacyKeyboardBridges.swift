@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 extension ConfigurationDocument.Workflow {
   func originalMenuButton(radio: Bool, tab: Bool) -> ConfigurationFile.ImportedKeyboardRoute.SheetHandoff? {
@@ -87,77 +88,54 @@ extension ConfigurationDocument.Workflow {
     return command.predicateID?.isEmpty == false && ConfigurationFile.canEditUIElements(in: commands)
   }
 
-  private var archivedBridgeCommand: String? {
+  private var archivedBridgeCommand: V3KeyboardBridge? {
     execution == "serial" ? exactBridgeCommand : nil
   }
 
   var wrapperBridgeIdentifier: String? {
-    guard execution == "concurrent" || execution == "serial", let command = exactBridgeCommand,
-          let id = command.split(separator: " ").dropFirst().first,
-          command == "open.app \(id) --switch-space", ConfigurationFile.isKeyboardPeekTarget(String(id)),
+    guard execution == "concurrent" || execution == "serial", case let .open(id) = exactBridgeCommand,
+          ConfigurationFile.isKeyboardPeekTarget(id),
           id.lowercased() != "com.zenangst.keyboard-cowboy" else { return nil }
 
-    if GuardedApplicationLaunch.requiresWebAppIdentity(String(id)) {
+    if GuardedApplicationLaunch.requiresWebAppIdentity(id) {
       guard execution == "concurrent",
             UUID(uuidString: String(id.dropFirst("com.apple.Safari.WebApp.".count))) != nil else { return nil }
     }
 
-    return String(id)
+    return id
   }
 
-  private var exactBridgeCommand: String? {
+  private var exactBridgeCommand: V3KeyboardBridge? {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           hasPinnedInlineShell, let row = commands.first, row.isEffectivelyEnabled,
           let shell = row.editableLiteralInlineShell,
           shell.command.meta.delay == nil, shell.command.meta.notification == nil,
           shell.command.meta.variableName == nil else { return nil }
 
-    // Recognize only the literal kc bridge. Never evaluate or launch the shell.
-    let prefix = "#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run "
-    guard shell.source.hasPrefix(prefix) else { return nil }
-
-    return String(shell.source.dropFirst(prefix.count))
+    return V3KeyboardBridge(source: shell.source)
   }
 
   var dismissalBridgeDigest: Data? {
-    guard archivedBridgeCommand == "system.notifications.dismiss",
+    guard case .dismiss = archivedBridgeCommand,
           let source = commands.first?.keyboardReviewSource else { return nil }
 
     return Data(SHA256.hash(data: Data(source.utf8)))
   }
 
   var focusBridgeKind: Command.WindowFocus.Kind? {
-    switch archivedBridgeCommand {
-    case "window.focus.left": .moveFocusToNextWindowOnLeft
-    case "window.focus.right": .moveFocusToNextWindowOnRight
-    case "window.focus.up": .moveFocusToNextWindowUpwards
-    case "window.focus.down": .moveFocusToNextWindowDownwards
-    case "window.focus.next-in-app": .moveFocusToNextWindowFront
-    case "window.focus.previous-in-app": .moveFocusToPreviousWindowFront
-    case "window.focus.next-in-space": .moveFocusToNextWindowGlobal
-    case "window.focus.previous-in-space": .moveFocusToPreviousWindowGlobal
-    case "window.focus.cycle-stack": .moveFocusToNextWindowInStack
-    case "window.focus.previous-in-stack": .moveFocusToPreviousWindowInStack
-    default: nil
-    }
+    guard case let .focus(kind) = archivedBridgeCommand else { return nil }
+
+    return kind
   }
 
   var spaceBridgeAction: ConfigurationDocument.CommandRow.NavigationAction? {
-    guard let command = archivedBridgeCommand else { return nil }
-
-    switch command {
-    case "space.next --wrap": return .nextSpace(wrap: true)
-    case "space.previous --wrap": return .previousSpace(wrap: true)
-    case "space.back": return .backSpace
-    default: break
-    }
-    guard let token = command.split(separator: " ").last,
-          let number = Int(token), number > 0 else { return nil }
-
-    switch command {
-    case "space.desktop \(number)": return .desktop(number)
-    case "window.move.to-desktop \(number)": return .moveWindowToDesktop(number)
-    default: return nil
+    switch archivedBridgeCommand {
+    case .next: .nextSpace(wrap: true)
+    case .previous: .previousSpace(wrap: true)
+    case .back: .backSpace
+    case let .desktop(number): .desktop(number)
+    case let .move(number): .moveWindowToDesktop(number)
+    default: nil
     }
   }
 

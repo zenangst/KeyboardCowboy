@@ -136,7 +136,7 @@ extension ConfigurationDocument.CommandRow {
     switch content {
     case let .runWorkflow(call) where call.workflowID == workflowID:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
-    case .legacyUserMode, .appFocus,
+    case .legacyUserMode, .unresolvedUserMode, .appFocus, .selectionProducer, .outputJXA,
          .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     default: break

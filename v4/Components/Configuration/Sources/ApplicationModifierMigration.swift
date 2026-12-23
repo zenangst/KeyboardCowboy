@@ -1,4 +1,5 @@
 import Foundation
+import Migration
 
 /// Remove only the retired application option. Other fields, including opaque JSON numbers, stay byte-for-byte intact.
 enum ApplicationModifierMigration {
@@ -137,12 +138,9 @@ enum ApplicationModifierMigration {
   ) throws -> Bool {
     guard let unsupported = kinds["unsupported"], scanner.object(in: unsupported)?.isEmpty == true,
           Scanner.hasUniqueObjectKeys(in: Data(archives.original.source.utf8)),
-          let envelope = try? JSONSerialization.jsonObject(with: Data(archives.updated.source.utf8)) as? [String: Any],
-          let app = envelope["applicationCommand"] as? [String: Any], app["action"] as? String == "peek",
-          case let .application(peek) = ConfigurationReader.parseCommandContent(
-            kind: "applicationCommand",
-            payload: app,
-          ) else { return false }
+          let peek = try? V3ApplicationCommand.archivedApplication(from: Data(archives.updated.source.utf8)),
+          peek.action == .peek, ConfigurationFile.isKeyboardPeekTarget(peek.application.bundleIdentifier),
+          peek.modifiers.isSubset(of: ConfigurationFile.keyboardPeekModifiers) else { return false }
 
     try edits.append((
       content,

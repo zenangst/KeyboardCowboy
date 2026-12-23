@@ -280,6 +280,32 @@ extension LegacyKeyboardMigrationTests {
     #expect(posts == 1 && events == [.success("Playback")])
   }
 
+  @Test func `scoped notified review ignores nested IDs but expires on playback changes`() async throws {
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    var file = try await notifiedPlaybackFile(
+      app: injectedKeyboardTarget(), layout: layout, notification: "capsule", scenario: "capsule", opaque: false,
+    )
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "play")
+    try file.editWorkflow(at: address) { $0.preventsManualExecution = true }
+    let owners = file.approvedImportedKeyboardRoutes(layout: layout)
+    try #require(owners["play"] != nil && owners["other"] == nil)
+    for label in ["b", "x"] {
+      let playback = Command.KeyboardSequence.LayoutPlayback(keys: [
+        .init(label: "a", modifiers: [.control], shortcutID: "first"), .init(label: label, shortcutID: "second"),
+      ], iterations: 1)
+      try file.setLayoutPlayback(at: address, commandID: "keys", playback: playback)
+      file = try #require(ConfigurationReader.parse(file.encoded()).file)
+      #expect(file.requiresActivationReview)
+      let workflow = try file.workflow(at: address)
+      let saved = try #require(workflow.commands[0].editableKeyboardSequence)
+      #expect(saved.layoutPlayback == playback && saved.meta.notification == .capsule)
+      #expect(!workflow.executionSupport.isRunnable && !workflow.hasOnlyRepeatableCommands)
+      #expect((workflow.importedKeyboardRoute != nil) == (label == "b"))
+      file.requiresActivationReview = false
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout) == (label == "b" ? owners : [:]))
+    }
+  }
+
   private func notifiedPlaybackFile(
     app: NSRunningApplication,
     layout: KeyCodeSystem.Layout.ShortcutLookup,

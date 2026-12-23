@@ -13,6 +13,25 @@ import Testing
 import WorkflowRuntime
 
 extension LegacyKeyboardMigrationTests {
+  @Test func `withheld workspace still blocks a literal desktop bridge after reload`() async throws {
+    let (_, draft) = try await spaceBridgeFile(
+      key: #"{"key":"5","modifiers":["@","fn"]}"#, invocation: "window.move.to-desktop 5", scenario: "workspace",
+    )
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let pending = try draft.withholdingIncompleteWorkflows(layout: layout)
+    var file = try #require(ConfigurationReader.parse(pending.encoded()).file)
+    let group = file.configurations[0].groups[0]
+    #expect(group.shortcutReservations?.map(\.id) == ["toggle"])
+    #expect(group.shortcutReservations?.first?.generatedModifiers == [.leftCommand])
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "navigate")
+    let workflow = try file.workflow(at: address)
+    #expect(workflow.keyboardBinding != nil && workflow.spaceBridgeAction == .moveWindowToDesktop(5))
+    #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardShortcut) {
+      try file.importOriginalKeyboardTrigger(at: address, layout: layout)
+    }
+    #expect(try file.workflow(at: address).importedKeyboardRoute == nil)
+  }
+
   @Test(arguments: [
     "next --wrap",
     "previous --wrap",

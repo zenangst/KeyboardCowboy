@@ -36,6 +36,17 @@ func `native focus bindings keep their selection and replay policy`(_ kind: Comm
   file.requiresActivationReview = false
   var expected = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["target"])
   #expect(expected.windowFocusKind == nil)
+  try checkCycleEdits(file, layout: layout)
+  var mismatched = file
+  var changed = focus
+  changed.kind = .moveFocusToPreviousWindowGlobal
+  mismatched.configurations[0].groups[0].workflows[0].commands[0] = .init(
+    id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+    content: .windowFocus(changed), legacyPayload: row.legacyPayload,
+  )
+  #expect(mismatched.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+  mismatched.migrateNativeCommands(layout: layout)
+  #expect(try mismatched.workflow(at: address).commands[0].legacyPayload?.source == row.legacyPayload?.source)
   var stale = file
   stale.configurations[0].groups[0].workflows[0].importedKeyboardRoute = .init(keys: [], bundleIdentifier: nil)
   stale.migrateNativeCommands(layout: layout)
@@ -49,6 +60,26 @@ func `native focus bindings keep their selection and replay policy`(_ kind: Comm
   file.requiresActivationReview = false
   expected.windowFocusKind = focus.kind
   #expect(file.approvedImportedKeyboardRoutes(layout: layout) == ["target": expected])
+  try checkCycleEdits(file, layout: layout)
+}
+
+private func checkCycleEdits(_ original: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
+  var file = original
+  let workflow = try file.workflow(at: address)
+  let id = workflow.commands[0].id
+  try file.setWindowFocus(at: address, commandID: id, kind: .moveFocusToNextWindowGlobal)
+  #expect(!file.requiresActivationReview)
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["target"] == workflow.importedKeyboardRoute)
+  try file.setWindowFocus(at: address, commandID: id, kind: .moveFocusToPreviousWindowGlobal)
+  #expect(file.requiresActivationReview)
+  file = try #require(ConfigurationReader.parse(file.encoded()).file)
+  let edited = try file.workflow(at: address)
+  #expect(edited.importedKeyboardRoute == nil && !edited.hasOnlyRepeatableCommands)
+  #expect(edited.commands[0].legacyPayload?.source == workflow.commands[0].legacyPayload?.source)
+  #expect(edited.trigger?.source == workflow.trigger?.source && edited.keyboardBinding == workflow.keyboardBinding)
+  try file.setWindowFocus(at: address, commandID: id, kind: .moveFocusToNextWindowGlobal)
+  file.requiresActivationReview = false
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout)["target"] == nil)
 }
 
 @Test func `fresh window commands import as native editable rows`() async throws {

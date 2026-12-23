@@ -45,11 +45,12 @@ func `disabled AX handoffs retain every step without publishing a partial plan`(
   let rows = workflow.commands
   #expect(!workflow.isEnabled && workflow.importedKeyboardRoute == nil)
   #expect(rows.map(\.id) == (launch ? ["launch", "ax", "back"] : ["menu", "ax", "key", "point"]))
-  #expect(rows.filter { $0.legacyPayload != nil }.map(\.id) == ["ax"])
+  #expect(rows.allSatisfy { $0.legacyPayload == nil })
+  let match = try #require(rows[1].editableUIElementButton)
+  #expect(match.predicateID == "p" && match.value == (launch ? "Exact" : "exact-id"))
   #expect(workflow.migratedUIElements == nil && !workflow.executionSupport.isRunnable)
   var projected = workflow
   projected.isEnabled = true
-  projected.commands[1] = try #require(rows[1].migratedButton())
   #expect(!projected.executionSupport.isRunnable && !projected.hasPinnedUIChain)
   if launch {
     var control = projected
@@ -68,19 +69,35 @@ func `disabled AX handoffs retain every step without publishing a partial plan`(
   var unverified = file
   unverified.configurations[0].groups[0].workflows = [projected]
   #expect(unverified.incompleteMigrationWorkflowIDs == ["w"])
+  checkDisabledHandoffPadding(unverified)
   let withheld = try unverified.withholdingIncompleteWorkflows(layout: layout)
   #expect(withheld.configurations[0].groups[0].workflows.isEmpty)
   let plan = try ConfigurationWriter.NativePublication(importing: draft, layout: layout)
   let group = try #require(plan.document.file?.configurations.first?.groups.first)
-  #expect(group.workflows.isEmpty && group.rule == nil)
-  #expect(group.applicationRule == .allow(["org.example.Source"]))
+  #expect(group.workflows.isEmpty && group.rule == nil && group.applicationRule == .allow(["org.example.Source"]))
   #expect(group.applicationRule == file.configurations[0].groups[0].applicationRule)
   let claim = try #require(group.shortcutReservations?.first)
   #expect(!claim.isEnabled && claim.id == workflow.id && claim.trigger == nil)
   #expect(claim.keyboardBinding?.shortcuts == [.init(key: "a", modifiers: [.leftCommand])])
-  #expect(plan.report.workflows.first?.commandIDs == rows.map(\.id))
-  #expect(plan.report.workflows.first?.withheld == true)
-  #expect(plan.report.workflows.first?.blockingCommandIDs == ["ax"])
+  let entry = try #require(plan.report.workflows.first)
+  #expect(entry.commandIDs == rows.map(\.id) && entry.withheld && entry.blockingCommandIDs == ["ax"])
+}
+
+func checkDisabledHandoffPadding(_ file: ConfigurationFile) {
+  let workflow = file.configurations[0].groups[0].workflows[0]
+  for index in 0 ... workflow.commands.count {
+    var padded = workflow
+    padded.commands.insert(.init(
+      id: "skip", name: "Skip", isEnabled: false, kind: "keyboardSequence",
+      content: .keyboardSequence(.init(keys: [.init(keyCode: 0)], meta: .init(id: "skip", isEnabled: false))),
+    ), at: index)
+    var copy = file
+    copy.configurations[0].groups[0].workflows = [padded]
+    let withheld = copy.incompleteMigrationWorkflowIDs
+    #expect(padded.blockingCommandIDs(
+      modeIDs: copy.legacyUserModeIDs["c"], counts: copy.workflowIDCounts, withheld: withheld,
+    ) == ["ax"])
+  }
 }
 
 @MainActor private func verifyDisabledPoint(_ file: ConfigurationFile) async throws {

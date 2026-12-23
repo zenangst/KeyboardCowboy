@@ -70,24 +70,25 @@ extension ConfigurationDocument.Workflow {
         row.keyboardScriptDigest == nil && row.migrationReview == nil
     }
 
-    // V3 can disable the mode even when the static text was not found.
-    if commands.count == 2, commands[0].id == row.id, case let .uiElement(match) = row.content,
-       match.role == .staticText, case .userMode(.disable, _, _) = commands[1].content { return false }
+    if case let .uiElement(match) = row.content {
+      // Disabled siblings cannot establish a new recipient or change the mode-on-miss policy.
+      func unverified(_ rows: [ConfigurationDocument.CommandRow]) -> Bool {
+        guard let index = rows.firstIndex(where: { $0.id == row.id }), index + 1 < rows.count else { return false }
 
-    // A standalone match cannot establish the destination after Open or a menu transition.
-    if commands.count >= 3, commands[1].id == row.id, case let .uiElement(match) = row.content {
-      if case .application = commands[0].content, case .activateLastApplication = commands[2].content { return false }
-      if case .menuBar = commands[0].content, match.role == .wildcard, match.property == .identifier,
-         case .keyboardSequence = commands[2].content { return false }
+        let next = rows[index + 1].content
+        if match.role == .staticText, case .userMode(.disable, _, _) = next { return true }
+        guard index > 0 else { return false }
+
+        let previous = rows[index - 1].content
+        if case .application = previous, case .activateLastApplication = next { return true }
+        if case .menuBar = previous, match.role == .wildcard, match.property == .identifier,
+           case .keyboardSequence = next { return true }
+        return false
+      }
+      if unverified(commands) || unverified(commands.filter(\.isEffectivelyEnabled)) { return false }
     }
 
-    // A wildcard after a right click has no receipt tying its target to the menu that click opened.
-    if case let .uiElement(match) = row.content, match.role == .wildcard,
-       match.property == .title || match.property == .identifier,
-       commands.prefix(while: { $0.id != row.id }).contains(where: {
-         if case let .mouse(mouse) = $0.content, case .rightClick = mouse.kind { return true }
-         return false
-       }) { return false }
+    if row.requiresRightClickTarget(in: commands) { return false }
 
     if row.requiresFileInterpreter {
       guard !row.id.isEmpty, row.kind == "scriptCommand", row.inlineShellRevision == nil,
@@ -108,19 +109,31 @@ extension ConfigurationDocument.Workflow {
   }
 }
 
-fileprivate extension ConfigurationDocument.CommandRow {
-  func isNativeMigrationRow(modeIDs: Set<String>?) -> Bool {
+extension ConfigurationDocument.CommandRow {
+  // An exact predicate does not prove that its recipient belongs to the menu opened by this click.
+  func requiresRightClickTarget(in rows: [Self]) -> Bool {
+    guard case let .uiElement(match) = content, match.role == .wildcard,
+          match.property == .title || match.property == .identifier else { return false }
+
+    return rows.prefix(while: { $0.id != id }).contains {
+      if case let .mouse(mouse) = $0.content, case .rightClick = mouse.kind { return true }
+      return false
+    }
+  }
+
+  fileprivate func isNativeMigrationRow(modeIDs: Set<String>?) -> Bool {
     guard !id.isEmpty, !hasConflictingIdentity, legacyPayload == nil, retiredCommandName == nil else { return false }
 
     switch content {
     case let .userMode(_, id, _): return editableUserMode != nil && modeIDs?.contains(id) == true
     case .mouse: return editableMouseClick != nil
     case let .script(script) where script.kind == .appleScript(variant: .jxa): return editableInlineJXA != nil
+    case let .script(script) where script.kind == .appleScript(variant: .regular): return script.shellExecution == nil
     case let .script(script) where script.shellExecution?.isTemplate == true:
       guard let shell = editableShellSource, !script.meta.isEnabled, keyboardScriptDigest == nil else { return false }
 
       return ConfigurationFile.templateKind(shell.source) == script.shellExecution
-    case .unsupported, .invalid, .legacyUserMode: return false
+    case .unsupported, .invalid, .legacyUserMode, .unresolvedUserMode, .selectionProducer, .outputJXA: return false
     default: return true
     }
   }

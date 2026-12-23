@@ -97,7 +97,8 @@ func `converted playback keeps the disabled sibling and original command`(archiv
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: url) }
   let keyboard = #"""
-  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö","modifiers":["r@"]}]}}},
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[
+  {"id":"inner","key":"ö","modifiers":["r@"]}]}}},
   "meta":{"enabled":true,"id":"key","name":""}}}
   """#
   let json = """
@@ -133,9 +134,13 @@ func `converted playback keeps the disabled sibling and original command`(archiv
   #expect(try rows.map(\.legacyPayload?.source) == file.workflow(at: address).commands.map(\.legacyPayload?.source))
   #expect(!rows[0].isEffectivelyEnabled)
   #expect(rows[1].legacyPayload?.source == (archived ? keyboard : nil))
-  if !archived {
-    #expect(rows[1].editableKeyboardSequence?.layoutPlayback?.keys == [.init(label: "ö", modifiers: [.rightCommand])])
-  }
+  guard case let .keyboardSequence(saved) = rows[1].content else { Issue.record("Missing original"); return }
+
+  #expect(saved.layoutPlayback?.keys == [.init(label: "ö", modifiers: [.rightCommand], shortcutID: "inner")])
+  let projected = try reviewed.applyingLayoutConversions(target).workflow(at: address).commands[1]
+  guard case let .keyboardSequence(sequence) = projected.content else { Issue.record("Missing playback"); return }
+
+  #expect(sequence.layoutPlayback?.keys == [.init(label: ";", modifiers: [.rightCommand], shortcutID: "inner")])
   let route = try #require(reviewed.approvedImportedKeyboardRoutes(layout: target)["w"])
   #expect(route.usesPlaybackEdges)
   #expect(route.generatedKeyboardSequence?.layoutPlayback?.keys == [.init(label: ";", modifiers: [.rightCommand])])
@@ -191,7 +196,30 @@ func `converted playback keeps the disabled sibling and original command`(archiv
   #expect(converted.shortcuts == [.init(key: "¨", id: "preserved", modifiers: [.rightCommand])])
   #expect(approved.document.file?.approvedImportedKeyboardRoutes(layout: target)["w"]?.keys.first?.code == 30)
   #expect(try staged.workflow(at: address).trigger == nil)
+  var stale = staged
+  stale.requiresActivationReview = false
+  stale.configurations[0].groups[0].workflows[0].keyboardBinding?.shortcuts[0].id = "changed"
+  #expect(stale.approvedImportedKeyboardRoutes(layout: target)["w"] == nil)
 
+  try checkLayoutReservations(file, address: address, sourceID: sourceID, source: source, target: target)
+
+  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
+    shortcuts: [.init(key: "¨", modifiers: [.rightCommand]), .init(key: "a")],
+  )
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardShortcut) {
+    try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  }
+  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
+    shortcuts: [.init(key: "¨", modifiers: [.rightCommand])], allowRepeat: true, leaderKey: true,
+  )
+  let flags = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  #expect(flags.staged == nil)
+}
+
+private func checkLayoutReservations(
+  _ file: ConfigurationFile, address: ConfigurationWriter.WorkflowAddress, sourceID: String,
+  source: KeyCodeSystem.Layout.ShortcutLookup, target: KeyCodeSystem.Layout.ShortcutLookup,
+) throws {
   for archived in [false, true] {
     var reserved = file
     reserved.configurations[0].groups[0].shortcutReservations = [.init(
@@ -205,15 +233,11 @@ func `converted playback keeps the disabled sibling and original command`(archiv
     #expect(conflict.blockers.contains("Conflict: Group — Reserved shortcut"))
   }
 
-  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
-    shortcuts: [.init(key: "¨", modifiers: [.rightCommand]), .init(key: "a")],
-  )
-  #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardShortcut) {
-    try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
-  }
-  file.configurations[0].groups[0].workflows[0].keyboardBinding = .init(
-    shortcuts: [.init(key: "¨", modifiers: [.rightCommand])], allowRepeat: true, leaderKey: true,
-  )
-  let flags = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
-  #expect(flags.staged == nil)
+  var generated = file
+  generated.configurations[0].groups[0].shortcutReservations = [.init(
+    id: "generated", position: 0, isEnabled: true, trigger: nil,
+    keyboardBinding: .init(shortcuts: [.init(key: "]", id: "root")]), generatedModifiers: [.rightCommand],
+  )]
+  let collision = try generated.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  #expect(collision.staged == nil && collision.scopedAlternative == nil)
 }

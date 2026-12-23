@@ -47,7 +47,7 @@ public extension ConfigurationDocument.Workflow {
           text.mode == .instant || text.mode == .typing, text.meta.notification == nil,
           text.input.utf8.allSatisfy({ (32 ... 126).contains($0) }),
           case let .keyboardSequence(sequence) = commands[1].content, sequence.meta.id == commands[1].id,
-          sequence.keys == [.init(keyCode: UInt16(kVK_Return))] else { return nil }
+          sequence.reviewedPlayback.keys == [.init(keyCode: UInt16(kVK_Return))] else { return nil }
 
     var part = self
     part.commands = [commands[1]]

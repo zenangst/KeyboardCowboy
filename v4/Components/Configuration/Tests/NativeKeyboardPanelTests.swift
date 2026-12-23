@@ -92,24 +92,94 @@ func `panel creation is standalone and never enables manual execution or replay`
   #expect(mixed.navigationMacro == nil && !file.executionSupport(for: mixed).isRunnable)
 }
 
-@Test func `disabled Command Line argument stays opaque and never becomes a shell or panel`() async throws {
-  let argument = #"{"commandLine":{"action":{"argument":{"contents":"  inert\n$VALUE  "}}}}"#
+@MainActor @Test(arguments: ["line", "enable", "disable"])
+func `unresolved built-ins preserve their archive and withhold callers`(_ id: String) async throws {
+  let line = id == "line"
+  let enabled = id != "disable"
+  let mode = #"{"id":"absent","name":"Same","isEnabled":false}"#
+  let kind = line
+    ? #"{"commandLine":{"action":{"argument":{"contents":"  inert\r\n$VALUE e\u0301  "}}}}"#
+    : #"{"userMode":{"action":"\#(id)","mode":\#(mode)}}"#
+  let archive = #"""
+  {"builtInCommand":{"kind":\#(kind),"meta":{"id":"\#(id)","name":"Line","enabled":\#(enabled)}}}
+  """#
   let source = #"""
-  [{"id":"config","name":"Config","groups":[{"id":"group","name":"Group","workflows":[{
-    "id":"target","name":"Disabled","disabled":true,"commands":[
-      {"builtInCommand":{"kind":\#(argument),"meta":{"id":"line","name":"Line","enabled":true}}}
-    ]}]}]}]
+  [{"id":"config","name":"Config","userModes":[{"id":"other","name":"Same","isEnabled":false}],
+  "groups":[{"id":"group","name":"Group","workflows":[{
+    "id":"target","name":"Target","disabled":\#(line),"commands":[\#(archive)],
+    "trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"k","modifiers":["r@"]}]}}}]}]}]
   """#
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  try Data(source.utf8).write(to: url)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
   let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
-  let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-  let bytes = try await ConfigurationWriter.prepareNativeUpgrade(imported.document.source, layout: layout)
-  let file = try #require(try ConfigurationReader.parse(bytes).file)
-  let workflow = try file.workflow(at: address)
-  let row = try #require(workflow.commands.first)
-  #expect(!workflow.isEnabled && workflow.importedKeyboardRoute == nil)
-  #expect(!file.executionSupport(for: workflow).isRunnable && row.editableKeyboardPanel == nil)
-  #expect(row.legacyPayload?.source.contains(argument) == true)
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  let fresh = try ConfigurationWriter.NativePublication(importing: imported, layout: layout)
+  var stored = try #require(imported.document.file)
+  stored.configurations[0].groups[0].workflows[0].commands[0] = .init(
+    id: id, name: "Line", isEnabled: enabled, kind: "builtInCommand", content: .unsupported,
+    legacyPayload: .init(archive),
+  )
+  for (caller, target) in [("parent", "target"), ("root", "parent")] {
+    stored.configurations[0].groups[0].workflows.append(.init(
+      id: caller, name: caller, isEnabled: true, commands: [
+        .init(id: "call-\(caller)", name: "", isEnabled: true, kind: "runWorkflow",
+              content: .runWorkflow(.init(workflowID: target, meta: .init(id: "call-\(caller)")))),
+      ],
+    ))
+  }
+  let data = try stored.encoded()
+  try data.write(to: url)
+  let bytes = try await ConfigurationWriter.prepareNativeUpgrade(data, layout: layout)
+  let upgraded = try #require(try ConfigurationReader.parse(bytes).file)
+  for file in [try #require(imported.document.file), upgraded] {
+    let workflow = try file.workflow(at: address)
+    let row = try #require(workflow.commands.first)
+    #expect(workflow.isEnabled == !line && workflow.importedKeyboardRoute == nil)
+    #expect(row.id == id && row.isEnabled == enabled)
+    #expect(row.legacyPayload?.source.utf8.elementsEqual(archive.utf8) == true)
+    #expect(!file.executionSupport(for: workflow).isRunnable && row.editableKeyboardPanel == nil)
+    #expect(row.editableUserMode == nil && row.nativeShell == nil)
+    #expect(row.inlineShellRevision == nil && row.keyboardScriptDigest == nil)
+    if !line { try checkMissingMode(file, row: row, action: id) }
+  }
+  try checkBuiltInReport(fresh, id: id, callers: [])
+  try await checkBuiltInReport(.init(upgrading: url, layout: layout), id: id, callers: ["parent", "root"])
+}
+
+private func checkMissingMode(
+  _ file: ConfigurationFile, row: ConfigurationDocument.CommandRow, action: String,
+) throws {
+  guard case let .unresolvedUserMode(saved, id, name, flag, meta) = row.content
+  else { Issue.record("Expected a typed unresolved reference"); return }
+
+  #expect(saved.rawValue == action && id == "absent" && name == "Same" && !flag)
+  #expect(meta.id == row.id && meta.name == "Line" && meta.isEnabled == row.isEnabled)
+  var copy = file
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try copy.setUserMode(at: address, commandID: row.id, action: saved, modeID: "other")
+  }
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try copy.setCommandEnabled(!meta.isEnabled, commandID: row.id, at: address)
+  }
+  copy.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+  let workflow = try copy.workflow(at: address)
+  #expect(!workflow.hasOnlyRepeatableCommands && !copy.executionSupport(for: workflow).isRunnable)
+  #expect(copy.incompleteMigrationWorkflowIDs.contains(workflow.id))
+}
+
+private func checkBuiltInReport(
+  _ plan: ConfigurationWriter.NativePublication, id: String, callers: [String],
+) throws {
+  let entries = plan.report.workflows
+  #expect(entries.map(\.workflowID) == ["target"] + callers)
+  #expect(entries.allSatisfy { $0.withheld && $0.commandIDs == $0.blockingCommandIDs && $0.retiredCommandIDs.isEmpty })
+  #expect(entries.map(\.commandIDs) == [[id]] + callers.map { ["call-\($0)"] })
+  let file = try #require(plan.document.file)
+  #expect(file.requiresActivationReview && file.activationReview().workflowsRequiringInlineShellApproval.isEmpty)
+  let group = try #require(file.configurations.first?.groups.first)
+  #expect(group.workflows.isEmpty)
+  let claim = try #require(group.shortcutReservations?.first)
+  #expect(claim.id == "target" && claim.position == 0 && claim.isEnabled == (id != "line"))
+  #expect(claim.keyboardBinding?.shortcuts == [.init(key: "k", modifiers: [.rightCommand])])
 }

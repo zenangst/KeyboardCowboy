@@ -74,7 +74,7 @@ extension Operation {
       let prepared = try await accessibility.withApplication(processIdentifier: window.pid) { session in
         let target: AccessibilitySystem.Element?
         do {
-          target = try session.windows().first { try session.windowIDCandidate(for: $0) == window.id }
+          target = try session.windows().first { try session.windowIDCandidate(for: $0, matching: window.id) != nil }
         } catch {
           try Task.checkCancellation()
           return false

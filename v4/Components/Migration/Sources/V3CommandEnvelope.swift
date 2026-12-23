@@ -3,6 +3,28 @@ import Foundation
 
 /// The document scanner must reject duplicate keys before Foundation collapses them.
 public enum V3CommandEnvelope {
+  public static func metadata(kind: String, fields: [String: Any]) -> [String: Any] {
+    if let meta = fields["meta"] { return meta as? [String: Any] ?? [:] }
+    guard kind == "textCommand", let body = fields["kind"] as? [String: Any],
+          let insert = body["insertText"] as? [String: Any], let text = insert["_0"] as? [String: Any]
+    else { return [:] }
+
+    return text["meta"] as? [String: Any] ?? [:]
+  }
+
+  public static func hasKnownNotification(_ metadata: [String: Any]) -> Bool {
+    guard let value = metadata["notification"], !(value is NSNull) else { return true }
+    guard let name = value as? String else { return false }
+
+    return Command.Notification(rawValue: name) != nil
+  }
+
+  /// Preview accepts historical kind aliases. Dropping the archive still requires exact conversion.
+  public static func previewScript(_ payload: Any) throws -> Command.Script {
+    let data = try JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed])
+    return try JSONDecoder().decode(Command.Script.self, from: data)
+  }
+
   public static func exact<Payload: Codable>(_ data: Data, key: String, as _: Payload.Type) throws -> Payload? {
     let envelope = try JSONDecoder().decode([String: Payload].self, from: data)
     guard envelope.count == 1, let payload = envelope[key] else { return nil }

@@ -62,7 +62,7 @@ private func checkFixedKey(
   #expect(sequence.meta.id == "return" && sequence.meta.name == "Send Return")
   #expect(sequence.meta.isEnabled && sequence.meta.delay == 42.5)
   #expect(sequence.meta.notification?.displayValue == "Notification")
-  #expect(disabledSequence.keys == [.init(keyCode: UInt16(kVK_Tab))])
+  #expect(disabledSequence.keys == [.init(keyCode: UInt16(kVK_Tab), shortcutID: "key")])
   #expect(!disabledSequence.meta.isEnabled)
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["keys"])
   file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 0, modifiers: [.control])
@@ -80,6 +80,9 @@ private func checkFixedKey(
   ("Modifier-only keys are invalid", #"[{"key":"Caps Lock"}]"#, 1, ""),
   ("Unrecognized modifier alias", #"[{"key":"a","modifiers":["Fn"]}]"#, 1, ""),
   ("Duplicate modifiers", #"[{"key":"a","modifiers":["@","@"]}]"#, 1, ""),
+  ("Null shortcut identity", #"[{"id":null,"key":"a"}]"#, 1, ""),
+  ("Null identified fixed modifiers", #"[{"id":"k","key":"↩","modifiers":null}]"#, 1, ""),
+  ("Null identified layout modifiers", #"[{"id":"k","key":"a","modifiers":null}]"#, 1, ""),
   ("Unknown key fields may change timing", #"[{"key":"↩","duration":150}]"#, 1, ""),
   ("Playback requires a valid delay", #"[{"key":"↩"}]"#, 1, #","delay":-1"#),
   ("Playback does not produce legacy variable output", #"[{"key":"↩"}]"#, 1, #","variableName":"value""#),
@@ -215,8 +218,7 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
   }
 }
 
-@Test func `legacy input source import preserves labels and plans selection before the next enabled key step`(
-) async throws {
+@Test func `legacy input source import preserves labels and selects before the next enabled key`() async throws {
   let enabled = legacyInputSourceCommand(
     source: #"{"id":"inner","inputSourceId":"com.example.Layout:en-US","name":"English"}"#,
     meta: #"{"id":"source","name":"Switch to English","enabled":true,"delay":42.5}"#,
@@ -245,8 +247,7 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
   let approval = try await ConfigurationWriter.prepareActivationApproval(in: preview)
   let file = try #require(try ConfigurationReader.parse(approval.document.source).file)
   let workflow = try file.workflowForRun("keys")
-  #expect(!file.requiresActivationReview)
-  #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
+  #expect(!file.requiresActivationReview && file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
   #expect(workflow.trigger?.source == legacyKeyboardTrigger)
   #expect(workflow.commands.map(\.id) == ["source", "key", "french", "unnamed", "opaque"])
   #expect(workflow.commands.map(\.name) == ["Switch to English", "Return", "French", "com.example.Unnamed", "Other"])
@@ -260,12 +261,13 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
         case let .inputSource(disabledSource) = workflow.commands[2].content,
         case .unsupported = workflow.commands[4].content
   else {
-    Issue
-      .record("Expected the enabled input source to run before the next key, and the disabled source to stay disabled")
+    Issue.record("Expected only the enabled input source followed by the key")
     return
   }
 
   #expect(source.inputSourceID == "com.example.Layout:en-US")
+  #expect(source.sourceCommandID == "inner" && source.sourceName == "English")
+  #expect(disabledSource.sourceCommandID == "inner-2" && disabledSource.sourceName == "French")
   #expect(source.meta.id == "source" && source.meta.name == "Switch to English")
   #expect(source.meta.isEnabled && source.meta.delay == 42.5)
   #expect(disabledSource.inputSourceID == "com.example.French" && !disabledSource.meta.isEnabled)
@@ -277,6 +279,7 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
   ("NUL in source ID", #"{"id":"inner","inputSourceId":"bad\u0000source"}"#, ""),
   ("Missing source ID", #"{"id":"inner"}"#, ""),
   ("Missing legacy identity", #"{"inputSourceId":"com.example.Layout"}"#, ""),
+  ("Empty legacy identity", #"{"id":"","inputSourceId":"com.example.Layout"}"#, ""),
   ("Invalid display name", #"{"id":"inner","inputSourceId":"com.example.Layout","name":1}"#, ""),
   ("Unknown selection option", #"{"id":"inner","inputSourceId":"com.example.Layout","includeAllInstalled":true}"#, ""),
   ("Unknown notification", #"{"id":"inner","inputSourceId":"com.example.Layout"}"#, #","notification":"unknown""#),
@@ -333,7 +336,9 @@ private let legacyKeyboardTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":
 
 @Test @MainActor func `Keyboard upgrade preserves v4 edits over archived keys and requires review`() throws {
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-  let archive = legacyKeyboardCommand(keys: #"[{"key":"a"}]"#, meta: #"{"id":"k","name":"Key","enabled":true}"#)
+  let archive = legacyKeyboardCommand(
+    keys: #"[{"id":"nested","key":"a"}]"#, meta: #"{"id":"k","enabled":true,"name":"Key"}"#,
+  )
   let row = ConfigurationDocument.CommandRow(
     id: "k", name: "Edited", isEnabled: false, kind: "keyboardSequence",
     content: .keyboardSequence(.init(keys: [.init(keyCode: 83)], meta: .init(id: "k", name: "Key"))),
@@ -348,7 +353,7 @@ private let legacyKeyboardTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":
   let edited = try #require(try saved.workflow(at: EditorFixture.target).commands.first)
   #expect(edited.id == "k" && edited.name == "Edited" && edited.isEnabled == false)
   #expect(edited.legacyPayload == nil)
-  #expect(edited.editableKeyboardSequence?.keys == [.init(keyCode: 83)])
+  #expect(edited.editableKeyboardSequence?.keys == [.init(keyCode: 83, shortcutID: "nested")])
   file.migrateNativeCommands(layout: layout)
   #expect(try file.encoded() == data)
 }

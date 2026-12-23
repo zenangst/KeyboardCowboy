@@ -1,6 +1,26 @@
 import Commands
+import Foundation
+import Migration
 
 public extension ConfigurationDocument.CommandRow {
+  internal func unresolvedMode(in ids: Set<String>) -> Self? {
+    guard !ids.isEmpty, case .unsupported = content, let legacyPayload, keyboardScriptDigest == nil else { return nil }
+
+    let bytes = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let saved = try? V3UserModeCommand.missingReference(bytes, modeIDs: ids),
+          UserModeDefinition.isValidID(saved.modeID), saved.metadata.id.utf8.elementsEqual(id.utf8),
+          saved.metadata.isEnabled == isEnabled, let action = UserModeAction(rawValue: saved.action)
+    else { return nil }
+
+    return .init(
+      id: id, name: name, isEnabled: isEnabled, kind: kind,
+      content: .unresolvedUserMode(
+        action, modeID: saved.modeID, name: saved.savedName, savedEnabled: saved.savedEnabled, metadata: saved.metadata,
+      ), legacyPayload: legacyPayload,
+    )
+  }
+
   internal func validatedMode(
     in ids: Set<String>, allowOpaqueToggle: Bool = false,
   ) -> Content? {

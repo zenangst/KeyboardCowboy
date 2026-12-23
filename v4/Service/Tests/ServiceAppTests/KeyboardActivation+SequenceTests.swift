@@ -5,6 +5,37 @@ import MachPortSystem
 import Testing
 
 @MainActor
+@Test(arguments: [false, true])
+func `cancelling a native prefix replays only an unshared tap and drains the pair`(shared: Bool) throws {
+  let binding = KeyboardTriggers.Binding(shortcuts: [
+    .init(key: "a", modifiers: [.rightCommand]), .init(key: "b"),
+  ])
+  let compiler = KeyboardTriggers.Compiler { key, _ in ["a": 0, "b": 11, "c": 8][key] }
+  let keys = try #require(compiler.signatures(for: binding.savedShortcuts))
+  let reserved = try #require(compiler.signature(for: .init(key: "c")))
+  var rules = [KeyboardTriggers.Rule(workflowID: "available", signature: keys[0], continuation: [keys[1]])]
+  if shared {
+    rules.append(.init(workflowID: "reserved", signature: keys[0], continuation: [reserved], isAvailable: false))
+  }
+  var matcher = KeyboardActivation.MatchingSession(rules: rules)
+  var leader = KeyboardActivation.LeaderInput()
+  let prefix = matcher.decide(keys[0], at: .zero, pid: 1, bundleID: nil)
+  #expect(prefix.match == .partial && prefix.consumesPrefix == shared)
+  #expect(leader.receive(keys[0], decision: prefix).isEmpty)
+  matcher.reset()
+  #expect(leader.takePrefix() == (shared ? [] : [keys[0]]))
+  #expect(leader.takePrefix().isEmpty)
+  #expect(leader.suppressPairEvent(.keyDown, keyCode: 0, isRepeat: true) == true)
+  #expect(leader.suppressPairEvent(.keyUp, keyCode: 0, isRepeat: false) == true)
+  #expect(!leader.isDraining)
+  for leaf in [keys[1], reserved] {
+    let decision = matcher.decide(leaf, at: .milliseconds(10), pid: 1, bundleID: nil)
+    #expect(decision.match == .noMatch && decision.disposition == .passThrough)
+    #expect(leader.receive(leaf, decision: decision).isEmpty)
+  }
+}
+
+@MainActor
 @Test func `a shared consuming prefix never replays on a blocked leaf or a genuine root retry`() {
   let root = KeyboardTriggers.Signature(keyCode: 1, flags: 0)
   let available = KeyboardTriggers.Signature(keyCode: 2, flags: 0)

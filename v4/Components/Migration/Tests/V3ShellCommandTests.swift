@@ -2,6 +2,25 @@ import Foundation
 import Migration
 import Testing
 
+@Test func `JXA output requires one unambiguous named reference`() throws {
+  let json = #"""
+  {"scriptCommand":{"kind":{"appleScript":{"variant":{"jxa":{}}}},"source":{"inline":{"_0":"e\u0301 '$result'\r\n"}},
+  "meta":{"id":"s","name":"Consumer","enabled":true}}}
+  """#
+  let script = try #require(try V3AppleScript.outputJXA(Data(json.utf8), variable: "result"))
+  guard case let .inline(source) = script.source else {
+    Issue.record("Expected inline source")
+    return
+  }
+
+  #expect(source.utf8.elementsEqual("e\u{301} '$result'\r\n".utf8))
+  for name in ["result_SUFFIX", "result $result", "result $LAST_KEY", "SELECTED_TEXT", "PASTEBOARD_SUFFIX"] {
+    let data = Data(json.replacingOccurrences(of: "result", with: name).utf8)
+    let variable = name.hasPrefix("result") ? "result" : name
+    #expect(try V3AppleScript.outputJXA(data, variable: variable) == nil)
+  }
+}
+
 @Test func `last key templates require an explicitly disabled inline script`() throws {
   let json = #"""
   {"scriptCommand":{"kind":{"shellScript":{}},"source":{"inline":{"_0":"echo $LAST_KEY\r\n"}},
@@ -13,7 +32,8 @@ import Testing
   #expect(script.shellExecution == .lastKeyTemplate && script.source == .inline("echo $LAST_KEY\r\n"))
   #expect(!script.meta.isEnabled && script.meta.notification != nil)
   for (from, to) in [("false", "true"), ("inline", "path"), ("LAST_KEY", "LAST_KEY_CODE"),
-                     ("LAST_KEY", "SELECTED_TEXT"), ("notification", "unknown")] {
+                     ("LAST_KEY", "LAST_KEY $LAST_KEY_CODE"), ("LAST_KEY", "SELECTED_TEXT"),
+                     ("notification", "unknown")] {
     let invalid = Data(json.replacingOccurrences(of: from, with: to).utf8)
     #expect(try V3ShellCommand.disabledLastKeyTemplate(invalid) == nil)
   }
@@ -32,7 +52,8 @@ import Testing
   #expect(script.source == .inline("printf '$SELECTED_TEXT'\r\n"))
   for (from, to) in [("false", "true"), ("inline", "path"), ("SELECTED_TEXT", "PASTEBOARD"),
                      ("SELECTED_TEXT", "SELECTED_TEXT_SUFFIX"), ("SELECTED_TEXT", "SELECTED_TEXT $PASTEBOARD2"),
-                     ("SELECTED_TEXT", "SELECTED_TEXT $SELECTED_TEXT_SUFFIX"), ("\"delay\"", "\"unknown\"")] {
+                     ("SELECTED_TEXT", "SELECTED_TEXT $SELECTED_TEXT_SUFFIX"),
+                     ("SELECTED_TEXT", "SELECTED_TEXT $LAST_KEY"), ("\"delay\"", "\"unknown\"")] {
     let invalid = Data(json.replacingOccurrences(of: from, with: to).utf8)
     #expect(try V3ShellCommand.disabledSelectionTemplate(invalid) == nil)
     #expect(try V3ShellCommand.convert(invalid) == nil)

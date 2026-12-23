@@ -158,11 +158,10 @@ public enum ConfigurationReader {
       )
     }
 
-    let content = parseCommandContent(kind: kind, payload: payload)
-    let fields = payload as? [String: Any]
-    let textKind = (fields?["kind"] as? [String: Any])?["insertText"] as? [String: Any]
-    let textPayload = kind == "textCommand" ? textKind?["_0"] as? [String: Any] : nil
-    let metadata = (fields?["meta"] ?? textPayload?["meta"]) as? [String: Any] ?? [:]
+    let fields = payload as? [String: Any] ?? [:]
+    let metadata = V3CommandEnvelope.metadata(kind: kind, fields: fields)
+    let content = V3CommandEnvelope.hasKnownNotification(metadata)
+      ? parseCommandContent(kind: kind, fields: fields, payload: payload) : .unsupported
     let id = metadata["id"] as? String ?? path
     let name = if case let .inputSource(command) = content {
       command.meta.name

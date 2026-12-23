@@ -124,14 +124,13 @@ public extension ConfigurationFile {
           group.originalKeyboardScope.bundle != nil else { return nil }
 
     let rows = workflow.commands.filter(\.isEffectivelyEnabled)
-    guard rows.count == 3, rows[0].kind == "scriptCommand", case .unsupported = rows[0].content,
+    guard rows.count == 3, rows[0].kind == "scriptCommand",
           case let .menuBar(menu) = rows[1].content, menu.application == nil, let path = menu.namedPath,
           case let .text(text) = rows[2].content, case let .insertText(insertion) = text.kind,
           insertion.mode == .instant, insertion.actions.isEmpty, insertion.input.hasPrefix("$"),
-          let source = rows[0].legacyPayload?.source, let data = source.data(using: .utf8),
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let variable = V3CommandEnvelope.scriptOutputName(data),
-          insertion.input == "$" + variable else { return nil }
+          let variable = rows[0].selectionOutput(consumerID: rows[2].id),
+          menu.meta.variableName != variable, insertion.input == "$" + variable
+    else { return nil }
 
     let peers = group.workflows.filter { peer in
       guard peer.isEnabled, peer.execution == "concurrent", peer.importedKeyboardRoute == nil,

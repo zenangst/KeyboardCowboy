@@ -56,7 +56,7 @@ public extension ConfigurationFile {
 public extension ConfigurationDocument.CommandRow {
   internal var migratedInlineAppleScript: Self? {
     guard let legacyPayload, inlineShellRevision == nil, keyboardScriptDigest == nil,
-          case let .script(current) = content, current.isSupportedInlineAppleScript, current.shellExecution == nil,
+          case let .script(current) = content, current.isSupportedInlineAppleScript,
           preservesSavedNotification(current.meta, kind: "scriptCommand"),
           let saved = try? V3AppleScript.inline(Data(legacyPayload.source.utf8)), saved.id == id
     else { return nil }
@@ -71,7 +71,7 @@ public extension ConfigurationDocument.CommandRow {
   var originalInlineAppleScript: Command.Script? {
     guard let (command, _) = editableInlineAppleScript, command.id == id else { return nil }
     guard let legacyPayload else {
-      guard let keyboardScriptDigest, inlineShellRevision == nil, command.shellExecution == nil,
+      guard let keyboardScriptDigest, inlineShellRevision == nil,
             keyboardScriptDigest == Self.scriptDigest(command) else { return nil }
 
       return command

@@ -1,22 +1,12 @@
 import Commands
-import CoreFoundation
-import Foundation
 import Migration
 
 extension ConfigurationReader {
   private typealias Content = ConfigurationDocument.CommandRow.Content
   private typealias Fields = [String: Any]
-  private static func decode<T: Decodable>(_ input: Any, as type: T.Type = T.self) throws -> T {
-    let data = try JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed])
-    return try JSONDecoder().decode(type, from: data)
-  }
-
-  static func parseCommandContent(kind: String, payload: Any) -> ConfigurationDocument.CommandRow.Content {
-    let fields = payload as? [String: Any] ?? [:]
-    if let meta = fields["meta"] as? [String: Any],
-       let option = meta["notification"], !(option is NSNull),
-       (try? decode(option, as: Command.Notification.self)) == nil { return .unsupported }
-
+  static func parseCommandContent(
+    kind: String, fields: [String: Any], payload: Any,
+  ) -> ConfigurationDocument.CommandRow.Content {
     do {
       switch kind {
       case "textCommand": return try V3TextCommand.convert(fields).map(Content.text) ?? .unsupported
@@ -37,7 +27,7 @@ extension ConfigurationReader {
     switch kind {
     case "runShortcut": return try V3ShortcutCommand.convert(fields).map(Content.shortcut) ?? .unsupported
     case "scriptCommand":
-      let command: Command.Script = try decode(payload)
+      let command = try V3CommandEnvelope.previewScript(payload)
       return command.isSupportedInlineAppleScript || command
         .isSupportedAppleScriptFile ? .script(command) : .unsupported
     case "mouseCommand": return try V3MouseCommand.convert(fields).map(Content.mouse) ?? .unsupported

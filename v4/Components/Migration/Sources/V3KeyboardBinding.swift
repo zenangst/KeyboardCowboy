@@ -5,18 +5,43 @@ public enum V3KeyboardBinding {
   /// Slot inspection accepts older arrays and standalone shortcut fields. Web review only accepts wrapped objects.
   public enum Preview { case slotTrigger, slotField, webTrigger }
 
-  public static func preview(_ data: Data, as shape: Preview) throws -> [KeyboardTriggers.SavedShortcut]? {
-    struct Fields: Decodable { let shortcuts: [KeyboardTriggers.SavedShortcut] }
-    struct Keys: Decodable {
-      let shortcuts: [KeyboardTriggers.SavedShortcut]
+  private struct Fields: Decodable { let shortcuts: [KeyboardTriggers.SavedShortcut] }
+  private struct Keys: Decodable {
+    let shortcuts: [KeyboardTriggers.SavedShortcut]
 
-      init(from decoder: Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        let list = try? value.decode([KeyboardTriggers.SavedShortcut].self)
-        shortcuts = try list ?? value.decode(Fields.self).shortcuts
-      }
+    init(from decoder: Decoder) throws {
+      let value = try decoder.singleValueContainer()
+      let list = try? value.decode([KeyboardTriggers.SavedShortcut].self)
+      shortcuts = try list ?? value.decode(Fields.self).shortcuts
     }
-    struct Slot: Decodable { let keyboardShortcuts: Keys? }
+  }
+
+  private struct Slot: Decodable {
+    enum Key: CodingKey { case keyboardShortcuts }
+    let present: Bool
+    let keyboardShortcuts: Keys?
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: Key.self)
+      present = fields.contains(.keyboardShortcuts)
+      keyboardShortcuts = try fields.decodeIfPresent(Keys.self, forKey: .keyboardShortcuts)
+    }
+  }
+
+  /// An explicit null in the trigger masks the older standalone field.
+  public static func summary(trigger: Data?, field: @autoclosure () throws -> Data?) throws
+    -> [KeyboardTriggers.SavedShortcut]? {
+    let decoder = JSONDecoder()
+    if let trigger {
+      let slot = try decoder.decode(Slot.self, from: trigger)
+      if slot.present { return slot.keyboardShortcuts?.shortcuts }
+    }
+    guard let data = try field() else { return nil }
+
+    return try decoder.decode(Keys?.self, from: data)?.shortcuts
+  }
+
+  public static func preview(_ data: Data, as shape: Preview) throws -> [KeyboardTriggers.SavedShortcut]? {
     struct Web: Decodable {
       enum Key: CodingKey { case keyboardShortcuts }
       let keyboardShortcuts: Fields?

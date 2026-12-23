@@ -10,6 +10,50 @@ import Testing
 
 @MainActor
 extension OriginalRebindingTests {
+  @Test func `notified edits retire only the changed review across reload and revert`() async throws {
+    let meta = #""notification":"bezel","#
+    let output = #"{"id":"shared","key":".","modifiers":["^","~","@"]}"#
+    let peer = archivedOutput(output, commandMeta: meta).replacingOccurrences(of: "step", with: "peer-step")
+    let preceding = #"""
+    {"id":"peer","name":"Peer","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"F4","modifiers":["@"]}]}},
+    "commands":[\#(peer)]},
+    """#
+    let draft = try await fixture(
+      repeatField: "", output: output, preceding: preceding, rule: nil,
+      modifiers: #"["@"]"#, key: "F3", commandMeta: meta,
+    )
+    var file = try #require(draft.document.file)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+    for index in file.configurations[0].groups[0].workflows.indices {
+      file.configurations[0].groups[0].workflows[index].preventsManualExecution = true
+    }
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    file.requiresActivationReview = false
+    let owners = file.approvedImportedKeyboardRoutes(layout: layout)
+    try #require(Set(owners.keys) == ["w", "peer"])
+    let row = try file.workflow(at: address).commands[0]
+    let sequence = try #require(row.editableKeyboardSequence)
+    let original = try #require(sequence.layoutPlayback)
+    try file.setLayoutPlayback(at: address, commandID: row.id, playback: original)
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout) == owners)
+    var keys = original.keys
+    keys[0].label = "x"
+    for playback in [.init(keys: keys, iterations: 1), original] {
+      try file.setLayoutPlayback(at: address, commandID: row.id, playback: playback)
+      file = try #require(ConfigurationReader.parse(file.encoded()).file)
+      let workflow = try file.workflow(at: address)
+      let saved = try #require(workflow.commands[0].editableKeyboardSequence)
+      #expect(saved.meta == sequence.meta && saved.meta.notification == .bezel)
+      #expect(saved.layoutPlayback?.keys.first?.shortcutID == "shared")
+      #expect(!workflow.executionSupport.isRunnable && !workflow.hasOnlyRepeatableCommands)
+      #expect(workflow.importedKeyboardRoute == nil)
+      #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["peer"])
+      file.requiresActivationReview = false
+      #expect(file.approvedImportedKeyboardRoutes(layout: layout) == owners.filter { $0.key == "peer" })
+    }
+  }
+
   @Test func `keyboard only notified output retains edges but editing cannot inherit its review`() async throws {
     let output = #"{"id":"nested","key":".","modifiers":["^","~","@"]}"#
     let meta = #""notification":"bezel","#

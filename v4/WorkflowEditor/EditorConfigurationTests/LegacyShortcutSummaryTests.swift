@@ -65,6 +65,19 @@ struct LegacyShortcutSummaryTests {
     #expect(LegacyShortcutSummary(workflow: workflow) == nil)
   }
 
+  @Test func `ambiguous original shortcut never displays a fallback owner`() async throws {
+    var workflow = try await importedWorkflow(#""keyboardShortcuts":[{"key":"P"}]"#)
+    func trigger(_ json: String) throws -> LegacyJSON {
+      try JSONDecoder().decode(LegacyJSON.self, from: JSONEncoder().encode(json))
+    }
+    workflow.trigger = try trigger(#"{"keyboardShortcuts":[{"key":"x","key":"y"}]}"#)
+    #expect(LegacyShortcutSummary(workflow: workflow) == .unavailable)
+    workflow.trigger = try trigger(#"{"keyboardShortcuts":null}"#)
+    #expect(LegacyShortcutSummary(workflow: workflow) == nil)
+    workflow.trigger = try trigger(#"{"snippet":{"text":"fixture"}}"#)
+    #expect(LegacyShortcutSummary(workflow: workflow)?.text == "P")
+  }
+
   @Test func `Editor saves reviews and clears a replacement without changing the v3 archive`() async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }

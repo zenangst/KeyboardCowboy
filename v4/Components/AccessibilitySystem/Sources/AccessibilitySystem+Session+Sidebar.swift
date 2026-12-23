@@ -42,16 +42,6 @@ public extension AccessibilitySystem.Session {
     return try relatedElement(kAXWindowAttribute, of: element)
   }
 
-  /// An unverified candidate from the optional macOS compatibility bridge.
-  /// A nil result means the element or OS did not provide an ID. Check
-  /// the owner and any visibility requirements against fresh CG data.
-  func windowIDCandidate(for window: AccessibilitySystem.Element) throws -> CGWindowID? {
-    let handle = try handle(for: window)
-    let candidate = AccessibilitySystem.WindowID.withLookup { lookup in handle.native.flatMap(lookup) }
-    try checkpoint()
-    return candidate ?? nil
-  }
-
   func processIdentifier(of element: AccessibilitySystem.Element) throws -> pid_t {
     let pid = try transport.processIdentifier(of: handle(for: element))
     try checkpoint()
@@ -277,7 +267,12 @@ public extension AccessibilitySystem.Session {
   }
 
   func focusedWindow() throws -> AccessibilitySystem.Element? {
-    try relatedElement(kAXFocusedWindowAttribute, of: application)
+    let window = try relatedElement(kAXFocusedWindowAttribute, of: application)
+    guard window != application else {
+      throw AccessibilitySystem.Failure(.invalidElement, operation: kAXFocusedWindowAttribute)
+    }
+
+    return window
   }
 
   func mainWindow() throws -> AccessibilitySystem.Element? {
@@ -289,7 +284,11 @@ public extension AccessibilitySystem.Session {
   }
 
   func windowIdentity(_ window: AccessibilitySystem.Element) throws -> WindowIdentity {
-    try WindowIdentity(queue: queue, application: handle(for: application), window: handle(for: window))
+    let app = try handle(for: application)
+    let candidate = try handle(for: window)
+    guard candidate != app else { throw AccessibilitySystem.Failure(.invalidElement, operation: "windowIdentity") }
+
+    return WindowIdentity(queue: queue, application: app, window: candidate)
   }
 
   func matchesWindow(_ identity: WindowIdentity, _ window: AccessibilitySystem.Element) throws -> Bool {

@@ -124,7 +124,7 @@ func `notified fixed keys keep physical playback and reject an empty nested iden
 }
 
 @Test func `Keyboard conversion retains layout labels ordered modifiers and disabled metadata`() throws {
-  let key: [String: Any] = ["key": "ö", "modifiers": ["r~", "$"]]
+  let key: [String: Any] = ["id": "nested", "key": "ö", "modifiers": ["r~", "$"]]
   let command: [String: Any] = ["keyboardShortcuts": [key], "iterations": 3]
   let fields: [String: Any] = [
     "kind": ["key": ["command": command]],
@@ -136,7 +136,7 @@ func `notified fixed keys keep physical playback and reject an empty nested iden
   }
 
   let playback = try #require(sequence.layoutPlayback)
-  #expect(playback.keys == [.init(label: "ö", modifiers: [.rightOption, .shift])])
+  #expect(playback.keys == [.init(label: "ö", modifiers: [.rightOption, .shift], shortcutID: "nested")])
   #expect(playback.iterations == 3)
   #expect(sequence.meta.id == "step" && !sequence.meta.isEnabled && sequence.meta.delay == 15)
 }
@@ -153,6 +153,7 @@ func `notified fixed keys keep physical playback and reject an empty nested iden
   }
 
   #expect(command.inputSourceID == "com.example.layout")
+  #expect(command.sourceCommandID == "source" && command.sourceName == nil)
   #expect(command.meta.id == "step")
   fields["futureOption"] = true
   guard case .unsupported = try V3KeyboardCommand.convert(fields) else {

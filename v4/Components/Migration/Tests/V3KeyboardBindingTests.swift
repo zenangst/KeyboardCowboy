@@ -3,6 +3,18 @@ import KeyboardTriggers
 import Migration
 import Testing
 
+@Test func `summary uses standalone chords only when the trigger omits them`() throws {
+  let field = Data(#"[{"key":"x","modifiers":["r@"]}]"#.utf8)
+  let unrelated = Data(#"{"snippet":{}}"#.utf8)
+  let null = Data(#"{"keyboardShortcuts":null}"#.utf8)
+  let wrapped = Data(#"{"keyboardShortcuts":{"shortcuts":[{"key":"y","modifiers":null}]}}"#.utf8)
+  let invalid = Data(#"{"keyboardShortcuts":[{"key":"z","modifiers":["unknown"]}]}"#.utf8)
+  #expect(try V3KeyboardBinding.summary(trigger: unrelated, field: field)?.first?.modifiers == [.rightCommand])
+  #expect(try V3KeyboardBinding.summary(trigger: null, field: field) == nil)
+  #expect(try V3KeyboardBinding.summary(trigger: wrapped, field: invalid)?.map(\.key) == ["y"])
+  #expect(throws: DecodingError.self) { try V3KeyboardBinding.summary(trigger: invalid, field: field) }
+}
+
 @Test func `slot inspection accepts historical arrays without widening web review`() throws {
   let list = #"[{"key":"x"},{"key":"y"}]"#
   let array = Data(#"{"keyboardShortcuts":\#(list)}"#.utf8)

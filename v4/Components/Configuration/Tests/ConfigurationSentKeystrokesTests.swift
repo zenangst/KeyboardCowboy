@@ -15,6 +15,51 @@ private let metadata = Command.Metadata(
   delay: 125, id: "playback", name: "Playback", notification: .capsule, variableName: "result",
 )
 
+@Test func `edited physical playback cannot inherit ambiguous archived identities`() {
+  func upgrade(_ original: String, _ keys: [Key]) -> Row? {
+    let archive = LegacyJSON("""
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\(original)]}}},
+    "meta":{"id":"step","name":"Keys","enabled":true}}}
+    """)
+    let sequence = Command.KeyboardSequence(keys: keys, meta: .init(id: "step", name: "Keys"))
+    return Row(
+      id: "step", name: "Keys", isEnabled: true, kind: "keyboardSequence",
+      content: .keyboardSequence(sequence), legacyPayload: archive,
+    ).migratedKeyboardOutput
+  }
+  let one = #"{"id":"first","key":"a"}"#
+  let two = one + #",{"id":"second","key":"b"}"#
+  #expect(upgrade(one, [.init(keyCode: 83)]) != nil)
+  #expect(upgrade(one, [.init(keyCode: 83, shortcutID: "other")]) == nil)
+  #expect(upgrade(one, originalKeys) == nil)
+  #expect(upgrade(two, [.init(keyCode: 83)]) == nil)
+  #expect(upgrade(two, originalKeys) == nil)
+}
+
+@Test func `stored source upgrade restores missing identity without undoing a destination edit`() throws {
+  let archive = LegacyJSON(#"""
+  {"keyboardCommand":{"kind":{"inputSource":{"command":{"id":"inner","name":"e\u0301 ","inputSourceId":"old"}}},
+  "meta":{"id":"step","name":"Outer","enabled":true}}}
+  """#)
+  func upgrade(_ id: String? = nil, name: String? = nil) -> Row? {
+    let command = Command.InputSource(
+      inputSourceID: "edited", meta: .init(id: "step", name: "Outer"), sourceCommandID: id, sourceName: name,
+    )
+    return Row(
+      id: "step", name: "Edited row", isEnabled: false, kind: "keyboardCommand",
+      content: .inputSource(command), legacyPayload: archive,
+    ).migratedKeyboardOutput
+  }
+  let saved = try #require(upgrade())
+  guard case let .inputSource(source) = saved.content else { Issue.record("Missing source"); return }
+
+  #expect(saved.name == "Edited row" && saved.isEnabled == false && saved.legacyPayload == nil)
+  #expect(source.inputSourceID == "edited" && source.meta.name == "Outer")
+  #expect(source.sourceCommandID == "inner" && source.sourceName?.utf8.elementsEqual("e\u{301} ".utf8) == true)
+  #expect(upgrade("other", name: "e\u{301} ") == nil)
+  #expect(upgrade("inner", name: "é ") == nil)
+}
+
 @Test func `notified source edit preserves nested name and ID separately from row and metadata`() async throws {
   let source = #"""
   [{"id":"config","name":"C","groups":[{"id":"group","name":"G","workflows":[

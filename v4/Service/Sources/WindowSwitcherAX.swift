@@ -61,8 +61,9 @@ final class WindowSwitcherAX {
       try WindowFocusTarget.readCandidates { incomplete in
         var seen = Set<CGWindowID>()
         var items: [Item] = []
-        for window in try session.windows(limit: 128) {
-          guard let id = try session.windowIDCandidate(for: window), ids.contains(id) else { continue }
+        let windows = try session.windows(limit: 128)
+        for (window, candidate) in try zip(windows, session.windowIDCandidates(for: windows)) {
+          guard let id = candidate, ids.contains(id) else { continue }
           guard seen.insert(id).inserted else { return [] }
           guard try session.processIdentifier(of: window) == pid,
                 try session.read(.subrole, of: window) == kAXStandardWindowSubrole else { continue }
@@ -98,8 +99,8 @@ final class WindowSwitcherAX {
 
     let raised = try await client.withApplication(processIdentifier: target.pid) { session in
       try session.raiseWindow(item.element.identity, matching: { window in
-        try session.windowIDCandidate(for: window) == target.id && session.processIdentifier(of: window) == target
-          .pid &&
+        try session.windowIDCandidate(for: window, matching: target.id) != nil &&
+          session.processIdentifier(of: window) == target.pid &&
           session.read(.subrole, of: window) == kAXStandardWindowSubrole
       }, isCurrent: {
         target.matches(app) && !app.isHidden && target.exists(onScreenOnly: true) &&

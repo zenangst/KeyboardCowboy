@@ -5,7 +5,7 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
-  @MainActor @Test(arguments: ["archive", "missingRevision", "shellMode", "keyboardPin", "literal"])
+  @MainActor @Test(arguments: ["dependency", "disabled", "missingRevision", "shellMode", "keyboardPin", "literal"])
   func `output dependent JXA cannot silently become a reviewed literal`(_ scenario: String) async throws {
     let fixture = try Fixture()
     var script = Command.Script(
@@ -25,7 +25,16 @@ extension InlineShellApprovalTests {
     )
     var file = try #require(draft.document.file)
     try file.setWorkflowEnabled(false, at: Fixture.address)
-    if scenario != "archive" {
+    if scenario == "dependency" || scenario == "disabled" {
+      let rows = try file.workflow(at: Fixture.address).commands
+      checkDependency(rows, script: script)
+      if scenario == "disabled" {
+        try file.editWorkflow(at: Fixture.address) {
+          $0.commands[1] = .init(id: "jxa", name: "Consumer", isEnabled: false, kind: "scriptCommand",
+                                 content: rows[1].content)
+        }
+      }
+    } else {
       if scenario == "shellMode" { script.shellExecution = .shell }
       try file.editWorkflow(at: Fixture.address) {
         $0.commands[1] = .init(
@@ -40,13 +49,22 @@ extension InlineShellApprovalTests {
     let literal = scenario == "literal"
     #expect(workflow.executionSupport.isRunnable == literal)
     #expect((workflow.commands[1].editableInlineJXA != nil) == literal)
-    let pending = try file.withholdingIncompleteWorkflows(layout: layout)
-    let group = pending.configurations[0].groups[0]
+    let group = try file.withholdingIncompleteWorkflows(layout: layout).configurations[0].groups[0]
     #expect(group.workflows.isEmpty == !literal)
     if !literal {
       #expect(group.shortcutReservations?.map(\.id) == ["workflow"])
       #expect(fixture.review(try ConfigurationReader.parse(file.encoded()), "jxa") == nil)
     }
+  }
+
+  private func checkDependency(_ rows: [ConfigurationDocument.CommandRow], script: Command.Script) {
+    guard case let .outputJXA(saved, producer, variable) = rows[1].content else {
+      Issue.record("Missing native JXA dependency")
+      return
+    }
+
+    #expect(rows[1].legacyPayload == nil && producer == rows[0].id && variable == "result")
+    #expect(saved == script && rows[1].inlineShellRevision == nil)
   }
 
   @Test @MainActor func `literal JXA import and stored upgrade require new independent manual consent`() async throws {

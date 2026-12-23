@@ -24,6 +24,14 @@ extension ConfigurationFile {
     let layoutDigest: Data
     let workflowDigest: Data
 
+    fileprivate func replacingKey(in archive: LegacyJSON) -> LegacyJSON? {
+      let data = Data(archive.source.utf8)
+      guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { return nil }
+
+      let key: V3LayoutKey = output ? .playback : .trigger
+      return key.replacing(original, with: destination, in: data).map(LegacyJSON.init)
+    }
+
     init(
       globalFallback: GlobalFallback?,
       sourceID: String,
@@ -349,9 +357,7 @@ private extension ConfigurationDocument.Workflow {
         binding.shortcuts[0].key = conversion.destination
         copy.keyboardBinding = binding
       } else {
-        guard let trigger,
-              let updated = conversion.replacingKey(in: trigger, path: ["keyboardShortcuts", "shortcuts"])
-        else { return nil }
+        guard let trigger, let updated = conversion.replacingKey(in: trigger) else { return nil }
 
         copy.trigger = updated
       }
@@ -380,10 +386,9 @@ private extension ConfigurationDocument.CommandRow {
       )
     }
     guard let payload = legacyPayload,
-          (try? V3KeyboardCommand.archivedEditingSequence(payload.source)) == saved,
-          let updated = conversion.replacingKey(in: payload, path: [
-            "keyboardCommand", "kind", "key", "command", "keyboardShortcuts",
-          ]),
+          let original = try? V3KeyboardCommand.archivedEditingSequence(payload.source),
+          original == saved || original.reviewedPlayback == saved,
+          let updated = conversion.replacingKey(in: payload),
           let updatedSequence = try? V3KeyboardCommand.archivedEditingSequence(updated.source) else { return nil }
 
     return .init(

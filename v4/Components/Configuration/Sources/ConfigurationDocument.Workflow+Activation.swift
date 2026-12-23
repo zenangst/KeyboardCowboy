@@ -177,7 +177,9 @@ public extension ConfigurationDocument.Workflow {
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .buttonPredicate, .navigation, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter,
+      case .unresolvedUserMode, .selectionProducer, .outputJXA, .buttonPredicate, .navigation, .appFocus, .windowTidy,
+           .windowSystem,
+           .dock, .showNotificationCenter,
            .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
            .keyboardPanel, .userMode, .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
@@ -221,7 +223,10 @@ public extension ConfigurationDocument.Workflow {
 
   private var supportsExecutionPlan: Bool {
     preventsManualExecution != true && importedKeyboardRoute?.modeLaunch == nil &&
-      !commands.contains(where: \.hasConflictingIdentity)
+      !commands.contains {
+        if case .unresolvedUserMode = $0.content { return true }
+        return $0.hasConflictingIdentity || $0.hasUnresolvedScriptDependency
+      }
   }
 
   private static func recordVariable(_ row: ConfigurationDocument.CommandRow, in variables: inout Set<String>) {

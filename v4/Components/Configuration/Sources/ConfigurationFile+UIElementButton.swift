@@ -130,6 +130,33 @@ extension ConfigurationDocument.Workflow {
     return rows
   }
 
+  // Preserve the exact predicate in the draft, not permission to continue after the match.
+  mutating func migrateWithheldMatch(projected: Self? = nil) -> Bool {
+    guard execution == "serial", hasManualUIContext, (2 ... 4).contains(commands.count),
+          Set(commands.map(\.id)).count == commands.count else { return false }
+
+    let index = commands.count == 2 ? 0 : 1
+    guard let button = (projected ?? self).commands[index].migratedButton(),
+          let match = button.editableUIElementButton,
+          commands.prefix(3).allSatisfy(\.isEffectivelyEnabled) else { return false }
+
+    switch commands.count {
+    case 2:
+      guard match.role == .staticText, match.property == .value,
+            commands[1].editableUserMode?.action == .disable else { return false }
+
+    case 3:
+      guard !isEnabled, case let .application(app) = commands[0].content, app.action == .open,
+            match.role == .button, match.property == .description,
+            case .activateLastApplication = commands[2].content else { return false }
+
+    default:
+      guard hasDisabledPointHandoff, commands[3].isEnabled == false else { return false }
+    }
+    commands[index] = button
+    return true
+  }
+
   var migratedUIElements: [ConfigurationDocument.CommandRow]? {
     if commands.count == 1, execution == "concurrent", let row = commands.first?.migratedButtonPredicate {
       return [row]

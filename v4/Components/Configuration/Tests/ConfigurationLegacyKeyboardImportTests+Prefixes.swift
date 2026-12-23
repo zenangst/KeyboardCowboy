@@ -115,12 +115,19 @@ func `individual imports require a runnable prefix and preserve unrelated shell 
   #expect(active.activationReview().workflowsRequiringInlineShellApproval.map(\.id).contains("leaf"))
 }
 
-@MainActor @Test(arguments: ["match", "differentMenu", "differentVariable", "literal", "shadowed", "disabled"])
-func `legacy script output can suggest but never activate a separate selection search`(
-  _ scenario: String,
-) async throws {
+private func selectionSearchSource(_ scenario: String) -> String {
   let menu = scenario == "differentMenu" ? "Replace" : "Find"
   let output = scenario == "differentVariable" ? "$OTHER" : "$RESULT"
+  let collision = scenario == "overwritten" || scenario == "keyboardCollision"
+  let middle = collision ? "RESULT" : "OTHER"
+  let metadata = collision || scenario == "unrelatedOutput" ? ",\"variableName\":\"\(middle)\"" : ""
+  let step = scenario.hasPrefix("keyboard") ? #"""
+  {"keyboardCommand":{"meta":{"id":"keys","name":"","enabled":true\#(metadata)},
+  "kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"id":"key","key":"f","modifiers":["@"]}]}}}}}
+  """# : #"""
+  {"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true\#(metadata)},
+  "tokens":[{"menuItem":{"name":"Edit"}},{"menuItem":{"name":"Find"}}]}}
+  """#
   let input = scenario == "literal" ? "literal" : "$SELECTED_TEXT"
   let key = scenario == "shadowed" ? "p" : "f"
   let source = #"""
@@ -136,23 +143,92 @@ func `legacy script output can suggest but never activate a separate selection s
   "modifiers":["^"]}]}},
      "commands":[{"scriptCommand":{"kind":{"shellScript":{}},"meta":{"id":"source","enabled":true,"name":"",\#
   "variableName":"RESULT"},"source":{"inline":{"_0":"fixture $SELECTED_TEXT"}}}},
-      {"menuBarCommand":{"meta":{"id":"menu","name":"","enabled":true},"tokens":[{"menuItem":{"name":"Edit"}},\#
-  {"menuItem":{"name":"Find"}}]}},
+      \#(step),
       {"textCommand":{"kind":{"insertText":{"_0":{"input":"\#(output)","mode":"Instant","actions":[],\#
   "meta":{"id":"text","name":"","enabled":true}}}}}}]}
   ]}]}]
   """#
+  return source
+}
+
+@MainActor @Test(arguments: ["match", "differentMenu", "differentVariable", "literal", "shadowed", "disabled",
+                             "overwritten", "unrelatedOutput", "keyboardCollision", "keyboard"])
+func `legacy script output can suggest but never activate a separate selection search`(
+  _ scenario: String,
+) async throws {
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  try Data(selectionSearchSource(scenario).utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
-  let file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+  let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
+  let file = try #require(draft.document.file)
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
   let before = try file.encoded()
+  let producer = file.configurations[0].groups[0].workflows[1].commands[0]
+  let collision = scenario == "overwritten" || scenario == "keyboardCollision"
+  #expect((producer.legacyPayload == nil) == (!collision && scenario != "differentVariable"))
+  if collision { try await verifyOverwrittenOutput(draft, stored: before, layout: layout) }
+  if scenario == "match" || scenario == "keyboard" {
+    guard case let .selectionProducer(script, consumer) = producer.content else {
+      Issue.record("Missing native selection dependency")
+      return
+    }
+
+    #expect(consumer == "text" && script.meta.variableName == "RESULT")
+    #expect(script.source == .inline("fixture $SELECTED_TEXT") && producer.inlineShellRevision == nil)
+    #expect(file.incompleteMigrationWorkflowIDs.contains("script"))
+  }
   let hint = file.selectionSearchAlternative(
     at: .init(configurationID: "c", groupID: "g", workflowID: "script"),
     layout: layout,
   )
-  #expect((hint?.contains("Native Find") == true) == (scenario == "match"))
+  #expect((hint?.contains("Native Find") == true) == ["match", "unrelatedOutput"].contains(scenario))
   #expect(try file.encoded() == before)
   #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)["script"] == nil)
+}
+
+private func verifyOverwrittenOutput(
+  _ draft: ConfigurationWriter.LegacyImport, stored: Data, layout: KeyCodeSystem.Layout.ShortcutLookup,
+) async throws {
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try stored.write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(stored, layout: layout)
+  let file = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
+  let rows = try #require(draft.document.file?.configurations[0].groups[0].workflows[1].commands)
+  let blockers = rows[1].id == "keys" ? ["source", "keys"] : ["source"]
+  let upgradedRows = file.configurations[0].groups[0].workflows[1].commands
+  #expect(upgradedRows.map(\.id) == rows.map(\.id))
+  if rows[1].id == "keys" {
+    var native = file
+    let keys = ConfigurationDocument.CommandRow(
+      id: "keys", name: "", isEnabled: true, kind: "keyboardSequence",
+      content: .keyboardSequence(.init(keys: [.init(keyCode: 3, modifiers: [.command])],
+                                       meta: .init(id: "keys", name: "", variableName: "RESULT"))),
+    )
+    native.configurations[0].groups[0].workflows[1].commands[1] = keys
+    let data = try await ConfigurationWriter.prepareNativeUpgrade(native.encoded(), layout: layout)
+    let result = try JSONDecoder().decode(ConfigurationFile.self, from: data)
+    let chain = result.configurations[0].groups[0].workflows[1].commands
+    #expect(chain[1].isNativeKeyboardOutput && chain[1].content.commandMetadata?.variableName == "RESULT")
+    let source = try #require(rows[0].legacyPayload)
+    #expect(chain[0].legacyPayload?.source.utf8.elementsEqual(source.source.utf8) == true)
+    #expect(chain[0].inlineShellRevision == nil && chain[0].keyboardScriptDigest == nil)
+  }
+  for (original, row) in zip(rows, upgradedRows) where blockers.contains(original.id) {
+    let archive = try #require(original.legacyPayload)
+    #expect(row.legacyPayload?.source.utf8.elementsEqual(archive.source.utf8) == true)
+    #expect(original.inlineShellRevision == nil && original.keyboardScriptDigest == nil)
+    #expect(row.inlineShellRevision == nil && row.keyboardScriptDigest == nil)
+  }
+  let imported = try ConfigurationWriter.NativePublication(importing: draft, layout: layout)
+  let saved = try await ConfigurationWriter.NativePublication(upgrading: url, layout: layout)
+  for plan in [imported, saved] {
+    let entry = try #require(plan.report.workflows.first { $0.workflowID == "script" })
+    #expect(entry.withheld && entry.blockingCommandIDs == blockers)
+    #expect(entry.commandIDs == ["source", rows[1].id, "text"])
+    let group = try #require(plan.document.file?.configurations[0].groups.first)
+    #expect(!group.workflows.contains { $0.id == "script" })
+    let reservation = try #require(group.shortcutReservations?.first { $0.id == "script" })
+    #expect(reservation.keyboardBinding?.shortcuts == [.init(key: "p", modifiers: [.leftControl])])
+  }
 }

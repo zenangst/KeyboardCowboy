@@ -68,6 +68,30 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
   }
 }
 
+@Test(arguments: [#""notification":"unknown","#, #""notification":false,"#, #""extra":1,"#])
+func `retired Stage cleanup never activates an opaque Peek with unknown metadata`(_ extra: String) async throws {
+  let source = legacyPeek.replacingOccurrences(of: #""delay":0"#, with: extra + #""delay":0"#)
+    .replacingOccurrences(of: #""waitForAppToLaunch""#, with: #""addToStage","waitForAppToLaunch""#)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  try legacyPeekDocument(legacyPeek).write(to: url)
+  let document = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  var old = try #require(document.file)
+  try old.editWorkflow(at: peekAddress) {
+    $0.commands[0] = .init(
+      id: "peek", name: "Peek", isEnabled: true, kind: "applicationCommand",
+      content: .unsupported, legacyPayload: LegacyJSON(source),
+    )
+  }
+  old.requiresActivationReview = false
+  let file = try #require(ConfigurationReader.parse(old.encoded()).file)
+  let workflow = try file.workflow(at: peekAddress)
+  guard case .unsupported = workflow.commands[0].content, case .unsupported = file.executionSupport(for: workflow)
+  else { Issue.record("Unexpected executable Peek"); return }
+
+  #expect(workflow.commands[0].legacyPayload?.source.contains(extra) == true)
+}
+
 @Test(arguments: ["unscoped", "configurationModes", "groupModes", "groupRule", "commandEffects"])
 func `legacy Peek preserves its envelope and activates only on a newly authored eligible chord`(
   variant: String,

@@ -94,7 +94,11 @@ public enum V3KeyboardCommand {
           let iterations = command["iterations"],
           let shortcuts = command["keyboardShortcuts"] as? [Fields],
           Command.KeyboardSequence.supportedLengths.contains(shortcuts.count),
-          shortcuts.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) })
+          shortcuts.allSatisfy({ shortcut in
+            // Keep anonymous legacy null compatibility without treating an identified key's null as omission.
+            Set(shortcut.keys).isSubset(of: ["id", "key", "modifiers"])
+              && (shortcut["id"] == nil || (shortcut["id"] is String && !(shortcut["modifiers"] is NSNull)))
+          })
     else { return .unsupported }
 
     struct LegacyShortcut: Decodable {
@@ -113,9 +117,9 @@ public enum V3KeyboardCommand {
       let modifiers = names.compactMap(Playback.Key.Modifier.init(rawValue:))
       guard modifiers.count == names.count else { return .unsupported }
 
-      // Unnotified playback participates in existing archive-bound route digests.
-      let id = metadata.notification == nil ? nil : shortcut.id
-      keys.append(.init(label: shortcut.key, modifiers: shortcut.modifiers == nil ? nil : modifiers, shortcutID: id))
+      keys.append(.init(
+        label: shortcut.key, modifiers: shortcut.modifiers == nil ? nil : modifiers, shortcutID: shortcut.id,
+      ))
     }
     if count == 1, keys.count == 1, let key = keys.first, key.modifiers.isEmpty, let code = key.fixedKeyCode {
       let fixed = Command.KeyboardSequence.Key(
@@ -164,8 +168,7 @@ public enum V3KeyboardCommand {
     }
     let source = Command.InputSource(
       inputSourceID: legacy.inputSourceId, meta: metadata,
-      sourceCommandID: metadata.notification == nil ? nil : legacy.id,
-      sourceName: metadata.notification == nil ? nil : legacy.name,
+      sourceCommandID: legacy.id, sourceName: legacy.name,
     )
     return source.isValid ? .inputSource(source) : .unsupported
   }

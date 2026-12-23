@@ -10,7 +10,7 @@ import ServiceIPC
 import Testing
 
 extension ReviewedRouteIntegrationTests {
-  @Test(arguments: ["success", "invalid count", "copy failed", "revoked", "focus lost"])
+  @Test(arguments: ["success", "invalid count", "copy failed", "revoked", "focus lost", "restored copy ID"])
   func `selection handoff requires one exact keyboard review and successful copy`(scenario: String) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -46,6 +46,12 @@ extension ReviewedRouteIntegrationTests {
     #expect(review.binding?.allowedBundles.count == 2)
     #expect(InlineShellApproval
       .keyboardReview(in: document, at: location, workflow: address, commandID: "finish") == nil)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: location).isEmpty)
+    try InlineShellApproval.approve(review, at: location)
+    if scenario == "restored copy ID" {
+      try verifyCopyIdentityChange(document, location: location, address: address)
+      return
+    }
     try await verifySelectionHandoff(
       location: location,
       app: app,
@@ -55,6 +61,37 @@ extension ReviewedRouteIntegrationTests {
     )
   }
 
+  private func verifyCopyIdentityChange(
+    _ document: ConfigurationDocument, location: ConfigurationLocation, address: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
+    var file = try #require(document.file)
+    let row = try file.workflow(at: address).commands[1]
+    let copy = try #require(row.editableKeyboardSequence)
+    let key = try #require(copy.layoutPlayback?.keys.first)
+    #expect(key.shortcutID == nil)
+    file.configurations[0].groups[0].workflows[0].commands[1] = .init(
+      id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+      content: .keyboardSequence(.init(
+        layoutPlayback: .init(keys: [.init(label: key.label, modifiers: key.modifiers, shortcutID: "nested")],
+                              iterations: 1),
+        meta: copy.meta,
+      )),
+    )
+    let edited = try ConfigurationReader.parse(file.encoded())
+    try edited.source.write(to: location.url)
+    let current = try #require(InlineShellApproval.keyboardReview(
+      in: edited, at: location, workflow: address, commandID: "start",
+    ))
+    #expect(current.binding == receipt.binding)
+    #expect(current.copyHandoff?.copy.reviewedPlayback == copy)
+    #expect(!InlineShellApproval.isApproved(receipt, at: location))
+    #expect(!InlineShellApproval.isApproved(current, at: location))
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: edited, at: location).isEmpty)
+    try InlineShellApproval.approve(current, at: location)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: edited, at: location)["w"] != nil)
+  }
+
   private func verifySelectionHandoff(
     location: ConfigurationLocation,
     app: NSRunningApplication,
@@ -62,8 +99,6 @@ extension ReviewedRouteIntegrationTests {
     review: InlineShellApproval.Review,
     scenario: String,
   ) async throws {
-    #expect(InlineShellApproval.approvedKeyboardReviews(in: document, at: location).isEmpty)
-    try InlineShellApproval.approve(review, at: location)
     let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
     let calls = OSAllocatedUnfairLock(initialState: [String]())
     var current: NSRunningApplication? = app
