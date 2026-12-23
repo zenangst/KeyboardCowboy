@@ -84,6 +84,8 @@ public extension ConfigurationDocument {
       case unresolvedUserMode(
         UserModeAction, modeID: String, name: String, savedEnabled: Bool, metadata: Command.Metadata,
       )
+      /// Interactive v3 Command Line evidence; the archived argument is never dispatched as a shell.
+      case unresolvedCommandLine(argument: String, metadata: Command.Metadata)
       case legacyUserMode(UserModeAction, modeID: String, metadata: Command.Metadata)
       case repeatLastWorkflow(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)

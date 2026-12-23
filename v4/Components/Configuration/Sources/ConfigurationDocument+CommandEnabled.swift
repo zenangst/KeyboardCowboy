@@ -43,7 +43,8 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata),
          let .dismissNotification(metadata), let .openNotification(metadata), let .openNotificationDetails(metadata),
          let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .userMode(_, _, metadata),
-         let .unresolvedUserMode(_, _, _, _, metadata), let .keyboardPanel(_, _, metadata),
+         let .unresolvedUserMode(_, _, _, _, metadata), let .unresolvedCommandLine(_, metadata),
+         let .keyboardPanel(_, _, metadata),
          let .repeatLastWorkflow(metadata):
       metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:

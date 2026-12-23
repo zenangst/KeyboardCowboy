@@ -135,6 +135,13 @@ extension ConfigurationDocument.CommandRow {
     if let panel = archivedKeyboardPanel {
       return .init(id: id, name: name, isEnabled: isEnabled, kind: "keyboardPanel", content: panel)
     }
+    if let draft = unresolvedCommandLine, case let .unresolvedCommandLine(argument, metadata) = draft {
+      return .init(
+        id: id, name: name, isEnabled: isEnabled, kind: kind, content: .unresolvedCommandLine(
+          argument: argument, metadata: metadata,
+        ), legacyPayload: legacyPayload,
+      )
+    }
     guard let mode = validatedMode(in: modeIDs) else { return unresolvedMode(in: modeIDs) }
 
     return .init(id: id, name: name, isEnabled: isEnabled, kind: "userMode", content: mode)

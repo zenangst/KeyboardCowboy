@@ -57,6 +57,7 @@ struct CommandIconResolver {
     case .uiElement, .buttonPredicate: artwork("UIElement")
     case .activateLastApplication: artwork("ActivateLastApplication")
     case .legacyUserMode, .userMode, .unresolvedUserMode: artwork("UserMode")
+    case .unresolvedCommandLine: artwork("CommandLine")
     case .repeatLastWorkflow: artwork("RepeatLastWorkflow")
     }
   }

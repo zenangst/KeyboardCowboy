@@ -133,7 +133,8 @@ extension ConfigurationDocument.CommandRow {
       guard let shell = editableShellSource, !script.meta.isEnabled, keyboardScriptDigest == nil else { return false }
 
       return ConfigurationFile.templateKind(shell.source) == script.shellExecution
-    case .unsupported, .invalid, .legacyUserMode, .unresolvedUserMode, .selectionProducer, .outputJXA: return false
+    case .unsupported, .invalid, .legacyUserMode, .unresolvedUserMode, .unresolvedCommandLine, .selectionProducer,
+         .outputJXA: return false
     default: return true
     }
   }

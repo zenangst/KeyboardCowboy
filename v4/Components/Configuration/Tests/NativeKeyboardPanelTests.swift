@@ -134,7 +134,11 @@ func `unresolved built-ins preserve their archive and withhold callers`(_ id: St
     #expect(!file.executionSupport(for: workflow).isRunnable && row.editableKeyboardPanel == nil)
     #expect(row.editableUserMode == nil && row.nativeShell == nil)
     #expect(row.inlineShellRevision == nil && row.keyboardScriptDigest == nil)
-    if !line { try checkMissingMode(file, row: row, action: id) }
+    if line {
+      try checkCommandLineDraft(file, row: row, workflow: workflow)
+    } else {
+      try checkMissingMode(file, row: row, action: id)
+    }
   }
   try checkBuiltInReport(fresh, id: id, callers: [])
   try await checkBuiltInReport(.init(upgrading: url, layout: layout), id: id, callers: ["parent", "root"])
@@ -179,6 +183,7 @@ private func checkBuiltInReport(
   #expect(entries.map(\.workflowID) == ["target"] + callers)
   #expect(entries.allSatisfy { $0.withheld && $0.commandIDs == $0.blockingCommandIDs && $0.retiredCommandIDs.isEmpty })
   #expect(entries.map(\.commandIDs) == [[id]] + callers.map { ["call-\($0)"] })
+  #expect(entries.allSatisfy { !$0.commandIDs.isEmpty })
   let file = try #require(plan.document.file)
   #expect(file.requiresActivationReview && file.activationReview().workflowsRequiringInlineShellApproval.isEmpty)
   let group = try #require(file.configurations.first?.groups.first)
@@ -186,4 +191,19 @@ private func checkBuiltInReport(
   let claim = try #require(group.shortcutReservations?.first)
   #expect(claim.id == "target" && claim.position == 0 && claim.isEnabled == (id != "line"))
   #expect(claim.keyboardBinding?.shortcuts == [.init(key: "k", modifiers: [.rightCommand])])
+}
+
+private func checkCommandLineDraft(
+  _ file: ConfigurationFile, row: ConfigurationDocument.CommandRow, workflow: ConfigurationDocument.Workflow,
+) throws {
+  guard case let .unresolvedCommandLine(argument, metadata) = row.content
+  else { Issue.record("Expected a typed, non-executable Command Line draft"); return }
+
+  #expect(argument == "  inert\r\n$VALUE e\u{301}  ")
+  #expect(metadata.id == row.id && metadata.name == "Line" && metadata.isEnabled)
+  #expect(!workflow.hasOnlyRepeatableCommands && file.incompleteMigrationWorkflowIDs.contains(workflow.id))
+  var copy = file
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try copy.setCommandEnabled(false, commandID: row.id, at: address)
+  }
 }

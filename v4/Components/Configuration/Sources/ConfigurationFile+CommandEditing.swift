@@ -43,6 +43,7 @@ public extension ConfigurationFile {
     guard row.isEffectivelyEnabled != isEnabled else { return }
 
     if case .unresolvedUserMode = row.content { throw ConfigurationWriter.SaveError.unsupportedSource }
+    if case .unresolvedCommandLine = row.content { throw ConfigurationWriter.SaveError.unsupportedSource }
 
     if isEnabled, row.isDisabledCustomPoint { throw ConfigurationWriter.SaveError.unsupportedSource }
 

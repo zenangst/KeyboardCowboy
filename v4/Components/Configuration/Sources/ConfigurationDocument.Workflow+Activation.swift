@@ -177,7 +177,8 @@ public extension ConfigurationDocument.Workflow {
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .unresolvedUserMode, .selectionProducer, .outputJXA, .buttonPredicate, .navigation, .appFocus, .windowTidy,
+      case .unresolvedUserMode, .unresolvedCommandLine, .selectionProducer, .outputJXA, .buttonPredicate,
+           .navigation, .appFocus, .windowTidy,
            .windowSystem,
            .dock, .showNotificationCenter,
            .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
@@ -225,6 +226,7 @@ public extension ConfigurationDocument.Workflow {
     preventsManualExecution != true && importedKeyboardRoute?.modeLaunch == nil &&
       !commands.contains {
         if case .unresolvedUserMode = $0.content { return true }
+        if case .unresolvedCommandLine = $0.content { return true }
         return $0.hasConflictingIdentity || $0.hasUnresolvedScriptDependency
       }
   }

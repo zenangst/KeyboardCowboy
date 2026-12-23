@@ -69,6 +69,8 @@ extension DetailSplit {
         case let .userMode(action, modeID, _): Text("\(action.rawValue.capitalized) User Mode (\(modeID))")
         case let .unresolvedUserMode(action, id, name, _, _):
           Text("\(action.rawValue.capitalized) User Mode: \(name) (\(id)). Missing definition; execution unavailable.")
+        case .unresolvedCommandLine:
+          Text("Interactive Command Line; execution unavailable.")
         case .dismissNotification: dismissNotificationDetails()
         case .openNotification: Text("Opens the first visible notification directly.")
         case .openNotificationDetails: Text(
