@@ -120,14 +120,7 @@ func `unresolved built-ins preserve their archive and withhold callers`(_ id: St
     id: id, name: "Line", isEnabled: enabled, kind: "builtInCommand", content: .unsupported,
     legacyPayload: .init(archive),
   )
-  for (caller, target) in [("parent", "target"), ("root", "parent")] {
-    stored.configurations[0].groups[0].workflows.append(.init(
-      id: caller, name: caller, isEnabled: true, commands: [
-        .init(id: "call-\(caller)", name: "", isEnabled: true, kind: "runWorkflow",
-              content: .runWorkflow(.init(workflowID: target, meta: .init(id: "call-\(caller)")))),
-      ],
-    ))
-  }
+  addModeCallers(&stored)
   let data = try stored.encoded()
   try data.write(to: url)
   let bytes = try await ConfigurationWriter.prepareNativeUpgrade(data, layout: layout)
@@ -145,6 +138,17 @@ func `unresolved built-ins preserve their archive and withhold callers`(_ id: St
   }
   try checkBuiltInReport(fresh, id: id, callers: [])
   try await checkBuiltInReport(.init(upgrading: url, layout: layout), id: id, callers: ["parent", "root"])
+}
+
+private func addModeCallers(_ stored: inout ConfigurationFile) {
+  for (caller, target) in [("parent", "target"), ("root", "parent")] {
+    stored.configurations[0].groups[0].workflows.append(.init(
+      id: caller, name: caller, isEnabled: true, commands: [
+        .init(id: "call-\(caller)", name: "", isEnabled: true, kind: "runWorkflow",
+              content: .runWorkflow(.init(workflowID: target, meta: .init(id: "call-\(caller)")))),
+      ],
+    ))
+  }
 }
 
 private func checkMissingMode(

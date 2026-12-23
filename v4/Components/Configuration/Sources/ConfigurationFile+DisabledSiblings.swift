@@ -59,7 +59,8 @@ extension ConfigurationDocument.Workflow {
       let bytes = Data(archive.source.utf8)
       guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
             let saved = try? V3UserModeCommand.missingReference(bytes, modeIDs: modeIDs),
-            saved.action == "disable", saved.modeID.utf8.elementsEqual(id.utf8), saved.metadata == meta else { return nil }
+            saved.action == "disable", saved.modeID.utf8.elementsEqual(id.utf8), saved.metadata == meta
+      else { return nil }
     }
 
     var copy = self
