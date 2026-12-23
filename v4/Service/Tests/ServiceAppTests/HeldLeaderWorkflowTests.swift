@@ -90,7 +90,7 @@ struct HeldLeaderWorkflowTests {
     let rows = file.configurations[0].groups.flatMap(\.workflows)
     #expect(file.configurations[0].groups.map(\.workflows.count) == [5, 8])
     #expect(rows[0].id == "row-\(label)" && rows[0].commands[0].id == "step-\(label)" && rows[0].commands[0]
-      .legacyPayload != nil)
+      .legacyPayload == nil)
     #expect(rows.compactMap { $0.commands.first?.editableKeyboardSequence?.keys.first?.keyCode } == keypad)
     #expect(file.requiresActivationReview && file.migratedLayerSource == root)
     #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardSequence) {

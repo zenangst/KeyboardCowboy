@@ -1,0 +1,37 @@
+import Commands
+import Foundation
+
+public enum V3ShellCommand {
+  public static func convert(_ bytes: Data) throws -> Command.Script? {
+    try decode(bytes, selectionTemplate: false)
+  }
+
+  public static func disabledSelectionTemplate(_ bytes: Data) throws -> Command.Script? {
+    guard var script = try decode(bytes, selectionTemplate: true), !script.meta.isEnabled,
+          case .inline = script.source else { return nil }
+
+    script.shellExecution = .selectionTemplate
+    return script
+  }
+
+  private static func decode(_ bytes: Data, selectionTemplate: Bool) throws -> Command.Script? {
+    guard let envelope = try JSONSerialization.jsonObject(with: bytes) as? [String: [String: Any]],
+          envelope.count == 1, let fields = envelope["scriptCommand"],
+          Set(fields.keys) == ["kind", "source", "meta"] else { return nil }
+
+    let kind = fields["kind"] as? [String: [String: Any]]
+    guard fields["kind"] as? String == "sh" || (kind?.count == 1 && kind?["shellScript"]?.isEmpty == true),
+          let source = fields["source"] as? [String: [String: String]], source.count == 1,
+          let value = source["inline"] ?? source["path"], value.count == 1, let literal = value["_0"],
+          let meta = fields["meta"] as? [String: Any],
+          Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
+          meta["notification"] == nil || meta["notification"] is NSNull ||
+          (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
+          literal.firstMatch(of: /\$PASTEBOARD(?![A-Za-z0-9_])/) == nil,
+          (literal.firstMatch(of: /\$SELECTED_TEXT(?![A-Za-z0-9_])/) != nil) == selectionTemplate,
+          let script = try JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"]
+    else { return nil }
+
+    return script
+  }
+}

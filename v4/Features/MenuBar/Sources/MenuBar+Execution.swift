@@ -36,9 +36,10 @@ public enum MenuBar {
     let underlying: any Error
   }
 
-  /// Executes an imported v3 menu path without retargeting if the foreground app changes.
+  /// Select in the original application, optionally pinned to its focused window.
   public static func pickOriginal(
-    _ tokens: [Token], in application: NSRunningApplication, using accessibility: AccessibilitySystem.Client,
+    _ tokens: [Token], in application: NSRunningApplication, expectedWindowID: CGWindowID? = nil,
+    using accessibility: AccessibilitySystem.Client,
   ) async throws -> Bool {
     let target = ManualTarget(application)
     guard target.isVerifiable else { throw ManualSelectionError.frontmostTargetChanged }
@@ -49,6 +50,13 @@ public enum MenuBar {
       try execute(tokens, in: session, budget: .init(), firstChildFallbackOnly: true, verifyMiss: {
         try target.verify(frontmost: ManualTarget.frontmost())
       }, select: {
+        if let expectedWindowID {
+          guard expectedWindowID != 0, let window = try session.focusedWindow(),
+                try session.windowIDCandidate(for: window) == expectedWindowID
+          else { throw ManualSelectionError.frontmostTargetChanged }
+
+          try Task.checkCancellation()
+        }
         try target.verify(frontmost: ManualTarget.frontmost())
         guard !IsSecureEventInputEnabled() else { throw ManualSelectionError.frontmostTargetChanged }
 

@@ -19,6 +19,7 @@ public extension Command {
       case sidebar, visibleSidebarRows, sidebarVisibleFirst
     }
 
+    public var predicateID: String?
     public var searchScope: SearchScope?
     /// Zero-based AXRows position, checked against the exact label on a visible miss.
     public var preferredSidebarRow: Int?
@@ -30,7 +31,7 @@ public extension Command {
 
     enum CodingKeys: String, CodingKey {
       case savedRole = "role"
-      case property, value, meta, searchScope, preferredSidebarRow
+      case predicateID, property, value, meta, searchScope, preferredSidebarRow
     }
 
     public init(role: Role = .button, property: Property, value: String, meta: Metadata) {

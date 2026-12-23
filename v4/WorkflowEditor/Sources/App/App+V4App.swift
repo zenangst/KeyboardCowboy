@@ -1,11 +1,35 @@
+import Configuration
 import SwiftUI
 
 @main
 enum WorkflowEditorMain {
   static let isDevelopmentEditor = Bundle.main.bundleIdentifier == "com.zenangst.v4.workflow-editor-dev"
+  private static let privateBundle = Bundle.main.bundleIdentifier == "com.zenangst.v4.private-editor"
+  #if PRIVATE_ACCEPTANCE
+  static let isPrivateAcceptance = true
+  static let privateAcceptanceLocation = try? ConfigurationLocation.privateAcceptance(
+    arguments: CommandLine.arguments, root: ProcessInfo.processInfo.environment["KC_PRIVATE_ROOT"],
+  )
+  #else
+  static let isPrivateAcceptance = false
+  #endif
 
   @MainActor
   static func main() {
+    #if PRIVATE_ACCEPTANCE
+    guard privateBundle, privateAcceptanceLocation != nil else {
+      print("Private Editor requires its dedicated bundle, exact arguments, and disposable root.")
+      return
+    }
+
+    #else
+    guard !privateBundle else {
+      print("Private Editor requires a PRIVATE_ACCEPTANCE build.")
+      return
+    }
+
+    #endif
+
     let focusBundle = Bundle.main.bundleIdentifier == "com.zenangst.v4.window-focus-dev"
     if focusBundle || CommandLine.arguments.dropFirst().contains("--window-focus-dev") {
       #if DEBUG
@@ -30,6 +54,7 @@ struct V4App: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var dependencies = RootDependencies()
   private let editRemaps = !WorkflowEditorMain.isDevelopmentEditor &&
+    !WorkflowEditorMain.isPrivateAcceptance &&
     CommandLine.arguments.dropFirst().contains("--edit-modifier-remaps")
 
   var body: some Scene {
@@ -49,13 +74,16 @@ struct V4App: App {
   }
 
   private var windowTitle: String {
+    if WorkflowEditorMain.isPrivateAcceptance { return "Private Editor — Execution Disabled" }
     if WorkflowEditorMain.isDevelopmentEditor { return "Workflow Editor Dev" }
     return editRemaps ? "Modifier Remapping Editor" : "Workflow Editor"
   }
 
   @ViewBuilder
   private var content: some View {
-    if editRemaps {
+    if WorkflowEditorMain.isPrivateAcceptance {
+      editor
+    } else if editRemaps {
       ModifierRemappingEditor()
     } else {
       #if DEBUG

@@ -132,7 +132,7 @@ public extension ConfigurationDocument.Workflow {
     case uiElement(Command.UIElement)
     case activateLastApplication(Command.Metadata)
     case legacyUserMode(
-      ConfigurationDocument.CommandRow.LegacyUserModeAction, configurationID: String, modeID: String,
+      ConfigurationDocument.CommandRow.UserModeAction, configurationID: String, modeID: String,
       metadata: Command.Metadata,
     )
     indirect case runWorkflow(Command.WorkflowCall, steps: [ExecutionStep])
@@ -157,7 +157,9 @@ public extension ConfigurationDocument.Workflow {
   /// Examine saved rows before enabled filtering. `kind` retains the original
   /// v3 envelope even when an imported command has a different v4 representation.
   var hasOnlyRepeatableCommands: Bool {
-    commands.allSatisfy { row in
+    guard preventsReplay != true, preventsManualExecution != true, !hasPinnedUIChain else { return false }
+
+    return commands.allSatisfy { row in
       guard row.kind != "builtInCommand", row.kind != "bundledCommand" else { return false }
 
       switch row.content {
@@ -175,9 +177,9 @@ public extension ConfigurationDocument.Workflow {
       case let .windowManagement(command):
         if case .moveToNextDisplay = command.kind { return true }
         return false
-      case .navigation, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter,
+      case .buttonPredicate, .navigation, .appFocus, .windowTidy, .windowSystem, .dock, .showNotificationCenter,
            .openNotificationDetails, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace,
-           .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
+           .keyboardPanel, .userMode, .legacyUserMode, .repeatLastWorkflow, .runWorkflow, .unsupported, .invalid:
         return false
       }
     }
@@ -214,11 +216,12 @@ public extension ConfigurationDocument.Workflow {
       }
       Self.recordVariable(row, in: &variables)
     }
-    return Self.validatedSteps(steps)
+    return validatedSteps(steps)
   }
 
   private var supportsExecutionPlan: Bool {
-    importedKeyboardRoute?.modeLaunch == nil && !commands.contains(where: \.hasConflictingIdentity)
+    preventsManualExecution != true && importedKeyboardRoute?.modeLaunch == nil &&
+      !commands.contains(where: \.hasConflictingIdentity)
   }
 
   private static func recordVariable(_ row: ConfigurationDocument.CommandRow, in variables: inout Set<String>) {
@@ -231,7 +234,11 @@ public extension ConfigurationDocument.Workflow {
     }
   }
 
-  private static func validatedSteps(_ steps: [ExecutionStep]) -> ExecutionSupport {
+  private func validatedSteps(_ steps: [ExecutionStep]) -> ExecutionSupport {
+    if hasPinnedUIChain {
+      let required = ConfigurationFile.isMenuSelectionChain(commands) ? 5 : commands.count
+      return allowsPinnedChain(commands) && steps.count == required ? .steps(steps) : .unsupported
+    }
     if steps.count > 1, steps.contains(where: { if case .uiElement = $0 { true } else { false } }) {
       // Only button presses can share the original window across steps.
       var buttonIDs = Set<String>()

@@ -42,9 +42,9 @@ extension InlineShellApproval {
         usesLegacyDirectShell = false
         executableShellArguments = [path]
       } else {
-        usesLegacyDirectShell = isDirect(row, source: source)
+        usesLegacyDirectShell = row.nativeShell?.shellExecution == .direct || isDirect(row, source: source)
       }
-    } else if single, let snapshot = compiledFile(row) {
+    } else if single || (!keyboard && row.legacyPayload == nil), let snapshot = compiledFile(row) {
       compiled = snapshot
       source = snapshot.path
       nonce = nil

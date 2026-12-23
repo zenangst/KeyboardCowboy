@@ -6,6 +6,24 @@ import Testing
 struct ConfigurationNewShellTests {
   private static let address = EditorFixture.target
 
+  @Test func `executable paths stay one literal argument and never become shell text`() throws {
+    var file = try #require(try EditorFixture.snapshot(commands: []).file)
+    #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+      try file.appendShell("relative", executable: true, at: Self.address)
+    }
+    let path = "/fixture/file with spaces; echo"
+    try file.appendShell(path, executable: true, at: Self.address)
+    let row = try file.workflow(at: Self.address).commands[0]
+    #expect(row.nativeShell?.source == .path(path) && row.nativeShell?.shellExecution == .executable)
+    #expect(row.keyboardScriptDigest == nil && file.requiresActivationReview)
+    let review = InlineShellApproval.reviewedSource(row, single: true, keyboard: false)
+    #expect(review?.executableShellArguments == [path])
+    try file.setLiteralInlineShellSource("/fixture/new", commandID: row.id, at: Self.address)
+    let edited = try file.workflow(at: Self.address).commands[0]
+    #expect(edited.nativeShell?.source == .path("/fixture/new"))
+    #expect(edited.inlineShellRevision != row.inlineShellRevision)
+  }
+
   @Test func `Inline shell persists as a fresh unapproved command`() async throws {
     let original = try EditorFixture.snapshot(commands: [])
     let edit = try await ConfigurationWriter.prepareEdit(in: original) {

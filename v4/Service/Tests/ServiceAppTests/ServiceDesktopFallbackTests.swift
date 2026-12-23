@@ -9,6 +9,33 @@ import Testing
 import WorkflowRuntime
 
 @MainActor
+@Test func `withholding a workspace retains the conditional claim guarding a Desktop fallback`() async throws {
+  let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"2","modifiers":["fn"]}]}}"#
+  let source = desktopSource(operation: "space.desktop", paired: false, trigger: trigger, verb: "space.desktop")
+    .replacingOccurrences(of: #""commands":[]"#, with: #"""
+    "commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"appToggleModifiers":["@"]}}},
+      "meta":{"id":"retired","name":"Retired","enabled":true}}}]
+    """#)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
+  var file = try #require(imported.document.file)
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  try file.importOriginalKeyboardTriggers(in: "bridge", layout: layout)
+  file.requiresActivationReview = false
+  let owners = file.approvedImportedKeyboardRoutes(layout: layout)
+  #expect(owners["desktop"]?.desktopFallback?.inactiveModeID == "m")
+  let bytes = try file.withholdingIncompleteWorkflows(layout: layout).encoded()
+  var projected = try #require(ConfigurationReader.parse(bytes).file)
+  #expect(projected.configurations[0].groups[0].workflows.isEmpty)
+  #expect(projected.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+  projected.requiresActivationReview = false
+  #expect(projected.approvedImportedKeyboardRoutes(layout: layout) == owners)
+  #expect(projected.legacyKeyboardRoutes(layout: layout, requireMarker: false)["conditional"] == nil)
+}
+
+@MainActor
 @Test(arguments: [
   "space.desktop",
   "window.move.to-desktop",
@@ -72,7 +99,7 @@ private func desktopSource(operation: String, paired: Bool, trigger: String, ver
   let imported = try await ConfigurationWriter.prepareLegacyImport(from: url)
   var file = try #require(imported.document.file)
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-  let archive = file.configurations[0].groups[1].workflows[0].commands[0].legacyPayload
+  let digest = file.configurations[0].groups[1].workflows[0].commands[0].keyboardScriptDigest
   #expect(file.configurations[0].groups[1].workflows[0].importedKeyboardRoute == nil)
   if operation == "later" { file.configurations[0].groups[2].workflows[0].trigger = .init(trigger) }
   if operation == "disabled" { file.configurations[0].groups[1].workflows[0].isEnabled = false }
@@ -99,18 +126,19 @@ private func desktopSource(operation: String, paired: Bool, trigger: String, ver
     #expect(routes["desktop"] == nil)
     return nil
   }
-  try verifyDesktopReview(file, layout: layout, routes: routes, paired: paired, archive: archive?.source)
+  try verifyDesktopReview(file, layout: layout, routes: routes, paired: paired, digest: #require(digest))
   return (approved, routes)
 }
 
 @MainActor private func verifyDesktopReview(
   _ file: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup,
-  routes: [String: ConfigurationFile.ImportedKeyboardRoute], paired: Bool, archive: String?,
+  routes: [String: ConfigurationFile.ImportedKeyboardRoute], paired: Bool, digest: Data,
 ) throws {
   let route = try #require(routes["desktop"])
   #expect(route.desktopFallback?.inactiveModeID == "m")
   #expect(file.configurations[0].preferredImportedKeyboardGroupIDs == nil)
-  #expect(file.configurations[0].groups[1].workflows[0].commands[0].legacyPayload?.source == archive)
+  let row = file.configurations[0].groups[1].workflows[0].commands[0]
+  #expect(row.legacyPayload == nil && row.keyboardScriptDigest == digest)
   #expect(file.activationReview()
     .keyboardOnlyWorkflows
     .map(\.id) == (paired ? ["conditional", "desktop"] : ["desktop"]))
@@ -122,7 +150,7 @@ private func desktopSource(operation: String, paired: Bool, trigger: String, ver
     #expect(remaining["conditional"] == nil && remaining["desktop"] == route)
   }
   var stale = file
-  stale.configurations[0].groups[1].workflows[0].commands[0].legacyPayload = try .init(#require(archive) + " ")
+  stale.configurations[0].groups[1].workflows[0].commands[0].keyboardScriptDigest = Data()
   #expect(stale.approvedImportedKeyboardRoutes(layout: layout)["desktop"] == nil)
   stale = file
   stale.configurations[0].groups[0].workflows[0].isEnabled = false

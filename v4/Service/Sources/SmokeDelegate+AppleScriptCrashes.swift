@@ -25,7 +25,7 @@ extension ServiceDelegate {
     var barriers = 0
     let probe = ServiceRunner(
       appleScriptClient: client, appleScriptConsent: { [preferences] in preferences.appleScriptHostApproved },
-      runSavedSystemAction: { _ in
+      runSavedSystemAction: { _, _ in
         barriers += 1
         guard barriers == 1, client.pendingProcessID == nil else { throw ServiceIPC.Failure.invalidResponse }
 

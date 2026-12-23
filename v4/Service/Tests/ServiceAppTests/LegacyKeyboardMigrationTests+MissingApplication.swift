@@ -32,7 +32,9 @@ extension LegacyKeyboardMigrationTests {
     let document = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
     let workflow = try #require(document.file).workflowForRun("saved")
     #expect(workflow.commands.map(\.id) == ["first", "second"])
-    #expect(workflow.commands.allSatisfy { $0.legacyPayload != nil && $0.isEffectivelyEnabled })
+    #expect(workflow.commands.allSatisfy { $0.isEffectivelyEnabled })
+    #expect(workflow.commands[0].legacyPayload == nil)
+    #expect(workflow.commands[1].legacyPayload == nil)
 
     let replacement = ModeLaunchHost.installedFixture("org.example.Other", path: "/Fixtures/Other.app")
     var installed = replacement
@@ -44,6 +46,9 @@ extension LegacyKeyboardMigrationTests {
     })
     defer { runner.stop() }
     runner.loadConfiguration(document)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("saved") }
+    #expect(calls == 0)
+    installed = .installedFixture(id, path: "/Fixtures/Moved.app")
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("saved") }
     #expect(calls == 0)
     installed = .installedFixture(id, path: target)

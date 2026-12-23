@@ -105,12 +105,15 @@ final class ServiceRunner {
       -> [String: String] = {
         try await ServiceWorkflowContext.capture($0, in: $1)
       },
-    runSavedSystemAction: (@MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion)? = nil,
+    runSavedSystemAction: Dispatcher.SystemEffect? = nil,
     runOriginalWindowFocus: (
       @MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool
     )? =
       nil,
     focusedButtonWindow: (@MainActor (NSRunningApplication) async throws -> WindowFocusTarget?)? = nil,
+    pinnedClick: @escaping @MainActor (Command.Mouse, NSRunningApplication, CGWindowID) async throws -> Bool = {
+      try await HostInput.postSavedMouseClick($0, to: $1, expectedWindowID: $2)
+    },
     sheetFree: (@MainActor (pid_t, CGWindowID) async throws -> Bool)? = nil,
     captureTab: (@MainActor (NSRunningApplication, CGWindowID, String) async throws -> TabPress?)? = nil,
     pressPredicate: @escaping @MainActor (
@@ -209,7 +212,7 @@ final class ServiceRunner {
       makeScriptDispatcher: makeDispatcher, appleScriptAllowed: appleScriptAllowed,
       runSavedSystemAction: runSavedSystemAction ?? windows.runSystem,
       runOriginalWindowFocus: runOriginalWindowFocus ?? windows.runOriginalWindowFocus,
-      focusedButtonWindow: focusedWindow,
+      focusedButtonWindow: focusedWindow, pinnedClick: pinnedClick,
       sheetFree: sheetFree ?? checks.sheetFree, captureTab: captureTab ?? checks.captureTab,
       pressPredicate: pressPredicate,
       resizeChain: resizeChain ?? windows.resizeChain,

@@ -1,6 +1,23 @@
 import CryptoKit
 import Foundation
 
+public extension ConfigurationDocument.CommandRow {
+  /// Display evidence only. Review and acceptance still require a unique, current file identity.
+  struct MigrationDiagnostic: Sendable {
+    public let originalSource: String
+    public let shortcutTarget: UUID?
+  }
+
+  var migrationDiagnostic: MigrationDiagnostic? {
+    guard let legacyPayload else { return nil }
+
+    return .init(
+      originalSource: legacyPayload.source,
+      shortcutTarget: editableRunShortcut.flatMap { UUID(uuidString: $0.shortcutIdentifier) },
+    )
+  }
+}
+
 public extension ConfigurationFile {
   enum MigrationReviewError: Error {
     case commandNotFound
@@ -113,7 +130,7 @@ public extension ConfigurationFile {
           !command.hasConflictingIdentity else { return false }
 
     switch command.content {
-    case .unsupported, .invalid, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
+    case .unsupported, .invalid, .appFocus, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
       return false
     case let .shortcut(shortcut):
       return UUID(uuidString: shortcut.shortcutIdentifier) != nil

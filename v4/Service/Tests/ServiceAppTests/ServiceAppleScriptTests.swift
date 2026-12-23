@@ -62,7 +62,9 @@ func `saved apple script output reaches later text step`(format: String) async t
   if format == "Legacy" {
     #expect(script.meta.delay == 125)
     #expect(script.meta.notification == .capsule)
-    #expect(workflow.commands.first?.legacyPayload?.source.contains(#""kind": "scpt""#) == true)
+    let row = try #require(workflow.commands.first)
+    #expect(row.legacyPayload == nil && row.editableInlineAppleScript?.command == script)
+    #expect(row.originalInlineAppleScript == nil && script.meta.variableName == "result")
   }
 
   let request = WorkflowRuntime.Request(
@@ -180,10 +182,13 @@ struct SavedCommandNotificationTests {
 
   @Test(arguments: ["capsule", "bezel", "commandPanel", "unknown"])
   func `known notification styles enter individual shell review`(option: String) async throws {
+    let payload = #"""
+    {"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture"}},
+      "meta":{"id":"step","name":"Shell","enabled":true,"notification":"\#(option)"}}}
+    """#
     let source = #"""
     [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Fixture","workflows":[
-      {"id":"shell","name":"Shell","commands":[{"scriptCommand":{"kind":"sh","source":{"inline":{"_0":"fixture"}},
-        "meta":{"id":"step","name":"Shell","enabled":true,"notification":"\#(option)"}}}]}
+      {"id":"shell","name":"Shell","commands":[\#(payload)]}
     ]}]}]
     """#
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -197,26 +202,37 @@ struct SavedCommandNotificationTests {
     let row = try #require(document.configurations.first?.groups.first?.workflows.first?.commands.first)
     #expect((row.editableLiteralInlineShell != nil) == (option != "unknown"))
     #expect((row.inlineShellRevision != nil) == (option != "unknown"))
-    #expect(row.legacyPayload?.source.contains("\"\(option)\"") == true)
+    #expect(row.legacyPayload?.source == (option == "unknown" ? payload : nil))
     let opaque = ConfigurationDocument.CommandRow(
       id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-      content: .unsupported, legacyPayload: row.legacyPayload,
+      content: .unsupported, legacyPayload: .init(payload),
     )
     #expect((opaque.editableLiteralInlineShell != nil) == (option != "unknown"))
     if let archived = opaque.editableLiteralInlineShell {
       let address = ConfigurationWriter.WorkflowAddress(
-        configurationID: "config",
-        groupID: "group",
-        workflowID: "shell",
+        configurationID: "config", groupID: "group", workflowID: "shell",
       )
       let restored = try await ConfigurationWriter.prepareEdit(in: document) { file in
         file.configurations[0].groups[0].workflows[0].commands[0] = opaque
         try file.setLiteralInlineShellSource(archived.source, commandID: row.id, at: address)
       }.document
       let restoredRow = try #require(restored.configurations.first?.groups.first?.workflows.first?.commands.first)
-      #expect(restoredRow.editableLiteralInlineShell?.command == row.editableLiteralInlineShell?.command)
+      #expect(restoredRow.editableLiteralInlineShell?.command == archived.command)
+      #expect(row.nativeShell?.meta == archived.command.meta && row.nativeShell?.source == archived.command.source)
       #expect(restoredRow.inlineShellRevision != nil && restoredRow.inlineShellRevision != row.inlineShellRevision)
     }
+    if option == "unknown" {
+      await verifyUnapprovedShell(document, at: location, expecting: .activationReviewRequired)
+      let reviewed = try await ConfigurationWriter.prepareActivationApproval(in: document).document
+      await verifyUnapprovedShell(reviewed, at: location, expecting: .unsupportedWorkflow)
+    } else {
+      await verifyUnapprovedShell(document, at: location, expecting: .inlineShellApprovalRequired)
+    }
+  }
+
+  private func verifyUnapprovedShell(
+    _ document: ConfigurationDocument, at location: ConfigurationLocation, expecting failure: ServiceIPC.Failure,
+  ) async {
     let runner = ServiceRunner(
       presentNotification: { _, _ in Issue.record("Unexpected presentation"); return false },
       makeScriptDispatcher: {
@@ -227,7 +243,7 @@ struct SavedCommandNotificationTests {
     )
     defer { runner.stop() }
     runner.loadConfiguration(document)
-    await #expect(throws: option != "unknown" ? ServiceIPC.Failure.inlineShellApprovalRequired : .unsupportedWorkflow) {
+    await #expect(throws: failure) {
       try await runner.run("shell", cliLocation: location)
     }
   }
@@ -311,7 +327,9 @@ struct SavedCommandNotificationTests {
   (#"{"appleScript":{"variant":{"regular":{}}}}"#, "path", "/tmp/fixture.scpt"),
   (#"{"appleScript":{"variant":{"regular":{}}}}"#, "inline", " "),
 ])
-func `saved apple script rejects routes outside the slice`(kind: String, source: String, value: String) throws {
+func `saved scripts outside inline AppleScript cannot run without review`(
+  kind: String, source: String, value: String,
+) throws {
   let fixture = try String(contentsOf: appleScriptFixture("Saved"), encoding: .utf8)
     .replacingOccurrences(of: #"{ "appleScript": { "variant": { "regular": {} } } }"#, with: kind)
     .replacingOccurrences(of: #"{ "inline": { "_0": "return \"$literal\"" } }"#, with: """
@@ -330,6 +348,13 @@ func `saved apple script rejects routes outside the slice`(kind: String, source:
 
     #expect(path == value)
     #expect(command.editableInlineAppleScript == nil)
-    #expect(file.executionSupport(for: workflow).editorRunBlocker == .unsupported)
+    let support = file.executionSupport(for: workflow)
+    if script.kind == .appleScript(variant: .regular) {
+      #expect(support.editorRunBlocker == .requiresExternalContext)
+      #expect(support.literalInlineShellCommandIDsRequiringApproval == [command.id])
+      #expect(!support.supportsKeyboardActivation)
+    } else {
+      #expect(support.editorRunBlocker == .unsupported)
+    }
   }
 }

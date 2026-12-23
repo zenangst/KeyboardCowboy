@@ -1,6 +1,7 @@
 import Commands
 import CryptoKit
 import Foundation
+import Migration
 
 extension ConfigurationReader {
   /// Reparse archived command shapes that now have an exact native representation.
@@ -86,19 +87,7 @@ extension ConfigurationReader {
 
     let bytes = Data(payload.source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
-          let envelope = try? jsonObject(bytes) as? [String: [String: Any]], envelope.count == 1,
-          let fields = envelope["uiElementCommand"], Set(fields.keys) == ["meta", "predicates"],
-          let meta = fields["meta"] as? [String: Any], Set(meta.keys).isSubset(of: [
-            "id",
-            "name",
-            "enabled",
-            "delay",
-            "notification",
-            "variableName",
-          ]),
-          let predicates = fields["predicates"] as? [[String: Any]], predicates.count == 1,
-          Set(predicates[0].keys) == ["id", "kind", "compare", "properties", "value"],
-          case let .uiElement(command) = parseCommandContent(kind: "uiElementCommand", payload: fields),
+          let command = try? V3UIElementCommand.retainedMatch(bytes),
           command.role == role, command.meta.id == row.id, command.meta.isEnabled == (row.isEnabled ?? true)
     else { return nil }
 
@@ -151,23 +140,7 @@ public extension ConfigurationDocument.CommandRow {
   internal static func retainedLiteralInlineShell(_ payload: LegacyJSON) -> Command.Script? {
     let bytes = Data(payload.source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
-          let envelope = try? JSONSerialization.jsonObject(with: bytes) as? [String: [String: Any]],
-          envelope.count == 1, let fields = envelope["scriptCommand"],
-          Set(fields.keys) == ["kind", "source", "meta"]
-    else { return nil }
-
-    let kind = fields["kind"] as? [String: [String: Any]]
-    guard fields["kind"] as? String == "sh" || (kind?.count == 1 && kind?["shellScript"]?.isEmpty == true),
-          let source = fields["source"] as? [String: [String: String]], source.count == 1,
-          let value = source["inline"] ?? source["path"], value.count == 1, value["_0"] != nil,
-          let meta = fields["meta"] as? [String: Any],
-          Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
-          meta["notification"] == nil || meta["notification"] is NSNull ||
-          (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
-          let command = try? JSONDecoder().decode([String: Command.Script].self, from: bytes)["scriptCommand"],
-          let literal = command.literalInlineShellSource,
-          // Legacy selection and clipboard placeholders remain opaque even inside shell quotes.
-          literal.firstMatch(of: /\$(SELECTED_TEXT|PASTEBOARD)(?![A-Za-z0-9_])/) == nil
+          let command = try? V3ShellCommand.convert(bytes), command.literalInlineShellSource != nil
     else { return nil }
 
     return command
@@ -178,9 +151,14 @@ extension Command.Script {
   var literalInlineShellSource: String? {
     let source: String
     switch self.source {
-    case let .inline(text): source = text
+    case let .inline(text):
+      guard shellExecution != .executable, shellExecution != .selectionTemplate,
+            shellExecution != .direct || Self.legacyDirectInlineArguments(text) != nil else { return nil }
+
+      source = text
     case let .path(path):
-      guard Self.isAbsoluteExecutablePath(path) else { return nil }
+      guard shellExecution == nil || shellExecution == .executable,
+            Self.isAbsoluteExecutablePath(path) else { return nil }
 
       source = path
     }

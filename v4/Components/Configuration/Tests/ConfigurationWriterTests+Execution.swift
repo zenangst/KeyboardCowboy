@@ -105,16 +105,10 @@ import Testing
   let workflow = file.configurations[0].groups[0].workflows[0]
   #expect(file.requiresActivationReview)
   #expect(workflow.commands[0].legacyPayload?.source.contains(#""opaque":[1,2]"#) == true)
-  guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
-        case let .windowTiling(command) = steps[0], command.kind == .fill
-  else {
-    Issue.record("Expected the imported Fill to be recognized")
-    return
-  }
+  #expect(workflow.executionSupport.editorRunBlocker == .unsupported)
 }
 
-@Test func `bulk import approval preserves legacy triggers and does not make unsupported workflows runnable`(
-) async throws {
+@Test func `bulk approval keeps incomplete imports pending and preserves legacy triggers`() async throws {
   let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: home) }
   let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
@@ -136,7 +130,8 @@ import Testing
 
   let approved = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
   let file = try #require(approved.file)
-  #expect(!file.requiresActivationReview)
+  #expect(file.requiresActivationReview)
+  #expect(file.incompleteMigrationWorkflowIDs == ["second"])
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["first"])
   #expect(file.activationReview().legacyTriggerWorkflows.map(\.id) == ["second"])
   #expect(file.applicationActivation() == nil)

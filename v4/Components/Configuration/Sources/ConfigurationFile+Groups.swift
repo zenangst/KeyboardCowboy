@@ -1,7 +1,7 @@
 import Foundation
 
 public extension ConfigurationFile {
-  private func groupIndices(_ id: String, in configurationID: String) throws -> (Int, Int) {
+  internal func groupIndices(_ id: String, in configurationID: String) throws -> (Int, Int) {
     guard let configuration = Self.uniqueIndex(configurationID, in: configurations),
           let group = Self.uniqueIndex(id, in: configurations[configuration].groups)
     else { throw ConfigurationWriter.SaveError.groupNotFound }
@@ -158,7 +158,7 @@ public extension ConfigurationFile {
 
   mutating func editGroup(
     _ id: String, in configurationID: String, name: String, icon: (symbol: String, color: String),
-    rule: GroupApplicationRule?,
+    rule: GroupApplicationRule?, isEnabled: Bool? = nil,
   ) throws {
     let (configuration, group) = try groupIndices(id, in: configurationID)
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -172,9 +172,9 @@ public extension ConfigurationFile {
     configurations[configuration].groups[group].name = name
     configurations[configuration].groups[group].symbol = icon.symbol
     configurations[configuration].groups[group].color = icon.color
-    if scopeChanged {
-      configurations[configuration].groups[group].applicationRule = rule
-      requiresActivationReview = true
-    }
+    if scopeChanged { configurations[configuration].groups[group].applicationRule = rule }
+    let enabled = isEnabled ?? original.isEnabled
+    configurations[configuration].groups[group].isEnabled = enabled
+    if scopeChanged || enabled != original.isEnabled { requiresActivationReview = true }
   }
 }

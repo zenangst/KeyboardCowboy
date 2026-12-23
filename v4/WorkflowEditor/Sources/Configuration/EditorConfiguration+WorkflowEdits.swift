@@ -169,9 +169,17 @@ extension EditorConfiguration {
     }
   }
 
-  func addSystemCommand(_ draft: RenameDraft, command: ConfigurationFile.SystemCommand) async throws {
+  func saveSystemCommand(
+    _ draft: RenameDraft, commandID: String?, command: ConfigurationFile.SystemCommand,
+  ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.appendSystemCommand(command, at: draft.address)
+      if let commandID {
+        guard case let .navigation(action) = command else { throw ConfigurationWriter.SaveError.unsupportedSource }
+
+        try file.setNavigation(action, at: draft.address, commandID: commandID)
+      } else {
+        try file.appendSystemCommand(command, at: draft.address)
+      }
     }
   }
 
@@ -181,12 +189,12 @@ extension EditorConfiguration {
     }
   }
 
-  func saveInlineShell(_ draft: RenameDraft, commandID: String?, source: String) async throws {
+  func saveShell(_ draft: RenameDraft, commandID: String?, source: String, executable: Bool) async throws {
     try await saveWorkflow(draft) { file in
       if let commandID {
         try file.setLiteralInlineShellSource(source, commandID: commandID, at: draft.address)
       } else {
-        try file.appendInlineShell(source, at: draft.address)
+        try file.appendShell(source, executable: executable, at: draft.address)
       }
     }
   }
@@ -194,6 +202,12 @@ extension EditorConfiguration {
   func saveInlineAppleScript(_ draft: RenameDraft, commandID: String?, source: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.setInlineAppleScript(at: draft.address, commandID: commandID, source: source)
+    }
+  }
+
+  func saveAppleScriptPath(_ draft: RenameDraft, commandID: String?, path: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setAppleScriptFile(at: draft.address, commandID: commandID, path: path)
     }
   }
 
@@ -218,17 +232,38 @@ extension EditorConfiguration {
     }
   }
 
-  func saveMouseClick(_ draft: RenameDraft, commandID: String?, anchor: Command.Mouse.Anchor) async throws {
+  func saveMouseClick(_ draft: RenameDraft, commandID: String?, kind: Command.Mouse.Kind) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setMouseClick(at: draft.address, commandID: commandID, kind: .click(.focused(anchor)))
+      try file.setMouseClick(at: draft.address, commandID: commandID, kind: kind)
     }
   }
 
   func saveUIElementButton(
-    _ draft: RenameDraft, commandID: String?, property: Command.UIElement.Property, value: String,
+    _ draft: RenameDraft, commandID: String?, role: Command.UIElement.Role,
+    property: Command.UIElement.Property, value: String,
   ) async throws {
     try await saveWorkflow(draft) { file in
-      try file.setUIElementButton(at: draft.address, commandID: commandID, property: property, value: value)
+      try file.setUIElementButton(at: draft.address, commandID: commandID, role: role, property: property, value: value)
+    }
+  }
+
+  func addMenuButtons(_ draft: RenameDraft, first: String, second: String) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendMenuButtons(at: draft.address, first: first, second: second)
+    }
+  }
+
+  func addMouseText(_ draft: RenameDraft, values: [String]) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.appendMouseText(at: draft.address, values: values)
+    }
+  }
+
+  func saveButtonPredicate(
+    _ draft: RenameDraft, commandID: String?, predicate: Command.UIElement.ButtonPredicate,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setButtonPredicate(at: draft.address, commandID: commandID, predicate: predicate)
     }
   }
 
@@ -250,6 +285,14 @@ extension EditorConfiguration {
     }
   }
 
+  func saveLayoutPlayback(
+    _ draft: RenameDraft, commandID: String?, playback: Command.KeyboardSequence.LayoutPlayback,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setLayoutPlayback(at: draft.address, commandID: commandID, playback: playback)
+    }
+  }
+
   func saveRunShortcut(
     _ draft: RenameDraft, commandID: String?, shortcutIdentifier: String, variableName: String,
   ) async throws {
@@ -257,6 +300,22 @@ extension EditorConfiguration {
       try file.setRunShortcut(
         at: draft.address, commandID: commandID, shortcutIdentifier: shortcutIdentifier, variableName: variableName,
       )
+    }
+  }
+
+  func saveUserMode(
+    _ draft: RenameDraft, commandID: String?, action: ConfigurationDocument.CommandRow.UserModeAction, modeID: String,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setUserMode(at: draft.address, commandID: commandID, action: action, modeID: modeID)
+    }
+  }
+
+  func saveKeyboardPanel(
+    _ draft: RenameDraft, commandID: String?, action: ConfigurationDocument.CommandRow.KeyboardPanelAction,
+  ) async throws {
+    try await saveWorkflow(draft) { file in
+      try file.setKeyboardPanel(at: draft.address, commandID: commandID, action: action)
     }
   }
 

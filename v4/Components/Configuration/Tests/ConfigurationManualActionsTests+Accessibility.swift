@@ -3,7 +3,7 @@ import Commands
 import Foundation
 import Testing
 
-@Test func `legacy AX description buttons import as read-only standalone manual steps`() async throws {
+@Test func `legacy AX description buttons import as editable standalone manual steps`() async throws {
   let legacyFixture = manualActionsFixture.deletingLastPathComponent()
     .appending(path: "../../../Fixtures/json/designTime.json")
   let pending = try await ConfigurationWriter.prepareLegacyImport(from: legacyFixture).document
@@ -12,9 +12,8 @@ import Testing
   let workflows = file.configurations.flatMap(\.groups).flatMap(\.workflows)
   let standalone = try #require(workflows.first { $0.id == "C140D458-B784-461A-BEF2-C4AA7F30398B" })
   let row = try #require(standalone.commands.first)
-  let payload = try #require(row.legacyPayload)
-  #expect(payload.source.contains("58F34DB1-A24E-441F-85E8-37762A89A5CD"))
-  #expect(row.editableUIElementButton == nil)
+  #expect(row.legacyPayload == nil)
+  #expect(row.editableUIElementButton?.predicateID == "58F34DB1-A24E-441F-85E8-37762A89A5CD")
   guard case let .steps(steps) = file.executionSupport(for: standalone),
         steps.count == 1, case let .uiElement(command) = steps.first
   else {

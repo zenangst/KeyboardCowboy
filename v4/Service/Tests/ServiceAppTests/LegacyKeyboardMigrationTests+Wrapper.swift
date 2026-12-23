@@ -76,7 +76,7 @@ extension LegacyKeyboardMigrationTests {
       .workflowsRequiringInlineShellApproval
       .contains { $0.id == "bridge" } == (scenario != "retained"))
     if scenario == "stale" {
-      try approved.editWorkflow(at: address) { $0.commands[0].legacyPayload = .init(command + " ") }
+      try approved.editWorkflow(at: address) { $0.commands[0].keyboardScriptDigest = nil }
       #expect(approved.approvedImportedKeyboardRoutes(layout: layout)["bridge"] == nil)
       return
     }
@@ -105,7 +105,7 @@ extension LegacyKeyboardMigrationTests {
       command: scenario == "retained" ? retained : (scenario == "disabled" ? sibling + "," : "") + command,
       options: options,
     )
-    .replacingOccurrences(of: #""name":"Open""#, with: #""name":"Open","execution":"concurrent""#)
+    .replacingOccurrences(of: #""id":"bridge""#, with: #""id":"bridge","execution":"concurrent""#)
     let folder = #"{"openCommand":{"path":"/","meta":{"id":"folder","name":"Folder","enabled":true}}}"#
     let other = scenario == "ordinaryTriple" ? row(
       "other",

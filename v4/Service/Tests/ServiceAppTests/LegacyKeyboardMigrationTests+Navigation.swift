@@ -26,6 +26,15 @@ extension LegacyKeyboardMigrationTests {
         .replacingOccurrences(of: #""id":"macro""#, with: #""id":"macro","execution":"concurrent""#),
     ])
     var file = try #require(draft.document.file)
+    let freshCommand = try #require(file.configurations[0].groups[0].workflows[0].commands.first)
+    #expect(freshCommand.legacyPayload == nil)
+    guard case let .keyboardPanel(panelAction, macroID, metadata) = freshCommand.content else {
+      Issue.record("Expected a native keyboard panel command")
+      return
+    }
+
+    #expect(panelAction == (action == "remove" ? .removeMacro : .recordMacro))
+    #expect(macroID == "slot")
     file.configurations[0].groups[0].rule = nil
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
@@ -47,10 +56,10 @@ extension LegacyKeyboardMigrationTests {
     defer { keyboard.stop(); keyboard.stopRemapping() }
     bindNavigationWindow(approved: approved, runner: runner, origin: origin, keyboard: keyboard)
     try await verifyNavigationKeys(context: context, route: route, runner: runner, state: state)
-    file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(command.replacingOccurrences(
-      of: "slot",
-      with: "other",
-    ))
+    file.configurations[0].groups[0].workflows[0].commands[0] = .init(
+      id: freshCommand.id, name: freshCommand.name, isEnabled: true, kind: freshCommand.kind,
+      content: .keyboardPanel(panelAction, macroID: "other", metadata: metadata),
+    )
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["macro"] == nil)
   }
 

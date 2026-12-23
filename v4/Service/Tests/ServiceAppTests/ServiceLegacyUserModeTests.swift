@@ -216,7 +216,7 @@ func `a reviewed isolated keyboard pair owns input only in its session mode`(rea
   let reloaded = try ConfigurationReader.parse(JSONEncoder().encode(file))
 
   var duringProbe: (() -> Void)?
-  let runner = ServiceRunner(runSavedSystemAction: { _ in
+  let runner = ServiceRunner(runSavedSystemAction: { _, _ in
     duringProbe?()
     return .invoked
   }, openEditor: { Issue.record("Unexpected editor launch") })

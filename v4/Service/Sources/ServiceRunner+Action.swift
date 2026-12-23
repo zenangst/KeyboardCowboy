@@ -180,3 +180,14 @@ extension ServiceRunner {
     }
   }
 }
+
+extension Array<WorkflowRuntime.Step<ServiceRunner.Action>> {
+  var isPopupTextChain: Bool {
+    guard count == 2, case let .uiElement(popup) = self[0].payload,
+          case let .uiElement(text) = self[1].payload else { return false }
+
+    return popup.role == .popUpButton && popup.property == .identifier && text.role == .staticText
+  }
+
+  var postsInput: Bool { isPopupTextChain || contains(where: \.payload.postsInput) }
+}

@@ -202,6 +202,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         .preferredSidebarRow
     }
     route?.buttonPredicate = predicate
+    if predicate != nil { route?.buttonPredicateDigest = workflow.commands.first?.buttonPredicateDigest }
     route?.sheetHandoff = sheet
     route?.followUpButton = buttonPair?.1
     route?.reviewedResize = resize
@@ -217,18 +218,20 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
     if sharedMenuLeaf { route?.sharedMenuLeaf = true }
     // Queued taps without an ordinary app scope still need an exact prior review.
     if keyTap != nil, !ordinaryScopedChord, workflow.importedKeyboardRoute != route { route = nil }
-    // The two original Space actions predate this review field.
-    guard let kind = savedFocus?.kind, kind != .moveFocusToNextWindowGlobal,
-          kind != .moveFocusToPreviousWindowGlobal else { return }
+    guard let kind = savedFocus?.kind else { return }
+
+    // Only archived global cycles predate the selector review field.
+    if workflow.commands.first?.legacyPayload != nil,
+       kind == .moveFocusToNextWindowGlobal || kind == .moveFocusToPreviousWindowGlobal { return }
 
     route?.windowFocusKind = kind
   }
 
   private func applyPair() {
     if workflow.execution == "concurrent" {
-      if workflow.commands.first(where: \.isEffectivelyEnabled)?.kind == "keyboardCommand" {
+      if workflow.commands.first(where: \.isEffectivelyEnabled)?.isKeyboardClaim == true {
         route?.concurrentKeys = true
-      } else if workflow.commands.last(where: \.isEffectivelyEnabled)?.kind == "keyboardCommand" {
+      } else if workflow.commands.last(where: \.isEffectivelyEnabled)?.isKeyboardClaim == true {
         route?.concurrentMenuKey = true
       } else if workflow.commands.last(where: \.isEffectivelyEnabled)?.kind == "textCommand" {
         route?.concurrentSelection = true

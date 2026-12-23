@@ -307,41 +307,12 @@ produce `workflowFailed` without inserting text. Changing `workflowID` to
 `parent` (a cycle) or a nonexistent ID should return `unsupportedWorkflow`
 before executing any steps.
 
-### Saved App Focus
+### Retired App Focus and Workspace commands
 
-Import `v4/Scripts/Fixtures/LegacyAppFocusWorkflows.json` into a disposable
-configuration and approve it. Open a disposable TextEdit document, focus a
-different app, and use `kc workflow run focus-textedit --json`. Verify
-`kc window focused --json` identifies the TextEdit window. Then run
-`kc workflow run center-textedit --json` and verify that the window centers
-without resizing. Repeat after replacing `center` with `fill` in the fixture
-to verify native Fill; use an app and macOS version with those menu actions.
-Do not use an app with personal windows open when testing tiling.
-
-In disposable copies, replace the target bundle ID with `*.*.current`
-and `*.*.previous` respectively. For Current App, test both values of
-`createNewWindow` with an app that handles reopen requests. For Previous
-App, activate two disposable apps after Service startup and verify that
-each run switches to the other app without requiring a focused-window
-history or Accessibility when no tiling is configured.
-
-For multi-window tiling, replace `center` with `arrangeQuarters`. Start
-with one disposable window and verify Fill. Repeat with two eligible
-windows and verify a side-by-side layout. With Dynamic Quarters, place
-the front window in a native left or right tile first and verify that the
-result follows that side. Keep unrelated apps' windows off the test display.
-
-Test Hide Other Apps on a disposable Space with two disposable apps and
-no personal windows. Set `hideOtherApps` to `true` in the legacy fixture
-before importing. Verify the target stays visible and the peer becomes
-hidden, not terminated. If another display is available, keep a disposable
-control window there and verify it stays visible.
-
-### Retired Workspace commands
-
-Import `v4/Scripts/Fixtures/LegacyWorkspaceWorkflows.json` and
+Import `v4/Scripts/Fixtures/LegacyAppFocusWorkflows.json`,
+`v4/Scripts/Fixtures/LegacyWorkspaceWorkflows.json` and
 `v4/Scripts/Fixtures/LegacyDynamicWorkspaceWorkflows.json` into disposable
-configurations. Verify the Workspace steps are listed as unsupported on
+configurations. Verify the retired steps are listed as unsupported on
 import and none of their workflows run after approval. The v3 files should
 remain unchanged. Test desktop switching separately with the
 [Space commands](CLI.md#spaces-macos-27).

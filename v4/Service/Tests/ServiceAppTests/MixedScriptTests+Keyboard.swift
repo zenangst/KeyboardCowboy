@@ -33,7 +33,10 @@ extension MixedScriptTests {
     let receipt = try #require(InlineShellApproval
       .approvedKeyboardReviews(in: fixture.document, at: fixture.location)["compiled"])
     let legacy = fixture.home.appending(path: "v3.json")
-    let script = try #require(fixture.document.file?.workflow(at: address).commands.first?.legacyPayload)
+    let row = try #require(fixture.document.file?.workflow(at: address).commands.first)
+    #expect(row.legacyPayload == nil && row.editableAppleScriptPath != nil)
+    let encoded = try JSONEncoder().encode(["scriptCommand": #require(row.reviewedAppleScriptFile)])
+    let script = try #require(String(data: encoded, encoding: .utf8))
     try Data(#"""
     [{"id":"config","name":"Test","groups":[{"id":"scripts","name":"Scripts",\#
     "rule":{"allowedBundleIdentifiers":["org.example.Source"]},"workflows":[
@@ -42,7 +45,7 @@ extension MixedScriptTests {
         {"applicationCommand":{"action":"open","application":{"bundleIdentifier":"org.example.Target",\#
     "bundleName":"Target","displayName":"Target","path":"/Applications/Target.app"},"meta":{"id":"launch",\#
     "enabled":true,"name":""}}},
-        \#(script.source),
+        \#(script),
         {"systemCommand":{"kind":"activateLastApplication","meta":{"id":"return","enabled":true,"name":""}}}
       ]}
     ]}]}]

@@ -20,6 +20,65 @@ import WindowFeature
 import WorkflowRuntime
 
 extension ServiceRunner.Dispatcher {
+  func pinnedUI(_ input: Input) async throws -> Result {
+    var state = input.context.snapshot
+    guard input.request.origin == .manual, let app = state.originalFrontmostApplication,
+          app == input.frontmost, !secureInput(), hasAccessibility(),
+          let window = try await focusedButtonWindow(app), window.id != 0, window.launchDate != nil,
+          window.matches(app), app == frontmostApplication(), !secureInput(), hasAccessibility(),
+          !input.request.steps.postsInput || canPost()
+    else { throw ServiceRunner.RunFailure.buttonUnavailable }
+
+    try Task.checkCancellation()
+    try state.validateRun()
+    try preflightFinalKey(input, state: &state)
+    if input.step.metadata.id != input.request.steps.first?.metadata.id {
+      guard state.lastStepChanged, state.buttonWindow == window
+      else { throw ServiceRunner.RunFailure.buttonUnavailable }
+    } else {
+      guard state.buttonWindow == nil else { throw ServiceRunner.RunFailure.buttonUnavailable }
+
+      state.buttonWindow = window
+    }
+    let changed: Bool
+    switch input.step.payload {
+    case let .keyboardSequence(sequence):
+      changed = try await postKeyboard(sequence, state: state, requireOriginalFocus: true)
+    case let .mouseClick(command):
+      changed = try await pinnedClick(command, app, window.id)
+    case let .menuBar(command):
+      changed = try await pinnedMenu(command, app, window.id)
+    case let .uiElement(command):
+      changed = try await pressButton(command, app, window.id, nil)
+    default: throw ServiceIPC.Failure.unsupportedWorkflow
+    }
+    guard changed else { throw ServiceRunner.RunFailure.buttonUnavailable }
+
+    return complete(input.step, state: state, changed: true, output: input.step.metadata.name)
+  }
+
+  private func preflightFinalKey(_ input: Input, state: inout ServiceRunner.RunState) throws {
+    guard case let .keyboardSequence(sequence) = input.request.steps.last?.payload else { return }
+
+    if input.step.metadata.id == input.request.steps.first?.metadata.id {
+      let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+      _ = try HostInput.resolveKeyboardSequence(sequence) {
+        layout.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode)
+      }
+      state.finalKeyLayout = layout
+    }
+    guard state.finalKeyLayout?.isCurrent == true else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+  }
+
+  private func pinnedMenu(
+    _ command: Command.MenuBar, _ app: NSRunningApplication, _ id: CGWindowID,
+  ) async throws -> Bool {
+    guard command.application == nil else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    if let pickOriginalMenuBar { return try await pickOriginalMenuBar(command, app) }
+    return try await MenuBar.pickOriginal(command.tokens, in: app, expectedWindowID: id, using: accessibility)
+  }
+
   func pointer(_ input: Input) async throws -> Result {
     let step = input.step
     let request = input.request

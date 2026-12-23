@@ -137,10 +137,20 @@ extension LegacyKeyboardMigrationTests {
     #expect(route?.dispatchesRepeat == nil)
     #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["w"])
     #expect(file.activationReview().workflowsRequiringInlineShellApproval.map(\.id) == ["w"])
-    #expect(file.configurations[0].groups[0].workflows[0].commands.map { $0.legacyPayload?.source } == original.commands
-      .map { $0.legacyPayload?.source })
+    let reviewed = file.configurations[0].groups[0].workflows[0].commands
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    #expect(try encoder.encode(reviewed) == encoder.encode(original.commands))
+    #expect(reviewed[1].legacyPayload == nil && reviewed[2].pinnedShell != nil)
     if scenario == "stale" {
-      file.configurations[0].groups[0].workflows[0].commands[2].legacyPayload = nil
+      var missingScript = file
+      missingScript.configurations[0].groups[0].workflows[0].commands[2].keyboardScriptDigest = nil
+      #expect(missingScript.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+      try file.setMenuBar(
+        at: .init(configurationID: "c", groupID: "g", workflowID: "w"), commandID: "m",
+        tokens: [.menuItem(name: "Edit"), .menuItem(name: "Changed")], application: nil,
+      )
+      file.requiresActivationReview = false
       #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
       return
     }

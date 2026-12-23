@@ -195,6 +195,8 @@ extension ReviewedAppleScriptIntegrationTests {
     let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
     let document = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
     let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+    let row = try #require(document.file?.workflow(at: address).commands.first)
+    #expect(row.legacyPayload == nil && row.originalInlineAppleScript != nil)
     let manual = InlineShellApproval.review(in: document, at: location, workflow: address, commandID: "s")
     #expect(manual == nil)
     let review = try #require(InlineShellApproval.keyboardReview(

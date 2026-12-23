@@ -7,6 +7,11 @@ extension ConfigurationDocument.Workflow {
     legacyUserModeOwner: (id: String, modeIDs: Set<String>)?,
   ) -> ExecutionStep? {
     switch row.content {
+    case .shortcut:
+      guard let command = row.editableRunShortcut, !row.hasConflictingIdentity,
+            UUID(uuidString: command.shortcutIdentifier) != nil else { return nil }
+
+      return .shortcut(command)
     case let .open(command):
       guard row.preservesSavedNotification(command.meta, kind: "openCommand"),
             command.supportsSavedDestination(variables: variables),
@@ -20,13 +25,14 @@ extension ConfigurationDocument.Workflow {
       return .application(command)
     case let .script(command):
       return scriptStep(command, row: row, variables: variables, allowsLiteralInlineShell: allowsLiteralInlineShell)
-    case let .legacyUserMode(action, modeID, metadata):
+    case let .userMode(action, modeID, metadata) where row.editableUserMode != nil,
+         let .legacyUserMode(action, modeID, metadata):
       guard let owner = legacyUserModeOwner, owner.modeIDs.contains(modeID), metadata.supportsSavedStatusOutput else {
         return nil
       }
 
       return .legacyUserMode(action, configurationID: owner.id, modeID: modeID, metadata: metadata)
-    default: return Self.windowStep(row.content)
+    default: return Self.windowStep(row)
     }
   }
 
@@ -36,28 +42,23 @@ extension ConfigurationDocument.Workflow {
   ) -> ExecutionStep? {
     guard row.preservesSavedNotification(command.meta, kind: "scriptCommand") else { return nil }
 
-    if row.editableInlineJXA != nil {
-      guard allowsLiteralInlineShell, !id.isEmpty, ConfigurationFile.uniqueIndex(row.id, in: commands) != nil
-      else { return nil }
+    if command.isSupportedInlineAppleScript { return .appleScript(command) }
+    guard allowsLiteralInlineShell, !id.isEmpty, ConfigurationFile.uniqueIndex(row.id, in: commands) != nil
+    else { return nil }
 
-      return .inlineJXA(command)
-    }
-    let fileAllowed = allowsLiteralInlineShell && commands.count == 1
-    if command.isSupportedInlineAppleScript || (fileAllowed && row.reviewedAppleScriptFile != nil) {
+    if row.editableInlineJXA != nil { return .inlineJXA(command) }
+    if commands.count == 1 || row.legacyPayload == nil, row.reviewedAppleScriptFile != nil {
       return .appleScript(command)
-    } else {
-      guard allowsLiteralInlineShell, !id.isEmpty, row.inlineShellRevision != nil,
-            ConfigurationFile.uniqueIndex(row.id, in: commands) != nil,
-            let shell = row.editableLiteralInlineShell,
-            !variables.contains(where: { shell.source.contains("$" + $0) })
-      else { return nil }
-
-      return .literalInlineShell(command, workflowID: id, commandID: row.id)
     }
+    guard row.inlineShellRevision != nil, let shell = row.editableLiteralInlineShell,
+          !variables.contains(where: { shell.source.contains("$" + $0) })
+    else { return nil }
+
+    return .literalInlineShell(command, workflowID: id, commandID: row.id)
   }
 
-  private static func windowStep(_ content: ConfigurationDocument.CommandRow.Content) -> ExecutionStep? {
-    switch content {
+  private static func windowStep(_ row: ConfigurationDocument.CommandRow) -> ExecutionStep? {
+    switch row.content {
     case let .windowFocus(command):
       guard command.kind.isSupportedManually else { return nil }
 
@@ -65,7 +66,7 @@ extension ConfigurationDocument.Workflow {
     case let .windowTiling(command):
       return .windowTiling(command)
     case let .windowManagement(command):
-      guard command.kind.isValid else { return nil }
+      guard command.kind.isValid, row.legacyPayload == nil || row.archivedWindowManagement != nil else { return nil }
 
       return .windowManagement(command)
     case let .windowTidy(command):
@@ -74,7 +75,7 @@ extension ConfigurationDocument.Workflow {
       return .windowTidy(command)
     case let .windowSystem(command):
       return .windowSystem(command)
-    default: return systemStep(content)
+    default: return systemStep(row.content)
     }
   }
 
@@ -112,10 +113,6 @@ extension ConfigurationDocument.Workflow {
       guard command.isValid else { return nil }
 
       return .keyboardSequence(command)
-    case let .shortcut(command):
-      guard command.isValid else { return nil }
-
-      return .shortcut(command)
     default: return interactionStep(content)
     }
   }
@@ -123,8 +120,6 @@ extension ConfigurationDocument.Workflow {
   private static func interactionStep(_ content: ConfigurationDocument.CommandRow.Content) -> ExecutionStep? {
     switch content {
     case let .mouse(command):
-      guard command.isSupportedSavedClick else { return nil }
-
       return .mouseClick(command)
     case let .menuBar(command):
       guard command.isSupportedSavedMenuPath else { return nil }

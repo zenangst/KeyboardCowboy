@@ -86,7 +86,10 @@ struct LegacyWindowManagementRouteTests {
         try copy.importOriginalKeyboardTriggers(in: "g", layout: layout)
         copy.requiresActivationReview = false
         #expect(copy.approvedImportedKeyboardRoutes(layout: layout)["w"]?.dispatchesRepeat == true)
-        copy.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+        #expect(workflow.commands[0].legacyPayload == nil)
+        copy.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(
+          #"{"windowManagementCommand":{"animationDuration":0.5}}"#,
+        )
         #expect(copy.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
       }
     }

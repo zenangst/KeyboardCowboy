@@ -5,6 +5,33 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
+
+extension ConfigurationDocument.CommandRow {
+  var keyboardReviewSource: String? {
+    if let legacyPayload { return legacyPayload.source }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let data: Data?
+    switch content {
+    case let .script(command) where pinnedShell != nil: data = try? encoder.encode(command)
+    case .keyboardPanel where editableKeyboardPanel != nil: data = try? encoder.encode(content)
+    case let .windowTiling(command) where kind == "windowTilingCommand" && command.meta.id == id:
+      data = try? encoder.encode(command)
+    case let .application(command) where kind == "applicationCommand" && command.meta.id == id:
+      data = try? encoder.encode(command)
+    case let .text(command) where kind == "textCommand" && !hasConflictingIdentity:
+      data = try? encoder.encode(command)
+    case let .keyboardSequence(sequence) where isNativeKeyboardOutput: data = try? encoder.encode(sequence)
+    case let .menuBar(menu) where !hasConflictingIdentity && editableMenuBarCommand != nil:
+      data = try? encoder.encode(menu)
+    default: return nil
+    }
+    guard let data else { return nil }
+
+    return String(data: data, encoding: .utf8)
+  }
+}
 
 extension ConfigurationDocument.Workflow {
   /// One reviewed helper, first with a literal argument, then with its decimal output as a single argument.
@@ -15,6 +42,7 @@ extension ConfigurationDocument.Workflow {
           Set(commands.map(\.id)).count == 3 else { return nil }
 
     func script(_ row: ConfigurationDocument.CommandRow) -> Command.Script? {
+      if let native = row.pinnedShell, native.meta.delay == nil, native.meta.notification == nil { return native }
       guard row.inlineShellRevision != nil, let payload = row.legacyPayload,
             let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
             case let .script(command) = row.content, command == archived, command.meta.id == row.id,
@@ -24,7 +52,8 @@ extension ConfigurationDocument.Workflow {
     }
     var middle = self
     middle.commands = [commands[1]]
-    guard let start = script(commands[0]), case let .inline(source) = start.source,
+    guard let start = script(commands[0]), start.shellExecution == nil || start.shellExecution == .direct,
+          case let .inline(source) = start.source,
           let name = start.meta.variableName, name.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil,
           let calls = Command.Script.legacyDirectInlineArguments(source), calls.count == 1, let args = calls.first,
           (2 ... 3).contains(args.count), args.dropLast().allSatisfy(Command.Script.isAbsoluteExecutablePath),
@@ -49,7 +78,7 @@ extension ConfigurationDocument.Workflow {
           output.meta.id == commands[3].id, let keys = output.layoutPlayback?.keys, keys.count == 1,
           !keys[0].modifiers.isEmpty else { return nil }
 
-    let sources = commands.compactMap { $0.legacyPayload?.source }
+    let sources = commands.compactMap(\.keyboardReviewSource)
     guard sources.count == 4,
           sources.allSatisfy({ ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data($0.utf8)) }),
           let bytes = try? JSONEncoder().encode(sources) else { return nil }
@@ -70,14 +99,14 @@ extension ConfigurationDocument.Workflow {
   ) -> Data? {
     var rows = commands.filter(\.isEffectivelyEnabled)
     let concurrentKeys = execution == "concurrent" && allowTriple && (2 ... 3).contains(rows.count) &&
-      rows.allSatisfy { $0.kind == "keyboardCommand" }
+      rows.allSatisfy(\.isKeyboardClaim)
     guard execution == "serial" || concurrentKeys || (execution == "concurrent" && allowMenuHandoff && rows.count <= 3),
           legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           rows.count == 2 || (allowTriple && rows.count == 3) || (allowMenuHandoff && rows.count == 4),
           Set(rows.map(\.id)).count == rows.count,
           case var .steps(steps) = executionSupport, steps.count == rows.count else { return nil }
 
-    let sources = rows.compactMap { $0.legacyPayload?.source }
+    let sources = rows.compactMap(\.keyboardReviewSource)
     guard sources.count == rows.count, let bytes = try? JSONEncoder().encode(sources) else { return nil }
 
     @inline(never) func concurrentMenuDigest() -> Data? {
@@ -117,7 +146,7 @@ extension ConfigurationDocument.Workflow {
     if rows.count == 4 {
       guard validSearchEnvelope(rows, steps: steps) else { return nil }
 
-      // Validate the inner search pair below, keeping all four archives in the digest.
+      // Validate the inner search pair below, keeping all four commands in the digest.
       rows = Array(rows[1 ... 2])
       steps = Array(steps[1 ... 2])
     }
@@ -246,44 +275,46 @@ extension ConfigurationDocument.Workflow {
     allowReturn: Bool = true,
     allowDelay: Bool = false, allowNotification: Bool = false,
   ) -> Command.KeyboardSequence? {
-    guard row.isEffectivelyEnabled, row.kind == "keyboardCommand",
-          let source = row.legacyPayload?.source else { return nil }
+    guard row.isEffectivelyEnabled else { return nil }
+
+    let sequence: Command.KeyboardSequence
+    if row.isNativeKeyboardOutput, case let .keyboardSequence(current) = row.content {
+      guard current.meta.variableName == nil, allowNotification || current.meta.notification == nil,
+            current.meta.delay.map({ allowDelay && (0 ... 500).contains($0) }) ?? true else { return nil }
+
+      sequence = current
+    } else {
+      guard let original = archivedPlayback(row, allowDelay: allowDelay, allowNotification: allowNotification)
+      else { return nil }
+
+      sequence = original
+    }
+    guard let playback = sequence.layoutPlayback, playback.iterations == 1 else { return nil }
+
+    for key in playback.keys {
+      guard let code = layout.keyCode(for: key.label, expectedFixedCode: key.expectedKeyCode)
+        .flatMap(UInt16.init(exactly:)), Command.KeyboardSequence.Key(keyCode: code).isValid,
+        allowReturn || ![kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(code)) else { return nil }
+    }
+    return sequence
+  }
+
+  private static func archivedPlayback(
+    _ row: ConfigurationDocument.CommandRow, allowDelay: Bool, allowNotification: Bool,
+  ) -> Command.KeyboardSequence? {
+    guard row.kind == "keyboardCommand", let source = row.legacyPayload?.source else { return nil }
 
     let data = Data(source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
-          let payload = envelope["keyboardCommand"] as? [String: Any],
-          let meta = payload["meta"] as? [String: Any],
-          Set(meta.keys)
-            .isSubset(
-              of: ["id", "name", "enabled"] + (allowDelay ? ["delay"] : []) +
-                (allowNotification ? ["notification"] : []),
-            ),
-          case let .keyboardSequence(sequence) = ConfigurationReader.parseCommandContent(
-            kind: "keyboardCommand",
-            payload: payload,
+          let sequence = try? V3KeyboardCommand.archivedPlayback(
+            from: data, allowDelay: allowDelay, allowNotification: allowNotification,
           ),
-          sequence.isValid, sequence.meta.isEnabled, let playback = sequence.layoutPlayback,
-          playback.iterations == 1, playback.keys.allSatisfy({ key in
-            guard let code = layout.keyCode(for: key.label, expectedFixedCode: key.expectedKeyCode)
-              .flatMap(UInt16.init(exactly:)) else { return false }
+          sequence.meta.notification == nil || !row.id.isEmpty else { return nil }
 
-            return Command.KeyboardSequence.Key(keyCode: code).isValid && (allowReturn || ![
-              kVK_Return,
-              kVK_ANSI_KeypadEnter,
-            ].contains(Int(code)))
-          }) else { return nil }
-
-    if sequence.meta.notification != nil {
-      guard !row.id.isEmpty, let kinds = payload["kind"] as? [String: Any], let key = kinds["key"] as? [String: Any],
-            let command = key["command"] as? [String: Any], let count = command["iterations"] as? NSNumber,
-            CFGetTypeID(count) != CFBooleanGetTypeID(), count == 1 else { return nil }
-    }
     switch row.content {
     case let .keyboardSequence(current) where current == sequence: break
     case .unsupported
-      where allowNotification && sequence.meta.notification != nil && !row.id.isEmpty && row.id == sequence.meta
-      .id: break
+      where sequence.meta.notification != nil && row.id == sequence.meta.id: break
     default: return nil
     }
 

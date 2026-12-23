@@ -40,7 +40,7 @@ private let peekAddress = ConfigurationWriter.WorkflowAddress(
   guard case let .application(peek) = row.content else { Issue.record("Lost Peek"); return }
 
   #expect(peek.action == .peek && peek.modifiers == [.onlyIfNotRunning, .waitForAppToLaunch])
-  #expect(row.legacyPayload?.source == legacyPeek)
+  #expect(row.legacyPayload == nil)
   for opaque in [true, false] {
     var old = base
     var converted = peek
@@ -103,7 +103,7 @@ func `legacy Peek preserves its envelope and activates only on a newly authored 
   #expect(pending.requiresActivationReview)
   #expect(row.id == "peek" && row.name == "Peek at Example" && row.isEnabled == true && row
     .kind == "applicationCommand")
-  #expect(row.legacyPayload?.source == command)
+  #expect(row.legacyPayload == nil)
   #expect(peek.action == .peek && peek.application.bundleIdentifier == "com.example.Peek")
   #expect(peek.application.displayName == "Example Peek" && peek.application.path == "/Synthetic/Example.app")
   #expect(peek.modifiers == [.waitForAppToLaunch, .onlyIfNotRunning])

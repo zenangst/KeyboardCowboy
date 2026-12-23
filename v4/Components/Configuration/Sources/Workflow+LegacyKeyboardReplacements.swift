@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 extension ConfigurationDocument.Workflow {
   var importedOriginalWindowFullscreen: Command.WindowManagement? {
@@ -14,12 +15,6 @@ extension ConfigurationDocument.Workflow {
   }
 
   var originalResizeChain: [Command.WindowManagement]? {
-    struct ArchivedResize: Codable {
-      let animationDuration: Double
-      let kind: Command.WindowManagement.Kind
-      let meta: Command.Metadata
-    }
-
     guard execution == "concurrent", commands.count == 4, Set(commands.map(\.id)).count == 4 else { return nil }
 
     var single = self
@@ -28,8 +23,7 @@ extension ConfigurationDocument.Workflow {
     var growing: Bool?
     for row in commands {
       single.commands = [row]
-      guard let command = single.originalEdgeResize, !row.id.isEmpty, command.meta.id == row.id,
-            row.canRoundTripLegacyPayload("windowManagementCommand", as: ArchivedResize.self) else { return nil }
+      guard let command = single.originalEdgeResize else { return nil }
 
       let grow: Bool
       let edge: Command.WindowManagement.Direction
@@ -64,17 +58,9 @@ extension ConfigurationDocument.Workflow {
           commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
           row.kind == "windowManagementCommand",
           case let .windowManagement(command) = row.content,
-          let source = row.legacyPayload?.source,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
-          let envelope = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
-          Set(envelope.keys) == ["windowManagementCommand"],
-          let payload = envelope["windowManagementCommand"] as? [String: Any],
-          Set(payload.keys) == ["animationDuration", "kind", "meta"],
-          let duration = payload["animationDuration"] as? NSNumber,
-          CFGetTypeID(duration) != CFBooleanGetTypeID(), duration.doubleValue == 0,
+          !row.id.isEmpty, command.meta.id == row.id,
+          row.legacyPayload == nil || row.archivedWindowManagement == command,
           command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
-          let archived = try? JSONDecoder().decode([String: Command.WindowManagement].self, from: Data(source.utf8)),
-          archived["windowManagementCommand"] == command,
           case let .steps(steps) = executionSupport, steps.count == 1
     else { return nil }
 
@@ -92,40 +78,34 @@ extension ConfigurationDocument.Workflow {
     let rows = tap ? commands.filter(\.isEffectivelyEnabled) : commands
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          rows.count == 1, let row = rows.first, row.isEffectivelyEnabled, row.kind == "keyboardCommand",
-          case let .keyboardSequence(sequence) = row.content, sequence.isValid,
-          let source = row.legacyPayload?.source else { return nil }
+          rows.count == 1, let row = rows.first, row.isEffectivelyEnabled,
+          case let .keyboardSequence(sequence) = row.content, sequence.isValid else { return nil }
+
+    if row.isNativeKeyboardOutput {
+      guard sequence.meta.notification == nil, sequence.meta.variableName == nil,
+            tap || allowDelay || sequence.meta.delay == nil else { return nil }
+
+      if let playback = sequence.layoutPlayback {
+        guard playback.iterations == 1, playback.keys.count == 1 else { return nil }
+
+        return Self.replacementKey(playback.keys[0], layout: layout)
+      }
+      guard allowFixed, sequence.keys.count == 1, sequence.keys[0].modifiers.isEmpty,
+            let key = Command.KeyboardSequence.LayoutPlayback.Key(fixedKeyCode: sequence.keys[0].keyCode)
+      else { return nil }
+
+      return Self.replacementKey(key, layout: layout)
+    }
+
+    guard row.kind == "keyboardCommand", let source = row.legacyPayload?.source else { return nil }
 
     let data = Data(source.utf8)
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
-          let payload = envelope["keyboardCommand"] as? [String: Any],
           // v3's single-key rewrite and its repeat runner bypass the workflow command delay.
-          let meta = payload["meta"] as? [String: Any], Set(meta.keys).isSubset(of: tap || allowDelay ? [
-            "id",
-            "name",
-            "enabled",
-            "delay",
-          ] : ["id", "name", "enabled"]),
-          case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(
-            kind: "keyboardCommand",
-            payload: payload,
-          ),
-          original == sequence, original.meta.isEnabled,
-          let kind = payload["kind"] as? [String: Any], let wrapper = kind["key"] as? [String: Any],
-          let command = wrapper["command"] as? [String: Any], let count = command["iterations"] as? NSNumber,
-          CFGetTypeID(count) != CFBooleanGetTypeID(), count == 1 else { return nil }
+          let original = try? V3KeyboardCommand.archivedReplacement(from: data, allowDelay: tap || allowDelay),
+          original.sequence == sequence, allowFixed || sequence.layoutPlayback != nil else { return nil }
 
-    let key: Command.KeyboardSequence.LayoutPlayback.Key
-    if let playback = sequence.layoutPlayback, playback.iterations == 1, playback.keys.count == 1 {
-      key = playback.keys[0]
-    } else {
-      guard allowFixed, sequence.keys.count == 1, let saved = command["keyboardShortcuts"] as? [[String: Any]],
-            let label = saved.first?["key"] as? String else { return nil }
-
-      key = .init(label: label)
-    }
-    return Self.replacementKey(key, layout: layout)
+    return Self.replacementKey(sequence.layoutPlayback?.keys.first ?? original.key, layout: layout)
   }
 }
 
@@ -155,9 +135,7 @@ extension ConfigurationDocument.Workflow {
   var isOrdinaryOriginalKeyboardAction: Bool {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          commands.count == 1, let command = commands.first, command.isEffectivelyEnabled,
-          let payload = command.legacyPayload,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)) else { return false }
+          commands.count == 1, let command = commands.first, command.isEffectivelyEnabled else { return false }
 
     switch executionSupport {
     case .steps:
@@ -167,17 +145,7 @@ extension ConfigurationDocument.Workflow {
 
       return open.command.meta.delay == nil && open.command.meta.notification == nil && open.command.meta
         .variableName == nil
-    case .repeatLastWorkflow:
-      guard case let .repeatLastWorkflow(meta) = command.content,
-            let envelope = (try? JSONSerialization.jsonObject(with: Data(payload.source.utf8))) as? [String: Any],
-            envelope.count == 1, let body = envelope["builtInCommand"] as? [String: Any], Set(body.keys) == [
-              "kind",
-              "meta",
-            ],
-            let metadata = body["meta"] as? [String: Any],
-            Set(metadata.keys).isSubset(of: ["id", "name", "enabled"]) else { return false }
-
-      return meta.delay == nil && meta.notification == nil && meta.variableName == nil
+    case .repeatLastWorkflow: return command.isPlainRepeatLast
     default: return false
     }
   }

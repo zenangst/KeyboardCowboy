@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import Migration
 
 public extension ConfigurationFile {
   static func isValidInlineAppleScriptSource(_ source: String) -> Bool {
@@ -53,25 +54,29 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.CommandRow {
-  var reviewedAppleScriptFile: Command.Script? {
-    guard kind == "scriptCommand", let legacyPayload, inlineShellRevision == nil,
-          let command = try? JSONDecoder()
-            .decode([String: Command.Script].self, from: Data(legacyPayload.source.utf8))["scriptCommand"],
-          command.isSupportedAppleScriptFile, command.id == id, command.meta.isEnabled == (isEnabled ?? true),
-          let encoded = try? JSONEncoder().encode(["scriptCommand": command]),
-          (try? ConfigurationWriter.canRoundTrip(Data(legacyPayload.source.utf8), as: encoded)) == true
+  internal var migratedInlineAppleScript: Self? {
+    guard let legacyPayload, inlineShellRevision == nil, keyboardScriptDigest == nil,
+          case let .script(current) = content, current.isSupportedInlineAppleScript, current.shellExecution == nil,
+          preservesSavedNotification(current.meta, kind: "scriptCommand"),
+          let saved = try? V3AppleScript.inline(Data(legacyPayload.source.utf8)), saved.id == id
     else { return nil }
 
-    switch content {
-    case .unsupported: return command
-    case let .script(saved) where saved == command: return command
-    default: return nil
-    }
+    // Only a previously eligible, byte-identical command can propose a keyboard binding.
+    let digest = originalInlineAppleScript.flatMap(Self.scriptDigest)
+    return .init(
+      id: id, name: name, isEnabled: isEnabled, kind: kind, content: content, keyboardScriptDigest: digest,
+    )
   }
 
   var originalInlineAppleScript: Command.Script? {
-    guard let legacyPayload, let (command, _) = editableInlineAppleScript,
-          command.id == id, let encoded = try? JSONEncoder().encode(["scriptCommand": command]),
+    guard let (command, _) = editableInlineAppleScript, command.id == id else { return nil }
+    guard let legacyPayload else {
+      guard let keyboardScriptDigest, inlineShellRevision == nil, command.shellExecution == nil,
+            keyboardScriptDigest == Self.scriptDigest(command) else { return nil }
+
+      return command
+    }
+    guard let encoded = try? JSONEncoder().encode(["scriptCommand": command]),
           (try? ConfigurationWriter.canRoundTrip(Data(legacyPayload.source.utf8), as: encoded)) == true
     else { return nil }
 

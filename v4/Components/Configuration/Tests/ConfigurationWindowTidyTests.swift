@@ -27,6 +27,7 @@ func `tidy windows appends an enabled runnable command`(withRules: Bool) async t
   #expect(workflow.commands.count == 1)
   #expect(row.id == command.meta.id && row.name == "Tidy Windows" && row.isEnabled == true)
   #expect(command.meta.isEnabled && command.rules == newRules)
+  #expect(command.planID?.isEmpty == false && row.legacyPayload == nil)
   #expect(file.requiresActivationReview)
   guard case let .steps(steps) = workflow.executionSupport, steps.count == 1,
         case let .windowTidy(step) = steps[0]
@@ -94,6 +95,24 @@ func `tidy windows rejects unsupported rules`(rule: Command.WindowTidy.Rule) asy
     }
   }
   #expect(tidyRow(rules: [rule]).editableWindowTidy == nil)
+}
+
+@Test func `tidy upgrade retains disabled v4 rule edits and nested identity through reload`() throws {
+  let source = legacyPayload().source.replacingOccurrences(of: "\"id\":\"command\"", with: "\"id\":\"row\"")
+  let row = ConfigurationDocument.CommandRow(
+    id: "row", name: "Edited", isEnabled: false, kind: "bundledCommand",
+    content: .windowTidy(.init(planID: nil, rules: savedRules.reversed(), meta: tidyMetadata)),
+    legacyPayload: .init(source),
+  )
+  let native = try #require(row.migratedNativeCommand())
+  #expect(native.legacyPayload == nil && native.editableWindowTidy?.planID == "inner")
+  #expect(native.editableWindowTidy?.rules == Array(savedRules.reversed()))
+  var file = try #require(try snapshot([native]).file)
+  try file.setWindowTidy(at: address, commandID: row.id, rules: savedRules)
+  let reloaded = try #require(try ConfigurationReader.parse(file.encoded()).file)
+  let edited = try reloaded.workflow(at: address).commands[0]
+  #expect(edited.editableWindowTidy?.planID == "inner" && edited.editableWindowTidy?.rules == savedRules)
+  #expect(!edited.isEffectivelyEnabled && edited.editableWindowTidy?.meta == tidyMetadata)
 }
 
 private let tidyMetadata = Command.Metadata(

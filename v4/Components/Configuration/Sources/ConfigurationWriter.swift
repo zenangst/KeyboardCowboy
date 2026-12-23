@@ -43,8 +43,6 @@ public enum ConfigurationWriter {
     case unsupportedKeyboardPeek
     case invalidKeyboardPeekTarget
     case invalidKeyboardPeekModifiers
-    case unsupportedAppFocus
-    case invalidAppFocusTarget
     case invalidOpenAppModifiers
     case invalidOpenDestination
     case invalidOpenApplication
@@ -91,15 +89,14 @@ public enum ConfigurationWriter {
       case .invalidInputSource: "Choose a valid input source."
       case .invalidInlineAppleScriptSource: "Enter nonblank AppleScript source without null characters."
       case .invalidKeyboardSequence: """
-        Choose two distinct keys for a held leader, or 2–32 chords starting with Control, Option, Command, or Fn. Use \
-        an exact bundle ID for app scope.
+        Choose two distinct keys for a held leader, or 2–32 chords starting with Control, Option, Command, or Fn. \
+        Use an exact bundle ID for app scope.
         """
       case .invalidKeyboardShortcut: "Choose a key and at least one modifier other than Shift."
       case .invalidMenuBarPath: "Enter at least one nonblank menu item and choose a valid application target."
       case .invalidName: "Enter a workflow name."
       case .invalidOpenAppModifiers: "Switch Space cannot be combined with Open in Background or Hide on Open."
       case .invalidOpenApplication: "Choose an application with a valid bundle identifier."
-      case .invalidAppFocusTarget: "Choose a valid App Focus target."
       case .invalidOpenDestination: """
         Enter an HTTP(S) URL, local file or folder path, or a destination using a context variable or earlier command \
         output.
@@ -115,7 +112,7 @@ public enum ConfigurationWriter {
         Repeat Last Workflow must be the only saved command. Remove all existing commands, including disabled or \
         unsupported ones.
         """
-      case .uiElementRequiresEmptyWorkflow: "Add a UI Element Button to an empty workflow. It must be the only command."
+      case .uiElementRequiresEmptyWorkflow: "Only button presses can share a workflow with another UI element."
       case .unsupportedInputSourceCommand: "Only supported Input Source commands can be edited."
       case .unsupportedInlineAppleScript: "This script cannot be safely edited as inline AppleScript."
       case .unsupportedKeyboardSequence: "This workflow does not support an editable chord chain."
@@ -130,13 +127,12 @@ public enum ConfigurationWriter {
         "Choose an application with a valid bundle identifier other than the Keyboard Cowboy Service."
       case .invalidKeyboardPeekModifiers:
         "Peek only supports opening an app if it isn’t running and waiting for it to launch."
-      case .unsupportedAppFocus: "This App Focus command cannot be safely edited."
       case .unsupportedOpenCommand: "This Open command cannot be safely edited."
       case .unsupportedRunShortcut: "This Run Shortcut command cannot be safely edited."
       case .unsupportedSentKeystrokes: "This Keyboard Sequence command cannot be safely edited."
       case .unsupportedSource: "The configuration contains data that cannot be safely rewritten."
       case .unsupportedTextCommand: "The Text command could not be identified uniquely."
-      case .unsupportedUIElementButton: "Only a standalone v4 UI Element Button can be edited."
+      case .unsupportedUIElementButton: "Edit a standalone UI element or a sequence of button presses."
       case .unsupportedWindowFocus: "Only supported Window Focus commands can be edited."
       case .unsupportedWindowManagement: "This Window Management command cannot be safely edited."
       case .unsupportedWindowSystem: "This Window System command cannot be safely edited."
@@ -211,7 +207,15 @@ public enum ConfigurationWriter {
 
   /// Compare the original bytes (or expected absence) inside the coordinated write.
   public static func save(_ edit: Edit, at location: ConfigurationLocation) throws {
+    #if PRIVATE_ACCEPTANCE
+    guard location.allowsPrivateEditing, edit.source != nil,
+          edit.document.file?.schemaVersion == ConfigurationFile.nativeVersion,
+          edit.document.file?.requiresActivationReview == true else { throw SaveError.readOnlyLocation }
+
+    #else
     guard location.isDefault else { throw SaveError.readOnlyLocation }
+
+    #endif
 
     do {
       try FileSystem.RevisionedFile.save(edit.document.source, replacing: edit.source, at: location.url)

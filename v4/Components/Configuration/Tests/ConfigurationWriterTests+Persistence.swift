@@ -1,4 +1,4 @@
-import Configuration
+@testable import Configuration
 import Foundation
 import Testing
 
@@ -184,7 +184,16 @@ func `refuses to rewrite duplicate versioned fields`(encoding: String.Encoding) 
   #expect(groups.map(\.id) == legacy.configurations.flatMap(\.groups).map(\.id))
   #expect(workflows.map(\.id) == legacy.configurations.flatMap(\.groups).flatMap(\.workflows).map(\.id))
   #expect(workflows.contains { $0.trigger != nil })
-  #expect(workflows.flatMap(\.commands).allSatisfy { $0.legacyPayload != nil })
+  let rows = workflows.flatMap(\.commands)
+  #expect(rows.map(\.id) == legacy.configurations.flatMap(\.groups).flatMap(\.workflows).flatMap(\.commands).map(\.id))
+  #expect(rows.allSatisfy {
+    $0.legacyPayload != nil || $0.editableKeyboardSequence != nil || $0.kind == "inputSourceCommand" ||
+      $0.editableMenuBarCommand != nil || $0.editableRunShortcut != nil || $0.editableOpenCommand != nil ||
+      $0.editableMouseClick != nil || $0.editableTextInsertion != nil || $0.editableApplicationCommand != nil ||
+      $0.editableWindowFocus != nil || $0.editableWindowTiling != nil || $0.editableWindowManagement != nil ||
+      $0.editableUserMode != nil || $0.systemAction != nil || $0.nativeShell != nil ||
+      $0.editableUIElementButton != nil || $0.editableInlineAppleScript != nil || $0.editableAppleScriptPath != nil
+  })
   #expect(file.requiresActivationReview)
   #expect(try Data(contentsOf: fixture) == original)
 }

@@ -6,13 +6,14 @@ import KeyCodeSystem
 /// The v4-owned, editable on-disk model.
 public struct ConfigurationFile: Codable, Sendable {
   public static let currentVersion = 1
+  static let nativeVersion = 2
 
   public enum CommandMoveDirection: Sendable {
     case up
     case down
   }
 
-  public let schemaVersion: Int
+  public internal(set) var schemaVersion: Int
   public var configurations: [ConfigurationDocument.Configuration]
   public var requiresActivationReview: Bool
   /// The old remap file stays intact; its activator now belongs to workflow groups.
@@ -117,7 +118,7 @@ public struct ConfigurationFile: Codable, Sendable {
   ) throws {
     guard workflow.commands.count == 1, let row = workflow.commands.first,
           case let .keyboardSequence(previous) = row.content,
-          row.isEffectivelyEnabled, row.legacyPayload != nil
+          row.isEffectivelyEnabled, row.legacyPayload != nil || row.isNativeKeyboardOutput
     else {
       throw ConfigurationWriter.SaveError.keyboardShortcutConflict
     }
@@ -214,7 +215,8 @@ public struct ConfigurationFile: Codable, Sendable {
 
     let commands = try source.commands.map { try $0.duplicate(from: source.id, workflowIDs: ids) }
     return .init(
-      id: id, name: source.name, isEnabled: source.isEnabled, commands: commands, execution: source.execution,
+      id: id, name: source.name, isEnabled: source.isEnabled, commands: commands,
+      preventsManualExecution: source.preventsManualExecution, execution: source.execution,
     )
   }
 

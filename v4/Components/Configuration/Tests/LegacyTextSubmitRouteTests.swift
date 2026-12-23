@@ -58,7 +58,8 @@ struct LegacyTextSubmitRouteTests {
     try retained.importOriginalKeyboardTriggers(in: "g", layout: layout)
     for file in [fresh, retained] {
       let row = try #require(file.configurations.first?.groups.first?.workflows.first)
-      #expect(row.commands.filter(\.isEffectivelyEnabled).map(\.kind) == ["textCommand", "keyboardCommand"])
+      #expect(row.commands.filter(\.isEffectivelyEnabled).map(\.kind) == ["textCommand", "keyboardSequence"])
+      #expect(row.commands.allSatisfy { $0.legacyPayload == nil })
       #expect(row.importedKeyboardRoute == nil)
       #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false)[row.id] == nil)
       guard execution == "concurrent" else {
@@ -69,7 +70,7 @@ struct LegacyTextSubmitRouteTests {
       let plan = try #require(row.literalSubmission(layout: layout))
       checkSubmission(plan)
       var changed = row
-      changed.commands[1].legacyPayload = nil
+      changed.commands[1].legacyPayload = .init("{}")
       #expect(changed.literalSubmission(layout: layout) == nil)
     }
   }

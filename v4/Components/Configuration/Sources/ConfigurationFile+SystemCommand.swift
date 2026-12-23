@@ -1,4 +1,37 @@
 import Commands
+import Migration
+
+extension ConfigurationDocument.CommandRow {
+  var systemAction: String? {
+    guard kind == "systemCommand", !id.isEmpty, !hasConflictingIdentity else { return nil }
+
+    switch content {
+    case let .dock(action, _): return action.rawValue
+    case .showNotificationCenter: return "showNotificationCenter"
+    case .activateLastApplication: return "activateLastApplication"
+    case let .windowSystem(command): return command.kind.rawValue
+    default: return nil
+    }
+  }
+
+  var canMigrateSystemAction: Bool {
+    guard let action = systemAction else { return false }
+
+    return canRoundTripLegacyPayload("systemCommand", as: V3SystemCommand.self, accepting: {
+      $0.meta.id == id && ($0.kind == action ||
+        (Command.WindowSystem.Kind(rawValue: $0.kind) != nil && editableWindowSystem != nil))
+    })
+  }
+}
+
+public extension ConfigurationDocument.CommandRow {
+  var editableNavigation: NavigationAction? {
+    guard !id.isEmpty, !hasConflictingIdentity, legacyPayload == nil,
+          case let .navigation(action, _) = content else { return nil }
+
+    return action
+  }
+}
 
 public extension ConfigurationFile {
   enum SystemCommand: Sendable {
@@ -47,6 +80,38 @@ public extension ConfigurationFile {
       $0.commands.append(.init(
         id: metadata.id, name: name, isEnabled: true, kind: "systemCommand", content: content,
       ))
+    }
+    if workflow.hasExplicitActivation { requiresActivationReview = true }
+  }
+
+  mutating func setNavigation(
+    _ action: ConfigurationDocument.CommandRow.NavigationAction,
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String,
+  ) throws {
+    guard action.isValid else { throw ConfigurationWriter.SaveError.invalidOpenApplication }
+
+    let workflow = try workflow(at: address)
+    guard let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+      throw ConfigurationWriter.SaveError.commandNotFound
+    }
+
+    let row = workflow.commands[index]
+    guard let previous = row.editableNavigation, let metadata = row.content.commandMetadata
+    else { throw ConfigurationWriter.SaveError.unsupportedSource }
+    guard previous != action else { return }
+
+    switch (previous, action) {
+    case (.desktop, .desktop), (.moveWindowToDesktop, .moveWindowToDesktop), (.openAppInSpace, .openAppInSpace),
+         (.nextSpace, .nextSpace), (.previousSpace, .previousSpace), (.lastFocusedWindow, .lastFocusedWindow):
+      break
+    default: throw ConfigurationWriter.SaveError.unsupportedSource
+    }
+
+    try editWorkflow(at: address) {
+      $0.commands[index] = .init(
+        id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
+        content: .navigation(action, metadata: metadata),
+      )
     }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }

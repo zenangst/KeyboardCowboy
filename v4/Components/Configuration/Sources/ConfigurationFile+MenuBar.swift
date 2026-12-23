@@ -9,6 +9,7 @@ public extension ConfigurationFile {
     var needsReview = false
     try editWorkflow(at: address) { workflow in
       let name = "Menu Bar"
+      let chain = workflow.hasPinnedUIChain
       if let commandID {
         guard let index = Self.uniqueIndex(commandID, in: workflow.commands),
               let previous = workflow.commands[index].editableMenuBarCommand
@@ -34,7 +35,11 @@ public extension ConfigurationFile {
           id: command.meta.id, name: name, isEnabled: true, kind: "menuBarCommand", content: .menuBar(command),
         ))
       }
-      needsReview = workflow.hasExplicitActivation
+      guard !chain || workflow.hasPinnedUIChain else {
+        throw ConfigurationWriter.SaveError.invalidMenuBarPath
+      }
+
+      needsReview = chain || workflow.hasExplicitActivation
     }
     if needsReview { requiresActivationReview = true }
   }
@@ -44,7 +49,9 @@ public extension ConfigurationDocument.CommandRow {
   var editableMenuBarCommand: Command.MenuBar? {
     guard !id.isEmpty, kind == nil || kind == "menuBarCommand",
           case let .menuBar(command) = content, command.isSupportedSavedMenuPath,
-          canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: \.isSupportedSavedMenuPath)
+          canRoundTripLegacyPayload("menuBarCommand", as: Command.MenuBar.self, accepting: {
+            $0.meta.id == id && $0.isSupportedSavedMenuPath
+          })
     else { return nil }
 
     return command

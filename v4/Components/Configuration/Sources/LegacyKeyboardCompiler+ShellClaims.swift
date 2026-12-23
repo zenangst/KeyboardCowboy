@@ -32,7 +32,9 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
-          let row = workflow.commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
+          let row = workflow.commands.first, row.isEffectivelyEnabled,
+          shortcut || compiled || row.legacyPayload != nil ||
+          (row.keyboardScriptDigest != nil && (row.nativeShell != nil || row.originalInlineAppleScript != nil)),
           compiled || shortcut ||
           (raw.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: owner.layout) != nil) ||
           (workflow.commands
@@ -70,12 +72,16 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   }
 
   private func isCompiled(_ reservedLeaf: Bool) -> Bool {
-    group.userModes == nil && group.legacyFields == nil &&
+    guard workflow.commands.count == 1, let row = workflow.commands.first,
+          let script = row.reviewedAppleScriptFile, row.legacyPayload != nil ||
+          (row.keyboardScriptDigest != nil && row.keyboardScriptDigest == ConfigurationDocument.CommandRow
+            .scriptDigest(script)) else { return false }
+
+    return group.userModes == nil && group.legacyFields == nil &&
       (reservedLeaf ||
         (scope.bundle != nil && scope.claims.count == 1 && shortcuts.count == 1 && !shortcuts[0].modifiers
           .isEmpty)) &&
-      fields?.count == 1 && workflow.execution == "concurrent" && workflow.commands.count == 1 &&
-      workflow.commands[0].reviewedAppleScriptFile != nil && workflow.executionSupport.isRunnable
+      fields?.count == 1 && workflow.execution == "concurrent" && workflow.executionSupport.isRunnable
   }
 
   private func isShortcut(_ isolated: Bool, reservedLeaf: Bool) -> Bool {
@@ -95,14 +101,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   private var inheritedLeaf: Bool {
     raw.count > 2 && owner.installedRoots
       .contains(root) && (group.rule == nil || (scope.bundle != nil && raw.count == 3)) &&
-      fields?.count == 1 && fields?["shortcuts"] != nil && workflow.isArchivedInlineShell
+      fields?.count == 1 && fields?["shortcuts"] != nil && workflow.hasPinnedInlineShell
   }
 
   private var timedShell: Bool {
     (controlDelay ?? 0) > 0 && fields?.count == 2 && shortcuts.count == 2 &&
       shortcuts[0].modifiers == shortcuts[1].modifiers && owner.installedRoots.contains(root) &&
       group.userModes == nil && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
-      .isArchivedInlineShell
+      .hasPinnedInlineShell
   }
 
   private var scopedPair: Bool {
@@ -112,7 +118,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       (root.keyCode <= 50 || root.keyCode == kVK_Escape) && signatures.last
       .map { $0.keyCode <= 50 && $0 != root } == true &&
       group.userModes == nil && group.legacyFields == nil && workflow.execution == "concurrent" && workflow
-      .isArchivedInlineShell
+      .hasPinnedInlineShell
   }
 
   private var explicitOnce: Bool {

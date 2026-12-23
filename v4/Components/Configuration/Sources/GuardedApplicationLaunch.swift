@@ -230,13 +230,7 @@ extension ConfigurationDocument.Workflow {
           let command = row.editableOpenAppCommand,
           command.meta.id == row.id, command.modifiers.isEmpty, command.meta.delay == nil,
           command.meta.notification == nil, command.meta.variableName == nil,
-          let payload = row.legacyPayload,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
-          row.canRoundTripLegacyPayload(
-            "applicationCommand",
-            as: Command.Application.self,
-            accepting: { $0 == command },
-          ),
+          row.matchesSavedApplication(command),
           ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
           command.application.bundleIdentifier != "com.zenangst.Keyboard-Cowboy",
           !Self.isSavedWebApp(command.application.bundleIdentifier), command.application.path.hasPrefix("/"),
@@ -263,8 +257,9 @@ public extension ConfigurationDocument.CommandRow {
   func importedApplicationIsAvailable(
     registrations: (String) -> [GuardedApplicationLaunch.Registration],
   ) -> Bool {
-    legacyPayload == nil || !isEffectivelyEnabled ||
-      destinationIssue(resolveAliases: true, registrations: registrations) == nil
+    guard isEffectivelyEnabled else { return true }
+
+    return destinationIssue(resolveAliases: true, registrations: registrations) == nil
   }
 
   /// A matching bundle ID at a new path is not permission to retarget.
@@ -349,8 +344,10 @@ extension ConfigurationDocument.Configuration {
     case .desktop, .moveWindowToDesktop: break
     default: return nil
     }
-    let archives = workflow.commands.filter(\.isEffectivelyEnabled).compactMap { $0.legacyPayload?.source }
-    guard let data = try? JSONEncoder().encode([trigger.source] + archives) else { return nil }
+    let rows = workflow.commands.filter(\.isEffectivelyEnabled)
+    let sources = rows.compactMap(\.keyboardReviewSource)
+    guard sources.count == rows.count,
+          let data = try? JSONEncoder().encode([trigger.source] + sources) else { return nil }
 
     let apps = plan.apps.map { $0.application.path + ($0.modifiers.contains(.background) ? " (background)" : "") }
     return .init(

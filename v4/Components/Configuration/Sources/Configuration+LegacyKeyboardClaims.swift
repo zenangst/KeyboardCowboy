@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 public extension ConfigurationDocument.Configuration {
   /// Preview only: a later exact claim need not be runnable or own the prefix.
@@ -57,7 +58,7 @@ private struct KeyboardClaimReview {
   var toggles: [Toggle] = []
 
   func triggers(in group: Group) -> [(Workflow, Trigger)] {
-    group.workflows.compactMap { workflow in
+    group.keyboardClaimRows.compactMap { workflow in
       guard workflow.isEnabled, let source = workflow.trigger?.source else { return nil }
 
       let data = Data(source.utf8)
@@ -147,7 +148,7 @@ private struct KeyboardClaimReview {
     for workflow: Workflow, in group: Group, path: [KeyboardTriggers.Signature],
     shortcuts: [KeyboardTriggers.SavedShortcut], modes: [LegacyUserModeDefinition?],
   ) {
-    let modifiers = workflow.workspaceToggleModifiers
+    let modifiers = group.generatedModifiers(for: workflow) ?? []
     guard let last = path.last, !modifiers.isEmpty else { return }
 
     let scope = group.originalKeyboardScope
@@ -242,27 +243,25 @@ extension ConfigurationDocument.CommandRow {
     return false
   }
 
-  var mayCreateWorkspaceBindings: Bool { workspacePayload != nil }
+  var mayCreateWorkspaceBindings: Bool { reservedToggleModifiers != nil }
 
-  var workspacePayload: Any? {
-    guard kind == "bundledCommand", let legacyPayload,
-          let envelope = (try? JSONSerialization.jsonObject(with: Data(legacyPayload.source.utf8))) as? [String: Any],
-          let body = envelope["bundledCommand"] as? [String: Any],
-          let kinds = body["kind"] as? [String: Any] else { return nil }
+  fileprivate var reservedToggleModifiers: [String]? {
+    guard kind == "bundledCommand", let legacyPayload else { return nil }
 
-    return kinds["workspace"]
+    return V3RetiredCommand.reservedToggleModifiers(in: legacyPayload.source)
   }
 }
 
 extension ConfigurationDocument.Workflow {
-  var workspaceToggleModifiers: [KeyboardTriggers.Modifier] {
-    guard let workspace = commands.first(where: \.mayCreateWorkspaceBindings),
-          let payload = workspace.legacyPayload,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
-          let body = workspace.workspacePayload as? [String: Any], let command = body["command"] as? [String: Any],
-          let modifiers = command["appToggleModifiers"] as? [String] else { return [] }
+  var workspaceToggleModifiers: [KeyboardTriggers.Modifier]? {
+    for row in commands {
+      guard let modifiers = row.reservedToggleModifiers else { continue }
+      guard let payload = row.legacyPayload,
+            ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)) else { return [] }
 
-    return modifiers.compactMap(KeyboardTriggers.Modifier.init(rawValue:))
+      return modifiers.compactMap(KeyboardTriggers.Modifier.init(rawValue:))
+    }
+    return nil
   }
 
   public var supportsMacroSlotPreview: Bool { navigationMacro != nil }

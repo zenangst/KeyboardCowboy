@@ -1,9 +1,69 @@
 import Commands
 @testable import Configuration
 import Foundation
+import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @Test @MainActor func `literal JXA import and stored upgrade require new independent manual consent`() async throws {
+    let fixture = try Fixture()
+    let source = "  'e\u{301}'\r\n"
+    let script = Command.Script(
+      kind: .appleScript(variant: .jxa), source: .inline(source), meta: .init(id: "first", name: "JXA"),
+    )
+    let bytes = try JSONEncoder().encode(["scriptCommand": script])
+    let payload = try #require(String(data: bytes, encoding: .utf8))
+    let (_, preview) = try await fixture.previewLegacy(payload)
+    let address = Fixture.address
+    var file = try #require(preview.document.file)
+    let fresh = try #require(file.workflow(at: address).commands.first)
+    #expect(fresh.legacyPayload == nil)
+    #expect(fresh.editableInlineJXA?.utf8.elementsEqual(source.utf8) == true)
+    try preview.document.source.write(to: fixture.location.url)
+    let review = try #require(fixture.review(preview.document))
+    try InlineShellApproval.approve(review, at: fixture.location)
+    try file.editWorkflow(at: address) {
+      $0.commands[0] = .init(
+        id: fresh.id, name: fresh.name, isEnabled: true, kind: fresh.kind,
+        content: .unsupported, legacyPayload: .init(payload),
+      )
+    }
+    file.requiresActivationReview = false
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+    #expect(try await ConfigurationWriter.prepareNativeUpgrade(upgraded, layout: layout) == upgraded)
+    try upgraded.write(to: fixture.location.url)
+    let pending = try ConfigurationReader.parse(upgraded)
+    let row = try #require(pending.file?.workflow(at: address).commands.first)
+    #expect(pending.file?.requiresActivationReview == true)
+    #expect(row.editableInlineJXA?.utf8.elementsEqual(source.utf8) == true)
+    #expect(row.inlineShellRevision != fresh.inlineShellRevision)
+    let newReview = try #require(fixture.review(pending))
+    #expect(!InlineShellApproval.isApproved(newReview, at: fixture.location))
+    let edit = try await ConfigurationWriter.prepareEdit(in: pending) {
+      try $0.setInlineJXA(at: address, commandID: "first", source: "42")
+    }
+    let saved = try ConfigurationReader.parse(edit.document.source)
+    #expect(try saved.file?.workflow(at: address).commands.first?.editableInlineJXA == "42")
+  }
+
+  @Test(arguments: [true, false])
+  func `JXA requiring runtime interpolation or composition stays archived`(_ composed: Bool) async throws {
+    let fixture = try Fixture()
+    let script = Command.Script(
+      kind: .appleScript(variant: .jxa), source: .inline(composed ? "42" : "'$previous'"),
+      meta: .init(id: "jxa", name: "JXA"),
+    )
+    let bytes = try JSONEncoder().encode(["scriptCommand": script])
+    let payload = try #require(String(data: bytes, encoding: .utf8))
+    let (_, preview) = try await fixture.previewLegacy(composed ? Fixture.legacyPayload + "," + payload : payload)
+    let workflow = try #require(try preview.document.file?.workflow(at: Fixture.address))
+    let row = try #require(workflow.commands.last)
+    #expect(row.legacyPayload?.source.utf8.elementsEqual(payload.utf8) == true)
+    #expect(row.editableInlineJXA == nil)
+    #expect(!workflow.executionSupport.isRunnable)
+  }
+
   @Test func `identical source identity and nonce never transfer consent between shell and JXA`() async throws {
     let fixture = try Fixture()
     let document = try await fixture.enroll(["first"])

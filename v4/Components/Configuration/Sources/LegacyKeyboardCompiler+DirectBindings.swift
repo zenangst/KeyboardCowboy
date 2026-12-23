@@ -117,6 +117,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
   }
 
   @inline(never) func resolveDirectBinding(_ root: KeyboardTriggers.Signature, family: [Claim]) -> Bool {
+    if resolvePassthroughGuard(root, family: family) { return true }
     let single = family.count == 1 && continuationScopes[root] == nil && wildcardContinuationScopes.isEmpty
     let workspace = workspaceRootFlags[root.keyCode]
     if single, let claim = family.first {
@@ -140,6 +141,27 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     guard single, workspace == nil, let claim = family.first else { return false }
 
     return install(timedReplacements[claim.id], for: claim)
+  }
+
+  private func resolvePassthroughGuard(_ root: KeyboardTriggers.Signature, family: [Claim]) -> Bool {
+    guard !passthroughPaths.isEmpty, let edges = incomingPaths[root], let edge = edges.first,
+          let path = passthroughPaths[edge.id], let prefix = path.first?.signature,
+          let claim = family.first, var route = claim.route, route.replacement != nil, !claim.fixedOutput,
+          !claim.allowsRepeat, !claim.preferred, claim.unconditional, claim.plainPrefix, claim.hasExactScope,
+          route.allowedBundles.count == family.count, route.excludedBundleIdentifiers == nil,
+          family.allSatisfy({ $0.id == claim.id && $0.path == [root] }),
+          edges.allSatisfy({ $0.id == edge.id }), edges.map(\.bundle) == family.map(\.bundle),
+          wildcardContinuationScopes.isEmpty, workspaceRootFlags[root.keyCode] == nil,
+          workspaceRootFlags[prefix.keyCode] == nil, continuationScopes[prefix] == nil,
+          !reviewedCodes.contains(prefix.keyCode),
+          !reservedRoots.contains(where: { $0.signature.keyCode == prefix.keyCode }),
+          claims[prefix]?.allSatisfy({ peer in
+            peer.id == edge.id || (peer.hasExactScope && peer.bundle.map(route.matchesScope) == false)
+          }) == true, !reservedRoots.contains(where: { $0.overlaps(route) }) else { return false }
+
+    route.guardedIncomingPaths = [path]
+    if !requireMarker || claim.marker == route { result[claim.id] = route }
+    return true
   }
 
   private func install(_ route: ImportedKeyboardRoute?, for claim: Claim) -> Bool {

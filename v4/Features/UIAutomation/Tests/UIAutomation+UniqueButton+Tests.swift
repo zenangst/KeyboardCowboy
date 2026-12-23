@@ -97,6 +97,7 @@ private func `unique button press`(scenario: ButtonScenario) throws {
 private enum WildcardScenario: CaseIterable {
   case uniqueButton, checkBox, disabledCheckBox, missingPress, titleCheckBox
   case staticText, cell, link, menuItem, crossRoleDuplicate, rootDuplicate, changedRole, wrongWindow
+  case menuItemTitle, menuItemIdentifier
 }
 
 @Test(arguments: [true, false], ["unique", "duplicate", "changed", "partial", "disabled", "wrongRole"])
@@ -144,7 +145,7 @@ private func `wildcard counts every role before choosing a button effect`(scenar
 
   func run() throws -> Bool {
     try UIAutomation.ButtonSearch<Int>(
-      predicate: .init(matchingRole: nil, value: "Open", property: scenario == .titleCheckBox ? .title : .description),
+      predicate: .init(matchingRole: nil, value: "Open", property: scenario.property),
       isFrontmost: { true },
       focusedWindow: { originalWindow },
       traverse: { window, includingRoot, visit in
@@ -179,12 +180,20 @@ private func `wildcard counts every role before choosing a button effect`(scenar
 }
 
 private extension WildcardScenario {
+  var property: UIAutomation.Property {
+    switch self {
+    case .titleCheckBox, .menuItemTitle: .title
+    case .menuItemIdentifier: .identifier
+    default: .description
+    }
+  }
+
   func role(searches: Int) -> AccessibilitySystem.Role {
     switch self {
     case .staticText: .staticText
     case .cell: .cell
     case .link: .link
-    case .menuItem: .init(rawValue: "AXMenuItem")
+    case .menuItem, .menuItemTitle, .menuItemIdentifier: .init(rawValue: "AXMenuItem")
     case .checkBox, .disabledCheckBox, .missingPress, .titleCheckBox: .init(rawValue: "AXCheckBox")
     case .changedRole where searches == 2: .init(rawValue: "AXMenuButton")
     default: .button
@@ -230,7 +239,7 @@ private func checkWildcard(
     #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }
   case .missingPress:
     #expect(throws: UIAutomation.ButtonFailure.missingPress) { try run() }
-  case .staticText, .cell, .link, .menuItem, .titleCheckBox:
+  case .staticText, .cell, .link, .menuItem, .menuItemTitle, .menuItemIdentifier, .titleCheckBox:
     #expect(throws: UIAutomation.ButtonFailure.unsupportedRole) { try run() }
   case .crossRoleDuplicate, .rootDuplicate:
     #expect(throws: UIAutomation.ButtonFailure.ambiguousMatch) { try run() }

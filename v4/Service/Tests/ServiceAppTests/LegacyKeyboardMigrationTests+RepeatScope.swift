@@ -27,8 +27,8 @@ extension LegacyKeyboardMigrationTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
     let file = try #require(approved.file)
     let workflows = file.configurations.flatMap(\.groups).flatMap(\.workflows)
-    let original = try #require(workflows.first { $0.id == "staged" }?.commands.first?.legacyPayload)
-    #expect(!original.source.contains(#""addToStage""#))
+    let original = try #require(workflows.first { $0.id == "staged" }?.commands.first)
+    #expect(original.legacyPayload == nil && original.editableOpenAppCommand?.modifiers.isEmpty == true)
     #expect(Set(file.approvedImportedKeyboardRoutes(layout: layout).keys) == ["ordinary", "staged"])
     var session = try #require(KeyboardActivation.importedSession(file: file, layout: layout))
     let key = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["staged"]?.keys.first)

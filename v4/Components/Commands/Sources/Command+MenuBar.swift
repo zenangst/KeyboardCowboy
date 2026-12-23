@@ -27,6 +27,20 @@ public extension Command {
       name.contains { !$0.isWhitespace }
     }
 
+    public var isSupportedSavedMenuPath: Bool {
+      guard !tokens.isEmpty, application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true else {
+        return false
+      }
+
+      return tokens.allSatisfy { token in
+        switch token {
+        case let .menuItem(name): Self.isValidMenuItemName(name)
+        case let .menuItems(name, fallback):
+          Self.isValidMenuItemName(name) && Self.isValidMenuItemName(fallback)
+        }
+      }
+    }
+
     public func copy() -> Self {
       Self(application: application, tokens: tokens, meta: meta.copy())
     }

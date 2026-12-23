@@ -90,7 +90,7 @@ private let renamedSource = Data(sourceJSON
     editor.selectGroup("sibling")
     let draft = try #require(editor.renameGroupDraft())
     try await editor.saveGroup(
-      draft, name: "Writing", symbol: "pencil.tip", color: "#123456", rule: .allow(["dev.app"]),
+      draft, name: "Writing", icon: ("pencil.tip", "#123456"), rule: .allow(["dev.app"]), isEnabled: true,
     )
     let saved = try ConfigurationReader.load(from: location.url)
     let group = saved.configurations[1].groups[1]
@@ -99,9 +99,29 @@ private let renamedSource = Data(sourceJSON
     #expect(group.applicationRule == .allow(["dev.app"]))
     #expect(saved.file?.requiresActivationReview == true)
     await #expect(throws: ConfigurationWriter.SaveError.conflict) {
-      try await editor.saveGroup(draft, name: "Old", symbol: "star", color: "#000", rule: .all)
+      try await editor.saveGroup(draft, name: "Old", icon: ("star", "#000"), rule: .all, isEnabled: false)
     }
     #expect(try ConfigurationReader.read(from: location.url) == saved.source)
+  }
+}
+
+@Test @MainActor func `group toggle preserves workflow enablement and requires activation review`() async throws {
+  try await withGroupEditor(source) { editor, location in
+    editor.selectConfiguration("config")
+    editor.selectGroup("group")
+    for enabled in [true, false] {
+      let draft = try #require(editor.renameGroupDraft())
+      #expect(draft.isEnabled != enabled)
+      try await editor.saveGroup(
+        draft, name: draft.name, icon: (draft.symbol, draft.color), rule: draft.applicationRule, isEnabled: enabled,
+      )
+      let saved = try ConfigurationReader.load(from: location.url)
+      let group = saved.configurations[1].groups[0]
+      #expect(group.isEnabled == enabled && editor.selectedGroup?.isEnabled == enabled)
+      #expect(group.workflows.first?.isEnabled == true)
+      #expect(group.applicationRule == nil)
+      #expect(saved.file?.requiresActivationReview == true)
+    }
   }
 }
 

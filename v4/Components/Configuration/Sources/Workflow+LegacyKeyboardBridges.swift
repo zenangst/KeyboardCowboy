@@ -10,13 +10,11 @@ extension ConfigurationDocument.Workflow {
   func originalMenuButton(radio: Bool, tab: Bool) -> ConfigurationFile.ImportedKeyboardRoute.SheetHandoff? {
     guard execution == (radio ? "concurrent" : "serial"), commands.count == 2,
           commands[0].id != commands[1].id, commands.allSatisfy(\.isEffectivelyEnabled),
-          let source = commands[0].legacyPayload?.source,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
           case let .uiElement(button) = commands[1].content, button.isValid,
           button.role == (tab ? .wildcard : radio ? .radioButton : .button),
           button.property == (tab ? .title : .description),
           button.meta.delay == nil, button.meta.notification == nil, button.meta.variableName == nil,
-          ConfigurationReader.retainedUIElement(commands[1], role: button.role) == button else { return nil }
+          matchesButton(commands[1], command: button) else { return nil }
 
     var first = self
     first.commands = [commands[0]]
@@ -28,48 +26,26 @@ extension ConfigurationDocument.Workflow {
   }
 
   var navigationMacro: ConfigurationFile.ImportedKeyboardRoute.NavigationMacro? {
-    struct Archived: Codable {
-      struct Action: Codable {
-        enum Kind: Codable { case record, remove }
-        let id: String
-        let kind: Kind
-      }
+    guard execution == "concurrent", let panel = keyboardPanel, panel.action != .windowSwitcher else { return nil }
 
-      enum Kind: Codable { case macro(action: Action) }
-      let kind: Kind
-      let meta: Command.Metadata
-    }
-    guard execution == "concurrent", legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
-          commands.count == 1, let row = commands.first, row.kind == "builtInCommand",
-          case .unsupported = row.content, row.isEffectivelyEnabled, !row.id.isEmpty,
-          let source = row.legacyPayload?.source,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
-          row.canRoundTripLegacyPayload("builtInCommand", as: Archived.self),
-          let saved = (try? JSONDecoder().decode([String: Archived].self, from: Data(source.utf8)))?["builtInCommand"],
-          saved.meta.id == row.id, saved.meta.isEnabled, saved.meta.delay == nil,
-          saved.meta.notification == nil, saved.meta.variableName == nil,
-          case let .macro(action) = saved.kind, !action.id.isEmpty else { return nil }
-
-    return .init(remove: action.kind == .remove, digest: Data(SHA256.hash(data: Data(source.utf8))))
+    return .init(remove: panel.action == .removeMacro, digest: panel.digest)
   }
 
   var windowSwitcherDigest: Data? {
-    struct Archived: Codable {
-      enum Kind: Codable { case windowSwitcher }
-      let kind: Kind
-      let meta: Command.Metadata
-    }
-    guard execution == "serial", legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
-          commands.count == 1, let row = commands.first, row.kind == "builtInCommand",
-          case .unsupported = row.content, row.isEffectivelyEnabled, !row.id.isEmpty,
-          let source = row.legacyPayload?.source,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
-          row.canRoundTripLegacyPayload("builtInCommand", as: Archived.self, accepting: {
-            $0.meta.id == row.id && $0.meta.isEnabled && $0.meta.delay == nil && $0.meta.notification == nil && $0.meta
-              .variableName == nil
-          }) else { return nil }
+    guard execution == "serial", let panel = keyboardPanel, panel.action == .windowSwitcher else { return nil }
 
-    return Data(SHA256.hash(data: Data(source.utf8)))
+    return panel.digest
+  }
+
+  private var keyboardPanel: (action: ConfigurationDocument.CommandRow.KeyboardPanelAction, digest: Data)? {
+    guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
+          let source = row.keyboardReviewSource else { return nil }
+
+    let content = row.legacyPayload == nil ? row.content : row.archivedKeyboardPanel
+    guard case let .keyboardPanel(action, _, meta) = content, meta.isEnabled else { return nil }
+
+    return (action, Data(SHA256.hash(data: Data(source.utf8))))
   }
 
   var serialButtonPair: (Command.UIElement, Command.UIElement)? {
@@ -80,54 +56,17 @@ extension ConfigurationDocument.Workflow {
           case let .uiElement(second) = steps[1], second.property == .identifier, second.meta.delay == nil,
           first.meta.notification == nil, second.meta.notification == nil,
           first.meta.variableName == nil, second.meta.variableName == nil,
-          ConfigurationReader.retainedUIElement(commands[0], role: first.role) == first,
-          ConfigurationReader.retainedUIElement(commands[1], role: second.role) == second else { return nil }
+          matchesButton(commands[0], command: first), matchesButton(commands[1], command: second) else { return nil }
 
     return (first, second)
   }
 
-  var archivedButtonPredicate: Command.UIElement.ButtonPredicate? {
-    struct Archived: Codable {
-      struct Predicate: Codable {
-        enum Comparison: Codable { case equals, hasSuffix }
-        let id: String
-        let kind: Command.UIElement.Role
-        let compare: Comparison
-        let properties: [Command.UIElement.Property]
-        let value: String
-      }
-
-      let meta: Command.Metadata
-      let predicates: [Predicate]
-    }
+  var keyboardButtonPredicate: Command.UIElement.ButtonPredicate? {
     guard execution == "concurrent", legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           commands.count == 1, let row = commands.first, row.kind == "uiElementCommand",
-          case .unsupported = row.content, row.isEffectivelyEnabled, !row.id.isEmpty,
-          let source = row.legacyPayload?.source,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(source.utf8)),
-          row.canRoundTripLegacyPayload("uiElementCommand", as: Archived.self),
-          let command = (try? JSONDecoder().decode(
-            [String: Archived].self,
-            from: Data(source.utf8),
-          ))?["uiElementCommand"],
-          command.meta.id == row.id, command.meta.isEnabled, command.meta.delay == nil,
-          command.meta.notification == nil, command.meta.variableName == nil else { return nil }
+          row.isEffectivelyEnabled, !row.id.isEmpty else { return nil }
 
-    let predicates = command.predicates
-    guard let first = predicates.first, Set(predicates.map(\.id)).count == predicates.count,
-          predicates.allSatisfy({ !$0.id.isEmpty && Command.UIElement.isValidMatchValue($0.value) }) else { return nil }
-
-    let description = first.kind == .menuButton && first.properties == [.description]
-    if predicates.count == 1, description, case .hasSuffix = first.compare {
-      return .menuDescriptionSuffix(first.value)
-    }
-    guard predicates.count > 1, predicates.allSatisfy({ predicate in
-      guard case .equals = predicate.compare else { return false }
-
-      return predicate.kind == .wildcard && predicate.properties == [.title]
-    }) else { return nil }
-
-    return .anyTitle(predicates.map(\.value))
+    return row.editableButtonPredicate ?? row.migratedButtonPredicate?.editableButtonPredicate
   }
 
   var originalButton: Command.UIElement? {
@@ -137,10 +76,15 @@ extension ConfigurationDocument.Workflow {
           enabled.count == 1, let row = enabled.first,
           case let .uiElement(command) = row.content, command.meta.delay == nil,
           command.meta.notification == nil, command.meta.variableName == nil,
-          ConfigurationReader.retainedUIElement(row, role: command.role) == command,
+          matchesButton(row, command: command),
           case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }
 
     return command
+  }
+
+  private func matchesButton(_ row: ConfigurationDocument.CommandRow, command: Command.UIElement) -> Bool {
+    if row.legacyPayload != nil { return ConfigurationReader.retainedUIElement(row, role: command.role) == command }
+    return command.predicateID?.isEmpty == false && ConfigurationFile.canEditUIElements(in: commands)
   }
 
   private var archivedBridgeCommand: String? {
@@ -163,12 +107,12 @@ extension ConfigurationDocument.Workflow {
 
   private var exactBridgeCommand: String? {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
-          isArchivedInlineShell, let row = commands.first, row.isEffectivelyEnabled,
+          hasPinnedInlineShell, let row = commands.first, row.isEffectivelyEnabled,
           let shell = row.editableLiteralInlineShell,
           shell.command.meta.delay == nil, shell.command.meta.notification == nil,
           shell.command.meta.variableName == nil else { return nil }
 
-    // Recognize only the literal kc bridge. Never evaluate or launch the archived shell.
+    // Recognize only the literal kc bridge. Never evaluate or launch the shell.
     let prefix = "#!/bin/zsh\nexec \"/Applications/Keyboard Cowboy v4.app/Contents/MacOS/kc\" command run "
     guard shell.source.hasPrefix(prefix) else { return nil }
 
@@ -177,9 +121,9 @@ extension ConfigurationDocument.Workflow {
 
   var dismissalBridgeDigest: Data? {
     guard archivedBridgeCommand == "system.notifications.dismiss",
-          let archive = commands.first?.legacyPayload else { return nil }
+          let source = commands.first?.keyboardReviewSource else { return nil }
 
-    return Data(SHA256.hash(data: Data(archive.source.utf8)))
+    return Data(SHA256.hash(data: Data(source.utf8)))
   }
 
   var focusBridgeKind: Command.WindowFocus.Kind? {
@@ -217,7 +161,10 @@ extension ConfigurationDocument.Workflow {
     }
   }
 
-  var isArchivedInlineShell: Bool {
+  var hasPinnedInlineShell: Bool {
+    if commands.count == 1, let native = commands.first?.pinnedShell, case .inline = native.source {
+      return native.meta.isEnabled
+    }
     guard commands.count == 1, let row = commands.first, let payload = row.legacyPayload,
           let archived = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload),
           case let .inline(source) = archived.source, archived.meta.id == row.id, archived.meta.isEnabled,
@@ -275,18 +222,10 @@ extension ConfigurationDocument.Workflow {
   static func savedTiling(_ row: ConfigurationDocument.CommandRow) -> Command.WindowTiling.Kind? {
     guard row.isEffectivelyEnabled, row.kind == "windowTilingCommand",
           case let .windowTiling(tiling) = row.content, tiling.meta.id == row.id,
-          let source = row.legacyPayload?.source else { return nil }
-
-    let data = Data(source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
-          let payload = envelope["windowTilingCommand"] as? [String: Any], Set(payload.keys) == ["kind", "meta"],
-          let meta = payload["meta"] as? [String: Any], Set(meta.keys).isSubset(of: ["id", "name", "enabled"]),
-          case let .windowTiling(original) = ConfigurationReader.parseCommandContent(
-            kind: "windowTilingCommand",
-            payload: payload,
-          ),
-          original == tiling else { return nil }
+          !row.id.isEmpty, tiling.meta.delay == nil, tiling.meta.notification == nil, tiling.meta.variableName == nil,
+          row.canRoundTripLegacyPayload("windowTilingCommand", as: Command.WindowTiling.self, accepting: {
+            $0 == tiling
+          }) else { return nil }
 
     return tiling.kind
   }

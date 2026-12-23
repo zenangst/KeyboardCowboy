@@ -235,7 +235,7 @@ extension ServiceRunner {
     if let result = try await showPanel(plan) { return result }
     if let result = try switchMode(plan) { return result }
     if let result = try await menuNotice(plan) { return result }
-    if let result = try await archivedUI(plan) { return result }
+    if let result = try await reviewedUI(plan) { return result }
     let support = playbackSupport(plan)
     if let result = try await wrapperOpen(plan) { return result }
     guard case let .steps(supported) = support else { throw .unsupportedWorkflow }

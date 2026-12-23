@@ -4,13 +4,27 @@ import SwiftUI
 
 extension DetailSplit.CommandsSection.Editing {
   func newSystem(_ command: ConfigurationFile.SystemCommand) {
+    editSystem(command, commandID: nil)
+  }
+
+  func editSystem(_ command: ConfigurationFile.SystemCommand, commandID: String?) {
     guard let revision = configuration.renameDraft() else { return }
 
     values.input = ""
     values.application = nil
     values.spaceOption = false
+    switch command {
+    case let .navigation(.desktop(number)), let .navigation(.moveWindowToDesktop(number)):
+      values.input = String(number)
+    case let .navigation(.openAppInSpace(bundleID)) where !bundleID.isEmpty:
+      values.application = .init(bundleIdentifier: bundleID, bundleName: "", path: "")
+    case let .navigation(.nextSpace(option)), let .navigation(.previousSpace(option)),
+         let .navigation(.lastFocusedWindow(option)):
+      values.spaceOption = option
+    default: break
+    }
     error = nil
-    draft = .init(revision: revision, commandID: nil, kind: .system(command))
+    draft = .init(revision: revision, commandID: commandID, kind: .system(command))
   }
 }
 

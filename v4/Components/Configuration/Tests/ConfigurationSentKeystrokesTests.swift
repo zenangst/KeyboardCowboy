@@ -1,6 +1,7 @@
 import Commands
 @testable import Configuration
 import Foundation
+import KeyCodeSystem
 import Testing
 
 private typealias Writer = ConfigurationWriter
@@ -13,6 +14,100 @@ private let proposedKeys: [Key] = [.init(keyCode: 11), .init(keyCode: 0, modifie
 private let metadata = Command.Metadata(
   delay: 125, id: "playback", name: "Playback", notification: .capsule, variableName: "result",
 )
+
+@Test(arguments: ["↩", "⌅"], [true, false])
+@MainActor func `a reviewed repeating playback cannot authorize a submission edit`(
+  label: String, modifiedFirst: Bool,
+) throws {
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  let address = EditorFixture.target
+  var file = try #require(EditorFixture.snapshot(commands: []).file)
+  file.configurations[0].groups[0].rule = .init(#"{"allowedBundleIdentifiers":["org.example.Editor"]}"#)
+  file.configurations[0].groups[0].workflows[0].trigger = .init(
+    #"{"keyboardShortcuts":{"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#,
+  )
+  try file.setLayoutPlayback(
+    at: address, commandID: nil,
+    playback: .init(keys: [.init(label: "a"), .init(label: "b"), .init(label: "←")], iterations: 1),
+  )
+  try file.importOriginalKeyboardTrigger(at: address, layout: layout)
+  file.requiresActivationReview = false
+  let reviewed = try #require(file.approvedImportedKeyboardRoutes(layout: layout)[address.workflowID])
+  #expect(reviewed.usesPlaybackEdges)
+  let id = try file.workflow(at: address).commands[0].id
+  var keys = try #require(reviewed.generatedKeyboardSequence?.layoutPlayback?.keys)
+  keys[2] = .init(label: label)
+  if modifiedFirst { keys.insert(.init(label: label, modifiers: [.control]), at: 0) }
+  try file.setLayoutPlayback(at: address, commandID: id, playback: .init(keys: keys, iterations: 1))
+  file = try #require(ConfigurationReader.parse(file.encoded()).file)
+  let row = try file.workflow(at: address)
+  #expect(row.commands[0].editableKeyboardSequence?.layoutPlayback?.keys == keys)
+  #expect(row.executionSupport.isRunnable)
+  file.requiresActivationReview = false
+  #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+  #expect(file.legacyKeyboardRoutes(layout: layout, requireMarker: false).isEmpty)
+  #expect(throws: Writer.SaveError.unsupportedKeyboardShortcut) {
+    try file.importOriginalKeyboardTrigger(at: address, layout: layout)
+  }
+}
+
+@Test func `single layout key and exact identifier require a complete manual plan`() throws {
+  let address = EditorFixture.target
+  var file = try #require(EditorFixture.snapshot(commands: []).file)
+  let key = Command.KeyboardSequence.LayoutPlayback.Key(label: "A", modifiers: [.rightOption])
+  try file.setLayoutPlayback(at: address, commandID: nil, playback: .init(keys: [key], iterations: 1))
+  #expect(throws: Writer.SaveError.invalidUIElementMatch) {
+    try file.setUIElementButton(at: address, commandID: nil, property: .identifier, value: "button")
+  }
+  try file.setUIElementButton(at: address, commandID: nil, role: .wildcard, property: .identifier, value: " any ")
+  let workflow = try file.workflow(at: address)
+  let rows = workflow.commands
+  #expect(file.requiresActivationReview && workflow.executionSupport.isRunnable)
+  #expect(!workflow.hasOnlyRepeatableCommands && !workflow.executionSupport.supportsKeyboardActivation)
+  #expect(!workflow.executionSupport.supportsApplicationActivation && !file.canReorderCommands(at: address))
+  #expect(!ConfigurationFile.canAppendUIElement(to: rows))
+  #expect(rows[1].editableUIElementButton?.value == " any ")
+  #expect(throws: Writer.SaveError.unsupportedSentKeystrokes) {
+    try file.setLayoutPlayback(at: address, commandID: rows[0].id, playback: .init(keys: [key], iterations: 2))
+  }
+  #expect(throws: Writer.SaveError.invalidUIElementMatch) {
+    try file.setUIElementButton(at: address, commandID: rows[1].id, role: .wildcard, property: .title, value: "New")
+  }
+  file.requiresActivationReview = false
+  let replacement = Command.KeyboardSequence.LayoutPlayback(keys: [.init(label: "B")], iterations: 1)
+  try file.setLayoutPlayback(at: address, commandID: rows[0].id, playback: replacement)
+  #expect(file.requiresActivationReview)
+  for row in rows {
+    var copy = file
+    try copy.setCommandEnabled(false, commandID: row.id, at: address)
+    #expect(try !copy.workflow(at: address).executionSupport.isRunnable)
+  }
+  try file.editWorkflow(at: address) { $0.execution = "concurrent" }
+  #expect(try !file.workflow(at: address).executionSupport.isRunnable)
+}
+
+@Test func `layout playback preserves sided modifiers and repetitions through edits and duplication`() async throws {
+  typealias Playback = Command.KeyboardSequence.LayoutPlayback
+  let original = try snapshot(commands: [playbackRow()], hasActivation: true)
+  let playback = Playback(keys: [.init(label: "ö", modifiers: [.rightOption, .shift])], iterations: 3)
+  let edit = try await Writer.prepareEdit(in: original) {
+    try $0.setLayoutPlayback(at: address, commandID: nil, playback: playback)
+    try $0.setLayoutPlayback(at: address, commandID: metadata.id, playback: playback)
+    try $0.duplicateCommand(metadata.id, at: address)
+  }
+  var file = try #require(try ConfigurationReader.parse(edit.document.source).file)
+  let rows = try file.workflow(at: address).commands
+  #expect(file.requiresActivationReview)
+  #expect(rows.count == 3)
+  #expect(Set(rows.map(\.id)).count == 3)
+  #expect(rows.first?.editableKeyboardSequence?.meta == metadata)
+  #expect(rows.allSatisfy { $0.legacyPayload == nil && $0.editableKeyboardSequence?.layoutPlayback == playback })
+  #expect(throws: Writer.SaveError.invalidSentKeystrokes) {
+    let invalid = Playback(keys: playback.keys, iterations: 33)
+    try file.setLayoutPlayback(at: address, commandID: metadata.id, playback: invalid)
+  }
+  #expect(try file.encoded() == edit.document.source)
+}
 
 @Test(arguments: [false, true])
 func `creating sent keystrokes appends runnable playback without changing activation`(

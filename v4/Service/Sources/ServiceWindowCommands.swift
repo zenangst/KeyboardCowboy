@@ -312,14 +312,16 @@ extension ServiceWindowCommands {
     case .fillAllOpenWindows: .fillAllOpenWindows
     case .minimizeAllOpenWindows: .minimizeAllOpenWindows
     }
-    return try await runSystem(action) == .invoked
+    return try await runSystem(action, workflowApplications: []) == .invoked
   }
 
-  func runSystem(_ action: SystemCommand.Action) async throws -> SystemCommand.Completion {
+  func runSystem(
+    _ action: SystemCommand.Action, workflowApplications: [Command.Application],
+  ) async throws -> SystemCommand.Completion {
     // The Service uses PreviousWindowFocus, never the legacy Bring All to Front script fallback.
     guard action != .activateLastApplication else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
-    return try await system.run(action)
+    return try await system.run(action, workflowApplications: workflowApplications)
   }
 
   private func focusedWindow(in app: NSRunningApplication) async throws -> WindowTidy.Window? {

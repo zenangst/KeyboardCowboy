@@ -8,8 +8,10 @@ private enum AbsoluteClickScenario: CaseIterable {
   case overlay, sameAppOverlay, wrongOwner, wrongLayer, duplicateWindow, unavailableWindows
 }
 
-@Test(arguments: AbsoluteClickScenario.allCases)
-private func `absolute click requires an uncovered verified original window`(_ scenario: AbsoluteClickScenario) throws {
+@Test(arguments: AbsoluteClickScenario.allCases, [Mouse.ClickKind.click, .rightClick])
+private func `absolute click requires an uncovered verified original window`(
+  _ scenario: AbsoluteClickScenario, _ kind: Mouse.ClickKind,
+) throws {
   let point = CGPoint(x: -35, y: -15)
   let pid: pid_t = 1
   let window: CGWindowID = 42
@@ -32,7 +34,7 @@ private func `absolute click requires an uncovered verified original window`(_ s
     stillAuthorized: { scenario != .lostAuthorization },
   )
   .post((-40, -20), target: (pid, window)) { location, verify in
-    try Mouse.postClick((.rightClick, location), canPost: { true },
+    try Mouse.postClick((kind, location), canPost: { true },
                         stillVerified: verify,
                         makeEvent: { type, point, button in
                           prepared.append(type)
@@ -46,8 +48,9 @@ private func `absolute click requires an uncovered verified original window`(_ s
                         send: { sent.append($0) })
   }
   #expect(posted == (scenario == .verified))
-  #expect(prepared == [.rightMouseDown, .rightMouseUp])
-  #expect(sent.map(\.type) == (scenario == .verified ? [.rightMouseDown, .rightMouseUp] : []))
+  let pair: [CGEventType] = kind == .click ? [.leftMouseDown, .leftMouseUp] : [.rightMouseDown, .rightMouseUp]
+  #expect(prepared == pair)
+  #expect(sent.map(\.type) == (scenario == .verified ? pair : []))
   #expect(sent.map(\.location) == (scenario == .verified ? [point, point] : []))
 }
 

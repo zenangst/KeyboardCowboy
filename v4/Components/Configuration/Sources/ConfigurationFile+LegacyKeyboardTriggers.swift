@@ -5,6 +5,16 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
+
+extension LegacyJSON {
+  func singleShortcut(for purpose: V3KeyboardTrigger) -> KeyboardTriggers.SavedShortcut? {
+    let data = Data(source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data) else { return nil }
+
+    return try? purpose.singleShortcut(from: data)
+  }
+}
 
 public extension KeyboardTriggers.Signature {
   init(keyCode: UInt16, workflowModifiers: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier]) {
@@ -61,7 +71,8 @@ public extension ConfigurationFile {
               row.keyboardModeActivation == nil, row.reviewedOriginalKeyCode == nil,
               row.reviewedLayoutConversion == nil,
               !row.commands.contains(where: \.mayCreateWorkspaceBindings),
-              let root = fallbackRoot(trigger, compiler: compiler), candidates.values.contains(root) else { continue }
+              let shortcut = trigger.singleShortcut(for: .inactiveModeFallback),
+              let root = compiler.signature(for: shortcut), candidates.values.contains(root) else { continue }
 
         owners[root, default: []].append(mode)
         view.configurations[0].groups[g].workflows[w].isEnabled = false
@@ -97,33 +108,6 @@ public extension ConfigurationFile {
       candidates[row.id] = route.keys.first?.signature
     }
     return candidates
-  }
-
-  private func fallbackRoot(
-    _ trigger: LegacyJSON, compiler: KeyboardTriggers.Compiler,
-  ) -> KeyboardTriggers.Signature? {
-    let data = Data(trigger.source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any], envelope.count == 1,
-          let fields = envelope["keyboardShortcuts"] as? [String: Any], Set(fields.keys).isSubset(of: [
-            "shortcuts",
-            "allowRepeat",
-            "passthrough",
-          ]),
-          fields.filter({ $0.key != "shortcuts" })
-            .allSatisfy({ CFGetTypeID($0.value as CFTypeRef) == CFBooleanGetTypeID() }),
-          let keys = fields["shortcuts"] as? [[String: Any]], keys.count == 1, Set(keys[0].keys).isSubset(of: [
-            "id",
-            "key",
-            "modifiers",
-          ]),
-          let shortcut = try? JSONDecoder().decode(
-            KeyboardTriggers.SavedShortcut.self,
-            from: JSONSerialization.data(withJSONObject: keys[0]),
-          ),
-          let root = compiler.signature(for: shortcut) else { return nil }
-
-    return root
   }
 
   /// Suggest a separately saved shortcut, never substitute a selection for script output.

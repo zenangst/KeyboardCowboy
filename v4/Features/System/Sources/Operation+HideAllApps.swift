@@ -15,6 +15,7 @@ extension Operation {
 
     struct Application {
       let pid: Int32
+      let launchDate: Date?
       let bundleID: String?
       let bundleURL: URL?
       let isRegular: Bool
@@ -37,18 +38,15 @@ extension Operation {
       guard let main = frames.first else { return }
 
       let apps = applications()
+      let targetID = commands.last?.application.bundleIdentifier
+      let targetPID = try commands.last.flatMap { try verifiedTargetPID($0, in: apps) }
       let opens = commands.filter { $0.action == .open || $0.action == .unhide }
       let protectedIDs = Set(opens.map(\.application.bundleIdentifier) + [ownBundleID].compactMap(\.self))
       let finder = "com.apple.finder"
       let hideFinderFirst = !opens.isEmpty && opens.allSatisfy { $0.action == .unhide }
         && !protectedIDs.contains(finder)
       let earlyFinder = hideFinderFirst ? apps.first { $0.bundleID == finder && $0.pid != ownPID } : nil
-      try Task.checkCancellation()
-      if let earlyFinder, canHide() { earlyFinder.hide() }
-
       let inventory = windows()
-      let targetID = commands.last?.application.bundleIdentifier
-      let targetPID = targetID.flatMap { id in apps.first { $0.bundleID == id }?.pid }
       let frame = targetPID.flatMap { pid in
         frames.first { visiblePIDs(in: $0, windows: inventory).contains(pid) }
       } ?? main
@@ -61,7 +59,27 @@ extension Operation {
         excluding: earlyFinder?.pid,
       )
 
-      try await hide(candidates, canHide: canHide)
+      // v3 activated Podcasts and posted global Cmd-H. Ordinary hide is not an equivalent fallback.
+      guard !candidates.contains(where: { $0.bundleID == "com.apple.podcasts" }) else {
+        throw SystemCommand.ExecutionError.unsupportedPodcastsHide
+      }
+
+      let pinned = candidates + apps.filter { $0.pid == targetPID || $0.pid == earlyFinder?.pid }
+      try validate(pinned, in: apps)
+      func wait() async throws {
+        try await pause()
+        try Task.checkCancellation()
+        let current = applications()
+        guard try commands.last.flatMap({ try verifiedTargetPID($0, in: current) }) == targetPID else {
+          throw SystemCommand.ExecutionError.unverifiedHideTarget
+        }
+
+        try validate(pinned, in: current)
+      }
+
+      try Task.checkCancellation()
+      if let earlyFinder, canHide() { earlyFinder.hide() }
+      try await hide(candidates, canHide: canHide, wait: wait)
       // Wait only for apps we tried to hide; unrelated windows may remain visible.
       let attempted = Set(candidates.map(\.pid))
       guard !attempted.isEmpty else { return }
@@ -71,11 +89,46 @@ extension Operation {
         guard canHide() else { return }
 
         if visiblePIDs(in: frame, windows: windows()).isDisjoint(with: attempted) { return }
-        try await pause()
+        try await wait()
       }
     }
 
-    private func hide(_ candidates: [Application], canHide: @MainActor () -> Bool) async throws {
+    private func validate(_ pinned: [Application], in current: [Application]) throws {
+      let byPID = Dictionary(grouping: current, by: \.pid)
+      for app in pinned {
+        guard app.pid > 0, let launch = app.launchDate, let matches = byPID[app.pid],
+              matches.count == 1, let match = matches.first,
+              match.launchDate == launch, match.bundleID == app.bundleID, match.bundleURL == app.bundleURL else {
+          throw SystemCommand.ExecutionError.unverifiedHideTarget
+        }
+      }
+    }
+
+    private func verifiedTargetPID(_ command: Command.Application, in apps: [Application]) throws -> Int32? {
+      let target = command.application
+      guard !target.bundleIdentifier.isEmpty, target.path.hasPrefix("/") else {
+        throw SystemCommand.ExecutionError.unverifiedHideTarget
+      }
+
+      let path = URL(filePath: target.path).standardizedFileURL.path
+      var pid: Int32?
+      for app in apps {
+        let sameID = app.bundleID == target.bundleIdentifier
+        let samePath = app.bundleURL?.standardizedFileURL.path == path
+        guard sameID || samePath else { continue }
+        guard sameID, samePath, app.pid > 0, pid == nil else {
+          throw SystemCommand.ExecutionError.unverifiedHideTarget
+        }
+
+        pid = app.pid
+      }
+      // A later Open step may not have launched its target yet.
+      return pid
+    }
+
+    private func hide(
+      _ candidates: [Application], canHide: @MainActor () -> Bool, wait: @MainActor () async throws -> Void,
+    ) async throws {
       for app in candidates {
         try Task.checkCancellation()
         guard canHide() else { return }
@@ -86,7 +139,7 @@ extension Operation {
           guard canHide() else { return }
 
           if app.isHidden() { break }
-          try await pause()
+          try await wait()
         }
       }
     }
@@ -138,6 +191,7 @@ extension Operation {
             .map { app in
               Application(
                 pid: app.processIdentifier,
+                launchDate: app.launchDate,
                 bundleID: app.bundleIdentifier,
                 bundleURL: app.bundleURL,
                 isRegular: app.activationPolicy == .regular, isHidden: { app.isHidden },

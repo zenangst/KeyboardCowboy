@@ -13,6 +13,7 @@ struct SentKeystrokeFields: View {
   }
 
   @Binding var strokes: [Stroke]
+  let single: Bool
   let initialFocus: CommandEditorFocus
   @State private var layout: KeyCodeSystem.Layout?
 
@@ -32,7 +33,7 @@ struct SentKeystrokeFields: View {
       }
       Button("Add Keystroke") { strokes.append(Stroke()) }
         .commandEditorFocus(initialFocus, when: strokes.isEmpty)
-        .disabled(strokes.count == Sequence.supportedLengths.upperBound)
+        .disabled(single || strokes.count == Sequence.supportedLengths.upperBound)
     }
     .onAppear { layout = try? KeyCodeSystem.Layout.current() }
     .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in

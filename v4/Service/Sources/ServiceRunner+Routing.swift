@@ -21,7 +21,15 @@ import WorkflowRuntime
 
 extension ServiceRunner.Dispatcher {
   func perform(_ input: Input) async throws -> Result {
-    switch input.step.payload {
+    let steps = input.request.steps
+    if (3 ... 5).contains(steps.count), case .uiElement = steps[steps.count - 2].payload,
+       case .keyboardSequence = steps.last?.payload {
+      return try await pinnedUI(input)
+    }
+    if steps.count == 2, case .keyboardSequence = steps[0].payload, case .uiElement = steps[1].payload {
+      return try await pinnedUI(input)
+    }
+    return switch input.step.payload {
     case .focus, .originalWindowFocus, .tiling, .management, .resizeChain, .tidy, .bulk: try await windows(input)
     case .savedSystem, .originalSystem, .notification, .legacyUserMode: try await system(input)
     case .space, .moveWindowToDesktop, .lastFocusedWindow, .inputSource: try await spacesAction(input)
@@ -48,7 +56,17 @@ extension ServiceRunner.Dispatcher {
   }
 
   private func performUI(_ input: Input) async throws -> Result {
-    switch input.step.payload {
+    let steps = input.request.steps
+    if steps.isPopupTextChain { return try await pinnedUI(input) }
+    if steps.count == 3, case .menuBar = steps[0].payload,
+       case .uiElement = steps[1].payload, case .uiElement = steps[2].payload {
+      return try await pinnedUI(input)
+    }
+    if (2 ... 3).contains(steps.count), case .mouseClick = steps[0].payload,
+       case .uiElement = steps[1].payload {
+      return try await pinnedUI(input)
+    }
+    return switch input.step.payload {
     case .mouseClick, .menuBar: try await pointer(input)
     case .originalMenuBar: try await menu(input)
     case .buttonPredicate: try await predicate(input)

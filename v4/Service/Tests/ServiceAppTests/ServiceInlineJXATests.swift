@@ -27,7 +27,7 @@ extension ServiceInlineShellTests {
         shellFile: { _ in Issue.record("Unexpected shell file route"); return nil },
         clearAppleScriptCache: { Issue.record("Unexpected cache clear") },
       ))
-    }, runSavedSystemAction: { action in
+    }, runSavedSystemAction: { action, _ in
       effects.append(action.rawValue)
       return .invoked
     }, openEditor: { Issue.record("Unexpected Editor launch") })

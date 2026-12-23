@@ -2,6 +2,7 @@ import AppKit
 import HostInput
 import SwiftUI
 
+#if !PRIVATE_ACCEPTANCE
 @main
 struct ServiceApp: App {
   @NSApplicationDelegateAdaptor(ServiceDelegate.self) private var delegate
@@ -93,3 +94,4 @@ struct ServiceApp: App {
     }
   }
 }
+#endif

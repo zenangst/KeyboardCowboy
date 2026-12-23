@@ -17,13 +17,32 @@ import Testing
 func `workspace preview preserves physical sides scope mode and exact write order`(_ scenario: String) throws {
   let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
   let config = workspaceConfig(scenario)
-  var warnings = [String]()
-  config
-    .reviewLegacyKeyboardClaims(layout: scenario == "noLayout" ? nil : layout, registrations: { _ in
-      []
-    }, report: { _, workflow, reason in
-      if workflow != nil { warnings.append(reason) }
-    })
+  let file = ConfigurationFile(configurations: [config])
+  let projection = try file.withholdingIncompleteWorkflows(layout: layout)
+  let encoded = try projection.encoded()
+  let reloaded = try #require(ConfigurationReader.parse(encoded).file)
+  #expect(reloaded.requiresActivationReview)
+  #expect(reloaded.configurations.flatMap(\.groups).flatMap(\.workflows).map(\.id) == ["saved"])
+  #expect(encoded.range(of: Data("legacyPayload".utf8)) == nil)
+  let projected = try #require(reloaded.configurations.first)
+  #expect(try reloaded.withholdingIncompleteWorkflows(layout: layout).encoded() == encoded)
+  func review(_ configuration: ConfigurationDocument.Configuration) -> [String] {
+    var warnings = [String]()
+    configuration.reviewLegacyKeyboardClaims(
+      layout: scenario == "noLayout" ? nil : layout, registrations: { _ in [] },
+      report: { _, workflow, reason in
+        if workflow != nil { warnings.append(reason) }
+      },
+    )
+    return warnings
+  }
+  let warnings = review(config)
+  #expect(review(projected) == warnings)
+  let slot = reloaded.previewMacroSlot(
+    key: "p", modifiers: [.function, .rightCommand], bundleIdentifier: "example.app", layout: layout,
+  )
+  #expect(slot?.claims.contains { $0.workflowID == "toggle" && $0.kind == .workspace } == (scenario != "disabled"))
+  #expect(reloaded.legacyKeyboardRoutes(layout: layout, requireMarker: false)["toggle"] == nil)
   if ["disabled", "noLayout"].contains(scenario) {
     #expect(warnings.isEmpty)
     return
@@ -33,6 +52,28 @@ func `workspace preview preserves physical sides scope mode and exact write orde
   #expect(warnings.contains { $0.contains("Right Command + p") && !$0.contains("Peer") })
   #expect(warnings.contains { $0.contains("Left Command + p") && $0.contains("Peer › Saved") } == ["global", "earlier"]
     .contains(scenario))
+}
+
+@MainActor @Test func `reservations preserve claim order without keeping actions or unsupported activations`() throws {
+  let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+  var config = workspaceConfig("global")
+  let toggle = config.groups[0].workflows[0]
+  let manual = ConfigurationDocument.Workflow(id: "manual", name: "", isEnabled: true, commands: toggle.commands)
+  let peer = config.groups[1].workflows[0]
+  config.groups[0].workflows = [manual, toggle, peer]
+  config.groups.removeLast()
+  var file = ConfigurationFile(configurations: [config])
+  let copy = try file.withholdingIncompleteWorkflows(layout: layout)
+  let group = copy.configurations[0].groups[0]
+  #expect(group.keyboardClaimRows.map(\.id) == ["toggle", "saved"])
+  #expect(group.workflows.map(\.id) == ["saved"])
+  #expect(group.shortcutReservations?.first?.generatedModifiers == [.leftCommand, .rightCommand])
+  #expect(copy.workflowCallTargets(excluding: "other").map(\.id) == ["saved"])
+  file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 4, modifiers: [.control])
+  #expect(throws: ConfigurationWriter.SaveError.unsupportedSource) {
+    try file.withholdingIncompleteWorkflows(layout: layout)
+  }
+  #expect(file.configurations[0].groups[0].workflows.map(\.id) == ["manual", "toggle", "saved"])
 }
 
 private func workspaceConfig(_ scenario: String) -> ConfigurationDocument.Configuration {

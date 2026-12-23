@@ -27,9 +27,12 @@ extension DetailSplit.CommandsSection {
           actions()
         }
         Divider()
-        DetailSplit.CommandDetails(command: command, inputSources: inputSources, standalone: commands.count == 1)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        DetailSplit.CommandDetails(
+          command: command, inputSources: inputSources, standalone: commands.count == 1,
+          manualChain: ConfigurationFile.isPinnedUIChain(commands),
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(\.small)

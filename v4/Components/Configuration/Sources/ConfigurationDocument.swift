@@ -25,8 +25,9 @@ public struct ConfigurationDocument: Sendable {
     public internal(set) var name: String
     public var symbol: String
     public var color: String
-    public let isEnabled: Bool
+    public internal(set) var isEnabled: Bool
     public var workflows: [Workflow]
+    var shortcutReservations: [ShortcutReservation]?
     public var rule: LegacyJSON?
     public var applicationRule: ConfigurationFile.GroupApplicationRule? {
       get { ConfigurationFile.GroupApplicationRule.decode(rule) }
@@ -46,6 +47,8 @@ public struct ConfigurationDocument: Sendable {
     public var name: String
     public var isEnabled: Bool
     public var commands: [CommandRow]
+    public internal(set) var preventsReplay: Bool?
+    public internal(set) var preventsManualExecution: Bool?
     public var execution: String?
     public var trigger: LegacyJSON?
     /// An explicit v4 rule, including exact frontmost rules retained by the v3 importer.

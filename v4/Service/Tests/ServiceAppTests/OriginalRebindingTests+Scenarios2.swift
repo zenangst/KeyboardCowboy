@@ -301,7 +301,7 @@ extension OriginalRebindingTests {
       frontmostApplication: { app },
       hasAccessibility: { true },
       canPost: { true },
-      runSavedSystemAction: { _ in effects += 1; return .invoked },
+      runSavedSystemAction: { _, _ in effects += 1; return .invoked },
       secureInput: { false },
       openEditor: {},
     )

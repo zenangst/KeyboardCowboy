@@ -173,11 +173,11 @@ extension ContextualApplicationRouteTests {
     ]}]}]
     """#
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
-    try await verifyRetiredFocus(url: url)
+    try await verifyRetiredFocus(url: url, tiled: tiled)
   }
 
   private func verifyRetiredFocus(
-    url: URL,
+    url: URL, tiled: Bool,
   ) async throws {
     defer { try? FileManager.default.removeItem(at: url) }
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url).document
@@ -193,7 +193,10 @@ extension ContextualApplicationRouteTests {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let workflow = file.configurations[0].groups[0].workflows[1]
     #expect(workflow.importedKeyboardRoute == nil)
-    let focus = try #require(workflow.commands.first?.editableAppFocus)
+    let focus = ConfigurationDocument.ArchivedAppFocus(
+      bundleIdentifier: "org.example.Terminal", tiling: tiled ? "arrangeQuarters" : nil,
+      createNewWindow: true, hideOtherApps: true, meta: .init(id: "step", name: "Focus"),
+    )
     let key = try #require(KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
       .signature(for: .init(key: "t", modifiers: [.function, .leftCommand])))
     let keys = [ConfigurationFile.ImportedKeyboardRoute.Key(display: "fn @ t", code: key.keyCode, flags: key.flags)]

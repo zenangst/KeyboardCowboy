@@ -93,7 +93,7 @@ struct ServiceInlineShellTests {
         #expect(source.utf8.elementsEqual(Fixture.source.utf8))
         return nil
       }
-    }, runSavedSystemAction: { action in
+    }, runSavedSystemAction: { action, _ in
       effects.append(action.rawValue)
       return .invoked
     }, openEditor: { Issue.record("Unexpected Editor launch") })
@@ -132,7 +132,7 @@ struct ServiceInlineShellTests {
     let runner = ServiceRunner(makeScriptDispatcher: {
       Issue.record("Unexpected script dispatch")
       return Self.shellDispatcher { _ in nil }
-    }, runSavedSystemAction: { _ in
+    }, runSavedSystemAction: { _, _ in
       Issue.record("Unexpected effect before rejecting the child")
       return .invoked
     }, openEditor: { Issue.record("Unexpected Editor launch") })

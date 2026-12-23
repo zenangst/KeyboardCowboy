@@ -150,7 +150,8 @@ private struct LegacyArchive {
     #expect(configuration.userModes?.source == rawModes)
     #expect(workflow.isEnabled && workflow.trigger?.source == rawTrigger)
     #expect(workflow.keyboardShortcuts?.source == rawShortcuts)
-    #expect(workflow.commands.map { $0.legacyPayload?.source } == [rawCommand])
+    #expect(workflow.commands[0].legacyPayload == nil)
+    #expect(workflow.commands[0].editableWindowFocus?.kind == .moveFocusToNextWindowGlobal)
   }
 }
 

@@ -18,7 +18,7 @@ struct RunShortcutEditingTests {
     delay: 20, id: "shortcut", name: "Custom Shortcut", notification: .capsule, variableName: "result",
   )
 
-  @Test func `legacy import pins only unique shortcut names and retains the original command`() async throws {
+  @Test func `native import pins only unique shortcut names and preserves unresolved names`() async throws {
     let first = try #require(UUID(uuidString: Self.selection))
     let second = UUID()
     let rows = [Self.legacyName, "Duplicate", "Missing", second.uuidString].map { identifier in
@@ -46,7 +46,7 @@ struct RunShortcutEditingTests {
       second.uuidString,
     ])
     #expect(commands.first?.editableRunShortcut?.variableName == "result")
-    #expect(commands.first?.legacyPayload?.source.contains(Self.legacyName) == true)
+    #expect(commands.allSatisfy { $0.legacyPayload == nil })
     #expect(try Data(contentsOf: url) == Data(source.utf8))
   }
 

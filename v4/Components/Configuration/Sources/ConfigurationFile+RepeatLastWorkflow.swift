@@ -1,4 +1,17 @@
 import Commands
+import Migration
+
+extension ConfigurationDocument.CommandRow {
+  var isPlainRepeatLast: Bool {
+    guard case let .repeatLastWorkflow(meta) = content, !id.isEmpty, meta.id == id,
+          meta.delay == nil, meta.notification == nil, meta.variableName == nil else { return false }
+
+    if legacyPayload == nil { return kind == "repeatLastWorkflow" }
+    return kind == "builtInCommand" && canRoundTripLegacyPayload("builtInCommand", as: V3RepeatLastCommand.self) {
+      $0.meta.id == id && $0.meta.delay == nil && $0.meta.notification == nil && $0.meta.variableName == nil
+    }
+  }
+}
 
 public extension ConfigurationFile {
   func checkRepeatLastWorkflowEligibility(at address: ConfigurationWriter.WorkflowAddress) throws {

@@ -11,6 +11,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
     @Environment(EditorConfiguration.self) private var configuration
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
+    @State private var saving = false
     @State private var draft: ConfigurationWriter.LegacyImport
     @State private var commandReviews: [Preview.CommandReview]
     @State private var comparison: (id: UUID, projection: String)?
@@ -51,6 +52,10 @@ extension SidebarSplit.ImportLegacyConfiguration {
           "\(preview.runnableWorkflows.count) of \(preview.workflowCount) workflows can run manually after approval.",
         )
         .font(.subheadline.bold())
+        if preview.incompleteWorkflowCount > 0 {
+          Text("Incomplete workflows excluded from native import: \(preview.incompleteWorkflowCount)")
+            .font(.subheadline)
+        }
         Text(
           """
           \(commandReviews.filter { $0.status == .verified }.count) of \(commandReviews.count) commands verified; \
@@ -150,13 +155,15 @@ extension SidebarSplit.ImportLegacyConfiguration {
         }
         .frame(height: 270)
         Divider()
-        Text(
-          """
-          Nothing runs on import. Review supported triggers before activation; unsupported triggers stay inactive. \
-          The v3 file stays unchanged.
-          """,
-        )
-        .foregroundStyle(.secondary)
+        if !preview.isReimport {
+          Text(
+            """
+            Nothing runs on import. Review triggers before activation. Finder will show the recovery folder. \
+            Keep it and its matching .receipt file together to restore the original.
+            """,
+          )
+          .foregroundStyle(.secondary)
+        }
         if let error {
           Text(error).font(.caption).foregroundStyle(.red)
         }
@@ -165,8 +172,11 @@ extension SidebarSplit.ImportLegacyConfiguration {
           Button("Cancel", role: .cancel) { dismiss() }
             .keyboardShortcut(.cancelAction)
           if !preview.isReimport {
-            Button("Import for Review") { save() }
-              .keyboardShortcut(.defaultAction)
+            Button("Import for Review") {
+              saving = true
+              Task { await save() }
+            }
+            .keyboardShortcut(.defaultAction)
           } else {
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
           }
@@ -174,6 +184,8 @@ extension SidebarSplit.ImportLegacyConfiguration {
       }
       .padding(\.sheetInset)
       .frame(width: 550)
+      .disabled(saving)
+      .interactiveDismissDisabled(saving)
     }
 
     private func compare(_ item: Preview.CommandReview) {
@@ -186,9 +198,11 @@ extension SidebarSplit.ImportLegacyConfiguration {
       }
     }
 
-    private func save() {
+    private func save() async {
+      defer { saving = false }
       do {
-        try configuration.importLegacy(draft, approveAll: false)
+        let folder = try await configuration.importLegacy(draft)
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
         dismiss()
       } catch {
         self.error = error.localizedDescription

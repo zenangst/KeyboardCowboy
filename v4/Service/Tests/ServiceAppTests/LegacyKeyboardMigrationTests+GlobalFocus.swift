@@ -124,7 +124,6 @@ extension LegacyKeyboardMigrationTests {
         routes: routes,
         rules: rules,
         root: root,
-        switcher: globalSwitcherPayload,
       ))
     }
     try verifyGlobalMenuPairs(routes: routes, rules: rules, scenario: scenario)
@@ -175,7 +174,6 @@ extension LegacyKeyboardMigrationTests {
     let routes: [String: ConfigurationFile.ImportedKeyboardRoute]
     let rules: [KeyboardTriggers.Rule]
     let root: String
-    let switcher: String
   }
 
   private func verifyGlobalSwitcher(_ context: GlobalSwitcherContext) async throws {
@@ -184,19 +182,19 @@ extension LegacyKeyboardMigrationTests {
     let routes = context.routes
     let rules = context.rules
     let root = context.root
-    let switcher = context.switcher
     let route = try #require(routes["reserved"])
     #expect(route.windowSwitcherDigest != nil && route.dispatchesRepeat == nil)
     #expect(rules.contains { $0.workflowID == "reserved" && $0.requiresOwnedPrefix && !$0.allowRepeat })
-    try await verifySwitcherDispatch(file: file, layout: layout, root: root, switcher: switcher)
+    try await verifySwitcherDispatch(file: file, layout: layout, root: root)
   }
 
   private func verifySwitcherDispatch(
     file: ConfigurationFile,
     layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
     root: String,
-    switcher: String,
   ) async throws {
+    let freshCommand = try #require(file.configurations[0].groups[1].workflows[2].commands.first)
+    #expect(freshCommand.editableKeyboardPanel == .windowSwitcher && freshCommand.legacyPayload == nil)
     var unowned = file
     unowned.configurations[0].groups[1].workflows[0].importedKeyboardRoute = nil
     #expect(unowned.approvedImportedKeyboardRoutes(layout: layout)["reserved"] == nil)
@@ -205,10 +203,12 @@ extension LegacyKeyboardMigrationTests {
       .trigger = .init(#"{"keyboardShortcuts":{"allowRepeat":true,"shortcuts":[\#(root),\#(root)]}}"#)
     #expect(changed.legacyKeyboardRoutes(layout: layout, requireMarker: false)["reserved"] == nil)
     changed = file
-    changed.configurations[0].groups[1].workflows[2].commands[0].legacyPayload = .init(switcher.replacingOccurrences(
-      of: "Choose",
-      with: "Changed",
-    ))
+    var metadata = try #require(freshCommand.content.commandMetadata)
+    metadata.name = "Changed"
+    changed.configurations[0].groups[1].workflows[2].commands[0] = .init(
+      id: freshCommand.id, name: freshCommand.name, isEnabled: true, kind: freshCommand.kind,
+      content: freshCommand.content.replacingMetadata(metadata),
+    )
     #expect(changed.approvedImportedKeyboardRoutes(layout: layout)["reserved"] == nil)
     let app = try injectedKeyboardTarget()
     var presentations = 0
@@ -286,7 +286,10 @@ extension LegacyKeyboardMigrationTests {
     #expect(route.generatedKeyboardSequence?.layoutPlayback?.keys.first?.label == label)
     #expect(file.approvedImportedKeyboardRoutes(layout: us)["play"] == nil)
     let reviewed = file.configurations[0].groups[0].workflows[0]
-    #expect(reviewed.commands.map { $0.legacyPayload?.source } == saved.commands.map { $0.legacyPayload?.source })
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    #expect(try encoder.encode(reviewed.commands) == encoder.encode(saved.commands))
+    #expect(reviewed.commands.allSatisfy { $0.legacyPayload == nil })
     #expect(reviewed.trigger?.source == saved.trigger?.source)
   }
 

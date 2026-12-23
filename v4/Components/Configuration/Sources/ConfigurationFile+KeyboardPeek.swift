@@ -27,11 +27,24 @@ public extension ConfigurationFile {
           let index = Self.uniqueIndex(commandID, in: workflow.commands) else { return nil }
 
     let row = workflow.commands[index]
-    guard row.legacyPayload == nil, row.kind == nil || row.kind == "applicationCommand",
-          row.isEffectivelyEnabled, case let .application(command) = row.content, command.action == .peek
+    guard row.legacyPayload == nil, !row.hasConflictingIdentity, row.kind == nil || row.kind == "applicationCommand",
+          case let .application(command) = row.content, command.action == .peek,
+          Self.isKeyboardPeekTarget(command.application.bundleIdentifier),
+          command.modifiers.isSubset(of: Self.keyboardPeekModifiers)
     else { return nil }
 
-    return keyboardActivations().first { $0.workflowID == address.workflowID }?.peek
+    if row.isEffectivelyEnabled,
+       let active = keyboardActivations().first(where: { $0.workflowID == address.workflowID })?.peek {
+      return active.meta.id == commandID ? active : nil
+    }
+
+    guard row.kind == "applicationCommand", workflowIDCounts[workflow.id] == 1 else { return nil }
+
+    if workflow.trigger != nil { return command }
+    guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
+          workflow.keyboardSequenceActivation == nil, workflow.importedKeyboardRoute == nil else { return nil }
+
+    return command
   }
 
   mutating func setKeyboardPeek(
@@ -85,9 +98,10 @@ public extension ConfigurationFile {
         )
       }
     }
-    guard edited.editableKeyboardPeek(at: address, commandID: commandID ?? command.meta.id) != nil else {
-      throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek
-    }
+    let valid = commandID == nil ? edited.keyboardActivations().contains {
+      $0.workflowID == address.workflowID && $0.peek?.meta.id == command.meta.id
+    } : edited.editableKeyboardPeek(at: address, commandID: command.meta.id) != nil
+    guard valid else { throw ConfigurationWriter.SaveError.unsupportedKeyboardPeek }
 
     edited.requiresActivationReview = true
     self = edited
@@ -98,7 +112,7 @@ public extension ConfigurationDocument.Workflow {
   var needsConsumingPeekShortcut: Bool {
     let enabled = commands.filter(\.isEffectivelyEnabled)
     guard keyboardActivation == nil, enabled.count == 1, let row = enabled.first,
-          row.kind == "applicationCommand", row.legacyPayload != nil,
+          row.kind == "applicationCommand",
           let peek = keyboardPeek else { return false }
 
     // Native Peek does not run through the workflow delay, notification, or output pipeline.

@@ -38,7 +38,12 @@ extension ConfigurationFile {
       self.installedRoots = installedRoots
       self.reservations = reservations
       self.sharedRule = sharedRule
-      counts = file.workflowIDCounts
+      // A withheld peer still participates in the compiler's unique-owner checks, never in workflow lookup.
+      var claimCounts = file.workflowIDCounts
+      for group in configuration.groups {
+        for claim in group.shortcutReservations ?? [] { claimCounts[claim.id, default: 0] += 1 }
+      }
+      counts = claimCounts
       compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
       let selection = configuration.preferredImportedKeyboardGroupIDs ?? []
       let unique = Set(selection)
@@ -144,6 +149,7 @@ extension ConfigurationFile {
     }
 
     var incomingPaths: [KeyboardTriggers.Signature: [IncomingPath]] = [:]
+    var passthroughPaths: [String: [ImportedKeyboardRoute.Key]] = [:]
     var scopedExactReplacements: [String: ImportedKeyboardRoute] = [:]
     var repeatingKeys: [String: ImportedKeyboardRoute] = [:]
     var standalonePlayback: [String: ImportedKeyboardRoute] = [:]

@@ -14,16 +14,7 @@ import WorkflowRuntime
 
 extension LegacyKeyboardMigrationTests {
   @Test(arguments: [
-    "fresh",
-    "opaque",
-    "repeat",
-    "same",
-    "missing",
-    "duplicate",
-    "enabled",
-    "last",
-    "serial",
-    "unknown",
+    "fresh", "opaque", "upgraded", "repeat", "same", "missing", "duplicate", "enabled", "last", "serial", "unknown",
   ])
   func `reviewed mode switch uses session IDs and later untimed owners`(scenario: String) async throws {
     let app = try injectedKeyboardTarget()
@@ -33,17 +24,27 @@ extension LegacyKeyboardMigrationTests {
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
     var file = try #require(try await ConfigurationWriter.prepareLegacyImport(from: url).document.file)
+    if scenario == "fresh" {
+      let commands = file.configurations[0].groups[0].workflows[1].commands
+      #expect(commands[0].editableUserMode?.action == .toggle && commands[0].editableUserMode?.modeID == "a")
+      #expect(commands[1].editableUserMode?.action == .disable && commands[1].editableUserMode?.modeID == "b")
+    }
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    if scenario == "opaque" {
+    if scenario == "opaque" || scenario == "upgraded" {
       let saved = file.configurations[0].groups[0].workflows[1].commands[0]
       file.configurations[0].groups[0].workflows[1].commands[0] = .init(
-        id: saved.id,
-        name: saved.name,
-        isEnabled: true,
-        kind: saved.kind,
-        content: .unsupported,
-        legacyPayload: saved.legacyPayload,
+        id: saved.id, name: saved.name, isEnabled: true, kind: "builtInCommand",
+        content: .unsupported, legacyPayload: .init(modeToggle(scenario)),
       )
+    }
+    if scenario == "upgraded" {
+      let data = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+      file = try #require(ConfigurationReader.parse(data).file)
+      let workflow = file.configurations[0].groups[0].workflows[1]
+      #expect(workflow.commands[0].editableUserMode?.action == .toggle)
+      #expect(workflow.importedKeyboardRoute == nil && file.requiresActivationReview)
+      #expect(!file.executionSupport(for: workflow).isRunnable && !workflow.hasOnlyRepeatableCommands)
+      #expect(try await ConfigurationWriter.prepareNativeUpgrade(data, layout: layout) == data)
     }
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     if scenario == "fresh" { try file.importOriginalKeyboardTriggers(in: "conditional", layout: layout) }
@@ -52,29 +53,29 @@ extension LegacyKeyboardMigrationTests {
       .document
     file = try #require(approved.file)
     let route = file.approvedImportedKeyboardRoutes(layout: layout)["switch"]
-    guard ["fresh", "opaque"].contains(scenario) else {
+    guard ["fresh", "opaque", "upgraded"].contains(scenario) else {
       #expect(route == nil)
       return
     }
 
     try await verifyReviewedModeSwitch(
-      layout: layout,
-      scenario: scenario,
-      app: app,
-      approved: approved,
-      route: route,
+      layout: layout, scenario: scenario, app: app, approved: approved, route: route,
     )
+  }
+
+  private func modeToggle(_ scenario: String) -> String {
+    #"""
+    {"builtInCommand":{"kind":{"userMode":{"action":"toggle","mode":{"id":"a","name":"Old","isEnabled":true}}},\#
+    "meta":{"id":"toggle","enabled":true,"notification":"\#(scenario == "unknown" ? "other" : "capsule")",\#
+    "name":"First"}}}
+    """#
   }
 
   private func modeSwitchSource(
     branch: String,
     scenario: String,
   ) -> String {
-    let action = #"""
-    {"builtInCommand":{"kind":{"userMode":{"action":"toggle","mode":{"id":"a","name":"Old","isEnabled":true}}},\#
-    "meta":{"id":"toggle","enabled":true,"notification":"\#(scenario == "unknown" ? "other" : "capsule")",\#
-    "name":"First"}}}
-    """#
+    let action = modeToggle(scenario)
     let disable = #"""
     {"builtInCommand":{"kind":{"userMode":{"action":"disable","mode":{"id":"\#(scenario == "same" ? "a" : "b")",\#
     "name":"Second","isEnabled":false}}},"meta":{"id":"off","enabled":true,"name":"Off"}}}
@@ -174,8 +175,21 @@ extension LegacyKeyboardMigrationTests {
       #expect(posted == ["first", "second"])
     }
     #expect(events == [.success("First: ✅"), .success("First: ⏸️")])
-    file.configurations[0].groups[0].workflows[1].commands[0].legacyPayload = nil
+    try invalidateModeSwitch(&file, scenario: scenario)
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["switch"] == nil)
+  }
+
+  private func invalidateModeSwitch(_ file: inout ConfigurationFile, scenario: String) throws {
+    if scenario == "opaque" {
+      file.configurations[0].groups[0].workflows[1].commands[0].legacyPayload = nil
+      return
+    }
+    try file.setUserMode(
+      at: .init(configurationID: "c", groupID: "g", workflowID: "switch"),
+      commandID: "toggle", action: .enable, modeID: "a",
+    )
+    #expect(file.requiresActivationReview)
+    file.requiresActivationReview = false
   }
 
   private func sendModeSwitchKeys(
@@ -296,7 +310,7 @@ extension LegacyKeyboardMigrationTests {
     scenario: String,
   ) async throws {
     #expect(runner.legacyUserModes.enabledModes.isEmpty)
-    if scenario == "opaque" {
+    if scenario == "opaque" || scenario == "upgraded" {
       #expect(file.activationReview().keyboardOnlyWorkflows.contains { $0.id == "switch" })
       await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("switch") }
     }

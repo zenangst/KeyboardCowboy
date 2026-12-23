@@ -93,7 +93,7 @@ extension InlineShellApprovalTests {
     #expect(try fixture.review(ConfigurationReader.parse(replacement.encoded())) == nil)
   }
 
-  @Test func `import preserves literal source and payload with independent consent on edit rekey and reimport`(
+  @Test func `native import preserves literal source with independent consent on edit rekey and reimport`(
   ) async throws {
     let fixture = try Fixture()
     let (browse, preview) = try await fixture.previewLegacy()
@@ -103,7 +103,7 @@ extension InlineShellApprovalTests {
     let shell = try #require(row.editableLiteralInlineShell)
     let nonce = try #require(row.inlineShellRevision)
     #expect(Data(shell.source.utf8) == Data(Fixture.source.utf8))
-    #expect(row.legacyPayload?.source == Fixture.legacyPayload)
+    #expect(row.legacyPayload == nil && shell.command.shellExecution == .shell)
     #expect(shell.command.meta.delay == 125)
     #expect(shell.command.meta.variableName == "result")
     let review = try #require(fixture.review(imported))
@@ -114,7 +114,7 @@ extension InlineShellApprovalTests {
     #expect(same.source == imported.source)
     let changed = try await fixture.edit(same, to: "printf 'edited'")
     let changedRow = try #require(changed.file?.workflow(at: Fixture.address).commands.first)
-    #expect(changedRow.legacyPayload?.source == Fixture.legacyPayload)
+    #expect(changedRow.legacyPayload == nil)
     #expect(changedRow.inlineShellRevision != nonce)
     let edited = try #require(fixture.review(changed))
     #expect(InlineShellApproval.approvedSource(for: edited, at: fixture.location) == nil)
@@ -132,7 +132,7 @@ extension InlineShellApprovalTests {
     let copiedRow = try #require(duplicate.document.file?.workflow(at: copyAddress).commands.first)
     #expect(copiedRow.id != changedRow.id)
     #expect(copiedRow.inlineShellRevision != changedRow.inlineShellRevision)
-    #expect(copiedRow.legacyPayload?.source == Fixture.legacyPayload)
+    #expect(copiedRow.legacyPayload == nil)
     let copy = try #require(InlineShellApproval.review(
       in: duplicate.document, at: fixture.location, workflow: copyAddress, commandID: copiedRow.id,
     ))

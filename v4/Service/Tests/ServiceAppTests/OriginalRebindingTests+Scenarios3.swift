@@ -162,9 +162,53 @@ extension OriginalRebindingTests {
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     file = try #require(approved.file)
     let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["w"])
+    #expect((route.dispatchesRepeat == true) == fixed)
+    verifyScopedRouteRemoval(&file, layout: layout, route: route)
+    try verifyGuardedPair(approved, app: app, route: route)
+  }
+
+  @Test(arguments: ["true", "false", "1"])
+  func `only exact scoped pass through protects the terminal without activating its prefix`(
+    pass: String,
+  ) async throws {
+    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let bundle = try #require(app.bundleIdentifier)
+    let output = archivedOutput(#"{"key":"a"}"#, commandMeta: "")
+    let preceding = #"""
+    {"id":"prefix","name":"Prefix","commands":[\#(output)],"trigger":{"keyboardShortcuts":{
+    "passthrough":\#(pass),"allowRepeat":false,"shortcuts":[{"key":"b","modifiers":["^"]},
+    {"key":"g","modifiers":["^"]}]}}},
+    """#
+    let draft = try await fixture(
+      preceding: preceding, rule: #"{"allowedBundleIdentifiers":["\#(bundle)","org.example.Other"]}"#,
+      modifiers: #"["^"]"#,
+    )
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    var file = try #require(draft.document.file)
+    #expect(!file.hasImportedKeyboardRoutes)
+    let proposals = file.legacyKeyboardRoutes(layout: layout, requireMarker: false)
+    if pass != "true" {
+      #expect(proposals["w"] == nil)
+      return
+    }
+    try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
+    let pending = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+    file = try #require(approved.file)
+    let owners = file.approvedImportedKeyboardRoutes(layout: layout)
+    let route = try #require(owners["w"])
+    #expect(owners.count == 1)
+    #expect(!route.matchesScope("org.example.Outside"))
+    try verifyGuardedPair(approved, app: app, route: route)
+    file.configurations[0].groups[0].workflows.removeFirst()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
+  }
+
+  private func verifyGuardedPair(
+    _ approved: ConfigurationDocument, app: NSRunningApplication, route: ConfigurationFile.ImportedKeyboardRoute,
+  ) throws {
     let path = try #require(route.guardedIncomingPaths?.first)
     try #require(path.count == 2)
-    #expect((route.dispatchesRepeat == true) == fixed)
     var tap: MachPortSystem.EventTap.Context?
     let keyboard = KeyboardActivation(makeRemapTap: { signature, handler, disrupted in
       .init(
@@ -187,7 +231,6 @@ extension OriginalRebindingTests {
     try assertForwardedPair(path[0], code: path[0].code, through: context)
     try assertForwardedPair(path[1], code: path[1].code, through: context)
     try assertForwardedPair(path[1], code: #require(route.replacement?.code), through: context)
-    verifyScopedRouteRemoval(&file, layout: layout, route: route)
   }
 
   func verifyScopedRouteRemoval(

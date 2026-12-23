@@ -38,12 +38,7 @@ private let dockFixture = URL(filePath: #filePath)
 
   #expect(metadata.id == "app-windows" && metadata.name == "App Windows" && metadata.isEnabled)
   #expect(metadata.delay == 1 && metadata.variableName == "dockName")
-  #expect(workflow.commands.allSatisfy { $0.kind == "systemCommand" && $0.legacyPayload != nil })
-  #expect(workflow.commands.first?.legacyPayload?.source ==
-    #"""
-    {"systemCommand":{"kind":"applicationWindows","meta":{"id":"app-windows","name":"App Windows","enabled":true,\#
-    "delay":1,"variableName":"dockName"}}}
-    """#)
+  #expect(workflow.commands.allSatisfy { $0.kind == "systemCommand" && $0.legacyPayload == nil })
   #expect(workflow.commands.last?.isEffectivelyEnabled == false)
   #expect(!workflow.hasOnlyRepeatableCommands)
   #expect(!support.supportsKeyboardActivation)

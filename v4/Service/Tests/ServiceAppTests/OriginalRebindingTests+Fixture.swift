@@ -9,6 +9,13 @@ import Testing
 
 @MainActor
 extension OriginalRebindingTests {
+  func archivedOutput(_ output: String, commandMeta: String) -> String {
+    #"""
+    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},\#
+    "meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}
+    """#
+  }
+
   func fixture(
     competingGroup: String = "",
     repeatField: String = #""allowRepeat":false,"#,
@@ -22,10 +29,7 @@ extension OriginalRebindingTests {
     siblingFirst: Bool = false,
   ) async throws -> ConfigurationWriter.LegacyImport {
     let trigger = #"{"keyboardShortcuts":{\#(repeatField)"shortcuts":[{"key":"\#(key)","modifiers":\#(modifiers)}]}}"#
-    let command = #"""
-    {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[\#(output)]}}},\#
-    "meta":{\#(commandMeta)"id":"step","enabled":true,"name":"Replace"}}}
-    """#
+    let command = archivedOutput(output, commandMeta: commandMeta)
     let ruleField = rule.map { #""rule":\#($0),"# } ?? ""
     let commands = sibling.map { siblingFirst ? $0 + "," + command : command + "," + $0 } ?? command
     let source = #"""

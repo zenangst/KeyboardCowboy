@@ -275,7 +275,7 @@ public enum InlineShellApproval {
         ),
       )
     }
-    let policy = policy(for: value)
+    let policy = (row.nativeShell == nil ? "" : "native/") + policy(for: value)
     let includesPolicy = value.isInlineJXA || usesLegacyDirectShell || executableShellArguments != nil
     let digestInput = includesPolicy ? Data((policy + "\0" + source).utf8) : Data(source.utf8)
     return Review(

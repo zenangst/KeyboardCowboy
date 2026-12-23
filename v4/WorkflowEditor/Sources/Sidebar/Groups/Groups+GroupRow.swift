@@ -31,6 +31,12 @@ extension SidebarSplit {
             .minimumScaleFactor(0.75)
             .allowsTightening(true)
             .lineLimit(1)
+          if !group.isEnabled {
+            Text("Disabled")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .fixedSize()
+          }
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

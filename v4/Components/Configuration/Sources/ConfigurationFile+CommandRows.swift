@@ -1,11 +1,21 @@
 import Commands
 import Foundation
+import Migration
 
 public extension ConfigurationDocument.CommandRow {
+  var editableTextInsertion: Command.Text.Insertion? {
+    guard !id.isEmpty, !hasConflictingIdentity, kind == nil || kind == "textCommand",
+          case let .text(command) = content, case let .insertText(insertion) = command.kind else { return nil }
+
+    return insertion
+  }
+
   var editableRunShortcut: Command.Shortcut? {
     guard !id.isEmpty, kind == nil || kind == "runShortcut",
           case let .shortcut(command) = content, command.isValid,
-          canRoundTripLegacyPayload("runShortcut", as: Command.Shortcut.self)
+          canRoundTripLegacyPayload("runShortcut", as: Command.Shortcut.self, accepting: {
+            $0.meta.id == id && $0.isValid
+          })
     else { return nil }
 
     return command
@@ -14,38 +24,29 @@ public extension ConfigurationDocument.CommandRow {
   var editableKeyboardSequence: Command.KeyboardSequence? {
     // Playback is a native v4 command; there is no editable legacy equivalent.
     guard !id.isEmpty, kind == nil || kind == "keyboardSequence",
-          case let .keyboardSequence(command) = content, command.layoutPlayback == nil, command.isValid
+          case let .keyboardSequence(command) = content, command.isValid
     else { return nil }
 
     if let legacyPayload {
       guard kind == "keyboardSequence",
-            let envelope = try? JSONSerialization.jsonObject(with: Data(legacyPayload.source.utf8)) as? [String: Any],
-            let payload = envelope["keyboardCommand"] as? [String: Any],
-            case let .keyboardSequence(original) = ConfigurationReader.parseCommandContent(
-              kind: "keyboardCommand",
-              payload: payload,
-            ),
+            let original = try? V3KeyboardCommand.archivedEditingSequence(legacyPayload.source),
             original.meta == command.meta else { return nil }
     }
 
     return command
   }
 
+  /// An unresolved destination can be repaired; saving a new target still requires a supported path.
   var editableOpenCommand: Command.Open? {
-    guard let command = roundTrippableOpenCommand, command.supportsSavedDestination(variables: []) else { return nil }
-
-    return command
-  }
-
-  internal var roundTrippableOpenCommand: Command.Open? {
-    guard !id.isEmpty, kind == nil || kind == "openCommand",
-          case let .open(command) = content
+    guard !id.isEmpty, !hasConflictingIdentity, kind == nil || kind == "openCommand",
+          case let .open(command) = content, !command.path.isEmpty, !command.path.utf8.contains(0)
     else { return nil }
 
     if let application = command.application, !Command.Open.isBundleIdentifier(application.bundleIdentifier) {
       return nil
     }
-    guard canRoundTripLegacyPayload("openCommand", as: Command.Open.self) else { return nil }
+    guard canRoundTripLegacyPayload("openCommand", as: Command.Open.self, accepting: { $0.meta.id == id })
+    else { return nil }
 
     return command
   }
@@ -65,6 +66,10 @@ public extension ConfigurationDocument.CommandRow {
     return command
   }
 
+  internal func matchesSavedApplication(_ command: Command.Application) -> Bool {
+    canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self, accepting: { $0 == command })
+  }
+
   internal func canRoundTripLegacyPayload<Payload: Codable>(
     _ key: String, as _: Payload.Type, accepting: (Payload) -> Bool = { _ in true },
   ) -> Bool {
@@ -82,6 +87,17 @@ public extension ConfigurationDocument.CommandRow {
 }
 
 extension ConfigurationDocument.Workflow {
+  var hasImportedShortcutSource: Bool {
+    commands.contains { row in
+      if row.legacyPayload != nil { return true }
+      guard trigger != nil, !row.hasConflictingIdentity else { return false }
+
+      return row.editableUserMode != nil || row.isPlainRepeatLast || row.systemAction != nil ||
+        row.editableWindowFocus != nil || row.editableWindowTidy != nil ||
+        row.editableWindowTiling != nil || row.editableWindowManagement != nil
+    }
+  }
+
   var hasExplicitActivation: Bool {
     importedKeyboardRoute != nil || reviewedOriginalKeyCode != nil || keyboardActivation != nil ||
       keyboardModeActivation != nil
@@ -101,6 +117,15 @@ extension ConfigurationDocument.Workflow {
 }
 
 extension ConfigurationDocument.CommandRow {
+  var isNativeKeyboardOutput: Bool {
+    guard kind == "keyboardSequence", legacyPayload == nil, !id.isEmpty,
+          case let .keyboardSequence(sequence) = content else { return false }
+
+    return sequence.meta.id == id && sequence.isValid
+  }
+
+  var isKeyboardClaim: Bool { kind == "keyboardCommand" || isNativeKeyboardOutput }
+
   func duplicate(from workflowID: String, workflowIDs: [String: String] = [:]) throws -> Self {
     // Legacy payloads may contain identities outside the typed command.
     let isLiteralShell = editableLiteralInlineShell != nil
@@ -111,7 +136,7 @@ extension ConfigurationDocument.CommandRow {
     switch content {
     case let .runWorkflow(call) where call.workflowID == workflowID:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
-    case .dock, .showNotificationCenter, .legacyUserMode,
+    case .legacyUserMode, .appFocus,
          .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
     default: break

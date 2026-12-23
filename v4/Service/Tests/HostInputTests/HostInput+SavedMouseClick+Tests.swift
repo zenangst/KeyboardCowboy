@@ -29,6 +29,38 @@ func `saved mouse click requires a hit in the original window`(matchesWindow: Bo
 }
 
 @MainActor
+@Test(arguments: [CGWindowID(42), 41, 0])
+func `saved mouse click verifies an expected window`(
+  expectedWindowID: CGWindowID,
+) async throws {
+  let expectedResult = expectedWindowID == 42
+  var submissions = 0
+  let posted = try await HostInput.postSavedMouseClick(
+    .init(), expectedWindowID: expectedWindowID,
+    focus: .init(isFrontmost: { true }, focusedWindow: { 42 }),
+    resolve: { _ in .zero }, matchesFocusedHit: { _, _ in true },
+    post: { _, _, _, _ in submissions += 1; return true },
+  )
+  #expect(posted == expectedResult)
+  #expect(submissions == (expectedResult ? 1 : 0))
+}
+
+@MainActor
+@Test func `pinned saved mouse click rejects absolute coordinates before posting`() async throws {
+  var submissions = 0
+  let posted = try await HostInput.postSavedMouseClick(
+    .init(kind: .click(.focused(.custom(x: 1, y: 2)))), expectedWindowID: 42,
+    focus: .init(isFrontmost: { true }, focusedWindow: { Issue.record("Unexpected window lookup"); return 42 }),
+    resolve: { _ in Issue.record("Unexpected anchor resolution"); return nil },
+    matchesFocusedHit: { _, _ in Issue.record("Unexpected hit check"); return false },
+    post: { _, _, _, _ in Issue.record("Unexpected relative post"); return false },
+    postAbsolute: { _, _, _ in submissions += 1; return true },
+  )
+  #expect(!posted)
+  #expect(submissions == 0)
+}
+
+@MainActor
 @Test func `saved mouse click stops when the original application leaves during hit verification`() async throws {
   var frontmost = true
   let posted = try await HostInput.postSavedMouseClick(

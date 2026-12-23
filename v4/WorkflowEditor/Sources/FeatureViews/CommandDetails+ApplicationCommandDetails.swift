@@ -25,45 +25,4 @@ extension DetailSplit.CommandDetails {
       }
     }
   }
-
-  func commandDetails(_ command: Command.AppFocus) -> some View {
-    VStack {
-      switch command.target {
-      case .current:
-        Text("Focus Current Application")
-        if command.createNewWindow ?? true {
-          Text("Request a new window")
-        }
-      case .previous:
-        Text("Focus Previous Application")
-      case let .application(bundleIdentifier):
-        Text("Focus \(bundleIdentifier)")
-      }
-      if command.hideOtherApps == true {
-        Text("Hide other apps")
-      }
-      if let tiling = command.tiling {
-        Text("Tiling: \(Text(tiling.title))")
-      }
-    }
-  }
-}
-
-extension Command.AppFocus.Tiling {
-  var title: LocalizedStringKey {
-    switch self {
-    case .fill: "Fill"
-    case .center: "Center"
-    case .arrangeLeftRight: "Arrange Left–Right"
-    case .arrangeRightLeft: "Arrange Right–Left"
-    case .arrangeTopBottom: "Arrange Top–Bottom"
-    case .arrangeBottomTop: "Arrange Bottom–Top"
-    case .arrangeLeftQuarters: "Arrange Left Quarters"
-    case .arrangeRightQuarters: "Arrange Right Quarters"
-    case .arrangeTopQuarters: "Arrange Top Quarters"
-    case .arrangeBottomQuarters: "Arrange Bottom Quarters"
-    case .arrangeQuarters: "Arrange Quarters"
-    case .arrangeDynamicQuarters: "Arrange Dynamic Quarters"
-    }
-  }
 }

@@ -1,15 +1,20 @@
 import Darwin
 import Foundation
+import Migration
 
 public extension ConfigurationWriter {
   struct LegacyImport: Sendable {
     public let document: ConfigurationDocument
-    public let sourceName: String
+    let sourceURL: URL
+    public var sourceName: String { sourceURL.lastPathComponent }
+    /// Exact input for recovery, never the re-encoded preview or part of the saved document.
+    public let originalSource: Data
 
     public var requiresSeparateActivationReview: Bool {
       guard let file = document.file else { return false }
 
-      return file.hasImportedKeyboardRoutes || file.applicationActivation() != nil || !file
+      return !file.incompleteMigrationWorkflowIDs.isEmpty || file.hasImportedKeyboardRoutes ||
+        file.applicationActivation() != nil || !file
         .keyboardSequenceActivations()
         .isEmpty
     }
@@ -22,19 +27,20 @@ public extension ConfigurationWriter {
     let root = try ConfigurationReader.jsonObject(data)
     let groupOnly = ConfigurationReader.isGroupOnly(root)
     var configurations = try ConfigurationReader.parseLegacy(root, source: data, groupOnly: groupOnly).configurations
-    var importer = LegacyImporter(source: LegacyJSONSource(data))
+    let needsCatalog = configurations.lazy.flatMap(\.groups).flatMap(\.workflows).flatMap(\.commands).contains {
+      guard let shortcut = $0.editableRunShortcut else { return false }
+
+      return UUID(uuidString: shortcut.shortcutIdentifier) == nil
+    }
+    let catalog = needsCatalog ? await shortcutCatalog() : []
+    var importer = LegacyImporter(source: LegacyJSONSource(data), shortcuts: .init(catalog: catalog))
     try importer.fill(&configurations, groupOnly: groupOnly)
     var file = ConfigurationFile(configurations: configurations)
-    let needsCatalog = configurations
-      .contains(where: {
-        $0.groups.contains { $0.workflows.contains { $0.commands.contains(where: { $0.legacyShortcutName != nil }) } }
-      })
-    if needsCatalog {
-      await file.migrateLegacyShortcutTargets(using: shortcutCatalog())
-    }
     file.migrateLegacyApplicationTriggers()
     await file.migrateLegacyKeyboardTriggers()
-    return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: url.lastPathComponent)
+    return try LegacyImport(
+      document: ConfigurationReader.parse(file.encoded()), sourceURL: url, originalSource: data,
+    )
   }
 
   /// Publish the completed file only if the destination still does not exist.
@@ -67,6 +73,7 @@ public extension ConfigurationWriter {
 extension ConfigurationWriter {
   private struct LegacyImporter {
     var source: LegacyJSONSource
+    let shortcuts: V3ShortcutCommand
 
     mutating func fill(_ configurations: inout [ConfigurationDocument.Configuration], groupOnly: Bool) throws {
       guard let root = source.root() else { throw SaveError.unsupportedSource }
@@ -125,20 +132,27 @@ extension ConfigurationWriter {
             payload = try ApplicationModifierMigration.archive(original) ?? original
           }
           row.legacyPayload = payload
+          let rows = workflows[index].commands
+          if let native = row.migratedNativeCommand(shortcuts: shortcuts, rows: rows) {
+            workflows[index].commands[command] = native
+            continue
+          }
           let isMode = row.kind == "builtInCommand" && !modeIDs.isEmpty
           if let payload, let shell = ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload) {
             row = .init(
               id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(shell),
               legacyPayload: payload, inlineShellRevision: UUID(),
             )
-          } else if isMode, let payload, let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs) {
+          } else if isMode, let payload, let mode = ConfigurationReader.importedUserMode(payload, modeIDs: modeIDs),
+                    mode.commandMetadata?.id == row.id {
             row = .init(
-              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: mode,
-              legacyPayload: payload,
+              id: row.id, name: row.name, isEnabled: row.isEnabled, kind: "userMode", content: mode,
             )
           }
-          workflows[index].commands[command] = row
+          workflows[index].commands[command] = row.migratedShell ?? row
         }
+        if let buttons = workflows[index].migratedUIElements { workflows[index].commands = buttons }
+        if let template = workflows[index].importingDisabledSelectionTemplate { workflows[index] = template }
       }
     }
 

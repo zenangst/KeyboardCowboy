@@ -1,5 +1,6 @@
 import Commands
 import Foundation
+import Migration
 
 public extension ConfigurationFile {
   static func isValidInlineJXASource(_ source: String) -> Bool {
@@ -46,6 +47,20 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.CommandRow {
+  internal var migratedInlineJXA: Self? {
+    guard case .unsupported = content, let legacyPayload, inlineShellRevision == nil, keyboardScriptDigest == nil
+    else { return nil }
+
+    let bytes = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let script = try? V3AppleScript.inline(bytes, variant: .jxa), script.id == id,
+          script.meta.isEnabled == (isEnabled ?? true) else { return nil }
+
+    return .init(
+      id: id, name: name, isEnabled: isEnabled, kind: kind, content: .script(script), inlineShellRevision: UUID(),
+    )
+  }
+
   var editableInlineJXA: String? {
     guard !id.isEmpty, kind == "scriptCommand", legacyPayload == nil, inlineShellRevision != nil,
           case let .script(script) = content, script.id == id, script.kind == .appleScript(variant: .jxa),

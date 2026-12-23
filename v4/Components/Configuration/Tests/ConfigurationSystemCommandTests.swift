@@ -7,6 +7,41 @@ struct ConfigurationSystemCommandTests {
   private typealias Writer = ConfigurationWriter
   private static let address = EditorFixture.target
 
+  @Test func `Navigation edits preserve identity and request review only for changed settings`() throws {
+    let row = ConfigurationDocument.CommandRow(
+      id: "space", name: "Custom", isEnabled: false, kind: "navigationCommand",
+      content: .navigation(.desktop(2), metadata: .init(delay: 12, id: "space", name: "Custom")),
+    )
+    let snapshot = try EditorFixture.snapshot(chord: .init(keyCode: 12, modifiers: [.control]), commands: [row])
+    var file = try #require(snapshot.file)
+    try file.setNavigation(.desktop(2), at: Self.address, commandID: row.id)
+    #expect(!file.requiresActivationReview)
+    #expect(throws: Writer.SaveError.unsupportedSource) {
+      try file.setNavigation(.moveWindowToDesktop(3), at: Self.address, commandID: row.id)
+    }
+    try file.setNavigation(.desktop(3), at: Self.address, commandID: row.id)
+    #expect(file.requiresActivationReview)
+    let saved = try #require(try ConfigurationReader.parse(file.encoded()).file)
+    let edited = try #require(try saved.workflow(at: Self.address).commands.first)
+    #expect(edited.id == row.id && edited.name == row.name && edited.isEnabled == false)
+    #expect(edited.content.commandMetadata == row.content.commandMetadata)
+    #expect(edited.editableNavigation == .desktop(3))
+  }
+
+  @Test func `Native Dock and Notification Center commands duplicate with new identities`() throws {
+    var file = try #require(try EditorFixture.snapshot(commands: []).file)
+    try file.appendSystemCommand(.dock(.showDesktop), at: Self.address)
+    try file.appendSystemCommand(.showNotificationCenter, at: Self.address)
+    for row in try file.workflow(at: Self.address).commands {
+      try file.duplicateCommand(row.id, at: Self.address)
+    }
+    let rows = try file.workflow(at: Self.address).commands
+    let expected = ["Show Desktop", "Show Desktop", "Show Notification Center", "Show Notification Center"]
+    #expect(rows.map(\.name) == expected)
+    #expect(Set(rows.map(\.id)).count == 4)
+    #expect(rows.allSatisfy { !$0.hasConflictingIdentity })
+  }
+
   @Test(arguments: [false, true])
   func `System commands serialize, resolve, and request review for assigned workflows`(assigned: Bool) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

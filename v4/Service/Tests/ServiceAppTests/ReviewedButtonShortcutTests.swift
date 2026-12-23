@@ -11,16 +11,8 @@ import WorkflowRuntime
 @Test(
   arguments: [false, true],
   [
-    "success",
-    "existing",
-    "menuMiss",
-    "missing",
-    "repeat",
-    "stale",
-    "wrongRole",
-    "focus",
-    "secureBeforeMenu",
-    "secureAfterMenu",
+    "success", "existing", "menuMiss", "missing", "repeat", "stale", "wrongRole", "focus",
+    "secureBeforeMenu", "secureAfterMenu",
   ],
 )
 func `reviewed menu presses only a new attached sheet target`(radio: Bool, scenario: String) async throws {
@@ -40,9 +32,14 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
   let route = try #require(routes["w"])
   #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["w"])
   #expect(route.sheetHandoff?.button.value == "Sample" && route.dispatchesRepeat == nil)
+  #expect(route.sheetHandoff?.button.predicateID == "p")
+  #expect(file.configurations[0].groups[0].workflows[0].commands.allSatisfy { $0.legacyPayload == nil })
   #expect(route.prefixHoldMilliseconds == (radio ? 57 : nil))
   if scenario == "stale" {
-    file.configurations[0].groups[0].workflows[0].commands[1].legacyPayload = nil
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+    try file.setUIElementButton(at: address, commandID: "b", role: radio ? .radioButton : .button,
+                                property: .description, value: "Changed")
+    file.requiresActivationReview = false
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
     return
   }
@@ -169,7 +166,7 @@ func `reviewed menu presses only a new attached sheet target`(radio: Bool, scena
 
 @MainActor
 @Test(arguments: ["success", "missing", "changed", "failed", "concurrent", "repeat", "delay", "stale"])
-func `reviewed serial buttons require both archives and the original window`(scenario: String) async throws {
+func `reviewed serial buttons require both predicates and the original window`(scenario: String) async throws {
   let app = try #require(NSWorkspace.shared.runningApplications.first {
     $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() && $0.bundleIdentifier != nil
   })
@@ -193,10 +190,7 @@ func `reviewed serial buttons require both archives and the original window`(sce
 }
 
 @MainActor private func verifySerialButtons(
-  app: NSRunningApplication,
-  launch: Date,
-  source: String,
-  scenario: String,
+  app: NSRunningApplication, launch: Date, source: String, scenario: String,
 ) async throws {
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
@@ -213,9 +207,14 @@ func `reviewed serial buttons require both archives and the original window`(sce
   file.requiresActivationReview = false
   let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["w"])
   #expect(route.reviewedButton?.meta.delay == 50 && route.followUpButton?.value == "fixture-item")
+  #expect(route.reviewedButton?.predicateID == "p" && route.followUpButton?.predicateID == "q")
   #expect(route.dispatchesRepeat != true)
   if scenario == "stale" {
-    file.configurations[0].groups[0].workflows[0].commands[1].legacyPayload = nil
+    try file.setUIElementButton(
+      at: .init(configurationID: "c", groupID: "g", workflowID: "w"), commandID: "pick",
+      role: .wildcard, property: .identifier, value: "changed",
+    )
+    file.requiresActivationReview = false
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
     return
   }

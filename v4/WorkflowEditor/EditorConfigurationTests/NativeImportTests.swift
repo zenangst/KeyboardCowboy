@@ -1,0 +1,101 @@
+import Configuration
+import Foundation
+import KeyCodeSystem
+import Testing
+@testable import WorkflowEditor
+
+@MainActor
+struct NativeImportTests {
+  private let bytes = Data(#"""
+  [{"id":"config","name":"Fixture","groups":[{"id":"group","name":"Group","workflows":[
+    {"id":"reserved","name":"Retired","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p"}]}},
+     "commands":[{"bundledCommand":{"kind":{"workspace":{"command":{"appToggleModifiers":["r@"]}}},
+       "meta":{"id":"old","name":"Old","enabled":true}}}]},
+    {"id":"peer","name":"Native","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"j","modifiers":["@"]}]}},
+     "commands":[{"windowTilingCommand":{"kind":"fill","meta":{"id":"step","name":"Fill","enabled":true}}}]}
+  ]}]}]
+
+  """#.utf8)
+
+  @Test func `Editor first import rejects stale review then saves a pending native file and recovery`() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+    try location.prepareForObservation()
+    let source = home.appending(path: "v3.json")
+    try bytes.write(to: source)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: source)
+    let editor = EditorConfiguration()
+    let observer = Task { await editor.watchConfiguration(at: location) }
+    defer { observer.cancel() }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while editor.location == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(editor.location?.url == location.url)
+    try (bytes + Data([32])).write(to: source)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) { try await editor.importLegacy(draft) }
+    #expect(!FileManager.default.fileExists(atPath: location.url.path))
+    try bytes.write(to: source)
+    let recovery = try await editor.importLegacy(draft)
+    let saved = try ConfigurationReader.load(from: location.url)
+    #expect(editor.document?.source == saved.source)
+    #expect(editor.canReviewActivation)
+    try check(saved)
+    await #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
+      try await editor.importLegacy(draft)
+    }
+    try await restore(recovery, in: home, expected: bytes)
+    #expect(try Data(contentsOf: source) == bytes)
+    #expect(try Data(contentsOf: location.url) == saved.source)
+  }
+
+  @Test func `existing v4 exports only the reviewed revision and never imports over it`() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+    try location.prepareForObservation()
+    let source = home.appending(path: "v3.json")
+    try bytes.write(to: source)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: source)
+    let edit = try await ConfigurationWriter.prepareEdit(in: draft.document) {
+      $0.configurations[0].groups[0].workflows[1].name = "Daily edit"
+    }
+    try edit.document.source.write(to: location.url)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await ConfigurationWriter.exportNative(draft.document, at: location)
+    }
+    await #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
+      try await ConfigurationWriter.importNative(draft, at: location)
+    }
+    let recovery = try await ConfigurationWriter.exportNative(edit.document, at: location)
+    let saved = try ConfigurationReader.load(from: recovery.appending(path: "workflows.json"))
+    try check(saved)
+    #expect(saved.configurations[0].groups[0].workflows.first?.name == "Daily edit")
+    try await restore(recovery, in: home, expected: edit.document.source)
+    #expect(try Data(contentsOf: location.url) == edit.document.source)
+  }
+
+  private func check(_ saved: ConfigurationDocument) throws {
+    let file = try #require(saved.file)
+    #expect(file.schemaVersion == 2 && file.requiresActivationReview)
+    #expect(file.configurations[0].groups[0].workflows.map(\.id) == ["peer"])
+    #expect(saved.source.range(of: Data("legacyPayload".utf8)) == nil)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
+    let reserved = file.previewMacroSlot(
+      key: "p", modifiers: [.rightCommand], bundleIdentifier: "test.app", layout: layout,
+    )
+    #expect(reserved?.claims.contains { $0.workflowID == "reserved" && $0.kind == .workspace } == true)
+    let peer = file.previewMacroSlot(key: "j", modifiers: [.leftCommand], bundleIdentifier: "test.app", layout: layout)
+    #expect(peer?.claims.map(\.workflowID) == ["peer"])
+  }
+
+  private func restore(_ recovery: URL, in home: URL, expected: Data) async throws {
+    let restored = home.appending(path: "restored")
+    try await ConfigurationWriter.restoreNativeSource(from: recovery, to: restored)
+    #expect(try Data(contentsOf: restored) == expected)
+    try Data().write(to: recovery.appendingPathExtension("receipt"))
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await ConfigurationWriter.restoreNativeSource(from: recovery, to: home.appending(path: "invalid"))
+    }
+  }
+}

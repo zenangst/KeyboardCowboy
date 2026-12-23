@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 extension ConfigurationFile {
   /// Keep archived review data off the route compiler's worker stack.
@@ -316,16 +317,7 @@ extension ConfigurationDocument.Workflow {
 
 private extension ConfigurationDocument.Workflow {
   var singleInput: KeyboardTriggers.SavedShortcut? {
-    guard let data = trigger.map({ Data($0.source.utf8) }),
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let fields = root["keyboardShortcuts"] as? [String: Any], let keys = fields["shortcuts"] as? [[String: Any]],
-          keys.count == 1 else { return nil }
-
-    return try? JSONDecoder().decode(
-      KeyboardTriggers.SavedShortcut.self,
-      from: JSONSerialization.data(withJSONObject: keys[0]),
-    )
+    trigger?.singleShortcut(for: .layoutInspection)
   }
 
   var singleOutput: Command.KeyboardSequence.LayoutPlayback.Key? {
@@ -353,35 +345,41 @@ private extension ConfigurationDocument.Workflow {
 
       copy.trigger = updated
     } else {
-      guard singleOutput?.label == conversion.original, layout.keyCode(for: conversion.original) == nil,
-            let index = commands.firstIndex(where: \.isEffectivelyEnabled), let payload = commands[index].legacyPayload,
-            case let .keyboardSequence(saved) = commands[index].content,
-            let envelope = try? JSONSerialization.jsonObject(with: Data(payload.source.utf8)) as? [String: Any],
-            let original = envelope["keyboardCommand"] as? [String: Any],
-            case let .keyboardSequence(archived) = ConfigurationReader.parseCommandContent(
-              kind: "keyboardCommand",
-              payload: original,
-            ), archived == saved,
-            let updated = conversion.replacingKey(
-              in: payload,
-              path: ["keyboardCommand", "kind", "key", "command", "keyboardShortcuts"],
-            ),
-            let root = try? JSONSerialization.jsonObject(with: Data(updated.source.utf8)) as? [String: Any],
-            let command = root["keyboardCommand"] as? [String: Any] else { return nil }
+      guard let index = commands.firstIndex(where: \.isEffectivelyEnabled),
+            singleOutput?.label == conversion.original, layout.keyCode(for: conversion.original) == nil,
+            let updated = commands[index].translatedOutput(conversion) else { return nil }
 
-      let row = commands[index]
-      copy.commands[index] = .init(
-        id: row.id,
-        name: row.name,
-        isEnabled: row.isEnabled,
-        kind: row.kind,
-        content: ConfigurationReader.parseCommandContent(
-          kind: "keyboardCommand",
-          payload: command,
-        ),
-        legacyPayload: updated,
-      )
+      copy.commands[index] = updated
     }
     return copy
+  }
+}
+
+private extension ConfigurationDocument.CommandRow {
+  func translatedOutput(_ conversion: ConfigurationFile.LayoutConversion) -> Self? {
+    guard case let .keyboardSequence(saved) = content else { return nil }
+
+    if isNativeKeyboardOutput, let playback = saved.layoutPlayback, playback.keys.count == 1 {
+      let key = Command.KeyboardSequence.LayoutPlayback.Key(
+        label: conversion.destination, modifiers: playback.keys[0].modifiers,
+      )
+      let output = Command.KeyboardSequence.LayoutPlayback(keys: [key], iterations: playback.iterations)
+      return .init(
+        id: id, name: name, isEnabled: isEnabled, kind: kind,
+        content: .keyboardSequence(.init(layoutPlayback: output, meta: saved.meta)),
+      )
+    }
+    guard let payload = legacyPayload,
+          (try? V3KeyboardCommand.archivedEditingSequence(payload.source)) == saved,
+          let updated = conversion.replacingKey(in: payload, path: [
+            "keyboardCommand", "kind", "key", "command", "keyboardShortcuts",
+          ]),
+          let updatedSequence = try? V3KeyboardCommand.archivedEditingSequence(updated.source) else { return nil }
+
+    return .init(
+      id: id, name: name, isEnabled: isEnabled, kind: kind,
+      content: .keyboardSequence(updatedSequence),
+      legacyPayload: updated,
+    )
   }
 }

@@ -1,20 +1,22 @@
 import Commands
 import Foundation
+import Migration
 
 extension ConfigurationDocument.Workflow {
   var originalWindowTidy: Command.WindowTidy? {
     guard execution == "serial", legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
-          let archive = row.legacyPayload,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(archive.source.utf8)),
-          row.kind == "bundledCommand", !row.id.isEmpty, case let .windowTidy(command) = row.content,
-          !command.rules.isEmpty, command.rules.allSatisfy(\.isValid), command.meta.id == row.id,
-          command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
-          row.canRoundTripLegacyPayload("bundledCommand", as: LegacyWindowTidy.self, accepting: {
-            switch $0.kind {
-            case let .tidy(saved): saved.rules == command.rules && $0.meta == command.meta
-            }
-          }) else { return nil }
+          row.kind == "bundledCommand", !row.hasConflictingIdentity, !row.id.isEmpty,
+          case let .windowTidy(command) = row.content, command.rules.allSatisfy(\.isValid),
+          !command.rules.isEmpty, command.meta.delay == nil, command.meta.notification == nil,
+          command.meta.variableName == nil else { return nil }
+
+    if row.legacyPayload != nil {
+      guard let saved = row.archivedTidy, saved.rules == command.rules, saved.meta == command.meta,
+            command.planID == nil || command.planID == saved.planID else { return nil }
+    } else if command.planID?.isEmpty != false {
+      return nil
+    }
 
     return command
   }
@@ -37,7 +39,8 @@ public extension ConfigurationFile {
         let row = workflow.commands[index]
         workflow.commands[index] = .init(
           id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
-          content: .windowTidy(.init(rules: rules, meta: previous.meta)), legacyPayload: row.legacyPayload,
+          content: .windowTidy(.init(planID: previous.planID, rules: rules, meta: previous.meta)),
+          legacyPayload: row.legacyPayload,
         )
       } else {
         let name = "Tidy Windows"
@@ -56,23 +59,22 @@ public extension ConfigurationDocument.CommandRow {
   var editableWindowTidy: Command.WindowTidy? {
     guard !id.isEmpty, kind == nil || kind == "bundledCommand",
           case let .windowTidy(command) = content, command.rules.allSatisfy(\.isValid),
-          canRoundTripLegacyPayload("bundledCommand", as: LegacyWindowTidy.self)
+          command.planID?.isEmpty != true, legacyPayload == nil || archivedTidy != nil
     else { return nil }
 
     return command
   }
 }
 
-private struct LegacyWindowTidy: Codable {
-  enum Kind: Codable {
-    struct Tidy: Codable {
-      let id: String
-      let rules: [Command.WindowTidy.Rule]
-    }
+extension ConfigurationDocument.CommandRow {
+  var archivedTidy: Command.WindowTidy? {
+    guard let legacyPayload else { return nil }
 
-    case tidy(command: Tidy)
+    let source = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: source),
+          let envelope = try? JSONSerialization.jsonObject(with: source) as? [String: Any], envelope.count == 1,
+          let fields = envelope["bundledCommand"] as? [String: Any] else { return nil }
+
+    return try? V3WindowTidy.convert(fields)
   }
-
-  let kind: Kind
-  let meta: Command.Metadata
 }

@@ -14,6 +14,7 @@ public extension HostInput {
   static func postKeyboardSequence(
     _ sequence: Command.KeyboardSequence, delivery: KeystrokeDelivery, to application: NSRunningApplication?,
     using poster: MachPortSystem.KeyboardEventPoster, requireOriginalFocus: Bool = false,
+    pinnedLayout: KeyCodeSystem.Layout.ShortcutLookup? = nil,
   ) async throws -> Bool {
     guard sequence.isValid else { throw SequenceFailure.invalidSequence }
 
@@ -28,7 +29,9 @@ public extension HostInput {
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
       try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)
     }
-    let layout = sequence.layoutPlayback == nil ? nil : try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let layout = sequence.layoutPlayback == nil
+      ? nil
+      : try pinnedLayout ?? KeyCodeSystem.Layout.ShortcutLookup.current()
     return try await playKeyboardSequence(
       sequence, lookup: { layout?.keyCode(for: $0.label, expectedFixedCode: $0.expectedKeyCode) },
       layoutIsCurrent: { layout?.isCurrent ?? true }, stillFocused: stillFocused, postPair: postPair,

@@ -56,7 +56,8 @@ extension ConfigurationFile {
     _ workflow: ConfigurationDocument.Workflow, in group: ConfigurationDocument.Group,
   ) -> KeyboardActivation? {
     guard workflow.isEnabled, let code = workflow.reviewedOriginalKeyCode, code < 128, !workflow.id.isEmpty,
-          workflow.commands.count == 1, workflow.commands.first?.legacyPayload != nil,
+          workflow.commands.count == 1, workflow.commands.first?.legacyPayload != nil ||
+          workflow.commands.first?.kind == "applicationCommand" || workflow.commands.first?.isPlainRepeatLast == true,
           let trigger = object(workflow.trigger)?["keyboardShortcuts"] as? [String: Any],
           Set(trigger.keys) == ["allowRepeat", "shortcuts"], trigger["allowRepeat"] as? Bool == false,
           let shortcuts = trigger["shortcuts"] as? [[String: Any]], shortcuts.count == 1,
@@ -100,14 +101,14 @@ public extension ConfigurationDocument.Workflow {
   var reviewedOriginalOpen: (url: URL, command: Command.Application)? {
     let enabled = commands.filter(\.isEffectivelyEnabled)
     guard enabled.count == 1, let row = enabled.first, case let .application(command) = row.content,
-          command.action == .open, command.modifiers.isEmpty, let source = row.legacyPayload?.source,
-          let envelope = (try? JSONSerialization.jsonObject(with: Data(source.utf8))) as? [String: Any],
-          let raw = envelope["applicationCommand"] as? [String: Any], raw["action"] as? String == "open",
-          raw["modifiers"] == nil || (raw["modifiers"] as? [String]) == [],
-          let target = raw["application"] as? [String: Any],
-          let path = target["path"] as? String, path.hasPrefix("/"), path == command.application.path,
-          let id = target["bundleIdentifier"] as? String, id == command.application.bundleIdentifier,
-          id != "com.zenangst.Keyboard-Cowboy" else { return nil }
+          row.kind == "applicationCommand", command.meta.id == row.id,
+          command.action == .open, command.modifiers.isEmpty,
+          row.matchesSavedApplication(command)
+    else { return nil }
+
+    let path = command.application.path
+    let id = command.application.bundleIdentifier
+    guard path.hasPrefix("/"), id != "com.zenangst.Keyboard-Cowboy" else { return nil }
 
     let url = URL(fileURLWithPath: path)
     guard url.pathExtension == "app", let bundle = Bundle(url: url), bundle.bundleIdentifier == id,

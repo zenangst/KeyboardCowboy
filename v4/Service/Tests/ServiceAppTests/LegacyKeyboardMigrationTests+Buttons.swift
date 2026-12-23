@@ -118,6 +118,10 @@ extension LegacyKeyboardMigrationTests {
     #expect(routes["static"]?.reviewedButton?.role == .staticText)
     #expect(routes["wildcard"]?.reviewedButton?.role == .wildcard)
     #expect(routes["radio"]?.reviewedButton?.role == .radioButton)
+    #expect(routes["button"]?.reviewedButton?.role == .menuButton)
+    #expect(routes.values.allSatisfy { $0.reviewedButton?.predicateID == "p" })
+    let bare = try #require(file.configurations[0].groups[0].workflows.last?.commands.first)
+    #expect(bare.editableUIElementButton?.predicateID == "p" && bare.legacyPayload == nil)
     let key = try #require(routes["button"]?.keys.first)
     file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(button.replacingOccurrences(
       of: "Fixture",

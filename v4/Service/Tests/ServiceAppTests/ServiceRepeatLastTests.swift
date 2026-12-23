@@ -33,10 +33,16 @@ struct ServiceRepeatLastTests {
     }.document
     var opened: [String] = []
     let app = RepeatTestApplication()
+    var inventory = ModeLaunchHost.native()
+    inventory.registrations = { id in
+      guard let name = ["first", "second"].first(where: { id == "org.example.\($0)" }) else { return [] }
+
+      return ModeLaunchHost.installedFixture(id, path: "/Fixtures/\(name).app").registrations(id)
+    }
     let runner = ServiceRunner(frontmostApplication: { app }, runApplication: { _, bundle, _ in
       opened.append(bundle)
       return true
-    }, openEditor: { Issue.record("Unexpected editor launch") })
+    }, modeHost: inventory, openEditor: { Issue.record("Unexpected editor launch") })
     defer { runner.stop() }
     try await runner.loadConfiguration(ConfigurationWriter.prepareActivationApproval(in: document).document)
     let pid = app.processIdentifier
@@ -54,6 +60,8 @@ struct ServiceRepeatLastTests {
       .appending(path: "../../../Scripts/Fixtures/LegacyRepeatLastWorkflow.json")
       .standardizedFileURL
     let pending = try await ConfigurationWriter.prepareLegacyImport(from: fixture).document
+    let row = try #require(pending.configurations[0].groups[0].workflows[0].commands.first)
+    #expect(row.kind == "repeatLastWorkflow" && row.legacyPayload == nil)
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
     return try await ConfigurationWriter.prepareEdit(in: approved) { file in
       file.configurations[0].groups[0].workflows[0].keyboardActivation = .init(keyCode: 1, modifiers: [.control])

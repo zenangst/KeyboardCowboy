@@ -1,6 +1,5 @@
 import Commands
 import Foundation
-import WorkspacesFeature
 
 public extension ConfigurationDocument {
   struct CommandRow: Codable, Identifiable, Sendable {
@@ -14,6 +13,8 @@ public extension ConfigurationDocument {
     public var migrationReview: MigrationReview?
     /// Identity of this shell or JXA source revision; this is not consent.
     public internal(set) var inlineShellRevision: UUID?
+    /// Pins a saved keyboard proposal to its script. This is not an execution grant.
+    var keyboardScriptDigest: Data?
 
     public enum DockAction: String, Codable, Sendable {
       case applicationWindows
@@ -21,8 +22,12 @@ public extension ConfigurationDocument {
       case showDesktop
     }
 
-    public enum LegacyUserModeAction: String, Codable, Sendable {
+    public enum UserModeAction: String, CaseIterable, Codable, Sendable {
       case enable, disable, toggle
+    }
+
+    public enum KeyboardPanelAction: String, CaseIterable, Codable, Sendable {
+      case recordMacro, removeMacro, windowSwitcher
     }
 
     public enum NavigationAction: Codable, Equatable, Sendable {
@@ -56,11 +61,11 @@ public extension ConfigurationDocument {
       case keyboardSequence(Command.KeyboardSequence)
       case open(Command.Open)
       case application(Command.Application)
-      case appFocus(Command.AppFocus)
-      // Keep existing v4 files decodable even though Workspace steps no longer run.
-      case workspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
+      // Archive-only cases for existing v4 files. New imports retain the original payload as unsupported.
+      case appFocus(ArchivedAppFocus)
+      case workspace(ArchivedWorkspace, metadata: Command.Metadata)
       case assignWorkspace(workspaceID: String, metadata: Command.Metadata)
-      case moveWorkspace(Workspaces.SavedWorkspace, metadata: Command.Metadata)
+      case moveWorkspace(ArchivedWorkspace, metadata: Command.Metadata)
       case previousWorkspace(Command.Metadata)
       case text(Command.Text)
       case shortcut(Command.Shortcut)
@@ -68,8 +73,11 @@ public extension ConfigurationDocument {
       case mouse(Command.Mouse)
       case menuBar(Command.MenuBar)
       case uiElement(Command.UIElement)
+      case buttonPredicate(Command.UIElement.ButtonPredicate, ids: [String], metadata: Command.Metadata)
       case activateLastApplication(Command.Metadata)
-      case legacyUserMode(LegacyUserModeAction, modeID: String, metadata: Command.Metadata)
+      case keyboardPanel(KeyboardPanelAction, macroID: String?, metadata: Command.Metadata)
+      case userMode(UserModeAction, modeID: String, metadata: Command.Metadata)
+      case legacyUserMode(UserModeAction, modeID: String, metadata: Command.Metadata)
       case repeatLastWorkflow(Command.Metadata)
       case runWorkflow(Command.WorkflowCall)
       case unsupported
@@ -126,6 +134,7 @@ public extension ConfigurationDocument.CommandRow {
     legacyPayload = try fields.decodeIfPresent(LegacyJSON.self, forKey: .legacyPayload)
     migrationReview = try fields.decodeIfPresent(MigrationReview.self, forKey: .migrationReview)
     inlineShellRevision = try fields.decodeIfPresent(UUID.self, forKey: .inlineShellRevision)
+    keyboardScriptDigest = try fields.decodeIfPresent(Data.self, forKey: .keyboardScriptDigest)
     do {
       content = try fields.decode(Content.self, forKey: .content)
     } catch is DecodingError where fields.contains(.content) {

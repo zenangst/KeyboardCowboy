@@ -553,30 +553,16 @@ read-only. Pointer fallback, element capture, nested workflow calls to a
 UI Element workflow, automatic triggers, and direct `kc` commands are not
 supported.
 
-### Saved App Focus
+### Retired App Focus and Workspace commands
 
-An imported v3 App Focus step can focus an app by exact bundle ID, the
-current app (`*.*.current`), or the previous distinct app observed since
-the Service started (`*.*.previous`). With no previous app, the step is a
-no-op. It opens the target if it has no eligible on-screen windows.
-Current App also requests reopening by default unless the saved
-`createNewWindow` option is `false`; the app decides whether to make a
-window. Optional tiling uses the app's native Window menu and requires
-Accessibility. Multi-window layouts use the eligible window count, with
-the legacy fallbacks to simpler layouts when there are too few windows.
-**Hide Other Apps** hides eligible apps with visible windows on the target's
-display, without hiding the target. It stops hiding more apps if the target
-loses focus. As in v3, App Focus skips both hiding and tiling when AeroSpace
-is running. App Focus is manual-only and does not retarget later keyboard
-or text steps.
+App Focus, Workspace, Previous Workspace, Assign to Workspace and Move to
+Workspace are preserved for recovery only. They cannot be edited or run.
+An enabled retired step blocks its workflow. Remove or disable the step
+before running the workflow. Import does not substitute new commands.
 
 ## Spaces (macOS 27)
 
-v4 uses macOS Spaces for desktop switching. Legacy Workspace, Previous
-Workspace, Assign to Workspace, and Move to Workspace steps are retained
-as unsupported; they are not converted into Space commands. Workflows
-with an enabled unsupported step cannot run until that step is removed
-or disabled.
+v4 uses macOS Spaces for desktop switching.
 
 ```sh
 kc command run space.next

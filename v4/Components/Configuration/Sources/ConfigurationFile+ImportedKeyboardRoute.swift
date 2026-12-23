@@ -36,6 +36,7 @@ public extension ConfigurationFile {
     public internal(set) var generatedKeyboardSequence: Command.KeyboardSequence?
     public internal(set) var reviewedButton: Command.UIElement?
     public internal(set) var buttonPredicate: Command.UIElement.ButtonPredicate?
+    var buttonPredicateDigest: Data?
     /// Keep the two commands out of each inline route copy on the compiler's worker stack.
     public final class SheetHandoff: Codable, Equatable, Sendable {
       public let menu: Command.MenuBar
@@ -143,7 +144,7 @@ public extension ConfigurationFile {
     public internal(set) var searchFieldText: String?
     public internal(set) var reopenPath: String?
     /// Retained for round-tripping old review markers; never projected for execution.
-    public internal(set) var appFocus: Command.AppFocus?
+    public internal(set) var appFocus: ConfigurationDocument.ArchivedAppFocus?
     public internal(set) var systemAction: String?
     public var peeksLastApplication: Bool { systemAction == "activateLastApplication" }
     public internal(set) var overridesFunctionPrefix: Bool?

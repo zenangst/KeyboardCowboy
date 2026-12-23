@@ -1,6 +1,7 @@
 import Commands
 @testable import Configuration
 import Foundation
+import KeyCodeSystem
 import Testing
 
 let manualActionsFixture = URL(filePath: #filePath)
@@ -12,13 +13,16 @@ let manualActionsFixture = URL(filePath: #filePath)
 func `archived exact UI Element becomes manual-only without changing its saved row`(sameEnabled: Bool) async throws {
   let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: path) }
-  let source = #"""
-  [{"id":"config","name":"Example","groups":[{"id":"group","name":"Group","workflows":[{
-    "id":"workflow","name":"Target","commands":[{"uiElementCommand":{
+  let payload = #"""
+    {"uiElementCommand":{
       "meta":{"id":"button","name":"Select","enabled":true},
       "predicates":[{"id":"predicate","kind":"*","compare":{"equals":{}},"properties":["description"],\#
   "value":"Fixture"}]
-    }}]
+    }}
+  """#
+  let source = #"""
+  [{"id":"config","name":"Example","groups":[{"id":"group","name":"Group","workflows":[{
+    "id":"workflow","name":"Target","commands":[\#(payload)]
   }]}]}]
   """#
   try Data(source.utf8).write(to: path)
@@ -26,21 +30,29 @@ func `archived exact UI Element becomes manual-only without changing its saved r
   let row = file.configurations[0].groups[0].workflows[0].commands[0]
   file.configurations[0].groups[0].workflows[0].commands[0] = .init(
     id: row.id, name: row.name, isEnabled: sameEnabled, kind: row.kind, content: .unsupported,
-    legacyPayload: row.legacyPayload,
+    legacyPayload: .init(payload),
   )
   let opaque = try JSONEncoder().encode(file)
   let restored = try ConfigurationReader.parse(opaque)
   let workflow = try #require(restored.configurations.first?.groups.first?.workflows.first)
   #expect(restored.source == opaque)
-  #expect(workflow.commands[0].legacyPayload?.source == row.legacyPayload?.source)
+  #expect(workflow.commands[0].legacyPayload?.source == payload)
   #expect(workflow.commands[0].isEnabled == sameEnabled)
   #expect(restored.file?.keyboardActivations().isEmpty == true)
+  let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(opaque, layout: layout)
+  let stored = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
+  let migrated = stored.configurations[0].groups[0].workflows[0].commands[0]
+  #expect((migrated.legacyPayload == nil) == sameEnabled)
+  #expect(migrated.editableUIElementButton?.predicateID == (sameEnabled ? "predicate" : nil))
   if sameEnabled {
-    guard case let .uiElement(expected) = row.content, case let .uiElement(actual) = workflow.commands[0].content else {
+    guard case var .uiElement(expected) = row.content, case let .uiElement(actual) = workflow.commands[0].content else {
       Issue.record("Expected the archived UI Element to be restored")
       return
     }
 
+    #expect(expected.predicateID == "predicate" && row.legacyPayload == nil)
+    expected.predicateID = nil
     #expect(actual == expected)
   } else {
     guard case .unsupported = workflow.commands[0].content
@@ -77,7 +89,8 @@ func `archived exact UI Element becomes manual-only without changing its saved r
   #expect(menu.tokens == [.menuItem(name: "File"), .menuItems(name: "New Window", fallbackName: "New")])
   #expect(lastApp.id == "last-app" && lastApp.delay == 10)
   #expect(button.property == .title && button.value == "Continue" && button.id == "ui-element")
-  #expect(workflows.allSatisfy { $0.commands[0].legacyPayload != nil })
+  #expect(workflows.filter { $0.commands[0].legacyPayload == nil }.map(\.id) ==
+    ["saved-mouse", "saved-menu", "saved-last-app", "saved-ui-element"])
 
   for index in workflows.indices {
     file.configurations[0].groups[0].workflows[index].applicationActivationBundleID = "com.example.fixture"
@@ -122,7 +135,8 @@ func `legacy relative mouse clicks round trip as manual actions`(kind: String) a
   default: Issue.record("Expected a center anchor")
   }
   #expect(command.meta.variableName == "clicked")
-  #expect(workflow.commands.first?.legacyPayload?.source.contains("\"\(kind)\"") == true)
+  #expect(workflow.commands.first?.legacyPayload == nil)
+  #expect(workflow.commands.first?.editableMouseClick == command)
   #expect(workflow.hasOnlyRepeatableCommands == (kind == "click"))
   #expect(file.activationReview().runnableWorkflows.contains { $0.id == workflow.id })
   #expect(support.editorRunBlocker == .requiresExternalContext)
@@ -130,15 +144,26 @@ func `legacy relative mouse clicks round trip as manual actions`(kind: String) a
   #expect(file.keyboardActivations().isEmpty)
 }
 
+@Test func `unrepresented mouse options stay archived without enabling the workflow`() async throws {
+  let option = #""future": 123456789012345678901234567890"#
+  let source = try String(contentsOf: manualActionsFixture, encoding: .utf8)
+    .replacingOccurrences(of: #""mouseCommand": {"#, with: #""mouseCommand": {\#(option),"#)
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+
+  let pending = try await ConfigurationWriter.prepareLegacyImport(from: url).document
+  let workflow = pending.configurations[0].groups[0].workflows[0]
+  #expect(workflow.commands[0].legacyPayload?.source.contains(option) == true)
+  #expect(workflow.commands[0].editableMouseClick == nil)
+  #expect(!workflow.executionSupport.isRunnable)
+}
+
 @Test(arguments: ["click", "rightClick", "doubleClick"])
 func `legacy absolute mouse clicks import as read-only manual actions`(kind: String) async throws {
   let source = try String(contentsOf: manualActionsFixture, encoding: .utf8)
     .replacingOccurrences(of: #""click""#, with: "\"\(kind)\"")
     .replacingOccurrences(of: #""center": {}"#, with: #""custom": {"x": -50, "y": 60}"#)
-    .replacingOccurrences(
-      of: #""mouseCommand": {"#,
-      with: #""mouseCommand": {"future": 123456789012345678901234567890,"#,
-    )
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try Data(source.utf8).write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -167,7 +192,7 @@ func `legacy absolute mouse clicks import as read-only manual actions`(kind: Str
   }
   #expect(saved == command)
   #expect(command.meta.variableName == "clicked")
-  #expect(row.legacyPayload?.source.contains(#""future": 123456789012345678901234567890"#) == true)
+  #expect(row.legacyPayload?.source.contains(#""custom": {"x": -50, "y": 60}"#) == true)
   #expect(row.legacyPayload?.source == pending.configurations[0].groups[0].workflows[0].commands[0].legacyPayload?
     .source)
   #expect(row.editableMouseClick == nil)

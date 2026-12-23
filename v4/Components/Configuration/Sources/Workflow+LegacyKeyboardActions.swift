@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
+import Migration
 
 public extension ConfigurationDocument.Workflow {
   var originalTextDigest: Data? { textDigest(allowDelay: false) }
@@ -53,8 +54,9 @@ public extension ConfigurationDocument.Workflow {
     guard part.originalReplacement(layout: layout, allowFixed: true)?.code == UInt16(kVK_Return) else { return nil }
 
     part.commands = [commands[0]]
-    guard part.originalTextDigest != nil, let first = commands[0].legacyPayload, let last = commands[1].legacyPayload,
-          let bytes = try? JSONEncoder().encode([id, first.source, last.source]) else { return nil }
+    guard part.originalTextDigest != nil, let first = commands[0].keyboardReviewSource,
+          let last = commands[1].keyboardReviewSource,
+          let bytes = try? JSONEncoder().encode([id, first, last]) else { return nil }
 
     return .init(digest: Data(SHA256.hash(data: bytes)), text: text)
   }
@@ -69,10 +71,12 @@ public extension ConfigurationDocument.Workflow {
           text.meta.delay.map({ allowDelay && (0 ... 500).contains($0) }) ?? true,
           text.meta.variableName == nil, text.meta.id == row.id,
           selectionOnly ? text.input == "$SELECTED_TEXT" : Command.ContextVariable.referenced(in: text.input).isEmpty,
-          let source = row.legacyPayload?.source, row.canRoundTripLegacyPayload("textCommand", as: Command.Text.self),
-          let archived = try? JSONDecoder().decode([String: Command.Text].self, from: Data(source.utf8))["textCommand"],
-          archived == command, case let .insertText(original) = archived.kind,
-          original.input.utf8.elementsEqual(text.input.utf8),
+          let source = row.keyboardReviewSource,
+          row.canRoundTripLegacyPayload("textCommand", as: Command.Text.self, accepting: { archived in
+            guard archived == command, case let .insertText(original) = archived.kind else { return false }
+
+            return original.input.utf8.elementsEqual(text.input.utf8)
+          }),
           case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }
 
     return Data(SHA256.hash(data: Data(source.utf8)))
@@ -82,7 +86,7 @@ public extension ConfigurationDocument.Workflow {
   var originalNotifiedMenu: (menu: Command.MenuBar, digest: Data)? {
     let rows = commands.filter(\.isEffectivelyEnabled)
     guard execution == "serial", rows.count == 2, rows[0].id != rows[1].id,
-          let first = rows[0].legacyPayload, let second = rows[1].legacyPayload,
+          let first = rows[0].keyboardReviewSource, let second = rows[1].keyboardReviewSource,
           let script = rows[1].editableLiteralInlineShell, script.command.meta.notification != nil,
           !script.command.meta.name.isEmpty,
           script.command.meta.variableName == nil, script.command.meta.delay == nil,
@@ -94,11 +98,11 @@ public extension ConfigurationDocument.Workflow {
 
     var part = self
     part.commands = [rows[1]]
-    guard part.isArchivedInlineShell else { return nil }
+    guard part.hasPinnedInlineShell else { return nil }
 
     part.commands = [rows[0]]
     guard var menu = part.originalMenuBar, menu.meta.id == rows[0].id, menu.meta.notification == nil,
-          menu.namedPath != nil, let data = try? JSONEncoder().encode([first.source, second.source]) else { return nil }
+          menu.namedPath != nil, let data = try? JSONEncoder().encode([first, second]) else { return nil }
 
     menu.meta = script.command.meta
     menu.meta.name += " " + literal
@@ -116,44 +120,26 @@ public extension ConfigurationDocument.Workflow {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           enabled.count == 1, let row = enabled.first, let command = row.editableMenuBarCommand,
-          command.application == nil,
-          command.meta.variableName == nil, let payload = row.legacyPayload,
-          let original = try? JSONDecoder().decode([String: Command.MenuBar].self, from: Data(payload.source.utf8)),
-          original["menuBarCommand"] == command, case let .steps(steps) = executionSupport, steps.count == 1
+          !row.hasConflictingIdentity, command.application == nil, command.meta.variableName == nil,
+          case let .steps(steps) = executionSupport, steps.count == 1
     else { return nil }
 
+    if let payload = row.legacyPayload {
+      guard let original = try? JSONDecoder().decode([String: Command.MenuBar].self, from: Data(payload.source.utf8)),
+            original["menuBarCommand"] == command else { return nil }
+    }
     return command
   }
 
   var originalSystemAction: (kind: String, meta: Command.Metadata)? {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          commands.count == 1, let row = commands.first, row.kind == "systemCommand", row.isEffectivelyEnabled,
-          let source = row.legacyPayload?.source else { return nil }
-
-    let action: String
-    let metadata: Command.Metadata
-    switch row.content {
-    case let .dock(kind, meta): (action, metadata) = (kind.rawValue, meta)
-    case let .showNotificationCenter(meta): (action, metadata) = ("showNotificationCenter", meta)
-    case let .windowSystem(command): (action, metadata) = (command.kind.rawValue, command.meta)
-    case let .activateLastApplication(meta) where !row.id.isEmpty && row.id == meta.id: (action, metadata) = (
-        "activateLastApplication",
-        meta,
-      )
-    default: return nil
-    }
-    let data = Data(source.utf8)
-    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: data),
-          let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], envelope.count == 1,
-          let fields = envelope["systemCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
-          fields["kind"] as? String == action, let meta = fields["meta"] as? [String: Any],
-          Set(meta.keys).isSubset(of: ["id", "name", "enabled"]),
-          let original = try? JSONDecoder().decode(
-            Command.Metadata.self,
-            from: JSONSerialization.data(withJSONObject: meta),
-          ),
-          original == metadata, original.isEnabled else { return nil }
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled,
+          let action = row.systemAction, let metadata = row.content.commandMetadata,
+          metadata.delay == nil, metadata.notification == nil, metadata.variableName == nil,
+          row.canRoundTripLegacyPayload("systemCommand", as: V3SystemCommand.self, accepting: {
+            $0.kind == action && $0.meta == metadata
+          }) else { return nil }
 
     return (action, metadata)
   }
@@ -171,14 +157,10 @@ public extension ConfigurationDocument.Workflow {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "applicationCommand",
-          row.legacyPayload != nil, case let .application(command) = row.content,
+          case let .application(command) = row.content, command.meta.id == row.id,
           command.action == .hide, command.supportsManualExecution, command.modifiers.isEmpty,
           command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
-          row.canRoundTripLegacyPayload(
-            "applicationCommand",
-            as: Command.Application.self,
-            accepting: { $0 == command },
-          ),
+          row.matchesSavedApplication(command),
           command.application.path.hasPrefix("/"),
           ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
           Bundle(path: command.application.path)?.bundleIdentifier == command.application.bundleIdentifier
@@ -192,12 +174,11 @@ public extension ConfigurationDocument.Workflow {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           enabled.count == 1, let row = enabled.first, let command = row.editableOpenAppCommand,
-          command.modifiers == [.switchSpace], let payload = row.legacyPayload,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
-          let archived = try? JSONDecoder()
-            .decode([String: Command.Application].self, from: Data(payload.source.utf8))["applicationCommand"],
-          archived.action == .open || archived.action == .peek, archived.modifiers.isEmpty,
-          archived.application == command.application, archived.meta == command.meta,
+          command.modifiers == [.switchSpace], row.kind == "applicationCommand", command.meta.id == row.id,
+          row.canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self, accepting: {
+            ($0.action == .open || $0.action == .peek) && $0.modifiers.isEmpty &&
+              $0.application == command.application && $0.meta == command.meta
+          }),
           command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
           case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }
 
@@ -234,7 +215,7 @@ public extension ConfigurationDocument.Workflow {
 
     switch steps[0] {
     case .navigation, .dismissNotification, .openNotification, .openNotificationDetails: return true
-    case let .windowFocus(kind, _): return !kind.isStageCycle
+    case let .windowFocus(kind, _): return !kind.isStageCycle && importedOriginalWindowFocus == nil
     default: return false
     }
   }
@@ -248,14 +229,13 @@ public extension ConfigurationDocument.Workflow {
     return command
   }
 
-  internal var archivedLiteralOpen: Command.Open? {
+  internal var savedLiteralOpen: Command.Open? {
     let enabled = commands.filter(\.isEffectivelyEnabled)
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
           enabled.count == 1, let row = enabled.first, let command = row.editableOpenCommand,
-          let payload = row.legacyPayload, row.kind == "openCommand",
+          !row.hasConflictingIdentity, row.kind == "openCommand",
           row.canRoundTripLegacyPayload("openCommand", as: Command.Open.self, accepting: { $0 == command }),
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: Data(payload.source.utf8)),
           command.meta.delay == nil, command.meta.variableName == nil,
           command.reuseBrowserTab == nil, Command.ContextVariable.referenced(in: command.path).isEmpty,
           case let .steps(steps) = executionSupport, steps.count == 1,
@@ -265,7 +245,7 @@ public extension ConfigurationDocument.Workflow {
   }
 
   var originalOpenDestination: Command.Open? {
-    guard let command = archivedLiteralOpen, let url = command.literalURL else { return nil }
+    guard let command = savedLiteralOpen, let url = command.literalURL else { return nil }
 
     if let app = command.application {
       guard app.path.hasPrefix("/"), let bundle = Bundle(path: app.path),
@@ -308,10 +288,11 @@ public extension ConfigurationDocument.Workflow {
   var importedOriginalWindowFocus: Command.WindowFocus? {
     guard legacyFields == nil, metadata == nil, keyboardShortcuts == nil,
           execution == nil || execution == "serial" || execution == "concurrent",
-          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, let payload = row.legacyPayload,
-          let focus = row.editableWindowFocus, focus.meta.isEnabled,
-          let archived = try? JSONDecoder().decode([String: Command.WindowFocus].self, from: Data(payload.source.utf8)),
-          archived["windowFocusCommand"] == focus,
+          commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "windowFocusCommand",
+          case let .windowFocus(focus) = row.content, focus.meta.isEnabled, focus.meta.id == row.id, !row.id.isEmpty,
+          row.canRoundTripLegacyPayload("windowFocusCommand", as: Command.WindowFocus.self, accepting: {
+            $0 == focus
+          }),
           focus.meta.delay == nil, focus.meta.notification == nil, focus.meta.variableName == nil else { return nil }
 
     switch focus.kind {
@@ -319,7 +300,10 @@ public extension ConfigurationDocument.Workflow {
          .moveFocusToNextWindowDownwards, .moveFocusToNextWindowInStack, .moveFocusToPreviousWindowInStack:
       // The native directional selector has extra display fallbacks; stack is v4-only.
       return nil
-    default: return focus
+    default:
+      // Existing native bindings without a saved-focus review use the native selector, not v3 selection.
+      if row.legacyPayload == nil, let route = importedKeyboardRoute, route.windowFocusKind == nil { return nil }
+      return focus
     }
   }
 }

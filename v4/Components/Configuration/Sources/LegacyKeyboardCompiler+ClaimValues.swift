@@ -80,7 +80,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           group.legacyFields == nil, plainFunctionPath,
           signatures.count == 3,
           Set(signatures.map(\.keyCode)).count == 3,
-          workflow.commands.first?.kind == "builtInCommand",
+          workflow.commands.first?.kind == "builtInCommand" || workflow.commands.first?.kind == "userMode",
           let fields, Set(fields.keys) == [
             "shortcuts",
             "allowRepeat",
@@ -120,6 +120,6 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   private var filtersDisabledKeys: Bool {
     ordinaryScopedChord && scope.claims.count == 1 && !shortcuts[0].modifiers.isEmpty &&
       fields?["allowRepeat"] as? Bool != false && workflow.commands.count > 1 &&
-      workflow.commands.allSatisfy { $0.kind == "keyboardCommand" }
+      workflow.commands.allSatisfy(\.isKeyboardClaim)
   }
 }

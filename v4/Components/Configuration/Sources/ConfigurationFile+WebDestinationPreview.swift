@@ -5,7 +5,7 @@ import KeyCodeSystem
 
 extension ConfigurationDocument.Workflow {
   public var missingWebHandler: String? {
-    guard isEnabled, let command = archivedLiteralOpen, command.literalURL?.scheme == "https",
+    guard isEnabled, let command = savedLiteralOpen, command.literalURL?.scheme == "https",
           let app = command.application, Self.isSavedWebApp(app.bundleIdentifier),
           app.path.hasPrefix("/"), !FileManager.default.fileExists(atPath: app.path) else { return nil }
 
@@ -140,7 +140,7 @@ extension ConfigurationFile {
     let compiler = KeyboardTriggers.Compiler(lookup: layout.triggerKeyCode)
     guard let config = configurations.first(where: { $0.id == address.configurationID }),
           let group = config.groups.first(where: { $0.id == address.groupID }), group.isEnabled,
-          let saved = workflow.missingWebHandler, let command = workflow.archivedLiteralOpen,
+          let saved = workflow.missingWebHandler, let command = workflow.savedLiteralOpen,
           group.originalKeyboardScope.supported, group.originalKeyboardScope.claims == [saved],
           let path = workflow.previewPath(compiler),
           let root = path.first else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
@@ -231,7 +231,7 @@ extension ConfigurationFile {
     }
     // Leader matching ignores side and transport bits. A longer path also needs this prefix.
     let exact = paths.contains { $0.map(\.workflowSignature).starts(with: context.path.map(\.workflowSignature)) }
-    let sameURL = exact && peer.archivedLiteralOpen.map {
+    let sameURL = exact && peer.savedLiteralOpen.map {
       $0.application?.bundleIdentifier == context.id && $0.application?.path == context.wrapper.path &&
         $0.path.utf8.elementsEqual(context.command.path.utf8)
     } == true
@@ -258,7 +258,7 @@ extension ConfigurationFile {
     let source = group.workflows[w]
     guard !source.hasExplicitActivation, source.reviewedQuoteLayerTap == nil, source.reviewedLayoutConversion == nil,
           source.commands.count == 1,
-          let row = source.commands.first, let command = source.archivedLiteralOpen else { return nil }
+          let row = source.commands.first, let command = source.savedLiteralOpen else { return nil }
 
     let application = Command.Open(
       application: .init(
@@ -269,16 +269,12 @@ extension ConfigurationFile {
       path: command.path,
       meta: command.meta.copy(),
     )
-    let payload = try JSONEncoder().encode(["openCommand": application])
-    guard let payloadJSON = String(data: payload, encoding: .utf8) else { return nil }
-
     let copy = ConfigurationDocument.CommandRow(
       id: application.meta.id,
       name: row.name,
       isEnabled: row.isEnabled,
       kind: row.kind,
       content: .open(application),
-      legacyPayload: .init(payloadJSON),
     )
     let leaf = ConfigurationDocument.Workflow(
       id: UUID().uuidString,

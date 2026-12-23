@@ -30,6 +30,11 @@ extension DetailSplit {
           canClear: canClear, canClearSequence: canClearSequence,
           edit: edit,
         )
+        if configuration.selectedGroup?.isEnabled == false {
+          Text("This group is disabled. Its shortcuts are inactive.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
         if let sequence = workflow.keyboardSequenceActivation {
           SequenceSummary(sequence: sequence, layout: layout)
         }

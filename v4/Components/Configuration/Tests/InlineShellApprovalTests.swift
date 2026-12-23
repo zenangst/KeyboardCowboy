@@ -92,15 +92,17 @@ struct InlineShellApprovalTests {
         isEnabled: true,
         kind: "scriptCommand",
         content: .unsupported,
-        legacyPayload: original.legacyPayload,
+        legacyPayload: .init(payload),
       )
     }
     let bytes = try file.encoded()
     let parsed = try ConfigurationReader.parse(bytes)
     let restored = try #require(parsed.file?.workflow(at: Fixture.address).commands.first)
     #expect(parsed.source == bytes)
-    #expect(restored.editableLiteralInlineShell?.command == original.editableLiteralInlineShell?.command)
-    #expect(restored.legacyPayload?.source == original.legacyPayload?.source)
+    #expect(restored.editableLiteralInlineShell?.command == ConfigurationDocument.CommandRow
+      .retainedLiteralInlineShell(.init(payload)))
+    #expect(restored.editableLiteralInlineShell?.source == original.editableLiteralInlineShell?.source)
+    #expect(restored.legacyPayload?.source == payload)
     let revision = try #require(restored.inlineShellRevision)
     #expect(try ConfigurationReader.parse(bytes)
       .file?
@@ -119,7 +121,7 @@ struct InlineShellApprovalTests {
         isEnabled: false,
         kind: "scriptCommand",
         content: .unsupported,
-        legacyPayload: original.legacyPayload,
+        legacyPayload: .init(payload),
       )
     }
     #expect(try ConfigurationReader.parse(file.encoded()).upgradedSource == nil)

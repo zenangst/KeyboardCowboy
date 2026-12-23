@@ -26,6 +26,21 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     var window: [ImportedKeyboardRoute.Key]?
   }
 
+  private func isScopedPassthrough(_ source: TriggerPath) -> Bool {
+    let workflow = source.workflow
+    guard source.scope.bundle != nil, source.scope.claims.count > 1, source.sameModifiers,
+          source.signatures.count == 2, source.root.workflowSignature.flags == CGEventFlags.maskControl.rawValue,
+          !preferred.contains(source.group.id), source.group.userModes == nil, workflow.importedKeyboardRoute == nil,
+          workflow.commands.count == 1, workflow.commands[0].isNativeKeyboardOutput,
+          workflow.commands[0].isEffectivelyEnabled, let fields = source.fields,
+          Set(fields.keys) == ["shortcuts", "allowRepeat", "passthrough"],
+          let pass = fields["passthrough"], CFGetTypeID(pass as CFTypeRef) == CFBooleanGetTypeID(),
+          let repeats = fields["allowRepeat"], CFGetTypeID(repeats as CFTypeRef) == CFBooleanGetTypeID()
+    else { return false }
+
+    return pass as? Bool == true && repeats as? Bool == false
+  }
+
   private func continuationPaths(_ source: TriggerPath) -> ContinuationPaths {
     let group = source.group
     let workflow = source.workflow
@@ -37,11 +52,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     // A global two-stroke continuation may change modifiers (e.g. Fn to Command).
     let playbackPrefix = group.rule == nil && !preferred.contains(group.id) && shortcuts.count == 2 &&
       shortcuts.allSatisfy { !$0.modifiers.isEmpty }
+    let passthrough = isScopedPassthrough(source)
     guard !heldOnly, !shellOnly, source.envelope.count == 1, scope.supported, counts[workflow.id] == 1,
           let fields = source.fields, (2 ... 3).contains(shortcuts.count), signatures.count == shortcuts.count,
           !signatures.dropFirst().contains(root),
           source.raw.allSatisfy({ Set($0.keys).isSubset(of: ["id", "key", "modifiers"]) }),
-          playbackPrefix || signatures
+          passthrough || playbackPrefix || signatures
             .allSatisfy({ $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }) ||
             ((scope.bundle != nil || signatures.count == 2) && scope.claims.count == 1 && !preferred
               .contains(group.id) &&
@@ -59,6 +75,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
         code: signature.keyCode,
         flags: signature.flags,
       )
+    }
+    if passthrough {
+      // Observation only: this path must never make the pass-through workflow executable.
+      passthroughPaths[workflow.id] = path
+      return .init()
     }
     let repeatFlag = fields["allowRepeat"].map { CFGetTypeID($0 as CFTypeRef) == CFBooleanGetTypeID() } ?? true
     if Set(fields.keys).isSubset(of: ["shortcuts", "allowRepeat"]), repeatFlag {
@@ -121,7 +142,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
         unguardableGlobalContinuations.formUnion(signatures.dropFirst())
       }
     }
-    if workflow.commands.contains(where: \.mayCreateWorkspaceBindings) {
+    if source.group.generatedModifiers(for: workflow) != nil {
       workspaceOwners[root.keyCode, default: []].insert(workflow.id)
       workspaceRootFlags[root.keyCode, default: []].insert(shortcuts.count == 1 ? root.flags : 0)
       if shortcuts.count > 1, let terminal = signatures.last {
@@ -221,7 +242,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let key = ImportedKeyboardRoute.Key(display: display, code: root.keyCode, flags: root.flags)
     if let mode = file.singleLegacyMode(group, configurationID: configuration.id) {
       modeClaims[workflow.id] = mode
-      guard workflow.commands.filter(\.isEffectivelyEnabled).allSatisfy({ $0.kind == "keyboardCommand" }),
+      guard workflow.commands.filter(\.isEffectivelyEnabled).allSatisfy(\.isKeyboardClaim),
             let digest = workflow.originalKeyboardPairDigest(layout: layout, allowTriple: false)
       else { return }
 
@@ -237,7 +258,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
           workflow.reviewedOriginalKeyCode == nil,
-          let archive = workflow.commands.first?.legacyPayload,
+          let source = workflow.commands.first?.keyboardReviewSource,
           let bridge = workflow.focusBridgeKind.map(NativeBridge.focus) ?? workflow.spaceBridgeAction
             .map(NativeBridge.space)
     else { return }
@@ -245,7 +266,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     nativeBridges[workflow.id] = .init(
       key: key,
       kind: bridge,
-      digest: Data(SHA256.hash(data: Data(archive.source.utf8))),
+      digest: Data(SHA256.hash(data: Data(source.utf8))),
     )
   }
 }

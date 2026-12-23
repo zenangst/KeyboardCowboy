@@ -101,6 +101,9 @@ extension OriginalApplicationSequenceTests {
     else { throw ConfigurationWriter.SaveError.unsupportedApplicationCommand }
 
     #expect(command.modifiers == [.waitForAppToLaunch])
+    #expect(row.legacyPayload == nil)
+    let archive = try JSONEncoder().encode(["applicationCommand": command])
+    let original = LegacyJSON(try #require(String(data: archive, encoding: .utf8)))
     #expect((workflow.originalApplicationSequenceOpen == nil) == switchSpace)
     command.action = .open
     command.modifiers = modifiers
@@ -112,7 +115,7 @@ extension OriginalApplicationSequenceTests {
         isEnabled: row.isEnabled,
         kind: row.kind,
         content: .application(command),
-        legacyPayload: row.legacyPayload,
+        legacyPayload: original,
       )
     }
     #expect(workflow.originalApplicationSequenceOpen == command)
@@ -125,7 +128,7 @@ extension OriginalApplicationSequenceTests {
       isEnabled: row.isEnabled,
       kind: row.kind,
       content: .application(dropsOption),
-      legacyPayload: row.legacyPayload,
+      legacyPayload: original,
     )
     #expect(changed.originalApplicationSequenceOpen == nil)
     file.configurations[0].groups[0].workflows[0] = workflow

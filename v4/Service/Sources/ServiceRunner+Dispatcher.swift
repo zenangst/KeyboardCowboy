@@ -39,11 +39,14 @@ extension ServiceRunner {
     let canPost: () -> Bool
     let makeScriptDispatcher: @MainActor () -> ScriptCommandDispatcher
     let appleScriptAllowed: @MainActor () -> Bool
-    let runSavedSystemAction: @MainActor (SystemCommand.Action) async throws -> SystemCommand.Completion
+    typealias SystemEffect = @MainActor (SystemCommand.Action, [Command.Application]) async throws
+      -> SystemCommand.Completion
+    let runSavedSystemAction: SystemEffect
     let runOriginalWindowFocus:
       @MainActor (ServiceWindowCommands.SavedFocus, NSRunningApplication) async throws -> Bool
 
     let focusedButtonWindow: @MainActor (NSRunningApplication) async throws -> WindowFocusTarget?
+    let pinnedClick: @MainActor (Command.Mouse, NSRunningApplication, CGWindowID) async throws -> Bool
     let sheetFree: @MainActor (pid_t, CGWindowID) async throws -> Bool
     let captureTab: @MainActor (NSRunningApplication, CGWindowID, String) async throws -> TabPress?
     let pressPredicate: @MainActor (

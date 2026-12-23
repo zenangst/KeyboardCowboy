@@ -13,11 +13,15 @@ extension DetailSplit.CommandsSection {
       case open(savedReuse: Bool)
       case application(Command.Application.Action)
       case sentKeystrokes, windowTiling, windowTidy, windowManagement, menuBar
-      case mouseClick, uiElementButton
-      case windowSystem, appFocus, inlineAppleScript, inlineJXA, inlineShell
+      case mouseClick, mouseText, buttonPredicate, menuButtons, menuSelection, finalKey(menu: Bool)
+      case uiElementButton(standalone: Bool, handoff: Bool = false, manualChain: Bool = false)
+      case windowSystem, inlineAppleScript, compiledAppleScriptPath, inlineJXA
+      case inlineShell, executable, selectionTemplate
       case system(ConfigurationFile.SystemCommand)
       case runShortcut(savedIdentifier: String)
       case repeatLastWorkflow, activateLastApplication
+      case userMode([(id: String, name: String)])
+      case keyboardPanel
     }
 
     let revision: EditorConfiguration.RenameDraft
@@ -35,20 +39,29 @@ extension DetailSplit.CommandsSection {
       case .inputSource: commandID == nil ? "New Input Source Command" : "Edit Input Source Command"
       case .open: commandID == nil ? "New Open Command" : "Edit Open Command"
       case let .application(action): "\(commandID == nil ? "New" : "Edit") \(action.displayValue) App"
-      case .appFocus: "Edit App Focus (Deprecated)"
       case .inlineAppleScript: commandID == nil ? "New Inline AppleScript" : "Edit Inline AppleScript"
+      case .compiledAppleScriptPath: commandID == nil ? "New Compiled AppleScript" : "Edit Compiled AppleScript"
       case .inlineJXA:
         commandID == nil ? "New Inline JavaScript for Automation (JXA)" : "Edit Inline JavaScript for Automation (JXA)"
       case .inlineShell: commandID == nil ? "New Inline Shell Script" : "Edit Inline Shell Script"
-      case let .system(command): "New \(command.name) Command"
+      case .selectionTemplate: "Edit Disabled Selection Template"
+      case .executable: commandID == nil ? "New Executable File" : "Edit Executable File"
+      case let .system(command): commandID == nil ? "New \(command.name) Command" : "Edit \(command.name)"
       case .workflowCall: commandID == nil ? "New Run Workflow" : "Edit Run Workflow"
       case .sentKeystrokes: commandID == nil ? "New Send Keystrokes Command" : "Edit Keystrokes"
       case .menuBar: commandID == nil ? "New Menu Bar Command" : "Edit Menu Bar Command"
       case .mouseClick: commandID == nil ? "New Mouse Click" : "Edit Mouse Click"
-      case .uiElementButton: commandID == nil ? "New UI Element Button" : "Edit UI Element Button"
+      case .uiElementButton: commandID == nil ? "New UI Element" : "Edit UI Element"
+      case .buttonPredicate: commandID == nil ? "New UI Element Predicate" : "Edit UI Element Predicate"
+      case .menuButtons: "Add Pinned Menu Buttons"
+      case .mouseText: "Add Static Text"
+      case .finalKey: "Add Pinned Final Key"
+      case .menuSelection: "Add Pinned Menu Selection"
       case .runShortcut: commandID == nil ? "New Run Shortcut" : "Edit Run Shortcut"
       case .repeatLastWorkflow: "Repeat Last Workflow"
       case .activateLastApplication: "New Activate Last Application Command"
+      case .userMode: commandID == nil ? "New User Mode Command" : "Edit User Mode Command"
+      case .keyboardPanel: commandID == nil ? "New Keyboard Panel Command" : "Edit Keyboard Panel Command"
       }
     }
 
@@ -58,32 +71,72 @@ extension DetailSplit.CommandsSection {
       let draft = self
       guard let file = revision.snapshot.file else { throw ConfigurationWriter.SaveError.unsupportedSource }
 
-      if draft.commandID == nil, DetailSplit.CommandsSection.hasStandaloneButton(workflow.commands) {
-        throw EditorConfiguration.CommandDraftError.standaloneButton
+      if draft.commandID == nil, DetailSplit.CommandsSection.hasStandaloneButton(workflow.commands) ||
+        ConfigurationFile.canEditUIElements(in: workflow.commands) {
+        guard case .uiElementButton = draft.kind else { throw EditorConfiguration.CommandDraftError.standaloneButton }
       }
 
       let reviewedKind: Draft.Kind
       switch draft.kind {
+      case .buttonPredicate:
+        try checkButtonPredicate(workflow: workflow)
+        return kind
       case .workflowCall:
         reviewedKind = .workflowCall(file.workflowCallTargets(excluding: revision.address.workflowID))
+      case .userMode:
+        reviewedKind = .userMode(file.userModeOptions(configurationID: revision.address.configurationID))
       case .repeatLastWorkflow:
         try file.checkRepeatLastWorkflowEligibility(at: revision.address)
         reviewedKind = draft.kind
       case .application(.peek):
         try checkPeek(in: file, at: revision.address)
         reviewedKind = draft.kind
-      case .uiElementButton:
-        if draft.commandID == nil, !workflow.commands.isEmpty {
-          throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
-        }
-        if draft.commandID != nil, workflow.commands.count != 1 {
-          throw ConfigurationWriter.SaveError.unsupportedUIElementButton
-        }
-        reviewedKind = draft.kind
       default:
-        reviewedKind = draft.kind
+        return try reviewedOtherKind(workflow: workflow)
       }
       return reviewedKind
+    }
+
+    private func reviewedOtherKind(workflow: ConfigurationDocument.Workflow) throws -> Kind {
+      let draft = self
+      switch draft.kind {
+      case .menuButtons, .mouseText, .finalKey, .menuSelection: return try reviewedChain(workflow.commands)
+      case .uiElementButton:
+        if draft.commandID == nil, !ConfigurationFile.canAppendUIElement(to: workflow.commands) {
+          throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
+        }
+        if draft.commandID != nil, !ConfigurationFile.canEditUIElements(in: workflow.commands) {
+          throw ConfigurationWriter.SaveError.unsupportedUIElementButton
+        }
+        return .element(in: workflow.commands, adding: commandID == nil)
+      case .keyboardPanel: return try reviewedKeyboardPanel(workflow: workflow)
+      case .compiledAppleScriptPath:
+        if let commandID,
+           workflow.commands.first(where: { $0.id == commandID })?.editableAppleScriptPath == nil {
+          throw ConfigurationWriter.SaveError.unsupportedSource
+        }
+        return draft.kind
+      default: return draft.kind
+      }
+    }
+
+    private func reviewedKeyboardPanel(workflow: ConfigurationDocument.Workflow) throws -> Kind {
+      if commandID == nil, !workflow.commands.isEmpty {
+        throw ConfigurationWriter.SaveError.unsupportedSource
+      }
+      if let commandID,
+         workflow.commands.first(where: { $0.id == commandID })?.editableKeyboardPanel == nil {
+        throw ConfigurationWriter.SaveError.unsupportedSource
+      }
+
+      return kind
+    }
+
+    private func checkButtonPredicate(workflow: ConfigurationDocument.Workflow) throws {
+      let canCreate = commandID == nil && workflow.commands.isEmpty
+      let canEdit = commandID != nil && workflow.commands.count == 1 &&
+        workflow.commands.first?.id == commandID && workflow.commands.first?.editableButtonPredicate != nil
+      guard canCreate || canEdit else { throw ConfigurationWriter.SaveError.unsupportedUIElementButton }
     }
 
     private func checkPeek(in file: ConfigurationFile, at address: ConfigurationWriter.WorkflowAddress) throws {
@@ -101,8 +154,10 @@ extension DetailSplit.CommandsSection {
     var windowManagement = WindowManagementFields.Draft(.center)
     var windowSystemKind: Command.WindowSystem.Kind = .fillAllOpenWindows
     var spaceOption = false
-    var appFocus = AppFocusFields.Values()
     var input = ""
+    var userModeID = ""
+    var userModeAction: ConfigurationDocument.CommandRow.UserModeAction = .toggle
+    var keyboardPanelAction: ConfigurationDocument.CommandRow.KeyboardPanelAction = .recordMacro
     var textMode: Command.Text.Insertion.Mode = .instant
     var textInsertsReturn = false
     var application: ApplicationCatalog.Application?
@@ -112,31 +167,59 @@ extension DetailSplit.CommandsSection {
     var inputSourceID = ""
     var inputSources: [InputSource] = []
     var sentKeystrokes: [SentKeystrokeFields.Stroke] = []
+    var usesLayoutPlayback = false
+    var layoutPlaybackKeys: [LayoutPlaybackFields.KeyDraft] = []
+    var layoutPlaybackIterations = 1
     var menuPath: [MenuBarPathFields.Item] = []
-    var mouseAnchor: Command.Mouse.Anchor = .center
+    var mouseKind: Command.Mouse.Kind = .click(.focused(.center))
+    var buttonRole: Command.UIElement.Role = .button
     var buttonProperty: Command.UIElement.Property = .title
+    var buttonPredicateKind = 0
+    var predicateSuffix = ""
+    var predicateTitles = ["", ""]
+    var firstMenuButtonTitle = ""
+    var secondMenuButtonTitle = ""
+    var secondMouseTextValue = ""
+    var finalKeyText = ""
+    var popupIdentifier = ""
     var shortcutVariableName = ""
     func canSave(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .windowFocus, .windowTiling, .repeatLastWorkflow, .activateLastApplication, .mouseClick, .windowSystem: true
+      case .windowFocus, .windowTiling, .repeatLastWorkflow, .activateLastApplication, .mouseClick, .windowSystem,
+           .keyboardPanel:
+        true
+      case let .userMode(options): options.contains { $0.id == userModeID }
       case .windowManagement: windowManagement.kind != nil
       case .windowTidy: tidyRules.allSatisfy(\.rule.isValid)
       case .text, .open: !input.isEmpty
       case .application: application != nil
-      case .appFocus: appFocus.bundleIdentifier != nil
+      case .buttonPredicate:
+        validPredicate
+      case .mouseText, .menuButtons, .finalKey, .menuSelection: validChain(kind)
       default: validInput(kind)
       }
     }
 
+    private var validPredicate: Bool {
+      if buttonPredicateKind == 0 { return Command.UIElement.isValidMatchValue(predicateSuffix) }
+
+      return predicateTitles.count >= 2 && predicateTitles.allSatisfy(Command.UIElement.isValidMatchValue)
+    }
+
     private func validInput(_ kind: Draft.Kind) -> Bool {
       switch kind {
-      case .inlineAppleScript, .inlineJXA, .inlineShell: validScriptSource(kind)
+      case .inlineAppleScript, .inlineJXA, .inlineShell, .compiledAppleScriptPath, .executable, .selectionTemplate:
+        validScriptSource(kind)
       case let .system(command): systemCommand(command) != nil
       case .inputSource: inputSources.contains { $0.id == inputSourceID }
       case let .workflowCall(targets): targets.contains { $0.id == workflowID }
-      case .sentKeystrokes: SentKeystrokeFields.validKeys(in: sentKeystrokes) != nil
+      case .sentKeystrokes:
+        usesLayoutPlayback
+          ? LayoutPlaybackFields.validPlayback(keys: layoutPlaybackKeys, iterations: layoutPlaybackIterations) != nil
+          : SentKeystrokeFields.validKeys(in: sentKeystrokes) != nil
       case .menuBar: !menuPath.isEmpty && menuPath.allSatisfy(\.isValid)
-      case .uiElementButton: Command.UIElement.isValidMatchValue(input)
+      case let .uiElementButton(standalone, _, manualChain):
+        (standalone || manualChain || buttonRole != .staticText) && Command.UIElement.isValidMatchValue(input)
       case .runShortcut: !input.isEmpty
       default: false
       }
@@ -147,6 +230,11 @@ extension DetailSplit.CommandsSection {
       case .inlineAppleScript: ConfigurationFile.isValidInlineAppleScriptSource(input)
       case .inlineJXA: ConfigurationFile.isValidInlineJXASource(input)
       case .inlineShell: ConfigurationFile.isValidLiteralInlineShellSource(input)
+      case .selectionTemplate:
+        ConfigurationFile.isValidSelectionTemplateEdit(input)
+      case .compiledAppleScriptPath: ConfigurationFile.isValidAppleScriptPath(input)
+      case .executable:
+        Command.Script.isAbsoluteExecutablePath(input) && ConfigurationFile.isValidLiteralInlineShellSource(input)
       default: false
       }
     }
@@ -181,6 +269,20 @@ extension DetailSplit.CommandsSection {
           commandID: draft.commandID,
           inputSourceID: inputSourceID,
         )
+      default: try await saveUserModeOrApplication(draft, configuration: configuration)
+      }
+    }
+
+    private func saveUserModeOrApplication(_ draft: Draft, configuration: EditorConfiguration) async throws {
+      switch draft.kind {
+      case .userMode:
+        try await configuration.saveUserMode(
+          draft.revision, commandID: draft.commandID, action: userModeAction, modeID: userModeID,
+        )
+      case .keyboardPanel:
+        try await configuration.saveKeyboardPanel(
+          draft.revision, commandID: draft.commandID, action: keyboardPanelAction,
+        )
       default: try await saveApplication(draft, configuration: configuration)
       }
     }
@@ -207,16 +309,6 @@ extension DetailSplit.CommandsSection {
           draft.revision, commandID: draft.commandID, action: action, application: application,
           modifiers: openAppModifiers,
         )
-      case .appFocus:
-        guard let bundleIdentifier = appFocus.bundleIdentifier else {
-          throw ConfigurationWriter.SaveError.invalidAppFocusTarget
-        }
-
-        try await configuration.saveAppFocus(
-          draft.revision, commandID: draft.commandID, bundleIdentifier: bundleIdentifier,
-          tiling: appFocus.tiling,
-          options: (createNewWindow: appFocus.createNewWindow, hideOtherApps: appFocus.hideOtherApps),
-        )
       default: try await saveScriptOrSystem(draft, configuration: configuration)
       }
     }
@@ -226,13 +318,17 @@ extension DetailSplit.CommandsSection {
       case let .system(template):
         guard let command = systemCommand(template) else { throw ConfigurationWriter.SaveError.unsupportedSource }
 
-        try await configuration.addSystemCommand(draft.revision, command: command)
+        try await configuration.saveSystemCommand(draft.revision, commandID: draft.commandID, command: command)
       case .inlineAppleScript:
         try await configuration.saveInlineAppleScript(draft.revision, commandID: draft.commandID, source: input)
+      case .compiledAppleScriptPath:
+        try await configuration.saveAppleScriptPath(draft.revision, commandID: draft.commandID, path: input)
       case .inlineJXA:
         try await configuration.saveInlineJXA(draft.revision, commandID: draft.commandID, source: input)
-      case .inlineShell:
-        try await configuration.saveInlineShell(draft.revision, commandID: draft.commandID, source: input)
+      case .inlineShell, .selectionTemplate:
+        try await configuration.saveShell(draft.revision, commandID: draft.commandID, source: input, executable: false)
+      case .executable:
+        try await configuration.saveShell(draft.revision, commandID: draft.commandID, source: input, executable: true)
       case .workflowCall:
         try await configuration.saveWorkflowCall(draft.revision, commandID: draft.commandID, workflowID: workflowID)
       default: try await saveAutomation(draft, configuration: configuration)
@@ -241,22 +337,23 @@ extension DetailSplit.CommandsSection {
 
     private func saveAutomation(_ draft: Draft, configuration: EditorConfiguration) async throws {
       switch draft.kind {
-      case .sentKeystrokes:
-        guard let keys = SentKeystrokeFields.validKeys(in: sentKeystrokes) else {
-          throw ConfigurationWriter.SaveError.invalidSentKeystrokes
-        }
-
-        try await configuration.saveSentKeystrokes(draft.revision, commandID: draft.commandID, keys: keys)
+      case .sentKeystrokes: try await saveKeystrokes(draft, configuration: configuration)
       case .menuBar:
         try await configuration.saveMenuBar(
           draft.revision, commandID: draft.commandID, tokens: menuPath.map(\.token), application: application,
         )
       case .mouseClick:
-        try await configuration.saveMouseClick(draft.revision, commandID: draft.commandID, anchor: mouseAnchor)
+        try await configuration.saveMouseClick(draft.revision, commandID: draft.commandID, kind: mouseKind)
       case .uiElementButton:
         try await configuration.saveUIElementButton(
-          draft.revision, commandID: draft.commandID, property: buttonProperty, value: input,
+          draft.revision, commandID: draft.commandID, role: buttonRole, property: buttonProperty, value: input,
         )
+      case .buttonPredicate:
+        let predicate: Command.UIElement.ButtonPredicate = buttonPredicateKind == 0
+          ? .menuDescriptionSuffix(predicateSuffix)
+          : .anyTitle(predicateTitles)
+        try await configuration.saveButtonPredicate(draft.revision, commandID: draft.commandID, predicate: predicate)
+      case .menuButtons, .mouseText, .finalKey, .menuSelection: try await saveChain(draft, configuration: configuration)
       case .runShortcut:
         try await configuration.saveRunShortcut(
           draft.revision, commandID: draft.commandID, shortcutIdentifier: input, variableName: shortcutVariableName,
@@ -266,6 +363,22 @@ extension DetailSplit.CommandsSection {
       case .activateLastApplication:
         try await configuration.addActivateLastApplication(draft.revision)
       default: throw ConfigurationWriter.SaveError.unsupportedSource
+      }
+    }
+
+    private func saveKeystrokes(_ draft: Draft, configuration: EditorConfiguration) async throws {
+      if usesLayoutPlayback {
+        guard let playback = LayoutPlaybackFields.validPlayback(
+          keys: layoutPlaybackKeys, iterations: layoutPlaybackIterations,
+        ) else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+
+        try await configuration.saveLayoutPlayback(draft.revision, commandID: draft.commandID, playback: playback)
+      } else {
+        guard let keys = SentKeystrokeFields.validKeys(in: sentKeystrokes) else {
+          throw ConfigurationWriter.SaveError.invalidSentKeystrokes
+        }
+
+        try await configuration.saveSentKeystrokes(draft.revision, commandID: draft.commandID, keys: keys)
       }
     }
   }

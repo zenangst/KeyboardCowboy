@@ -5,7 +5,7 @@ import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
 
-private struct SlotTrigger: Decodable {
+struct SlotTrigger: Decodable {
   struct Keys: Decodable {
     let shortcuts: [KeyboardTriggers.SavedShortcut]
 
@@ -181,13 +181,13 @@ public extension ConfigurationFile {
 
     var claims = [MacroSlotPreview.Claim]()
     var unresolved = Set<String>()
-    let scan = SlotScan(slot: slot, bundleIdentifier: bundleIdentifier, compiler: compiler)
     for group in applyingLayoutConversions(layout).configurations[0].groups where group.isEnabled {
+      let scan = SlotScan(slot: slot, bundleIdentifier: bundleIdentifier, compiler: compiler, group: group)
       let scope = group.originalKeyboardScope
       let inScope = scope.claims
         .contains(bundleIdentifier) ||
         (scope.claims.contains(nil) && scope.excluded?.contains(bundleIdentifier) != true)
-      for row in group.workflows where row.isEnabled {
+      for row in group.keyboardClaimRows where row.isEnabled {
         var seen = Set<MacroSlotPreview.Claim.Kind>()
         func add(_ kind: MacroSlotPreview.Claim.Kind) {
           guard seen.insert(kind).inserted else { return }
@@ -208,6 +208,7 @@ public extension ConfigurationFile {
     let slot: KeyboardTriggers.Signature
     let bundleIdentifier: String
     let compiler: KeyboardTriggers.Compiler
+    let group: ConfigurationDocument.Group
     func position(_ index: Int, _ count: Int) -> MacroSlotPreview.Claim.Kind {
       index > 0 ? .continuation : count > 1 ? .prefix : .shortcut
     }
@@ -271,8 +272,8 @@ public extension ConfigurationFile {
 
         if stroke == slot || slot.functionKeyFallbacks.contains(stroke) { add(position(index, shortcuts.count)) }
         if index == shortcuts.count - 1, stroke.keyCode == slot.keyCode,
-           row.workspaceToggleModifiers
-             .contains(where: { stroke.flags | $0.flags.rawValue == slot.flags }) { add(.workspace) }
+           group.generatedModifiers(for: row)?
+             .contains(where: { stroke.flags | $0.flags.rawValue == slot.flags }) == true { add(.workspace) }
       }
     }
   }

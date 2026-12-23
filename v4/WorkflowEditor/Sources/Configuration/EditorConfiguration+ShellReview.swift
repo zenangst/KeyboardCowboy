@@ -20,7 +20,7 @@ extension EditorConfiguration {
   }
 
   func shellReviewDraft(_ revision: RenameDraft, commandID: String) -> ShellReviewDraft? {
-    guard matches(revision), let location,
+    guard !WorkflowEditorMain.isPrivateAcceptance, matches(revision), let location,
           let row = selectedWorkflow?.commands.first(where: { $0.id == commandID })
     else { return nil }
 
@@ -54,7 +54,9 @@ extension EditorConfiguration {
   }
 
   func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false) throws {
-    guard matches(draft.revision), let location else { throw ConfigurationWriter.SaveError.conflict }
+    guard !WorkflowEditorMain.isPrivateAcceptance, matches(draft.revision), let location else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
     guard let review = keyboard ? draft.keyboardReview : draft.review,
           keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
 

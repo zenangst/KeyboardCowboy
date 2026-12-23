@@ -20,21 +20,36 @@ import Testing
   }
   configuration.selectWorkflow(original.address.workflowID)
   let draft = try #require(configuration.renameDraft())
-  try await configuration.saveMouseClick(draft, commandID: nil, anchor: .center)
+  try await configuration.saveMouseClick(draft, commandID: nil, kind: .rightClick(.focused(.center)))
   let added = try #require(configuration.selectedWorkflow?.commands.last)
-  #expect(added.editableMouseClick?.kind == .click(.focused(.center)))
+  #expect(added.editableMouseClick?.kind == .rightClick(.focused(.center)))
 
   let edit = try #require(configuration.renameDraft())
-  try await configuration.saveMouseClick(edit, commandID: added.id, anchor: .bottom)
+  try await configuration.saveMouseClick(edit, commandID: added.id, kind: .doubleClick(.focused(.bottom)))
   let saved = try ConfigurationReader.load(from: location.url)
   let last = try #require(saved.configurations.first?.groups.first?.workflows.first?.commands.last)
   #expect(last.id == added.id)
-  #expect(last.editableMouseClick?.kind == .click(.focused(.bottom)))
+  #expect(last.editableMouseClick?.kind == .doubleClick(.focused(.bottom)))
   await #expect(throws: ConfigurationWriter.SaveError.conflict) {
-    try await configuration.saveMouseClick(edit, commandID: added.id, anchor: .top)
+    try await configuration.saveMouseClick(edit, commandID: added.id, kind: .click(.focused(.top)))
   }
   #expect(try ConfigurationReader.read(from: location.url) == saved.source)
 
   observer.cancel()
   await observer.value
+}
+
+@Test @MainActor func `manual mouse text draft validates one or two exact static text values`() {
+  var values = DetailSplit.CommandsSection.Values()
+  let kind = DetailSplit.CommandsSection.Draft.Kind.mouseText
+  values.input = "Continue"
+  #expect(values.canSave(kind))
+  values.secondMouseTextValue = "Next"
+  #expect(values.canSave(kind))
+  values.secondMouseTextValue = ""
+  values.input = ""
+  #expect(!values.canSave(kind))
+  values.input = "Continue"
+  values.buttonRole = .staticText
+  #expect(values.canSave(.uiElementButton(standalone: false, manualChain: true)))
 }

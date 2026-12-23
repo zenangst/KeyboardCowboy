@@ -9,7 +9,7 @@ import MouseFeature
 public extension HostInput {
   /// The manual workflow runner supplies the original target application.
   static func postSavedMouseClick(
-    _ command: Command.Mouse, to application: NSRunningApplication?,
+    _ command: Command.Mouse, to application: NSRunningApplication?, expectedWindowID: CGWindowID? = nil,
   ) async throws -> Bool {
     guard let application, let launchDate = application.launchDate, !application.isTerminated else { return false }
 
@@ -25,6 +25,7 @@ public extension HostInput {
     var source: AccessibilitySystem.Session.PointerFocus?
     return try await postSavedMouseClick(
       command,
+      expectedWindowID: expectedWindowID,
       focus: .init(isFrontmost: isFrontmost, focusedWindow: {
         let snapshot = try await pointerSnapshot(pid, using: accessibility)
         source = snapshot?.1
@@ -111,21 +112,24 @@ extension HostInput {
   }
 
   static func postSavedMouseClick(
-    _ command: Command.Mouse, focus: ClickFocus,
+    _ command: Command.Mouse, expectedWindowID: CGWindowID? = nil, focus: ClickFocus,
     resolve: (Mouse.Anchor) async throws -> CGPoint?,
     matchesFocusedHit: (CGPoint, CGWindowID) async throws -> Bool,
     post: (Mouse.ClickKind, CGPoint, CGWindowID, () -> Bool) throws -> Bool,
     postAbsolute: ((Mouse.ClickKind, Int, Int) async throws -> Bool)? = nil,
   ) async throws -> Bool {
+    guard expectedWindowID != kCGNullWindowID else { return false }
+
     let isFrontmost = focus.isFrontmost
     var originalWindow: CGWindowID?
     return try await Mouse.executeSavedClick(command, resolve: { anchor in
       guard isFrontmost(), let id = try await focus.focusedWindow(), id != kCGNullWindowID,
+            expectedWindowID == nil || expectedWindowID == id,
             isFrontmost() else { return nil }
 
       originalWindow = id
       return try await resolve(anchor)
-    }, submitVerifiedAbsoluteClick: postAbsolute, submitVerifiedClick: { kind, point in
+    }, submitVerifiedAbsoluteClick: expectedWindowID == nil ? postAbsolute : nil, submitVerifiedClick: { kind, point in
       guard let id = originalWindow, isFrontmost(), try await matchesFocusedHit(point, id),
             isFrontmost() else { return false }
 

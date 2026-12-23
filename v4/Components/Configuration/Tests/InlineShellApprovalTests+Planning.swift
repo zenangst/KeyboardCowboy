@@ -66,7 +66,7 @@ extension InlineShellApprovalTests {
     try file.editWorkflow(at: Fixture.address) {
       $0.commands[0] = .init(
         id: oldRow.id, name: oldRow.name, isEnabled: true, kind: oldRow.kind, content: .unsupported,
-        legacyPayload: oldRow.legacyPayload,
+        legacyPayload: .init(Fixture.legacyPayload),
       )
     }
     let olderDocument = try ConfigurationReader.parse(file.encoded())

@@ -91,23 +91,35 @@ func `physical layout conversion preserves the archive and rejects a competing m
   #expect(reviewed.approvedImportedKeyboardRoutes(layout: target)["first"] == nil)
 }
 
-@Test func `converted playback keeps the disabled sibling and original command`() async throws {
+@Test(arguments: [false, true])
+func `converted playback keeps the disabled sibling and original command`(archived: Bool) async throws {
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: url) }
+  let keyboard = #"""
+  {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö","modifiers":["r@"]}]}}},
+  "meta":{"enabled":true,"id":"key","name":""}}}
+  """#
   let json = """
   [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["org.example.App"]},
     "workflows":[{"id":"w","name":"Indent","execution":"concurrent","commands":[
       {"menuBarCommand":{"meta":{"enabled":false,"id":"menu","name":""},"tokens":[{"menuItem":{"name":"Format"}},\
   {"menuItem":{"name":"Indent"}}]}},
-      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö",\
-  "modifiers":["r@"]}]}}},
-      "meta":{"enabled":true,"id":"key","name":""}}}
+      \(keyboard)
     ],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"8","modifiers":["~","@"]}]}}}]}]}]
   """
   try Data(json.utf8).write(to: url)
   let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
-  let file = try #require(draft.document.file)
+  var file = try #require(draft.document.file)
   let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+  if archived {
+    try file.editWorkflow(at: address) { workflow in
+      let key = workflow.commands[1]
+      workflow.commands[1] = .init(
+        id: key.id, name: key.name, isEnabled: key.isEnabled, kind: "keyboardCommand",
+        content: key.content, legacyPayload: .init(keyboard),
+      )
+    }
+  }
   let sourceID = "com.apple.keylayout.Swedish"
   let source = try await KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
   let target = try await KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
@@ -119,9 +131,36 @@ func `physical layout conversion preserves the archive and rejects a competing m
   let rows = try reviewed.workflow(at: address).commands
   #expect(try rows.map(\.legacyPayload?.source) == file.workflow(at: address).commands.map(\.legacyPayload?.source))
   #expect(!rows[0].isEffectivelyEnabled)
+  #expect(rows[1].legacyPayload?.source == (archived ? keyboard : nil))
+  if !archived {
+    #expect(rows[1].editableKeyboardSequence?.layoutPlayback?.keys == [.init(label: "ö", modifiers: [.rightCommand])])
+  }
   let route = try #require(reviewed.approvedImportedKeyboardRoutes(layout: target)["w"])
   #expect(route.usesPlaybackEdges)
   #expect(route.generatedKeyboardSequence?.layoutPlayback?.keys == [.init(label: ";", modifiers: [.rightCommand])])
   try reviewed.editWorkflow(at: address) { $0.commands.removeFirst() }
   #expect(reviewed.approvedImportedKeyboardRoutes(layout: target)["w"] == nil)
+}
+
+@Test func `native output conversion cannot bypass the reviewed playback scope requirement`() async throws {
+  let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let json = """
+  [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","rule":{"allowedBundleIdentifiers":["org.example.App"]},
+    "workflows":[{"id":"w","name":"Indent","execution":"concurrent","commands":[
+      {"keyboardCommand":{"kind":{"key":{"command":{"iterations":1,"keyboardShortcuts":[{"key":"ö",\
+  "modifiers":["r@"]}]}}},"meta":{"enabled":true,"id":"key","name":"Send Keystrokes"}}}
+    ],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"8","modifiers":["~","@"]}]}}}]}]}]
+  """
+  try Data(json.utf8).write(to: url)
+  let file = try #require((await ConfigurationWriter.prepareLegacyImport(from: url)).document.file)
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "w")
+  let row = try #require(file.workflow(at: address).commands.first)
+  #expect(row.legacyPayload == nil && row.editableKeyboardSequence != nil)
+  let sourceID = "com.apple.keylayout.Swedish"
+  let source = try await KeyCodeSystem.Layout(inputSourceID: sourceID).legacyShortcutLookup()
+  let target = try await KeyCodeSystem.Layout(inputSourceID: "com.apple.keylayout.US").legacyShortcutLookup()
+  let preview = try file.previewLayoutConversion(at: address, sourceID: sourceID, source: source, target: target)
+  #expect(preview.staged == nil && preview.scopedAlternative == nil)
+  #expect(preview.blockers.contains("Only a scoped native menu or reviewed key playback can be converted."))
 }

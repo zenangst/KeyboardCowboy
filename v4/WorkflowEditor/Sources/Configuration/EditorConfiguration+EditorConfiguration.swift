@@ -36,12 +36,12 @@ final class EditorConfiguration {
 
   private var runStatus: RunStatus?
   private(set) var location: ConfigurationLocation?
-  private var hasUserSnapshot = false
+  private(set) var hasUserSnapshot = false
   private var hasEditableSnapshot = false
-  private var effectiveKeyboardShortcutIDs: Set<String> = []
+  private(set) var effectiveKeyboardShortcutIDs: Set<String> = []
   @ObservationIgnored private let baseline = ConfigurationReader.Baseline()
   @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
-  private var isShowingSample = false
+  private(set) var isShowingSample = false
   private let selectionDefaults: UserDefaults?
   private static let lastWorkflowKey = "lastSelectedWorkflow"
 
@@ -52,47 +52,8 @@ final class EditorConfiguration {
 
 extension EditorConfiguration {
   var canRenameWorkflow: Bool {
-    location?
-      .isDefault == true && hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
-  }
-
-  var workflowRunBlocker: String? {
-    guard let workflow = selectedWorkflow else { return nil }
-    guard !WorkflowEditorMain.isDevelopmentEditor
-    else { return "Running workflows is unavailable in the development Editor." }
-    guard reloadError == nil else { return ServiceIPC.Failure.staleConfiguration.localizedDescription }
-    guard location?.isDefault == true, hasUserSnapshot, !isShowingSample, let file = document?.file else {
-      return "Run requires a saved v4 workflow in the default configuration."
-    }
-    guard !workflow.id.isEmpty else { return "This workflow is missing a saved ID." }
-
-    let blocker: ConfigurationFile.RunBlocker?
-    do {
-      let saved = try file.workflowForRun(workflow.id)
-      blocker = file.executionSupport(for: saved).editorRunBlocker
-    } catch {
-      blocker = error
-    }
-
-    switch blocker {
-    case nil: return nil
-    case .pendingReview:
-      return canReviewActivation
-        ? "Pending approval. Use Review Activation before running this workflow."
-        : "Pending activation review."
-    case .notFound: return ServiceIPC.Failure.workflowNotFound.localizedDescription
-    case .ambiguousID: return ServiceIPC.Failure.ambiguousWorkflowID.localizedDescription
-    case .disabled: return ServiceIPC.Failure.workflowDisabled.localizedDescription
-    case .unsupported: return ServiceIPC.Failure.unsupportedWorkflow.localizedDescription
-    case .requiresExternalContext:
-      if effectiveKeyboardShortcutIDs.contains(workflow.id) {
-        return """
-        This workflow needs context the Editor can’t provide. Use its shortcut or kc workflow run with the intended \
-        app frontmost.
-        """
-      }
-      return ServiceIPC.Failure.editorWorkflowRequiresExternalContext.localizedDescription
-    }
+    (location?.isDefault == true || location?.allowsPrivateEditing == true) &&
+      hasUserSnapshot && hasEditableSnapshot && reloadError == nil && selectedWorkflow != nil
   }
 
   var workflowRunStatus: String? {
@@ -132,11 +93,13 @@ extension EditorConfiguration {
   }
 
   var canAddWorkflow: Bool {
-    location?.isDefault == true && reloadError == nil && (isShowingSample || hasEditableSnapshot)
+    (location?.isDefault == true || location?.allowsPrivateEditing == true) && reloadError == nil &&
+      (isShowingSample || hasEditableSnapshot)
   }
 
   var groupEditingSnapshot: ConfigurationDocument? {
-    guard location?.isDefault == true, hasUserSnapshot, hasEditableSnapshot, !isShowingSample,
+    guard location?.isDefault == true || location?.allowsPrivateEditing == true,
+          hasUserSnapshot, hasEditableSnapshot, !isShowingSample,
           reloadError == nil else { return nil }
 
     return document
@@ -155,7 +118,7 @@ extension EditorConfiguration {
   }
 
   var canImportLegacy: Bool {
-    !WorkflowEditorMain.isDevelopmentEditor && location?.isDefault == true
+    !WorkflowEditorMain.isDevelopmentEditor && !WorkflowEditorMain.isPrivateAcceptance && location?.isDefault == true
   }
 
   private var activationSnapshot: ConfigurationDocument? {
@@ -184,10 +147,13 @@ extension EditorConfiguration {
     acceptSave(edit.document)
   }
 
-  func importLegacy(_ preview: ConfigurationWriter.LegacyImport, approveAll: Bool) throws {
-    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+  func importLegacy(_ preview: ConfigurationWriter.LegacyImport) async throws -> URL {
+    guard canImportLegacy, let location else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard !hasUserSnapshot else { throw ConfigurationWriter.SaveError.importDestinationExists }
 
-    try acceptSave(ConfigurationWriter.saveImport(preview, at: location, approveAll: approveAll))
+    let result = try await ConfigurationWriter.importNative(preview, at: location)
+    acceptSave(result.document)
+    return result.recovery
   }
 
   func renameDraft() -> RenameDraft? {
@@ -212,7 +178,9 @@ extension EditorConfiguration {
   }
 
   func addNextWindowWorkflow() async throws {
-    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard let location, location.isDefault || location.allowsPrivateEditing else {
+      throw ConfigurationWriter.SaveError.readOnlyLocation
+    }
     guard canAddWorkflow, let current = document else { throw ConfigurationWriter.SaveError.unsupportedSource }
 
     let showingSample = isShowingSample
@@ -252,7 +220,9 @@ extension EditorConfiguration {
     _ snapshot: ConfigurationDocument, while isCurrent: () -> Bool,
     update: @Sendable (inout ConfigurationFile) throws -> Void,
   ) async throws {
-    guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+    guard let location, location.isDefault || location.allowsPrivateEditing else {
+      throw ConfigurationWriter.SaveError.readOnlyLocation
+    }
     guard isCurrent() else { throw ConfigurationWriter.SaveError.conflict }
 
     let edit = try await ConfigurationWriter.prepareEdit(in: snapshot, update: update)
@@ -336,12 +306,7 @@ extension EditorConfiguration {
   func watchConfiguration(at customLocation: ConfigurationLocation? = nil) async {
     let location: ConfigurationLocation
     do {
-      if WorkflowEditorMain.isDevelopmentEditor {
-        let home = Bundle.main.bundleURL.deletingLastPathComponent().appending(path: "editor-home")
-        location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
-      } else {
-        location = try customLocation ?? ConfigurationLocation.resolve(in: arguments)
-      }
+      location = try configurationLocation(customLocation)
       try location.prepareForObservation()
     } catch {
       reportError(error.localizedDescription)
@@ -351,6 +316,14 @@ extension EditorConfiguration {
     await ConfigurationReader.observe(from: location.url, baseline: baseline) { update in
       switch update {
       case let .snapshot(document):
+        #if PRIVATE_ACCEPTANCE
+        guard location.allowsPrivateEditing, document.file?.schemaVersion == 2,
+              document.file?.requiresActivationReview == true else {
+          reportError("Private Editor requires a pending native copy.")
+          return
+        }
+
+        #endif
         let firstSnapshot = !hasUserSnapshot
         hasUserSnapshot = true
         isShowingSample = false
@@ -367,9 +340,25 @@ extension EditorConfiguration {
     }
   }
 
+  private func configurationLocation(_ customLocation: ConfigurationLocation?) throws -> ConfigurationLocation {
+    #if PRIVATE_ACCEPTANCE
+    guard let location = customLocation ?? WorkflowEditorMain.privateAcceptanceLocation,
+          location.allowsPrivateEditing else { throw ConfigurationWriter.SaveError.readOnlyLocation }
+
+    return location
+    #else
+    if WorkflowEditorMain.isDevelopmentEditor {
+      let home = Bundle.main.bundleURL.deletingLastPathComponent().appending(path: "editor-home")
+      return try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+    }
+    return try customLocation ?? ConfigurationLocation.resolve(in: arguments)
+    #endif
+  }
+
   private func apply(_ document: ConfigurationDocument) {
     if self.document?.source == document.source { return }
-    hasEditableSnapshot = location?.isDefault == true && ConfigurationWriter.isEditable(document)
+    hasEditableSnapshot = (location?.isDefault == true || location?.allowsPrivateEditing == true) &&
+      ConfigurationWriter.isEditable(document)
     effectiveKeyboardShortcutIDs = Set(document.file?.keyboardActivations().map(\.workflowID) ?? [])
       .union(document.file?.keyboardSequenceActivations().map(\.workflowID) ?? [])
     state = document.configurations.isEmpty ? .empty(document) : .loaded(document)

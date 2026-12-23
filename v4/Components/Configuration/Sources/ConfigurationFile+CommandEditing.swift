@@ -9,6 +9,9 @@ public extension ConfigurationFile {
     guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands),
           !workflow.commands[index].hasConflictingIdentity else { throw ConfigurationWriter.SaveError.commandNotFound }
 
+    if Self.canEditUIElements(in: workflow.commands) || workflow.commands[index].editableButtonPredicate != nil {
+      throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
+    }
     if case .uiElement = workflow.commands[index].content {
       throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
     }
@@ -25,7 +28,7 @@ public extension ConfigurationFile {
     }
 
     try editWorkflow(at: address) { $0.commands.remove(at: index) }
-    if workflow.hasExplicitActivation { requiresActivationReview = true }
+    if workflow.hasExplicitActivation || workflow.hasPinnedUIChain { requiresActivationReview = true }
   }
 
   mutating func setCommandEnabled(
@@ -39,14 +42,22 @@ public extension ConfigurationFile {
     let row = workflow.commands[index]
     guard row.isEffectivelyEnabled != isEnabled else { return }
 
+    if isEnabled, case let .script(script) = row.content,
+       script.shellExecution == .selectionTemplate || Self.isMenuSelectionChain(workflow.commands) {
+      throw ConfigurationWriter.SaveError.unsupportedSource
+    }
+
     try editWorkflow(at: address) {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: isEnabled, kind: row.kind,
         content: isEnabled ? row.content.enablingMetadata() : row.content, legacyPayload: row.legacyPayload,
-        inlineShellRevision: row.inlineShellRevision,
+        inlineShellRevision: row.inlineShellRevision, keyboardScriptDigest: row.keyboardScriptDigest,
       )
+      if isEnabled, row.legacyPayload == nil, row.inlineShellRevision == nil, row.editableLiteralInlineShell != nil {
+        $0.commands[index].inlineShellRevision = UUID()
+      }
     }
-    if workflow.hasExplicitActivation { requiresActivationReview = true }
+    if workflow.hasExplicitActivation || workflow.hasPinnedUIChain { requiresActivationReview = true }
   }
 
   func canReorderCommands(at address: ConfigurationWriter.WorkflowAddress) -> Bool {
@@ -92,6 +103,10 @@ public extension ConfigurationFile {
     at address: ConfigurationWriter.WorkflowAddress,
   ) throws -> ConfigurationDocument.Workflow {
     let workflow = try workflow(at: address)
+    guard !workflow.hasPinnedUIChain else {
+      throw ConfigurationWriter.SaveError.unsupportedUIElementButton
+    }
+
     let ids = Set(workflow.commands.map(\.id))
     guard ids.count == workflow.commands.count, !ids.contains("") else {
       throw ConfigurationWriter.SaveError.commandNotFound
@@ -144,15 +159,13 @@ public extension ConfigurationFile {
         }
 
         let row = workflow.commands[index]
-        guard row.kind == nil || row.kind == "textCommand",
-              case let .text(command) = row.content,
-              case let .insertText(previous) = command.kind
+        guard let previous = row.editableTextInsertion
         else { throw ConfigurationWriter.SaveError.unsupportedTextCommand }
 
         let insertion = Command.Text.Insertion(
           input: input, mode: mode ?? previous.mode, actions: actions ?? previous.actions, meta: previous.meta,
         )
-        guard insertion != previous else { return }
+        guard insertion != previous || !input.utf8.elementsEqual(previous.input.utf8) else { return }
         guard !input.isEmpty, insertion.isValid else { throw ConfigurationWriter.SaveError.invalidCommandText }
 
         workflow.commands[index] = .init(
@@ -180,12 +193,10 @@ public extension ConfigurationFile {
   }
 
   func editableOpenCommand(at address: ConfigurationWriter.WorkflowAddress, commandID: String) -> Command.Open? {
-    guard let workflow = try? workflow(at: address), let index = Self.uniqueIndex(commandID, in: workflow.commands),
-          let command = workflow.commands[index].roundTrippableOpenCommand,
-          command.supportsSavedDestination(variables: openVariables(in: workflow, before: index))
+    guard let workflow = try? workflow(at: address), let index = Self.uniqueIndex(commandID, in: workflow.commands)
     else { return nil }
 
-    return command
+    return workflow.commands[index].editableOpenCommand
   }
 
   private func openVariables(in workflow: ConfigurationDocument.Workflow, before index: Int?) -> Set<String> {
@@ -204,15 +215,11 @@ public extension ConfigurationFile {
     let workflow = try workflow(at: address)
     let index = commandID.flatMap { Self.uniqueIndex($0, in: workflow.commands) }
     let row = index.map { workflow.commands[$0] }
-    let previous = row?.roundTrippableOpenCommand
+    let previous = row?.editableOpenCommand
     let reuse = Command.Open.canEditSafariTabReuse(path: path, application: application)
       ? reuseBrowserTab ?? previous?.reuseBrowserTab : previous?.reuseBrowserTab
     if commandID != nil {
-      guard let previous,
-            previous.supportsSavedDestination(variables: openVariables(in: workflow, before: index))
-      else {
-        throw ConfigurationWriter.SaveError.unsupportedOpenCommand
-      }
+      guard let previous else { throw ConfigurationWriter.SaveError.unsupportedOpenCommand }
       guard !previous.path.utf8.elementsEqual(path.utf8) || previous.application != application
         || previous.reuseBrowserTab != reuse else { return }
     }
@@ -247,15 +254,29 @@ public extension ConfigurationFile {
   mutating func setSentKeystrokes(
     at address: ConfigurationWriter.WorkflowAddress, commandID: String?, keys: [Command.KeyboardSequence.Key],
   ) throws {
+    try setPlayback(at: address, commandID: commandID, command: .init(keys: keys, meta: .init(name: "Send Keystrokes")))
+  }
+
+  mutating func setLayoutPlayback(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?,
+    playback: Command.KeyboardSequence.LayoutPlayback,
+  ) throws {
+    try setPlayback(
+      at: address, commandID: commandID, command: .init(layoutPlayback: playback, meta: .init(name: "Send Keystrokes")),
+    )
+  }
+
+  private mutating func setPlayback(
+    at address: ConfigurationWriter.WorkflowAddress, commandID: String?, command: Command.KeyboardSequence,
+  ) throws {
     let workflow = try workflow(at: address)
+    guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
     guard let commandID else {
-      let name = "Send Keystrokes"
-      let command = Command.KeyboardSequence(keys: keys, meta: .init(name: name))
-      guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
+      guard !workflow.hasPinnedUIChain else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
 
       try editWorkflow(at: address) {
         $0.commands.append(.init(
-          id: command.meta.id, name: name, isEnabled: true, kind: "keyboardSequence",
+          id: command.meta.id, name: command.meta.name, isEnabled: true, kind: "keyboardSequence",
           content: .keyboardSequence(command),
         ))
       }
@@ -266,9 +287,9 @@ public extension ConfigurationFile {
           let previous = workflow.commands[index].editableKeyboardSequence
     else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
 
-    let command = Command.KeyboardSequence(keys: keys, meta: previous.meta)
-    guard command.isValid else { throw ConfigurationWriter.SaveError.invalidSentKeystrokes }
-    guard keys != previous.keys else { return }
+    var command = command
+    command.meta = previous.meta
+    guard command != previous else { return }
 
     let row = workflow.commands[index]
     try editWorkflow(at: address) {
@@ -276,8 +297,10 @@ public extension ConfigurationFile {
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind,
         content: .keyboardSequence(command), legacyPayload: row.legacyPayload,
       )
+      guard !workflow.hasPinnedUIChain || $0.hasPinnedUIChain
+      else { throw ConfigurationWriter.SaveError.unsupportedSentKeystrokes }
     }
-    if workflow.hasExplicitActivation { requiresActivationReview = true }
+    if workflow.hasExplicitActivation || workflow.hasPinnedUIChain { requiresActivationReview = true }
   }
 
   mutating func setInputSource(

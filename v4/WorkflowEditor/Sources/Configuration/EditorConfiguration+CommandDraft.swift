@@ -14,7 +14,7 @@ extension EditorConfiguration {
         the command.
         """
       case .standaloneButton:
-        "This workflow now contains a standalone UI Element Button and cannot accept another command."
+        "This workflow now contains commands that cannot be combined with this command."
       }
     }
   }

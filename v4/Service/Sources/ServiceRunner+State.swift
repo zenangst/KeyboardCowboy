@@ -66,6 +66,7 @@ extension ServiceRunner {
 
     var changed = false
     var invokedSystemAction = false
+    var savedFile: ConfigurationFile?
     var validateRun: @MainActor @Sendable () throws -> Void = {}
     var lastStepChanged = false
     var concurrentHandoff = false
@@ -77,6 +78,7 @@ extension ServiceRunner {
     var checkSelectionSearch: SearchCheck?
     var pressTab: TabPress?
     var buttonWindow: WindowFocusTarget?
+    var finalKeyLayout: KeyCodeSystem.Layout.ShortcutLookup?
     var textSearch: ServiceRunGate.Search?
     var matchedWindowID: CGWindowID?
     var originalFrontmostApplication: NSRunningApplication?

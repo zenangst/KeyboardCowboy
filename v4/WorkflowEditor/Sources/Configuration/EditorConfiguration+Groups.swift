@@ -10,6 +10,7 @@ extension EditorConfiguration {
     let name: String
     let symbol: String
     let color: String
+    let isEnabled: Bool
     let applicationRule: ConfigurationFile.GroupApplicationRule?
 
     var isRename: Bool { groupID != nil }
@@ -43,7 +44,7 @@ extension EditorConfiguration {
 
     return GroupNameDraft(
       snapshot: snapshot, configurationID: configuration.id, groupID: nil, name: "",
-      symbol: "folder", color: "#5783D0", applicationRule: .all,
+      symbol: "folder", color: "#5783D0", isEnabled: true, applicationRule: .all,
     )
   }
 
@@ -74,7 +75,7 @@ extension EditorConfiguration {
 
     return GroupNameDraft(
       snapshot: snapshot, configurationID: configuration.id, groupID: group.id, name: group.name,
-      symbol: group.symbol, color: group.color, applicationRule: group.applicationRule,
+      symbol: group.symbol, color: group.color, isEnabled: group.isEnabled, applicationRule: group.applicationRule,
     )
   }
 
@@ -96,8 +97,8 @@ extension EditorConfiguration {
   }
 
   func saveGroup(
-    _ draft: GroupNameDraft, name: String, symbol: String, color: String,
-    rule: ConfigurationFile.GroupApplicationRule?,
+    _ draft: GroupNameDraft, name: String, icon: (symbol: String, color: String),
+    rule: ConfigurationFile.GroupApplicationRule?, isEnabled: Bool,
   ) async throws {
     guard let groupID = draft.groupID else {
       try await saveGroupName(draft, name: name)
@@ -106,7 +107,7 @@ extension EditorConfiguration {
 
     try await saveRevision(draft.snapshot, while: { matches(draft) }, update: { file in
       try file.editGroup(
-        groupID, in: draft.configurationID, name: name, icon: (symbol, color), rule: rule,
+        groupID, in: draft.configurationID, name: name, icon: icon, rule: rule, isEnabled: isEnabled,
       )
     })
   }

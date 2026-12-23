@@ -97,7 +97,7 @@ extension LegacyKeyboardMigrationTests {
     var file = try await focusBridgeFile(suffix: suffix)
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "focus")
-    let archive = try file.workflow(at: address).commands[0].legacyPayload?.source
+    let shell = try #require(file.workflow(at: address).commands[0].pinnedShell)
     let expected: [String: Command.WindowFocus.Kind] = [
       "left": .moveFocusToNextWindowOnLeft, "right": .moveFocusToNextWindowOnRight,
       "up": .moveFocusToNextWindowUpwards, "down": .moveFocusToNextWindowDownwards,
@@ -123,7 +123,7 @@ extension LegacyKeyboardMigrationTests {
     file.requiresActivationReview = false
     let route = try #require(file.approvedImportedKeyboardRoutes(layout: layout)["focus"])
     #expect(route.windowFocusKind == kind && route.focusBridge?.incoming.count == 1)
-    #expect(try file.workflow(at: address).commands[0].legacyPayload?.source == archive)
+    #expect(try file.workflow(at: address).commands[0].pinnedShell == shell)
     try await verifyFocusBridge(file: file, route: route, suffix: suffix, kind: kind)
     file.configurations[0].groups[0].workflows.reverse()
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["focus"] == nil)
@@ -149,14 +149,13 @@ extension LegacyKeyboardMigrationTests {
   }
 
   @Test(arguments: ["exact", "suffix", "path", "repeat", "timed", "conflict", "concurrent", "sibling"])
-  func `archived dismissal bridge only dispatches native dismissal as a reviewed leaf`(
+  func `pinned dismissal bridge only dispatches native dismissal as a reviewed leaf`(
     _ scenario: String,
   ) async throws {
     let draft = try await dismissalDraft(scenario: scenario)
     var file = try #require(draft.document.file)
     file.configurations[0].groups[0].rule = nil
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    let archive = file.configurations[0].groups[0].workflows[1].commands.first?.legacyPayload
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["dismiss"] == nil)
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     let review = file.activationReview()
@@ -172,8 +171,7 @@ extension LegacyKeyboardMigrationTests {
     #expect(route.dismissalBridgeDigest != nil && route.sharedDismissal?.id == "bridge")
     #expect(review.keyboardOnlyWorkflows.map(\.id).contains("dismiss"))
     #expect(review.workflowsRequiringInlineShellApproval.map(\.id).contains("dismiss"))
-    #expect(archive != nil && file.configurations[0].groups[0].workflows[1].commands.first?.legacyPayload?
-      .source == archive?.source)
+    #expect(file.configurations[0].groups[0].workflows[1].commands.first?.pinnedShell != nil)
     var active = KeyboardTriggers.SequenceSession(matcher: .init(rules: rules), timeout: .seconds(1))
     for key in route.keys.dropLast() {
       #expect(active.receive(key.signature, at: .zero, frontmostBundleIdentifier: scope) == .partial)

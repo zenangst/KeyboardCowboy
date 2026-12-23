@@ -47,7 +47,8 @@ struct ConfigurationMigrationReviewTests {
     try file.setMigrationReview(at: address, commandID: "app", status: .verified, registrations: { _ in [exact] })
     let draft = try ConfigurationWriter.LegacyImport(
       document: ConfigurationReader.parse(file.encoded()),
-      sourceName: "fixture",
+      sourceURL: URL(filePath: "fixture"),
+      originalSource: file.encoded(),
     )
     for matches in [[], [exact, exact], [registration("/Applications/Moved.app")]] {
       #expect(!file.canReviewMigrationCommand(at: address, commandID: "app", registrations: { _ in matches }))
@@ -162,7 +163,7 @@ struct ConfigurationMigrationReviewTests {
 
   private var mixedImport: Data { Data(#"""
   [{"id":"c","name":"Config","groups":[{"id":"g","name":"Group","workflows":[{"id":"w","name":"Workflow","commands":[
-    {"windowFocusCommand":{"kind":"moveFocusToNextWindowGlobal","meta":{"id":"focus","name":"Focus","enabled":true}}},
+    {"systemCommand":{"kind":"minimizeAllOpenWindows","meta":{"id":"focus","name":"Minimize","enabled":true}}},
     {"futureCommand":{"meta":{"id":"future","name":"Unknown","enabled":true}}}
   ]}]}]}]
   """#.utf8)
@@ -177,7 +178,7 @@ struct ConfigurationMigrationReviewTests {
     let source = home.appending(path: "legacy.json")
     let bytes = mixedImport
     try bytes.write(to: source)
-    let draft = try await ConfigurationWriter.prepareLegacyImport(from: source)
+    let draft = try await historicalReview(from: source)
     #expect(throws: ConfigurationFile.MigrationReviewError.acceptanceRequiresVerification) {
       try ConfigurationWriter.updatingMigrationReview(
         draft,
@@ -202,6 +203,7 @@ struct ConfigurationMigrationReviewTests {
       commandID: "focus",
       status: .verified,
     )
+    #expect(verified.originalSource == bytes)
     #expect(try verified.document.file?.migrationReview(at: address, commandID: "focus")?.accepted == false)
     let accepted = try ConfigurationWriter.updatingMigrationReview(
       verified,
@@ -219,5 +221,17 @@ struct ConfigurationMigrationReviewTests {
     #expect(!workflow.executionSupport.isRunnable && file.requiresActivationReview)
     #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
     #expect(try Data(contentsOf: source) == bytes)
+  }
+
+  private func historicalReview(from source: URL) async throws -> ConfigurationWriter.LegacyImport {
+    let imported = try await ConfigurationWriter.prepareLegacyImport(from: source)
+    var historical = try #require(imported.document.file)
+    historical.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = .init(#"""
+    {"systemCommand":{"kind":"minimizeAllOpenWindows","meta":{"id":"focus","name":"Minimize","enabled":true}}}
+    """#)
+    return try .init(
+      document: ConfigurationReader.parse(historical.encoded()), sourceURL: imported.sourceURL,
+      originalSource: imported.originalSource,
+    )
   }
 }

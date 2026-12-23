@@ -35,9 +35,10 @@ import Testing
   #expect(workflow.trigger?.source == legacyKeyboardTrigger)
   #expect(workflow.keyboardActivation == nil && workflow.keyboardSequenceActivation == nil)
   #expect(workflow.keyboardModeActivation == nil && workflow.applicationActivationBundleID == nil)
-  #expect(workflow.commands.map(\.kind) == ["keyboardCommand", "keyboardCommand", "keyboardCommand"])
+  #expect(workflow.commands.map(\.kind) == ["keyboardSequence", "keyboardSequence", "keyboardCommand"])
   #expect(workflow.commands.map(\.isEnabled) == [true, false, false])
-  #expect(workflow.commands.map { $0.legacyPayload?.source } == [enabled, disabled, opaque])
+  #expect(workflow.commands.compactMap { $0.legacyPayload?.source } == [opaque])
+  #expect(workflow.commands.compactMap(\.editableKeyboardSequence).count == 2)
   #expect(try Data(contentsOf: url) == data)
 
   checkFixedKey(&file, workflow: workflow)
@@ -146,22 +147,17 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   #expect(legacy.iterations == 16)
   #expect(legacy.keys.map(\.label) == ["a", "↩"])
   #expect(legacy.keys[0].modifiers == [.command, .option, .control, .shift])
-  #expect(workflow.commands[0].legacyPayload?.source == command)
-  #expect(workflow.commands[0].editableKeyboardSequence == nil)
+  #expect(workflow.commands[0].legacyPayload == nil)
+  #expect(workflow.commands[0].editableKeyboardSequence == sequence)
   #expect(!workflow.executionSupport.supportsKeyboardActivation)
   #expect(file.keyboardActivations().isEmpty && file.applicationActivation() == nil)
 
   try await checkPlaybackUpgrade(file)
-  var archiveFree = file
-  archiveFree.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
-  let archiveFreeWorkflow = try ConfigurationReader.parse(archiveFree.encoded()).file?.workflowForRun("keys")
-  if case let .keyboardSequence(restored)? = archiveFreeWorkflow?.commands.first?.content {
-    #expect(restored == sequence)
-  } else { Issue.record("Missing native playback after dropping the archive") }
+  try await checkNativeEdit(preview)
 
   file.configurations[0].groups[0].workflows[0].commands[0] = .init(
     id: "keys", name: "Example keys", isEnabled: true, kind: "keyboardCommand",
-    content: .unsupported, legacyPayload: workflow.commands[0].legacyPayload,
+    content: .unsupported, legacyPayload: .init(command),
   )
   let oldImport = try ConfigurationReader.parse(file.encoded())
   let oldRow = oldImport.configurations[0].groups[0].workflows[0].commands[0]
@@ -170,6 +166,23 @@ func `legacy keyboard import keeps special flags on the guarded playback path`(
   } else {
     Issue.record("An old opaque row was unexpectedly promoted")
   }
+}
+
+private func checkNativeEdit(_ preview: ConfigurationDocument) async throws {
+  let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "keys")
+  let edit = try await ConfigurationWriter.prepareEdit(in: preview) {
+    try $0.setLayoutPlayback(
+      at: address, commandID: "keys",
+      playback: .init(keys: [.init(label: "é", modifiers: [.rightOption])], iterations: 2),
+    )
+    try $0.duplicateCommand("keys", at: address)
+  }
+  let saved = try #require(try ConfigurationReader.parse(edit.document.source).file)
+  #expect(saved.requiresActivationReview)
+  let rows = try saved.workflow(at: address).commands
+  #expect(Set(rows.map(\.id)).count == 2)
+  #expect(rows.allSatisfy { $0.legacyPayload == nil && $0.editableKeyboardSequence?.layoutPlayback?.iterations == 2 })
+  #expect(rows.first?.editableKeyboardSequence?.meta.delay == 3.5)
 }
 
 private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
@@ -218,8 +231,7 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
     source: #"{"id":"inner-4","inputSourceId":"com.example.Other","future":123456789012345678901234567890}"#,
     meta: #"{"id":"opaque","name":"Other","enabled":false}"#,
   )
-  let commands = [enabled, key, disabled, unnamed, opaque]
-  let data = legacyKeyboardDocument(commands: commands)
+  let data = legacyKeyboardDocument(commands: [enabled, key, disabled, unnamed, opaque])
   let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   try data.write(to: url, options: .withoutOverwriting)
   defer { try? FileManager.default.removeItem(at: url) }
@@ -236,7 +248,8 @@ private func checkPlaybackUpgrade(_ file: ConfigurationFile) async throws {
   #expect(workflow.commands.map(\.id) == ["source", "key", "french", "unnamed", "opaque"])
   #expect(workflow.commands.map(\.name) == ["Switch to English", "Return", "French", "com.example.Unnamed", "Other"])
   #expect(workflow.commands.map(\.isEnabled) == [true, true, false, false, false])
-  #expect(workflow.commands.map { $0.legacyPayload?.source } == commands)
+  #expect(workflow.commands.compactMap { $0.legacyPayload?.source } == [opaque])
+  #expect(workflow.commands.first?.kind == "inputSourceCommand")
   #expect(try Data(contentsOf: url) == data)
 
   guard case let .steps(steps) = file.executionSupport(for: workflow), steps.count == 2,
@@ -287,6 +300,74 @@ func `legacy input source import rejects malformed or incompatible commands`(
 }
 
 private let legacyKeyboardTrigger = #"{"keyboardShortcuts":{"shortcuts":[{"key":"P","modifiers":["@"]}]}}"#
+
+@Test @MainActor func `stored key and opaque identifier upgrade together in one pass`() async throws {
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let key = legacyKeyboardCommand(
+    keys: #"[{"key":"a","modifiers":["^"]}]"#, meta: #"{"id":"k","name":"Key","enabled":true,"delay":1000}"#,
+  )
+  let element = #"""
+  {"uiElementCommand":{"meta":{"id":"ax","name":"","enabled":true},"predicates":[
+  {"id":"p","kind":"*","compare":{"equals":{}},"properties":["identifier"],"value":" exact "}]}}
+  """#
+  let source = try ConfigurationReader.parse(legacyKeyboardDocument(commands: [key]))
+  let content = source.configurations[0].groups[0].workflows[0].commands[0].content
+  var file = try #require(EditorFixture.snapshot(commands: [
+    .init(id: "k", name: "Key", isEnabled: true, kind: "keyboardCommand", content: content, legacyPayload: .init(key)),
+    .init(id: "ax", name: "", isEnabled: true, kind: "uiElementCommand", content: .unsupported,
+          legacyPayload: .init(element)),
+  ])
+  .file)
+  try file.editWorkflow(at: EditorFixture.target) { $0.execution = "serial" }
+  let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+  let saved = try #require(ConfigurationReader.parse(upgraded).file)
+  let rows = try saved.workflow(at: EditorFixture.target).commands
+  #expect(saved.requiresActivationReview && ConfigurationFile.isKeyElementChain(rows))
+  #expect(rows[0].editableKeyboardSequence?.meta.delay == 1000)
+  #expect(rows[1].editableUIElementButton?.predicateID == "p")
+  #expect(try await ConfigurationWriter.prepareNativeUpgrade(upgraded, layout: layout) == upgraded)
+}
+
+@Test @MainActor func `Keyboard upgrade preserves v4 edits over archived keys and requires review`() throws {
+  let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let archive = legacyKeyboardCommand(keys: #"[{"key":"a"}]"#, meta: #"{"id":"k","name":"Key","enabled":true}"#)
+  let row = ConfigurationDocument.CommandRow(
+    id: "k", name: "Edited", isEnabled: false, kind: "keyboardSequence",
+    content: .keyboardSequence(.init(keys: [.init(keyCode: 83)], meta: .init(id: "k", name: "Key"))),
+    legacyPayload: .init(archive),
+  )
+  var file = try #require(try EditorFixture.snapshot(commands: [row]).file)
+  #expect(!file.requiresActivationReview)
+  file.migrateNativeCommands(layout: layout)
+  #expect(file.requiresActivationReview)
+  let data = try file.encoded()
+  let saved = try #require(try ConfigurationReader.parse(data).file)
+  let edited = try #require(try saved.workflow(at: EditorFixture.target).commands.first)
+  #expect(edited.id == "k" && edited.name == "Edited" && edited.isEnabled == false)
+  #expect(edited.legacyPayload == nil)
+  #expect(edited.editableKeyboardSequence?.keys == [.init(keyCode: 83)])
+  file.migrateNativeCommands(layout: layout)
+  #expect(try file.encoded() == data)
+}
+
+@Test(arguments: ["zero", "duplicate", "unknown", "identity"])
+func `Ambiguous archives cannot acquire native rewrite eligibility`(_ scenario: String) throws {
+  let archive = legacyKeyboardCommand(
+    keys: #"[{"key":"↩"}]"#, iterations: scenario == "zero" ? 0 : 1,
+    meta: #"{"id":"k","name":"Key","enabled":true}"#,
+  )
+  let source = switch scenario {
+  case "duplicate": archive.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false,"enabled":true"#)
+  case "unknown": archive.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":true,"other":1"#)
+  default: archive
+  }
+  let row = ConfigurationDocument.CommandRow(
+    id: scenario == "identity" ? "different" : "k", name: "Key", isEnabled: true, kind: "keyboardCommand",
+    content: .keyboardSequence(.init(keys: [.init(keyCode: UInt16(kVK_Return))], meta: .init(id: "k", name: "Key"))),
+    legacyPayload: .init(source),
+  )
+  #expect(row.migratedKeyboardOutput == nil)
+}
 
 private func legacyKeyboardDocument(commands: [String]) -> Data {
   Data("""

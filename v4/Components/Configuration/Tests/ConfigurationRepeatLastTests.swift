@@ -1,11 +1,48 @@
-import Configuration
+@testable import Configuration
 import Foundation
+import KeyCodeSystem
 import Testing
 
 private let fixture = URL(filePath: #filePath)
   .deletingLastPathComponent()
   .appending(path: "../../../Scripts/Fixtures/LegacyRepeatLastWorkflow.json")
   .standardizedFileURL
+
+@Test func `explicit repeat upgrade preserves reviewed fn period and refuses unrepresented options`() async throws {
+  let layout = try await KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+  let row = ConfigurationDocument.CommandRow(
+    id: "r", name: "Edited", isEnabled: true, kind: "builtInCommand",
+    content: .repeatLastWorkflow(.init(id: "r", name: "Edited")),
+    legacyPayload: .init(#"""
+    {"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"r","name":"Original","enabled":true}}}
+    """#),
+  )
+  var file = try #require(try EditorFixture.snapshot(commands: [row]).file)
+  file.configurations[0].groups[0].workflows[0].trigger = .init(
+    #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":".","modifiers":["fn"]}]}}"#,
+  )
+  file.configurations[0].groups[0].workflows[0].reviewedOriginalKeyCode = 47
+  file.requiresActivationReview = false
+  let original = try #require(file.reviewedOriginalBindings.first)
+  let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(file.encoded(), layout: layout)
+  let native = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
+  let workflow = try native.workflow(at: EditorFixture.target)
+  #expect(native.requiresActivationReview)
+  #expect(throws: ConfigurationFile.RunBlocker.pendingReview) { try native.workflowForRun(workflow.id) }
+  let reviewed = try #require(native.reviewedOriginalBindings.first)
+  #expect(reviewed.workflowID == original.workflowID && reviewed.chord.keyCode == original.chord.keyCode)
+  #expect(reviewed.chord.modifiers == [.function] && reviewed.chord.consumesInput == true)
+  #expect(reviewed.chord.bundleIdentifier == nil && reviewed.chord.modeID == nil)
+  #expect(workflow.isOrdinaryOriginalKeyboardAction && !workflow.hasOnlyRepeatableCommands)
+  #expect(workflow.commands[0].legacyPayload == nil && workflow.commands[0].kind == "repeatLastWorkflow")
+  #expect(workflow.commands[0].content.commandMetadata?.name == "Edited")
+
+  var unknown = row
+  unknown.legacyPayload = .init(#"""
+  {"builtInCommand":{"kind":{"repeatLastWorkflow":{"extra":true}},"meta":{"id":"r","name":"Original","enabled":true}}}
+  """#)
+  #expect(unknown.migratedNativeCommand() == nil && !unknown.isPlainRepeatLast)
+}
 
 @Test func `repeat last imports for review but older opaque rows stay inert`() async throws {
   #expect(try ConfigurationReader.load(from: fixture).file == nil)
@@ -20,15 +57,17 @@ private let fixture = URL(filePath: #filePath)
     return
   }
 
-  let payload = try #require(repeatWorkflow.commands[0].legacyPayload)
-  #expect(payload.source.contains(#""repeatLastWorkflow": {}"#))
+  #expect(repeatWorkflow.commands[0].legacyPayload == nil && repeatWorkflow.commands[0].kind == "repeatLastWorkflow")
+  #expect(!repeatWorkflow.hasOnlyRepeatableCommands)
   #expect(file.activationReview().runnableWorkflows.map(\.id) == ["repeat", "open", "last-app"])
 
   let opaque = try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: Data(#"""
   {"id":"old","name":"Repeat Last","kind":"builtInCommand","content":{"unsupported":{}}}
   """#.utf8))
   var oldImport = opaque
-  oldImport.legacyPayload = payload
+  oldImport.legacyPayload = .init(#"""
+  {"builtInCommand":{"kind":{"repeatLastWorkflow":{}},"meta":{"id":"old","name":"Repeat Last","enabled":true}}}
+  """#)
   file.configurations[0].groups[0].workflows[0].commands = [oldImport]
   let reopened = try ConfigurationReader.parse(JSONEncoder().encode(file))
   #expect(reopened.file?.activationReview().runnableWorkflows.map(\.id) == ["open", "last-app"])

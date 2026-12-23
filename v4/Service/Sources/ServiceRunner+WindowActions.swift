@@ -60,6 +60,21 @@ extension ServiceRunner.Dispatcher {
     return complete(step, state: state, changed: changed)
   }
 
+  private func workflowApplications(_ input: Input) throws -> [Command.Application] {
+    let state = input.context.snapshot
+    guard case .savedSystem = input.step.payload, input.request.origin == .manual,
+          let file = state.savedFile else { throw ServiceIPC.Failure.unsupportedWorkflow }
+
+    try Task.checkCancellation()
+    try state.validateRun()
+    // The last enabled application selects the display, even when it isn't protected.
+    return try file.workflowForRun(input.request.workflowID).commands.compactMap { row in
+      guard row.isEffectivelyEnabled, case let .application(command) = row.content else { return nil }
+
+      return command
+    }
+  }
+
   func system(_ input: Input) async throws -> Result {
     let step = input.step
     let request = input.request
@@ -69,7 +84,8 @@ extension ServiceRunner.Dispatcher {
     switch step.payload {
     case let .savedSystem(action), let .originalSystem(action), let .notification(action):
       if step.payload.usesAppleScript { try validateAppleScript(state) }
-      let completion = try await runSavedSystemAction(action)
+      let applications = action == .hideAllApps ? try workflowApplications(input) : []
+      let completion = try await runSavedSystemAction(action, applications)
       if step.payload.usesAppleScript { try validateAppleScript(state) }
       switch completion {
       case .invoked, .applicationOpenCompleted: state.invokedSystemAction = true
@@ -143,19 +159,19 @@ extension ServiceRunner.Dispatcher {
             state.keyboardTarget?.matches(frontmostApplication()) == true
       else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
     }
-    if let postKeyboardSequence {
-      changed = try await postKeyboardSequence(
-        sequence,
-        state.keystrokeDelivery,
-        state.originalFrontmostApplication,
-      )
-    } else {
-      changed = try await HostInput.postKeyboardSequence(
-        sequence, delivery: state.keystrokeDelivery, to: state.originalFrontmostApplication,
-        using: poster, requireOriginalFocus: state.handoffIsCurrent != nil,
-      )
-    }
+    changed = try await postKeyboard(sequence, state: state, requireOriginalFocus: state.handoffIsCurrent != nil)
     return complete(step, state: state, changed: changed)
+  }
+
+  func postKeyboard(
+    _ sequence: Command.KeyboardSequence, state: ServiceRunner.RunState, requireOriginalFocus: Bool,
+  ) async throws -> Bool {
+    let app = state.originalFrontmostApplication
+    if let postKeyboardSequence { return try await postKeyboardSequence(sequence, state.keystrokeDelivery, app) }
+    return try await HostInput.postKeyboardSequence(
+      sequence, delivery: state.keystrokeDelivery, to: app, using: poster, requireOriginalFocus: requireOriginalFocus,
+      pinnedLayout: state.finalKeyLayout,
+    )
   }
 
   func tiling(_ input: Input) async throws -> Result {

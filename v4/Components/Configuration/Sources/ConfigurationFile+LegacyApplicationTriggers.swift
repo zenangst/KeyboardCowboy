@@ -68,13 +68,10 @@ extension ConfigurationDocument.Workflow {
   fileprivate var migratedApplicationCompanion: ApplicationCompanionActivation? {
     guard let command = applicationCompanionCommand, let trigger = legacyApplicationTrigger,
           let row = commands.first(where: \.isEffectivelyEnabled), row.editableOpenAppCommand == command,
-          let archived = row.legacyPayload,
+          row.kind == "applicationCommand", command.meta.id == row.id,
           command.application.bundleIdentifier != trigger.bundle,
           command.application.bundleIdentifier != ConfigurationFile.serviceBundleIdentifier,
-          (try? JSONDecoder().decode(
-            [String: Command.Application].self,
-            from: Data(archived.source.utf8),
-          ))?["applicationCommand"] == command
+          row.matchesSavedApplication(command)
     else { return nil }
 
     return .init(
@@ -87,8 +84,8 @@ extension ConfigurationDocument.Workflow {
 
 private extension ConfigurationDocument.Workflow {
   var supportsApplicationFocus: Bool {
-    guard commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.legacyPayload != nil,
-          let command = row.editableWindowFocus else { return false }
+    guard commands.count == 1, let row = commands.first, row.isEffectivelyEnabled, row.kind == "windowFocusCommand",
+          let command = row.editableWindowFocus, command.meta.id == row.id else { return false }
 
     return (command.kind == .moveFocusToNextWindowGlobal || command.kind == .moveFocusToPreviousWindowGlobal)
       && command.meta.notification == nil && command.meta.delay == nil && command.meta.variableName == nil

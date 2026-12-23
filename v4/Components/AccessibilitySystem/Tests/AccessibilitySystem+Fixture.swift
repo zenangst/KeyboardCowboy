@@ -13,6 +13,7 @@ final class Fixture: AXS.Transport {
   var frameSize = CGSize(width: 30, height: 10)
   var geometryReadError = false
   var settableAttributes: [String: Bool] = [:]
+  var onHiddenWrite: ((AXS.Handle, Bool) throws -> Void)?
   var selectedRowWrites: [AXS.Handle] = []
   func selectRow(_ row: AXS.Handle, in outline: AXS.Handle) throws {
     chargeCall()
@@ -129,6 +130,7 @@ final class Fixture: AXS.Transport {
   func isSettable(_ name: String, on handle: AXS.Handle) throws -> Bool {
     chargeCall()
     #expect(timeoutHandles.contains(handle))
+    if name == kAXHiddenAttribute, handle == app { return settableAttributes[name] == true }
     if name == kAXSelectedTextAttribute, handle == textField { return settableAttributes[name] == true }
     #expect(handle == second)
     if let settableError { throw settableError }
@@ -175,6 +177,7 @@ final class Fixture: AXS.Transport {
 
   func write(_ name: String, value: Bool, to handle: AXS.Handle) throws {
     #expect(timeoutHandles.contains(handle))
+    if name == kAXHiddenAttribute, let onHiddenWrite { return try onHiddenWrite(handle, value) }
     #expect(name == "AXMain")
     mainHandle = value ? handle : nil
   }

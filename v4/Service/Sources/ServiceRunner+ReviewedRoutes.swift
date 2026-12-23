@@ -148,7 +148,7 @@ extension ServiceRunner {
     return nil
   }
 
-  func archivedUI(_ plan: WorkflowPlan) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome? {
+  func reviewedUI(_ plan: WorkflowPlan) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome? {
     let id = plan.invocation.id
     let origin = plan.invocation.origin
     let matchedApplication = plan.invocation.matchedApplication
@@ -159,7 +159,7 @@ extension ServiceRunner {
     let fromOriginalBinding = plan.fromOriginalBinding
     let isReplay = plan.isReplay
     let fromEditor = plan.fromEditor
-    // These archived UI plans are keyboard-only and require an exact reviewed marker.
+    // These UI plans are keyboard-only and require an exact reviewed marker.
     guard fromOriginalBinding, let route = workflow.importedKeyboardRoute,
           route.sheetHandoff != nil || route.buttonPredicate != nil else { return nil }
     guard !fromEditor, !isReplay, let matchedApplication, matchedApplication.launchDate != nil,

@@ -13,7 +13,7 @@ import Testing
 import WorkflowRuntime
 
 extension LegacyKeyboardMigrationTests {
-  @Test(arguments: ["isolated", "repeat", "duplicate", "timed", "archive", "unreviewed"])
+  @Test(arguments: ["isolated", "repeat", "duplicate", "timed", "missingRevision", "unreviewed"])
   func `scoped shell ownership never grants access to dormant global leaves`(_ scenario: String) async throws {
     let root = #"{"key":"⎋","modifiers":["fn"]},"#
     let leaf = #"{"key":"x","modifiers":["fn"]}"#
@@ -56,7 +56,10 @@ extension LegacyKeyboardMigrationTests {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     try file.importOriginalKeyboardTriggers(in: "global", layout: layout)
     file.requiresActivationReview = scenario == "unreviewed"
-    if scenario == "archive" { file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil }
+    #expect(file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload == nil)
+    if scenario == "missingRevision" {
+      file.configurations[0].groups[0].workflows[0].commands[0].inlineShellRevision = nil
+    }
     let candidate = file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)["script"]
     guard scenario == "isolated" else {
       #expect(candidate == nil)

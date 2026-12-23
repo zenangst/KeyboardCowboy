@@ -15,7 +15,7 @@ private let showCenterFixture = URL(filePath: #filePath)
 @Test(arguments: ["missing", "invoked", "denied"])
 func `dismiss distinguishes missing target invocation and failure`(_ scenario: String) async throws {
   var calls = 0
-  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
+  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action, _ in
     #expect(action == .dismissNotification)
     calls += 1
     if scenario == "denied" { throw CocoaError(.fileReadNoPermission) }
@@ -40,7 +40,7 @@ func `open notification dispatches once and reports a missing banner as noOp`(
   details: Bool,
 ) async throws {
   var calls = 0
-  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action in
+  let runner = ServiceRunner(hasAccessibility: { true }, runSavedSystemAction: { action, _ in
     #expect(action == (details ? .openNotificationDetails : .openNotification))
     calls += 1
     return visible ? .invoked : .noOpenableNotification
@@ -117,11 +117,7 @@ private func verifyShowCenterImport(_ approved: ConfigurationDocument) throws {
 
   let row = try #require(workflow.commands.first)
   #expect(row.kind == "systemCommand")
-  #expect(row.legacyPayload?.source ==
-    #"""
-    {"systemCommand":{"kind":"showNotificationCenter","meta":{"id":"show-center-step","name":"Toggle Notifications",\#
-    "enabled":true,"delay":1,"variableName":"centerName"}}}
-    """#)
+  #expect(row.legacyPayload == nil)
   #expect(metadata.id == row.id && metadata.name == "Toggle Notifications" && metadata.isEnabled)
   #expect(metadata.delay == 1 && metadata.variableName == "centerName")
   #expect(!workflow.hasOnlyRepeatableCommands)

@@ -66,8 +66,7 @@ public extension ConfigurationFile {
     let scopes = groupScopes
     var candidates: [KeyboardSequenceActivation] = []
     var blocked: Set<String> = []
-    let held = heldWorkflowsInImportedConfigurations.filter { $0.keyboardSequenceActivation?.heldLeader == true }
-    for workflow in explicitActivationWorkflows + held {
+    for workflow in sequenceWorkflows {
       guard workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
             let sequence = workflow.keyboardSequenceActivation, Self.isValidKeyboardSequence(sequence),
             let first = sequence.chords.first,
@@ -167,18 +166,6 @@ public extension ConfigurationFile {
       .filter { $0.isEnabled && !$0.id.isEmpty }
   }
 
-  internal var explicitKeyboardWorkflows: [ConfigurationDocument.Workflow] {
-    explicitActivationWorkflows.filter(\.supportsSequenceActivation)
-  }
-
-  internal var heldWorkflowsInImportedConfigurations: [ConfigurationDocument.Workflow] {
-    configurations.filter { $0.userModes != nil && $0.legacyFields == nil }
-      .flatMap(\.groups)
-      .filter { $0.isEnabled && $0.rule == nil && $0.userModes == nil && $0.legacyFields == nil }
-      .flatMap(\.workflows)
-      .filter { $0.isEnabled && !$0.id.isEmpty && $0.supportsSequenceActivation }
-  }
-
   internal var importedKeyboardShortcutWorkflows: [ConfigurationDocument.Workflow] {
     // shortcut: Only a single v3 import with no group rules or memberships is supported until their semantics
     // are implemented.
@@ -195,7 +182,7 @@ public extension ConfigurationFile {
             $0.isImportedWorkflowShortcut == true && $0.bundleIdentifier == nil && $0.modeID == nil && $0
               .consumesInput != true
           } ?? true)
-          && workflow.commands.contains { $0.legacyPayload != nil }
+          && workflow.hasImportedShortcutSource
           && workflow.executionSupport.supportsKeyboardActivation
       }
   }
@@ -207,7 +194,7 @@ public extension ConfigurationFile {
   }
 
   internal func keyboardCandidates() -> [KeyboardActivation] {
-    let native = explicitActivationWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut != true }
+    let native = nativeChordWorkflows.filter { $0.keyboardActivation?.isImportedWorkflowShortcut != true }
     let imported = importedKeyboardShortcutWorkflows
       .filter { $0.keyboardActivation?.isImportedWorkflowShortcut == true }
     let scopes = groupScopes
@@ -240,7 +227,7 @@ public extension ConfigurationFile {
   ) -> [KeyboardActivation] {
     let counts = workflowIDCounts
     let blocked = Set(
-      explicitActivationWorkflows.lazy
+      nativeChordWorkflows.lazy
         .filter { $0.commands.contains(where: \.hasConflictingIdentity) }
         .map(\.id),
     )

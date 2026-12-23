@@ -1,3 +1,5 @@
+import Foundation
+
 public extension Command {
   struct WindowManagement: MetaDataProviding {
     public enum Direction: String, Codable, Sendable {
@@ -53,10 +55,12 @@ public extension Command {
       }
     }
 
+    public let planID: String?
     public let rules: [Rule]
     public var meta: Metadata
 
-    public init(rules: [Rule] = [], meta: Metadata = .init()) {
+    public init(planID: String? = UUID().uuidString, rules: [Rule] = [], meta: Metadata = .init()) {
+      self.planID = planID
       self.rules = rules
       self.meta = meta
     }

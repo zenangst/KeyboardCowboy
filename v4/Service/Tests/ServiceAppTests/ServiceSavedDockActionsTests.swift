@@ -16,7 +16,8 @@ func `approved saved Dock actions dispatch exact System effects in order`(fails:
   enum EffectError: Error { case unavailable }
 
   var dispatched: [String] = []
-  let runner = ServiceRunner(runSavedSystemAction: { action in
+  let runner = ServiceRunner(runSavedSystemAction: { action, applications in
+    #expect(applications.isEmpty)
     dispatched.append(action.rawValue)
     if fails, action == .missionControl { throw EffectError.unavailable }
 
@@ -29,6 +30,8 @@ func `approved saved Dock actions dispatch exact System effects in order`(fails:
   await #expect(throws: ServiceIPC.Failure.activationReviewRequired) { try await runner.run("saved-dock") }
 
   let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+  let workflow = try #require(try approved.file?.workflowForRun("saved-dock"))
+  #expect(workflow.commands.allSatisfy { $0.kind == "systemCommand" && $0.legacyPayload == nil })
   runner.loadConfiguration(approved)
   let origins: [WorkflowRuntime.Origin] = [
     .keyboardTrigger(processIdentifier: 1),

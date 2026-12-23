@@ -17,7 +17,10 @@ public extension ConfigurationWriter {
       at: address, commandID: commandID, status: status, accepted: accepted, evidence: evidence,
       registrations: registrations,
     )
-    return try LegacyImport(document: ConfigurationReader.parse(file.encoded()), sourceName: draft.sourceName)
+    return try LegacyImport(
+      document: ConfigurationReader.parse(file.encoded()), sourceURL: draft.sourceURL,
+      originalSource: draft.originalSource,
+    )
   }
 
   struct MigrationConflict: Identifiable, Sendable {

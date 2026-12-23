@@ -22,6 +22,12 @@ public extension Command.KeyboardSequence {
       /// Only keys that can use native fixed playback without losing special-event flags.
       public var fixedKeyCode: UInt16? { Self.fixedKeyCodes[label].map(UInt16.init) }
 
+      public init?(fixedKeyCode: UInt16) {
+        guard let label = Self.fixedKeyCodes.first(where: { $0.value == Int(fixedKeyCode) })?.key else { return nil }
+
+        self.init(label: label)
+      }
+
       /// A named key must still resolve to this code in the active layout.
       public var expectedKeyCode: UInt16? {
         fixedKeyCode ?? Self.flaggedKeyCodes[label.uppercased()].map(UInt16.init)

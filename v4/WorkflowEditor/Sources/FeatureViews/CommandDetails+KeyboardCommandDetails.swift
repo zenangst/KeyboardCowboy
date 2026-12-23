@@ -21,7 +21,6 @@ extension DetailSplit.CommandDetails {
       if let delay = command.meta.delay, delay > 0 {
         Text("Delay After Command: \(delay.formatted()) ms")
       }
-      Text("Read-only in Editor")
     } else {
       KeyboardCommandDetails(command: command)
     }

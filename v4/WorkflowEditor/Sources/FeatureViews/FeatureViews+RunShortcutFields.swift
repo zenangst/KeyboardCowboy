@@ -30,7 +30,9 @@ struct RunShortcutFields: View {
       }
     }
     .pickerStyle(.menu)
-    if listingFailed {
+    if WorkflowEditorMain.isPrivateAcceptance {
+      Text("Installed shortcuts are not queried in the Private Editor.").font(.caption).foregroundStyle(.secondary)
+    } else if listingFailed {
       Text("Could not load installed shortcuts.").font(.caption).foregroundStyle(.secondary)
     } else if entries == nil {
       Text("Loading shortcuts…").font(.caption).foregroundStyle(.secondary)
@@ -44,6 +46,8 @@ struct RunShortcutFields: View {
       .font(.caption)
       .foregroundStyle(.secondary)
       .task {
+        guard !WorkflowEditorMain.isPrivateAcceptance else { return }
+
         do {
           entries = try await Shortcuts.Catalog().refresh()
         } catch {

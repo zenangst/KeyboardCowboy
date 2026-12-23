@@ -110,7 +110,7 @@ public extension ConfigurationFile {
   ) -> ConfigurationDocument.Workflow.ExecutionSupport {
     guard workflow.commands.contains(where: {
       switch $0.content {
-      case .runWorkflow, .legacyUserMode: true
+      case .runWorkflow, .legacyUserMode, .userMode: true
       default: false
       }
     }) else { return workflow.executionSupport(variables: &variables) { _, _ in nil } }
@@ -128,7 +128,12 @@ public extension ConfigurationFile {
       guard ancestors.count < 16, !ancestors.contains(current.id) else { return .unsupported }
 
       var modeOwner: (id: String, modeIDs: Set<String>)?
-      let usesMode = current.commands.contains { if case .legacyUserMode = $0.content { true } else { false } }
+      let usesMode = current.commands.contains { row in
+        switch row.content {
+        case .userMode, .legacyUserMode: true
+        default: false
+        }
+      }
       let matches = byID[current.id]
       if usesMode, matches?.count == 1, let configurationID = matches?.first?.configurationID {
         if modeIDsByConfiguration == nil { modeIDsByConfiguration = legacyUserModeIDs }
@@ -268,11 +273,9 @@ extension Command.Open {
 
 extension Command.Script {
   var isSupportedAppleScriptFile: Bool {
-    guard case .appleScript(.regular) = kind, case let .path(path) = source,
-          !path.utf8.contains(0), path.lowercased().hasSuffix(".scpt"),
-          path.hasPrefix("/") || path.hasPrefix("~/") else { return false }
+    guard case .appleScript(.regular) = kind, case let .path(path) = source, shellExecution == nil else { return false }
 
-    return true
+    return ConfigurationFile.isValidAppleScriptPath(path)
   }
 
   var isSupportedInlineAppleScript: Bool {
@@ -284,33 +287,15 @@ extension Command.Script {
 
 extension Command.Mouse {
   var isSupportedSavedLeftClick: Bool {
-    guard case let .click(.focused(anchor)) = kind else { return false }
+    guard case .click = kind else { return false }
 
-    if case .custom = anchor { return false }
-
-    return true
+    return isRelativeClick
   }
 
-  var isSupportedSavedClick: Bool {
+  var isRelativeClick: Bool {
     switch kind {
-    case .click(.focused), .rightClick(.focused), .doubleClick(.focused):
-      true
-    }
-  }
-}
-
-extension Command.MenuBar {
-  var isSupportedSavedMenuPath: Bool {
-    guard !tokens.isEmpty, application.map({ Command.Open.isBundleIdentifier($0.bundleIdentifier) }) ?? true else {
-      return false
-    }
-
-    return tokens.allSatisfy { token in
-      switch token {
-      case let .menuItem(name): Self.isValidMenuItemName(name)
-      case let .menuItems(name, fallback):
-        Self.isValidMenuItemName(name) && Self.isValidMenuItemName(fallback)
-      }
+    case .click(.focused(.custom)), .rightClick(.focused(.custom)), .doubleClick(.focused(.custom)): false
+    default: true
     }
   }
 }

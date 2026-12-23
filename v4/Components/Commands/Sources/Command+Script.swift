@@ -1,6 +1,13 @@
 public extension Command {
   /// The persisted payload inside the host's `scriptCommand` envelope.
   struct Script: MetaDataProviding {
+    public enum ShellExecution: String, Codable, Sendable {
+      case shell, direct, executable
+      /// Requires selection interpolation. Never dispatch as a literal shell script.
+      case selectionTemplate
+    }
+
+    public var shellExecution: ShellExecution?
     public var kind: Kind
     public var source: Source
     public var meta: Metadata
@@ -13,6 +20,7 @@ public extension Command {
 
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
+      shellExecution = try container.decodeIfPresent(ShellExecution.self, forKey: .shellExecution)
       if let legacy = try? container.decode(LegacyKind.self, forKey: .kind) {
         kind = switch legacy {
         case .appleScript: .appleScript(variant: .regular)
@@ -26,7 +34,9 @@ public extension Command {
     }
 
     public func copy() -> Script {
-      Script(kind: kind, source: source, meta: meta.copy())
+      var result = self
+      result.meta = meta.copy()
+      return result
     }
 
     /// The v3 direct-launch subset whose literal argv does not depend on shell syntax.

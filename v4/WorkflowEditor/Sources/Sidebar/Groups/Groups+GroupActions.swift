@@ -13,9 +13,11 @@ extension SidebarSplit {
 
     var content: some View {
       Button("Edit Group…", action: edit)
-      Button("Import Original Keyboard Triggers", action: importTriggers)
-      if canImportLayer {
-        Button("Import Saved Momentary Layer", action: importLayer)
+      if !WorkflowEditorMain.isPrivateAcceptance {
+        Button("Import Original Keyboard Triggers", action: importTriggers)
+        if canImportLayer {
+          Button("Import Saved Momentary Layer", action: importLayer)
+        }
       }
       Divider()
       Button("Duplicate Group", action: duplicate).disabled(saving)

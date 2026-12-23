@@ -53,7 +53,7 @@ import WorkflowRuntime
 @Test func `system actions cannot enter the legacy Bring All to Front fallback`() async {
   let windows = ServiceWindowCommands()
   await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
-    try await windows.runSystem(.activateLastApplication)
+    try await windows.runSystem(.activateLastApplication, workflowApplications: [])
   }
 }
 

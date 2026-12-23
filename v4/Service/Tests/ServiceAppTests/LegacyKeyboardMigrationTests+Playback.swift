@@ -201,7 +201,7 @@ extension LegacyKeyboardMigrationTests {
   }
 
   @Test(arguments: [false, true], ["success", "stale", "unknown", "disabled", "mixed", "miss"])
-  func `archived button predicates require separate window bound keyboard review`(
+  func `native button predicates require separate window bound keyboard review`(
     suffix: Bool,
     scenario: String,
   ) async throws {
@@ -219,7 +219,11 @@ extension LegacyKeyboardMigrationTests {
     #expect(predicate == (suffix ? .menuDescriptionSuffix("Options") : .anyTitle(["One", "Two"])))
     #expect(file.activationReview().keyboardOnlyWorkflows.map(\.id) == ["predicate"])
     if scenario == "stale" {
-      file.configurations[0].groups[0].workflows[0].commands[0].legacyPayload = nil
+      try file.setButtonPredicate(
+        at: .init(configurationID: "c", groupID: "g", workflowID: "predicate"), commandID: "p",
+        predicate: suffix ? .menuDescriptionSuffix("Changed") : .anyTitle(["Two", "One"]),
+      )
+      file.requiresActivationReview = false
       #expect(file.approvedImportedKeyboardRoutes(layout: layout).isEmpty)
       return
     }

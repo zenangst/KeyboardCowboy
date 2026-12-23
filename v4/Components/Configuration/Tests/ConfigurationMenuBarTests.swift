@@ -128,14 +128,17 @@ private func checkClearedMenu(
 }
 
 @Test func `Menu Bar edits reject invalid paths and lossy legacy payloads`() throws {
-  let plain = Command.MenuBar(tokens: [.menuItem(name: "New Window")])
-  let fallback = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "New")])
-  let invalid = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "")])
+  let meta = savedMenuCommand().meta
+  let plain = Command.MenuBar(tokens: [.menuItem(name: "New Window")], meta: meta)
+  let fallback = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "New")], meta: meta)
+  let invalid = Command.MenuBar(tokens: [.menuItems(name: "New Window", fallbackName: "")], meta: meta)
+  let unrelated = Command.MenuBar(tokens: plain.tokens, meta: .init(id: "other"))
   let opaque = try legacyEnvelope(fallback).source.replacingOccurrences(
     of: #""name":"New Window""#, with: #""name":"New Window","future":true"#,
   )
   let rows = try [
     [menuRow(invalid)],
+    [menuRow(plain, legacy: legacyEnvelope(unrelated))],
     [menuRow(plain, legacy: legacyEnvelope(invalid))],
     [menuRow(fallback, legacy: LegacyJSON(opaque))],
     [menuRow(plain), menuRow(plain)],

@@ -218,7 +218,8 @@ import Testing
 @Test func `saved open can use A variable from an earlier enabled step`() throws {
   let document = try ConfigurationReader.parse(Data("""
   [{"id":"c","name":"Config","groups":[{"name":"Group","workflows":[{"name":"Open","commands":[
-    {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"on","name":"Probe","enabled":true,\
+    {"runShortcut":{"shortcutIdentifier":"00000000-0000-0000-0000-000000000001","meta":{"id":"on","name":"Probe",\
+  "enabled":true,\
   "variableName":"result"}}},
     {"openCommand":{"path":"$result","meta":{"id":"open","name":"Open","enabled":true}}},
     {"runShortcut":{"shortcutIdentifier":"Probe","meta":{"id":"off","name":"Probe","enabled":false,\
@@ -298,9 +299,9 @@ import Testing
   """.utf8)
   let document = try ConfigurationReader.parse(data)
   var workflow = document.configurations[0].groups[0].workflows[0]
-  guard case let .steps(steps) = workflow.executionSupport, steps.count == 1, case let .shortcut(command) = steps[0]
+  guard case .unsupported = workflow.executionSupport, let command = workflow.commands.first?.editableRunShortcut
   else {
-    Issue.record("Expected a supported Shortcuts step")
+    Issue.record("Expected an editable, blocked Shortcut")
     return
   }
 
@@ -312,7 +313,7 @@ import Testing
   workflow.applicationActivationBundleID = "com.example.fixture"
   var file = ConfigurationFile(configurations: document.configurations, requiresActivationReview: false)
   file.configurations[0].groups[0].workflows[0] = workflow
-  #expect(file.activationReview().runnableWorkflows.map(\.id) == ["shortcut"])
+  #expect(file.activationReview().runnableWorkflows.isEmpty)
   #expect(file.keyboardActivations().isEmpty)
   #expect(file.applicationActivation() == nil)
 }

@@ -13,6 +13,11 @@ extension DetailSplit {
     let form: Binding<CommandsSection.Values>
     let focus: CommandEditorFocus
 
+    private var pinned: Bool {
+      let rows = try? draft.revision.snapshot.file?.workflow(at: draft.revision.address).commands
+      return ConfigurationFile.isPinnedUIChain(rows ?? [])
+    }
+
     var content: some View {
       VStack {
         switch draft.kind {
@@ -58,16 +63,31 @@ extension DetailSplit {
               .font(.caption)
               .foregroundStyle(.secondary)
           }
-        case .appFocus:
-          AppFocusFields(values: form.appFocus, initialFocus: focus)
         case .inlineAppleScript:
           InlineScriptFields(source: form.input, initialFocus: focus, title: "AppleScript Source")
           Text("Manual Only • Review Activation after saving changes. Run the saved workflow with kc.")
             .font(.caption)
             .foregroundStyle(.secondary)
+        case .compiledAppleScriptPath:
+          TextField("Compiled AppleScript Path", text: form.input, prompt: Text("/path/to/script.scpt"))
+            .focused(focus, equals: .editor)
+          Text("Review the saved file before running. Editing the path does not read or run the file.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
         case .inlineJXA:
           InlineScriptFields(source: form.input, initialFocus: focus, title: "JavaScript for Automation (JXA) Source")
           Text("Manual Only • JXA can control apps through macOS Automation. Review the saved source before running.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .executable:
+          TextField("Absolute Executable Path", text: form.input, prompt: Text("/path/to/executable"))
+            .focused(focus, equals: .editor)
+          Text("Runs the file directly without arguments. Approval covers the path, not the file contents.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .selectionTemplate:
+          InlineScriptFields(source: form.input, initialFocus: focus, title: "Disabled Shell Template")
+          Text("Selection interpolation is unavailable. Replace the template with a literal script before enabling.")
             .font(.caption)
             .foregroundStyle(.secondary)
         case .inlineShell:
@@ -91,14 +111,90 @@ extension DetailSplit {
           .focused(focus, equals: .editor)
           Text("Manual Only").font(.caption).foregroundStyle(.secondary)
         case .sentKeystrokes:
-          SentKeystrokeFields(strokes: form.sentKeystrokes, initialFocus: focus)
+          let single = pinned
+          Toggle("Use Current Keyboard Layout", isOn: form.usesLayoutPlayback)
+            .disabled(single)
+          if form.wrappedValue.usesLayoutPlayback {
+            LayoutPlaybackFields(
+              keys: form.layoutPlaybackKeys, iterations: form.layoutPlaybackIterations,
+              single: single, initialFocus: focus,
+            )
+          } else {
+            SentKeystrokeFields(strokes: form.sentKeystrokes, single: single, initialFocus: focus)
+          }
         case .menuBar:
           AppTargetPicker(application: form.application, mode: .frontmost, initialFocus: focus)
+            .disabled(pinned)
           MenuBarPathFields(items: form.menuPath)
         case .mouseClick:
-          MouseClickFields(anchor: form.mouseAnchor, initialFocus: focus)
-        case .uiElementButton:
-          UIElementButtonFields(property: form.buttonProperty, value: form.input, initialFocus: focus)
+          MouseClickFields(kind: form.mouseKind, leftOnly: pinned, initialFocus: focus)
+        case let .uiElementButton(standalone, handoff, manualChain):
+          UIElementButtonFields(
+            role: form.buttonRole, property: form.buttonProperty, value: form.input,
+            standalone: standalone, handoff: handoff, manualChain: manualChain, initialFocus: focus,
+          )
+        case .buttonPredicate:
+          Picker("Match Type", selection: form.buttonPredicateKind) {
+            Text("Menu Description Suffix").tag(0)
+            Text("Any Button Title").tag(1)
+          }
+          .pickerStyle(.menu)
+          if form.wrappedValue.buttonPredicateKind == 0 {
+            TextField("Description Suffix", text: form.predicateSuffix)
+          } else {
+            ForEach(form.predicateTitles.indices, id: \.self) { index in
+              TextField("Button Title \(index + 1)", text: form.predicateTitles[index])
+            }
+            HStack {
+              Button("Add Title") { form.wrappedValue.predicateTitles.append("") }
+              Button("Remove Last Title") { form.wrappedValue.predicateTitles.removeLast() }
+                .disabled(form.wrappedValue.predicateTitles.count <= 2)
+            }
+          }
+        case .menuButtons:
+          TextField("First Button Title", text: form.firstMenuButtonTitle, axis: .vertical)
+            .focused(focus, equals: .editor)
+          TextField("Second Button Title", text: form.secondMenuButtonTitle, axis: .vertical)
+          Text("Manual only. Both buttons must match in the window focused before the menu opens.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case .mouseText:
+          TextField("Exact Static Text Value", text: form.input, axis: .vertical)
+            .focused(focus, equals: .editor)
+          let first = try? draft.revision.snapshot.file?.workflow(at: draft.revision.address).commands.first
+          if first?.editableUIElementButton != nil {
+            Text("Manual only. Press the pop-up, then click matching text in the same focused window.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          } else {
+            TextField("Second Static Text Value (Optional)", text: form.secondMouseTextValue, axis: .vertical)
+            Text("Manual only. The focused left click runs first in the window focused when the workflow starts.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+        case .menuSelection:
+          TextField("Exact Button Title", text: form.firstMenuButtonTitle, axis: .vertical)
+            .focused(focus, equals: .editor)
+          TextField("Pop Up Button Identifier", text: form.popupIdentifier, axis: .vertical)
+          TextField("Exact Title (Any Role)", text: form.input, axis: .vertical)
+          LayoutPlaybackFields(
+            keys: form.layoutPlaybackKeys, iterations: .constant(1), single: true, initialFocus: focus,
+          )
+          Text("Manual only. Each match and the final key must stay in the original focused window.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        case let .finalKey(menu):
+          if menu {
+            TextField("Exact Static Text Value", text: form.finalKeyText, axis: .vertical)
+              .focused(focus, equals: .editor)
+          }
+          TextField("Exact Button Description", text: form.input, axis: .vertical)
+          LayoutPlaybackFields(
+            keys: form.layoutPlaybackKeys, iterations: .constant(1), single: true, initialFocus: focus,
+          )
+          Text("Manual only. Press the unique button, then send one key in the same focused window.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
         case let .runShortcut(savedIdentifier):
           RunShortcutFields(
             identifier: form.input, variableName: form.shortcutVariableName, savedIdentifier: savedIdentifier,
@@ -112,8 +208,55 @@ extension DetailSplit {
           CommandDetails.activateLastApplication
             .font(.caption)
             .foregroundStyle(.secondary)
+        case let .userMode(options):
+          Picker("User Mode", selection: form.userModeID) {
+            let selected = form.wrappedValue.userModeID
+            if !options.contains(where: { $0.id == selected }) {
+              Text("Unavailable (\(selected))").tag(selected)
+            }
+            ForEach(options, id: \.id) { option in
+              Text("\(option.name) (\(option.id))").tag(option.id)
+            }
+          }
+          Picker("Action", selection: form.userModeAction) {
+            ForEach(ConfigurationDocument.CommandRow.UserModeAction.allCases, id: \.self) { action in
+              Text(action.rawValue.capitalized).tag(action)
+            }
+          }
+        case .keyboardPanel:
+          if draft.commandID == nil {
+            Picker("Action", selection: form.keyboardPanelAction) {
+              ForEach(ConfigurationDocument.CommandRow.KeyboardPanelAction.allCases, id: \.self) { action in
+                Text(action.label).tag(action)
+              }
+            }
+          } else if form.wrappedValue.keyboardPanelAction == .windowSwitcher {
+            Text("Shows the keyboard window switcher. It has no options.")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          } else {
+            Picker("Action", selection: form.keyboardPanelAction) {
+              Text(ConfigurationDocument.CommandRow.KeyboardPanelAction.recordMacro.label)
+                .tag(ConfigurationDocument.CommandRow.KeyboardPanelAction.recordMacro)
+              Text(ConfigurationDocument.CommandRow.KeyboardPanelAction.removeMacro.label)
+                .tag(ConfigurationDocument.CommandRow.KeyboardPanelAction.removeMacro)
+            }
+          }
+          Text("Requires a reviewed keyboard binding; it cannot be run manually.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
       }
+    }
+  }
+}
+
+extension ConfigurationDocument.CommandRow.KeyboardPanelAction {
+  var label: String {
+    switch self {
+    case .recordMacro: "Record Macro"
+    case .removeMacro: "Remove Macro"
+    case .windowSwitcher: "Window Switcher"
     }
   }
 }

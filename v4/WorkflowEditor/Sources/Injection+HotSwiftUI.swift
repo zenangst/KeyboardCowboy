@@ -9,7 +9,7 @@
 //
 
 import SwiftUI
-#if DEBUG
+#if DEBUG && !PRIVATE_ACCEPTANCE
 import Combine
 
 @MainActor public let injectionObserver = InjectionObserver.shared
@@ -34,7 +34,7 @@ public class InjectionObserver: ObservableObject {
 }
 
 @MainActor private var loadInjectionOnce: Void = {
-  guard objc_getClass("InjectionClient") == nil else {
+  guard NSClassFromString("XCTestCase") == nil, objc_getClass("InjectionClient") == nil else {
     return
   }
 

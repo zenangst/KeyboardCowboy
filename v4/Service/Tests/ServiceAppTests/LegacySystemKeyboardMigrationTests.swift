@@ -36,8 +36,8 @@ struct LegacySystemKeyboardMigrationTests {
     var dispatched: [String] = []
     let runner = ServiceRunner(frontmostApplication: { app }, hasAccessibility: { true }, makeScriptDispatcher: {
       makeDispatcher { _, _ in Issue.record("Unexpected script"); return nil }
-    }, runSavedSystemAction: {
-      dispatched.append($0.rawValue)
+    }, runSavedSystemAction: { action, _ in
+      dispatched.append(action.rawValue)
       return .invoked
     }, secureInput: { false }, openEditor: {})
     defer { runner.stop() }
@@ -47,16 +47,13 @@ struct LegacySystemKeyboardMigrationTests {
     }
     let approved = try await ConfigurationWriter.prepareActivationApproval(in: draft.document).document
     let active = try #require(approved.file)
+    #expect(try active.workflowForRun("w").commands.allSatisfy { $0.legacyPayload == nil })
     let route = try #require(active.approvedImportedKeyboardRoutes(layout: layout)["w"])
     checkBindingWithoutHost(active, layout: layout, action: action)
     #expect(route.systemAction == action && route.allowedBundles == [bundle])
     #expect(route.dispatchesRepeat != true)
     #expect(try !active.workflowForRun("w").hasOnlyRepeatableCommands)
-    var session = try #require(KeyboardActivation.importedSession(file: active, layout: layout))
-    let signature = try #require(route.keys.first?.signature)
-    #expect(session.keyDown(signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
-    #expect(session.keyDown(signature, isRepeat: false, bundle: bundle).match == .exact("w"))
-    #expect(session.keyDown(signature, isRepeat: true, bundle: bundle).disposition == .suppress)
+    try checkPressAndRelease(active, layout: layout, route: route, bundle: bundle)
     runner.loadConfiguration(approved)
     #expect(try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier)) == .succeeded)
     #expect(runner.originalRoutes?.routes["w"] == route)
@@ -64,6 +61,20 @@ struct LegacySystemKeyboardMigrationTests {
     #expect(dispatched == [action, action])
     runner.loadConfiguration(draft.document)
     #expect(runner.originalRoutes == nil)
+  }
+
+  private func checkPressAndRelease(
+    _ active: ConfigurationFile, layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
+    route: ConfigurationFile.ImportedKeyboardRoute, bundle: String,
+  ) throws {
+    var session = try #require(KeyboardActivation.importedSession(file: active, layout: layout))
+    let signature = try #require(route.keys.first?.signature)
+    #expect(session.keyDown(signature, isRepeat: false, bundle: "org.example.Other").match == .noMatch)
+    for _ in 0 ..< 2 {
+      #expect(session.keyDown(signature, isRepeat: false, bundle: bundle).match == .exact("w"))
+      #expect(session.keyDown(signature, isRepeat: true, bundle: bundle).disposition == .suppress)
+      session.keyUp()
+    }
   }
 
   private func checkBindingWithoutHost(
@@ -102,6 +113,11 @@ struct LegacySystemKeyboardMigrationTests {
     try Data(json.utf8).write(to: url)
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
     let active = try #require(await ConfigurationWriter.prepareActivationApproval(in: draft.document).document.file)
+    #expect(active.configurations
+      .flatMap(\.groups)
+      .flatMap(\.workflows)
+      .flatMap(\.commands)
+      .allSatisfy { $0.kind == "systemCommand" && $0.legacyPayload == nil })
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let routes = active.approvedImportedKeyboardRoutes(layout: layout)
     #expect(Set(routes.keys) == ["global", "scoped"])

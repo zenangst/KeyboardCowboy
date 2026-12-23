@@ -64,7 +64,7 @@ struct ImportedKeyboardShortcutTests {
     #expect(workflow.keyboardActivation?.isImportedWorkflowShortcut == true)
     #expect(workflow.trigger?.source == rawTrigger)
     #expect(workflow.keyboardShortcuts?.source == rawShortcuts)
-    #expect(workflow.commands.map { $0.legacyPayload?.source } == [rawCommand])
+    #expect(workflow.commands[0].legacyPayload == nil && workflow.commands[0].editableWindowFocus != nil)
     #expect(active.configurations.first?.userModes?.source == rawModes)
 
     try active.setKeyboardShortcut(at: target, keyCode: 12, modifiers: [.control])
@@ -136,7 +136,9 @@ struct ImportedKeyboardShortcutTests {
     } else {
       try file.editWorkflow(at: target) { workflow in
         switch variant {
-        case "nativeCommand": workflow.commands[0].legacyPayload = nil
+        case "nativeCommand":
+          workflow.trigger = nil
+          workflow.keyboardShortcuts = nil
         case "disabledWorkflow": workflow.isEnabled = false
         case "unsupported": workflow.commands[0] = .init(
             id: "focus", name: "Unknown", isEnabled: true, kind: nil, content: .unsupported, legacyPayload: .init("{}"),

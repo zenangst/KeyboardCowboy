@@ -34,14 +34,16 @@ extension OriginalRebindingTests {
     {"id":"prefix","name":"Reserved","trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"F3","modifiers":["@"]},\#
     {"key":"x"}]}},"commands":[]},
     """#
+    let keyOutput = #"{"key":"\#(scenario == "submit" ? "↩" : ".")","modifiers":["^","~","@"]}"#
+    let meta = #""notification":"\#(notification)","#
     let draft = try await fixture(
       repeatField: scenario == "noRepeat" ? #""allowRepeat":false,"# : "",
-      output: #"{"key":"\#(scenario == "submit" ? "↩" : ".")","modifiers":["^","~","@"]}"#,
+      output: keyOutput,
       preceding: scenario == "prefix" ? prefix : "",
       rule: nil,
       modifiers: scenario == "bare" ? "[]" : #"["@"]"#,
       key: scenario == "letter" ? "x" : "F3",
-      commandMeta: #""notification":"\#(notification)","#,
+      commandMeta: meta,
       sibling: scenario == "extra" ?
         #"{"futureCommand":{"meta":{"id":"extra","enabled":false,"name":"Other"}}}"# : nil,
     )
@@ -49,7 +51,7 @@ extension OriginalRebindingTests {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     #expect(!file.hasImportedKeyboardRoutes)
     let index = try #require(file.configurations[0].groups[0].workflows.firstIndex { $0.id == "w" })
-    if opaque { markFirstWorkflowOpaque(&file, index: index) }
+    if opaque { markFirstWorkflowOpaque(&file, index: index, archive: archivedOutput(keyOutput, commandMeta: meta)) }
     try file.importOriginalKeyboardTriggers(in: "g", layout: layout)
     guard ["bezel", "capsule", "commandPanel"].contains(scenario) else {
       #expect(file.configurations[0].groups[0].workflows[index].importedKeyboardRoute == nil)
@@ -71,19 +73,19 @@ extension OriginalRebindingTests {
     input.rebind.replace(with: routes)
     try verifyNotifiedReplacementEdges(input: &input, key: key, output: output)
     try await verifyNotifiedReplacementPlayback(approved: approved, key: key, output: output)
-    file.configurations[0].groups[0].workflows[index].commands[0].legacyPayload = nil
+    file.configurations[0].groups[0].workflows[index].commands[0].legacyPayload = opaque ? nil : .init("{}")
     #expect(file.approvedImportedKeyboardRoutes(layout: layout)["w"] == nil)
   }
 
-  func markFirstWorkflowOpaque(_ file: inout ConfigurationFile, index: Int) {
+  func markFirstWorkflowOpaque(_ file: inout ConfigurationFile, index: Int, archive: String) {
     let row = file.configurations[0].groups[0].workflows[index].commands[0]
     file.configurations[0].groups[0].workflows[index].commands[0] = .init(
       id: row.id,
       name: row.name,
       isEnabled: true,
-      kind: row.kind,
+      kind: "keyboardCommand",
       content: .unsupported,
-      legacyPayload: row.legacyPayload,
+      legacyPayload: .init(archive),
     )
   }
 

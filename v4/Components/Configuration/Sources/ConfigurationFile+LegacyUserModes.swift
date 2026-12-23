@@ -18,19 +18,12 @@ public extension ConfigurationFile.ImportedKeyboardRoute {
 
       func command(
         _ row: ConfigurationDocument.CommandRow,
-        action: ConfigurationDocument.CommandRow.LegacyUserModeAction,
+        action: ConfigurationDocument.CommandRow.UserModeAction,
       ) -> (String, Command.Metadata)? {
-        guard row.kind == "builtInCommand", row.isEffectivelyEnabled, let archive = row.legacyPayload,
-              case let .legacyUserMode(saved, id, meta) = ConfigurationReader.importedUserMode(archive, modeIDs: ids),
-              saved == action, meta.id == row.id, meta.isEnabled, meta.delay == nil,
-              meta.variableName == nil else { return nil }
+        guard row.isEffectivelyEnabled,
+              case let .userMode(saved, id, meta) = row.validatedMode(in: ids, allowOpaqueToggle: true),
+              saved == action, meta.isEnabled, meta.delay == nil, meta.variableName == nil else { return nil }
 
-        switch row.content {
-        case let .legacyUserMode(current, modeID, metadata)
-          where current == saved && modeID == id && metadata == meta: break
-        case .unsupported where action == .toggle: break
-        default: return nil
-        }
         return (id, meta)
       }
 
@@ -76,15 +69,9 @@ extension ConfigurationFile {
           workflow.keyboardShortcuts == nil, workflow.applicationActivationBundleID == nil,
           workflow.applicationCompanionActivation == nil,
           workflow.commands.count == 1, let row = workflow.commands.first, row.isEffectivelyEnabled,
-          row.kind == "builtInCommand",
-          case let .legacyUserMode(.disable, modeID, metadata) = row.content, metadata.id == row.id,
+          let ids = legacyUserModeIDs[configurationID],
+          case let .userMode(.disable, modeID, metadata) = row.validatedMode(in: ids),
           metadata.delay == nil, metadata.notification == nil, metadata.variableName == nil,
-          let archive = row.legacyPayload, let ids = legacyUserModeIDs[configurationID],
-          case let .legacyUserMode(.disable, savedID, savedMetadata) = ConfigurationReader.importedUserMode(
-            archive,
-            modeIDs: ids,
-          ),
-          savedID == modeID, savedMetadata == metadata,
           singleLegacyMode(group, configurationID: configurationID) == modeID,
           let envelope = try? JSONSerialization.jsonObject(with: Data(trigger.source.utf8)) as? [String: Any],
           envelope.count == 1,
@@ -132,6 +119,10 @@ public extension ConfigurationFile {
 
   /// Validated v3 definitions by owning configuration. Their archived flags are not session state.
   var legacyUserModeIDs: [String: Set<String>] {
+    validatedUserModes.mapValues { Set($0.map(\.id)) }
+  }
+
+  internal var validatedUserModes: [String: [LegacyUserModeDefinition]] {
     Dictionary(grouping: configurations, by: \.id).compactMapValues { matches in
       guard matches.count == 1, let configuration = matches.first,
             LegacyUserModeDefinition.isValidID(configuration.id), let source = configuration.userModes?.source
@@ -144,7 +135,7 @@ public extension ConfigurationFile {
       else { return nil }
 
       let ids = Set(definitions.map(\.id))
-      return ids.count == definitions.count ? ids : nil
+      return ids.count == definitions.count ? definitions : nil
     }
   }
 }

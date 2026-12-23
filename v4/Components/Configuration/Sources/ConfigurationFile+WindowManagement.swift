@@ -1,4 +1,6 @@
 import Commands
+import Foundation
+import Migration
 
 public extension ConfigurationFile {
   mutating func setWindowManagement(
@@ -34,6 +36,15 @@ public extension ConfigurationFile {
 }
 
 public extension ConfigurationDocument.CommandRow {
+  internal var archivedWindowManagement: Command.WindowManagement? {
+    guard let legacyPayload else { return nil }
+
+    let bytes = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes) else { return nil }
+
+    return try? V3WindowCommand.archivedManagement(from: bytes)
+  }
+
   var editableWindowManagement: Command.WindowManagement? {
     guard !id.isEmpty, kind == nil || kind == "windowManagementCommand",
           case let .windowManagement(command) = content, command.kind.isValid,

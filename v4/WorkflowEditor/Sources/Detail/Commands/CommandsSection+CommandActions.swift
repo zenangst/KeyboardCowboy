@@ -14,6 +14,7 @@ extension DetailSplit.CommandsSection {
     Button(command.isEffectivelyEnabled ? "Disable" : "Enable") {
       setEnabled(!command.isEffectivelyEnabled, commandID: command.id, revision: revision)
     }
+    .disabled(command.editableShellSource?.command.shellExecution == .selectionTemplate)
     if canReorder {
       Button("Move Up") { move(command.id, direction: .up, revision: revision) }
         .disabled(command.id == commands.first?.id)
@@ -24,7 +25,7 @@ extension DetailSplit.CommandsSection {
     Button("Duplicate Command") {
       update { try await configuration.duplicateCommand(revision, commandID: command.id) }
     }
-    .disabled(Self.hasStandaloneButton(commands))
+    .disabled(Self.hasStandaloneButton(commands) || command.editableUIElementButton != nil)
     Button("Remove Command…", role: .destructive) {
       removal = Removal(revision: revision, commandID: command.id, name: command.name)
     }

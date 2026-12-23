@@ -11,7 +11,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
   @inline(never) func collectClaims() -> Bool {
     for group in configuration.groups where group.isEnabled {
       let scope = group.originalKeyboardScope
-      for workflow in group.workflows where workflow.isEnabled {
+      for workflow in group.keyboardClaimRows where workflow.isEnabled {
         collectExplicitRoots(workflow)
         guard let trigger = workflow.trigger else { continue }
 
@@ -42,6 +42,10 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
 
         collectModeBindings(source)
         let candidate = ClaimCandidate(owner: self, source: source, incomingPath: continuations.incoming)
+        if group.shortcutReservations?.contains(where: { $0.id == workflow.id }) == true {
+          candidate.recordClaims()
+          continue
+        }
         candidate.collect()
       }
     }
@@ -112,15 +116,15 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       .0 ?? workflow
       .originalButton : nil
     lazy var predicate: Command.UIElement.ButtonPredicate? = ordinaryScopedChord && canPress ? workflow
-      .archivedButtonPredicate : nil
+      .keyboardButtonPredicate : nil
     lazy var globalKeyPair: Bool = ordinaryChord && group.rule == nil && fields?["allowRepeat"] as? Bool == false &&
-      workflow.commands.first(where: \.isEffectivelyEnabled)?.kind == "keyboardCommand"
+      workflow.commands.first(where: \.isEffectivelyEnabled)?.isKeyboardClaim == true
     /// v3 dispatches exact keyboard/menu-only runs before checking the hold scheduler.
     lazy var timedSerial: Bool = workflow.execution == "serial" && scope.supported && scope.bundle != nil && shortcuts
       .count == 1 &&
       fields.map { Set($0.keys).isSubset(of: ["shortcuts", "allowRepeat", "holdDuration"]) } == true &&
       workflow.legacyLeaderDelay != nil && workflow.commands.filter(\.isEffectivelyEnabled).allSatisfy {
-        $0.kind == "keyboardCommand" || $0.kind == "menuBarCommand"
+        $0.isKeyboardClaim || $0.kind == "menuBarCommand"
       }
 
     lazy var pair: Data? = (ordinaryScopedChord || scopedMenuSequence || globalKeyPair || timedSerial) && scope.claims
@@ -240,7 +244,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       .legacyFields == nil &&
       workflow.commands.first?.kind == "scriptCommand" ? workflow.dismissalBridgeDigest : nil
     lazy var functionLeaf: Bool = group.rule == nil && leafBinding.commands.count == 1 &&
-      (leafBinding.commands[0].kind == "keyboardCommand" || leafBinding.commands[0]
+      (leafBinding.commands[0].isKeyboardClaim || leafBinding.commands[0]
         .kind == "systemCommand" || dismissalBridge != nil) &&
       (plainFunctionPath || (signatures.count == 3 && fields?["allowRepeat"] as? Bool == false &&
           signatures.allSatisfy { $0.workflowSignature.flags == CGEventFlags.maskSecondaryFn.rawValue }))

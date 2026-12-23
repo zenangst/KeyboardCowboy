@@ -34,10 +34,12 @@ extension ConfigurationDocument.CommandRow.Content {
     case let .mouse(command): command.meta
     case let .menuBar(command): command.meta
     case let .uiElement(command): command.meta
+    case let .buttonPredicate(_, _, metadata): metadata
     case let .runWorkflow(command): command.meta
     case let .navigation(_, metadata), let .dock(_, metadata), let .showNotificationCenter(metadata),
          let .dismissNotification(metadata), let .openNotification(metadata), let .openNotificationDetails(metadata),
-         let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .repeatLastWorkflow(metadata):
+         let .activateLastApplication(metadata), let .legacyUserMode(_, _, metadata), let .userMode(_, _, metadata),
+         let .keyboardPanel(_, _, metadata), let .repeatLastWorkflow(metadata):
       metadata
     case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace, .unsupported, .invalid:
       nil
@@ -97,7 +99,10 @@ extension ConfigurationDocument.CommandRow.Content {
       switch content {
       case let .menuBar(command): .menuBar(update(command))
       case let .uiElement(command): .uiElement(update(command))
+      case let .buttonPredicate(match, ids, _): .buttonPredicate(match, ids: ids, metadata: metadata)
       case .activateLastApplication: .activateLastApplication(metadata)
+      case let .keyboardPanel(action, id, _): .keyboardPanel(action, macroID: id, metadata: metadata)
+      case let .userMode(action, modeID, _): .userMode(action, modeID: modeID, metadata: metadata)
       case let .legacyUserMode(action, modeID, _): .legacyUserMode(
           action,
           modeID: modeID,

@@ -1,6 +1,6 @@
-import Commands
 import CoreFoundation
 import Foundation
+import Migration
 
 public enum ConfigurationReader {
   public enum ReadError: LocalizedError {
@@ -40,6 +40,15 @@ public enum ConfigurationReader {
         struct Version: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder()
         let version = try decoder.decode(Version.self, from: data).schemaVersion
+        if version == ConfigurationFile.nativeVersion {
+          let file = try decoder.decode(ConfigurationFile.self, from: data)
+          guard file.incompleteMigrationWorkflowIDs.isEmpty,
+                try ConfigurationWriter.canRoundTrip(data, as: file.encoded()) else {
+            throw ReadError.invalidDocument("Incomplete or unsupported native configuration.")
+          }
+
+          return ConfigurationDocument(source: data, configurations: file.configurations, file: file)
+        }
         guard version == ConfigurationFile.currentVersion else {
           throw ReadError.invalidDocument("Unsupported workflow schema version \(version).")
         }
@@ -48,6 +57,10 @@ public enum ConfigurationReader {
         let playbackUpgrade = KeyboardPlaybackMigration.upgradedFile(applicationUpgrade ?? data) ?? applicationUpgrade
         let upgraded = try reparseRetainedCommands(in: playbackUpgrade ?? data) ?? playbackUpgrade
         let file = try decoder.decode(ConfigurationFile.self, from: upgraded ?? data)
+        guard !file.configurations.flatMap(\.groups).contains(where: { $0.shortcutReservations != nil }) else {
+          throw ReadError.invalidDocument("Shortcut reservations require the native schema.")
+        }
+
         return ConfigurationDocument(
           source: data,
           configurations: file.configurations,
@@ -166,32 +179,16 @@ public enum ConfigurationReader {
     )
   }
 
-  /// Only a fresh v3 import calls this; opaque rows in an existing v4 file stay opaque.
   static func importedUserMode(
     _ payload: LegacyJSON, modeIDs: Set<String>,
   ) -> ConfigurationDocument.CommandRow.Content? {
     let bytes = Data(payload.source.utf8)
-    guard let envelope = try? jsonObject(bytes) as? [String: Any], envelope.count == 1,
-          let fields = envelope["builtInCommand"] as? [String: Any], Set(fields.keys) == ["kind", "meta"],
-          let kind = fields["kind"] as? [String: Any], kind.count == 1,
-          let userMode = kind["userMode"] as? [String: Any], Set(userMode.keys) == ["action", "mode"],
-          let actionName = userMode["action"] as? String,
-          let action = ConfigurationDocument.CommandRow.LegacyUserModeAction(rawValue: actionName),
-          let mode = userMode["mode"] as? [String: Any], Set(mode.keys) == ["id", "name", "isEnabled"],
-          let meta = fields["meta"] as? [String: Any],
-          Set(meta.keys).isSubset(of: ["id", "name", "enabled", "delay", "notification", "variableName"]),
-          meta["notification"] == nil || meta["notification"] is NSNull ||
-          (meta["notification"] as? String).flatMap(Command.Notification.init(rawValue:)) != nil,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
-          let modeBytes = try? JSONSerialization.data(withJSONObject: mode),
-          let definition = try? JSONDecoder().decode(LegacyUserModeDefinition.self, from: modeBytes),
-          modeIDs.contains(definition.id),
-          let metadataBytes = try? JSONSerialization.data(withJSONObject: meta),
-          let metadata = try? JSONDecoder().decode(Command.Metadata.self, from: metadataBytes),
-          !metadata.id.isEmpty, metadata.supportsSavedStatusOutput
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          let value = try? V3UserModeCommand.convert(bytes, modeIDs: modeIDs),
+          let action = ConfigurationDocument.CommandRow.UserModeAction(rawValue: value.action)
     else { return nil }
 
-    return .legacyUserMode(action, modeID: definition.id, metadata: metadata)
+    return .userMode(action, modeID: value.modeID, metadata: value.metadata)
   }
 
   private static func boolean(_ value: Any?) -> Bool? {

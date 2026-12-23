@@ -28,6 +28,8 @@ extension DetailSplit.CommandsSection {
   }
 
   static func hasStandaloneButton(_ commands: [ConfigurationDocument.CommandRow]) -> Bool {
+    if commands.contains(where: { $0.editableButtonPredicate != nil }) { return true }
+    if ConfigurationFile.canEditUIElements(in: commands) { return !ConfigurationFile.canAppendUIElement(to: commands) }
     guard commands.count == 1, let row = commands.first, row.isEnabled != false,
           case let .uiElement(command) = row.content
     else { return false }
@@ -36,12 +38,10 @@ extension DetailSplit.CommandsSection {
   }
 
   func canReview(_ command: ConfigurationDocument.CommandRow) -> Bool {
-    if let shortcut = command.editableRunShortcut, UUID(uuidString: shortcut.shortcutIdentifier) != nil {
-      if command.legacyPayload != nil { return true }
-    }
-    guard case let .script(script) = command.content else { return false }
+    if command.migrationDiagnostic?.shortcutTarget != nil { return true }
+    guard case .script = command.content else { return false }
 
-    return (command.inlineShellRevision != nil && script.kind == .shellScript) ||
+    return (command.inlineShellRevision != nil && command.editableLiteralInlineShell != nil) ||
       command.editableInlineJXA != nil ||
       command.originalInlineAppleScript != nil || command.reviewedAppleScriptFile != nil
   }
@@ -53,6 +53,7 @@ extension DetailSplit {
     let command: ConfigurationDocument.CommandRow
     let inputSources: [InputSource]
     let standalone: Bool
+    let manualChain: Bool
 
     var content: some View {
       VStack(alignment: .leading) {
@@ -62,8 +63,10 @@ extension DetailSplit {
         case let .windowManagement(value): commandDetails(value)
         case let .windowTidy(value): commandDetails(value)
         case let .windowSystem(value): commandDetails(value)
-        case .navigation, .dock, .showNotificationCenter, .legacyUserMode:
+        case let .navigation(action, _): Text(ConfigurationFile.SystemCommand.navigation(action).name)
+        case .dock, .showNotificationCenter, .legacyUserMode:
           Text("Read-only in Editor")
+        case let .userMode(action, modeID, _): Text("\(action.rawValue.capitalized) User Mode (\(modeID))")
         case .dismissNotification: dismissNotificationDetails()
         case .openNotification: Text("Opens the first visible notification directly.")
         case .openNotificationDetails: Text(
@@ -72,20 +75,29 @@ extension DetailSplit {
         case let .inputSource(value): commandDetails(value, inputSources: inputSources)
         case let .open(value): commandDetails(value)
         case let .application(value): commandDetails(value)
-        case let .appFocus(value):
-          commandDetails(value)
-          Text("Deprecated — this command no longer runs. Use Open App, Windows, or Spaces instead.")
+        case .appFocus:
+          Text("App Focus is no longer supported. Use Open App, Windows, or Spaces instead.")
         case let .text(value): commandDetails(value)
         case let .shortcut(value): commandDetails(value)
         case let .script(value): commandDetails(value)
         case let .mouse(value): commandDetails(value)
         case let .menuBar(value): commandDetails(value)
         case .activateLastApplication: Self.activateLastApplication
+        case let .keyboardPanel(action, _, _):
+          switch action {
+          case .recordMacro: Text("Records a macro from a reviewed keyboard binding.")
+          case .removeMacro: Text("Removes the recorded macro from a reviewed keyboard binding.")
+          case .windowSwitcher: Text("Shows the keyboard window switcher. It has no options.")
+          }
         case .repeatLastWorkflow: Self.repeatLastWorkflow
         case let .runWorkflow(value): commandDetails(value)
         case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
           legacyWorkspaceDetails()
         case let .uiElement(value): commandDetails(value)
+        case let .buttonPredicate(.menuDescriptionSuffix(value), _, _):
+          Text("Menu button description ends with “\(value)” (Keyboard Only)")
+        case let .buttonPredicate(.anyTitle(values), _, _):
+          Text("Match any title: \(values.joined(separator: ", ")) (Keyboard Only)")
         case let .keyboardSequence(value): commandDetails(value)
         case .unsupported:
           Text("Unsupported command: \(command.kind ?? "Unknown")")
@@ -104,10 +116,12 @@ extension DetailSplit {
       case .windowManagement: command.editableWindowManagement == nil
       case .windowTidy: command.editableWindowTidy == nil
       case .windowSystem: command.editableWindowSystem == nil
-      case .appFocus: command.editableAppFocus == nil
-      case .script: command.editableInlineAppleScript == nil && command.editableInlineJXA == nil
+      case .appFocus, .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace: true
+      case .script:
+        command.editableInlineAppleScript == nil && command.editableInlineJXA == nil &&
+          command.editableShellSource == nil && command.editableAppleScriptPath == nil
       case .mouse: command.editableMouseClick == nil
-      case .uiElement: !standalone || command.editableUIElementButton == nil
+      case .uiElement: command.editableUIElementButton == nil
       default: false
       }
     }

@@ -16,6 +16,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
     let configurationCount: Int
     let groupCount: Int
     let workflowCount: Int
+    let incompleteWorkflowCount: Int
     let runnableWorkflows: [ConfigurationFile.ActivationReview.Workflow]
     let issues: [Issue]
     let conflicts: [ConfigurationWriter.MigrationConflict]
@@ -58,10 +59,20 @@ extension SidebarSplit.ImportLegacyConfiguration {
       conflicts = native.map { ConfigurationWriter.migrationConflicts(native: $0, incoming: draft.document) } ?? []
       commandReviews = Self.reviews(file, registrations: registrations)
       configurationCount = file.configurations.count
-      runnableWorkflows = file.activationReview().runnableWorkflows
+      let incomplete = file.incompleteMigrationWorkflowIDs
+      runnableWorkflows = file.activationReview().runnableWorkflows.filter { !incomplete.contains($0.id) }
 
-      var groupCount = 0
-      var workflowCount = 0
+      let groups = file.configurations.flatMap(\.groups)
+      groupCount = groups.count
+      workflowCount = groups.reduce(0) { $0 + $1.workflows.count }
+      incompleteWorkflowCount = groups.flatMap(\.workflows).count { incomplete.contains($0.id) }
+      issues = Self.reviewIssues(file, incomplete: incomplete, registrations: registrations)
+    }
+
+    @MainActor private static func reviewIssues(
+      _ file: ConfigurationFile, incomplete: Set<String>,
+      registrations: (String) -> [GuardedApplicationLaunch.Registration],
+    ) -> [Issue] {
       var issues: [Issue] = []
       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
       for configuration in file.configurations {
@@ -70,10 +81,14 @@ extension SidebarSplit.ImportLegacyConfiguration {
             let location = "\(configuration.name) › \(group.name)"
             issues.append(Issue(name: workflow?.name ?? "Keyboard scope", location: location, reason: reason))
           }
-        groupCount += configuration.groups.count
         for group in configuration.groups {
-          workflowCount += group.workflows.count
           for workflow in group.workflows {
+            if incomplete.contains(workflow.id) {
+              issues.append(Issue(
+                name: workflow.name, location: "\(configuration.name) › \(group.name) › \(workflow.id)",
+                reason: "Review the entire workflow, including disabled commands and called workflows.",
+              ))
+            }
             for (index, command) in workflow.commands.enumerated() {
               let address = ConfigurationWriter.WorkflowAddress(
                 configurationID: configuration.id, groupID: group.id, workflowID: workflow.id,
@@ -84,14 +99,12 @@ extension SidebarSplit.ImportLegacyConfiguration {
               ) else { continue }
 
               let location = "\(configuration.name) › \(group.name) › \(workflow.name) › Command \(index + 1)"
-              issues.append(Issue(name: command.name, location: location, reason: reason))
+              issues.append(Issue(name: command.name, location: "\(location) › \(command.id)", reason: reason))
             }
           }
         }
       }
-      self.groupCount = groupCount
-      self.workflowCount = workflowCount
-      self.issues = issues
+      return issues
     }
 
     private static func reviews(
@@ -102,21 +115,22 @@ extension SidebarSplit.ImportLegacyConfiguration {
           group.workflows.flatMap { workflow in
             let occurrence = UUID()
             return workflow.commands.compactMap { command -> CommandReview? in
-              guard let source = command.legacyPayload?.source else { return nil }
+              guard let diagnostic = command.migrationDiagnostic else { return nil }
 
+              let address = ConfigurationWriter.WorkflowAddress(
+                configurationID: configuration.id, groupID: group.id, workflowID: workflow.id,
+              )
               let review = try? file.migrationReview(
-                at: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id),
-                commandID: command.id, registrations: registrations,
+                at: address, commandID: command.id, registrations: registrations,
               )
               return CommandReview(
-                address: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id),
+                address: address,
                 commandID: command.id, name: command.name,
                 location: "\(configuration.name) › \(group.name) › \(workflow.name)",
-                source: source, status: review?.status, accepted: review?.accepted ?? false,
+                source: diagnostic.originalSource, status: review?.status, accepted: review?.accepted ?? false,
                 evidence: review?.evidence ?? [],
                 isReviewable: file.canReviewMigrationCommand(
-                  at: .init(configurationID: configuration.id, groupID: group.id, workflowID: workflow.id),
-                  commandID: command.id, registrations: registrations,
+                  at: address, commandID: command.id, registrations: registrations,
                 ),
                 workflowOccurrence: occurrence,
               )
@@ -133,6 +147,9 @@ extension SidebarSplit.ImportLegacyConfiguration {
       enabled: Bool,
     ) -> String? {
       let (address, layout) = context
+      if let retired = command.retiredCommandName {
+        return "\(retired) was retired in v4. The original command is preserved, not converted."
+      }
       switch command.content {
       case let .invalid(message):
         return message
@@ -144,8 +161,6 @@ extension SidebarSplit.ImportLegacyConfiguration {
           )
         } : nil
         return "Unsupported command: \(command.kind ?? "Unknown")" + (alternative.map { ". \($0)" } ?? "")
-      case .workspace, .assignWorkspace, .moveWorkspace, .previousWorkspace:
-        return "Legacy Workspace commands cannot run in v4."
       case let .shortcut(shortcut) where UUID(uuidString: shortcut.shortcutIdentifier) == nil:
         return "Choose an installed Shortcut to replace this unresolved legacy name."
       case .application, .open:

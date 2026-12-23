@@ -33,6 +33,10 @@ extension InlineShellApprovalTests {
     let newReview = try #require(fixture.review(edited))
     #expect(!newReview.usesLegacyDirectShell)
     #expect(InlineShellApproval.approvedSource(for: newReview, at: fixture.location) == nil)
+    let reverted = try await fixture.edit(edited, to: original)
+    let revertedReview = try #require(fixture.review(reverted))
+    #expect(revertedReview.usesLegacyDirectShell)
+    #expect(InlineShellApproval.approvedSource(for: revertedReview, at: fixture.location) == nil)
   }
 
   @MainActor

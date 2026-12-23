@@ -62,7 +62,7 @@ extension ServiceRunner {
     requiredMode: LegacyUserModeState.Key? = nil,
     modeEnabled: Bool = true,
   ) async throws(ServiceIPC.Failure) -> ServiceIPC.CommandResult {
-    let postsInput = steps.contains(where: \.payload.postsInput)
+    let postsInput = steps.postsInput
     let submittedTarget = if direct, postsInput, let app = frontmostApplication(), !app.isTerminated {
       RunState.Target(application: app)
     } else {
@@ -139,6 +139,7 @@ extension ServiceRunner {
   }
 
   private func attachGuards(_ plan: ExecutionPlan, savedRun: SavedRun, state: inout RunState) -> Bool {
+    state.savedFile = configuration?.file
     state.validateRun = { [weak self] in
       guard let self else { throw RunFailure.serviceStopped }
 

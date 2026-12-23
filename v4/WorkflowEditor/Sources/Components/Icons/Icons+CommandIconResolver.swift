@@ -27,7 +27,7 @@ struct CommandIconResolver {
       } else {
         artwork("GenericApp")
       }
-    case .unsupported: artwork(legacyArtwork)
+    case .unsupported: artwork(unsupportedArtwork)
     case .invalid: artwork("Error")
     case let .windowFocus(focus): artwork(focus.kind.artworkName)
     case let .windowTiling(tile): artwork("Tile-\(tile.kind.rawValue)")
@@ -40,6 +40,12 @@ struct CommandIconResolver {
     case .navigation: artwork("MissionControl")
     case .inputSource: artwork("InputSource")
     case .keyboardSequence: artwork("Keyboard")
+    case let .keyboardPanel(action, _, _):
+      switch action {
+      case .recordMacro: artwork("MacroRecord")
+      case .removeMacro: artwork("MacroRemove")
+      case .windowSwitcher: artwork("WindowSwitcher")
+      }
     case .appFocus: artwork("AppFocus")
     case .workspace: artwork("Workspace")
     case .assignWorkspace, .moveWorkspace: artwork("DynamicWorkspace")
@@ -47,9 +53,9 @@ struct CommandIconResolver {
     case .text: artwork("Typing")
     case .mouse: artwork("Mouse")
     case .menuBar: artwork("Menu")
-    case .uiElement: artwork("UIElement")
+    case .uiElement, .buttonPredicate: artwork("UIElement")
     case .activateLastApplication: artwork("ActivateLastApplication")
-    case .legacyUserMode: artwork("UserMode")
+    case .legacyUserMode, .userMode: artwork("UserMode")
     case .repeatLastWorkflow: artwork("RepeatLastWorkflow")
     }
   }
@@ -87,26 +93,16 @@ struct CommandIconResolver {
     return EditorShortcutBadge.keyLegend(key.keyCode, layout: try? KeyCodeSystem.Layout.current()) ?? "⌨"
   }
 
-  private var legacyArtwork: String {
-    typealias Fields = [String: Any]
-    guard let source = command.legacyPayload?.source,
-          let envelope = try? JSONSerialization.jsonObject(with: Data(source.utf8)) as? Fields else { return "Warning" }
-
-    if let system = envelope["systemCommand"] as? Fields, system["kind"] as? String == "hideAllApps" {
-      return "HideAll"
+  var unsupportedArtwork: String {
+    switch command.unsupportedCommandHint {
+    case .hideAllApps: "HideAll"
+    case .windowSwitcher: "WindowSwitcher"
+    case .commandLine: "CommandLine"
+    case .userMode: "UserMode"
+    case .recordMacro: "MacroRecord"
+    case .removeMacro: "MacroRemove"
+    case nil: "Warning"
     }
-    guard let builtin = envelope["builtInCommand"] as? Fields, let kind = builtin["kind"] as? Fields
-    else { return "Warning" }
-
-    if kind["windowSwitcher"] != nil { return "WindowSwitcher" }
-    if kind["commandLine"] != nil { return "CommandLine" }
-    if kind["userMode"] != nil { return "UserMode" }
-    if let macro = kind["macro"] as? Fields, let action = macro["action"] as? Fields,
-       let type = action["kind"] as? Fields {
-      if type["record"] != nil { return "MacroRecord" }
-      if type["remove"] != nil { return "MacroRemove" }
-    }
-    return "Warning"
   }
 }
 

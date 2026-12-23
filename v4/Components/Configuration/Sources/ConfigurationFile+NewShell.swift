@@ -3,7 +3,14 @@ import Foundation
 
 public extension ConfigurationFile {
   mutating func appendInlineShell(_ source: String, at address: ConfigurationWriter.WorkflowAddress) throws {
-    guard Self.isValidLiteralInlineShellSource(source) else {
+    try appendShell(source, executable: false, at: address)
+  }
+
+  mutating func appendShell(
+    _ source: String, executable: Bool, at address: ConfigurationWriter.WorkflowAddress,
+  ) throws {
+    guard Self.isValidLiteralInlineShellSource(source), !executable || Command.Script.isAbsoluteExecutablePath(source)
+    else {
       throw ConfigurationWriter.SaveError.unsupportedSource
     }
 
@@ -13,8 +20,11 @@ public extension ConfigurationFile {
       throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
     }
 
-    let name = "Inline Shell Script"
-    let command = Command.Script(kind: .shellScript, source: .inline(source), meta: .init(name: name))
+    let name = executable ? "Executable File" : "Inline Shell Script"
+    var command = Command.Script(
+      kind: .shellScript, source: executable ? .path(source) : .inline(source), meta: .init(name: name),
+    )
+    command.shellExecution = executable ? .executable : .shell
     try editWorkflow(at: address) {
       $0.commands.append(.init(
         id: command.meta.id, name: name, isEnabled: true, kind: "scriptCommand", content: .script(command),

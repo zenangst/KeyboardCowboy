@@ -269,20 +269,29 @@ public struct GuardedApplicationLaunch: Equatable {
 
     var apps: [Command.Application] = []
     for row in rows.dropFirst(2) {
-      guard row.kind == "applicationCommand", let source = row.legacyPayload?.source,
-            row.canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self),
-            let command = try? JSONDecoder()
-              .decode([String: Command.Application].self, from: Data(source.utf8))["applicationCommand"],
+      guard row.kind == "applicationCommand", let command = launchCommand(row, allowsOpaquePeek: rows.count == 3),
             command.meta.id == row.id, ConfigurationFile.isKeyboardPeekTarget(command.application.bundleIdentifier),
             supported(command) else { return nil }
 
-      switch row.content {
-      case let .application(saved) where saved == command: break
-      case .unsupported where command.action == .peek && rows.count == 3: break
-      default: return nil
-      }
       apps.append(command)
     }
     return (keys[0], apps)
+  }
+
+  private static func launchCommand(
+    _ row: ConfigurationDocument.CommandRow, allowsOpaquePeek: Bool,
+  ) -> Command.Application? {
+    switch row.content {
+    case let .application(command):
+      return row.matchesSavedApplication(command) ? command : nil
+    case .unsupported where allowsOpaquePeek:
+      guard let source = row.legacyPayload?.source,
+            let command = try? JSONDecoder()
+              .decode([String: Command.Application].self, from: Data(source.utf8))["applicationCommand"],
+            command.action == .peek, row.matchesSavedApplication(command) else { return nil }
+
+      return command
+    default: return nil
+    }
   }
 }

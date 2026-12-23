@@ -10,6 +10,7 @@ extension SidebarSplit {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brand) private var brand
     @State private var name: String
+    @State private var isEnabled: Bool
     @State private var symbol: String
     @State private var color: Color
     @State private var ruleMode: String
@@ -26,6 +27,7 @@ extension SidebarSplit {
       self.draft = draft
       self.onClose = onClose
       _name = State(initialValue: draft.name)
+      _isEnabled = State(initialValue: draft.isEnabled)
       _symbol = State(initialValue: draft.symbol)
       _color = State(initialValue: Color(hex: draft.color))
       switch draft.applicationRule {
@@ -47,7 +49,15 @@ extension SidebarSplit {
     var content: some View {
       let isStale = saveConflict || !configuration.matches(draft)
       VStack(alignment: .leading, spacing: \.sectionGap) {
-        Text(draft.isRename ? "Edit Group" : "Add Group").font(.headline)
+        HStack {
+          Text(draft.isRename ? "Edit Group" : "Add Group").font(.headline)
+          if draft.isRename {
+            Spacer()
+            Toggle("Enabled", isOn: $isEnabled)
+              .toggleStyle(.switch)
+              .accessibilityLabel("Group enabled")
+          }
+        }
         TextField("Group name", text: $name).focused($isNameFocused)
         if draft.isRename {
           HStack {
@@ -162,8 +172,8 @@ extension SidebarSplit {
         do {
           if draft.isRename {
             try await configuration.saveGroup(
-              draft, name: name, symbol: symbol,
-              color: color == Color(hex: draft.color) ? draft.color : color.toHex(), rule: editedRule,
+              draft, name: name, icon: (symbol, color == Color(hex: draft.color) ? draft.color : color.toHex()),
+              rule: editedRule, isEnabled: isEnabled,
             )
           } else {
             try await configuration.saveGroupName(draft, name: name)
