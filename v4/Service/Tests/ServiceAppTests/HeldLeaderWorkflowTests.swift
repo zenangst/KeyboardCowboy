@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
-import Configuration
+import Commands
+@testable import Configuration
 import KeyboardTriggers
 import KeyCodeSystem
 @testable import MachPortSystem
@@ -10,6 +11,48 @@ import Testing
 
 @MainActor
 struct HeldLeaderWorkflowTests {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"] != nil))
+  func `daily held bindings dispatch the saved keyboard payloads in order`() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"])
+    let url = URL(filePath: path)
+    let bytes = try Data(contentsOf: url)
+    var file = try #require(ConfigurationReader.parse(bytes).file)
+    try #require(file.schemaVersion == ConfigurationFile.nativeVersion && file.requiresActivationReview)
+    let routes = file.keyboardSequenceActivations().filter { $0.sequence.heldLeader == true }
+    let root = try #require(routes.first?.sequence.chords.first?.keyCode)
+    let ids = Set(routes.map(\.workflowID))
+    try #require(ids.count == 13 && routes.count == ids.count && file.configurations.count == 1)
+    let group = try #require(file.configurations[0].groups.first { Set($0.workflows.map(\.id)) == ids })
+    let expected = try routes.map { route in
+      let row = try #require(group.workflows.first { $0.id == route.workflowID })
+      try #require(row.commands.count == 1 && row.commands[0].legacyPayload == nil)
+      return try #require(row.commands[0].editableKeyboardSequence)
+    }
+    let keys = try routes.map { route in
+      let chords = route.sequence.chords
+      try #require(chords.count == 2 && chords[0].keyCode == root && chords.allSatisfy { $0.modifiers.isEmpty })
+      return chords[1].keyCode
+    }
+    // Simulate approval only for the isolated keyboard-only group, never the stored snapshot.
+    file.configurations[0].groups = [group]
+    file.requiresActivationReview = false
+    let target = RepeatTestApplication()
+    let fixture = Playback(target: target, root: root, layout: try KeyCodeSystem.Layout.LegacyShortcutLookup.current())
+    let keyboard = fixture.makeKeyboard()
+    let runtime = makeHeldLeaderWorkflowRuntime(target: target, keyboard: keyboard)
+    let runner = fixture.makeRunner()
+    defer { keyboard.stop(); runtime.stop(); runner.stop() }
+    try fixture.bind(ConfigurationReader.parse(file.encoded()), runner: runner, keyboard: keyboard)
+    fixture.secure = false
+    try await fixture.heldPress(keys, expectMatches: true)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while fixture.payloads.count < expected.count, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(fixture.dispatched == routes.map(\.workflowID))
+    #expect(fixture.payloads == expected)
+    #expect(fixture.replayed.isEmpty)
+    #expect(try Data(contentsOf: url) == bytes)
+  }
+
   @Test func `the minimum hold and sequence timeout are independent`() {
     let root = KeyboardTriggers.Signature(keyCode: 32, flags: 0)
     let leaf = KeyboardTriggers.Signature(keyCode: 8, flags: 0)
@@ -155,6 +198,7 @@ extension HeldLeaderWorkflowTests {
     var replayed: [CGEventType] = []
     var secure = true
     var outputs: [UInt16] = []
+    var payloads: [Command.KeyboardSequence] = []
     var dispatched: [String] = []
     func makeKeyboard() -> KeyboardActivation {
       KeyboardActivation(
@@ -188,6 +232,7 @@ extension HeldLeaderWorkflowTests {
             return
           }
 
+          payloads.append(sequence)
           if let key = sequence.keys.first {
             outputs.append(key.keyCode)
           } else if let label = sequence.layoutPlayback?.keys.first?.label, let code = layout.keyCode(for: label) {

@@ -94,7 +94,7 @@ struct KeyboardActivationRecoveryTests {
 }
 
 extension KeyboardActivationRecoveryTests {
-  @MainActor private final class Posting {
+  @MainActor final class Posting {
     var posting = true, restores = 0, starts = 0
     var tap: MachPortSystem.EventTap.Context?
     var runs: [String] = []
