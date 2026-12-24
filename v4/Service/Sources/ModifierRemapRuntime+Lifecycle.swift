@@ -59,6 +59,83 @@ extension ModifierRemapRuntime {
     }
   }
 
+  func installDualRoleRules(_ rules: [ModifierRemapping.Rule]) throws {
+    let cleanup = multiInput.install(rules)
+    if !cleanup.isEmpty { try sendMulti(cleanup) }
+    multiTimer?.cancel()
+    multiTimer = nil
+    if multiInput.isActive, !keyboard.isRemappingTapEnabled {
+      guard let blocked = activationBlocker else {
+        try startTap()
+        scheduleMultiHold()
+        return
+      }
+
+      status = blocked.message
+      if blocked.reason == .secureInput { suspendForSecureInput() }
+      return
+    }
+    scheduleMultiHold()
+    finishOrDrain()
+  }
+
+  func scheduleMultiHold() {
+    guard let deadline = multiInput.holdDeadlines.values.min() else {
+      multiTimer?.cancel()
+      multiTimer = nil
+      return
+    }
+
+    multiTimer?.cancel()
+
+    multiTimer = Task { [weak self, clock, epoch] in
+      do { try await clock.sleep(until: epoch.advanced(by: deadline)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+
+      multiTimer = nil
+      guard keyboard.isRemappingTapEnabled else {
+        suspendForDiscontinuity("Modifier remaps stopped because keyboard input is unavailable", code: .tapUnavailable)
+        return
+      }
+
+      if host.secureInput() {
+        suspendForSecureInput()
+        return
+      }
+      do {
+        try sendMulti(multiInput.advance(to: epoch.duration(to: clock.now)))
+      } catch {
+        pauseAndDrain("Modifier remaps stopped after dual-role hold output failed")
+      }
+      scheduleMultiHold()
+    }
+  }
+
+  func sendMulti(_ events: [ModifierRemapping.Event], proxy: CGEventTapProxy? = nil) throws {
+    let poster = poster
+    try multiInput.send(events, protected: protectedMultiModifiers) { event, flags in
+      if event.keyCode == UInt16(kVK_Function) {
+        if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
+        guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
+
+        let edge = try poster.createEvent(
+          keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags,
+        )
+        edge.type = .flagsChanged
+        if let proxy { edge.tapPostEvent(proxy) } else { host.postSystem(edge, nil) }
+      } else {
+        try Self.post(event, flags: flags, using: poster, proxy: proxy, post: host.postSystem)
+      }
+    }
+  }
+
+  var protectedMultiModifiers: Set<UInt16> {
+    var protected: Set<UInt16> = []
+    if input.logicalControl { protected.insert(ModifierRemapInput.control.keyCode) }
+    if functionInput.active { protected.insert(UInt16(kVK_Function)) }
+    return protected
+  }
+
   func send(_ events: [ModifierRemapping.Event]) throws {
     try delivery.send(events, using: submit)
   }
@@ -71,12 +148,13 @@ extension ModifierRemapRuntime {
   static func post(
     _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
     proxy: CGEventTapProxy? = nil,
+    post: (CGEvent, CGEventTapProxy?) -> Void = { event, _ in event.post(tap: .cgSessionEventTap) },
   ) throws {
     if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
     guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
 
     let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)
-    if let proxy { edge.tapPostEvent(proxy) } else { edge.post(tap: .cgSessionEventTap) }
+    if let proxy { edge.tapPostEvent(proxy) } else { post(edge, nil) }
   }
 
   func recoverOutput() -> Bool {
@@ -112,8 +190,19 @@ extension ModifierRemapRuntime {
   func clearEscapePressState() -> Bool {
     timer?.cancel()
     timer = nil
+    multiTimer?.cancel()
+    multiTimer = nil
     refreshPhysicalState()
+    multiInput.refreshPhysicalFlags(CGEventSource.flagsState(.hidSystemState))
     _ = input.session.updateRule(nil)
+    _ = multiInput.reset()
+    do {
+      try multiInput.recover(protected: protectedMultiModifiers) { event, flags in
+        try Self.post(event, flags: flags, using: poster)
+      }
+    } catch {
+      return false
+    }
     return recoverOutput()
   }
 
@@ -124,11 +213,16 @@ extension ModifierRemapRuntime {
 
   func updateDrainState() {
     let hasTap = keyboard.isRemappingTapEnabled
-    isDraining = hasTap && input.session.rule == nil && input.session.awaitsSuppressedRelease
+    isDraining = hasTap && (
+      input.session.rule == nil && input.session.awaitsSuppressedRelease
+        || !multiInput.isActive && multiInput.awaitsSuppressedRelease
+    )
     isWorkflowHoldDraining = hasTap && !isWorkflowHoldActive && functionInput.awaitsRelease
   }
 
   func stopTap() {
+    multiTimer?.cancel()
+    multiTimer = nil
     do {
       try functionInput.releasePairs(emit: functionEmitter)
     } catch {

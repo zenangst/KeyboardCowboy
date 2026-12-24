@@ -7,6 +7,7 @@ import HostInput
 import KeyboardTriggers
 import KeyCodeSystem
 import MachPortSystem
+import ModifierRemappingFeature
 import OSLog
 
 extension KeyboardActivation {
@@ -14,6 +15,7 @@ extension KeyboardActivation {
   /// through remapping before trying any workflow binding.
   func startRemapping(
     remap: @escaping @MainActor (MachPortSystem.InterceptedEvent) -> Bool,
+    shortcutOverride: @escaping @MainActor (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch = { _ in .none },
     forwardsContinuation: @escaping @MainActor () -> Bool = { false },
     finishMatch: @escaping @MainActor (MachPortSystem.InterceptedEvent, Bool) -> Bool = { _, forwards in forwards },
     ownedTabDown: @escaping @MainActor () -> Void = {},
@@ -33,6 +35,7 @@ extension KeyboardActivation {
           return self.handle(
             event,
             remap: remap,
+            shortcutOverride: shortcutOverride,
             forwardsContinuation: forwardsContinuation,
             finishMatch: finishMatch,
             ownedTabDown: ownedTabDown,

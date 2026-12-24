@@ -54,6 +54,7 @@ extension ModifierRemapRuntime {
     if keyboard.isRemapping { keyboard.stopRemapping() }
     try keyboard.startRemapping(
       remap: { [weak self] event in self?.receive(event) ?? true },
+      shortcutOverride: { [weak self] keyCode in self?.shortcutOverride(for: keyCode) ?? .none },
       forwardsContinuation: { [weak self] in self?.functionInput.forwardingContinuation == true },
       finishMatch: { [weak self] event, forwards in
         guard let self else { return forwards }
@@ -89,15 +90,7 @@ extension ModifierRemapRuntime {
     functionInput.beginEvent()
     if event.type.rawValue == NSEvent.EventType.systemDefined.rawValue,
        functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) { return true }
-    if host.secureInput() {
-      if wantsTap { suspendForSecureInput() }
-    } else if reconcileAfterSecureInput {
-      reconcileAfterSecureInput = false
-      let arrivingUp = event.type == .keyUp ? UInt16(exactly: event.keyCode) : nil
-      rebaseEscape(streamGap: true, retaining: arrivingUp)
-      if functionInput.awaitsRelease { rebaseTab(retaining: arrivingUp) }
-      updateDrainState()
-    }
+    reconcileRemapBoundary(for: event)
     let now = epoch.duration(to: clock.now)
     let poster = poster
     let functionForwards = routeFunction(event)
@@ -115,7 +108,14 @@ extension ModifierRemapRuntime {
           : "Press and release Left Control if it stays active"
       }
     }
+    if routesModifierInput,
+       let dualRoleForwards = routeMultiModifier(
+         event, at: now, enabled: functionForwards != false && keyboard.pressedLeader == nil,
+       ) {
+      forwards = forwards && dualRoleForwards
+    }
     scheduleHold()
+    scheduleMultiHold()
     updateDrainState()
     if !wantsTap, !awaitsSuppressedRelease {
       // Let the current callback return its disposition before replacing the tap.
@@ -126,6 +126,42 @@ extension ModifierRemapRuntime {
       }
     }
     return forwards
+  }
+
+  private func reconcileRemapBoundary(for event: MachPortSystem.InterceptedEvent) {
+    if host.secureInput() {
+      if wantsTap { suspendForSecureInput() }
+      return
+    }
+    guard reconcileAfterSecureInput else { return }
+
+    reconcileAfterSecureInput = false
+    let arrivingUp = event.type == .keyUp ? UInt16(exactly: event.keyCode) : nil
+    rebaseEscape(streamGap: true, retaining: arrivingUp)
+    if functionInput.awaitsRelease { rebaseTab(retaining: arrivingUp) }
+    updateDrainState()
+  }
+
+  private func routeMultiModifier(
+    _ event: MachPortSystem.InterceptedEvent, at time: Duration, enabled: Bool,
+  ) -> Bool? {
+    guard enabled, multiInput.isActive || multiInput.awaitsSuppressedRelease else { return nil }
+
+    let decision = multiInput.receive(
+      code: UInt16(exactly: event.keyCode) ?? .max, type: event.type, isRepeat: event.isRepeat,
+      flags: event.event.flags, at: time,
+    )
+    do {
+      try sendMulti(decision.output, proxy: event.proxy)
+      guard decision.forwardsInput else { return false }
+
+      event.event.flags = multiInput.forwardedFlags(event.event.flags)
+      return true
+    } catch {
+      status = "Modifier remaps stopped after dual-role output failed"
+      _ = clearEscapePressState()
+      return false
+    }
   }
 
   func rebaseTab(retaining arrivingUp: UInt16? = nil) {
@@ -192,6 +228,12 @@ extension ModifierRemapRuntime {
       disableTabHold(reason: "Could not deliver Tab / Fn output", code: .outputFailure)
       return isSource ? false : nil
     }
+  }
+
+  func shortcutOverride(
+    for keyCode: UInt16,
+  ) -> MultiModifierRemapInput.ShortcutOverrideMatch {
+    multiInput.shortcutOverride(for: keyCode)
   }
 
   private func isTabSource(_ event: MachPortSystem.InterceptedEvent) -> Bool {

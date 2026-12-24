@@ -7,7 +7,7 @@ public extension ModifierRemapping.Modifier {
   /// If this invalidates a managed press, recover the session rather than
   /// inferring an edge.
   static func transition(keyCode: UInt16, flags: CGEventFlags) -> ModifierRemapping.Event? {
-    guard let modifier = allCases.first(where: { $0.keyCode == keyCode }),
+    guard let modifier = allCases.first(where: { $0 != .function && $0.keyCode == keyCode }),
           let pressed = modifier.pressed(in: flags) else { return nil }
 
     return .init(keyCode: keyCode, phase: pressed ? .down : .up)
@@ -17,6 +17,7 @@ public extension ModifierRemapping.Modifier {
   /// Preserve the opposite side and unrelated flags. Nil means the input
   /// lacks reliable side information; the caller should not rewrite it.
   func replacingPressedState(in flags: CGEventFlags, with logicalPressed: Bool) -> CGEventFlags? {
+    guard self != .function else { return nil }
     guard pressed(in: flags) != nil else { return nil }
 
     let mask = masks
@@ -56,6 +57,7 @@ public extension ModifierRemapping.Modifier {
     case .rightOption: .init(.maskAlternate, NX_DEVICERALTKEYMASK, NX_DEVICELALTKEYMASK)
     case .leftControl: .init(.maskControl, NX_DEVICELCTLKEYMASK, NX_DEVICERCTLKEYMASK)
     case .rightControl: .init(.maskControl, NX_DEVICERCTLKEYMASK, NX_DEVICELCTLKEYMASK)
+    case .function: .init(.maskSecondaryFn, 0, 0)
     }
   }
 }

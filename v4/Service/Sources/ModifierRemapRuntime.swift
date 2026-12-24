@@ -68,6 +68,7 @@ final class ModifierRemapRuntime {
     eventSource: nil, syntheticSignature: KeyboardActivation.syntheticSignature,
   )
   var input = ModifierRemapInput()
+  var multiInput = MultiModifierRemapInput()
   var delivery = ModifierRemapping.OutputDelivery()
   var functionInput = SystemFunctionInput()
   var functionTimer: Task<Void, Never>?
@@ -84,6 +85,7 @@ final class ModifierRemapRuntime {
   var sleeping = false
   var inactive = false
   var timer: Task<Void, Never>?
+  var multiTimer: Task<Void, Never>?
   var quitTimeout: Task<Void, Never>?
   var quitReply: (() -> Void)?
   var boundaries: [any NSObjectProtocol] = []
@@ -140,9 +142,9 @@ final class ModifierRemapRuntime {
     )
   }
 
-  var wantsTap: Bool { input.session.rule != nil || isWorkflowHoldActive }
+  var wantsTap: Bool { input.session.rule != nil || multiInput.isActive || isWorkflowHoldActive }
   var awaitsSuppressedRelease: Bool {
-    input.session.awaitsSuppressedRelease || functionInput.awaitsRelease
+    input.session.awaitsSuppressedRelease || multiInput.awaitsSuppressedRelease || functionInput.awaitsRelease
   }
 
   init(
@@ -179,8 +181,14 @@ final class ModifierRemapRuntime {
   func disable(reason: String = "Modifier remaps are off") {
     stopObserving()
     let cleanedUp = clearEscapePressState()
+    var dualRoleCleanedUp = true
+    do {
+      try installDualRoleRules([])
+    } catch {
+      dualRoleCleanedUp = false
+    }
     finishOrDrain()
-    status = cleanedUp ? reason : "Press and release Left Control if it stays active"
+    status = cleanedUp && dualRoleCleanedUp ? reason : "Press and release a held modifier if it stays active"
   }
 
   func applyWorkflowHold(_ rule: ModifierRemapping.Document.WorkflowHold?) {

@@ -6,7 +6,7 @@ import Testing
 
 private typealias Modifier = ModifierRemapping.Modifier
 
-@Test(arguments: Modifier.allCases)
+@Test(arguments: Modifier.allCases.filter { $0 != .function })
 private func `ordinary modifier flag transitions round trip`(side: Modifier) throws {
   let untouched: CGEventFlags = [.maskAlphaShift, .maskSecondaryFn, .maskNonCoalesced]
   let down = try #require(side.replacingPressedState(in: untouched, with: true))

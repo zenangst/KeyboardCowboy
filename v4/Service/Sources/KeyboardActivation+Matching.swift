@@ -2,7 +2,14 @@ import AppKit
 import Configuration
 import KeyboardTriggers
 import MachPortSystem
+import ModifierRemappingFeature
 import OSLog
+
+private struct NativeRouteMatch {
+  let signature: KeyboardTriggers.Signature
+  let matchingSignature: KeyboardTriggers.Signature
+  let override: ModifierRemapping.Document.DualRoleRule.ShortcutOverride?
+}
 
 extension KeyboardActivation {
   func match(
@@ -10,6 +17,7 @@ extension KeyboardActivation {
     rawSignature: KeyboardTriggers.Signature?,
     physicalFlags: CGEventFlags,
     isContinuation: Bool,
+    shortcutOverride: (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch,
   ) -> Bool {
     guard let signature = Self.signature(for: event),
           let app = frontmost()
@@ -38,19 +46,72 @@ extension KeyboardActivation {
       return busyDestination(event, app: app, tabDecorated: tabDecorated)
     }
     if let leaderTarget, leaderTarget != app { abandonSequence(replay: false) }
+    let overrideMatch = activeShortcutOverride(for: signature, event: event, shortcutOverride: shortcutOverride)
+    if case .ambiguous = overrideMatch {
+      return false
+    }
+    let override: ModifierRemapping.Document.DualRoleRule.ShortcutOverride? =
+      if case let .matched(value) = overrideMatch { value } else { nil }
+    let matchingSignature = override.map { translatedSignature($0).workflowSignature } ?? signature
     if pending == nil || continuingImportedHold {
       let disposition = matchImported(
         event,
         app: app,
-        physical: rawSignature == signature,
+        physical: override == nil && rawSignature == signature,
         tabDecorated: tabDecorated,
         physicalFlags: physicalFlags,
         isContinuation: isContinuation,
+        signatureOverride: override.map { translatedSignature($0) },
       )
       if let disposition { return disposition == .passThrough }
     }
+    return finishRoute(
+      event, app: app, rawSignature: rawSignature, physical: physical,
+      route: .init(signature: signature, matchingSignature: matchingSignature, override: override),
+    )
+  }
+
+  private func finishRoute(
+    _ event: MachPortSystem.InterceptedEvent,
+    app: NSRunningApplication,
+    rawSignature: KeyboardTriggers.Signature?,
+    physical: PeekKey?,
+    route: NativeRouteMatch,
+  ) -> Bool {
+    if route.override != nil {
+      return matchNative(
+        event, app: app, signature: route.matchingSignature, rawSignature: rawSignature, physical: physical,
+      )
+    }
     if claimOriginal(event, app: app) { return false }
-    return matchNative(event, app: app, signature: signature, rawSignature: rawSignature, physical: physical)
+    return matchNative(event, app: app, signature: route.signature, rawSignature: rawSignature, physical: physical)
+  }
+
+  private func activeShortcutOverride(
+    for signature: KeyboardTriggers.Signature,
+    event: MachPortSystem.InterceptedEvent,
+    shortcutOverride: (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch,
+  ) -> MultiModifierRemapInput.ShortcutOverrideMatch {
+    guard binding?.matcher.pendingChordCount == 0, binding?.matcher.pressedLeader == nil else { return .none }
+
+    let match = shortcutOverride(signature.keyCode)
+    guard case .ambiguous = match else { return match }
+
+    leader.own(
+      keyCode: UInt16(exactly: event.keyCode) ?? signature.keyCode,
+      keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
+      sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID),
+    )
+    return .ambiguous
+  }
+
+  private func translatedSignature(
+    _ override: ModifierRemapping.Document.DualRoleRule.ShortcutOverride,
+  ) -> KeyboardTriggers.Signature {
+    let flags = override.modifiers.reduce(into: CGEventFlags.maskNonCoalesced) {
+      $0.formUnion($1.workflowModifier.flags)
+    }
+    return KeyboardTriggers.Signature(keyCode: override.outputKeyCode, flags: flags.rawValue)
   }
 
   private func acceptsLeader(
@@ -232,6 +293,22 @@ extension KeyboardActivation {
         ) }
         dispatchHeld(id, to: app, run: run)
       } else if pending == nil { enqueue(id, pid: app.processIdentifier, matching: app, run: run) }
+    }
+  }
+}
+
+private extension ModifierRemapping.Modifier {
+  var workflowModifier: KeyboardTriggers.Modifier {
+    switch self {
+    case .function: .function
+    case .leftCommand: .leftCommand
+    case .rightCommand: .rightCommand
+    case .leftShift: .leftShift
+    case .rightShift: .rightShift
+    case .leftOption: .leftOption
+    case .rightOption: .rightOption
+    case .leftControl: .leftControl
+    case .rightControl: .rightControl
     }
   }
 }

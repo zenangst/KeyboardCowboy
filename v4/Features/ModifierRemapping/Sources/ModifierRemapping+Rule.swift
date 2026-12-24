@@ -6,6 +6,7 @@ public extension ModifierRemapping {
     case leftShift, rightShift
     case leftOption, rightOption
     case leftControl, rightControl
+    case function
 
     public var keyCode: UInt16 {
       switch self {
@@ -17,6 +18,7 @@ public extension ModifierRemapping {
       case .rightOption: UInt16(kVK_RightOption)
       case .leftControl: UInt16(kVK_Control)
       case .rightControl: UInt16(kVK_RightControl)
+      case .function: UInt16(kVK_Function)
       }
     }
   }
@@ -25,11 +27,13 @@ public extension ModifierRemapping {
     case modifier(Modifier)
     /// Includes a physical Caps Lock already mapped to Escape by macOS.
     case escape
+    case keyCode(UInt16)
 
     public var keyCode: UInt16 {
       switch self {
       case let .modifier(modifier): modifier.keyCode
       case .escape: UInt16(kVK_Escape)
+      case let .keyCode(code): code
       }
     }
   }
@@ -41,6 +45,7 @@ public extension ModifierRemapping {
     public let holdDuration: Duration
     public let sourceFlags: [UInt64]?
     public let tapDuration: Duration?
+    public let shortcutOverrides: [Document.DualRoleRule.ShortcutOverride]
 
     public init?(modifier: Modifier, tapKeyCode: UInt16, holdDuration: Duration) {
       self.init(source: .modifier(modifier), tapKeyCode: tapKeyCode, holdModifier: modifier, holdDuration: holdDuration)
@@ -54,9 +59,12 @@ public extension ModifierRemapping {
       holdDuration: Duration,
       sourceFlags: [UInt64]? = nil,
       tapDuration: Duration? = nil,
+      shortcutOverrides: [Document.DualRoleRule.ShortcutOverride] = [],
     ) {
       guard holdDuration > .zero, !Modifier.allCases.contains(where: { $0.keyCode == tapKeyCode }),
-            tapKeyCode != UInt16(kVK_CapsLock), tapKeyCode != UInt16(kVK_Function) else { return nil }
+            tapKeyCode != UInt16(kVK_CapsLock), tapKeyCode != UInt16(kVK_Function),
+            shortcutOverrides.allSatisfy(\.isValid),
+            Set(shortcutOverrides.map(\.keyCode)).count == shortcutOverrides.count else { return nil }
 
       self.source = source
       self.tapKeyCode = tapKeyCode
@@ -64,6 +72,7 @@ public extension ModifierRemapping {
       self.holdDuration = holdDuration
       self.sourceFlags = sourceFlags
       self.tapDuration = tapDuration
+      self.shortcutOverrides = shortcutOverrides
     }
   }
 }

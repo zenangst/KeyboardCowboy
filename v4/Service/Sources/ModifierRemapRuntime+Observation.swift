@@ -106,6 +106,9 @@ extension ModifierRemapRuntime {
     stopObserving()
     removeBoundaryObservers()
     clearEscapePressState()
+    do { try installDualRoleRules([]) } catch {
+      status = "Could not release a held modifier"
+    }
     finishOrDrain()
     guard keyboard.isRemappingTapEnabled, awaitsSuppressedRelease else {
       stopTap()
@@ -174,6 +177,7 @@ extension ModifierRemapRuntime {
 
         let hasActiveRule = snapshot.document.workflowHold?.isEnabled == true
           || ModifierRemapInput.supportedRule(in: snapshot.document) != nil
+          || !snapshot.document.enabledDualRoleRules.isEmpty
         if !keyboard.isRemappingTapEnabled, hasActiveRule {
           escapeSuspended = true
           continue
@@ -209,24 +213,33 @@ extension ModifierRemapRuntime {
     applyWorkflowHold(latest.document.workflowHold)
     guard !escapeSuspended else { return }
 
-    let rule = ModifierRemapInput.supportedRule(in: latest.document)
-    do {
-      try replace(with: rule)
-      if rule == nil, latest.document.workflowHold?.isEnabled == true {
-        status = workflowHoldStatus
-      } else if rule == nil {
-        status = latest.document.mapping?.isEnabled == true
-          ? "Only Escape tap / Left Control hold is supported"
-          : "Save an enabled Escape tap / Left Control hold remap in the editor"
-      }
-    } catch {
-      pauseAndDrain("Could not apply the saved modifier remap")
-    }
+    let rule = applyModifierRemaps(from: latest.document)
     let canRefreshBindings = keyboard.isRemappingTapEnabled
-      || (rule == nil && latest.document.workflowHold?.isEnabled != true)
+      || (rule == nil && latest.document.workflowHold?.isEnabled != true
+        && latest.document.enabledDualRoleRules.isEmpty)
     if needsBindingRefresh, sessionReady, activationBlocker == nil, canRefreshBindings {
       needsBindingRefresh = false
       restoreKeyboardBindings?()
     }
+  }
+
+  private func applyModifierRemaps(from document: ModifierRemapping.Document) -> ModifierRemapping.Rule? {
+    let rule = ModifierRemapInput.supportedRule(in: document)
+    do {
+      try installDualRoleRules(document.enabledDualRoleRules)
+      try replace(with: rule)
+      if rule == nil, document.workflowHold?.isEnabled == true {
+        status = workflowHoldStatus
+      } else if rule == nil, document.enabledDualRoleRules.isEmpty {
+        status = document.mapping?.isEnabled == true
+          ? "Only Escape tap / Left Control hold is supported"
+          : "Save an enabled Escape tap / Left Control hold remap in the editor"
+      } else if rule == nil {
+        status = "Dual-role remaps are active"
+      }
+    } catch {
+      pauseAndDrain("Could not apply the saved modifier remap")
+    }
+    return rule
   }
 }

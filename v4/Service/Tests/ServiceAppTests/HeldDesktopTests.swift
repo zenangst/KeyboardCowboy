@@ -37,6 +37,12 @@ struct HeldDesktopTests {
 
 extension HeldDesktopTests {
   @MainActor final class DesktopInput {
+    struct PostedEdge: Equatable {
+      let keyCode: UInt16
+      let type: CGEventType
+      let flags: CGEventFlags
+    }
+
     var app: NSRunningApplication
     let other: NSRunningApplication
     init() throws {
@@ -52,6 +58,7 @@ extension HeldDesktopTests {
     var held: Set<UInt16> = []
     let notifications = NotificationCenter()
     var system: [CGEventType] = []
+    var posted: [PostedEdge] = []
     var launches: [String] = []
     var effects: [Int] = []
     var firstCompletion: CheckedContinuation<Void, Never>?
@@ -73,7 +80,14 @@ extension HeldDesktopTests {
         hasAccess: { true }, secureInput: { [self] in secure }, sessionActive: { true },
         keyHeld: { [self] in held.contains($0) },
         frontmost: { [self] in ModifierRemapRuntime.target(for: app) }, notifications: notifications,
-        postSystem: { [self] event, _ in system.append(event.type) },
+        postSystem: { [self] event, _ in
+          system.append(event.type)
+          posted.append(.init(
+            keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
+            type: event.type,
+            flags: event.flags,
+          ))
+        },
       )
       return ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     }
@@ -143,12 +157,12 @@ extension HeldDesktopTests {
 
     func edge(
       _ tap: MachPortSystem.EventTap.Context, _ code: Int, _ down: Bool, repeat repeating: Bool = false,
-      pid: pid_t? = nil,
+      pid: pid_t? = nil, flags: CGEventFlags = .maskNonCoalesced,
     ) throws -> CGEvent? {
       let key = UInt16(code)
       if down { held.insert(key) } else { held.remove(key) }
       let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down))
-      event.flags = .maskNonCoalesced
+      event.flags = flags
       event.timestamp = DispatchTime.now().uptimeNanoseconds
       event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
       event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid ?? app.processIdentifier))

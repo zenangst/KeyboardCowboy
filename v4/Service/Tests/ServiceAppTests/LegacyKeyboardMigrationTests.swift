@@ -14,11 +14,19 @@ import WorkflowRuntime
 
 /// The locked session's frontmost process can be loginwindow, which has no launch date.
 @MainActor
+func isInjectedKeyboardTarget(_ app: NSRunningApplication, excluding bundle: String? = nil) -> Bool {
+  guard let identifier = app.bundleIdentifier, identifier != bundle,
+        !identifier.contains(".Safari.WebApp."), app.activationPolicy == .regular,
+        app.bundleURL?.pathExtension == "app", app.launchDate != nil, !app.isTerminated,
+        app.processIdentifier != getpid()
+  else { return false }
+
+  return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).count == 1
+}
+
+@MainActor
 func injectedKeyboardTarget(excluding bundle: String? = nil) throws -> NSRunningApplication {
-  try #require(NSWorkspace.shared.runningApplications.first {
-    $0.launchDate != nil && $0.bundleIdentifier != nil && $0.bundleIdentifier != bundle && !$0.isTerminated && $0
-      .processIdentifier != getpid()
-  })
+  try #require(NSWorkspace.shared.runningApplications.first { isInjectedKeyboardTarget($0, excluding: bundle) })
 }
 
 @MainActor

@@ -15,10 +15,7 @@ struct OriginalApplicationSequenceTests {
   @Test(arguments: ["same", "changed", "repeat", "scope", "submit"])
   func `reopen and key requires the same focused window`(scenario: String) async throws {
     let app = try #require(NSWorkspace.shared.runningApplications.first { app in
-      guard let id = app.bundleIdentifier, app.launchDate != nil, app.isFinishedLaunching,
-            app.bundleURL?.pathExtension == "app", app.processIdentifier != getpid() else { return false }
-
-      return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1
+      isInjectedKeyboardTarget(app) && app.isFinishedLaunching
     })
     let id = try #require(app.bundleIdentifier)
     let path = try #require(app.bundleURL?.path)
@@ -103,12 +100,8 @@ struct OriginalApplicationSequenceTests {
   ) async throws {
     let apps = NSWorkspace.shared
       .runningApplications
-      .filter { $0.launchDate != nil && $0.bundleURL?.pathExtension == "app" && $0.processIdentifier != getpid() }
-    let target = try #require(apps.first { app in
-      guard let id = app.bundleIdentifier else { return false }
-
-      return NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1 && app.isFinishedLaunching
-    })
+      .filter { isInjectedKeyboardTarget($0) && $0.isFinishedLaunching }
+    let target = try #require(apps.first)
     let source = try #require(apps.first { $0 != target })
     let url = try writeApplicationSequence(target: target, prefix: prefix, modifier: modifier)
     defer { try? FileManager.default.removeItem(at: url) }

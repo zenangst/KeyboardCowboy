@@ -23,10 +23,11 @@ extension KeyboardActivation {
     tabDecorated: Bool = false,
     physicalFlags: CGEventFlags? = nil,
     isContinuation: Bool = false,
+    signatureOverride: KeyboardTriggers.Signature? = nil,
   ) -> KeyboardTriggers.Decision.Disposition? {
     guard importedSession != nil, binding?.matcher.pendingChordCount == 0,
           let app, originalLayout?.isCurrent == true,
-          let signature = KeyboardTriggers.Signature(
+          let physicalSignature = KeyboardTriggers.Signature(
             eventKeyCode: event.logicalKeyCode,
             flags: event.event.flags.rawValue,
           )
@@ -35,6 +36,7 @@ extension KeyboardActivation {
       return nil
     }
 
+    let signature = signatureOverride ?? physicalSignature
     let wasHeld = importedSession?.hasHeldPrefix == true
     // Owned repeats were consumed upstream. A stray repeat must not seed previousExact.
     if event.isRepeat, isInactiveRepeat(signature, bundle: app.bundleIdentifier) { return .passThrough }

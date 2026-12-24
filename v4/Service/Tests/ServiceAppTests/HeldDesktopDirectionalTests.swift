@@ -10,6 +10,78 @@ import Testing
 
 @MainActor
 extension HeldDesktopTests {
+  @Test(arguments: [kVK_ANSI_H, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L])
+  func `A hold routes HJKL through the configured Fn focus claims`(key: Int) async throws {
+    let (directions, url) = try writeDirectionalKeys()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let document = try await approveDirectionalKeys(directions: directions, url: url)
+    let input = try DesktopInput()
+    let keyboard = input.makeKeyboard()
+    let runtime = input.makeRuntime(keyboard)
+    var hold = ModifierRemapping.Document.WorkflowHold()
+    hold.isEnabled = true
+    runtime.applyWorkflowHold(hold)
+    let tap = try #require(input.context)
+    defer { keyboard.stop(); runtime.stop() }
+
+    var actions: [String] = []
+    let runner = ServiceRunner(
+      frontmostApplication: { input.app },
+      hasAccessibility: { true },
+      canPost: { true },
+      recordAction: { action in
+        guard case let .focus(kind) = action else { Issue.record("Unexpected action"); return }
+
+        actions.append(String(describing: kind))
+      },
+      openEditor: { Issue.record("Unexpected editor") },
+    )
+    defer { runner.stop() }
+    runner.loadConfiguration(document)
+    keyboard.replace(
+      from: document,
+      activeModeID: nil,
+      pressPeek: { _, _ in nil },
+      releasePeek: { _, _ in },
+      run: { id, pid in
+        do {
+          _ = try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid))
+        } catch { Issue.record(error) }
+      },
+    )
+    try startDirectionalHold(input: input, tap: tap, runtime: runtime, key: key)
+    try await dispatchDirectionalOverride(input: input, tap: tap, key: key, actions: { actions })
+  }
+
+  private func startDirectionalHold(
+    input: DesktopInput, tap: MachPortSystem.EventTap.Context, runtime: ModifierRemapRuntime, key: Int,
+  ) throws {
+    let override = ModifierRemapping.Document.DualRoleRule.ShortcutOverride(
+      keyCode: UInt16(key), outputKeyCode: UInt16(key), modifiers: [.function],
+    )
+    let rule = try #require(ModifierRemapping.Rule(
+      source: .keyCode(UInt16(kVK_ANSI_A)), tapKeyCode: UInt16(kVK_ANSI_A), holdModifier: .leftControl,
+      holdDuration: .milliseconds(100), shortcutOverrides: [override],
+    ))
+    _ = runtime.multiInput.install([rule])
+    #expect(try input.edge(tap, kVK_ANSI_A, true) == nil)
+    runtime.multiTimer?.cancel()
+    runtime.multiTimer = nil
+    _ = runtime.multiInput.advance(to: runtime.epoch.duration(to: runtime.clock.now) + .milliseconds(100))
+    #expect(runtime.multiInput.shortcutOverride(for: UInt16(key)) == .matched(override))
+  }
+
+  private func dispatchDirectionalOverride(
+    input: DesktopInput, tap: MachPortSystem.EventTap.Context, key: Int, actions: () -> [String],
+  ) async throws {
+    #expect(try input.edge(tap, key, true, flags: [.maskNonCoalesced, .maskCommand]) == nil)
+    _ = try input.edge(tap, key, false)
+    #expect(try input.edge(tap, kVK_ANSI_A, false) == nil)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while actions().isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+    #expect(actions() == ["moveFocusToNextWindow\(direction(key))"])
+  }
+
   @Test(arguments: [false, true])
   func `directional focus routes queue after held Tab action`(crossApp: Bool) async throws {
     let (directions, url) = try writeDirectionalKeys()
@@ -87,6 +159,15 @@ extension HeldDesktopTests {
       "moveFocusToNextWindowOnLeft", "moveFocusToNextWindowDownwards",
       "moveFocusToNextWindowUpwards", "moveFocusToNextWindowOnRight",
     ])
+  }
+
+  private func direction(_ key: Int) -> String {
+    switch key {
+    case kVK_ANSI_H: "OnLeft"
+    case kVK_ANSI_J: "Downwards"
+    case kVK_ANSI_K: "Upwards"
+    default: "OnRight"
+    }
   }
 
   private func writeDirectionalKeys() throws -> ([(String, String)], URL) {

@@ -21,6 +21,7 @@ struct ModifierRemappingEditor: View {
   @State private var draft = Self.escapePreset
   @State private var hasMappingDraft = false
   @State private var workflowHold: Document.WorkflowHold?
+  @State private var dualRoleRules: [Document.DualRoleRule] = []
   @State private var loadError: String?
   @State private var saveError: String?
   @State private var changedOnDisk = false
@@ -33,6 +34,8 @@ struct ModifierRemappingEditor: View {
   var content: some View {
     Form {
       workflowHoldSection
+      DualRoleRulesSection(rules: $dualRoleRules, layout: layout)
+        .disabled(saved == nil)
       supportedRemapSection
       keyboardSection
       if destination == nil {
@@ -61,7 +64,9 @@ struct ModifierRemappingEditor: View {
     Section("Tab tap / system-wide Fn hold") {
       if let rule = Binding($workflowHold) {
         Toggle("Use the Tab / Fn remap", isOn: rule.isEnabled)
-        TextField("Tap output keycode (0–50)", value: rule.tapKeyCode, format: .number)
+        PhysicalKeyRecorder(
+          keyCode: rule.tapKeyCode.wrappedValue, layout: layout, title: "Tap output key",
+        ) { rule.tapKeyCode.wrappedValue = $0 }
         TextField("Tap window (ms)", value: rule.tapMilliseconds, format: .number)
         Text(
           """
@@ -146,6 +151,9 @@ struct ModifierRemappingEditor: View {
     Group {
       if !draft.isValid { Text(Store.Failure.invalidMapping.localizedDescription).foregroundStyle(.red) }
       if changedOnDisk { Text("Remaps changed on disk. Reload to discard this draft.").foregroundStyle(.red) }
+      if !dualRoleRulesAreValid {
+        Text(dualRoleRuleValidationMessage).foregroundStyle(.red)
+      }
       if let error = loadError ?? saveError { Text(error).foregroundStyle(.red) }
     }
   }
@@ -157,9 +165,21 @@ struct ModifierRemappingEditor: View {
       Button("Save") { save() }
         .disabled(
           saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || workflowHold?
-            .isValid == false || destination != nil,
+            .isValid == false || !dualRoleRulesAreValid || destination != nil,
         )
     }
+  }
+
+  private var dualRoleRulesAreValid: Bool {
+    Document(mapping: hasMappingDraft ? draft : nil, workflowHold: workflowHold, dualRoleRules: dualRoleRules)
+      .dualRoleRulesAreValid && dualRoleRules.allSatisfy(\.isValid)
+  }
+
+  private var dualRoleRuleValidationMessage: String {
+    if !dualRoleRules.allSatisfy(\.isValid) {
+      return "Each rule needs a non-modifier tap key and a hold threshold from 1–2000 ms."
+    }
+    return "Physical key source keys must be unique and cannot overlap an enabled Escape or Tab remap."
   }
 
   private var details: some View {
@@ -167,6 +187,9 @@ struct ModifierRemappingEditor: View {
       Text(name(for: selectedKey)).font(.headline)
       if selectedKey == draft.source?.keyCode, hasMappingDraft {
         Text("Tap → \(name(for: draft.tapKeyCode)). Hold → \(holdName).")
+        PhysicalKeyRecorder(keyCode: draft.tapKeyCode, layout: layout, title: "Tap output key") {
+          draft.tapKeyCode = $0
+        }
         if !hasSupportedKeys {
           Text("The Service won’t apply this mapping.").foregroundStyle(.secondary)
         }
@@ -223,6 +246,7 @@ struct ModifierRemappingEditor: View {
 
   private var hasEdits: Bool {
     (hasMappingDraft ? draft : nil) != saved?.document.mapping || workflowHold != saved?.document.workflowHold
+      || dualRoleRules != (saved?.document.dualRoleRules ?? [])
   }
 
   private var hasSupportedKeys: Bool {
@@ -281,6 +305,7 @@ extension ModifierRemappingEditor {
           draft = snapshot.document.mapping ?? Self.escapePreset
           hasMappingDraft = snapshot.document.mapping != nil
           workflowHold = snapshot.document.workflowHold
+          dualRoleRules = snapshot.document.dualRoleRules ?? []
           selectedKey = draft.source?.keyCode ?? Source.escape.keyCode
           destination = nil
           changedOnDisk = false
@@ -299,7 +324,11 @@ extension ModifierRemappingEditor {
 
     do {
       self.saved = try Store.save(
-        Document(mapping: hasMappingDraft ? draft : nil, workflowHold: workflowHold),
+        Document(
+          mapping: hasMappingDraft ? draft : nil,
+          workflowHold: workflowHold,
+          dualRoleRules: dualRoleRules.isEmpty ? nil : dualRoleRules,
+        ),
         replacing: saved,
         at: url,
       )
@@ -343,6 +372,8 @@ extension ModifierRemappingEditor {
           tapKeyCode: Source.escape.keyCode,
           holdMilliseconds: 200,
         )
+      case .keyCode:
+        return
       }
     }
     switch destination {

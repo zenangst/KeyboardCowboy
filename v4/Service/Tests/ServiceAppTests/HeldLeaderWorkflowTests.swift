@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Carbon
 import Commands
 @testable import Configuration
 import KeyboardTriggers
@@ -11,6 +12,31 @@ import Testing
 
 @MainActor
 struct HeldLeaderWorkflowTests {
+  private struct LayerScenario {
+    let url: URL
+    let archived: [(String, String)]
+    let previouslyImported: Bool
+    let layout: KeyCodeSystem.Layout.ShortcutLookup
+    let leader: String
+    let root: UInt16
+    let inputs: [UInt16]
+    let keypad: [UInt16]
+    let label: Character
+  }
+
+  struct SavedBindingScenario {
+    let leader: String
+    let previouslyImported: Bool
+    let reverseSourceRelease: Bool
+    static let all = ["g", "'"].flatMap { leader in
+      [false, true].flatMap { previouslyImported in
+        [false, true].map { reverse in SavedBindingScenario(
+          leader: leader, previouslyImported: previouslyImported, reverseSourceRelease: reverse,
+        ) }
+      }
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"] != nil), arguments: [false, true])
   func `daily held bindings dispatch the saved keyboard payloads in order`(rekey: Bool) async throws {
     let path = try #require(ProcessInfo.processInfo.environment["KC_ACCEPTANCE_SNAPSHOT"])
@@ -84,8 +110,9 @@ struct HeldLeaderWorkflowTests {
     #expect(matcher.decide(leaf, at: .seconds(6), pid: 43, bundleID: nil).match == .noMatch)
   }
 
-  @Test(arguments: ["g", "'"], [false, true])
-  func `saved bindings use ordinary rows`(leader: String, inPreviouslyImportedFile: Bool) async throws {
+  @Test(arguments: SavedBindingScenario.all)
+  func `saved bindings use ordinary rows`(scenario: SavedBindingScenario) async throws {
+    let leader = scenario.leader
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     let root = try UInt16(#require(layout.keyCode(for: leader)))
     let labels = leader == "'" ? Array("qweasdzxc") : Array("huirasdxc")
@@ -97,43 +124,91 @@ struct HeldLeaderWorkflowTests {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try Data(source.utf8).write(to: url, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: url) }
-    let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
-    var file = try #require(draft.document.file)
-    #expect(draft.requiresSeparateActivationReview)
-    let legacy = try #require(file.keyboardSequenceActivations().first)
-    #expect(legacy.sequence.heldLeader == true && legacy.sequence.minimumHoldMilliseconds == 92)
-    if inPreviouslyImportedFile {
-      try restoreMarkers(&file, archived: archived, layout: layout, leader: leader, root: root)
-    }
-    let layerURL = url.appendingPathExtension("layer.json")
-    let layer = ModifierRemapping.LayerDocument(mapping: .init(
-      isEnabled: true,
-      sourceKeyCode: root,
-      holdMilliseconds: 200,
-      bindings: zip(inputs, keypad).map { .init(sourceKeyCode: $0, targetKeyCode: $1) },
+    var file = try await prepareLayerFile(.init(
+      url: url, archived: archived, previouslyImported: scenario.previouslyImported,
+      layout: layout, leader: leader, root: root, inputs: inputs, keypad: keypad, label: labels[0],
     ))
-    let archivedData = try JSONEncoder().encode(layer)
-    try archivedData.write(to: layerURL, options: .withoutOverwriting)
-    defer { try? FileManager.default.removeItem(at: layerURL) }
-    try importLayer(&file, layerURL: layerURL, layout: layout)
+    let layerURL = url.appendingPathExtension("layer.json")
+    let archivedData = try Data(contentsOf: layerURL)
     try verifyLayer(file, layout: layout, root: root, keypad: keypad, label: labels[0])
     file.requiresActivationReview = false
     let document = try ConfigurationReader.parse(JSONEncoder().encode(file))
-    let target = try #require(NSWorkspace.shared
-      .runningApplications
-      .first { $0.launchDate != nil && !$0.isTerminated && $0.processIdentifier != getpid() })
+    let target = try injectedKeyboardTarget()
     let fixture = Playback(target: target, root: root, layout: layout)
     let keyboard = fixture.makeKeyboard()
     let runtime = makeHeldLeaderWorkflowRuntime(target: target, keyboard: keyboard)
+    if leader == "'" { try installQuoteLayerRules(on: runtime, fixture: fixture) }
     defer { keyboard.stop(); runtime.stop() }
     let runner = fixture.makeRunner()
     defer { runner.stop() }
     fixture.bind(document, runner: runner, keyboard: keyboard)
-    try await fixture.verifyKeypad(inputs, keypad: keypad)
+    if leader == "'" { try verifyQuoteOverrideDoesNotStartLayer(fixture, runtime: runtime, keyboard: keyboard) }
+    try await fixture.verifyKeypad(inputs, keypad: keypad, reverseSourceRelease: scenario.reverseSourceRelease)
     try await fixture.verifyEdits(file, inputs: inputs, other: other, keypad: keypad) { updated in
       fixture.bind(updated, runner: runner, keyboard: keyboard)
     }
     #expect(try Data(contentsOf: layerURL) == archivedData)
+  }
+
+  private func prepareLayerFile(
+    _ scenario: LayerScenario,
+  ) async throws -> ConfigurationFile {
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: scenario.url)
+    var file = try #require(draft.document.file)
+    #expect(draft.requiresSeparateActivationReview)
+    let legacy = try #require(file.keyboardSequenceActivations().first)
+    #expect(legacy.sequence.heldLeader == true && legacy.sequence.minimumHoldMilliseconds == 92)
+    if scenario.previouslyImported {
+      try restoreMarkers(
+        &file, archived: scenario.archived, layout: scenario.layout,
+        leader: scenario.leader, root: scenario.root,
+      )
+    }
+    let layerURL = scenario.url.appendingPathExtension("layer.json")
+    let layer = ModifierRemapping.LayerDocument(mapping: .init(
+      isEnabled: true,
+      sourceKeyCode: scenario.root,
+      holdMilliseconds: 200,
+      bindings: zip(scenario.inputs, scenario.keypad).map { .init(sourceKeyCode: $0, targetKeyCode: $1) },
+    ))
+    try JSONEncoder().encode(layer).write(to: layerURL, options: .withoutOverwriting)
+    try importLayer(&file, layerURL: layerURL, layout: scenario.layout)
+    try verifyLayer(
+      file, layout: scenario.layout, root: scenario.root, keypad: scenario.keypad, label: scenario.label,
+    )
+    return file
+  }
+
+  private func installQuoteLayerRules(on runtime: ModifierRemapRuntime, fixture: Playback) throws {
+    let sources = [UInt16(kVK_ANSI_A), UInt16(kVK_ANSI_S)]
+    let outputKeys = [UInt16(kVK_ANSI_H), UInt16(kVK_ANSI_J), UInt16(kVK_ANSI_K), UInt16(kVK_ANSI_L)]
+    let overrides = outputKeys.map { key in
+      ModifierRemapping.Document.DualRoleRule.ShortcutOverride(
+        keyCode: key,
+        outputKeyCode: [UInt16(kVK_ANSI_H), UInt16(kVK_ANSI_K)].contains(key)
+          ? UInt16(kVK_ANSI_Semicolon) : UInt16(kVK_ANSI_Quote),
+        modifiers: [.function],
+      )
+    }
+    let rules = try sources.enumerated().map { index, source in
+      try #require(ModifierRemapping.Rule(
+        source: .keyCode(source), tapKeyCode: source, holdModifier: .leftControl,
+        holdDuration: .milliseconds(100), shortcutOverrides: index == 1 ? overrides : [],
+      ))
+    }
+    _ = runtime.multiInput.install(rules)
+    fixture.afterEvent = { runtime.multiTimer?.cancel(); runtime.multiTimer = nil }
+  }
+
+  private func verifyQuoteOverrideDoesNotStartLayer(
+    _ fixture: Playback, runtime: ModifierRemapRuntime, keyboard: KeyboardActivation,
+  ) throws {
+    let override = ModifierRemapping.Document.DualRoleRule.ShortcutOverride(
+      keyCode: UInt16(kVK_ANSI_L), outputKeyCode: UInt16(kVK_ANSI_Quote), modifiers: [.function],
+    )
+    try fixture.verifyFnQuoteDoesNotStartLayer(
+      runtime: runtime, keyboard: keyboard, quoteInput: UInt16(kVK_ANSI_L), expected: override,
+    )
   }
 
   private func verifyLayer(
@@ -195,171 +270,6 @@ struct HeldLeaderWorkflowTests {
 }
 
 extension HeldLeaderWorkflowTests {
-  @MainActor private final class Playback {
-    let target: NSRunningApplication
-    let root: UInt16
-    let layout: KeyCodeSystem.Layout.ShortcutLookup
-    init(target: NSRunningApplication, root: UInt16, layout: KeyCodeSystem.Layout.ShortcutLookup) {
-      self.target = target
-      self.root = root
-      self.layout = layout
-    }
-
-    var context: MachPortSystem.EventTap.Context?
-    var replayed: [CGEventType] = []
-    var secure = true
-    var outputs: [UInt16] = []
-    var payloads: [Command.KeyboardSequence] = []
-    var dispatched: [String] = []
-    func makeKeyboard() -> KeyboardActivation {
-      KeyboardActivation(
-        makeRemapTap: { signature, handler, disrupted in
-          .init(
-            syntheticSignature: signature,
-            handler: handler,
-            onDisruption: disrupted,
-            operations: .init(start: { [self] _, _, tap in context = tap; return tap }, stop: { _, _, _ in }),
-          )
-        },
-        frontmost: { [self] in target },
-        canPost: { true },
-        hasAccess: { true },
-        secureInput: { [self] in secure },
-        postReplay: { [self] event, pid in
-          #expect(event.getIntegerValueField(.keyboardEventKeycode) == root && pid == target.processIdentifier)
-          replayed.append(event.type)
-        },
-      )
-    }
-
-    func makeRunner() -> ServiceRunner {
-      ServiceRunner(
-        frontmostApplication: { [self] in target },
-        hasAccessibility: { true },
-        canPost: { true },
-        recordAction: { [self] action in
-          guard case let .keyboardSequence(sequence) = action else {
-            Issue.record("Expected ordinary sent keystrokes")
-            return
-          }
-
-          payloads.append(sequence)
-          if let key = sequence.keys.first {
-            outputs.append(key.keyCode)
-          } else if let label = sequence.layoutPlayback?.keys.first?.label, let code = layout.keyCode(for: label) {
-            outputs.append(UInt16(code))
-          } else { Issue.record("Missing key output") }
-        },
-        openEditor: { Issue.record("Unexpected editor launch") },
-      )
-    }
-
-    func bind(_ document: ConfigurationDocument, runner: ServiceRunner, keyboard: KeyboardActivation) {
-      runner.loadConfiguration(document)
-      keyboard.replace(
-        from: document,
-        activeModeID: nil,
-        pressPeek: { _, _ in nil },
-        releasePeek: { _, _ in },
-        run: { [self] id, pid in
-          dispatched.append(id)
-          do {
-            #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
-          } catch { Issue.record(error) }
-        },
-      )
-    }
-
-    func consumed(_ key: UInt16, _ type: CGEventType, repeated: Bool = false, source: Int64 = 0) throws -> Bool {
-      let tap = try #require(context)
-      let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: type == .keyDown))
-      event.flags = .maskNonCoalesced
-      event.setIntegerValueField(.eventSourceUnixProcessID, value: source)
-      event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
-      event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(target.processIdentifier))
-      return tap.deliver(type: type, event: event) == nil
-    }
-
-    func verifyKeypad(_ inputs: [UInt16], keypad: [UInt16]) async throws {
-      let leaf = inputs[0], extra = inputs[1], remaining = inputs.dropFirst(2)
-      #expect(try !consumed(root, .keyDown))
-      #expect(try !consumed(root, .keyUp))
-      secure = false
-      #expect(try !consumed(root, .keyDown, source: 99))
-      #expect(try consumed(root, .keyDown))
-      #expect(try !consumed(root, .keyUp, source: 99))
-      #expect(try consumed(root, .keyUp))
-      #expect(replayed == [.keyDown, .keyUp])
-      #expect(try consumed(root, .keyDown))
-      #expect(try consumed(root, .keyDown, repeated: true))
-      #expect(try consumed(leaf, .keyDown))
-      #expect(try consumed(leaf, .keyDown, repeated: true))
-      #expect(try consumed(leaf, .keyUp))
-      #expect(try consumed(extra, .keyDown))
-      #expect(try consumed(extra, .keyUp))
-      for key in remaining {
-        #expect(try consumed(key, .keyDown))
-        if key == remaining.last { #expect(try consumed(root, .keyUp)) }
-        #expect(try consumed(key, .keyUp))
-      }
-      #expect(try !consumed(extra, .keyDown, repeated: true))
-      let deadline = ContinuousClock.now + .seconds(2)
-      while outputs.count < keypad.count + 1, ContinuousClock.now < deadline { await Task.yield() }
-      #expect(outputs == [83] + keypad)
-      #expect(replayed == [.keyDown, .keyUp])
-    }
-
-    func heldPress(_ keys: [UInt16], expectMatches: Bool) async throws {
-      try #require(try consumed(root, .keyDown))
-      try await Task.sleep(for: .milliseconds(115))
-      for key in keys {
-        #expect(try consumed(key, .keyDown) == expectMatches)
-        #expect(try consumed(key, .keyUp) == expectMatches)
-      }
-      #expect(try consumed(root, .keyUp))
-    }
-
-    func verifyEdits(
-      _ initial: ConfigurationFile, inputs: [UInt16], other: [(String, String)], keypad: [UInt16],
-      bind: (ConfigurationDocument) -> Void,
-    ) async throws {
-      var file = initial
-      let leaf = inputs[0], extra = inputs[1]
-      let rows = file.configurations[0].groups.flatMap(\.workflows)
-      let otherInputs = try other.map { pair in try UInt16(#require(layout.keyCode(for: pair.0))) }
-      let otherOutputs = try other.map { pair in try UInt16(#require(layout.keyCode(for: pair.1))) }
-      try await heldPress(otherInputs, expectMatches: true)
-      let completed = ContinuousClock.now + .seconds(2)
-      while outputs.count < 14, ContinuousClock.now < completed { await Task.yield() }
-      #expect(Array(dispatched.suffix(4)) == other.map { "row-\($0.0)" })
-      #expect(outputs == [83] + keypad + otherOutputs)
-
-      // Disable and delete one archived continuation and one keypad continuation each.
-      let accepted = dispatched
-      for (group, id, remove) in [
-        ("original", "row-j", false),
-        ("original", "row-f", true),
-        ("original", rows[0].id, false),
-        ("more", rows[5].id, true),
-      ] {
-        let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: group, workflowID: id)
-        if remove {
-          try file.removeWorkflow(at: address)
-        } else { try file.setWorkflowEnabled(false, at: address) }
-      }
-      file.requiresActivationReview = false
-      try bind(ConfigurationReader.parse(JSONEncoder().encode(file)))
-      for key in [otherInputs[0], otherInputs[2], leaf, extra] {
-        try await heldPress([key], expectMatches: false)
-      }
-      try await heldPress([otherInputs[1]], expectMatches: true)
-      let drained = ContinuousClock.now + .seconds(2)
-      while outputs.count < 15, ContinuousClock.now < drained { await Task.yield() }
-      #expect(dispatched == accepted + ["row-k"])
-      #expect(outputs == [83] + keypad + otherOutputs + [otherOutputs[1]])
-    }
-  }
-
   private func makeHeldLeaderWorkflowSource(
     archived: [(String, String)],
     leader: String,

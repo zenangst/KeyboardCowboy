@@ -7,6 +7,7 @@ import HostInput
 import KeyboardTriggers
 import KeyCodeSystem
 import MachPortSystem
+import ModifierRemappingFeature
 import OSLog
 
 extension KeyboardActivation {
@@ -21,11 +22,13 @@ extension KeyboardActivation {
     let incomingTarget: ShellTarget?
     let requiresRemapping: Bool
     let forwardsContinuation: () -> Bool
+    let shortcutOverride: (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch
   }
 
   func handle(
     _ event: MachPortSystem.InterceptedEvent,
     remap: (MachPortSystem.InterceptedEvent) -> Bool,
+    shortcutOverride: @escaping (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch = { _ in .none },
     forwardsContinuation: @escaping () -> Bool = { false },
     finishMatch: (MachPortSystem.InterceptedEvent, Bool) -> Bool = { _, forwards in forwards },
     ownedTabDown: () -> Void = {},
@@ -57,6 +60,7 @@ extension KeyboardActivation {
       rawSignature: rawSignature, physicalFlags: physicalFlags, physicalDown: physicalDown,
       incomingShell: incomingShell, incomingTarget: incomingTarget,
       requiresRemapping: requiresRemapping, forwardsContinuation: forwardsContinuation,
+      shortcutOverride: shortcutOverride,
     )
     var isContinuation = false
     let forwards = Self.route(event, remap: { event in
@@ -280,6 +284,7 @@ extension KeyboardActivation {
       rawSignature: context.rawSignature,
       physicalFlags: context.physicalFlags,
       isContinuation: isContinuation,
+      shortcutOverride: context.shortcutOverride,
     )
     let matchesForward = finishMatch(event, forwards)
     let observe = rebinding.observesForwardedPresses && forwards && matchesForward && context.physicalDown
