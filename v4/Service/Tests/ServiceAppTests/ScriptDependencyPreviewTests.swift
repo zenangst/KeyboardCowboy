@@ -75,12 +75,15 @@ struct ScriptDependencyPreviewTests {
         if case .producer = review { return output }
         return "unrelated output"
       })
-      #expect(dispatched == reviews.filter { $0 != .capture("p") })
-      let bytes = Data((jxa ? "'\(output)'\r\n" : output).utf8)
-      #expect(result == bytes)
       let source = Data("'\(selected)' \(selected)\r\n".utf8)
-      #expect(reviews == (jxa ? [.producer("p", Data("fixture".utf8)), .jxa("j", bytes)] :
-          [.capture("p"), .producer("p", source), .intervening("m"), .text("t", bytes)]))
+      let bytes = Data((jxa ? "'\(output)'\r\n" : output).utf8)
+      #expect(dispatched == (jxa ? [.producer("p", Data("fixture".utf8)), .jxa("j", bytes)] :
+          [.producer("p", source), .intervening("m"), .text("t", bytes)]))
+      #expect(result == bytes)
+      #expect(reviews == (jxa ? [.producer("p", Data("fixture".utf8)), .producer("p", Data("fixture".utf8)),
+                                 .jxa("j", bytes), .jxa("j", bytes)] :
+          [.capture("p"), .producer("p", source), .producer("p", source), .intervening("m"), .intervening("m"),
+           .text("t", bytes), .text("t", bytes)]))
       #expect(!draft.executionSupport.isRunnable && !draft.hasOnlyRepeatableCommands)
     }
   }
@@ -151,6 +154,21 @@ struct ScriptDependencyPreviewTests {
     }
     #expect(result == nil)
     #expect(outputs == (["wrong ID", "wrong variable", "producer"].contains(fault) ? 0 : 1))
+  }
+
+  @Test func `generated output is discarded when its approval is revoked during simulation`() async throws {
+    let generated = Preview.Review.jxa("j", Data("'é'\r\n".utf8))
+    var approved = true
+    let preview = Preview(workflow: workflow(jxa: true), recipient: target) { target } authorize: { _, _, review in
+      review != generated || approved
+    }
+    let result = try await preview.resolve(read: field) { review in
+      if case .producer = review { return "é" }
+      approved = false
+      return "fixture result"
+    }
+
+    #expect(result == nil)
   }
 
   @Test func `intervening output cannot replace the linked producer`() async throws {

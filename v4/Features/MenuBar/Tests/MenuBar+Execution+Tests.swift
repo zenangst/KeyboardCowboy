@@ -29,7 +29,7 @@ func `a lost target during a menu miss is not an unavailable item`(missingRoot: 
   )
   #expect(try fixture.execute([.menuItem(name: "File"), .menuItems(name: "Duplicate", fallbackName: "Save a Copy")]))
   #expect(fixture.picks == [6])
-  #expect(fixture.titleReads == [2, 3, 6])
+  #expect(fixture.titleReads == [2, 3, 6, 6])
   #expect(fixture.childReads == [0, 3, 5])
 }
 
@@ -125,6 +125,15 @@ func `imported share picks only the first enabled prefix in the original branch`
   #expect(fixture.picks.isEmpty)
 }
 
+@Test(arguments: ["title", "enabled"])
+func `does not pick a leaf whose final title or enabled state changed`(_ change: String) throws {
+  let fixture = Fixture(children: [0: [1]], titles: [1: "File"])
+  fixture.changeBeforePick = change
+
+  #expect(try !fixture.execute([.menuItem(name: "File")]))
+  #expect(fixture.picks.isEmpty)
+}
+
 @Test func `decodes legacy token labels`() throws {
   let data = Data(#"[{"menuItem":{"name":"Window"}},{"menuItems":{"name":"Fill","fallbackName":"Zoom"}}]"#.utf8)
   #expect(try JSONDecoder().decode([MenuBar.Token].self, from: data) == [
@@ -168,11 +177,13 @@ private final class Fixture {
   var unreadable: Int?
   var failPick = false
   var cancelAfterTitle: Int?
+  var changeBeforePick: String?
+  private var checkpointCount = 0
   private var cancelled = false
   private let hasRoot: Bool
   private let children: [Int: [Int]]
-  private let titles: [Int: String]
-  private let disabled: Set<Int>
+  private var titles: [Int: String]
+  private var disabled: Set<Int>
 
   init(hasRoot: Bool = true, children: [Int: [Int]] = [:], titles: [Int: String] = [:], disabled: Set<Int> = []) {
     self.hasRoot = hasRoot
@@ -205,6 +216,12 @@ private final class Fixture {
         if $0 == self.cancelAfterTitle { self.cancelled = true }
         return self.titles[$0]
       }), checkpoint: {
+        self.checkpointCount += 1
+        if self.checkpointCount == 3, self.changeBeforePick == "title" {
+          self.titles[1] = "Other"
+        } else if self.checkpointCount == 3, self.changeBeforePick == "enabled" {
+          self.disabled.insert(1)
+        }
         if self.cancelled { throw CancellationError() }
       }, pick: {
         picks.append($0)

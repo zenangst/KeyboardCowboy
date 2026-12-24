@@ -170,6 +170,9 @@ public enum MenuBar {
       (current, path) = match
     }
     try check()
+    guard let last = tokens.last, try search.matchingTitle(current, token: last) != nil else { return false }
+
+    try check()
     try pick(current)
     return true
   }

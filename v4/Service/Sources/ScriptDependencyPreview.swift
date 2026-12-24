@@ -76,7 +76,7 @@ struct ScriptDependencyPreview {
           review = .jxa(id, bytes)
           result = bytes
         }
-        guard permits(review), let output = try await simulate(review), isCurrent, !output.utf8.contains(0)
+        guard permits(review), let output = try await simulate(review), permits(review), !output.utf8.contains(0)
         else { throw Failure.refused }
 
         return .init(snapshot: result, output: output)

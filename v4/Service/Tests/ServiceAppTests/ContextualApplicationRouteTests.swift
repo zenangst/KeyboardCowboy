@@ -20,6 +20,7 @@ struct ContextualApplicationRouteTests {
     let url = try writeContextualRoutes(bundle: bundle)
     defer { try? FileManager.default.removeItem(at: url) }
     let doc = try await approveContextualRoutes(url: url)
+    print("DEBUG-contextual route=\(String(describing: doc.file?.configurations[0].groups[0].workflows[0].importedKeyboardRoute)) command=\(String(describing: doc.file?.configurations[0].groups[0].workflows[0].originalSwitchSpaceApplication))")
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
     try verifyContextualRoutes(doc, layout: layout)
     let (keyboard, tap) = try contextualKeyboard(frontmost: { app })
@@ -49,7 +50,7 @@ struct ContextualApplicationRouteTests {
       run: { id, pid in
         do {
           #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
-        } catch { Issue.record(error) }
+        } catch { Issue.record("workflow \(id): \(error)") }
         completed += 1
       },
     )
