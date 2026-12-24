@@ -16,6 +16,8 @@ struct MultiModifierRemapInput {
   private(set) var flags: CGEventFlags = []
   private var ownedSources: Set<UInt16> = []
   private var discardedReleases: Set<UInt16> = []
+  private var claimedShortcutSources: Set<UInt16> = []
+  private var forwardedShortcutSources: Set<UInt16> = []
   private var protectedOutputs: Set<UInt16> = []
   private var holdingSources: Set<UInt16> = []
   private var logicalModifiers: Set<UInt16> = []
@@ -42,6 +44,7 @@ struct MultiModifierRemapInput {
 
   mutating func receive(
     code: UInt16, type: CGEventType, isRepeat: Bool, flags: CGEventFlags, at time: Duration,
+    bypassDualRoleSource: Bool = false, forwardBypassedSource: Bool = false,
   ) -> ModifierRemapping.Decision {
     self.flags = flags
     if discardedReleases.contains(code) {
@@ -54,10 +57,21 @@ struct MultiModifierRemapInput {
     case .keyUp: phase = .up
     default: return .init(forwardsInput: true)
     }
+    if let bypassed = bypassedSource(code, phase: phase) { return bypassed }
     let matured = session.holdDeadlines.filter { $0.value <= time }.map(\.key)
     let wasOwned = ownedSources.contains(code)
     let decision = session.receive(.init(keyCode: code, phase: phase), at: time)
     holdingSources.formUnion(matured)
+    if bypassDualRoleSource, phase == .down, !decision.forwardsInput {
+      _ = session.receive(.init(keyCode: code, phase: .up), at: time)
+      if forwardBypassedSource {
+        forwardedShortcutSources.insert(code)
+      } else {
+        claimedShortcutSources.insert(code)
+      }
+      return .init(output: decision.output, forwardsInput: true)
+    }
+
     if !decision.forwardsInput, phase == .down { ownedSources.insert(code) }
     if phase == .up {
       ownedSources.remove(code)
@@ -85,13 +99,31 @@ struct MultiModifierRemapInput {
   }
 
   func forwardedFlags(_ flags: CGEventFlags) -> CGEventFlags {
-    logicalModifiers.reduce(flags) { flags, keyCode in
+    var flags = logicalModifiers.reduce(flags) { flags, keyCode in
       guard let modifier = ModifierRemapping.Modifier.allCases.first(where: { $0.keyCode == keyCode }) else {
         return flags
       }
 
       return modifier.replacingPressedState(in: flags, with: true) ?? flags
     }
+    if session.rules.contains(where: { $0.holdModifier == .function && holdingSources.contains($0.source.keyCode) }) {
+      flags.insert(.maskSecondaryFn)
+    }
+
+    return flags
+  }
+
+  private mutating func bypassedSource(
+    _ code: UInt16, phase: ModifierRemapping.Event.Phase,
+  ) -> ModifierRemapping.Decision? {
+    if forwardedShortcutSources.contains(code) {
+      if phase == .up { forwardedShortcutSources.remove(code) }
+      return .init(forwardsInput: true)
+    }
+    guard claimedShortcutSources.contains(code) else { return nil }
+
+    if phase == .up { claimedShortcutSources.remove(code) }
+    return .init(forwardsInput: false)
   }
 
   mutating func refreshPhysicalFlags(_ flags: CGEventFlags) {
@@ -100,6 +132,8 @@ struct MultiModifierRemapInput {
 
   mutating func reset() -> [ModifierRemapping.Event] {
     discardedReleases.formUnion(ownedSources)
+    claimedShortcutSources.removeAll()
+    forwardedShortcutSources.removeAll()
     ownedSources.removeAll()
     holdingSources.removeAll()
     return session.reset()
@@ -122,21 +156,23 @@ struct MultiModifierRemapInput {
         skippedOutputs.insert(event.keyCode)
         return
       }
-      if event.phase == .up {
-        if skippedOutputs.remove(event.keyCode) != nil || protected.contains(event.keyCode)
-          || physicallyPressed.contains(event.keyCode) {
-          logicalModifiers.remove(event.keyCode)
-          return
-        }
+      let skipRelease = event.phase == .up && (
+        skippedOutputs.remove(event.keyCode) != nil || protected.contains(event.keyCode)
+          || physicallyPressed.contains(event.keyCode)
+      )
+      if skipRelease {
+        logicalModifiers.remove(event.keyCode)
+        return
       }
       let pressed = event.phase != .up
+      let forwarded = forwardedFlags(flags)
       let outputFlags = ModifierRemapping.Modifier.allCases
         .first { $0.keyCode == event.keyCode }
         .flatMap { modifier in
           modifier == .function
-            ? (pressed ? flags.union(.maskSecondaryFn) : flags.subtracting(.maskSecondaryFn))
-            : modifier.replacingPressedState(in: flags, with: pressed)
-        } ?? flags
+            ? (pressed ? forwarded.union(.maskSecondaryFn) : forwarded.subtracting(.maskSecondaryFn))
+            : modifier.replacingPressedState(in: forwarded, with: pressed)
+        } ?? forwarded
       try post(event, outputFlags)
       updateLogicalModifier(event)
     }

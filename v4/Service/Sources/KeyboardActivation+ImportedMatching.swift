@@ -56,6 +56,15 @@ extension KeyboardActivation {
       importedHoldTarget = (app, event.event.getIntegerValueField(.keyboardEventKeyboardType))
     } else { importedHoldTarget = nil }
     if let decision { replay(decision.replayTaps, to: app) }
+    if let decision, decision.match == .partial, decision.disposition == .suppress,
+       importedSession?.hasHeldPrefix != true,
+       let code = UInt16(exactly: event.keyCode) {
+      leader.own(
+        keyCode: code,
+        keyboardType: event.event.getIntegerValueField(.keyboardEventKeyboardType),
+        sourcePID: event.event.getIntegerValueField(.eventSourceUnixProcessID),
+      )
+    }
     guard let decision, case let .exact(id) = decision.match else {
       return decision?.disposition == .suppress ? .suppress : nil
     }

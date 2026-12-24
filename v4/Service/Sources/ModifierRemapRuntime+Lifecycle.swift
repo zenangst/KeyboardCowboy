@@ -115,7 +115,7 @@ extension ModifierRemapRuntime {
     let poster = poster
     try multiInput.send(events, protected: protectedMultiModifiers) { event, flags in
       if event.keyCode == UInt16(kVK_Function) {
-        if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
+        if event.phase != .up, host.secureInput() { throw PostFailure.secureInput }
         guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
 
         let edge = try poster.createEvent(
@@ -124,7 +124,9 @@ extension ModifierRemapRuntime {
         edge.type = .flagsChanged
         if let proxy { edge.tapPostEvent(proxy) } else { host.postSystem(edge, nil) }
       } else {
-        try Self.post(event, flags: flags, using: poster, proxy: proxy, post: host.postSystem)
+        try Self.post(
+          event, flags: flags, using: poster, proxy: proxy, secureInput: host.secureInput, post: host.postSystem,
+        )
       }
     }
   }
@@ -142,15 +144,18 @@ extension ModifierRemapRuntime {
 
   func submit(_ event: ModifierRemapping.Event) throws {
     let poster = poster
-    try input.submit(event) { try Self.post($0, flags: $1, using: poster) }
+    try input.submit(event) {
+      try Self.post($0, flags: $1, using: poster, secureInput: host.secureInput, post: host.postSystem)
+    }
   }
 
   static func post(
     _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
     proxy: CGEventTapProxy? = nil,
+    secureInput: () -> Bool = { IsSecureEventInputEnabled() },
     post: (CGEvent, CGEventTapProxy?) -> Void = { event, _ in event.post(tap: .cgSessionEventTap) },
   ) throws {
-    if event.phase != .up, IsSecureEventInputEnabled() { throw PostFailure.secureInput }
+    if event.phase != .up, secureInput() { throw PostFailure.secureInput }
     guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
 
     let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)

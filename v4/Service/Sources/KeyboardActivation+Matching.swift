@@ -12,6 +12,37 @@ private struct NativeRouteMatch {
 }
 
 extension KeyboardActivation {
+  func claimsShortcut(_ event: MachPortSystem.InterceptedEvent, flags: CGEventFlags) -> Bool {
+    guard event.type == .keyDown, pending == nil, peek == nil, binding?.matcher.pressedLeader == nil,
+          binding?.matcher.pendingChordCount == 0, importedSession?.hasPendingPrefix != true,
+          importedSession?.hasHeldPrefix != true, !secureInput(),
+          let app = frontmost(), let bundleID = app.bundleIdentifier else { return false }
+
+    let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+    guard let keyCode = UInt16(exactly: event.logicalKeyCode) else { return false }
+
+    let signature = KeyboardTriggers.Signature(
+      keyCode: keyCode, flags: flags.intersection(modifiers).rawValue,
+    )
+    guard acceptsHold(signature, rawSignature: signature, event: event, app: app) else { return false }
+
+    let time = startedAt.duration(to: sequenceNow())
+    if var matcher = binding?.matcher {
+      let decision = matcher.receive(signature, at: time, pid: app.processIdentifier, bundleID: bundleID)
+      if decision != nil { return true }
+    }
+    guard originalLayout?.isCurrent == true, var imported = importedSession,
+          let importedSignature = KeyboardTriggers.Signature(
+            eventKeyCode: event.logicalKeyCode,
+            flags: flags.rawValue,
+          ) else { return false }
+
+    let decision = imported.keyDown(importedSignature, isRepeat: false, bundle: bundleID, at: time)
+    if case .exact = decision.match { return true }
+
+    return decision.match == .partial && decision.disposition == .suppress
+  }
+
   func match(
     _ event: MachPortSystem.InterceptedEvent,
     rawSignature: KeyboardTriggers.Signature?,

@@ -108,10 +108,10 @@ extension ModifierRemapRuntime {
           : "Press and release Left Control if it stays active"
       }
     }
-    if routesModifierInput,
-       let dualRoleForwards = routeMultiModifier(
-         event, at: now, enabled: functionForwards != false && keyboard.pressedLeader == nil,
-       ) {
+    let dualRoleForwards = routesModifierInput
+      ? routeMultiModifier(event, at: now, enabled: functionForwards != false && keyboard.pressedLeader == nil)
+      : nil
+    if let dualRoleForwards {
       forwards = forwards && dualRoleForwards
     }
     scheduleHold()
@@ -147,9 +147,19 @@ extension ModifierRemapRuntime {
   ) -> Bool? {
     guard enabled, multiInput.isActive || multiInput.awaitsSuppressedRelease else { return nil }
 
+    let code = UInt16(exactly: event.keyCode) ?? .max
+    let sourceDown = event.type == .keyDown && !event.isRepeat && multiInput.session.rules.contains {
+      $0.source.keyCode == code
+    }
+    let flags = multiInput.forwardedFlags(event.event.flags)
+    let claimedShortcut = sourceDown && keyboard.claimsShortcut(event, flags: flags)
+    let shortcutModifiers: CGEventFlags = [.maskCommand, .maskShift]
+    let modifiedShortcut = sourceDown && flags.intersection(shortcutModifiers) != [] && !claimedShortcut
+    let functionShortcut = sourceDown && flags.contains(.maskSecondaryFn)
     let decision = multiInput.receive(
-      code: UInt16(exactly: event.keyCode) ?? .max, type: event.type, isRepeat: event.isRepeat,
-      flags: event.event.flags, at: time,
+      code: code, type: event.type, isRepeat: event.isRepeat, flags: event.event.flags, at: time,
+      bypassDualRoleSource: claimedShortcut || modifiedShortcut || functionShortcut,
+      forwardBypassedSource: modifiedShortcut || functionShortcut,
     )
     do {
       try sendMulti(decision.output, proxy: event.proxy)
