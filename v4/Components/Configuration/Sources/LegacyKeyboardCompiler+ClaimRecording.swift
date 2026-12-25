@@ -27,8 +27,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       eligibleScope: scope.supported && scope.claims.count == 1,
       hasExactScope: scope.supported || scope.excluded != nil,
       snapshots: snapshots,
-      direct: !isMenu && !sharedDestinationSequence &&
-        !(text != nil && signatures.count > 1),
+      direct: !isMenu && !sharedDestinationSequence && !(text != nil && signatures.count > 1),
       literalShell: owner.shellOnly && route != nil && workflow.commands.first?
         .editableLiteralInlineShell != nil,
       hasScript: owner.shellOnly && workflow.commands

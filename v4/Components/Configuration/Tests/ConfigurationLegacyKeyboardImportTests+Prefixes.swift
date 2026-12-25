@@ -63,6 +63,23 @@ private let prefixImportSource = #"""
 ]}]
 """#
 
+@Test func `selected application script is excluded without hiding genuine shell proposals`() {
+  let after: Set<String> = ["selected", "peer", "baseline"]
+  let baseline: Set<String> = ["baseline"]
+  #expect(ConfigurationFile.additionalShellProposalIDs(
+    after: after,
+    baseline: baseline,
+    selectedID: "selected",
+    selectedIsApplicationScript: true,
+  ) == ["peer"])
+  #expect(ConfigurationFile.additionalShellProposalIDs(
+    after: after,
+    baseline: baseline,
+    selectedID: "selected",
+    selectedIsApplicationScript: false,
+  ) == ["selected", "peer"])
+}
+
 @MainActor @Test(arguments: [false, true])
 func `individual imports require a runnable prefix and preserve unrelated shell proposals`(pending: Bool) async throws {
   let source = prefixImportSource

@@ -14,7 +14,8 @@ import Testing
 @MainActor
 struct SavedDestinationFamilyTests {
   enum ControlTabCase: CaseIterable {
-    case remappingOff, remappingOn, capsEscapeControl, plainTab, rightControl, noEligibleRoute
+    case remappingOff, remappingOn, capsEscapeControl, capsEscapeControlHeld, physicalControlHeldTab, plainTab,
+         rightControl, noEligibleRoute
   }
 
   @Test(arguments: ControlTabCase.allCases)
@@ -43,7 +44,7 @@ struct SavedDestinationFamilyTests {
   private func controlDocument(
     _ testCase: ControlTabCase, layout: KeyCodeSystem.Layout.ShortcutLookup, url: URL,
   ) async throws -> ConfigurationDocument {
-    let routeRows = testCase == .noEligibleRoute ? [] : ["y", "i"].map { key in
+    let routeRows = testCase == .noEligibleRoute ? [] : ["g", "j"].map { key in
       #"""
       {"id":"\#(key)","name":"\#(key)","commands":[{"openCommand":{"path":"https://example.invalid/\#(key)",\#
       "meta":{"id":"open","name":"Open","enabled":true}}}],"trigger":{"keyboardShortcuts":{"allowRepeat":false,\#
@@ -77,7 +78,7 @@ struct SavedDestinationFamilyTests {
     var matches: [String] = []
     lazy var emit: SystemFunctionInput.Emit = { [weak self] _, _, flags, _ in self?.emitted.append(flags) }
     func start(_ app: NSRunningApplication, testCase: ControlTabCase) throws -> KeyboardActivation {
-      let remapEscape = testCase == .capsEscapeControl
+      let remapEscape = testCase == .capsEscapeControl || testCase == .capsEscapeControlHeld
       if remapEscape {
         _ = escape.session.updateRule(.init(
           source: .escape,
@@ -86,7 +87,8 @@ struct SavedDestinationFamilyTests {
           holdDuration: .milliseconds(200),
         ))
       }
-      if [.remappingOn, .plainTab, .rightControl, .noEligibleRoute].contains(testCase) {
+      if [.remappingOn, .capsEscapeControlHeld, .physicalControlHeldTab, .plainTab, .rightControl, .noEligibleRoute]
+        .contains(testCase) {
         function.rule = .init()
       }
       let keyboard = KeyboardActivation(
@@ -113,7 +115,7 @@ struct SavedDestinationFamilyTests {
         guard remapEscape else { return true }
 
         remapTime += .milliseconds(10)
-        return (try? escape.route(event, at: remapTime, delivery: &escapeDelivery) { _, _ in }.forwards) ?? false
+        return escape.route(event, at: remapTime, delivery: &escapeDelivery) { _, _ in }.forwards
       }, forwardsContinuation: { [self] in function.forwardingContinuation },
       finishMatch: { [self] event, forwards in
         (try? function.finishMatch(event, forwards: forwards, emit: emit)) ?? false
@@ -125,7 +127,7 @@ struct SavedDestinationFamilyTests {
       _ testCase: ControlTabCase, app: NSRunningApplication, layout: KeyCodeSystem.Layout.ShortcutLookup,
       document: ConfigurationDocument,
     ) async throws {
-      let remapEscape = testCase == .capsEscapeControl
+      let remapEscape = testCase == .capsEscapeControl || testCase == .capsEscapeControlHeld
       let tap = try #require(context)
       func send(_ type: CGEventType, _ code: UInt16, _ flags: UInt64) throws -> CGEvent? {
         let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type == .keyDown))
@@ -136,25 +138,33 @@ struct SavedDestinationFamilyTests {
         return tap.deliver(type: type, event: event)
       }
       let flags = try controlFlags(testCase, layout: layout)
-      if testCase == .remappingOff || testCase == .remappingOn || remapEscape {
-        let route = try #require(document.file?.approvedImportedKeyboardRoutes(layout: layout)["y"])
-        if remapEscape {
-          #expect(try send(.keyDown, UInt16(kVK_Escape), CGEventFlags.maskNonCoalesced.rawValue) == nil)
-        } else {
-          _ = try send(.flagsChanged, UInt16(kVK_Control), flags)
-        }
+      if testCase == .remappingOff || testCase == .remappingOn || remapEscape || testCase == .physicalControlHeldTab {
         let rootFlags = remapEscape ? CGEventFlags.maskNonCoalesced.rawValue : flags
-        #expect(try send(.keyDown, route.keys[0].code, rootFlags) == nil)
-        #expect(try send(.keyUp, route.keys[0].code, rootFlags) == nil)
-        if remapEscape {
-          #expect(try send(.keyUp, UInt16(kVK_Escape), CGEventFlags.maskNonCoalesced.rawValue) == nil)
-        } else {
-          _ = try send(.flagsChanged, UInt16(kVK_Control), CGEventFlags.maskNonCoalesced.rawValue)
+        for id in ["g", "j"] {
+          let route = try #require(document.file?.approvedImportedKeyboardRoutes(layout: layout)[id])
+          if remapEscape {
+            #expect(try send(.keyDown, UInt16(kVK_Escape), rootFlags) == nil)
+            if testCase == .capsEscapeControlHeld { try matureEscape() }
+          } else {
+            _ = try send(.flagsChanged, UInt16(kVK_Control), flags)
+          }
+          #expect(try send(.keyDown, route.keys[0].code, rootFlags) == nil)
+          if testCase == .physicalControlHeldTab || testCase == .capsEscapeControlHeld {
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(!function.active)
+          }
+          #expect(try send(.keyUp, route.keys[0].code, rootFlags) == nil)
+          if remapEscape {
+            #expect(try send(.keyUp, UInt16(kVK_Escape), rootFlags) == nil)
+          } else {
+            _ = try send(.flagsChanged, UInt16(kVK_Control), CGEventFlags.maskNonCoalesced.rawValue)
+          }
+          #expect(try send(.keyDown, route.keys[1].code, route.keys[1].flags) == nil)
+          #expect(try send(.keyUp, route.keys[1].code, route.keys[1].flags) == nil)
+          for _ in 0 ..< 100 where matches.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+          #expect(matches == [id])
+          matches.removeAll()
         }
-        #expect(try send(.keyDown, route.keys[1].code, route.keys[1].flags) == nil)
-        #expect(try send(.keyUp, route.keys[1].code, route.keys[1].flags) == nil)
-        for _ in 0 ..< 100 where matches.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(matches == ["y"])
       } else {
         #expect(try send(.keyDown, UInt16(kVK_Tab), flags) == nil)
         #expect(function.active)
@@ -163,6 +173,18 @@ struct SavedDestinationFamilyTests {
         #expect(try send(.keyUp, UInt16(kVK_Tab), flags)?.type == .flagsChanged)
         #expect(!function.active && matches.isEmpty)
       }
+    }
+
+    private func matureEscape() throws {
+      guard let deadline = escape.session.holdDeadline else {
+        Issue.record("Escape Control hold did not arm")
+        return
+      }
+
+      try escapeDelivery.send(escape.session.advance(to: deadline)) { event in
+        try escape.submit(event) { _, flags in emitted.append(flags) }
+      }
+      #expect(escape.logicalControl)
     }
 
     private func controlFlags(

@@ -115,12 +115,7 @@ public struct GuardedApplicationLaunch: Equatable {
       return
     }
     guard app.executable == nil,
-          let marker = app.info["LSTemplateApplication"] as? NSNumber,
-          CFGetTypeID(marker) == CFBooleanGetTypeID(), marker.boolValue,
-          let parameters = app.info["LSTemplateApplicationParameters"] as? [String: Any],
-          parameters["CFBundleIdentifier"] as? String == host,
-          let uuid = parameters["TemplateAppUUID"] as? String, UUID(uuidString: uuid) != nil,
-          identifier == "\(host).\(uuid)" else { return nil }
+          Self.verifiedSafariWebAppUUID(identifier: identifier, info: app.info) != nil else { return nil }
 
     let hosts = registrations(host)
     guard hosts.count == 1, let template = hosts.first, template.url.isFileURL,

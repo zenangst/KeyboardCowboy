@@ -42,10 +42,25 @@ public extension ConfigurationFile {
     else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
     copy.requiresActivationReview = true
-    let added = Set(after.keys).subtracting(shells.keys)
+    let selectedIsApplicationScript = try copy.workflow(at: address).importedKeyboardRoute?.applicationScript != nil
+    let added = Self.additionalShellProposalIDs(
+      after: Set(after.keys),
+      baseline: Set(shells.keys),
+      selectedID: address.workflowID,
+      selectedIsApplicationScript: selectedIsApplicationScript,
+    )
     guard !added.isEmpty else { return (copy, []) }
 
     return try (copy, copy.newShellProposals(added, in: after, for: address))
+  }
+
+  static func additionalShellProposalIDs(
+    after: Set<String>,
+    baseline: Set<String>,
+    selectedID: String,
+    selectedIsApplicationScript: Bool,
+  ) -> Set<String> {
+    after.subtracting(baseline).subtracting(selectedIsApplicationScript ? [selectedID] : [])
   }
 
   @inline(never) private func newShellProposals(

@@ -172,8 +172,15 @@ public extension ConfigurationDocument.Workflow {
           enabled.count == 1, let row = enabled.first, let command = row.editableOpenAppCommand,
           command.modifiers == [.switchSpace], row.kind == "applicationCommand", command.meta.id == row.id,
           row.canRoundTripLegacyPayload("applicationCommand", as: Command.Application.self, accepting: {
-            ($0.action == .open || $0.action == .peek) && $0.modifiers.isEmpty &&
-              $0.application == command.application && $0.meta == command.meta
+            let currentPathIsVerified = $0.application.path == command.application.path ||
+              Bundle(path: command.application.path).map {
+                $0.bundleIdentifier == command.application.bundleIdentifier
+              } == true
+            return ($0.action == .open || $0.action == .peek) && $0.modifiers.isEmpty &&
+              $0.application.bundleIdentifier == command.application.bundleIdentifier &&
+              $0.application.bundleName == command.application.bundleName &&
+              $0.application.displayName == command.application.displayName && currentPathIsVerified &&
+              $0.meta == command.meta
           }),
           command.meta.delay == nil, command.meta.notification == nil, command.meta.variableName == nil,
           case let .steps(steps) = executionSupport, steps.count == 1 else { return nil }

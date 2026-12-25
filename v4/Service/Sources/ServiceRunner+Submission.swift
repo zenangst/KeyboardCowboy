@@ -172,14 +172,22 @@ extension ServiceRunner {
     let fromOriginalBinding = plan.fromOriginalBinding
     let isReplay = plan.isReplay
     let fromEditor = plan.fromEditor
-    guard case let .keyboardTrigger(pid) = origin, !fromOriginalBinding, !fromEditor, !isReplay,
-          supported.count == 1, let row = workflow.commands.first?.id,
+    guard case let .keyboardTrigger(pid) = origin, !fromOriginalBinding || review.binding?.applicationScript != nil,
+          !fromEditor, !isReplay,
+          let row = workflow.commands.first(where: { $0.id == review.commandID })?.id,
           review.authorizesKeyboardCommand(row, workflow: id, in: configuration),
           let app = frontmostApplication(), app.processIdentifier == pid,
           let bundle = app.bundleIdentifier,
           review.binding?.matchesScope(bundle) == true else { throw .unsupportedWorkflow }
 
     let approval = ApprovedInlineShell(review: review, location: location, revision: configuration.source)
+    if let binding = review.binding, binding.applicationScript != nil {
+      return try await runReviewedApplicationScript(
+        plan, supported: supported, review: review, app: app, location: location,
+      )
+    }
+    guard supported.count == 1 else { throw .unsupportedWorkflow }
+
     switch supported[0] {
     case let .shortcut(command)
       where review.shortcutID != nil && review.shortcutID == UUID(uuidString: command.shortcutIdentifier):
@@ -201,6 +209,29 @@ extension ServiceRunner {
       steps = [.init(metadata: command.meta, payload: .appleScript(command, approval: approval))]
     default: throw .unsupportedWorkflow
     }
+    return try await submit(plan, supported: supported, steps: steps, windowSteps: nil, requiredMode: nil)
+  }
+
+  private func runReviewedApplicationScript(
+    _ plan: WorkflowPlan, supported: Supported, review: InlineShellApproval.Review, app: NSRunningApplication,
+    location: ConfigurationLocation,
+  ) async throws(ServiceIPC.Failure) -> ServiceIPC.RunOutcome {
+    guard let applicationScript = review.binding?.applicationScript else { throw .unsupportedWorkflow }
+
+    let approval = ApprovedInlineShell(review: review, location: location, revision: plan.configuration.source)
+    let row = review.commandID
+    guard supported.count == 2, plan.workflow.importedKeyboardRoute == review.binding,
+          plan.workflow.originalApplicationScript == applicationScript,
+          applicationScript.script.meta.id == row, app.launchDate != nil,
+          let resolved = try resolveSteps(plan, supported: supported), resolved.count == 2,
+          case let .appleScript(script, _) = resolved[1].payload, script.id == row,
+          case let .application(action, bundleID, modifiers) = resolved[0].payload,
+          action == applicationScript.application.action,
+          bundleID == applicationScript.application.application.bundleIdentifier,
+          modifiers == applicationScript.application.modifiers else { throw .unsupportedWorkflow }
+
+    var steps = resolved
+    steps[1] = .init(metadata: resolved[1].metadata, payload: .appleScript(script, approval: approval))
     return try await submit(plan, supported: supported, steps: steps, windowSteps: nil, requiredMode: nil)
   }
 

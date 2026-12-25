@@ -28,7 +28,23 @@ extension ServiceRunner {
     let fromOriginalBinding = plan.fromOriginalBinding
     let isReplay = plan.isReplay
     let fromEditor = plan.fromEditor
-    if fromOriginalBinding, let key = workflow.importedKeyboardRoute?.keyTap {
+    if fromOriginalBinding, let applicationScript = workflow.importedKeyboardRoute?.applicationScript {
+      guard !isReplay, !fromEditor, workflow.originalApplicationScript == applicationScript, supported.count == 2,
+            case let .application(open) = supported[0], open == applicationScript.application,
+            case let .appleScript(script) = supported[1], script == applicationScript.script else {
+        throw .unsupportedWorkflow
+      }
+
+      return [
+        .init(
+          metadata: open.meta,
+          payload: .application(
+            open.action, bundleID: open.application.bundleIdentifier, modifiers: open.modifiers,
+          ),
+        ),
+        .init(metadata: script.meta, payload: .appleScript(script)),
+      ]
+    } else if fromOriginalBinding, let key = workflow.importedKeyboardRoute?.keyTap {
       let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current()
       guard let layout, workflow.originalKeyTap(layout: layout) == key,
             supported.count == 1,

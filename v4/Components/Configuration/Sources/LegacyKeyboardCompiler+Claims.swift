@@ -324,7 +324,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     lazy var folderSequence: Bool = signatures.count == 3 && workflow.originalFolderOpenDestination != nil
     lazy var applicationMenu: ImportedKeyboardRoute.ApplicationMenu? = signatures.count == 2 &&
       !group.hasApplicationScope ? workflow.originalApplicationMenu : nil
+    lazy var applicationScript: ImportedKeyboardRoute.ApplicationScript? = signatures.count == 2 &&
+      !group.hasApplicationScope && options?.present == [.allowRepeat] && options?.allowRepeat == false
+      ? workflow.originalApplicationScript : nil
     lazy var applicationSequence: Bool = functionBridge || applicationMenu != nil ||
+      applicationScript != nil ||
       (signatures.count > 1 && workflow.originalApplicationSequenceOpen != nil)
     // v3 never repeats a workflow containing an application action, even when allowRepeat is omitted.
     lazy var ordinaryHandoff: Bool = applicationMenu.map { pair in

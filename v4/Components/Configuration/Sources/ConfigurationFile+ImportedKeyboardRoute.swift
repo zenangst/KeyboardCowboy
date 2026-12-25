@@ -134,6 +134,7 @@ public extension ConfigurationFile {
     public internal(set) var wrapperOpen: WrapperOpen?
     public var isApplicationBridgeLeaf: Bool { wrapperOpen != nil && keys.count == 3 }
     public internal(set) var applicationMenu: ApplicationMenu?
+    public internal(set) var applicationScript: ApplicationScript?
     public internal(set) var textDigest: Data?
     public internal(set) var keyboardPairDigest: Data?
     public internal(set) var concurrentMenus: Bool?

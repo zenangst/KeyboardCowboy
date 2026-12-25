@@ -171,6 +171,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
       applicationMenu: applicationMenu,
       systemAction: systemAction,
     )
+    route?.applicationScript = applicationScript
     route?.textDigest = text
     route?.relocatedOpen = relocation
     if functionBridge || webBridge { route?.wrapperOpen = wrapper }

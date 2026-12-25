@@ -32,12 +32,40 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       result[claim.id] = route
       return
     }
+    if resolveApplicationScriptPairs(root, family: family) { return }
     if installedRoots.contains(root) {
       resolveScopedShells(root, family: family)
       resolveGlobalShells(root, family: family)
       return
     }
     resolveUnreservedShells(root, family: family)
+  }
+
+  private func resolveApplicationScriptPairs(_ root: KeyboardTriggers.Signature, family: [Claim]) -> Bool {
+    let pairs = family.filter { $0.route?.applicationScript != nil }
+    guard !pairs.isEmpty, workspaceRootFlags[root.keyCode] == nil, complexContinuationScopes[root] == nil,
+          continuationScopes[root] == nil, wildcardContinuationScopes.isEmpty,
+          family.allSatisfy({
+            $0.unconditional && $0.hasExactScope && $0.eligibleScope && !$0.preferred && $0.path?.count == 2 &&
+              $0.path?.last != root &&
+              ($0.marker == nil || $0.marker?.keys.map(\.signature) == $0.path)
+          }),
+          pairs.allSatisfy({
+            guard let route = $0.route, route.keys.count == 2, route.applicationScript != nil,
+                  let marker = $0.marker else { return false }
+
+            return marker.keys.map(\.signature) == $0.path && marker.applicationScript == route.applicationScript &&
+              marker.claimsSharedPrefix == true
+          }),
+          Set(pairs.compactMap { $0.path?.last }).count == pairs.count else { return false }
+
+    for claim in pairs {
+      guard var route = claim.route else { continue }
+
+      route.claimsSharedPrefix = true
+      result[claim.id] = route
+    }
+    return true
   }
 
   private func resolveScopedShells(_ root: KeyboardTriggers.Signature, family: [Claim]) {
@@ -196,11 +224,13 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     if !family.allSatisfy({ $0.path == [root] }) {
       // Only an isolated family of explicit, non-repeating shell pairs can own a prefix.
       guard let first = family.first, !first.preferred, complexContinuationScopes[root] == nil,
-            family.allSatisfy({ $0.eligibleScope && $0.bundle == first.bundle && $0.literalShell &&
-                $0.path?.count == 2 && $0.path?.last != root && $0.marker == nil }) else { return }
+            family.allSatisfy({
+              $0.eligibleScope && $0.bundle == first.bundle && $0.path?.count == 2 && $0.path?.last != root &&
+                $0.marker == nil
+            }) else { return }
 
       for peers in Dictionary(grouping: family, by: \.path).values {
-        guard let winner = peers.last, var route = winner.route else { continue }
+        guard let winner = peers.last, winner.literalShell, var route = winner.route else { continue }
 
         route.guardedPrecedingKeys = precedingKeys[root]
         result[winner.id] = route

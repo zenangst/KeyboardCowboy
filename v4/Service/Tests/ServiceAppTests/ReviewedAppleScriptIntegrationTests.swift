@@ -168,7 +168,7 @@ extension ReviewedAppleScriptIntegrationTests {
     try await state.verify(document, other: other, scope: scope, excluded: excluded)
   }
 
-  private func prepareReview(
+  func prepareReview(
     scope: String, home: URL, location: ConfigurationLocation, bundle: String, excluded: String,
   ) async throws -> (ConfigurationDocument, InlineShellApproval.Review) {
     let global = scope != "scoped"

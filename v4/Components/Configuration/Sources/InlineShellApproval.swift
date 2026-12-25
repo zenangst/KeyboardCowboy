@@ -11,15 +11,15 @@ public enum InlineShellApproval {
     public let source: String
     public let usesLegacyDirectShell: Bool
     public let executableShellArguments: [String]?
-    public fileprivate(set) var compiledAppleScript: AppleScript.CompiledFileSnapshot?
-    public fileprivate(set) var binding: ConfigurationFile.ImportedKeyboardRoute?
-    public fileprivate(set) var copyHandoff: CopyHandoff?
-    public fileprivate(set) var shortcutID: UUID?
+    public var compiledAppleScript: AppleScript.CompiledFileSnapshot?
+    public var binding: ConfigurationFile.ImportedKeyboardRoute?
+    public var copyHandoff: CopyHandoff?
+    public var shortcutID: UUID?
     public fileprivate(set) var shortcutLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
     public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
     fileprivate var siblingFiles: [AppleScript.CompiledFileSnapshot] = []
     fileprivate let revision: Data
-    fileprivate var grant: Grant
+    var grant: Grant
     fileprivate var keyboardStoreRevision: Data?
 
     public var isKeyboardAppleScript: Bool { binding != nil && grant.nonce == nil && shortcutID == nil }
@@ -56,13 +56,7 @@ public enum InlineShellApproval {
     routes: [String: ConfigurationFile.ImportedKeyboardRoute], document: ConfigurationDocument,
     address: ConfigurationWriter.WorkflowAddress,
   ) -> Review? {
-    guard route.keys
-      .count == 1 || (manual.grant.nonce != nil && (route.keys.count == 2 || route.claimsSharedPrefix == true)) ||
-      (manual.shortcutID != nil && route.keys.count == 2) ||
-      ((manual.shortcutID != nil || manual.compiledAppleScript != nil) && route.claimsSharedPrefix == true && route.keys
-        .count == 3) ||
-      (manual.compiledAppleScript != nil && route.claimsSharedPrefix == true && route.keys.count == 4)
-    else { return nil }
+    guard supportsKeyboardRoute(manual, route: route) else { return nil }
 
     var review = manual
     review.binding = route
@@ -76,17 +70,10 @@ public enum InlineShellApproval {
           let row = workflow.commands.first(where: { $0.id == manual.grant.key.command }),
           let configuration = file.configurations.first(where: { $0.id == address.configurationID }),
           let group = configuration.groups.first(where: { $0.id == address.groupID }) else { return nil }
+    guard reviewMultiCommandWorkflow(
+      &review, manual: manual, workflow: workflow, route: route,
+    ) else { return nil }
 
-    if workflow.commands.count != 1 {
-      guard workflow.commands.first?.id == row.id, manual.usesLegacyDirectShell,
-            let policy = keyboardPolicy(language: "copy-handoff/decimal-argv/v1", keys: route.keys),
-            let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
-            let handoff = workflow.originalCopyHandoff(layout: layout), route.keys.count == 1,
-            !route.allowedBundles.isEmpty else { return nil }
-
-      review.copyHandoff = handoff
-      review.grant.policy = policy
-    }
     if route.keys.count == 4, review.compiledAppleScript != nil {
       let siblings = routes.values.filter { $0.keys.count == 4 && $0.keys.dropLast() == route.keys.dropLast() }
       guard siblings.count > 1,
@@ -379,7 +366,7 @@ extension InlineShellApproval {
     let revision: UUID?
   }
 
-  fileprivate struct Grant: Codable, Equatable, Sendable {
+  struct Grant: Codable, Equatable, Sendable {
     let key: Key
     let nonce: UUID?
     let sourceDigest: Data
@@ -390,7 +377,7 @@ extension InlineShellApproval {
     var excludedBundles: [String]?
   }
 
-  fileprivate struct Key: Codable, Hashable, Sendable {
+  struct Key: Codable, Hashable, Sendable {
     let location: Data
     let configuration: String
     let group: String

@@ -10,23 +10,28 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   @inline(never) func compileShellRoute() {
     let reservedLeaf = !group.hasApplicationScope && plainFunctionPath &&
       Set(signatures).count == signatures.count && owner.installedRoots.contains(root)
+    let applicationScript = workflow.originalApplicationScript
     let compiled = isCompiled(reservedLeaf)
     let isolated = isolatedShortcut()
     let shortcut = isShortcut(isolated, reservedLeaf: reservedLeaf)
+    let validPhysicalPath = (shortcuts.count > 2 || shortcuts.allSatisfy { !$0.modifiers.isEmpty }) &&
+      signatures.allSatisfy { $0.keyCode <= 50 }
     guard !owner.file.requiresActivationReview, source.keyboardOnly,
           compiled || shortcut || inheritedLeaf || timedShell || scopedPair ||
-          (explicitOnce && (shortcuts.count <= 2 || !group.hasApplicationScope)),
+          explicitOnce && (shortcuts.count <= 2 || !group.hasApplicationScope),
           (1 ... 4).contains(shortcuts.count), signatures.count == shortcuts.count, source.knownChords,
-          scopedPair || (shortcut && isolated) ||
-          ((shortcuts.count > 2 || shortcuts.allSatisfy { !$0.modifiers.isEmpty }) && signatures
-            .allSatisfy { $0.keyCode <= 50 }),
+          applicationScript != nil || scopedPair || shortcut && isolated || validPhysicalPath,
           scope.supported, owner.counts[workflow.id] == 1,
           workflow.legacyFields == nil, workflow.metadata == nil, workflow.keyboardShortcuts == nil,
           workflow.applicationActivationBundleID == nil, workflow.applicationCompanionActivation == nil,
-          workflow.importedKeyboardRoute == nil, workflow.reviewedOriginalKeyCode == nil,
+          workflow.importedKeyboardRoute == nil ||
+          workflow.importedKeyboardRoute?.applicationScript == applicationScript, workflow
+          .reviewedOriginalKeyCode == nil,
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
-          let row = workflow.commands.first, row.isEffectivelyEnabled,
+          let row = applicationScript.flatMap({ sequence in
+            workflow.commands.first { $0.id == sequence.script.meta.id }
+          }) ?? workflow.commands.first, row.isEffectivelyEnabled,
           shortcut || compiled || row.legacyPayload != nil ||
           (row.keyboardScriptDigest != nil && (row.nativeShell != nil || row.originalInlineAppleScript != nil)),
           compiled || shortcut ||
@@ -40,7 +45,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
             workflow.executionSupport.literalInlineShellCommandIDsRequiringApproval == [row.id]) ||
           (workflow.commands.count == 1 && ["serial", "concurrent"].contains(workflow.execution) && row
             .originalInlineAppleScript != nil &&
-            workflow.executionSupport.isRunnable) else { return }
+            workflow.executionSupport.isRunnable) ||
+          (applicationScript != nil && workflow.executionSupport.isRunnable) else { return }
 
     if shortcut || (compiled && reservedLeaf) { owner.pinnedLeaves.insert(workflow.id) }
     route = .init(keys: zip(shortcuts, signatures).map { shortcut, signature in
@@ -50,6 +56,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
         flags: signature.flags,
       )
     }, bundleIdentifier: scope.bundle)
+    route?.applicationScript = applicationScript
     if timedShell { route?.prefixHoldMilliseconds = controlDelay }
     if scopedPair { route?.isolatedShellContinuations = [] }
   }
