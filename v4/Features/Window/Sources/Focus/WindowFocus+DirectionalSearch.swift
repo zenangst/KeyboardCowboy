@@ -32,7 +32,8 @@ public extension WindowFocus {
     /// visible display frames in their original order, and classify tiling on the initial
     /// probe display. The hit test must also return an exact AX window identity.
     /// On a scan miss, the resolver can also verify a display-center fallback target.
-    /// With `forwardOnly`, toggles and fallbacks cannot select behind the anchor.
+    /// With `forwardOnly`, candidates must overlap the anchor on the perpendicular axis;
+    /// toggles and fallbacks cannot select behind it.
     /// This selector does not perform focus effects.
     public static func select(
       from anchor: Window,

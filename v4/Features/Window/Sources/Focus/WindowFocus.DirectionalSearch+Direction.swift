@@ -2,7 +2,13 @@ import CoreGraphics
 
 extension WindowFocus.DirectionalSearch.Direction {
   func isForward(_ target: CGRect, from anchor: CGRect) -> Bool {
-    switch self {
+    let overlapsPerpendicularAxis = switch self {
+    case .left, .right: target.minY < anchor.maxY && target.maxY > anchor.minY
+    case .up, .down: target.minX < anchor.maxX && target.maxX > anchor.minX
+    }
+    guard overlapsPerpendicularAxis else { return false }
+
+    return switch self {
     case .left: target.midX < anchor.midX
     case .right: target.midX > anchor.midX
     case .up: target.midY < anchor.midY

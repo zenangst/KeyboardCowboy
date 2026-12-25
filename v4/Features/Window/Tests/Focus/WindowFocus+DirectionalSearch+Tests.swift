@@ -188,6 +188,61 @@ func `forward only focus does not toggle or fall back behind the anchor`(
   #expect(match?.windowID == ahead.id)
 }
 
+@Test func `up focus does not select a window only diagonally above and left`() throws {
+  let anchor = Search.Window(id: 1, frame: CGRect(x: 971, y: 48, width: 1559, height: 1382))
+  let windows = [
+    Search.Window(id: 2, frame: CGRect(x: 2540, y: 48, width: 1245, height: 1382)),
+    Search.Window(id: 3, frame: CGRect(x: -755, y: 744, width: 795, height: 686)),
+    Search.Window(id: 4, frame: CGRect(x: 971, y: 48, width: 1559, height: 1382)),
+    Search.Window(id: 5, frame: CGRect(x: -219, y: 48, width: 1180, height: 1382)),
+    Search.Window(id: 6, frame: CGRect(x: -755, y: 48, width: 795, height: 686)),
+  ]
+  let match = try Search.select(
+    from: anchor,
+    windows: windows,
+    direction: .up,
+    visibleFrames: [CGRect(x: 0, y: 48, width: 2560, height: 1382)],
+    forwardOnly: true,
+    resolveAXIdentity: { $0.id },
+    hitAt: { _ in nil },
+  )
+  #expect(match == nil)
+}
+
+@Test(arguments: Search.Direction.allCases)
+func `forward-only fallback skips candidates without perpendicular overlap`(
+  direction: WindowFocus.DirectionalSearch.Direction,
+) throws {
+  let anchor = Search.Window(id: 1, frame: CGRect(x: 400, y: 300, width: 100, height: 100))
+  let (aligned, diagonal): (CGRect, CGRect) = switch direction {
+  case .left:
+    (CGRect(x: 200, y: 310, width: 100, height: 80), CGRect(x: 200, y: 100, width: 100, height: 80))
+  case .right:
+    (CGRect(x: 600, y: 310, width: 100, height: 80), CGRect(x: 600, y: 500, width: 100, height: 80))
+  case .up:
+    (CGRect(x: 410, y: 100, width: 80, height: 100), CGRect(x: 100, y: 100, width: 80, height: 100))
+  case .down:
+    (CGRect(x: 410, y: 600, width: 80, height: 100), CGRect(x: 600, y: 600, width: 80, height: 100))
+  }
+  let alignedWindow = Search.Window(id: 2, frame: aligned)
+  let diagonalWindow = Search.Window(id: 3, frame: diagonal)
+  var resolved: [CGWindowID] = []
+  let match = try Search.select(
+    from: anchor,
+    windows: [alignedWindow, diagonalWindow],
+    direction: direction,
+    visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 800)],
+    forwardOnly: true,
+    resolveAXIdentity: {
+      resolved.append($0.id)
+      return $0.id == diagonalWindow.id ? $0.id : nil
+    },
+    hitAt: { _ in nil },
+  )
+  #expect(match == nil)
+  #expect(!resolved.contains(diagonalWindow.id))
+}
+
 @Test func `no hit stops at probe limit and invalid geometry does not probe`() throws {
   var points: [CGPoint] = []
   let miss = try Search.select(
