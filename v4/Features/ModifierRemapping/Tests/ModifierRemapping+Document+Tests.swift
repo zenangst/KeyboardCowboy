@@ -5,6 +5,12 @@ import Testing
 private typealias Document = ModifierRemapping.Document
 private typealias Store = ModifierRemapping.DocumentStore
 
+@Test func `typing protection defaults off and persists when enabled`() throws {
+  #expect(try !Store.parse(Data(#"{"schemaVersion":1}"#.utf8)).typingProtectionEnabled)
+  let document = Document(typingProtectionEnabled: true)
+  #expect(try Store.parse(JSONEncoder().encode(document)) == document)
+}
+
 @Test func `remaps use an independent versioned document and reject invalid mappings`() throws {
   let data = Data(
     #"""

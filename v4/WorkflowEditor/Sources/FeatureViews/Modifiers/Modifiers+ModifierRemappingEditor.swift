@@ -10,22 +10,21 @@ struct ModifierRemappingEditor: View {
   private typealias Document = ModifierRemapping.Document
   private typealias Store = ModifierRemapping.DocumentStore
   private typealias Modifier = ModifierRemapping.Modifier
-  private typealias Source = ModifierRemapping.Source
   private typealias Geometry = KeyCodeSystem.KeyboardGeometry
   private enum Destination { case tap, hold }
 
+  private static let escape = ModifierRemapping.Source.escape.keyCode
+  private static let tab = UInt16(kVK_Tab)
   private static let escapePreset = Document.legacyEscape
 
   private let url = Store.defaultURL()
   @State private var saved: Store.Snapshot?
-  @State private var draft = Self.escapePreset
-  @State private var hasMappingDraft = false
-  @State private var workflowHold: Document.WorkflowHold?
-  @State private var dualRoleRules: [Document.DualRoleRule] = []
+  @State private var draft = Document()
   @State private var loadError: String?
   @State private var saveError: String?
   @State private var changedOnDisk = false
-  @State private var selectedKey = Source.escape.keyCode
+  @State private var selectedKey = Self.escape
+  @State private var inspectEscapeMapping = false
   @State private var destination: Destination?
   @State private var detectedGeometry: Geometry?
   @AppStorage("modifierRemappingGeometry") private var geometryOverride: Geometry?
@@ -33,13 +32,10 @@ struct ModifierRemappingEditor: View {
 
   var content: some View {
     Form {
-      workflowHoldSection
-      DualRoleRulesSection(rules: $dualRoleRules, layout: layout)
-        .disabled(saved == nil)
-      supportedRemapSection
       keyboardSection
       if destination == nil {
         details.disabled(saved == nil)
+        typingProtection.disabled(saved == nil)
       }
       statusMessages
       saveControls
@@ -60,217 +56,219 @@ struct ModifierRemappingEditor: View {
     }
   }
 
-  private var workflowHoldSection: some View {
-    Section("Tab tap / system-wide Fn hold") {
-      if let rule = Binding($workflowHold) {
-        Toggle("Use the Tab / Fn remap", isOn: rule.isEnabled)
-        PhysicalKeyRecorder(
-          keyCode: rule.tapKeyCode.wrappedValue, layout: layout, title: "Tap output key",
-        ) { rule.tapKeyCode.wrappedValue = $0 }
-        TextField("Tap window (ms)", value: rule.tapMilliseconds, format: .number)
-        Text(
-          """
-          Hold → Fn. Keyboard events are translated before workflows match, and unconsumed events reach the active \
-          app. The v3 hold value (\(rule.wrappedValue.holdMilliseconds) ms) is not a chord delay. Hardware or \
-          system-reserved keys that never reach the session tap cannot be remapped.
-          """,
-        )
-      } else {
-        Button("Add Tab / Fn Remap") { workflowHold = .init() }
-      }
-      Text(
-        """
-        Save the rule and enable Remapping in the Service menu. Changes to the saved rule take effect automatically.
-        """,
-      )
-      .foregroundStyle(.secondary)
-    }.disabled(saved == nil)
-  }
-
-  private var supportedRemapSection: some View {
-    Section("Supported remap") {
-      Text(
-        """
-        Tap Escape to send Escape; hold it for Left Control. Caps Lock works only if macOS already sends Escape for \
-        it.
-        """,
-      )
-      if !hasMappingDraft || !hasSupportedKeys {
-        Button(hasMappingDraft ? "Replace Draft with Escape Preset" : "Use Escape Preset") {
-          draft = Self.escapePreset
-          hasMappingDraft = true
-          selectedKey = Source.escape.keyCode
-          destination = nil
-        }
-        .disabled(saved == nil || loadError != nil || changedOnDisk || destination != nil)
-        Text("The preset starts disabled. Click Save to keep it or replace the saved mapping.")
-          .foregroundStyle(.secondary)
-      }
-      Text("To use the remap, turn on the mapping, save it, then opt in from the Service menu.")
-        .foregroundStyle(.secondary)
-    }
-  }
-
   private var keyboardSection: some View {
-    Section("Keyboard") {
+    Section("Keyboard remapping") {
       Picker("Keyboard shape", selection: $geometryOverride) {
         Text("Automatic (\(detectedGeometry?.rawValue ?? "ANSI fallback"))").tag(nil as Geometry?)
         ForEach(Geometry.allCases, id: \.self) { geometry in
           Text(geometry.rawValue).tag(Optional(geometry))
         }
       }
-      HStack {
-        Text(
-          destination == .tap ? "Choose a tap key" : destination == .hold ? "Choose a hold modifier" :
-            "Choose a source key",
-        )
-        .font(.headline)
-        Spacer()
-        Button("Cancel") { destination = nil }
-          .opacity(destination == nil ? 0 : 1)
-          .disabled(destination == nil)
-          .accessibilityHidden(destination == nil)
+      if let destination {
+        HStack {
+          Text(destination == .tap ? "Choose a tap key" : "Choose a hold modifier")
+            .font(.headline)
+          Spacer()
+          Button("Cancel") { self.destination = nil }
+        }
+        Text("The keyboard shows original key legends while choosing.")
+          .foregroundStyle(.secondary)
+      } else {
+        Text("Select a key to inspect, add, or edit its tap and hold behavior.")
+          .foregroundStyle(.secondary)
       }
-      Text(
-        destination == nil ? "Select a key to inspect or edit its mapping." :
-          "The keyboard shows original key legends while choosing.",
-      )
-      .foregroundStyle(.secondary)
       ModifierKeyboardDiagram(
         geometry: geometryOverride ?? detectedGeometry ?? .ansi,
-        layout: layout, selected: selectedKey,
-        remapSource: hasMappingDraft && hasSupportedKeys ? draft.source?.keyCode : nil,
-        remapLabel: remapLegend, choosing: destination != nil,
-        canChoose: canChoose, onKey: selectKey,
+        layout: layout,
+        selected: selectedKey,
+        mappings: ModifierKeyboardDiagram.mappings(for: draft),
+        choosing: destination != nil,
+        canChoose: canChoose,
+        onKey: selectKey,
       )
     }
     .disabled(saved == nil)
   }
 
+  private var details: some View {
+    Section("Selected key") {
+      Text(name(for: selectedKey)).font(.headline)
+      selectedKeyControls
+      if selectedKey == UInt16(kVK_CapsLock) {
+        Text("If macOS maps Caps Lock to Escape, select Escape here.")
+          .foregroundStyle(.secondary)
+        Button("Select Escape") { selectKey(Self.escape) }
+      }
+    }
+  }
+
+  @ViewBuilder private var selectedKeyControls: some View {
+    let physicalRule = draft.dualRoleRules?.contains { $0.sourceKeyCode == selectedKey } == true
+    let escapeMapping = draft.mapping?.source?.keyCode == selectedKey
+    if physicalRule, escapeMapping {
+      Picker("Mapping", selection: $inspectEscapeMapping) {
+        Text("Physical key mapping").tag(false)
+        Text("Escape preset mapping").tag(true)
+      }
+    }
+    if selectedKey == Self.tab {
+      tabControls
+    } else if escapeMapping, !physicalRule || inspectEscapeMapping, let rule = Binding($draft.mapping) {
+      escapeControls(rule)
+    } else if physicalRule, let rules = Binding($draft.dualRoleRules) {
+      DualRoleRulesSection(
+        rules: rules,
+        selectedKey: $selectedKey,
+        layout: layout,
+        reservedSources: Set([Self.tab, Self.escape, draft.mapping?.source?.keyCode].compactMap(\.self)),
+      )
+    } else {
+      addMappingControls
+    }
+  }
+
+  @ViewBuilder private var tabControls: some View {
+    if let rule = Binding($draft.workflowHold) {
+      Toggle("Enable this mapping", isOn: rule.isEnabled)
+      PhysicalKeyRecorder(keyCode: rule.tapKeyCode.wrappedValue, layout: layout, title: "Tap output key") {
+        rule.tapKeyCode.wrappedValue = $0
+      }
+      TextField("Tap window (ms)", value: rule.tapMilliseconds, format: .number)
+      Text("Hold output: Fn. The stored hold value (\(rule.holdMilliseconds.wrappedValue) ms) does not delay chords.")
+        .foregroundStyle(.secondary)
+      Button("Remove Mapping", role: .destructive) { draft.workflowHold = nil }
+    } else {
+      Text("Not remapped.")
+      Button("Add Tab / Fn Mapping") { draft.workflowHold = .init() }
+    }
+  }
+
+  @ViewBuilder private func escapeControls(_ rule: Binding<Document.Mapping>) -> some View {
+    let mapping = rule.wrappedValue
+    let hold = mapping.resolvedHoldModifier.map { name(for: $0.keyCode) } ?? "Choose a modifier"
+    let supported = mapping.source == Self.escapePreset.source && mapping.tapKeyCode == Self.escapePreset.tapKeyCode
+      && mapping.resolvedHoldModifier == Self.escapePreset.resolvedHoldModifier
+
+    Text("Tap → \(name(for: mapping.tapKeyCode)). Hold → \(hold).")
+    if !supported {
+      Text("The Service supports Escape tap and Left Control hold for this mapping.")
+        .foregroundStyle(.secondary)
+    }
+    Toggle("Enable this mapping", isOn: rule.isEnabled)
+      .disabled(!supported && !mapping.isEnabled)
+    PhysicalKeyRecorder(keyCode: mapping.tapKeyCode, layout: layout, title: "Tap output key") {
+      rule.tapKeyCode.wrappedValue = $0
+    }
+    HStack {
+      Button("Set Tap…") { destination = .tap }
+      Button("Set Hold…") { destination = .hold }
+    }
+    if let window = Binding(rule.tapMilliseconds) {
+      TextField("Tap window (ms)", value: window, format: .number)
+      Text("A standalone hold starts 10 ms before the tap window ends. Releasing after that does not also tap.")
+        .foregroundStyle(.secondary)
+    } else {
+      TextField("Hold threshold (ms)", value: rule.holdMilliseconds, format: .number)
+      Text("Release before the threshold to tap. Pressing another key starts the hold immediately.")
+        .foregroundStyle(.secondary)
+      if supported {
+        Button("Use Escape Preset Timing and Source Flags") {
+          draft.mapping = Self.escapePreset
+          draft.mapping?.isEnabled = mapping.isEnabled
+        }
+      }
+    }
+    if case .modifier = mapping.source, mapping.holdModifier != nil {
+      Button("Keep source modifier on hold") { rule.holdModifier.wrappedValue = nil }
+    }
+    if !supported, selectedKey == Self.escape {
+      Button("Restore Escape Preset") { draft.mapping = Self.escapePreset }
+    }
+    Button("Remove Mapping", role: .destructive) { draft.mapping = nil }
+  }
+
+  @ViewBuilder private var addMappingControls: some View {
+    Text("Not remapped.")
+    if selectedKey == Self.escape {
+      if let source = draft.mapping?.source {
+        Text("Adding the Escape mapping will replace the mapping on \(name(for: source.keyCode)).")
+          .foregroundStyle(.secondary)
+        Button("Replace with Escape Mapping") { draft.mapping = Self.escapePreset }
+      } else {
+        Button("Add Escape / Control Mapping") { draft.mapping = Self.escapePreset }
+      }
+    } else if canChooseTap(selectedKey) {
+      Button("Add Physical Key Mapping") {
+        let rule = Document.DualRoleRule(
+          sourceKeyCode: selectedKey,
+          tapKeyCode: selectedKey,
+          holdModifier: draft.dualRoleRules?.isEmpty == false ? .function : .leftControl,
+          holdMilliseconds: 200,
+        )
+        draft.dualRoleRules = (draft.dualRoleRules ?? []) + [rule]
+      }
+    } else if selectedKey != UInt16(kVK_CapsLock) {
+      Text("This key is not a supported remap source.").foregroundStyle(.secondary)
+    }
+  }
+
+  private var typingProtection: some View {
+    Section("Typing behavior") {
+      Toggle("Typing Protection", isOn: $draft.typingProtectionEnabled)
+      Text("During rapid typing, letter keys bypass tap/hold remaps until you pause for 200 ms.")
+        .foregroundStyle(.secondary)
+    }
+  }
+
+  private var invalidMapping: Bool {
+    draft.mapping?.isValid == false || draft.workflowHold?.isValid == false
+  }
+
+  private var hasEdits: Bool {
+    saved.map { $0.document != draft } ?? false
+  }
+
   private var statusMessages: some View {
     Group {
-      if !draft.isValid { Text(Store.Failure.invalidMapping.localizedDescription).foregroundStyle(.red) }
+      if invalidMapping { Text(Store.Failure.invalidMapping.localizedDescription).foregroundStyle(.red) }
       if changedOnDisk { Text("Remaps changed on disk. Reload to discard this draft.").foregroundStyle(.red) }
-      if !dualRoleRulesAreValid {
-        Text(dualRoleRuleValidationMessage).foregroundStyle(.red)
-      }
+      if !draft.dualRoleRulesAreValid { Text(dualRoleRuleValidationMessage).foregroundStyle(.red) }
       if let error = loadError ?? saveError { Text(error).foregroundStyle(.red) }
     }
   }
 
-  private var saveControls: some View {
-    HStack {
-      Button("Reload from Disk") { reload(discardDraft: true) }
-      Spacer()
-      Button("Save") { save() }
-        .disabled(
-          saved == nil || loadError != nil || changedOnDisk || !hasEdits || !draft.isValid || workflowHold?
-            .isValid == false || !dualRoleRulesAreValid || destination != nil,
-        )
-    }
-  }
-
-  private var dualRoleRulesAreValid: Bool {
-    Document(mapping: hasMappingDraft ? draft : nil, workflowHold: workflowHold, dualRoleRules: dualRoleRules)
-      .dualRoleRulesAreValid && dualRoleRules.allSatisfy(\.isValid)
-  }
-
   private var dualRoleRuleValidationMessage: String {
-    if !dualRoleRules.allSatisfy(\.isValid) {
+    if draft.dualRoleRules?.allSatisfy(\.isValid) == false {
       return "Each rule needs a non-modifier tap key and a hold threshold from 1–2000 ms."
     }
-    return "Physical key source keys must be unique and cannot overlap an enabled Escape or Tab remap."
+    return "Physical key source keys must be unique and cannot overlap a reserved remap source."
   }
 
-  private var details: some View {
-    Section("Selected key") {
-      Text(name(for: selectedKey)).font(.headline)
-      if selectedKey == draft.source?.keyCode, hasMappingDraft {
-        Text("Tap → \(name(for: draft.tapKeyCode)). Hold → \(holdName).")
-        PhysicalKeyRecorder(keyCode: draft.tapKeyCode, layout: layout, title: "Tap output key") {
-          draft.tapKeyCode = $0
-        }
-        if !hasSupportedKeys {
-          Text("The Service won’t apply this mapping.").foregroundStyle(.secondary)
-        }
-        Toggle("Enable this mapping", isOn: $draft.isEnabled)
-          .disabled(!hasSupportedKeys && !draft.isEnabled)
-        if let window = Binding($draft.tapMilliseconds) {
-          TextField("Tap window (ms)", value: window, format: .number)
-          Text(
-            """
-            v3 schedules Control 10 ms before this window ends. Once Control is delivered, releasing Escape will not \
-            also tap. The declared hold value (\(draft.holdMilliseconds) ms) is preserved.
-            """,
+  private var saveControls: some View {
+    Section {
+      Text("Save your changes, then enable Remapping in the Service menu.")
+        .foregroundStyle(.secondary)
+      HStack {
+        Button("Reload from Disk") { reload(discardDraft: true) }
+        Spacer()
+        Button("Save") { save() }
+          .disabled(
+            loadError != nil || changedOnDisk || !hasEdits || invalidMapping
+              || !draft.dualRoleRulesAreValid || destination != nil,
           )
-        } else {
-          TextField("Hold threshold (ms)", value: $draft.holdMilliseconds, format: .number)
-        }
-        if hasSupportedKeys, draft.tapMilliseconds == nil {
-          Text(
-            """
-            Release before the threshold to tap. Pressing another key starts the hold immediately. v3 used separate \
-            tap and hold timings.
-            """,
-          )
-          .foregroundStyle(.secondary)
-          Button("Use v3 Escape Timings and Source Flags") {
-            let enabled = draft.isEnabled
-            draft = Self.escapePreset
-            draft.isEnabled = enabled
-          }
-        }
-        if case .modifier = draft.source, draft.holdModifier != nil {
-          Button("Keep source modifier on hold") { draft.holdModifier = nil }
-        }
-      } else {
-        Text("Not remapped.")
-        if source(for: selectedKey) != nil, hasMappingDraft {
-          Text("Setting a mapping here replaces the current draft rule.").foregroundStyle(.secondary)
-        }
-      }
-      if selectedKey == UInt16(kVK_CapsLock) {
-        Text("If macOS maps Caps Lock to Escape, select Escape here.")
-        Button("Select Escape") { selectedKey = Source.escape.keyCode }
-      }
-      if source(for: selectedKey) != nil {
-        HStack {
-          Button("Set Tap…") { destination = .tap }
-          Button("Set Hold…") { destination = .hold }
-        }
-      } else if selectedKey != UInt16(kVK_CapsLock) {
-        Text("This key is not a supported remap source.").foregroundStyle(.secondary)
       }
     }
   }
 
-  private var hasEdits: Bool {
-    (hasMappingDraft ? draft : nil) != saved?.document.mapping || workflowHold != saved?.document.workflowHold
-      || dualRoleRules != (saved?.document.dualRoleRules ?? [])
+  private func name(for code: UInt16) -> String {
+    ModifierKeyboardDiagram.accessibleName(for: code, layout: layout)
   }
-
-  private var hasSupportedKeys: Bool {
-    draft.source == Self.escapePreset.source && draft.tapKeyCode == Self.escapePreset.tapKeyCode
-      && draft.resolvedHoldModifier == Self.escapePreset.resolvedHoldModifier
-  }
-
-  private var holdName: String {
-    draft.resolvedHoldModifier.map { name(for: $0.keyCode) } ?? "Choose a modifier"
-  }
-
-  private var remapLegend: String {
-    let tap = ModifierKeyboardDiagram.legend(for: draft.tapKeyCode, layout: layout)
-    let hold = draft.resolvedHoldModifier.map { ModifierKeyboardDiagram.legend(for: $0.keyCode, layout: layout) } ?? "?"
-    return "\(tap) / \(hold)"
-  }
-
-  private func name(for code: UInt16) -> String { ModifierKeyboardDiagram.accessibleName(for: code, layout: layout) }
 }
 
 extension ModifierRemappingEditor {
   private func refreshKeyboard() {
     detectedGeometry = Geometry.current()
-    layout = try? KeyCodeSystem.Layout.current()
+    layout = (try? KeyCodeSystem.Layout.current()) ?? (try? .init(inputSourceID: "com.apple.keylayout.US"))
   }
 
   private func observe() async {
@@ -297,22 +295,20 @@ extension ModifierRemappingEditor {
     do {
       let snapshot = try Store.load(from: url)
       loadError = nil
-      if snapshot != saved || discardDraft {
-        if saved != nil, hasEdits, !discardDraft {
-          changedOnDisk = true
-        } else {
-          saved = snapshot
-          draft = snapshot.document.mapping ?? Self.escapePreset
-          hasMappingDraft = snapshot.document.mapping != nil
-          workflowHold = snapshot.document.workflowHold
-          dualRoleRules = snapshot.document.dualRoleRules ?? []
-          selectedKey = draft.source?.keyCode ?? Source.escape.keyCode
-          destination = nil
-          changedOnDisk = false
-          saveError = nil
-        }
-      } else {
+      if snapshot == saved, !discardDraft {
         changedOnDisk = false
+      } else if hasEdits, !discardDraft {
+        changedOnDisk = true
+      } else {
+        if saved == nil {
+          selectedKey = snapshot.document.mapping?.source?.keyCode ?? Self.escape
+        }
+        saved = snapshot
+        draft = snapshot.document
+        inspectEscapeMapping = false
+        destination = nil
+        changedOnDisk = false
+        saveError = nil
       }
     } catch {
       loadError = error.localizedDescription
@@ -323,15 +319,7 @@ extension ModifierRemappingEditor {
     guard let saved, !changedOnDisk, loadError == nil else { return }
 
     do {
-      self.saved = try Store.save(
-        Document(
-          mapping: hasMappingDraft ? draft : nil,
-          workflowHold: workflowHold,
-          dualRoleRules: dualRoleRules.isEmpty ? nil : dualRoleRules,
-        ),
-        replacing: saved,
-        at: url,
-      )
+      self.saved = try Store.save(draft, replacing: saved, at: url)
       saveError = nil
     } catch {
       saveError = error.localizedDescription
@@ -342,14 +330,14 @@ extension ModifierRemappingEditor {
     Modifier.allCases.first { $0.keyCode == code }
   }
 
-  private func source(for code: UInt16) -> Source? {
-    code == Source.escape.keyCode ? .escape : modifier(for: code).map(Source.modifier)
+  private func canChooseTap(_ code: UInt16) -> Bool {
+    code < 128 && modifier(for: code) == nil && code != UInt16(kVK_CapsLock) && code != UInt16(kVK_Function)
   }
 
   private func canChoose(_ code: UInt16) -> Bool {
     switch destination {
     case .hold: modifier(for: code) != nil
-    case .tap: modifier(for: code) == nil && code != UInt16(kVK_CapsLock) && code != UInt16(kVK_Function)
+    case .tap: canChooseTap(code)
     case nil: true
     }
   }
@@ -357,30 +345,15 @@ extension ModifierRemappingEditor {
   private func selectKey(_ code: UInt16) {
     guard let destination else {
       selectedKey = code
+      inspectEscapeMapping = false
       return
     }
-    guard let source = source(for: selectedKey), canChoose(code) else { return }
+    guard draft.mapping?.source?.keyCode == selectedKey, canChoose(code) else { return }
 
-    if draft.source != source {
-      switch source {
-      case .escape:
-        draft = Self.escapePreset
-      case let .modifier(modifier):
-        draft = Document.Mapping(
-          isEnabled: false,
-          modifier: modifier,
-          tapKeyCode: Source.escape.keyCode,
-          holdMilliseconds: 200,
-        )
-      case .keyCode:
-        return
-      }
-    }
     switch destination {
-    case .tap: draft.tapKeyCode = code
-    case .hold: draft.holdModifier = modifier(for: code)
+    case .tap: draft.mapping?.tapKeyCode = code
+    case .hold: draft.mapping?.holdModifier = modifier(for: code)
     }
-    hasMappingDraft = true
     self.destination = nil
   }
 }

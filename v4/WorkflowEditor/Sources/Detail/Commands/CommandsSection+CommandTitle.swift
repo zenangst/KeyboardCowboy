@@ -8,7 +8,7 @@ extension DetailSplit {
 
     var content: some View {
       VStack(alignment: .leading, spacing: \.compact) {
-        Text(command.name).font(.subheadline.weight(.medium))
+        Text(command.editorDisplayName).font(.subheadline.weight(.medium))
         if command.hasConflictingIdentity {
           Text("Conflicting command IDs. This workflow cannot run until repaired.")
             .font(.caption)

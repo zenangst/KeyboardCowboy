@@ -10,7 +10,7 @@ extension DetailSplit.CommandDetails {
     } else if let playback = command.layoutPlayback {
       let keys = playback.keys
         .map { key in
-          (key.modifiers.map(\.rawValue) + [key.label]).joined(separator: " + ")
+          (key.modifiers.map(LegacyShortcutSummary.modifierName) + [key.label]).joined(separator: " + ")
         }
         .joined(separator: ", ")
       Text("Send Keystrokes Using Current Layout: \(keys)")

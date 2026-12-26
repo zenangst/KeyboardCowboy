@@ -2,11 +2,25 @@ import Configuration
 import SwiftUI
 
 extension DetailSplit.CommandsSection {
+  func shellApproval(
+    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft?,
+  ) -> some View {
+    ShellReviewButton(
+      revision: revision, command: command, isReviewable: canReview(command),
+      isActive: command.isEffectivelyEnabled && configuration.selectedWorkflow?.isEnabled == true &&
+        configuration.selectedGroup?.isEnabled == true,
+    ) {
+      if let revision { reviewPermissions(revision, commandID: command.id) }
+    }
+    .disabled(draft != nil || isSaving)
+  }
+
   @ViewBuilder
   func commandEdits(
     _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft, canReorder: Bool,
   ) -> some View {
-    if canReview(command) {
+    if canReview(command),
+       configuration.shellReviewDraft(revision, commandID: command.id, includeKeyboardDetails: false) != nil {
       Button("Manage Permissions…") { reviewPermissions(revision, commandID: command.id) }
     }
     if case .unsupported = command.content, let shell = command.editableLiteralInlineShell {
@@ -30,7 +44,7 @@ extension DetailSplit.CommandsSection {
     }
     .disabled(Self.hasStandaloneButton(commands) || command.editableUIElementButton != nil)
     Button("Remove Command…", role: .destructive) {
-      removal = Removal(revision: revision, commandID: command.id, name: command.name)
+      removal = Removal(revision: revision, commandID: command.id, name: command.editorDisplayName)
     }
   }
 
@@ -42,21 +56,15 @@ extension DetailSplit.CommandsSection {
         editButton(for: command, action: action)
           .buttonStyle(EditorButtonStyle(toolbar: true))
       }
-      if canReview(command), command.isEffectivelyEnabled, configuration.selectedWorkflow?.isEnabled == true {
-        ShellReviewButton(revision: revision, command: command, isPresented: showingShellReview) {
-          reviewPermissions(revision, commandID: command.id)
-        }
-        .disabled(draft != nil || isSaving)
-      }
       Menu {
         commandEdits(command, revision: revision, canReorder: canReorder)
       } label: {
-        Label("Actions for \(command.name)", systemImage: "ellipsis")
+        Label("Actions for \(command.editorDisplayName)", systemImage: "ellipsis")
           .labelStyle(.iconOnly)
       }
       .buttonStyle(EditorButtonStyle(toolbar: true))
-      .accessibilityLabel("Actions for \(command.name)")
-      .help("Actions for \(command.name)")
+      .accessibilityLabel("Actions for \(command.editorDisplayName)")
+      .help("Actions for \(command.editorDisplayName)")
       .focused($keyboardFocus, equals: .actions(command.id))
       .disabled(draft != nil || isSaving)
     }

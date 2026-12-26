@@ -8,11 +8,12 @@ struct WorkflowIconStack: View {
   let commands: [ConfigurationDocument.CommandRow]
 
   var content: some View {
-    let layers = commands.prefix(3)
+    let enabledCommands = commands.filter(\.isEffectivelyEnabled)
+    let layers = enabledCommands.prefix(3)
     let side = brand.commandIconSize
     let step = brand.spacing.small
     ZStack(alignment: .top) {
-      if commands.isEmpty {
+      if enabledCommands.isEmpty {
         Image(systemName: "app.dashed").foregroundStyle(.secondary)
       }
       // Layer positions stay distinct even for imported commands with conflicting IDs.

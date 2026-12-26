@@ -55,10 +55,14 @@ public extension ConfigurationFile {
 
       command.source = .path(source)
     }
+    let rePin = schemaVersion == 1 && row.pinnedShell?.shellExecution == .shell &&
+      (workflow.importedKeyboardRoute != nil || workflow.hasSingleLegacyChord)
+    let digest = rePin
+      ? ConfigurationDocument.CommandRow.scriptDigest(command) : row.keyboardScriptDigest
     try editWorkflow(at: address) {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: row.isEnabled, kind: row.kind, content: .script(command),
-        legacyPayload: row.legacyPayload, inlineShellRevision: UUID(), keyboardScriptDigest: row.keyboardScriptDigest,
+        legacyPayload: row.legacyPayload, inlineShellRevision: UUID(), keyboardScriptDigest: digest,
       )
     }
   }

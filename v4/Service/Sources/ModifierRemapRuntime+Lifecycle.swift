@@ -59,8 +59,8 @@ extension ModifierRemapRuntime {
     }
   }
 
-  func installDualRoleRules(_ rules: [ModifierRemapping.Rule]) throws {
-    let cleanup = multiInput.install(rules)
+  func installDualRoleRules(_ rules: [ModifierRemapping.Rule], typingProtectionEnabled: Bool = false) throws {
+    let cleanup = multiInput.install(rules, typingProtectionEnabled: typingProtectionEnabled)
     if !cleanup.isEmpty { try sendMulti(cleanup) }
     multiTimer?.cancel()
     multiTimer = nil
@@ -226,6 +226,7 @@ extension ModifierRemapRuntime {
   }
 
   func stopTap() {
+    multiInput.cancelTypingStreak()
     multiTimer?.cancel()
     multiTimer = nil
     do {

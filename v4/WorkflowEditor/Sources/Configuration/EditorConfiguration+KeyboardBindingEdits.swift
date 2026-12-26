@@ -29,8 +29,13 @@ extension EditorConfiguration {
       }
       return
     }
+    let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current()
     try await saveWorkflow(draft) { file in
-      try file.clearKeyboardShortcut(at: draft.address)
+      if let layout {
+        try file.clearKeyboardShortcut(at: draft.address, layout: layout)
+      } else {
+        try file.clearKeyboardShortcut(at: draft.address)
+      }
     }
   }
 

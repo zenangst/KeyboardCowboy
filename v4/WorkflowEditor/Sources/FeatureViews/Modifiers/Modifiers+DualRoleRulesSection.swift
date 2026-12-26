@@ -1,4 +1,3 @@
-import Carbon
 import KeyCodeSystem
 import ModifierRemappingFeature
 import SwiftUI
@@ -8,48 +7,48 @@ struct DualRoleRulesSection: View {
   private typealias Modifier = ModifierRemapping.Modifier
 
   @Binding private var rules: [Rule]
+  @Binding private var selectedKey: UInt16
+  @State private var rejectedSource: UInt16?
   let layout: KeyCodeSystem.Layout?
+  let reservedSources: Set<UInt16>
 
-  init(rules: Binding<[ModifierRemapping.Document.DualRoleRule]>, layout: KeyCodeSystem.Layout?) {
+  init(
+    rules: Binding<[ModifierRemapping.Document.DualRoleRule]>,
+    selectedKey: Binding<UInt16>,
+    layout: KeyCodeSystem.Layout?,
+    reservedSources: Set<UInt16>,
+  ) {
     _rules = rules
+    _selectedKey = selectedKey
     self.layout = layout
+    self.reservedSources = reservedSources
   }
 
   var body: some View {
-    Section("Physical key remaps") {
-      ForEach(Array(rules.enumerated()), id: \.element.sourceKeyCode) { item in
-        let (index, rule) = item
-        VStack(alignment: .leading, spacing: 8) {
-          Toggle("Enable \(name(for: rule.sourceKeyCode))", isOn: binding(at: index, keyPath: \.isEnabled))
-          PhysicalKeyRecorder(keyCode: rule.sourceKeyCode, layout: layout, title: "Source key") { code in
-            updateRule(at: index) { $0.sourceKeyCode = code }
-          }
-          PhysicalKeyRecorder(keyCode: rule.tapKeyCode, layout: layout, title: "Tap output key") { code in
-            updateRule(at: index) { $0.tapKeyCode = code }
-          }
-          Picker("Hold modifier", selection: binding(at: index, keyPath: \.holdModifier)) {
-            ForEach(Modifier.allCases, id: \.self) { modifier in
-              Text(name(for: modifier.keyCode)).tag(modifier)
-            }
-          }
-          TextField("Hold threshold (ms)", value: binding(at: index, keyPath: \.holdMilliseconds), format: .number)
-          Button("Remove Rule", role: .destructive) { rules.remove(at: index) }
+    if let index = rules.firstIndex(where: { $0.sourceKeyCode == selectedKey }) {
+      VStack(alignment: .leading, spacing: 8) {
+        Toggle("Enable this mapping", isOn: binding(at: index, keyPath: \.isEnabled))
+        PhysicalKeyRecorder(keyCode: selectedKey, layout: layout, title: "Source key") { code in
+          recordSource(code, at: index)
         }
-        .padding(.vertical, 4)
+        if let rejectedSource {
+          Text("\(name(for: rejectedSource)) is reserved or already has a mapping.")
+            .foregroundStyle(.red)
+        }
+        PhysicalKeyRecorder(keyCode: rules[index].tapKeyCode, layout: layout, title: "Tap output key") { code in
+          rules[index].tapKeyCode = code
+        }
+        Picker("Hold modifier", selection: binding(at: index, keyPath: \.holdModifier)) {
+          ForEach(Modifier.allCases, id: \.self) { modifier in
+            Text(name(for: modifier.keyCode)).tag(modifier)
+          }
+        }
+        TextField("Hold threshold (ms)", value: binding(at: index, keyPath: \.holdMilliseconds), format: .number)
+        Button("Remove Mapping", role: .destructive) {
+          rules.remove(at: index)
+        }
       }
-      Button("Add Physical Key Rule") {
-        guard let source = availableSourceCode else { return }
-
-        rules.append(
-          .init(
-            sourceKeyCode: source,
-            tapKeyCode: source,
-            holdModifier: rules.isEmpty ? .leftControl : .function,
-            holdMilliseconds: 200,
-          ),
-        )
-      }
-      .disabled(availableSourceCode == nil)
+      .onChange(of: selectedKey) { rejectedSource = nil }
     }
   }
 
@@ -63,18 +62,21 @@ struct DualRoleRulesSection: View {
     )
   }
 
-  private func updateRule(at index: Int, _ update: (inout Rule) -> Void) {
-    update(&rules[index])
+  private func recordSource(_ code: UInt16, at index: Int) {
+    guard code != selectedKey else {
+      rejectedSource = nil
+      return
+    }
+    guard code < 128, !reservedSources.contains(code), !rules.contains(where: { $0.sourceKeyCode == code }) else {
+      rejectedSource = code
+      return
+    }
+
+    rules[index].sourceKeyCode = code
+    selectedKey = code
   }
 
   private func name(for code: UInt16) -> String {
     ModifierKeyboardDiagram.accessibleName(for: code, layout: layout)
-  }
-
-  private var availableSourceCode: UInt16? {
-    let choices = [UInt16(kVK_ANSI_A), UInt16(kVK_ANSI_S), UInt16(kVK_ANSI_D), UInt16(kVK_ANSI_F)]
-      + KeyCodeSystem.KeyboardGeometry.ansi.keys.map(\.id)
-    let used = Set(rules.map(\.sourceKeyCode))
-    return choices.first { !used.contains($0) }
   }
 }

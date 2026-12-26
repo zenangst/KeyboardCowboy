@@ -28,6 +28,7 @@ final class EditorConfiguration {
   private(set) var selectedWorkflowIDs: Set<String> = []
   private(set) var reloadError: String?
   private(set) var isRunningWorkflow = false
+  var commandApprovalRevision = 0
   private struct RunStatus {
     let address: ConfigurationWriter.WorkflowAddress
     let source: Data
@@ -105,8 +106,10 @@ extension EditorConfiguration {
     return document
   }
 
-  func keyboardShortcutStatus(for workflow: ConfigurationDocument.Workflow) -> ShortcutStatus? {
-    if workflow.editableBindingChords != nil {
+  func keyboardShortcutStatus(
+    for workflow: ConfigurationDocument.Workflow, hasSavedEditableChord: Bool = false,
+  ) -> ShortcutStatus? {
+    if hasSavedEditableChord || workflow.editableBindingChords != nil {
       return document?.file?.requiresActivationReview == true ? .pendingReview : nil
     }
     if workflow.keyboardModeActivation != nil || workflow.keyboardActivation?.modeID != nil {

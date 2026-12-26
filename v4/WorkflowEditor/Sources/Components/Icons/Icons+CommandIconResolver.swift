@@ -68,12 +68,22 @@ struct CommandIconResolver {
     return Image(nsImage: icon)
   }
 
-  private func application(_ identifier: String) -> Image {
+  static func applicationIcon(forBundleIdentifier identifier: String) -> Image? {
     guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
-      return artwork("GenericApp")
+      return nil
     }
 
     return CommandIconArtwork.shared.image(for: "app:\(url.path)") { NSWorkspace.shared.icon(forFile: url.path) }
+  }
+
+  static func groupApplicationIcon(for rule: ConfigurationFile.GroupApplicationRule?) -> Image? {
+    guard case let .allow(bundleIdentifiers)? = rule else { return nil }
+
+    return bundleIdentifiers.lazy.compactMap(applicationIcon(forBundleIdentifier:)).first
+  }
+
+  private func application(_ identifier: String) -> Image {
+    Self.applicationIcon(forBundleIdentifier: identifier) ?? artwork("GenericApp")
   }
 
   private func fileIcon(_ type: UTType) -> Image {

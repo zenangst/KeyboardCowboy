@@ -138,6 +138,78 @@ extension InlineShellApprovalTests {
     #expect(InlineShellApproval.approvedSource(for: revertedReview, at: fixture.location) == nil)
   }
 
+  @MainActor @Test func `shell-only single chord is editable without activating or rewriting consent`() async throws {
+    let fixture = try Fixture()
+    let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"l","modifiers":["@","fn"]}]}}"#
+    let (_, imported) = try await fixture.previewLegacy(trigger: trigger)
+    let document = try ConfigurationWriter.saveImport(imported, at: fixture.location, approveAll: true)
+    let review = try #require(InlineShellApproval.keyboardReview(
+      in: document, at: fixture.location, workflow: Fixture.address, commandID: "first",
+    ))
+    try InlineShellApproval.approve(review, at: fixture.location)
+    let store = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    let grant = try Data(contentsOf: store)
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let file = try #require(document.file)
+
+    try file.checkKeyboardShortcutEligibility(at: Fixture.address, layout: layout)
+    let chord = try #require(file.editableKeyboardShortcutChord(at: Fixture.address, layout: layout))
+    let unchanged = try await ConfigurationWriter.prepareEdit(in: document) {
+      try $0.setKeyboardShortcut(
+        at: Fixture.address, keyCode: chord.keyCode, modifiers: chord.modifiers, layout: layout,
+      )
+    }
+    #expect(unchanged.document.source == document.source)
+    #expect(InlineShellApproval.approvedSource(for: review, at: fixture.location) == review.source)
+    #expect(try Data(contentsOf: store) == grant)
+
+    let replacement = try #require(layout.triggerKeyCode(for: "k", matchDisplayValue: false))
+    let changed = try await ConfigurationWriter.prepareEdit(in: document) {
+      try $0.setKeyboardShortcut(
+        at: Fixture.address, keyCode: UInt16(replacement), modifiers: chord.modifiers, layout: layout,
+      )
+    }
+    #expect(changed.document.file?.requiresActivationReview == true)
+    #expect(try changed.document.file?.workflow(at: Fixture.address).importedKeyboardRoute == nil)
+    try ConfigurationWriter.save(changed, at: fixture.location)
+    let reopened = try ConfigurationReader.load(from: fixture.location.url)
+    let changedChord = try #require(reopened.file?.editableKeyboardShortcutChord(
+      at: Fixture.address, layout: layout,
+    ))
+    #expect(changedChord.keyCode == UInt16(replacement))
+    #expect(reopened.file?.requiresActivationReview == true)
+    #expect(try Data(contentsOf: store) == grant)
+    try await verifyRevertedKeyboardReview(from: reopened, original: review, fixture: fixture, layout: layout)
+
+    let cleared = try await ConfigurationWriter.prepareEdit(in: reopened) {
+      try $0.clearKeyboardShortcut(at: Fixture.address, layout: layout)
+    }
+    #expect(cleared.document.file?.requiresActivationReview == true)
+    try ConfigurationWriter.save(cleared, at: fixture.location)
+    let clearedAgain = try ConfigurationReader.load(from: fixture.location.url)
+    #expect(clearedAgain.file?.requiresActivationReview == true)
+    #expect(clearedAgain.file?.editableKeyboardShortcutChord(at: Fixture.address, layout: layout) == nil)
+    #expect(try Data(contentsOf: store) == grant)
+  }
+
+  @MainActor private func verifyRevertedKeyboardReview(
+    from snapshot: ConfigurationDocument, original: InlineShellApproval.Review,
+    fixture: Fixture, layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) async throws {
+    let key = try #require(original.binding?.keys.first)
+    let address = Fixture.address
+    let reverted = try await ConfigurationWriter.prepareEdit(in: snapshot) {
+      try $0.setKeyboardShortcut(at: address, keyCode: key.code, modifiers: [.command, .function], layout: layout)
+    }
+    let preview = try await ConfigurationWriter.prepareActivationApproval(in: reverted.document)
+    let review = try #require(InlineShellApproval.keyboardReview(
+      in: preview.document, at: fixture.location, workflow: address, commandID: original.commandID,
+    ))
+    #expect(review.binding == original.binding)
+    #expect(review.grant.nonce != original.grant.nonce)
+    #expect(review.grant.fingerprint != original.grant.fingerprint)
+  }
+
   @MainActor
   @Test(arguments: [(1, false), (1, true), (2, false), (3, false)])
   func `saved shell trigger shapes preserve source and ordered non-repeating sequences are reviewable`(

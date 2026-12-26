@@ -218,8 +218,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
 
   private func resolveUnreservedShells(_ root: KeyboardTriggers.Signature, family: [Claim]) {
     guard workspaceRootFlags[root.keyCode] == nil,
-          family.count == 1 || !family.contains(where: \.preferred),
           family.allSatisfy({ $0.unconditional && $0.hasExactScope }) else { return }
+
+    if family.count > 1, family.contains(where: \.preferred) {
+      if family.allSatisfy({ $0.path == [root] }) {
+        resolveExactShells(root, family: family, retainedGlobalOnly: true)
+      }
+      return
+    }
 
     if !family.allSatisfy({ $0.path == [root] }) {
       // Only an isolated family of explicit, non-repeating shell pairs can own a prefix.
@@ -240,13 +246,17 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     resolveExactShells(root, family: family)
   }
 
-  private func resolveExactShells(_ root: KeyboardTriggers.Signature, family: [Claim]) {
+  private func resolveExactShells(
+    _ root: KeyboardTriggers.Signature, family: [Claim], retainedGlobalOnly: Bool = false,
+  ) {
     // v3 writes exact entries in saved order and tries the app entry before global.
     // An unsupported or unapproved winner still reserves its scope.
     let scopes = Dictionary(grouping: family, by: \.bundle)
     var winningBundles: [String: (route: ImportedKeyboardRoute, bundles: [String])] = [:]
     for (bundle, peers) in scopes {
       guard let winner = peers.last, var route = winner.route else { continue }
+
+      if retainedGlobalOnly, bundle != nil || !winner.literalShell || winner.marker == nil { continue }
 
       let continuations = winner.literalShell ? complexContinuationScopes[root, default: []] : continuationScopes[
         root,
@@ -261,10 +271,11 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
 
         winningBundles[winner.id, default: (route, [])].bundles.append(bundle)
       } else {
-        guard peers.allSatisfy(\.eligibleScope),
-              !family.contains(where: { $0.marker?.allowedBundles.isEmpty == true }) else { continue }
+        guard peers.allSatisfy(\.eligibleScope) else { continue }
 
         excludeShellScopes(&route, scopes: scopes, continuations: continuations, root: root, winner: winner)
+        guard globalMarkers(in: family, allow: winner, route: route) else { continue }
+
         result[winner.id] = route
       }
     }
@@ -276,6 +287,18 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
         additionalBundleIdentifiers: Array(sorted.dropFirst()),
         guardedPrecedingKeys: entry.route.guardedPrecedingKeys,
       )
+    }
+  }
+
+  private func globalMarkers(in family: [Claim], allow winner: Claim, route: ImportedKeyboardRoute) -> Bool {
+    family.allSatisfy { claim in
+      guard let marker = claim.marker, marker.allowedBundles.isEmpty else { return true }
+
+      // A replacement script can ask for review only within its own retained shortcut's coverage.
+      return claim.id == winner.id && winner.literalShell && marker.keys == route.keys &&
+        marker.allowedBundles == route.allowedBundles &&
+        Set(marker.excludedBundleIdentifiers ?? []) == Set(route.excludedBundleIdentifiers ?? []) &&
+        marker.scopedScriptPrefixes == route.scopedScriptPrefixes
     }
   }
 

@@ -16,6 +16,9 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
     let shortcut = isShortcut(isolated, reservedLeaf: reservedLeaf)
     let validPhysicalPath = (shortcuts.count > 2 || shortcuts.allSatisfy { !$0.modifiers.isEmpty }) &&
       signatures.allSatisfy { $0.keyCode <= 50 }
+    let selectedRow = applicationScript.flatMap { sequence in
+      workflow.commands.first { $0.id == sequence.script.meta.id }
+    } ?? workflow.commands.first
     guard !owner.file.requiresActivationReview, source.keyboardOnly,
           compiled || shortcut || inheritedLeaf || timedShell || scopedPair ||
           explicitOnce && (shortcuts.count <= 2 || !group.hasApplicationScope),
@@ -29,11 +32,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           .reviewedOriginalKeyCode == nil,
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
-          let row = applicationScript.flatMap({ sequence in
-            workflow.commands.first { $0.id == sequence.script.meta.id }
-          }) ?? workflow.commands.first, row.isEffectivelyEnabled,
-          shortcut || compiled || row.legacyPayload != nil ||
-          (row.keyboardScriptDigest != nil && (row.nativeShell != nil || row.originalInlineAppleScript != nil)),
+          let row = selectedRow, row.isEffectivelyEnabled,
+          shortcut || compiled || row.hasShellClaimEvidence,
           compiled || shortcut ||
           (shortcuts.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: owner.layout) != nil) ||
           (workflow.commands
@@ -119,5 +119,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
 
   private var explicitOnce: Bool {
     options?.present == [.allowRepeat] && options?.validRepeat == true && options?.allowRepeat == false
+  }
+}
+
+private extension ConfigurationDocument.CommandRow {
+  var hasShellClaimEvidence: Bool {
+    if legacyPayload != nil || pinnedShell != nil { return true }
+    guard let keyboardScriptDigest, let script = originalInlineAppleScript else { return false }
+
+    return keyboardScriptDigest == Self.scriptDigest(script)
   }
 }

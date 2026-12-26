@@ -14,10 +14,12 @@ struct MultiModifierRemapInput {
   private(set) var session = ModifierRemapping.MultiSession(rules: [])
   private(set) var delivery = ModifierRemapping.OutputDelivery()
   private(set) var flags: CGEventFlags = []
+  private(set) var typingProtectionEnabled = false
+  private var typingProtection = TypingProtection()
   private var ownedSources: Set<UInt16> = []
   private var discardedReleases: Set<UInt16> = []
   private var claimedShortcutSources: Set<UInt16> = []
-  private var forwardedShortcutSources: Set<UInt16> = []
+  private var forwardedSources: Set<UInt16> = []
   private var protectedOutputs: Set<UInt16> = []
   private var holdingSources: Set<UInt16> = []
   private var logicalModifiers: Set<UInt16> = []
@@ -26,13 +28,27 @@ struct MultiModifierRemapInput {
   var isActive: Bool { !session.rules.isEmpty }
   var awaitsSuppressedRelease: Bool { !discardedReleases.isEmpty }
 
-  mutating func install(_ rules: [ModifierRemapping.Rule]) -> [ModifierRemapping.Event] {
+  mutating func install(
+    _ rules: [ModifierRemapping.Rule], typingProtectionEnabled: Bool = false,
+  ) -> [ModifierRemapping.Event] {
     let safeRules = rules.filter(Self.canInstall)
+    if self.typingProtectionEnabled != typingProtectionEnabled {
+      self.typingProtectionEnabled = typingProtectionEnabled
+      cancelTypingStreak()
+    }
     guard session.rules != safeRules else { return [] }
 
     let cleanup = reset()
     session = .init(rules: safeRules)
     return cleanup
+  }
+
+  mutating func recordTypingKeyDown(at timestamp: UInt64) -> Bool {
+    typingProtection.recordDown(at: timestamp)
+  }
+
+  mutating func cancelTypingStreak() {
+    typingProtection = .init()
   }
 
   static func canInstall(_ rule: ModifierRemapping.Rule) -> Bool {
@@ -47,10 +63,7 @@ struct MultiModifierRemapInput {
     bypassDualRoleSource: Bool = false, forwardBypassedSource: Bool = false,
   ) -> ModifierRemapping.Decision {
     self.flags = flags
-    if discardedReleases.contains(code) {
-      if type == .keyUp { discardedReleases.remove(code) }
-      return .init(forwardsInput: false)
-    }
+    if consumeDiscardedEdge(code, type: type, isRepeat: isRepeat) { return .init(forwardsInput: false) }
     let phase: ModifierRemapping.Event.Phase
     switch type {
     case .keyDown: phase = isRepeat ? .repeated : .down
@@ -62,10 +75,10 @@ struct MultiModifierRemapInput {
     let wasOwned = ownedSources.contains(code)
     let decision = session.receive(.init(keyCode: code, phase: phase), at: time)
     holdingSources.formUnion(matured)
-    if bypassDualRoleSource, phase == .down, !decision.forwardsInput {
+    if bypassDualRoleSource, phase == .down, !wasOwned, !decision.forwardsInput {
       _ = session.receive(.init(keyCode: code, phase: .up), at: time)
       if forwardBypassedSource {
-        forwardedShortcutSources.insert(code)
+        forwardedSources.insert(code)
       } else {
         claimedShortcutSources.insert(code)
       }
@@ -77,7 +90,15 @@ struct MultiModifierRemapInput {
       ownedSources.remove(code)
       holdingSources.remove(code)
     }
-    return wasOwned && phase == .up ? .init(output: decision.output, forwardsInput: false) : decision
+    return wasOwned && phase != .down ? .init(output: decision.output, forwardsInput: false) : decision
+  }
+
+  mutating func consumeDiscardedEdge(_ code: UInt16, type: CGEventType, isRepeat: Bool) -> Bool {
+    guard discardedReleases.contains(code) else { return false }
+
+    if type == .keyUp || (type == .keyDown && !isRepeat) { discardedReleases.remove(code) }
+    if type == .keyDown, !isRepeat { return false }
+    return true
   }
 
   mutating func advance(to time: Duration) -> [ModifierRemapping.Event] {
@@ -116,8 +137,8 @@ struct MultiModifierRemapInput {
   private mutating func bypassedSource(
     _ code: UInt16, phase: ModifierRemapping.Event.Phase,
   ) -> ModifierRemapping.Decision? {
-    if forwardedShortcutSources.contains(code) {
-      if phase == .up { forwardedShortcutSources.remove(code) }
+    if forwardedSources.contains(code) {
+      if phase == .up { forwardedSources.remove(code) }
       return .init(forwardsInput: true)
     }
     guard claimedShortcutSources.contains(code) else { return nil }
@@ -131,9 +152,10 @@ struct MultiModifierRemapInput {
   }
 
   mutating func reset() -> [ModifierRemapping.Event] {
+    cancelTypingStreak()
     discardedReleases.formUnion(ownedSources)
     claimedShortcutSources.removeAll()
-    forwardedShortcutSources.removeAll()
+    forwardedSources.removeAll()
     ownedSources.removeAll()
     holdingSources.removeAll()
     return session.reset()

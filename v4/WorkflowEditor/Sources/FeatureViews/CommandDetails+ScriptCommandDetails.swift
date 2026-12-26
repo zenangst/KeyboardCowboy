@@ -3,22 +3,29 @@ import SwiftUI
 
 extension DetailSplit.CommandDetails {
   func commandDetails(_ command: Command.Script) -> some View {
-    let kind: LocalizedStringKey = switch command.kind {
+    VStack(alignment: .leading) {
+      Text(command.kind.editorLabel)
+      switch command.source {
+      case let .inline(script):
+        Text(verbatim: script)
+          .monospaced()
+          .lineLimit(nil)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      case let .path(path):
+        Text("File: \(Text(verbatim: path).monospaced())")
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+extension Command.Script.Kind {
+  var editorLabel: LocalizedStringResource {
+    switch self {
     case .appleScript(variant: .regular): "AppleScript"
     case .appleScript(variant: .jxa): "JavaScript for Automation (JXA)"
     case .shellScript: "Shell Script"
     }
-    let source = switch command.source {
-    case .inline where command.kind == .shellScript: Text("Inline source")
-    case let .inline(script): Text("Inline: \(Text(script).monospaced())")
-    case let .path(path): Text("File: \(Text(path).monospaced())")
-    }
-
-    return VStack {
-      Text(kind)
-      source
-        .lineLimit(2)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

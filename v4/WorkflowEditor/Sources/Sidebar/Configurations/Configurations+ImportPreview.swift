@@ -99,7 +99,9 @@ extension SidebarSplit.ImportLegacyConfiguration {
               ) else { continue }
 
               let location = "\(configuration.name) › \(group.name) › \(workflow.name) › Command \(index + 1)"
-              issues.append(Issue(name: command.name, location: "\(location) › \(command.id)", reason: reason))
+              issues.append(Issue(
+                name: command.editorDisplayName, location: "\(location) › \(command.id)", reason: reason,
+              ))
             }
           }
         }
@@ -125,7 +127,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
               )
               return CommandReview(
                 address: address,
-                commandID: command.id, name: command.name,
+                commandID: command.id, name: command.editorDisplayName,
                 location: "\(configuration.name) › \(group.name) › \(workflow.name)",
                 source: diagnostic.originalSource, status: review?.status, accepted: review?.accepted ?? false,
                 evidence: review?.evidence ?? [],
@@ -162,7 +164,8 @@ extension SidebarSplit.ImportLegacyConfiguration {
             layout: $0,
           )
         } : nil
-        return "Unsupported command: \(command.kind ?? "Unknown")" + (alternative.map { ". \($0)" } ?? "")
+        return EditorCommandKindLabel.unsupportedDescription(for: command.kind) +
+          (alternative.map { ". \($0)" } ?? "")
       case let .shortcut(shortcut) where UUID(uuidString: shortcut.shortcutIdentifier) == nil:
         return "Choose an installed Shortcut to replace this unresolved legacy name."
       case .application, .open:

@@ -1,4 +1,5 @@
 import Configuration
+import KeyCodeSystem
 import SwiftUI
 
 extension DetailSplit {
@@ -31,18 +32,12 @@ extension DetailSplit {
         }
         if let explanation = DetailSplit.unavailableTriggerExplanation(
           for: workflow, applicationRouteID: configuration.document?.file?.applicationActivation()?.workflowID,
+          hasSavedEditableChord: configuration.editableKeyboardShortcutChord(layout: try? .current()) != nil,
         ) {
           Label { Text(explanation) } icon: { Image(systemName: "info.circle") }
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-          DisclosureGroup("Trigger migration report") {
-            LabeledContent("Workflow", value: workflow.name)
-            LabeledContent("Original trigger", value: "Preserved, read-only")
-            LabeledContent("Trigger status", value: "No matching activation")
-            Text("Any separately configured shortcut is independent of the original trigger.")
-              .font(.caption)
-          }
         }
         ShortcutRow(workflow: workflow)
         Divider()

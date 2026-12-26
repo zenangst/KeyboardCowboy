@@ -1,6 +1,8 @@
 import Commands
 
 public extension ConfigurationDocument.CommandRow {
+  var metadataName: String? { content.commandMetadata?.name }
+
   var hasConflictingIdentity: Bool {
     guard let metadata = content.commandMetadata else { return false }
 

@@ -8,16 +8,32 @@ public extension ModifierRemapping {
     public var mapping: Mapping?
     public var workflowHold: WorkflowHold?
     public var dualRoleRules: [DualRoleRule]?
+    public var typingProtectionEnabled: Bool
 
     public init(
       mapping: Mapping? = nil,
       workflowHold: WorkflowHold? = nil,
       dualRoleRules: [DualRoleRule]? = nil,
+      typingProtectionEnabled: Bool = false,
     ) {
       schemaVersion = 1
       self.mapping = mapping
       self.workflowHold = workflowHold
       self.dualRoleRules = dualRoleRules
+      self.typingProtectionEnabled = typingProtectionEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case schemaVersion, mapping, workflowHold, dualRoleRules, typingProtectionEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+      mapping = try container.decodeIfPresent(Mapping.self, forKey: .mapping)
+      workflowHold = try container.decodeIfPresent(WorkflowHold.self, forKey: .workflowHold)
+      dualRoleRules = try container.decodeIfPresent([DualRoleRule].self, forKey: .dualRoleRules)
+      typingProtectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .typingProtectionEnabled) ?? false
     }
 
     /// New configurable rules are opt-in. Missing or empty collections preserve
@@ -266,7 +282,9 @@ public extension ModifierRemapping {
       let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
       let document = try JSONDecoder().decode(Document.self, from: data)
       guard document.schemaVersion == 1 else { throw Failure.unsupportedVersion }
-      guard Set(fields.keys).isSubset(of: ["schemaVersion", "mapping", "workflowHold", "dualRoleRules"])
+      guard Set(fields.keys).isSubset(of: [
+        "schemaVersion", "mapping", "workflowHold", "dualRoleRules", "typingProtectionEnabled",
+      ])
       else { throw Failure.unsupportedFields }
 
       let common: Set = [

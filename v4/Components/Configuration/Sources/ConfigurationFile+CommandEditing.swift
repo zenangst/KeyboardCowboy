@@ -53,11 +53,18 @@ public extension ConfigurationFile {
       throw ConfigurationWriter.SaveError.unsupportedSource
     }
 
+    let content = isEnabled ? row.content.enablingMetadata() : row.content
+    var digest = row.keyboardScriptDigest
+    if schemaVersion == 1, row.pinnedShell != nil,
+       workflow.importedKeyboardRoute != nil || workflow.hasSingleLegacyChord,
+       case let .script(script) = content {
+      digest = ConfigurationDocument.CommandRow.scriptDigest(script)
+    }
     try editWorkflow(at: address) {
       $0.commands[index] = .init(
         id: row.id, name: row.name, isEnabled: isEnabled, kind: row.kind,
-        content: isEnabled ? row.content.enablingMetadata() : row.content, legacyPayload: row.legacyPayload,
-        inlineShellRevision: row.inlineShellRevision, keyboardScriptDigest: row.keyboardScriptDigest,
+        content: content, legacyPayload: row.legacyPayload, inlineShellRevision: row.inlineShellRevision,
+        keyboardScriptDigest: digest,
       )
       if isEnabled, row.legacyPayload == nil, row.inlineShellRevision == nil, row.editableLiteralInlineShell != nil {
         $0.commands[index].inlineShellRevision = UUID()

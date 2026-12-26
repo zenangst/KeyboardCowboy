@@ -2,10 +2,8 @@ import Foundation
 import KeyboardTriggers
 import KeyCodeSystem
 
-private typealias Modifier = ConfigurationDocument.Workflow.KeyboardActivation.Modifier
-
-private extension KeyboardTriggers.Modifier {
-  var family: Modifier? {
+extension KeyboardTriggers.Modifier {
+  var family: ConfigurationDocument.Workflow.KeyboardActivation.Modifier? {
     switch self {
     case .leftCommand, .rightCommand: .command
     case .leftControl, .rightControl: .control
@@ -254,8 +252,10 @@ extension ConfigurationFile {
   }
 }
 
-private extension KeyboardTriggers.Binding.Chord {
-  func sides(for selected: [Modifier]) -> [KeyboardTriggers.Modifier]? {
+extension KeyboardTriggers.Binding.Chord {
+  func sides(
+    for selected: [ConfigurationDocument.Workflow.KeyboardActivation.Modifier],
+  ) -> [KeyboardTriggers.Modifier]? {
     guard !selected.isEmpty else { return nil }
 
     let saved = modifiers ?? []

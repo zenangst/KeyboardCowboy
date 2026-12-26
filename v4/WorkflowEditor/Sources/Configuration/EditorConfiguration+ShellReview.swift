@@ -14,6 +14,8 @@ extension EditorConfiguration {
     let hasNarrowerKeyboardApproval: Bool
     let keyboardRevocationPreview: InlineShellApproval.RevocationPreview?
 
+    var hasManualReview: Bool { review.binding == nil }
+
     var needsReview: Bool {
       keyboardReview != nil ? !isKeyboardApproved : !isManuallyApproved
     }
@@ -23,7 +25,10 @@ extension EditorConfiguration {
     case unconfirmedChange
   }
 
-  func shellReviewDraft(_ revision: RenameDraft, commandID: String) -> ShellReviewDraft? {
+  func shellReviewDraft(
+    _ revision: RenameDraft, commandID: String, includeKeyboardDetails: Bool = true,
+  ) -> ShellReviewDraft? {
+    _ = commandApprovalRevision
     guard !WorkflowEditorMain.isPrivateAcceptance, matches(revision), let location,
           let row = selectedWorkflow?.commands.first(where: { $0.id == commandID })
     else { return nil }
@@ -44,15 +49,15 @@ extension EditorConfiguration {
     if let keyboard, keyboard.compiledAppleScript?.bytes != review.compiledAppleScript?.bytes { return nil }
 
     let approved = keyboard.map { InlineShellApproval.isApproved($0, at: location) } ?? false
-    let narrower = !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
+    let narrower = includeKeyboardDetails && !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
       InlineShellApproval
       .approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
-    let impact = keyboard.flatMap {
+    let impact = includeKeyboardDetails ? keyboard.flatMap {
       InlineShellApproval.keyboardRevocationPreview($0, in: revision.snapshot, at: location)
-    }
+    } : nil
     return ShellReviewDraft(
-      revision: revision, name: row.name, review: review, keyboardReview: keyboard,
-      isManuallyApproved: InlineShellApproval.approvedSource(for: review, at: location) != nil,
+      revision: revision, name: row.editorDisplayName, review: review, keyboardReview: keyboard,
+      isManuallyApproved: review.binding == nil && InlineShellApproval.isApproved(review, at: location),
       isKeyboardApproved: approved, hasNarrowerKeyboardApproval: narrower, keyboardRevocationPreview: impact,
     )
   }
@@ -75,5 +80,7 @@ extension EditorConfiguration {
     }
     let isApproved = InlineShellApproval.isApproved(review, at: location)
     guard isApproved == approve else { throw ShellReviewError.unconfirmedChange }
+
+    commandApprovalRevision &+= 1
   }
 }

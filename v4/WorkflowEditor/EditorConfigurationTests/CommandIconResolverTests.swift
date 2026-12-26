@@ -24,6 +24,16 @@ func `unsupported command artwork preserves archived hints and warning fallback`
   #expect(CommandIconResolver(command: row).unsupportedArtwork == expected)
 }
 
+@MainActor
+@Test func `group application icon uses the first available allowed app only`() {
+  let finder = "com.apple.finder"
+  #expect(CommandIconResolver.groupApplicationIcon(for: .allow(["missing.application", finder])) != nil)
+  #expect(CommandIconResolver.groupApplicationIcon(for: .allow(["missing.application"])) == nil)
+  #expect(CommandIconResolver.groupApplicationIcon(for: .disallow([finder])) == nil)
+  #expect(CommandIconResolver.groupApplicationIcon(for: .all) == nil)
+  #expect(CommandIconResolver.groupApplicationIcon(for: nil) == nil)
+}
+
 @Test func `archived hints never override typed or invalid command content`() {
   for content in [ConfigurationDocument.CommandRow.Content.invalid("Error"), .repeatLastWorkflow(.init())] {
     let row = ConfigurationDocument.CommandRow(

@@ -13,7 +13,7 @@ extension DetailSplit.CommandsSection {
           CommandIcon(command: command)
             .frame(width: brand.commandIconSize, height: brand.commandIconSize)
         }
-        Text(command?.name ?? draft.title).font(.subheadline.weight(.medium))
+        Text(command?.editorDisplayName ?? draft.title).font(.subheadline.weight(.medium))
       }
       if isStale {
         Text("Stale command draft").font(.subheadline.weight(.medium))

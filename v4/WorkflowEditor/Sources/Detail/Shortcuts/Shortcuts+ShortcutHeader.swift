@@ -13,14 +13,16 @@ extension DetailSplit {
     let hasDraft: Bool
     let canClear: Bool
     let canClearSequence: Bool
+    let hasSavedEditableChord: Bool
     let edit: (Bool) -> Void
 
     var content: some View {
       HStack {
         Label("Keyboard Shortcut", systemImage: "keyboard")
         let isTypedBinding = bindingChords != nil
-        let saved = isTypedBinding || workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
-        let status = configuration.keyboardShortcutStatus(for: workflow)
+        let saved = isTypedBinding || hasSavedEditableChord ||
+          workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
+        let status = configuration.keyboardShortcutStatus(for: workflow, hasSavedEditableChord: hasSavedEditableChord)
         if saved || status != nil {
           InfoButton(
             title: "Keyboard shortcut status",
@@ -39,14 +41,14 @@ extension DetailSplit {
               workflow.editableBindingChords == nil ? "Unreviewed Binding" : "Reviewed Binding",
           )
           .foregroundStyle(.secondary)
-        } else if workflow.importedKeyboardRoute != nil || workflow.reviewedOriginalKeyCode != nil {
-          Text("Original v3 Shortcut").foregroundStyle(.secondary)
+        } else if let savedShortcut = LegacyShortcutSummary(workflow: workflow)?.text {
+          Text(savedShortcut).foregroundStyle(.secondary)
         } else {
           Text("None").foregroundStyle(.secondary)
         }
         if !hasDraft, (bindingChords?.count ?? 0) <= 1,
            canClear || configuration.canEditKeyboardShortcut {
-          let title: LocalizedStringKey = if isTypedBinding || canClear || workflow.keyboardActivation != nil {
+          let title: LocalizedStringKey = if saved || canClear {
             "Edit Shortcut…"
           } else if workflow.needsConsumingPeekShortcut {
             "Add Peek Shortcut…"

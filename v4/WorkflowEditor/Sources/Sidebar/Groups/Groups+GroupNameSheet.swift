@@ -49,24 +49,16 @@ extension SidebarSplit {
     var content: some View {
       let isStale = saveConflict || !configuration.matches(draft)
       VStack(alignment: .leading, spacing: \.sectionGap) {
-        HStack {
-          Text(draft.isRename ? "Edit Group" : "Add Group").font(.headline)
-          if draft.isRename {
-            Spacer()
-            Toggle("Enabled", isOn: $isEnabled)
-              .toggleStyle(.switch)
-              .accessibilityLabel("Group enabled")
-          }
+        if !draft.isRename {
+          Text("Add Group").font(.headline)
         }
-        TextField("Group name", text: $name).focused($isNameFocused)
-        if draft.isRename {
-          HStack {
-            Image(systemName: validSymbol ? symbol : "questionmark.square")
-              .foregroundStyle(color)
-              .accessibilityHidden(true)
-            TextField("SF Symbol", text: $symbol)
-            GroupIconPicker(symbol: $symbol)
+        HStack {
+          if draft.isRename {
+            GroupIconPicker(symbol: $symbol, color: $color)
           }
+          TextField("Group name", text: $name).focused($isNameFocused)
+        }
+        if draft.isRename {
           ColorPicker("Color", selection: $color, supportsOpacity: false)
           Picker("Frontmost app rule", selection: $ruleMode) {
             Text("All apps").tag("all")
@@ -119,6 +111,15 @@ extension SidebarSplit {
       .defaultFocus($isNameFocused, true)
       .disabled(isSaving)
       .interactiveDismissDisabled(isSaving)
+      .toolbar {
+        if draft.isRename {
+          ToolbarItem(placement: .primaryAction) {
+            Toggle("Enabled", isOn: $isEnabled)
+              .toggleStyle(.switch)
+              .accessibilityLabel("Group enabled")
+          }
+        }
+      }
     }
 
     private var validName: Bool {

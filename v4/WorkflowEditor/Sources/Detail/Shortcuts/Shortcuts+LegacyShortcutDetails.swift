@@ -22,7 +22,6 @@ extension DetailSplit {
 
     var content: some View {
       VStack(alignment: .leading) {
-        LegacyShortcutOrigin(workflow: workflow)
         if case let .chords(chords) = legacy, let summary = legacy.text {
           EditorChordChain(chords: chords) { keys in
             HStack(spacing: \.small) {
@@ -37,7 +36,9 @@ extension DetailSplit {
             Button("Check Macro Slot…") { previewingMacroSlot = true }
               .sheet(isPresented: $previewingMacroSlot) { MacroSlotCheck(file: file) }
           }
-          if let revision {
+          if revision != nil, let blocker = ShortcutImportControls.importBlocker(for: workflow) {
+            Text(blocker)
+          } else if let revision {
             ShortcutImportControls(
               workflow: workflow, layout: layout,
               previewImport: { previewImport(revision) },

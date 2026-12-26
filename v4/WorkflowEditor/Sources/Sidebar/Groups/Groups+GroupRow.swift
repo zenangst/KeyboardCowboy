@@ -14,16 +14,7 @@ extension SidebarSplit {
     var content: some View {
       HStack {
         HStack {
-          RoundedRectangle(cornerRadius: brand.groupIconSize / 4)
-            .fill(Color(hex: group.color))
-            .overlay {
-              Image(systemName: group.symbol)
-                .resizable()
-                .scaledToFit()
-                .frame(width: brand.groupIconSize * 2 / 3, height: brand.groupIconSize * 2 / 3)
-                .bold()
-            }
-            .frame(width: brand.groupIconSize, height: brand.groupIconSize)
+          groupIcon
 
           Text(group.name)
             .fontWeight(selected ? .semibold : .regular)
@@ -56,6 +47,27 @@ extension SidebarSplit {
       .frame(minHeight: brand.groupRowHeight)
       .padding(.horizontal, \.medium)
       .editorListRow(selected: selected, focused: focused, highlight: Color(hex: group.color))
+    }
+
+    @ViewBuilder
+    private var groupIcon: some View {
+      if let icon = CommandIconResolver.groupApplicationIcon(for: group.applicationRule) {
+        icon
+          .resizable()
+          .scaledToFit()
+          .frame(width: brand.groupIconSize, height: brand.groupIconSize)
+      } else {
+        RoundedRectangle(cornerRadius: brand.groupIconSize / 4)
+          .fill(Color(hex: group.color))
+          .overlay {
+            Image(systemName: group.symbol)
+              .resizable()
+              .scaledToFit()
+              .frame(width: brand.groupIconSize * 2 / 3, height: brand.groupIconSize * 2 / 3)
+              .bold()
+          }
+          .frame(width: brand.groupIconSize, height: brand.groupIconSize)
+      }
     }
   }
 }

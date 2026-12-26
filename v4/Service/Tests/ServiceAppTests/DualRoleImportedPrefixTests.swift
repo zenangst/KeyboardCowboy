@@ -135,7 +135,7 @@ struct DualRoleImportedPrefixTests {
       #expect(try input.functionEdge(tap, down: true)?.type == .flagsChanged, "\(label): physical Fn down")
     } else {
       #expect(try input.edge(tap, kVK_ANSI_W, true) == nil, "\(label): W down should be consumed")
-      try await matureMultiHold(runtime)
+      try matureMultiHold(runtime)
       #expect(runtime.multiInput.holdDeadlines.isEmpty, "dualRoleW hold matured at its monotonic deadline")
       #expect(input.posted.contains {
         $0.keyCode == UInt16(kVK_Function) && $0.type == .flagsChanged && $0.flags.contains(.maskSecondaryFn)
@@ -218,6 +218,7 @@ struct DualRoleImportedPrefixTests {
     _ dualRoleEnabled: Bool,
     functionSource: String,
     runtime: ModifierRemapRuntime,
+    typingProtectionEnabled: Bool = false,
   ) throws {
     var rules: [ModifierRemapping.Rule] = []
     if dualRoleEnabled {
@@ -232,17 +233,57 @@ struct DualRoleImportedPrefixTests {
         holdModifier: .function, holdDuration: .milliseconds(125),
       )))
     }
-    try runtime.installDualRoleRules(rules)
+    try runtime.installDualRoleRules(rules, typingProtectionEnabled: typingProtectionEnabled)
   }
 
-  private func matureMultiHold(_ runtime: ModifierRemapRuntime) async throws {
+  private func matureMultiHold(_ runtime: ModifierRemapRuntime) throws {
     let deadline = try #require(runtime.multiInput.holdDeadlines[UInt16(kVK_ANSI_W)])
-    try await runtime.clock.sleep(until: runtime.epoch.advanced(by: deadline + .milliseconds(1)))
-    await Task.yield()
+    runtime.multiTimer?.cancel()
+    runtime.multiTimer = nil
+    try runtime.sendMulti(runtime.multiInput.advance(to: deadline))
   }
 
   private func waitForMatches(_ matches: () -> [String], count: Int) async {
     let deadline = ContinuousClock.now + .milliseconds(100)
     while matches().count < count, ContinuousClock.now < deadline { await Task.yield() }
+  }
+}
+
+extension DualRoleImportedPrefixTests {
+  @Test
+  func `a dual-role source dispatches the active imported held continuation`() async throws {
+    let input = PrefixInput()
+    let keyboard = input.makeKeyboard()
+    let runtime = input.makeRuntime(keyboard)
+    defer { keyboard.stop(); runtime.stop() }
+    let bundle = try #require(input.app.bundleIdentifier)
+    let document = try await approvedRoutes(bundle: bundle)
+    var matched: [String] = []
+    keyboard.replace(
+      from: document, activeModeID: nil, pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+      run: { id, _ in matched.append(id) },
+    )
+    try installRules(true, functionSource: "physical", runtime: runtime, typingProtectionEnabled: true)
+    let tap = try #require(input.context)
+    let root = KeyboardTriggers.Signature(keyCode: UInt16(kVK_Space), flags: CGEventFlags.maskNonCoalesced.rawValue)
+    let leaf = KeyboardTriggers.Signature(keyCode: UInt16(kVK_ANSI_A), flags: root.flags)
+    keyboard.importedSession = .init(rules: [
+      .init(
+        workflowID: "fn-a-d", signature: root, allowedBundleIdentifiers: [bundle], continuation: [leaf],
+        allowRepeat: false, holdDuration: .milliseconds(100), keepLastPartialMatch: true,
+      ),
+    ])
+    let prior = keyboard.startedAt.duration(to: .now) - .milliseconds(101)
+    _ = keyboard.importedSession?.keyDown(root, isRepeat: false, bundle: bundle, at: prior)
+
+    try #require(keyboard.importedSession?.hasHeldPrefix == true)
+    #expect(try input.edge(tap, kVK_ANSI_A, true) == nil)
+    #expect(runtime.multiInput.holdDeadlines.isEmpty)
+    #expect(keyboard.importedSession?.hasHeldPrefix == true)
+    #expect(try input.edge(tap, kVK_ANSI_A, true, repeat: true) == nil)
+    #expect(try input.edge(tap, kVK_ANSI_A, false) != nil)
+    await waitForMatches({ matched }, count: 1)
+    #expect(matched == ["fn-a-d"])
+    #expect(input.posted.isEmpty)
   }
 }

@@ -56,6 +56,23 @@ public extension ConfigurationFile {
     _ = try shortcutPreview(at: address).keyboardShortcutTarget(at: address)
   }
 
+  func checkKeyboardShortcutEligibility(
+    at address: ConfigurationWriter.WorkflowAddress,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) throws {
+    if editableKeyboardShortcutChord(at: address, layout: layout) != nil { return }
+
+    try checkKeyboardShortcutEligibility(at: address)
+  }
+
+  /// The physical chord of a separately reviewed shell route with no ordinary activation marker.
+  func editableKeyboardShortcutChord(
+    at address: ConfigurationWriter.WorkflowAddress,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) -> ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord? {
+    shellKeyboardShortcut(at: address, layout: layout)?.chord
+  }
+
   private func keyboardShortcutTarget(
     at address: ConfigurationWriter.WorkflowAddress,
   ) throws -> (workflow: ConfigurationDocument.Workflow, isImported: Bool) {
@@ -85,12 +102,30 @@ public extension ConfigurationFile {
     return chord.modeID == nil && workflow.keyboardModeActivation == nil && workflow.keyboardSequenceActivation == nil
   }
 
+  func canClearKeyboardShortcut(
+    at address: ConfigurationWriter.WorkflowAddress,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) -> Bool {
+    shellKeyboardShortcut(at: address, layout: layout) != nil || canClearKeyboardShortcut(at: address)
+  }
+
   mutating func clearKeyboardShortcut(at address: ConfigurationWriter.WorkflowAddress) throws {
     guard canClearKeyboardShortcut(at: address) else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
 
     try editWorkflow(at: address) { $0.keyboardActivation = nil }
     // Removing a claim may expose a previously shadowed or conflicting route.
     requiresActivationReview = true
+  }
+
+  mutating func clearKeyboardShortcut(
+    at address: ConfigurationWriter.WorkflowAddress,
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) throws {
+    if shellKeyboardShortcut(at: address, layout: layout) != nil {
+      try clearShellKeyboardShortcut(at: address, layout: layout)
+    } else {
+      try clearKeyboardShortcut(at: address)
+    }
   }
 
   /// Save a picker-authored chord and require activation review when the chord changes.
@@ -119,6 +154,10 @@ public extension ConfigurationFile {
     layout: KeyCodeSystem.Layout.ShortcutLookup?,
   ) throws -> Set<String> {
     let preview = try shortcutPreview(at: address)
+    if let layout, let shortcut = preview.shellKeyboardShortcut(at: address, layout: layout) {
+      try setShellKeyboardShortcut(shortcut, at: address, keyCode: keyCode, modifiers: modifiers, layout: layout)
+      return []
+    }
     let (workflow, isImported) = try preview.keyboardShortcutTarget(at: address)
     guard Self.isValidKeyboardChord(keyCode: keyCode, modifiers: modifiers) else {
       throw ConfigurationWriter.SaveError.invalidKeyboardShortcut

@@ -34,7 +34,11 @@ struct MacroSlotCheck: View {
         }
         List(result.claims.indices, id: \.self) { index in
           let claim = result.claims[index]
-          Text("\(claim.name) · \(claim.kind.rawValue)").textSelection(.enabled)
+          Text(
+            "\(EditorCommandKindLabel.displayPath(for: claim.name)) · " +
+              EditorCommandKindLabel.label(for: claim.kind),
+          )
+          .textSelection(.enabled)
         }.frame(height: 150)
       } else if failed {
         Text("Check the bundle ID, key label and current keyboard layout.").foregroundStyle(.orange)

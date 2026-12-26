@@ -4,13 +4,14 @@ import SwiftUI
 extension DetailSplit {
   static func unavailableTriggerExplanation(
     for workflow: ConfigurationDocument.Workflow, applicationRouteID: @autoclosure () -> String?,
+    hasSavedEditableChord: @autoclosure () -> Bool = false,
   ) -> String? {
     if workflow.applicationCompanionActivation != nil || workflow.applicationActivationBundleID != nil {
       guard applicationRouteID() != workflow.id else { return nil }
 
       return "The application trigger is preserved but cannot start this workflow in the current configuration."
     }
-    guard workflow.hasTrigger, workflow.importedKeyboardRoute == nil else { return nil }
+    guard workflow.hasTrigger, workflow.importedKeyboardRoute == nil, !hasSavedEditableChord() else { return nil }
 
     return "The original trigger is preserved but has no matching v4 activation. It cannot start this workflow."
   }

@@ -5,6 +5,110 @@ import Testing
 
 @MainActor
 struct LegacyShortcutSummaryTests {
+  @Test func `command labels replace raw kind fallbacks and keep custom names`() {
+    let labels = [
+      ("applicationCommand", "Application"),
+      ("activateLastApplication", "Activate Last Application"),
+      ("appFocus", "App Focus"),
+      ("assignWorkspace", "Assign Workspace"),
+      ("buttonPredicate", "UI Element Predicate"),
+      ("builtInCommand", "Built-in Command"),
+      ("bundledCommand", "Window Tidy"),
+      ("dismissNotification", "Dismiss Notification"),
+      ("inputSourceCommand", "Input Source"),
+      ("keyboardCommand", "Keyboard Shortcut"),
+      ("keyboardSequence", "Keyboard Sequence"),
+      ("legacyUserMode", "User Mode"),
+      ("menuBarCommand", "Menu Bar"),
+      ("mouseCommand", "Mouse"),
+      ("openCommand", "Open"),
+      ("openNotification", "Open Notification"),
+      ("openNotificationDetails", "Open Notification Details"),
+      ("outputJXA", "Script Output"),
+      ("previousWorkspace", "Previous Workspace"),
+      ("repeatLastWorkflow", "Repeat Last Workflow"),
+      ("runShortcut", "Run Shortcut"),
+      ("runWorkflow", "Run Workflow"),
+      ("selectionProducer", "Script Output"),
+      ("scriptCommand", "Shell Script"),
+      ("showNotificationCenter", "Show Notification Center"),
+      ("systemCommand", "System Command"),
+      ("textCommand", "Insert Text"),
+      ("unresolvedCommandLine", "Interactive Command Line"),
+      ("uiElementCommand", "UI Element"),
+      ("userMode", "User Mode"),
+      ("workspace", "Workspace"),
+      ("moveWorkspace", "Move Workspace"),
+      ("windowFocusCommand", "Window Focus"),
+      ("windowManagementCommand", "Window Management"),
+      ("windowTilingCommand", "Window Tiling"),
+    ]
+    for (kind, label) in labels {
+      #expect(EditorCommandKindLabel.label(for: kind) == label)
+    }
+  }
+
+  @Test func `display name fallbacks preserve custom names and label enum kinds`() throws {
+    #expect(EditorCommandKindLabel.label(for: nil) == "Unsupported Command")
+    #expect(EditorCommandKindLabel.unsupportedDescription(for: nil) == "Unsupported Command")
+    #expect(EditorCommandKindLabel.unsupportedDescription(for: "scriptCommand") == "Unsupported Shell Script")
+    #expect(EditorCommandKindLabel.displayPath(for: "Group › scriptCommand") == "Group › Shell Script")
+    #expect(EditorCommandKindLabel.displayPath(for: "Group › My custom command") == "Group › My custom command")
+    #expect(EditorCommandKindLabel.label(for: .shortcut) == "Shortcut")
+    #expect(EditorCommandKindLabel.label(for: .prefix) == "Shortcut Prefix")
+    #expect(EditorCommandKindLabel.label(for: .continuation) == "Shortcut Continuation")
+    #expect(EditorCommandKindLabel.label(for: .workspace) == "Workspace")
+    #expect(EditorCommandKindLabel.label(for: .wildcard) == "Wildcard Shortcut")
+
+    let fallback = try commandRow(name: "scriptCommand", kind: "scriptCommand")
+    let custom = try commandRow(name: "My custom script", kind: "scriptCommand")
+    #expect(fallback.editorDisplayName == "Shell Script")
+    #expect(custom.editorDisplayName == "My custom script")
+
+    let focus = #"""
+    {"windowFocus":{"_0":{"kind":"moveFocusToNextWindowGlobal",
+    "meta":{"id":"command","name":"My focus","enabled":true}}}}
+    """#
+    let metadataFallback = try commandRow(name: "windowFocusCommand", kind: "windowFocusCommand", content: focus)
+    let rawAction = try commandRow(
+      name: "moveFocusToNextWindowGlobal", kind: "windowFocusCommand",
+      content: focus.replacingOccurrences(of: "\"My focus\"", with: "\"moveFocusToNextWindowGlobal\""),
+    )
+    #expect(metadataFallback.editorDisplayName == "My focus")
+    #expect(rawAction.editorDisplayName == "Next Window in Space")
+  }
+
+  @Test func `command approval status follows current eligibility and grants`() {
+    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: false)) == [.notRequired])
+    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: false, isUnsupported: true)) == [.unavailable])
+    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true, isActive: false)) == [.disabled])
+    #expect(
+      EditorCommandApprovalStatus.resolve(.init(
+        isReviewable: true, isActive: false, isManuallyApproved: true,
+      )) == [.manualApproved],
+    )
+    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true, hasReview: false)) == [.unavailable])
+    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true)) == [.manualRequired])
+    #expect(
+      EditorCommandApprovalStatus.resolve(.init(isReviewable: true, isManuallyApproved: true)) == [.manualApproved],
+    )
+    #expect(
+      EditorCommandApprovalStatus.resolve(.init(
+        isReviewable: true, hasKeyboardReview: true, isManuallyApproved: true,
+      )) == [.keyboardRequired, .manualApproved],
+    )
+    #expect(
+      EditorCommandApprovalStatus.resolve(.init(
+        isReviewable: true, hasKeyboardReview: true, isKeyboardApproved: true,
+      )) == [.keyboardApproved, .manualRequired],
+    )
+    #expect(
+      EditorCommandApprovalStatus.resolve(.init(
+        isReviewable: true, hasManualReview: false, hasKeyboardReview: true, isKeyboardApproved: true,
+      )) == [.keyboardApproved],
+    )
+  }
+
   @Test func `typed shortcut labels preserve sides and reject oversized paths`() throws {
     let chord = #"{"key":"P","modifiers":["r@"]}"#
     func summary(_ entries: String) throws -> LegacyShortcutSummary? {
@@ -63,6 +167,17 @@ struct LegacyShortcutSummaryTests {
   @Test func `Unrelated legacy trigger has no shortcut summary`() async throws {
     let workflow = try await importedWorkflow(#""trigger":{"snippet":{"text":"fixture"}},"keyboardShortcuts":null"#)
     #expect(LegacyShortcutSummary(workflow: workflow) == nil)
+  }
+
+  @Test func `disabled original shortcut explains why import is unavailable`() async throws {
+    var workflow = try await importedWorkflow(#""keyboardShortcuts":[{"key":"L","modifiers":["@","fn"]}]"#)
+    #expect(DetailSplit.ShortcutImportControls.importBlocker(for: workflow) == nil)
+
+    workflow.isEnabled = false
+    #expect(
+      DetailSplit.ShortcutImportControls.importBlocker(for: workflow) ==
+        "Enable this workflow before importing its original shortcut.",
+    )
   }
 
   @Test func `ambiguous original shortcut never displays a fallback owner`() async throws {
@@ -151,6 +266,15 @@ struct LegacyShortcutSummaryTests {
     #expect(clearedReview.review.keyboardActivations.isEmpty)
     #expect(try ConfigurationReader.load(from: location.url).file?.requiresActivationReview == true)
   }
+}
+
+private func commandRow(
+  name: String, kind: String, content: String = #"{"unsupported":{}}"#,
+) throws -> ConfigurationDocument.CommandRow {
+  try JSONDecoder().decode(
+    ConfigurationDocument.CommandRow.self,
+    from: Data(#"{"id":"command","name":"\#(name)","kind":"\#(kind)","content":\#(content)}"#.utf8),
+  )
 }
 
 private struct LegacyArchive {

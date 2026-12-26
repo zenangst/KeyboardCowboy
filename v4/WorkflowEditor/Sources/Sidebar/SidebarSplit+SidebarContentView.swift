@@ -25,6 +25,7 @@ extension SidebarSplit {
             backing: .buffered, defer: false,
           )
           window.isReleasedWhenClosed = false
+          window.toolbarStyle = .unified
           window.title = "Edit Group"
           window.contentViewController = NSHostingController(
             rootView: GroupNameSheet(draft: draft, onClose: { [weak window] in window?.close() })

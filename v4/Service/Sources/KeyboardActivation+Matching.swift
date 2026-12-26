@@ -12,6 +12,22 @@ private struct NativeRouteMatch {
 }
 
 extension KeyboardActivation {
+  func claimsImportedHeldContinuation(_ event: MachPortSystem.InterceptedEvent, flags: CGEventFlags) -> Bool {
+    guard var imported = importedSession, imported.hasHeldPrefix,
+          binding?.matcher.pendingChordCount == 0, event.event.flags == flags,
+          let app = frontmost(), isPhysicalHoldEvent(event, app: app),
+          let signature = KeyboardTriggers.Signature(eventKeyCode: event.logicalKeyCode, flags: flags.rawValue)
+    else { return false }
+
+    // Leave the real matcher to deliver replays and dispatch the continuation once.
+    let decision = imported.keyDown(
+      signature, isRepeat: false, bundle: app.bundleIdentifier, at: startedAt.duration(to: .now), mayBeginHold: false,
+    )
+    if case .exact = decision.match { return true }
+
+    return decision.disposition == .suppress
+  }
+
   func claimsShortcut(_ event: MachPortSystem.InterceptedEvent, flags: CGEventFlags) -> Bool {
     guard event.type == .keyDown, pending == nil, peek == nil, binding?.matcher.pressedLeader == nil,
           binding?.matcher.pendingChordCount == 0, importedSession?.hasPendingPrefix != true,

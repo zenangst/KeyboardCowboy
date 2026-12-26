@@ -46,6 +46,21 @@ import Testing
   let full = WorkflowIconStack(commands: audit.commands)
   #expect(try renderedPixels(firstThree) == renderedPixels(full))
   #expect(try renderedPixels(firstThree) != renderedPixels(firstTwo))
+
+  let disabledFirst = try disabled(audit.commands[0])
+  let enabledAfterDisabled = WorkflowIconStack(commands: [disabledFirst, audit.commands[1]])
+  let enabledOnly = WorkflowIconStack(commands: [audit.commands[1]])
+  #expect(try renderedPixels(enabledAfterDisabled) == renderedPixels(enabledOnly))
+  let disabledOnly = WorkflowIconStack(commands: [disabledFirst])
+  let empty = WorkflowIconStack(commands: [])
+  #expect(try renderedPixels(disabledOnly) == renderedPixels(empty))
+}
+
+private func disabled(_ command: ConfigurationDocument.CommandRow) throws -> ConfigurationDocument.CommandRow {
+  var value = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+  value["isEnabled"] = false
+  let data = try JSONSerialization.data(withJSONObject: value)
+  return try JSONDecoder().decode(ConfigurationDocument.CommandRow.self, from: data)
 }
 
 @MainActor

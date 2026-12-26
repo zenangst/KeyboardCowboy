@@ -33,8 +33,6 @@ extension DetailSplit {
       if shellReview == nil { error = "This saved command does not have an eligible review." }
     }
 
-    var showingShellReview: Bool { shellReview != nil }
-
     @State private var notificationDraft: (
       revision: EditorConfiguration.RenameDraft,
       action: ConfigurationFile.NotificationAction,
@@ -118,6 +116,8 @@ extension DetailSplit {
               if let editable { rowActions(row.command, revision: editable, canReorder: canReorder) }
             } edits: {
               if let editable, available { commandEdits(row.command, revision: editable, canReorder: canReorder) }
+            } approval: {
+              shellApproval(row.command, revision: editable)
             } move: { id, offset in
               guard let editable else { return }
 
@@ -189,7 +189,7 @@ extension DetailSplit.CommandsSection {
 
       action()
     }
-    .accessibilityLabel("Edit \(row.name)")
+    .accessibilityLabel("Edit \(row.editorDisplayName)")
     .focused($keyboardFocus, equals: .edit(row.id))
     .disabled(draft != nil || isSaving)
   }

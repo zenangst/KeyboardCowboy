@@ -10,7 +10,18 @@ extension EditorConfiguration {
     guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
 
     if let length = draft.bindingLength { return length == 1 }
+    if let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current() {
+      return (try? file.checkKeyboardShortcutEligibility(at: draft.address, layout: layout)) != nil
+    }
     return (try? file.checkKeyboardShortcutEligibility(at: draft.address)) != nil
+  }
+
+  func editableKeyboardShortcutChord(
+    layout: KeyCodeSystem.Layout.ShortcutLookup?,
+  ) -> ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord? {
+    guard let layout, let draft = renameDraft() else { return nil }
+
+    return draft.snapshot.file?.editableKeyboardShortcutChord(at: draft.address, layout: layout)
   }
 
   var canClearKeyboardShortcut: Bool {
@@ -21,7 +32,10 @@ extension EditorConfiguration {
       return workflow.keyboardSequenceActivation?.heldLeader != true && binding.shortcuts.count <= 1
     }
 
-    return draft.snapshot.file?.canClearKeyboardShortcut(at: draft.address) == true
+    if let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current() {
+      return file.canClearKeyboardShortcut(at: draft.address, layout: layout)
+    }
+    return file.canClearKeyboardShortcut(at: draft.address)
   }
 
   var canEditKeyboardSequence: Bool {

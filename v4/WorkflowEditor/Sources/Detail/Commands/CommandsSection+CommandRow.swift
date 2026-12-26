@@ -5,7 +5,7 @@ import SwiftUI
 
 extension DetailSplit.CommandsSection {
   @Injectable
-  struct CommandRow<Actions: View, Edits: View>: View {
+  struct CommandRow<Actions: View, Edits: View, Approval: View>: View {
     @Brand private var brand
     let row: Row
     let selected: Bool
@@ -15,6 +15,7 @@ extension DetailSplit.CommandsSection {
     let dragToken: String?
     @ViewBuilder let actions: () -> Actions
     @ViewBuilder let edits: () -> Edits
+    @ViewBuilder let approval: () -> Approval
     let move: (String, Int) -> Void
 
     var content: some View {
@@ -33,6 +34,7 @@ extension DetailSplit.CommandsSection {
         )
         .font(.caption)
         .foregroundStyle(.secondary)
+        approval()
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(\.small)

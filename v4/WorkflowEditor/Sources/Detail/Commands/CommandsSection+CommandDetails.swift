@@ -106,7 +106,7 @@ extension DetailSplit {
         case .selectionProducer: Text("Requires selected text. Execution unavailable.")
         case let .outputJXA(_, _, variable): Text("Requires script output $\(variable). Execution unavailable.")
         case .unsupported:
-          Text("Unsupported command: \(command.kind ?? "Unknown")")
+          Text(EditorCommandKindLabel.unsupportedDescription(for: command.kind))
         case let .invalid(message):
           Text(message)
         }

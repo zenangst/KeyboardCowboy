@@ -16,7 +16,7 @@ enum LegacyShortcutSummary: Equatable {
     return chords.map { $0.joined(separator: " + ") }.joined(separator: ", then ")
   }
 
-  private typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
+  typealias Key = Command.KeyboardSequence.LayoutPlayback.Key
 
   init?(workflow: ConfigurationDocument.Workflow) {
     do {
@@ -49,13 +49,14 @@ enum LegacyShortcutSummary: Equatable {
     case " ", "Space", "SPACE": "Space"
     case "⏎": "Return"
     case "⌤": "Keypad Enter"
+    case let letter where letter.utf8.count == 1 && letter.first?.isLetter == true: letter.uppercased()
     default:
       Key(label: key).expectedKeyCode.map { EditorShortcutBadge.keyName($0, layout: nil) } ?? key
     }
     return modifiers.map(Self.modifierName) + [keyName]
   }
 
-  private static func modifierName(_ modifier: Key.Modifier) -> String {
+  static func modifierName(_ modifier: Key.Modifier) -> String {
     switch modifier {
     case .command: "Left Command"
     case .control: "Left Control"

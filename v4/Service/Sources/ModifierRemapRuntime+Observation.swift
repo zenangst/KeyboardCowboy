@@ -197,6 +197,7 @@ extension ModifierRemapRuntime {
       snapshot = nil
       applyWorkflowHold(nil)
       do {
+        try installDualRoleRules([])
         try replace(with: nil)
         status = "Could not read the saved modifier remap"
       } catch { pauseAndDrain("Could not read the saved modifier remap") }
@@ -226,7 +227,7 @@ extension ModifierRemapRuntime {
   private func applyModifierRemaps(from document: ModifierRemapping.Document) -> ModifierRemapping.Rule? {
     let rule = ModifierRemapInput.supportedRule(in: document)
     do {
-      try installDualRoleRules(document.enabledDualRoleRules)
+      try installDualRoleRules(document.enabledDualRoleRules, typingProtectionEnabled: document.typingProtectionEnabled)
       try replace(with: rule)
       if rule == nil, document.workflowHold?.isEnabled == true {
         status = workflowHoldStatus
