@@ -221,10 +221,12 @@ private func executePerl(_ source: String) throws -> String? {
 
 #endif
 @Test func `inline shell inherits working directory`() throws {
-  let expected = URL(fileURLWithPath: Foundation.FileManager.default.currentDirectoryPath)
-    .resolvingSymlinksInPath()
-    .path
+  let expected = try #require(realpath(Foundation.FileManager.default.currentDirectoryPath, nil))
+  defer { free(expected) }
   let processes = try ShellScript.Builder(.production).build("/bin/pwd -P")
-  let output = try ShellScript.Executor(.production).execute(processes)
-  #expect(output?.trimmingCharacters(in: .newlines) == expected)
+  let output = try #require(try ShellScript.Executor(.production).execute(processes))
+    .trimmingCharacters(in: .newlines)
+  let actual = try #require(realpath(output, nil))
+  defer { free(actual) }
+  #expect(String(cString: actual) == String(cString: expected))
 }
