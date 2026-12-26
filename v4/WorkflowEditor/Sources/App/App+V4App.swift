@@ -16,6 +16,8 @@ enum WorkflowEditorMain {
 
   @MainActor
   static func main() {
+    if CommandApprovalProbe.respondIfRequested() { return }
+
     #if PRIVATE_ACCEPTANCE
     guard privateBundle, privateAcceptanceLocation != nil else {
       print("Private Editor requires its dedicated bundle, exact arguments, and disposable root.")

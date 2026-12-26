@@ -2,26 +2,31 @@ import Configuration
 import SwiftUI
 
 extension DetailSplit.CommandsSection {
-  func shellApproval(
-    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft?,
-  ) -> some View {
-    ShellReviewButton(
-      revision: revision, command: command, isReviewable: canReview(command),
-      isActive: command.isEffectivelyEnabled && configuration.selectedWorkflow?.isEnabled == true &&
-        configuration.selectedGroup?.isEnabled == true,
-    ) {
-      if let revision { reviewPermissions(revision, commandID: command.id) }
+  func approvalStatuses(
+    _ command: ConfigurationDocument.CommandRow, canRequestReview: Bool, result: ApprovalResult?,
+    workflowActive: Bool,
+  ) -> [EditorCommandApprovalStatus] {
+    let isUnsupported: Bool = switch command.content {
+    case .unsupported, .invalid, .unresolvedCommandLine, .selectionProducer, .outputJXA: true
+    default: command.hasConflictingIdentity
     }
-    .disabled(draft != nil || isSaving)
+    guard canReview(command) else { return [isUnsupported ? .unavailable : .notRequired] }
+    guard canRequestReview else { return [.unavailable] }
+    guard let result else { return [.checking] }
+    guard let statuses = result.statuses else { return [.unknown] }
+
+    return EditorCommandApprovalStatus.resolve(
+      statuses[command.id], isActive: workflowActive && command.isEffectivelyEnabled,
+    )
   }
 
   @ViewBuilder
   func commandEdits(
-    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft, canReorder: Bool,
+    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft,
+    canReorder: Bool, approval: [EditorCommandApprovalStatus],
   ) -> some View {
-    if canReview(command),
-       configuration.shellReviewDraft(revision, commandID: command.id, includeKeyboardDetails: false) != nil {
-      Button("Manage Permissions…") { reviewPermissions(revision, commandID: command.id) }
+    if let action = EditorCommandApprovalStatus.action(for: approval) {
+      Button(action) { reviewPermissions(revision, commandID: command.id) }
     }
     if case .unsupported = command.content, let shell = command.editableLiteralInlineShell {
       Button("Restore Imported Shell Script") {
@@ -49,7 +54,8 @@ extension DetailSplit.CommandsSection {
   }
 
   func rowActions(
-    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft, canReorder: Bool,
+    _ command: ConfigurationDocument.CommandRow, revision: EditorConfiguration.RenameDraft,
+    canReorder: Bool, approval: [EditorCommandApprovalStatus],
   ) -> some View {
     HStack {
       if let action = editing.editAction(command) {
@@ -57,7 +63,7 @@ extension DetailSplit.CommandsSection {
           .buttonStyle(EditorButtonStyle(toolbar: true))
       }
       Menu {
-        commandEdits(command, revision: revision, canReorder: canReorder)
+        commandEdits(command, revision: revision, canReorder: canReorder, approval: approval)
       } label: {
         Label("Actions for \(command.editorDisplayName)", systemImage: "ellipsis")
           .labelStyle(.iconOnly)

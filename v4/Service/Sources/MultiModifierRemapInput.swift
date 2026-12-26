@@ -27,6 +27,7 @@ struct MultiModifierRemapInput {
   var holdDeadlines: [UInt16: Duration] { session.holdDeadlines }
   var isActive: Bool { !session.rules.isEmpty }
   var awaitsSuppressedRelease: Bool { !discardedReleases.isEmpty }
+  var hasHold: Bool { !holdDeadlines.isEmpty || !holdingSources.isEmpty }
 
   mutating func install(
     _ rules: [ModifierRemapping.Rule], typingProtectionEnabled: Bool = false,
@@ -60,7 +61,7 @@ struct MultiModifierRemapInput {
 
   mutating func receive(
     code: UInt16, type: CGEventType, isRepeat: Bool, flags: CGEventFlags, at time: Duration,
-    bypassDualRoleSource: Bool = false, forwardBypassedSource: Bool = false,
+    bypassDualRoleSource: Bool = false, forwardBypassedSource: Bool = false, deferredSource: UInt16? = nil,
   ) -> ModifierRemapping.Decision {
     self.flags = flags
     if consumeDiscardedEdge(code, type: type, isRepeat: isRepeat) { return .init(forwardsInput: false) }
@@ -71,9 +72,9 @@ struct MultiModifierRemapInput {
     default: return .init(forwardsInput: true)
     }
     if let bypassed = bypassedSource(code, phase: phase) { return bypassed }
-    let matured = session.holdDeadlines.filter { $0.value <= time }.map(\.key)
+    let matured = session.holdDeadlines.filter { $0.key != deferredSource && $0.value <= time }.map(\.key)
     let wasOwned = ownedSources.contains(code)
-    let decision = session.receive(.init(keyCode: code, phase: phase), at: time)
+    let decision = session.receive(.init(keyCode: code, phase: phase), at: time, excluding: deferredSource)
     holdingSources.formUnion(matured)
     if bypassDualRoleSource, phase == .down, !wasOwned, !decision.forwardsInput {
       _ = session.receive(.init(keyCode: code, phase: .up), at: time)
@@ -91,6 +92,24 @@ struct MultiModifierRemapInput {
       holdingSources.remove(code)
     }
     return wasOwned && phase != .down ? .init(output: decision.output, forwardsInput: false) : decision
+  }
+
+  mutating func discardPress(_ code: UInt16) -> [ModifierRemapping.Event] {
+    holdingSources.remove(code)
+    return session.discardPress(code)
+  }
+
+  mutating func drain(code: UInt16, type: CGEventType, isRepeat: Bool) -> ModifierRemapping.Decision {
+    if consumeDiscardedEdge(code, type: type, isRepeat: isRepeat) { return .init(forwardsInput: false) }
+    if type == .keyUp {
+      if ownedSources.remove(code) != nil {
+        return .init(output: discardPress(code), forwardsInput: false)
+      }
+      if let decision = bypassedSource(code, phase: .up) { return decision }
+    }
+    let suppress = type == .keyDown && isRepeat
+      && (ownedSources.contains(code) || claimedShortcutSources.contains(code))
+    return .init(forwardsInput: !suppress)
   }
 
   mutating func consumeDiscardedEdge(_ code: UInt16, type: CGEventType, isRepeat: Bool) -> Bool {

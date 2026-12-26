@@ -54,6 +54,8 @@ extension ModifierRemapRuntime {
     if keyboard.isRemapping { keyboard.stopRemapping() }
     try keyboard.startRemapping(
       remap: { [weak self] event in self?.receive(event) ?? true },
+      pointerEvent: { [weak self] event in self?.routeMultiPointer(event) },
+      skippedRemap: { [weak self] event in self?.drainSkippedMultiEdge(event) },
       shortcutOverride: { [weak self] keyCode in self?.shortcutOverride(for: keyCode) ?? .none },
       forwardsContinuation: { [weak self] in self?.functionInput.forwardingContinuation == true },
       finishMatch: { [weak self] event, forwards in
@@ -78,6 +80,7 @@ extension ModifierRemapRuntime {
       invalidateHold: { [weak self] in
         guard let self else { return }
 
+        cancelIdleLetter()
         multiInput.cancelTypingStreak()
         cancelFunctionHold()
       }, onDisruption: { [weak self] reason in self?.disrupted(reason) },
@@ -89,9 +92,11 @@ extension ModifierRemapRuntime {
 
   func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
     functionInput.beginEvent()
-    if event.type.rawValue == NSEvent.EventType.systemDefined.rawValue,
-       functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) { return true }
     reconcileRemapBoundary(for: event)
+    if event.type.rawValue == NSEvent.EventType.systemDefined.rawValue,
+       functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) {
+      return true
+    }
     let now = epoch.duration(to: clock.now)
     let poster = poster
     let physicalFlags = event.event.flags
@@ -145,63 +150,6 @@ extension ModifierRemapRuntime {
     rebaseEscape(streamGap: true, retaining: arrivingUp)
     if functionInput.awaitsRelease { rebaseTab(retaining: arrivingUp) }
     updateDrainState()
-  }
-
-  private func routeMultiModifier(
-    _ event: MachPortSystem.InterceptedEvent, at time: Duration, enabled: Bool, physicalMatchEligible: Bool,
-  ) -> Bool? {
-    guard enabled, multiInput.isActive || multiInput.awaitsSuppressedRelease else { return nil }
-
-    let code = UInt16(exactly: event.keyCode) ?? .max
-    if multiInput.typingProtectionEnabled {
-      guard event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0 else { return nil }
-
-      if reconcileAfterSecureInput {
-        return !multiInput.consumeDiscardedEdge(code, type: event.type, isRepeat: event.isRepeat)
-      }
-    }
-    do {
-      if event.type == .keyDown, !event.isRepeat {
-        multiInput.refreshPhysicalFlags(event.event.flags)
-        try sendMulti(multiInput.advance(to: time), proxy: event.proxy)
-      }
-      let decision = multiDecision(for: event, code: code, at: time, physicalMatchEligible: physicalMatchEligible)
-      try sendMulti(decision.output, proxy: event.proxy)
-      guard decision.forwardsInput else { return false }
-
-      event.event.flags = multiInput.forwardedFlags(event.event.flags)
-      return true
-    } catch {
-      status = "Modifier remaps stopped after dual-role output failed"
-      _ = clearEscapePressState()
-      return false
-    }
-  }
-
-  private func multiDecision(
-    for event: MachPortSystem.InterceptedEvent, code: UInt16, at time: Duration, physicalMatchEligible: Bool,
-  ) -> ModifierRemapping.Decision {
-    let sourceDown = event.type == .keyDown && !event.isRepeat && multiInput.session.rules.contains {
-      $0.source.keyCode == code
-    }
-    let flags = multiInput.forwardedFlags(event.event.flags)
-    let importedContinuation = sourceDown && physicalMatchEligible
-      && keyboard.claimsImportedHeldContinuation(event, flags: flags)
-    let typingKey = physicalMatchEligible && multiInput.typingProtectionEnabled
-      && keyboard.importedSession?.hasHeldPrefix != true
-      && TypingProtection.isTypingKeyDown(event, flags: flags)
-    let claimedShortcut = (sourceDown || typingKey) && keyboard.claimsShortcut(event, flags: flags)
-    let inTypingStreak = typingKey && !claimedShortcut && multiInput.recordTypingKeyDown(at: event.event.timestamp)
-    let protectsSource = sourceDown && inTypingStreak && TypingProtection.letters.contains(code)
-    let shortcutModifiers: CGEventFlags = [.maskCommand, .maskShift]
-    let modifiedShortcut = sourceDown && flags.intersection(shortcutModifiers) != [] && !claimedShortcut
-    let functionShortcut = sourceDown && flags.contains(.maskSecondaryFn)
-    return multiInput.receive(
-      code: code, type: event.type, isRepeat: event.isRepeat, flags: event.event.flags, at: time,
-      bypassDualRoleSource: claimedShortcut || modifiedShortcut || functionShortcut || protectsSource
-        || importedContinuation,
-      forwardBypassedSource: modifiedShortcut || functionShortcut || protectsSource || importedContinuation,
-    )
   }
 
   func rebaseTab(retaining arrivingUp: UInt16? = nil) {
@@ -362,6 +310,7 @@ extension ModifierRemapRuntime {
   }
 
   func focusChanged(to target: Target?) {
+    cancelIdleLetter()
     multiInput.cancelTypingStreak()
     let shouldPreserveHeldFunction = target != host.frontmost() && functionInput.active
       && functionInput.canFollowFocus && isWorkflowHoldActive && keyboard.isRemappingTapEnabled

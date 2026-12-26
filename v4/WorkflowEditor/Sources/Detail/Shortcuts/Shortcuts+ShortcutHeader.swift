@@ -8,15 +8,18 @@ extension DetailSplit {
     @Environment(EditorConfiguration.self) private var configuration
 
     let workflow: ConfigurationDocument.Workflow
-    let bindingChords: [ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord]?
+    let shortcuts: ShortcutPresentation?
     let layout: KeyCodeSystem.Layout?
     let hasDraft: Bool
-    let canClear: Bool
-    let canClearSequence: Bool
-    let hasSavedEditableChord: Bool
     let edit: (Bool) -> Void
 
     var content: some View {
+      let bindingChords = shortcuts?.bindingChords
+      let hasSavedEditableChord = shortcuts?.editableChord != nil
+      let canClearShortcut = shortcuts?.canClearShortcut == true
+      let canClearSequence = shortcuts?.canClearSequence == true
+      let offersShortcut = canClearShortcut || shortcuts?.canEditShortcut == true
+      let offersSequence = canClearSequence || shortcuts?.canEditSequence == true
       HStack {
         Label("Keyboard Shortcut", systemImage: "keyboard")
         let isTypedBinding = bindingChords != nil
@@ -43,12 +46,14 @@ extension DetailSplit {
           .foregroundStyle(.secondary)
         } else if let savedShortcut = LegacyShortcutSummary(workflow: workflow)?.text {
           Text(savedShortcut).foregroundStyle(.secondary)
-        } else {
+        } else if shortcuts != nil {
           Text("None").foregroundStyle(.secondary)
         }
-        if !hasDraft, (bindingChords?.count ?? 0) <= 1,
-           canClear || configuration.canEditKeyboardShortcut {
-          let title: LocalizedStringKey = if saved || canClear {
+        if shortcuts == nil {
+          Text("Checking shortcut…").foregroundStyle(.secondary)
+        }
+        if !hasDraft, (bindingChords?.count ?? 0) <= 1, offersShortcut {
+          let title: LocalizedStringKey = if saved || canClearShortcut {
             "Edit Shortcut…"
           } else if workflow.needsConsumingPeekShortcut {
             "Add Peek Shortcut…"
@@ -57,8 +62,7 @@ extension DetailSplit {
           }
           Button(title) { edit(false) }
         }
-        if !hasDraft, (bindingChords?.count ?? 0) != 1,
-           canClearSequence || configuration.canEditKeyboardSequence {
+        if !hasDraft, (bindingChords?.count ?? 0) != 1, offersSequence {
           let title = isTypedBinding || canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
           Button(title) { edit(true) }
         }

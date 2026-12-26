@@ -22,13 +22,14 @@ final class EditorConfiguration {
     case failed(String)
   }
 
-  private(set) var state = State.loading
+  private(set) var state = State.loading { didSet { detailRevision &+= 1 } }
   private(set) var selectedConfigurationID: String?
   private(set) var selectedGroupID: String?
-  private(set) var selectedWorkflowIDs: Set<String> = []
-  private(set) var reloadError: String?
+  private(set) var selectedWorkflowIDs: Set<String> = [] { didSet { detailRevision &+= 1 } }
+  private(set) var reloadError: String? { didSet { detailRevision &+= 1 } }
   private(set) var isRunningWorkflow = false
-  var commandApprovalRevision = 0
+  var detailRevision = 0
+
   private struct RunStatus {
     let address: ConfigurationWriter.WorkflowAddress
     let source: Data

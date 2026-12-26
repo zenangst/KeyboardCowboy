@@ -22,22 +22,21 @@ extension DetailSplit {
     @State private var allowRepeat: Bool
     @State private var confirmingRemoval = false
 
-    let bindingChords: [Sequence.Chord]?
+    let shortcuts: ShortcutPresentation
     let heldBinding: Bool
     let keys: [UInt16]
     let layout: KeyCodeSystem.Layout?
     let draft: EditorConfiguration.RenameDraft
-    let canClear: Bool
     let error: String?
     let cancel: () -> Void
     let commit: (Sequence?) -> Void
 
     init(
-      current: Sequence?, bindingChords: [Sequence.Chord]?, keys: [UInt16], layout: KeyCodeSystem.Layout?,
-      draft: EditorConfiguration.RenameDraft, canClear: Bool, error: String?,
+      current: Sequence?, shortcuts: ShortcutPresentation, keys: [UInt16], layout: KeyCodeSystem.Layout?,
+      draft: EditorConfiguration.RenameDraft, error: String?,
       cancel: @escaping () -> Void, commit: @escaping (Sequence?) -> Void,
     ) {
-      self.bindingChords = bindingChords
+      self.shortcuts = shortcuts
       heldBinding = current?.heldLeader == true && (try? draft.snapshot
         .file?
         .workflow(at: draft.address)
@@ -45,11 +44,10 @@ extension DetailSplit {
       self.keys = keys
       self.layout = layout
       self.draft = draft
-      self.canClear = canClear
       self.error = error
       self.cancel = cancel
       self.commit = commit
-      chords = (bindingChords ?? current?.chords)?.map { chord in
+      chords = (shortcuts.bindingChords ?? current?.chords)?.map { chord in
         ChordDraft(keyCode: chord.keyCode, modifiers: Set(chord.modifiers.compactMap {
           EditorShortcutBadge.Modifier(rawValue: $0.rawValue)
         }))
@@ -62,8 +60,8 @@ extension DetailSplit {
     }
 
     var content: some View {
-      let typedBinding = bindingChords != nil
-      let canEdit = configuration.canEditKeyboardSequence
+      let typedBinding = shortcuts.bindingChords != nil
+      let canEdit = shortcuts.canEditSequence
       let sequence = canEdit ? proposedSequence : nil
       let issue = typedBinding ? nil : sequence.flatMap { configuration.keyboardSequenceIssue(draft, sequence: $0) }
 
@@ -80,7 +78,7 @@ extension DetailSplit {
           Text(message).font(.caption).foregroundStyle(.red)
         }
         HStack {
-          if canClear {
+          if shortcuts.canClearSequence {
             Button("Remove Chord Chain…", role: .destructive) { confirmingRemoval = true }
           }
           Spacer()

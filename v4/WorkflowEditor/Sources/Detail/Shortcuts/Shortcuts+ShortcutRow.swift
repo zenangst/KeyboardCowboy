@@ -12,7 +12,6 @@ extension DetailSplit {
 
     @Environment(EditorConfiguration.self) private var configuration
     @State private var layout: KeyCodeSystem.Layout?
-    @State private var shortcutLookup: KeyCodeSystem.Layout.ShortcutLookup?
     @State private var draft: EditorConfiguration.RenameDraft?
     @State private var editingSequence = false
     @State private var keyCode: UInt16?
@@ -21,17 +20,17 @@ extension DetailSplit {
     @State private var error: String?
 
     let workflow: ConfigurationDocument.Workflow
+    let shortcuts: ShortcutPresentation?
+    let detailRevision: Int
 
     var content: some View {
-      let canClear = configuration.canClearKeyboardShortcut
-      let canClearSequence = configuration.canClearKeyboardSequence
-      let bindingChords = shortcutLookup.flatMap { workflow.bindingChords(layout: $0) }
-      let editableChord = configuration.editableKeyboardShortcutChord(layout: shortcutLookup)
+      let bindingChords = shortcuts?.bindingChords
+      let editableChord = shortcuts?.editableChord
+      let showsLegacy = shortcuts.map { $0.editableChord == nil && !$0.canEditShortcut } == true
+      let hasHeldBinding = workflow.keyboardBinding != nil && workflow.keyboardSequenceActivation?.heldLeader == true
       VStack {
         ShortcutHeader(
-          workflow: workflow, bindingChords: bindingChords, layout: layout, hasDraft: draft != nil,
-          canClear: canClear, canClearSequence: canClearSequence, hasSavedEditableChord: editableChord != nil,
-          edit: edit,
+          workflow: workflow, shortcuts: shortcuts, layout: layout, hasDraft: draft != nil, edit: edit,
         )
         if configuration.selectedGroup?.isEnabled == false {
           Text("This group is disabled. Its shortcuts are inactive.")
@@ -46,27 +45,25 @@ extension DetailSplit {
           Text("Scope: \(route.scopeDescription)")
             .font(.caption)
             .foregroundStyle(.secondary)
-        } else if editableChord == nil, !configuration.canEditKeyboardShortcut,
-                  workflow.keyboardBinding == nil || workflow.keyboardSequenceActivation?.heldLeader != true,
-                  let legacy = LegacyShortcutSummary(workflow: workflow) {
+        } else if showsLegacy, !hasHeldBinding, let legacy = LegacyShortcutSummary(workflow: workflow) {
           LegacyShortcutDetails(
             workflow: workflow, legacy: legacy, layout: layout, revision: importRevision,
             isSaving: isSaving, error: error, save: save,
           )
         }
-        if let draft, editingSequence {
+        if let draft, let shortcuts, editingSequence {
           SequenceEditor(
             current: workflow.keyboardSequenceActivation,
-            bindingChords: bindingChords,
+            shortcuts: shortcuts,
             keys: keys, layout: layout,
-            draft: draft, canClear: canClearSequence, error: error, cancel: { self.draft = nil },
+            draft: draft, error: error, cancel: { self.draft = nil },
             commit: { saveSequence($0, draft: draft) },
           )
           .disabled(isSaving)
-        } else if let draft {
+        } else if let draft, let shortcuts {
           ShortcutEditor(
             workflow: workflow, draft: draft, keys: keys, layout: layout,
-            canClear: canClear, keyCode: $keyCode, modifiers: $modifiers,
+            shortcuts: shortcuts, keyCode: $keyCode, modifiers: $modifiers,
             error: error, isSaving: isSaving,
             cancel: { self.draft = nil },
             save: save,
@@ -79,11 +76,9 @@ extension DetailSplit {
       }
       .onAppear {
         layout = try? KeyCodeSystem.Layout.current()
-        shortcutLookup = try? KeyCodeSystem.Layout.ShortcutLookup.current()
       }
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         layout = try? KeyCodeSystem.Layout.current()
-        shortcutLookup = try? KeyCodeSystem.Layout.ShortcutLookup.current()
         if draft?.bindingLength != nil || editableChord != nil {
           draft = nil
           editingSequence = false
@@ -134,10 +129,10 @@ extension DetailSplit.ShortcutRow {
   }
 
   private func edit(sequence: Bool) {
-    guard let draft = configuration.renameDraft() else { return }
+    guard detailRevision == configuration.detailRevision, let shortcuts, shortcuts.isCurrentLayout,
+          let draft = configuration.renameDraft() else { return }
 
-    let chords = shortcutLookup.flatMap { workflow.bindingChords(layout: $0) }
-    let chord = chords?.first ?? configuration.editableKeyboardShortcutChord(layout: shortcutLookup)
+    let chord = shortcuts.bindingChords?.first ?? shortcuts.editableChord
     keyCode = workflow.keyboardActivation?.keyCode ?? chord?.keyCode
     modifiers = Set(workflow.keyboardActivation?.modifiers ?? chord?.modifiers ?? [])
     error = nil

@@ -215,8 +215,11 @@ struct ModifierRemappingEditor: View {
   private var typingProtection: some View {
     Section("Typing behavior") {
       Toggle("Typing Protection", isOn: $draft.typingProtectionEnabled)
-      Text("During rapid typing, letter keys bypass tap/hold remaps until you pause for 200 ms.")
-        .foregroundStyle(.secondary)
+      Text("""
+      When enabled, remapped letter keys type normally right away if a typing key was pressed in the last 250 ms. \
+      Tap/hold remapping resumes after 250 ms without typing.
+      """)
+      .foregroundStyle(.secondary)
     }
   }
 

@@ -86,6 +86,14 @@ final class ModifierRemapRuntime {
   var inactive = false
   var timer: Task<Void, Never>?
   var multiTimer: Task<Void, Never>?
+  struct IdleLetterPress {
+    let rule: ModifierRemapping.Rule
+    let target: Target
+    let flags: CGEventFlags
+    var allowsTap = true
+  }
+
+  var idleLetterPress: IdleLetterPress?
   var quitTimeout: Task<Void, Never>?
   var quitReply: (() -> Void)?
   var boundaries: [any NSObjectProtocol] = []

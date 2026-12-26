@@ -1,42 +1,42 @@
-import Configuration
 import SwiftUI
 
-enum EditorCommandApprovalStatus: Hashable {
-  case notRequired, disabled, unavailable, manualRequired, manualApproved, keyboardRequired, keyboardApproved
+enum EditorCommandApprovalStatus {
+  case notRequired, unavailable, checking, unknown, disabled
+  case manualRequired, manualApproved, keyboardRequired, keyboardApproved
 
-  struct Context {
-    let isReviewable: Bool
-    var isActive = true
-    var isUnsupported = false
-    var hasReview = true
-    var hasManualReview = true
-    var hasKeyboardReview = false
-    var isKeyboardApproved = false
-    var isManuallyApproved = false
+  static func resolve(_ status: CommandApprovalProbe.Status?, isActive: Bool) -> [Self] {
+    guard let status else { return [.unavailable] }
+
+    var result: [Self] = []
+    if let keyboard = status.keyboard, isActive || keyboard {
+      result.append(keyboard ? .keyboardApproved : .keyboardRequired)
+    }
+    if let manual = status.manual, isActive || manual {
+      result.append(manual ? .manualApproved : .manualRequired)
+    }
+    return result.isEmpty ? [.disabled] : result
   }
 
-  static func resolve(_ context: Context) -> [Self] {
-    guard context.isReviewable else { return [context.isUnsupported ? .unavailable : .notRequired] }
-    guard context.hasReview else { return [context.isActive ? .unavailable : .disabled] }
-
-    var statuses: [Self] = []
-    if context.hasKeyboardReview, context.isActive || context.isKeyboardApproved {
-      statuses.append(context.isKeyboardApproved ? .keyboardApproved : .keyboardRequired)
+  static func action(for statuses: [Self]) -> LocalizedStringKey? {
+    if statuses.contains(.keyboardRequired) ||
+      (!statuses.contains(.keyboardApproved) && statuses.contains(.manualRequired)) { return "Review Permissions…" }
+    if statuses.contains(.manualApproved) || statuses.contains(.keyboardApproved) || statuses.contains(.disabled) {
+      return "Manage Permissions…"
     }
-    if context.hasManualReview, context.isActive || context.isManuallyApproved {
-      statuses.append(context.isManuallyApproved ? .manualApproved : .manualRequired)
-    }
-    return statuses.isEmpty ? [.disabled] : statuses
+    if statuses.contains(.unknown) { return "Check Permissions…" }
+    return nil
   }
 
   var label: LocalizedStringKey {
     switch self {
     case .notRequired: "Approval not required"
-    case .disabled: "Approval not required while disabled"
     case .unavailable: "Approval unavailable"
+    case .checking: "Checking approvals…"
+    case .unknown: "Approval status could not be verified"
+    case .disabled: "Approval not required while disabled"
     case .manualRequired: "Manual run: Not approved"
-    case .keyboardRequired: "Keyboard shortcut: Not approved"
     case .manualApproved: "Manual run: Approved"
+    case .keyboardRequired: "Keyboard shortcut: Not approved"
     case .keyboardApproved: "Keyboard shortcut: Approved"
     }
   }
@@ -44,45 +44,21 @@ enum EditorCommandApprovalStatus: Hashable {
 
 @Injectable
 struct ShellReviewButton: View {
-  @Environment(EditorConfiguration.self) private var configuration
-
-  let revision: EditorConfiguration.RenameDraft?
-  let command: ConfigurationDocument.CommandRow
-  let isReviewable: Bool
-  let isActive: Bool
+  let statuses: [EditorCommandApprovalStatus]
+  let commandName: String
   let review: () -> Void
 
   var content: some View {
-    let draft = isReviewable ? revision.flatMap {
-      configuration.shellReviewDraft($0, commandID: command.id, includeKeyboardDetails: false)
-    } : nil
-    let isUnsupported: Bool = switch command.content {
-    case .unsupported, .invalid, .unresolvedCommandLine, .selectionProducer, .outputJXA: true
-    default: command.hasConflictingIdentity
-    }
-    let statuses = EditorCommandApprovalStatus.resolve(.init(
-      isReviewable: isReviewable,
-      isActive: isActive,
-      isUnsupported: isUnsupported,
-      hasReview: draft != nil,
-      hasManualReview: draft?.hasManualReview == true,
-      hasKeyboardReview: draft?.keyboardReview != nil,
-      isKeyboardApproved: draft?.isKeyboardApproved == true,
-      isManuallyApproved: draft?.isManuallyApproved == true,
-    ))
-
     VStack(alignment: .leading, spacing: \.compact) {
       ForEach(statuses, id: \.self) { status in
         Text(status.label)
           .font(.caption)
-          .accessibilityLabel(Text("Command approval status: \(status.label)"))
+          .accessibilityLabel(Text("Command approval status: \(Text(status.label))"))
       }
-      if draft != nil {
-        let title = statuses.contains(.manualRequired) || statuses.contains(.keyboardRequired)
-          ? "Review Permissions…" : "Manage Permissions…"
-        Button(title, action: review)
+      if let action = EditorCommandApprovalStatus.action(for: statuses) {
+        Button(action, action: review)
           .buttonStyle(.link)
-          .accessibilityLabel("\(title) for \(command.editorDisplayName)")
+          .accessibilityLabel(Text("\(Text(action)) for \(commandName)"))
       }
     }
   }

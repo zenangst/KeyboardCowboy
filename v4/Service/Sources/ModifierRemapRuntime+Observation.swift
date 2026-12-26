@@ -210,6 +210,9 @@ extension ModifierRemapRuntime {
       return
     }
 
+    var previous = snapshot?.document
+    previous?.typingProtectionEnabled = latest.document.typingProtectionEnabled
+    if previous != latest.document { cancelIdleLetter() }
     snapshot = latest
     applyWorkflowHold(latest.document.workflowHold)
     guard !escapeSuspended else { return }

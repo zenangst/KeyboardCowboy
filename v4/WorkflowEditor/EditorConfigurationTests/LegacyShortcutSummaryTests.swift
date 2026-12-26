@@ -78,35 +78,17 @@ struct LegacyShortcutSummaryTests {
     #expect(rawAction.editorDisplayName == "Next Window in Space")
   }
 
-  @Test func `command approval status follows current eligibility and grants`() {
-    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: false)) == [.notRequired])
-    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: false, isUnsupported: true)) == [.unavailable])
-    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true, isActive: false)) == [.disabled])
-    #expect(
-      EditorCommandApprovalStatus.resolve(.init(
-        isReviewable: true, isActive: false, isManuallyApproved: true,
-      )) == [.manualApproved],
-    )
-    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true, hasReview: false)) == [.unavailable])
-    #expect(EditorCommandApprovalStatus.resolve(.init(isReviewable: true)) == [.manualRequired])
-    #expect(
-      EditorCommandApprovalStatus.resolve(.init(isReviewable: true, isManuallyApproved: true)) == [.manualApproved],
-    )
-    #expect(
-      EditorCommandApprovalStatus.resolve(.init(
-        isReviewable: true, hasKeyboardReview: true, isManuallyApproved: true,
-      )) == [.keyboardRequired, .manualApproved],
-    )
-    #expect(
-      EditorCommandApprovalStatus.resolve(.init(
-        isReviewable: true, hasKeyboardReview: true, isKeyboardApproved: true,
-      )) == [.keyboardApproved, .manualRequired],
-    )
-    #expect(
-      EditorCommandApprovalStatus.resolve(.init(
-        isReviewable: true, hasManualReview: false, hasKeyboardReview: true, isKeyboardApproved: true,
-      )) == [.keyboardApproved],
-    )
+  @Test func `command cards report permissions independently and stop prompting when approved`() {
+    let mixed = EditorCommandApprovalStatus.resolve(.init(manual: false, keyboard: true), isActive: true)
+    #expect(mixed == [.keyboardApproved, .manualRequired])
+    #expect(EditorCommandApprovalStatus.action(for: mixed) == "Manage Permissions…")
+    let approved = EditorCommandApprovalStatus.resolve(.init(manual: true, keyboard: true), isActive: true)
+    #expect(approved == [.keyboardApproved, .manualApproved])
+    #expect(EditorCommandApprovalStatus.action(for: approved) == "Manage Permissions…")
+    let manualOnly = EditorCommandApprovalStatus.resolve(.init(manual: true, keyboard: nil), isActive: true)
+    #expect(manualOnly == [.manualApproved])
+    #expect(EditorCommandApprovalStatus.action(for: [.manualRequired]) == "Review Permissions…")
+    #expect(EditorCommandApprovalStatus.action(for: [.checking]) == nil)
   }
 
   @Test func `typed shortcut labels preserve sides and reject oversized paths`() throws {
@@ -214,7 +196,8 @@ struct LegacyShortcutSummaryTests {
     #expect(editor.keyboardShortcutIssue(draft, keyCode: 12, modifiers: [.control]) == nil)
     try await editor.saveKeyboardShortcut(draft, keyCode: 12, modifiers: [.control])
     let pending = try #require(editor.selectedWorkflow)
-    #expect(editor.canEditKeyboardShortcut && editor.canClearKeyboardShortcut)
+    let shortcuts = try #require(await editor.shortcutPresentation(layout: try? .current()))
+    #expect(shortcuts.canEditShortcut && shortcuts.canClearShortcut)
     #expect(editor.keyboardShortcutStatus(for: pending) == .pendingReview)
     #expect(LegacyShortcutSummary(workflow: pending) == .chords([["Left Command", "P"]]))
     let review = try #require(editor.activationDraft())
@@ -240,8 +223,9 @@ struct LegacyShortcutSummaryTests {
     }
     editor.selectWorkflow("workflow")
     let initial = try #require(editor.selectedWorkflow)
-    #expect(editor.canEditKeyboardShortcut)
-    #expect(!editor.canClearKeyboardShortcut && !editor.canReviewActivation)
+    let shortcuts = try #require(await editor.shortcutPresentation(layout: try? .current()))
+    #expect(shortcuts.canEditShortcut)
+    #expect(!shortcuts.canClearShortcut && !editor.canReviewActivation)
     #expect(initial.keyboardActivation == nil)
     #expect(LegacyShortcutSummary(workflow: initial) == .chords([["Left Command", "P"]]))
   }
@@ -260,7 +244,8 @@ struct LegacyShortcutSummaryTests {
     let removal = try #require(editor.renameDraft())
     try await editor.clearKeyboardShortcut(removal)
     let cleared = try #require(editor.selectedWorkflow)
-    #expect(cleared.keyboardActivation == nil && editor.canEditKeyboardShortcut && !editor.canClearKeyboardShortcut)
+    let shortcuts = try #require(await editor.shortcutPresentation(layout: try? .current()))
+    #expect(cleared.keyboardActivation == nil && shortcuts.canEditShortcut && !shortcuts.canClearShortcut)
     #expect(LegacyShortcutSummary(workflow: cleared) == .chords([["Left Command", "P"]]))
     let clearedReview = try #require(editor.activationDraft())
     #expect(clearedReview.review.keyboardActivations.isEmpty)

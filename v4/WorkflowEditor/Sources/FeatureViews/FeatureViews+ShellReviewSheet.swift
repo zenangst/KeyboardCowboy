@@ -15,7 +15,7 @@ struct ShellReviewSheet: View {
   let draft: EditorConfiguration.ShellReviewDraft
 
   var content: some View {
-    let isCurrent = configuration.matches(draft.revision)
+    let isCurrent = configuration.detailRevision == draft.detailRevision && configuration.matches(draft.revision)
     let isStale = becameStale || !isCurrent
     VStack(alignment: .leading, spacing: \.sectionGap) {
       reviewIntroduction
@@ -136,7 +136,7 @@ struct ShellReviewSheet: View {
           .foregroundStyle(.secondary)
       }
       if isStale {
-        Text("The configuration changed. Close and reopen this review to see the current saved command.")
+        Text("The command, keyboard layout, or approvals changed. Close and reopen this review to check again.")
           .foregroundStyle(.secondary)
       } else if updateFailed {
         Text("The approval change could not be confirmed. Close and reopen this review before trying again.")
@@ -175,6 +175,14 @@ struct ShellReviewSheet: View {
     }
     .onChange(of: isCurrent) { _, isCurrent in
       if !isCurrent { becameStale = true }
+    }
+    .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+      becameStale = true
+    }
+    .task {
+      if await configuration.waitForShellApprovalChange(draft), !Task.isCancelled {
+        becameStale = true
+      }
     }
   }
 }

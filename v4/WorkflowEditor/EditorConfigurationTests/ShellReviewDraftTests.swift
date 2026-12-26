@@ -14,9 +14,9 @@ struct ShellReviewDraftTests {
       let approved = try approveKeyboardScript(editor, revision: revision, commandID: "key")
       let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
       #expect(workflow.importedKeyboardRoute == nil)
-      let editableChord = editor.editableKeyboardShortcutChord(layout: layout)
-      let chord = try #require(editableChord)
-      #expect(editor.canEditKeyboardShortcut && editor.canClearKeyboardShortcut)
+      let shortcuts = try #require(await editor.shortcutPresentation(layout: layout))
+      let chord = try #require(shortcuts.editableChord)
+      #expect(shortcuts.canEditShortcut && shortcuts.canClearShortcut)
       #expect(Int(chord.keyCode) == layout.triggerKeyCode(for: "l", matchDisplayValue: false))
       #expect(Set(chord.modifiers) == [.command, .function])
       #expect(LegacyShortcutSummary(workflow: workflow)?.text == "Left Command + Fn + L")
@@ -28,15 +28,17 @@ struct ShellReviewDraftTests {
       let grant = try Data(contentsOf: store)
       let newCode = try #require(layout.triggerKeyCode(for: "k", matchDisplayValue: false))
       try await editor.saveKeyboardShortcut(revision, keyCode: UInt16(newCode), modifiers: chord.modifiers)
-      #expect(editor.editableKeyboardShortcutChord(layout: layout)?.keyCode == UInt16(newCode))
+      let updated = try #require(await editor.shortcutPresentation(layout: layout))
+      #expect(updated.editableChord?.keyCode == UInt16(newCode))
       #expect(editor.document?.file?.requiresActivationReview == true)
       #expect(try Data(contentsOf: store) == grant)
       #expect(approved.keyboardReview.map { InlineShellApproval.isApproved($0, at: location) } == false)
 
       let removal = try #require(editor.renameDraft())
       try await editor.clearKeyboardShortcut(removal)
-      #expect(!editor.canClearKeyboardShortcut)
-      #expect(editor.editableKeyboardShortcutChord(layout: layout) == nil)
+      let cleared = try #require(await editor.shortcutPresentation(layout: layout))
+      #expect(!cleared.canClearShortcut)
+      #expect(cleared.editableChord == nil)
       #expect(try Data(contentsOf: store) == grant)
     }
   }
@@ -116,7 +118,11 @@ struct ShellReviewDraftTests {
       #expect(InlineShellApproval.approvedSource(for: second.review, at: location) == nil)
       #expect(editor.canReviewActivation)
 
-      try editor.setShellApproval(false, for: first)
+      #expect(throws: ConfigurationWriter.SaveError.conflict) {
+        try editor.setShellApproval(false, for: first)
+      }
+      let refreshed = try #require(editor.shellReviewDraft(revision, commandID: "first"))
+      try editor.setShellApproval(false, for: refreshed)
       #expect(editor.shellReviewDraft(revision, commandID: "first")?.needsReview == true)
       #expect(InlineShellApproval.approvedSource(for: first.review, at: location) == nil)
       #expect(try ConfigurationReader.read(from: location.url) == saved.source)
@@ -128,17 +134,19 @@ struct ShellReviewDraftTests {
       let revision = try #require(editor.renameDraft())
       let first = try #require(editor.shellReviewDraft(revision, commandID: "first"))
       try editor.setShellApproval(true, for: first)
+      let approved = try #require(editor.shellReviewDraft(revision, commandID: "first"))
+      let second = try #require(editor.shellReviewDraft(revision, commandID: "second"))
 
       let changed = saved.source + Data("\n".utf8)
       try changed.write(to: location.url, options: .atomic)
       #expect(editor.matches(revision))
       #expect(throws: ConfigurationWriter.SaveError.conflict) {
-        try editor.setShellApproval(false, for: first)
+        try editor.setShellApproval(false, for: approved)
       }
-      let second = try #require(editor.shellReviewDraft(revision, commandID: "second"))
       #expect(throws: ConfigurationWriter.SaveError.conflict) {
         try editor.setShellApproval(true, for: second)
       }
+      #expect(editor.shellReviewDraft(revision, commandID: "second") == nil)
 
       let current = try ConfigurationReader.parse(changed)
       let firstCurrent = try #require(InlineShellApproval.review(
@@ -149,6 +157,43 @@ struct ShellReviewDraftTests {
       ))
       #expect(InlineShellApproval.approvedSource(for: firstCurrent, at: location) != nil)
       #expect(InlineShellApproval.approvedSource(for: secondCurrent, at: location) == nil)
+    }
+  }
+
+  @Test func `an external grant invalidates an open review without changing the workflow`() async throws {
+    try await withEditor { editor, location, _ in
+      let revision = try #require(editor.renameDraft())
+      let draft = try #require(editor.shellReviewDraft(revision, commandID: "first"))
+      let invalidation = Task { await editor.waitForShellApprovalChange(draft) }
+      defer { invalidation.cancel() }
+      try InlineShellApproval.approve(draft.review, at: location)
+
+      #expect(await invalidation.value)
+      #expect(editor.detailRevision == draft.detailRevision)
+      #expect(throws: ConfigurationWriter.SaveError.conflict) {
+        try editor.setShellApproval(false, for: draft)
+      }
+      #expect(InlineShellApproval.isApproved(draft.review, at: location))
+    }
+  }
+
+  @Test func `selection and edits invalidate detail work and cancelled lookups return nothing`() async throws {
+    try await withEditor { editor, _, _ in
+      let original = editor.detailRevision
+      editor.selectWorkflow("focus")
+      let ordinary = editor.detailRevision
+      editor.selectWorkflow("workflow")
+      #expect(original != ordinary)
+      #expect(editor.detailRevision != original)
+
+      let revision = try #require(editor.renameDraft())
+      let beforeEdit = editor.detailRevision
+      try await editor.saveRename(revision, name: "Updated workflow")
+      #expect(editor.detailRevision != beforeEdit)
+
+      let lookup = Task { await editor.shortcutPresentation(layout: nil) }
+      lookup.cancel()
+      #expect(await lookup.value == nil)
     }
   }
 
@@ -221,4 +266,26 @@ struct ShellReviewDraftTests {
     ]}
   ]}]}]
   """#
+}
+
+extension ShellReviewDraftTests {
+  @Test func `the card check reflects separate grants without preparing the permission sheet`() async throws {
+    try await withEditor(active: true) { editor, location, _ in
+      editor.selectWorkflow("keyboard")
+      let revision = try #require(editor.renameDraft())
+      @MainActor func status() -> CommandApprovalProbe.Status? {
+        CommandApprovalProbe.statuses(
+          in: revision.snapshot, at: location, workflow: revision.address, commandIDs: ["key"],
+        )["key"]
+      }
+      #expect(status() == .init(manual: false, keyboard: false))
+
+      _ = try approveKeyboardScript(editor, revision: revision, commandID: "key")
+      #expect(status() == .init(manual: false, keyboard: true))
+
+      let review = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      try editor.setShellApproval(true, for: review)
+      #expect(status() == .init(manual: true, keyboard: true))
+    }
+  }
 }

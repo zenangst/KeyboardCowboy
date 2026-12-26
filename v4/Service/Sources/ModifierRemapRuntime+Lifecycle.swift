@@ -60,6 +60,7 @@ extension ModifierRemapRuntime {
   }
 
   func installDualRoleRules(_ rules: [ModifierRemapping.Rule], typingProtectionEnabled: Bool = false) throws {
+    if multiInput.session.rules != rules { cancelIdleLetter() }
     let cleanup = multiInput.install(rules, typingProtectionEnabled: typingProtectionEnabled)
     if !cleanup.isEmpty { try sendMulti(cleanup) }
     multiTimer?.cancel()
@@ -80,7 +81,8 @@ extension ModifierRemapRuntime {
   }
 
   func scheduleMultiHold() {
-    guard let deadline = multiInput.holdDeadlines.values.min() else {
+    let deferredSource = idleLetterPress?.rule.source.keyCode
+    guard let deadline = multiInput.holdDeadlines.filter({ $0.key != deferredSource }).values.min() else {
       multiTimer?.cancel()
       multiTimer = nil
       return
@@ -193,6 +195,7 @@ extension ModifierRemapRuntime {
 
   @discardableResult
   func clearEscapePressState() -> Bool {
+    idleLetterPress = nil
     timer?.cancel()
     timer = nil
     multiTimer?.cancel()
@@ -226,6 +229,7 @@ extension ModifierRemapRuntime {
   }
 
   func stopTap() {
+    cancelIdleLetter()
     multiInput.cancelTypingStreak()
     multiTimer?.cancel()
     multiTimer = nil

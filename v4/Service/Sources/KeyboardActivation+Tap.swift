@@ -11,10 +11,21 @@ import ModifierRemappingFeature
 import OSLog
 
 extension KeyboardActivation {
+  private static let pointerEvents: [CGEventType] = [
+    .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp,
+    .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel,
+  ]
+
+  static var pointerEventMask: CGEventMask {
+    pointerEvents.reduce(0) { $0 | (1 << $1.rawValue) }
+  }
+
   /// A single tap is installed at a time. Its callback routes physical input
   /// through remapping before trying any workflow binding.
   func startRemapping(
     remap: @escaping @MainActor (MachPortSystem.InterceptedEvent) -> Bool,
+    pointerEvent: @escaping @MainActor (MachPortSystem.InterceptedEvent) -> Void = { _ in },
+    skippedRemap: @escaping @MainActor (MachPortSystem.InterceptedEvent) -> Void = { _ in },
     shortcutOverride: @escaping @MainActor (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch = { _ in .none },
     forwardsContinuation: @escaping @MainActor () -> Bool = { false },
     finishMatch: @escaping @MainActor (MachPortSystem.InterceptedEvent, Bool) -> Bool = { _, forwards in forwards },
@@ -32,15 +43,17 @@ extension KeyboardActivation {
         let forwards = MainActor.assumeIsolated {
           guard let self, self.tapGeneration == generation else { return true }
 
-          return self.handle(
-            event,
-            remap: remap,
-            shortcutOverride: shortcutOverride,
-            forwardsContinuation: forwardsContinuation,
-            finishMatch: finishMatch,
-            ownedTabDown: ownedTabDown,
-            requiresRemapping: true,
-          )
+          return Self.handleRemapping(event, remap: remap, pointerEvent: pointerEvent, skippedRemap: skippedRemap) {
+            self.handle(
+              event,
+              remap: $0,
+              shortcutOverride: shortcutOverride,
+              forwardsContinuation: forwardsContinuation,
+              finishMatch: finishMatch,
+              ownedTabDown: ownedTabDown,
+              requiresRemapping: true,
+            )
+          }
         }
         return forwards ? .passThrough : .suppress
       },
@@ -68,6 +81,23 @@ extension KeyboardActivation {
       refreshTap()
       throw error
     }
+  }
+
+  private static func handleRemapping(
+    _ event: Input, remap: @escaping RemapEvent, pointerEvent: (Input) -> Void, skippedRemap: (Input) -> Void,
+    handle: (RemapEvent) -> Bool,
+  ) -> Bool {
+    if pointerEvents.contains(event.type) {
+      pointerEvent(event)
+      return true
+    }
+    var didRemap = false
+    let forwards = handle {
+      didRemap = true
+      return remap($0)
+    }
+    if !didRemap { skippedRemap(event) }
+    return forwards
   }
 
   func stopRemapping() {

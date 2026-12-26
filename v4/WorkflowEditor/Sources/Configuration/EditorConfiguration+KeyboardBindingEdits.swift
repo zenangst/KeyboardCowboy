@@ -2,7 +2,7 @@ import Configuration
 import KeyCodeSystem
 
 extension EditorConfiguration {
-  struct RenameDraft: Identifiable {
+  struct RenameDraft: Identifiable, Sendable {
     let address: ConfigurationWriter.WorkflowAddress
     let snapshot: ConfigurationDocument
     let name: String
@@ -51,8 +51,9 @@ extension EditorConfiguration {
     }
   }
 
-  func saveKeyboardSequence(_ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation)
-    async throws {
+  func saveKeyboardSequence(
+    _ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
+  ) async throws {
     if draft.bindingLength != nil {
       return try await saveBindingChords(draft, chords: sequence.chords)
     }

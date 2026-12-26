@@ -23,10 +23,11 @@ public extension ModifierRemapping {
       presses.compactMapValues { $0.holding ? nil : $0.started + $0.rule.holdDuration }
     }
 
-    public mutating func advance(to time: Duration) -> [Event] {
+    public mutating func advance(to time: Duration, excluding deferredSource: UInt16? = nil) -> [Event] {
       var output: [Event] = []
       for source in pressOrder {
-        guard var press = presses[source], !press.holding, time >= press.started + press.rule.holdDuration else {
+        guard source != deferredSource, var press = presses[source], !press.holding,
+              time >= press.started + press.rule.holdDuration else {
           continue
         }
 
@@ -43,8 +44,10 @@ public extension ModifierRemapping {
       return output
     }
 
-    public mutating func receive(_ event: Event, at time: Duration) -> Decision {
-      var output = advance(to: time)
+    public mutating func receive(
+      _ event: Event, at time: Duration, excluding deferredSource: UInt16? = nil,
+    ) -> Decision {
+      var output = advance(to: time, excluding: deferredSource)
       if event.phase == .down, !presses.keys.contains(event.keyCode) {
         for source in pressOrder.filter({ $0 != event.keyCode }) {
           guard let press = presses[source], !press.holding else { continue }
@@ -59,19 +62,8 @@ public extension ModifierRemapping {
       if let press = presses[event.keyCode] {
         guard event.phase == .up else { return .init(output: output, forwardsInput: false) }
 
-        presses.removeValue(forKey: event.keyCode)
-        pressOrder.removeAll { $0 == event.keyCode }
-        if press.holding {
-          let modifier = press.rule.holdModifier.keyCode
-          let count = heldModifierCounts[modifier, default: 0]
-          if count <= 1 {
-            heldModifierCounts.removeValue(forKey: modifier)
-            heldModifierOrder.removeAll { $0 == modifier }
-            output.append(.init(keyCode: modifier, phase: .up))
-          } else {
-            heldModifierCounts[modifier] = count - 1
-          }
-        } else if time >= press.started {
+        output += discardPress(event.keyCode)
+        if !press.holding, time >= press.started {
           output += [.init(keyCode: press.rule.tapKeyCode, phase: .down),
                      .init(keyCode: press.rule.tapKeyCode, phase: .up)]
         }
@@ -84,6 +76,23 @@ public extension ModifierRemapping {
         return .init(output: output, forwardsInput: false)
       }
       return .init(output: output, forwardsInput: true)
+    }
+
+    public mutating func discardPress(_ source: UInt16) -> [Event] {
+      guard let press = presses.removeValue(forKey: source) else { return [] }
+
+      pressOrder.removeAll { $0 == source }
+      guard press.holding else { return [] }
+
+      let modifier = press.rule.holdModifier.keyCode
+      let count = heldModifierCounts[modifier, default: 0]
+      if count > 1 {
+        heldModifierCounts[modifier] = count - 1
+        return []
+      }
+      heldModifierCounts.removeValue(forKey: modifier)
+      heldModifierOrder.removeAll { $0 == modifier }
+      return [.init(keyCode: modifier, phase: .up)]
     }
 
     public mutating func reset() -> [Event] {

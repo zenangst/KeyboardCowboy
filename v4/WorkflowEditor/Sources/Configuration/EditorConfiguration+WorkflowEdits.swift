@@ -6,56 +6,6 @@ import Foundation
 import KeyCodeSystem
 
 extension EditorConfiguration {
-  var canEditKeyboardShortcut: Bool {
-    guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
-
-    if let length = draft.bindingLength { return length == 1 }
-    if let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current() {
-      return (try? file.checkKeyboardShortcutEligibility(at: draft.address, layout: layout)) != nil
-    }
-    return (try? file.checkKeyboardShortcutEligibility(at: draft.address)) != nil
-  }
-
-  func editableKeyboardShortcutChord(
-    layout: KeyCodeSystem.Layout.ShortcutLookup?,
-  ) -> ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord? {
-    guard let layout, let draft = renameDraft() else { return nil }
-
-    return draft.snapshot.file?.editableKeyboardShortcutChord(at: draft.address, layout: layout)
-  }
-
-  var canClearKeyboardShortcut: Bool {
-    guard let draft = renameDraft(), let file = draft.snapshot.file,
-          let workflow = try? file.workflow(at: draft.address) else { return false }
-
-    if let binding = workflow.keyboardBinding {
-      return workflow.keyboardSequenceActivation?.heldLeader != true && binding.shortcuts.count <= 1
-    }
-
-    if let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current() {
-      return file.canClearKeyboardShortcut(at: draft.address, layout: layout)
-    }
-    return file.canClearKeyboardShortcut(at: draft.address)
-  }
-
-  var canEditKeyboardSequence: Bool {
-    guard let draft = renameDraft(), let file = draft.snapshot.file else { return false }
-
-    if let length = draft.bindingLength { return length > 1 }
-    return (try? file.checkKeyboardSequenceEligibility(at: draft.address)) != nil
-  }
-
-  var canClearKeyboardSequence: Bool {
-    guard let draft = renameDraft(), let file = draft.snapshot.file,
-          let workflow = try? file.workflow(at: draft.address) else { return false }
-
-    if let binding = workflow.keyboardBinding {
-      return workflow.keyboardSequenceActivation?.heldLeader == true || binding.shortcuts.count > 1
-    }
-
-    return draft.snapshot.file?.canClearKeyboardSequence(at: draft.address) == true
-  }
-
   func saveRename(_ draft: RenameDraft, name: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.editWorkflow(at: draft.address) { $0.name = name }

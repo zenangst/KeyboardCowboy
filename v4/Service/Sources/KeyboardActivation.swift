@@ -137,7 +137,7 @@ final class KeyboardActivation {
       .init(
         configuration: .init(
           eventMask: MachPortSystem.TapConfiguration
-            .keyboardEventMask | (1 << NSEvent.EventType.systemDefined.rawValue),
+            .keyboardEventMask | (1 << NSEvent.EventType.systemDefined.rawValue) | pointerEventMask,
         ),
         syntheticSignature: $0,
         handler: $1,

@@ -4,7 +4,6 @@ import MachPortSystem
 
 struct TypingProtection {
   private var lastDown: UInt64?
-  private var inStreak = false
 
   static let letters: Set<UInt16> = Set([
     kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G,
@@ -14,9 +13,8 @@ struct TypingProtection {
   ].map(UInt16.init))
 
   static func isTypingKeyDown(_ input: MachPortSystem.InterceptedEvent, flags: CGEventFlags) -> Bool {
-    let shortcutModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
     guard input.type == .keyDown, input.event.type == .keyDown, !input.isRepeat,
-          input.keyCode == input.logicalKeyCode, flags.isDisjoint(with: shortcutModifiers) else { return false }
+          input.keyCode == input.logicalKeyCode, isUnmodified(flags) else { return false }
 
     // Use physical text-producing positions without reading characters from the event.
     switch Int(input.keyCode) {
@@ -29,15 +27,14 @@ struct TypingProtection {
     }
   }
 
+  static func isUnmodified(_ flags: CGEventFlags) -> Bool {
+    flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn])
+  }
+
   mutating func recordDown(at timestamp: UInt64) -> Bool {
     defer { lastDown = timestamp }
-    guard let lastDown, timestamp >= lastDown else {
-      inStreak = false
-      return false
-    }
+    guard let lastDown, timestamp >= lastDown else { return false }
 
-    let gap = timestamp - lastDown
-    inStreak = inStreak ? gap < 200_000_000 : gap <= 150_000_000
-    return inStreak
+    return timestamp - lastDown <= 250_000_000
   }
 }

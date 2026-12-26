@@ -12,7 +12,7 @@ extension DetailSplit {
     let draft: EditorConfiguration.RenameDraft
     let keys: [UInt16]
     let layout: KeyCodeSystem.Layout?
-    let canClear: Bool
+    let shortcuts: ShortcutPresentation
     @Binding var keyCode: UInt16?
     @Binding var modifiers: Set<EditorShortcutBadge.Modifier>
     let error: String?
@@ -21,7 +21,7 @@ extension DetailSplit {
     let save: (@escaping @MainActor () async throws -> Void) -> Void
 
     var content: some View {
-      let canEdit = configuration.canEditKeyboardShortcut
+      let canEdit = shortcuts.canEditShortcut
       let selectedModifiers = EditorShortcutBadge.modifiers.filter { modifiers.contains($0) }
       let issue: String? = if canEdit, draft.bindingLength == nil, let keyCode {
         configuration.keyboardShortcutIssue(draft, keyCode: keyCode, modifiers: selectedModifiers, layout: layout)
@@ -30,7 +30,7 @@ extension DetailSplit {
       }
 
       let controls = HStack {
-        if canClear {
+        if shortcuts.canClearShortcut {
           Button("Remove Shortcut…", role: .destructive) { confirmingRemoval = true }
         }
         Spacer()

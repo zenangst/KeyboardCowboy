@@ -3,7 +3,9 @@ import Bonzai
 import Carbon
 import Commands
 import Configuration
+import FileSystem
 import InputSourceSystem
+import KeyCodeSystem
 import SwiftUI
 
 extension DetailSplit {
@@ -27,6 +29,22 @@ extension DetailSplit {
     @FocusState var keyboardFocus: FocusTarget?
     @State var removal: Removal?
     @State private var shellReview: EditorConfiguration.ShellReviewDraft?
+    @State private var approvalRevision = 0
+    @State private var approvalResult: ApprovalResult?
+
+    struct ApprovalKey: Equatable {
+      let detail: Int
+      let approvals: Int
+    }
+
+    struct ApprovalResult {
+      let key: ApprovalKey
+      let statuses: [String: CommandApprovalProbe.Status]?
+    }
+
+    private var approvalKey: ApprovalKey {
+      ApprovalKey(detail: configuration.detailRevision, approvals: approvalRevision)
+    }
 
     func reviewPermissions(_ revision: EditorConfiguration.RenameDraft, commandID: String) {
       shellReview = configuration.shellReviewDraft(revision, commandID: commandID)
@@ -53,6 +71,11 @@ extension DetailSplit {
 
     var content: some View {
       let revision = configuration.renameDraft()
+      let canRequestReview = !WorkflowEditorMain.isPrivateAcceptance && configuration.location?.isDefault == true
+      let approvalKey = approvalKey
+      let result = approvalResult?.key == approvalKey ? approvalResult : nil
+      let isActive = configuration.selectedWorkflow?.isEnabled == true && configuration.selectedGroup?.isEnabled == true
+      let observesApprovals = canRequestReview && revision != nil && commands.contains(where: canReview)
       let canReorder = revision.flatMap { $0.snapshot.file?.canReorderCommands(at: $0.address) } == true
       let matchesRevision = draft.map { configuration.matches($0.revision) }
       let isStale = requiresReview || matchesRevision == false
@@ -103,21 +126,31 @@ extension DetailSplit {
         }
 
         CommandRows(rows: rows, scroll: scroll, enabled: draft == nil && !isSaving) { row, selected, select in
-          if case let .command(commandID) = editorPlacement, let draft,
-             row.unique, commandID == row.command.id {
+          if let draft, row.unique, editorPlacement == .command(row.command.id) {
             editor(draft, command: row.command, isStale: false)
           } else {
             let editable = row.unique && !row.command.hasConflictingIdentity ? revision : nil
+            let approval = approvalStatuses(
+              row.command, canRequestReview: canRequestReview && editable != nil,
+              result: result, workflowActive: isActive,
+            )
             let available = draft == nil && !isSaving
             CommandRow(
               row: row, selected: selected, select: select, commands: commands, inputSources: values.inputSources,
               dragToken: canReorder && editable != nil && available ? dragToken : nil,
             ) {
-              if let editable { rowActions(row.command, revision: editable, canReorder: canReorder) }
+              if let editable {
+                rowActions(row.command, revision: editable, canReorder: canReorder, approval: approval)
+              }
             } edits: {
-              if let editable, available { commandEdits(row.command, revision: editable, canReorder: canReorder) }
+              if let editable, available {
+                commandEdits(row.command, revision: editable, canReorder: canReorder, approval: approval)
+              }
             } approval: {
-              shellApproval(row.command, revision: editable)
+              ShellReviewButton(statuses: approval, commandName: row.command.editorDisplayName) {
+                if let editable { reviewPermissions(editable, commandID: row.command.id) }
+              }
+              .disabled(!available)
             } move: { id, offset in
               guard let editable else { return }
 
@@ -132,6 +165,22 @@ extension DetailSplit {
         }
       }
       .sheet(item: $shellReview) { ShellReviewSheet(draft: $0) }
+      .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+        approvalRevision &+= 1
+      }
+      .task(id: observesApprovals) {
+        if observesApprovals, let location = configuration.location {
+          await observeApprovals(at: EditorConfiguration.ShellApprovalContext.manualURL(at: location))
+        }
+      }
+      .task(id: observesApprovals) {
+        if observesApprovals, let location = configuration.location {
+          await observeApprovals(at: InlineShellApproval.keyboardApprovalURL(at: location))
+        }
+      }
+      .task(id: approvalKey) {
+        if observesApprovals, let revision { await loadApprovals(revision, key: approvalKey) }
+      }
       .onChange(of: matchesRevision) { _, matches in
         if matches == false, let draft, !configuration.matches(draft.revision) {
           requiresReview = true
@@ -164,6 +213,27 @@ extension DetailSplit {
       } message: { removal in
         Text("“\(removal.name)” will be removed from this workflow.")
       }
+    }
+
+    private func loadApprovals(_ revision: EditorConfiguration.RenameDraft, key: ApprovalKey) async {
+      guard key == approvalKey, let location = configuration.location else { return }
+
+      let ids = rows.filter { $0.unique && !$0.command.hasConflictingIdentity && canReview($0.command) }
+        .map(\.command.id)
+      guard !ids.isEmpty else { return }
+
+      let layout = (try? KeyCodeSystem.Layout.ShortcutLookup.current())?.fingerprint
+      let statuses = await CommandApprovalProbe.inspect(revision, at: location, commandIDs: ids, layout: layout)
+      guard !Task.isCancelled, key == approvalKey,
+            layout == (try? KeyCodeSystem.Layout.ShortcutLookup.current())?.fingerprint else { return }
+
+      approvalResult = ApprovalResult(key: key, statuses: statuses)
+    }
+
+    private func observeApprovals(at url: URL) async {
+      guard let observer = try? FileSystem.FileObserver(at: url) else { return }
+
+      for await _ in observer.changes { approvalRevision &+= 1 }
     }
   }
 }

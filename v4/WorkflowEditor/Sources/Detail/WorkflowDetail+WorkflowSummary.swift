@@ -6,12 +6,21 @@ extension DetailSplit {
   @Injectable
   struct WorkflowSummary: View {
     @Environment(EditorConfiguration.self) private var configuration
+    @State private var layoutRevision = 0
+    @State private var shortcutResult: (key: ShortcutKey, value: ShortcutPresentation)?
+
+    private struct ShortcutKey: Equatable {
+      let detail: Int
+      let layout: Int
+    }
 
     let workflow: ConfigurationDocument.Workflow
     let scroll: ScrollViewProxy
 
     var content: some View {
       let runBlocker = configuration.workflowRunBlocker
+      let key = ShortcutKey(detail: configuration.detailRevision, layout: layoutRevision)
+      let shortcuts = shortcutResult?.key == key ? shortcutResult?.value : nil
       VStack(alignment: .leading, spacing: \.extraLarge) {
         HStack {
           Button("Run Workflow", action: configuration.runSelectedWorkflow)
@@ -30,18 +39,31 @@ extension DetailSplit {
         if runBlocker == nil, let status = configuration.workflowRunStatus {
           Text(status).font(.caption).foregroundStyle(.secondary)
         }
-        if let explanation = DetailSplit.unavailableTriggerExplanation(
+        if let shortcuts, let explanation = DetailSplit.unavailableTriggerExplanation(
           for: workflow, applicationRouteID: configuration.document?.file?.applicationActivation()?.workflowID,
-          hasSavedEditableChord: configuration.editableKeyboardShortcutChord(layout: try? .current()) != nil,
+          hasSavedEditableChord: shortcuts.editableChord != nil,
         ) {
           Label { Text(explanation) } icon: { Image(systemName: "info.circle") }
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        ShortcutRow(workflow: workflow)
+        ShortcutRow(workflow: workflow, shortcuts: shortcuts, detailRevision: key.detail)
         Divider()
         CommandsSection(commands: workflow.commands, scroll: scroll)
+      }
+      .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
+        layoutRevision &+= 1
+      }
+      .task(id: key) {
+        guard key.detail == configuration.detailRevision, key.layout == layoutRevision else { return }
+
+        let lookup = try? KeyCodeSystem.Layout.ShortcutLookup.current()
+        guard let result = await configuration.shortcutPresentation(layout: lookup),
+              !Task.isCancelled, key.detail == configuration.detailRevision,
+              key.layout == layoutRevision, result.isCurrentLayout else { return }
+
+        shortcutResult = (key, result)
       }
     }
   }

@@ -88,7 +88,8 @@ import Testing
   editor.selectGroup(group.id)
   editor.selectWorkflow(row.id)
   let draft = try #require(editor.renameDraft())
-  #expect(editor.canEditKeyboardSequence)
+  let shortcuts = try #require(await editor.shortcutPresentation(layout: try? .current()))
+  #expect(shortcuts.canEditSequence)
   try await editor.saveKeyboardSequence(draft, sequence: .init(
     chords: [sequence.chords[0], .init(keyCode: 35, modifiers: [])],
     heldLeader: true, minimumHoldMilliseconds: sequence.minimumHoldMilliseconds, allowRepeat: sequence.allowRepeat,
@@ -115,8 +116,9 @@ import Testing
       editor.selectGroup(group.id)
       editor.selectWorkflow(row.id)
       let draft = try #require(editor.renameDraft())
-      #expect(editor.canEditKeyboardShortcut == (length == 1))
-      #expect(editor.canEditKeyboardSequence == (length > 1))
+      let shortcuts = try #require(await editor.shortcutPresentation(layout: lookup))
+      #expect(shortcuts.canEditShortcut == (length == 1))
+      #expect(shortcuts.canEditSequence == (length > 1))
       if reviewed { #expect(editor.keyboardShortcutStatus(for: row) == .pendingReview) }
       chords[length - 1] = .init(keyCode: 6, modifiers: last.modifiers)
       do {
@@ -155,7 +157,8 @@ import Testing
   })
   editor.selectGroup(group.id)
   try await editor.addNextWindowWorkflow()
-  #expect(editor.canEditKeyboardShortcut && editor.canEditKeyboardSequence)
+  let shortcuts = try #require(await editor.shortcutPresentation(layout: try? .current()))
+  #expect(shortcuts.canEditShortcut && shortcuts.canEditSequence)
   let draft = try #require(editor.renameDraft())
   try await editor.saveKeyboardShortcut(draft, keyCode: 23, modifiers: [.control, .option, .command])
   let reopened = try #require(ConfigurationReader.load(from: file).file)

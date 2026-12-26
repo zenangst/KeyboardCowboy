@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Local typing test</title>
+<style>
+  body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+  textarea { box-sizing: border-box; width: 100%; font: inherit; }
+  #practice { font: 1.15rem/1.5 monospace; }
+</style>
+<main>
+  <h1>Local typing test</h1>
+  <p>Select Start. Type the first three w’s slowly, then try the word rolls at your usual pace. Correct any mistakes you notice, then select Finish.</p>
+  <p>This page checks text delivered to its practice field. It cannot tell whether a physical keypress was missed or why text differs. Nothing is saved or sent.</p>
+  <p id="practice">w w w was was was where where where saw was saw sass swell willow</p>
+  <p><button id="start" type="button">Start</button>
+    <button id="finish" type="button" disabled>Finish</button>
+    <button id="reset" type="button">Reset</button></p>
+  <label for="typing">Type the practice text here</label>
+  <textarea id="typing" rows="3" maxlength="512" readonly
+    aria-describedby="practice" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  <p id="result" role="status"></p>
+</main>
+<script>
+  function compareText(expected, delivered) {
+    const target = [...expected];
+    const actual = [...delivered];
+    const distance = Array.from({ length: target.length + 1 }, (_, row) =>
+      Array.from({ length: actual.length + 1 }, (_, column) => row === 0 ? column : row)
+    );
+    for (let row = 1; row <= target.length; row++) {
+      for (let column = 1; column <= actual.length; column++) {
+        const substitutionCost = Number(target[row - 1] !== actual[column - 1]);
+        distance[row][column] = Math.min(
+          distance[row - 1][column] + 1,
+          distance[row][column - 1] + 1,
+          distance[row - 1][column - 1] + substitutionCost
+        );
+      }
+    }
+
+    const omissions = [];
+    let substitutions = 0;
+    let insertions = 0;
+    let row = target.length;
+    let column = actual.length;
+    // Align the full strings so a missing letter does not shift every comparison after it.
+    while (row || column) {
+      if (row && column && target[row - 1] === actual[column - 1]) {
+        row--;
+        column--;
+      } else if (row && column && distance[row][column] === distance[row - 1][column - 1] + 1) {
+        substitutions++;
+        row--;
+        column--;
+      } else if (row && distance[row][column] === distance[row - 1][column] + 1) {
+        omissions.push(target[--row]);
+      } else {
+        insertions++;
+        column--;
+      }
+    }
+    return { omissions, substitutions, insertions };
+  }
+
+  const field = document.getElementById('typing');
+  const practice = document.getElementById('practice').textContent;
+  const start = document.getElementById('start');
+  const finish = document.getElementById('finish');
+  const reset = document.getElementById('reset');
+  const result = document.getElementById('result');
+  let running = false;
+  let delivered = '';
+  let deletions = 0;
+  let elapsed = 0;
+  let focusedAt = null;
+
+  function stopTiming() {
+    if (focusedAt !== null) {
+      elapsed += performance.now() - focusedAt;
+      focusedAt = null;
+    }
+  }
+
+  function clearRun() {
+    running = false;
+    delivered = '';
+    deletions = 0;
+    elapsed = 0;
+    focusedAt = null;
+    field.value = '';
+    field.readOnly = true;
+    start.disabled = false;
+    finish.disabled = true;
+    result.textContent = '';
+  }
+
+  start.addEventListener('click', () => {
+    clearRun();
+    field.readOnly = false;
+    finish.disabled = false;
+    field.focus();
+    running = true;
+    if (document.activeElement === field) focusedAt = performance.now();
+    start.disabled = true;
+  });
+  field.addEventListener('focus', () => {
+    if (running) focusedAt = performance.now();
+  });
+  field.addEventListener('blur', stopTiming);
+  field.addEventListener('input', (event) => {
+    if (!running || document.activeElement !== field || !document.hasFocus()) return;
+    delivered = field.value;
+    if (event.inputType?.startsWith('delete')) deletions++;
+  });
+  finish.addEventListener('click', () => {
+    stopTiming();
+    running = false;
+    field.readOnly = true;
+    start.disabled = false;
+    finish.disabled = true;
+
+    const { omissions, substitutions, insertions } = compareText(practice, delivered);
+    const omitted = (letter) => omissions.filter((value) => value === letter).length;
+    const seconds = elapsed / 1000;
+    const wpm = seconds > 0 ? Math.round([...delivered].length / 5 * 60 / seconds) : 0;
+    result.textContent = `${seconds.toFixed(1)} seconds focused · ${wpm} gross WPM (5 characters per word). `
+      + `Final text: ${omissions.length} omissions (W: ${omitted('w')}, A: ${omitted('a')}, S: ${omitted('s')}), `
+      + `${substitutions} substitutions, ${insertions} extra characters. `
+      + `Deletion edits during the run: ${deletions}. Unfinished text counts as omitted.`;
+  });
+  reset.addEventListener('click', clearRun);
+</script>
+</html>
