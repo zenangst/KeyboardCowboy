@@ -288,6 +288,13 @@ extension InlineShellApproval {
     try update(review, at: location, approve: false)
   }
 
+  /// Compare the reviewed sidecar bytes; nil means it was absent.
+  public static func setApproval(
+    _ approve: Bool, for review: Review, at location: ConfigurationLocation, expectedStoreRevision: Data?,
+  ) throws {
+    try update(review, at: location, approve: approve) { $0 == expectedStoreRevision }
+  }
+
   /// Resolve from the current document at use time. Dispatch only through the reviewed language's route.
   public static func approvedSource(for review: Review, at location: ConfigurationLocation) -> String? {
     guard review.shortcutID == nil, isApproved(review, at: location) else { return nil }
@@ -321,7 +328,10 @@ extension InlineShellApproval {
     return true
   }
 
-  private static func update(_ review: Review, at location: ConfigurationLocation, approve: Bool) throws {
+  private static func update(
+    _ review: Review, at location: ConfigurationLocation, approve: Bool,
+    storeMatches: (Data?) -> Bool = { _ in true },
+  ) throws {
     guard matches(review, location) else { throw Failure.wrongLocation }
 
     if approve, let snapshot = review.compiledAppleScript,
@@ -332,6 +342,8 @@ extension InlineShellApproval {
       checking: review.revision,
       of: location.url,
     ) { bytes in
+      guard storeMatches(bytes) else { throw FileSystem.RevisionedFile.Failure.conflict }
+
       var entries = try grants(from: bytes)
       entries.removeAll { $0.key == review.grant.key }
       if approve { entries.append(review.grant) }

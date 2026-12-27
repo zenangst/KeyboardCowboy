@@ -5,8 +5,8 @@ import KeyCodeSystem
 
 extension EditorConfiguration {
   struct ShellApprovalContext: Equatable {
-    private let manualStore: Data?
-    private let keyboardStore: Data?
+    let manualStore: Data?
+    let keyboardStore: Data?
     private let layout: Data?
 
     static func manualURL(at location: ConfigurationLocation) -> URL {
@@ -101,11 +101,10 @@ extension EditorConfiguration {
           keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
 
     do {
-      if approve {
-        try InlineShellApproval.approve(review, at: location)
-      } else {
-        try InlineShellApproval.revoke(review, at: location)
-      }
+      try InlineShellApproval.setApproval(
+        approve, for: review, at: location,
+        expectedStoreRevision: keyboard ? draft.context.keyboardStore : draft.context.manualStore,
+      )
     } catch FileSystem.RevisionedFile.Failure.conflict {
       throw ConfigurationWriter.SaveError.conflict
     }

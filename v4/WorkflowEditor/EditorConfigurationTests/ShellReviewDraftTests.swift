@@ -1,4 +1,5 @@
 import Configuration
+import FileSystem
 import Foundation
 import KeyCodeSystem
 import Testing
@@ -269,6 +270,69 @@ struct ShellReviewDraftTests {
 }
 
 extension ShellReviewDraftTests {
+  @Test(arguments: [false, true], [false, true])
+  func `stale approve or revoke preserves the newer decision until explicitly retried`(
+    approve: Bool, keyboard: Bool,
+  ) async throws {
+    try await withEditor(active: true) { editor, location, saved in
+      editor.selectWorkflow("keyboard")
+      let revision = try #require(editor.renameDraft())
+      if approve {
+        let initial = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+        try editor.setShellApproval(true, for: initial, keyboard: keyboard)
+      }
+      let stale = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      let review = try #require(keyboard ? stale.keyboardReview : stale.review)
+      let expectedStore = keyboard ? stale.context.keyboardStore : stale.context.manualStore
+      #expect((expectedStore != nil) == approve)
+
+      // Another reviewer saves before this draft reaches the coordinated write.
+      try InlineShellApproval.setApproval(!approve, for: review, at: location, expectedStoreRevision: expectedStore)
+      #expect(throws: FileSystem.RevisionedFile.Failure.conflict) {
+        try InlineShellApproval.setApproval(approve, for: review, at: location, expectedStoreRevision: expectedStore)
+      }
+      #expect(throws: ConfigurationWriter.SaveError.conflict) {
+        try editor.setShellApproval(approve, for: stale, keyboard: keyboard)
+      }
+      #expect(editor.detailRevision == stale.detailRevision)
+      #expect(InlineShellApproval.isApproved(review, at: location) == !approve)
+
+      let refreshed = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      try editor.setShellApproval(approve, for: refreshed, keyboard: keyboard)
+      #expect(editor.detailRevision != refreshed.detailRevision)
+      #expect(InlineShellApproval.isApproved(review, at: location) == approve)
+      let result = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      #expect((keyboard ? result.isManuallyApproved : result.isKeyboardApproved) == false)
+      #expect(try Data(contentsOf: location.url) == saved.source)
+    }
+  }
+
+  @Test func `fresh actions leave an absent store absent and preserve permission in the other store`() async throws {
+    try await withEditor(active: true) { editor, location, saved in
+      editor.selectWorkflow("keyboard")
+      let revision = try #require(editor.renameDraft())
+      let initial = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      try editor.setShellApproval(false, for: initial)
+      let afterNoOp = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      #expect(afterNoOp.context == initial.context)
+
+      try editor.setShellApproval(true, for: afterNoOp, keyboard: true)
+      let runtime = try #require(InlineShellApproval.approvedKeyboardReviews(in: saved, at: location)["keyboard"])
+      let manual = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      #expect(manual.isKeyboardApproved && !manual.isManuallyApproved)
+      try editor.setShellApproval(true, for: manual)
+      #expect(InlineShellApproval.isApproved(runtime, at: location))
+
+      let both = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      #expect(both.isKeyboardApproved && both.isManuallyApproved)
+      try editor.setShellApproval(false, for: both, keyboard: true)
+      #expect(!InlineShellApproval.isApproved(runtime, at: location))
+      let final = try #require(editor.shellReviewDraft(revision, commandID: "key"))
+      #expect(!final.isKeyboardApproved && final.isManuallyApproved)
+      #expect(try Data(contentsOf: location.url) == saved.source)
+    }
+  }
+
   @Test func `the card check reflects separate grants without preparing the permission sheet`() async throws {
     try await withEditor(active: true) { editor, location, _ in
       editor.selectWorkflow("keyboard")
