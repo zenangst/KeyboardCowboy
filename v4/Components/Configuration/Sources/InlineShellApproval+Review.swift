@@ -6,6 +6,16 @@ import KeyCodeSystem
 import ScriptingFeature
 
 public extension InlineShellApproval {
+  @MainActor static func keyboardReview(
+    in document: ConfigurationDocument, at location: ConfigurationLocation,
+    workflow address: ConfigurationWriter.WorkflowAddress, commandID: String,
+  ) -> Review? {
+    guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
+          let context = ReviewContext(document: document, layout: layout) else { return nil }
+
+    return keyboardReview(at: location, workflow: address, commandID: commandID, context: context)
+  }
+
   struct CopyHandoff: Sendable {
     public let start: Command.Script
     public let copy: Command.KeyboardSequence
@@ -40,6 +50,62 @@ public extension InlineShellApproval {
       usesLegacyDirectShell
       ? "legacy-direct-inline-shell/inherited-environment/v1"
       : "literal-inline-shell/no-host-interpolation/v1"
+  }
+}
+
+extension InlineShellApproval {
+  struct ReviewContext {
+    let document: ConfigurationDocument
+    let documentDigest: Data
+    let layout: KeyCodeSystem.Layout.ShortcutLookup
+    let routes: [String: ConfigurationFile.ImportedKeyboardRoute]
+
+    init?(
+      document: ConfigurationDocument, layout: KeyCodeSystem.Layout.ShortcutLookup, includeKeyboard: Bool = true,
+    ) {
+      guard let file = document.file, ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: document.source)
+      else { return nil }
+
+      self.document = document
+      documentDigest = Data(SHA256.hash(data: document.source))
+      self.layout = layout
+      routes = includeKeyboard && !file.requiresActivationReview
+        ? file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true) : [:]
+    }
+  }
+
+  static func keyboardReview(
+    at location: ConfigurationLocation,
+    workflow address: ConfigurationWriter.WorkflowAddress, commandID: String, context: ReviewContext,
+  ) -> Review? {
+    guard let route = context.routes[address.workflowID],
+          let manual = makeReview(
+            in: context.document, at: location, workflow: address, commandID: commandID,
+            keyboard: true, documentDigest: context.documentDigest,
+          )
+    else { return nil }
+
+    return keyboardReview(manual, route: route, context: context, address: address)
+  }
+
+  static func externalFilesAreCurrent(_ review: Review) -> Bool {
+    ([review.compiledAppleScript].compactMap(\.self) + review.siblingFiles).allSatisfy {
+      (try? AppleScript.CompiledFileSnapshot(at: $0.path).bytes) == $0.bytes
+    }
+  }
+
+  static func storedGrantMatches(_ stored: Grant?, review: Review, documentDigest: @autoclosure () -> Data) -> Bool {
+    guard let stored else { return false }
+
+    if stored == review.grant { return true }
+
+    // The editor reconstructs a fresh review even for a document-bound legacy grant.
+    guard review.permitsLegacyReceiptFallback else { return false }
+
+    var legacy = review.grant
+    legacy.fingerprint = nil
+    legacy.documentDigest = documentDigest()
+    return stored == legacy
   }
 }
 

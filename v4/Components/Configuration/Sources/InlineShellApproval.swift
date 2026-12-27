@@ -17,10 +17,13 @@ public enum InlineShellApproval {
     public var shortcutID: UUID?
     public fileprivate(set) var shortcutLayout: KeyCodeSystem.Layout.LegacyShortcutLookup?
     public fileprivate(set) var reservedLeaves: [ConfigurationFile.ImportedKeyboardRoute.Key] = []
-    fileprivate var siblingFiles: [AppleScript.CompiledFileSnapshot] = []
+    fileprivate(set) var siblingFiles: [AppleScript.CompiledFileSnapshot] = []
     fileprivate let revision: Data
     var grant: Grant
     fileprivate var keyboardStoreRevision: Data?
+    var permitsLegacyReceiptFallback: Bool {
+      !requiresPinnedKeyboardTarget && binding != nil && keyboardStoreRevision == nil
+    }
 
     public var isKeyboardAppleScript: Bool { binding != nil && grant.nonce == nil && shortcutID == nil }
     public func authorizesKeyboardCommand(
@@ -37,24 +40,9 @@ public enum InlineShellApproval {
     public var workflowID: String { grant.key.workflow }
   }
 
-  @MainActor public static func keyboardReview(
-    in document: ConfigurationDocument, at location: ConfigurationLocation,
-    workflow address: ConfigurationWriter.WorkflowAddress, commandID: String,
-  ) -> Review? {
-    guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
-          let routes = document.file?.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true),
-          let route = routes[address.workflowID],
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: document.source),
-          let manual = makeReview(in: document, at: location, workflow: address, commandID: commandID, keyboard: true)
-    else { return nil }
-
-    return keyboardReview(manual, route: route, routes: routes, document: document, address: address)
-  }
-
-  @MainActor private static func keyboardReview(
+  static func keyboardReview(
     _ manual: Review, route: ConfigurationFile.ImportedKeyboardRoute,
-    routes: [String: ConfigurationFile.ImportedKeyboardRoute], document: ConfigurationDocument,
-    address: ConfigurationWriter.WorkflowAddress,
+    context: ReviewContext, address: ConfigurationWriter.WorkflowAddress,
   ) -> Review? {
     guard supportsKeyboardRoute(manual, route: route) else { return nil }
 
@@ -66,22 +54,23 @@ public enum InlineShellApproval {
     review.grant.policy = policy
     review.grant.allowedBundles = route.allowedBundles.sorted()
     review.grant.excludedBundles = (route.excludedBundleIdentifiers ?? []).sorted()
-    guard let file = document.file, let workflow = try? file.workflow(at: address),
+    guard let file = context.document.file, let workflow = try? file.workflow(at: address),
           let row = workflow.commands.first(where: { $0.id == manual.grant.key.command }),
           let configuration = file.configurations.first(where: { $0.id == address.configurationID }),
           let group = configuration.groups.first(where: { $0.id == address.groupID }) else { return nil }
     guard reviewMultiCommandWorkflow(
-      &review, manual: manual, workflow: workflow, route: route,
+      &review, manual: manual, workflow: workflow, route: route, layout: context.layout,
     ) else { return nil }
 
     if route.keys.count == 4, review.compiledAppleScript != nil {
-      let siblings = routes.values.filter { $0.keys.count == 4 && $0.keys.dropLast() == route.keys.dropLast() }
+      let siblings = context.routes.values.filter { $0.keys.count == 4 && $0.keys.dropLast() == route.keys.dropLast() }
       guard siblings.count > 1,
             siblings.allSatisfy({ $0.excludedBundleIdentifiers == route.excludedBundleIdentifiers }) else { return nil }
 
       review.reservedLeaves = siblings.compactMap(\.keys.last).sorted { $0.code < $1.code }
     } else if route.keys.count == 2, route.claimsSharedPrefix != true {
-      review.reservedLeaves = routes.values
+      review.reservedLeaves = context.routes
+        .values
         .compactMap { sibling in
           sibling.keys.first?.signature == route.keys.first?.signature ? sibling.keys.last : nil
         }
@@ -142,43 +131,51 @@ public enum InlineShellApproval {
     in document: ConfigurationDocument, at location: ConfigurationLocation, allowAppleScript: Bool = true,
   ) -> [String: Review] {
     guard location.isDefault, let bytes = try? FileSystem.RevisionedFile.read(at: keyboardApprovalURL(at: location)),
-          let entries = try? grants(from: bytes), !entries.isEmpty, let file = document.file,
-          ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: document.source),
+          let entries = try? grants(from: bytes), !entries.isEmpty,
           (try? FileSystem.RevisionedFile.read(at: location.url)) == document.source,
-          let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current() else { return [:] }
+          let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
+          let context = ReviewContext(document: document, layout: layout) else { return [:] }
 
-    let routes = file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
-    let digest = Data(SHA256.hash(data: document.source))
+    return (try? keyboardGrants(
+      entries, at: location, bytes: bytes, context: context, allowAppleScript: allowAppleScript,
+    )) ?? [:]
+  }
+
+  static func keyboardGrants(
+    _ entries: [Grant], at location: ConfigurationLocation,
+    bytes: Data, context: ReviewContext, allowAppleScript: Bool = true,
+  ) throws -> [String: Review] {
+    let document = context.document
     var result: [String: Review] = [:]
     for entry in entries {
+      try Task.checkCancellation()
       let key = entry.key
       let address = ConfigurationWriter.WorkflowAddress(
         configurationID: key.configuration,
         groupID: key.group,
         workflowID: key.workflow,
       )
-      guard var route = routes[key.workflow], let manual = makeReview(
+      guard var route = context.routes[key.workflow], let manual = makeReview(
         in: document,
         at: location,
         workflow: address,
         commandID: key.command,
-        keyboard: true,
+        keyboard: true, documentDigest: context.documentDigest,
       ) else { continue }
 
       // A newly guardable continuation may expand eligibility, never an existing grant.
       restrict(&route, to: entry)
-      guard var review = keyboardReview(manual, route: route, routes: routes, document: document, address: address)
-      else { continue }
+      guard var review = keyboardReview(manual, route: route, context: context, address: address) else { continue }
 
       if review.requiresPinnedKeyboardTarget {
         guard entry.fingerprint != nil else { continue }
       } else if entry.fingerprint == nil {
         review.grant.fingerprint = nil
-        review.grant.documentDigest = digest
+        review.grant.documentDigest = context.documentDigest
       }
       guard allowAppleScript || !review.isKeyboardAppleScript, entry == review.grant else { continue }
 
-      if review.requiresPinnedKeyboardTarget || review.isKeyboardAppleScript { review.shortcutLayout = layout }
+      if review.requiresPinnedKeyboardTarget || review.isKeyboardAppleScript { review.shortcutLayout = context.layout }
       review.keyboardStoreRevision = bytes
       result[key.workflow] = review
     }
@@ -186,7 +183,7 @@ public enum InlineShellApproval {
   }
 
   /// Keep partial grants individually revocable in the editor, but never arm a partial family.
-  private static func completeFamilies(in result: [String: Review]) -> [String: Review] {
+  static func completeFamilies(in result: [String: Review]) -> [String: Review] {
     result.compactMapValues { review in
       guard review.requiresPinnedKeyboardTarget, let keys = review.binding?.keys,
             !review.reservedLeaves.isEmpty else { return review }
@@ -225,9 +222,10 @@ public enum InlineShellApproval {
     return makeReview(in: document, at: location, workflow: address, commandID: commandID)
   }
 
-  private static func makeReview(
+  static func makeReview(
     in document: ConfigurationDocument, at location: ConfigurationLocation,
     workflow address: ConfigurationWriter.WorkflowAddress, commandID: String, keyboard: Bool = false,
+    documentDigest: Data? = nil,
   ) -> Review? {
     guard location.isDefault, let file = document.file,
           !address.configurationID.isEmpty, !address.groupID.isEmpty, !address.workflowID.isEmpty, !commandID.isEmpty,
@@ -259,7 +257,7 @@ public enum InlineShellApproval {
           nonce: nil,
           sourceDigest: Data(digest),
           policy: "manual/compiled-applescript/no-origin/v1",
-          documentDigest: Data(SHA256.hash(data: document.source)),
+          documentDigest: documentDigest ?? Data(SHA256.hash(data: document.source)),
         ),
       )
     }
@@ -279,30 +277,30 @@ public enum InlineShellApproval {
   }
 }
 
-extension InlineShellApproval {
-  public static func approve(_ review: Review, at location: ConfigurationLocation) throws {
+public extension InlineShellApproval {
+  static func approve(_ review: Review, at location: ConfigurationLocation) throws {
     try update(review, at: location, approve: true)
   }
 
-  public static func revoke(_ review: Review, at location: ConfigurationLocation) throws {
+  static func revoke(_ review: Review, at location: ConfigurationLocation) throws {
     try update(review, at: location, approve: false)
   }
 
   /// Compare the reviewed sidecar bytes; nil means it was absent.
-  public static func setApproval(
+  static func setApproval(
     _ approve: Bool, for review: Review, at location: ConfigurationLocation, expectedStoreRevision: Data?,
   ) throws {
     try update(review, at: location, approve: approve) { $0 == expectedStoreRevision }
   }
 
   /// Resolve from the current document at use time. Dispatch only through the reviewed language's route.
-  public static func approvedSource(for review: Review, at location: ConfigurationLocation) -> String? {
+  static func approvedSource(for review: Review, at location: ConfigurationLocation) -> String? {
     guard review.shortcutID == nil, isApproved(review, at: location) else { return nil }
 
     return review.source
   }
 
-  public static func isApproved(_ review: Review, at location: ConfigurationLocation) -> Bool {
+  static func isApproved(_ review: Review, at location: ConfigurationLocation) -> Bool {
     guard matches(review, location),
           let bytes = try? FileSystem.RevisionedFile.read(at: sidecar(for: location, review: review)),
           review.keyboardStoreRevision.map({ $0 == bytes }) ?? true,
@@ -310,22 +308,9 @@ extension InlineShellApproval {
           let current = try? FileSystem.RevisionedFile.read(at: location.url), current == review.revision
     else { return false }
 
-    if !grants.contains(review.grant) {
-      // The editor reconstructs a fresh review even for a document-bound legacy grant.
-      guard !review.requiresPinnedKeyboardTarget, review.binding != nil,
-            review.keyboardStoreRevision == nil else { return false }
-
-      var legacy = review.grant
-      legacy.fingerprint = nil
-      legacy.documentDigest = Data(SHA256.hash(data: current))
-      guard grants.contains(legacy) else { return false }
-    }
-    if let snapshot = review.compiledAppleScript,
-       (try? AppleScript.CompiledFileSnapshot(at: snapshot.path).bytes) != snapshot.bytes { return false }
-    for sibling in review.siblingFiles {
-      guard (try? AppleScript.CompiledFileSnapshot(at: sibling.path).bytes) == sibling.bytes else { return false }
-    }
-    return true
+    let stored = grants.first { $0.key == review.grant.key }
+    return storedGrantMatches(stored, review: review, documentDigest: Data(SHA256.hash(data: current))) &&
+      externalFilesAreCurrent(review)
   }
 
   private static func update(
@@ -353,7 +338,7 @@ extension InlineShellApproval {
     }
   }
 
-  private static func grants(from bytes: Data?) throws -> [Grant] {
+  internal static func grants(from bytes: Data?) throws -> [Grant] {
     guard let bytes else { return [] }
     guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
           let entries = try? JSONDecoder().decode(Store.self, from: bytes).entries,
@@ -368,9 +353,11 @@ extension InlineShellApproval {
   }
 
   private static func sidecar(for location: ConfigurationLocation, review: Review) -> URL {
-    review.binding == nil ? location.url
-      .deletingLastPathComponent()
-      .appending(path: "inline-shell-approvals.json") : keyboardApprovalURL(at: location)
+    review.binding == nil ? manualApprovalURL(at: location) : keyboardApprovalURL(at: location)
+  }
+
+  internal static func manualApprovalURL(at location: ConfigurationLocation) -> URL {
+    location.url.deletingLastPathComponent().appending(path: "inline-shell-approvals.json")
   }
 
   private struct Store: Codable {
@@ -378,7 +365,7 @@ extension InlineShellApproval {
     let revision: UUID?
   }
 
-  struct Grant: Codable, Equatable, Sendable {
+  internal struct Grant: Codable, Equatable, Sendable {
     let key: Key
     let nonce: UUID?
     let sourceDigest: Data
@@ -389,7 +376,7 @@ extension InlineShellApproval {
     var excludedBundles: [String]?
   }
 
-  struct Key: Codable, Hashable, Sendable {
+  internal struct Key: Codable, Hashable, Sendable {
     let location: Data
     let configuration: String
     let group: String

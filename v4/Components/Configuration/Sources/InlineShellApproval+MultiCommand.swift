@@ -15,9 +15,9 @@ extension InlineShellApproval {
         route.applicationScript?.script.meta.id == manual.commandID && route.keys.count == 2)
   }
 
-  @MainActor static func reviewMultiCommandWorkflow(
+  static func reviewMultiCommandWorkflow(
     _ review: inout Review, manual: Review, workflow: ConfigurationDocument.Workflow,
-    route: ConfigurationFile.ImportedKeyboardRoute,
+    route: ConfigurationFile.ImportedKeyboardRoute, layout: KeyCodeSystem.Layout.ShortcutLookup,
   ) -> Bool {
     guard workflow.commands.count != 1 else { return true }
 
@@ -28,7 +28,6 @@ extension InlineShellApproval {
     }
     guard workflow.commands.first?.id == manual.commandID, manual.usesLegacyDirectShell,
           let policy = keyboardPolicy(language: "copy-handoff/decimal-argv/v1", keys: route.keys),
-          let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
           let handoff = workflow.originalCopyHandoff(layout: layout), route.keys.count == 1,
           !route.allowedBundles.isEmpty else { return false }
 

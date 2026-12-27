@@ -183,6 +183,34 @@ extension ConfigurationWriter {
 }
 
 public extension ConfigurationWriter {
+  struct NativeMigrationReview: Sendable {
+    public let preservedWorkflowCount: Int
+    public let withheldWorkflowCount: Int
+    public let permissions: MigrationPermissionPreview
+  }
+
+  /// Compare the same in-memory pending publication used by native export, without saving it.
+  @concurrent static func prepareNativeMigrationReview(
+    _ snapshot: ConfigurationDocument, at location: ConfigurationLocation,
+  ) async throws -> NativeMigrationReview {
+    guard location.isDefault, let file = snapshot.file, file.schemaVersion == ConfigurationFile.currentVersion
+    else { throw MigrationPermissionPreview.Failure.invalidMigration }
+
+    let layout = try await KeyCodeSystem.Layout.ShortcutLookup.current()
+    let upgraded = try await prepareNativeUpgrade(snapshot.source, layout: layout)
+    let plan = try NativePublication(url: location.url, source: snapshot.source, upgraded: upgraded, layout: layout,
+                                     stored: file)
+    try Task.checkCancellation()
+    let permissions = try await MigrationPermissionPreview.prepare(
+      original: snapshot, pending: plan.document, at: location, layout: layout,
+    )
+    guard await layout.isCurrent else { throw MigrationPermissionPreview.Failure.conflict }
+
+    let withheld = plan.report.workflows.count(where: \.withheld)
+    return NativeMigrationReview(preservedWorkflowCount: plan.report.workflows.count - withheld,
+                                 withheldWorkflowCount: withheld, permissions: permissions)
+  }
+
   @concurrent static func importNative(
     _ draft: LegacyImport, at location: ConfigurationLocation,
   ) async throws -> (document: ConfigurationDocument, recovery: URL) {

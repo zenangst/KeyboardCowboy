@@ -11,6 +11,7 @@ extension SidebarSplit {
     @State private var pickingRecovery = false
     @State private var preparing = false
     @State private var preview: Preview?
+    @State private var migrationReview: MigrationReviewRequest?
     @State private var error: String?
 
     var content: some View {
@@ -26,6 +27,10 @@ extension SidebarSplit {
         .help("Choose a recovery folder to restore a separate copy. No configuration is replaced.")
         if let snapshot = configuration.groupEditingSnapshot,
            snapshot.file?.schemaVersion == ConfigurationFile.currentVersion, let location = configuration.location {
+          Button("Preview Native Migration…") {
+            migrationReview = MigrationReviewRequest(snapshot: snapshot, location: location)
+          }
+          .help("See which workflows the upgrade would preserve and compare prior script permissions.")
           Button("Export Native Review Copy") {
             preparing = true
             error = nil
@@ -56,6 +61,9 @@ extension SidebarSplit {
       )
       .sheet(item: $preview) { preview in
         ImportPreviewSheet(preview: preview)
+      }
+      .sheet(item: $migrationReview) { request in
+        MigrationReviewSheet(request: request)
       }
     }
 

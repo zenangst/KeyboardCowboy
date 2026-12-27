@@ -66,12 +66,43 @@ struct NativeImportTests {
     await #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
       try await ConfigurationWriter.importNative(draft, at: location)
     }
+    let review = try await ConfigurationWriter.prepareNativeMigrationReview(edit.document, at: location)
     let recovery = try await ConfigurationWriter.exportNative(edit.document, at: location)
     let saved = try ConfigurationReader.load(from: recovery.appending(path: "workflows.json"))
+    #expect(review.permissions.pendingSource == saved.source)
     try check(saved)
     #expect(saved.configurations[0].groups[0].workflows.first?.name == "Daily edit")
     try await restore(recovery, in: home, expected: edit.document.source)
     #expect(try Data(contentsOf: location.url) == edit.document.source)
+  }
+
+  @Test func `migration preview uses the prepared upgrade counts without exporting or granting`() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
+    try location.prepareForObservation()
+    let source = home.appending(path: "v3.json")
+    try bytes.write(to: source)
+    let draft = try await ConfigurationWriter.prepareLegacyImport(from: source)
+    let saved = draft.document.source
+    try saved.write(to: location.url)
+    let request = MigrationReviewRequest(snapshot: draft.document, location: location)
+
+    let presentation = try await request.prepare().presentation
+
+    #expect(presentation.preservedWorkflows == 1)
+    #expect(presentation.withheldWorkflows == 1)
+    #expect(presentation.keyboard.isEmpty && presentation.manual.isEmpty)
+    #expect(try Data(contentsOf: location.url) == saved)
+    let contents = try FileManager.default.contentsOfDirectory(atPath: location.url.deletingLastPathComponent().path)
+    #expect(contents == [location.url.lastPathComponent])
+
+    let changed = saved + Data("\n".utf8)
+    try changed.write(to: location.url, options: .atomic)
+    await #expect(throws: MigrationPermissionPreview.Failure.conflict) {
+      try await request.prepare()
+    }
+    #expect(try Data(contentsOf: location.url) == changed)
   }
 
   private func check(_ saved: ConfigurationDocument) throws {

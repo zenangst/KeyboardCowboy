@@ -1,4 +1,5 @@
-import FileSystem
+import Darwin
+@testable import FileSystem
 import Foundation
 import Testing
 
@@ -48,6 +49,33 @@ import Testing
   try append(to: file)
   var iterator = cancelled.changes.makeAsyncIterator()
   #expect(await iterator.next() == nil)
+}
+
+@Test func `registration and a vnode event report the same file revision only once`() throws {
+  let directory = try temporaryDirectory()
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let file = directory.appendingPathComponent("observed.txt")
+  try Data("original".utf8).write(to: file)
+  var info = stat()
+  try #require(stat(file.path, &info) == 0)
+  var revision = FileSystem.FileObserver.Revision(info)
+
+  try append(to: file)
+  try #require(stat(file.path, &info) == 0)
+  let registration = revision.record(info)
+  let queuedWrite = revision.record(info)
+  #expect(registration)
+  #expect(!queuedWrite)
+
+  try Data().write(to: directory.appendingPathComponent("sibling.txt"), options: .atomic)
+  try #require(stat(file.path, &info) == 0)
+  let sibling = revision.record(info)
+  #expect(!sibling)
+
+  try append(to: file)
+  try #require(stat(file.path, &info) == 0)
+  let laterWrite = revision.record(info)
+  #expect(laterWrite)
 }
 
 private func temporaryDirectory() throws -> URL {

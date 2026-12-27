@@ -20,6 +20,30 @@ public extension FileSystem {
 
     public func cancel() { state.cancel() }
 
+    struct Revision: Equatable {
+      private let modifiedSeconds: Int
+      private let modifiedNanoseconds: Int
+      private let changedSeconds: Int
+      private let changedNanoseconds: Int
+      private let size: off_t
+
+      init(_ info: stat) {
+        modifiedSeconds = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+        changedSeconds = info.st_ctimespec.tv_sec
+        changedNanoseconds = info.st_ctimespec.tv_nsec
+        size = info.st_size
+      }
+
+      mutating func record(_ info: stat) -> Bool {
+        let latest = Self(info)
+        guard self != latest else { return false }
+
+        self = latest
+        return true
+      }
+    }
+
     /// All mutable state is confined to the watch queue.
     private final class State: @unchecked Sendable {
       private struct Identity: Equatable {
@@ -32,28 +56,13 @@ public extension FileSystem {
         }
       }
 
-      private struct Revision: Equatable {
-        let modifiedSeconds: Int
-        let modifiedNanoseconds: Int
-        let changedSeconds: Int
-        let changedNanoseconds: Int
-        let size: off_t
-
-        init(_ info: stat) {
-          modifiedSeconds = info.st_mtimespec.tv_sec
-          modifiedNanoseconds = info.st_mtimespec.tv_nsec
-          changedSeconds = info.st_ctimespec.tv_sec
-          changedNanoseconds = info.st_ctimespec.tv_nsec
-          size = info.st_size
-        }
-      }
-
       private let url: URL
       private let continuation: AsyncStream<Void>.Continuation
       private let queue = DispatchQueue(label: "FileSystem.FileObserver")
       private var directorySource: (any DispatchSourceFileSystemObject)?
       private var fileSource: (any DispatchSourceFileSystemObject)?
       private var identity: Identity?
+      private var revision: Revision?
 
       init(url: URL, continuation: AsyncStream<Void>.Continuation) {
         self.url = url
@@ -101,6 +110,7 @@ public extension FileSystem {
         fileSource?.cancel()
         fileSource = nil
         identity = nil
+        revision = nil
         guard current != nil else { return true }
 
         let descriptor = open(url.path, O_EVTONLY | O_CLOEXEC)
@@ -111,27 +121,30 @@ public extension FileSystem {
         }
 
         let opened = Identity(info)
-        let baseline = Revision(info)
         let source = makeSource(descriptor, [.write, .extend, .attrib, .rename, .delete, .revoke])
-        source.setRegistrationHandler { [weak self] in
+        let reportChange: @Sendable (Bool) -> Void = { [weak self] isEvent in
           guard let self, identity == opened else { return }
 
-          // Reconcile writes made after opening but before Dispatch registered the watch.
-          var latest = stat()
-          if refreshFile() || (fstat(descriptor, &latest) == 0 && Revision(latest) != baseline) {
+          let invalidated = isEvent && fileSource?.data.isDisjoint(with: [.rename, .delete, .revoke]) == false
+          // Registration catch-up and the queued vnode event can see the same write.
+          if refreshFile() || revisionChanged(descriptor, isEvent: isEvent) || invalidated {
             continuation.yield()
           }
         }
-        source.setEventHandler { [weak self] in
-          guard let self, identity == opened else { return }
-
-          _ = refreshFile()
-          continuation.yield()
-        }
+        source.setRegistrationHandler { reportChange(false) }
+        source.setEventHandler { reportChange(true) }
         identity = opened
+        revision = Revision(info)
         fileSource = source
         source.activate()
         return true
+      }
+
+      private func revisionChanged(_ descriptor: Int32, isEvent: Bool) -> Bool {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return isEvent }
+
+        return revision?.record(info) == true
       }
 
       private func makeSource(
