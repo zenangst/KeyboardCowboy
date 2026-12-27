@@ -35,16 +35,21 @@ extension ConfigurationWriter {
     init(upgrading url: URL, layout: KeyCodeSystem.Layout.ShortcutLookup) async throws {
       let bytes = try ConfigurationReader.read(from: url)
       let upgraded = try await ConfigurationWriter.prepareNativeUpgrade(bytes, layout: layout)
-      try self.init(url: url, source: bytes, upgraded: upgraded, layout: layout)
+      try self.init(url: url, source: bytes, upgraded: upgraded, layout: layout,
+                    stored: ConfigurationReader.parse(bytes).file)
     }
 
     init(importing draft: LegacyImport, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
       try self.init(url: draft.sourceURL, source: draft.originalSource, upgraded: draft.document.source, layout: layout)
     }
 
-    fileprivate init(url: URL, source: Data, upgraded: Data, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
+    fileprivate init(
+      url: URL, source: Data, upgraded: Data, layout: KeyCodeSystem.Layout.ShortcutLookup,
+      stored: ConfigurationFile? = nil,
+    ) throws {
       var file = try JSONDecoder().decode(ConfigurationFile.self, from: upgraded)
       file.migrateGuardedPeeks(layout: layout)
+      if let stored { file.retainWorkspaceEvidence(from: stored, layout: layout) }
       let withheld = file.incompleteMigrationWorkflowIDs
       var native = try file.withholdingIncompleteWorkflows(layout: layout)
       native.schemaVersion = ConfigurationFile.nativeVersion
@@ -202,7 +207,8 @@ public extension ConfigurationWriter {
 
     let layout = try await KeyCodeSystem.Layout.ShortcutLookup.current()
     let upgraded = try await prepareNativeUpgrade(snapshot.source, layout: layout)
-    let plan = try NativePublication(url: location.url, source: snapshot.source, upgraded: upgraded, layout: layout)
+    let plan = try NativePublication(url: location.url, source: snapshot.source, upgraded: upgraded, layout: layout,
+                                     stored: file)
     return try plan.saveRecovery(at: location, importing: false)
   }
 

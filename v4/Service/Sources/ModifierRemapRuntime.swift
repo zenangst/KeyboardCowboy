@@ -55,6 +55,8 @@ final class ModifierRemapRuntime {
     }
 
     var keyHeld: (UInt16) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }
+    var physicalFlags = { CGEventSource.flagsState(.hidSystemState) }
+    var canPost = { CGPreflightPostEventAccess() }
     var frontmost = { ModifierRemapRuntime.target(for: NSWorkspace.shared.frontmostApplication) }
     var notifications: NotificationCenter = NSWorkspace.shared.notificationCenter
     var postSystem: (CGEvent, CGEventTapProxy?) -> Void = { event, proxy in

@@ -20,6 +20,11 @@ import WindowFeature
 import WorkflowRuntime
 
 extension ServiceRunner {
+  struct ReviewedAppOpenReceipt {
+    let changed: Bool
+    let process: GuardedApplicationLaunch.Process?
+  }
+
   @MainActor struct Native {
     let openEditor: @MainActor () async throws -> Void
     let previousWindowFocus: PreviousWindowFocus
@@ -75,6 +80,22 @@ extension ServiceRunner {
         .open, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
         savedURL: URL(filePath: command.application.path), openEditor: openEditor,
       )
+    }
+
+    static func openReviewedApplication(_ command: Command.Application) async throws -> ReviewedAppOpenReceipt {
+      try Task.checkCancellation()
+      let id = command.application.bundleIdentifier
+      if command.modifiers.contains(.onlyIfNotRunning) {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
+        guard running.count <= 1 else { throw HostOpen.LiteralError.multipleAppInstances }
+
+        if let app = running.first { return .init(changed: false, process: ModeLaunchHost.process(app)) }
+      }
+
+      let app = try await HostOpen.launchApplication(
+        bundleID: id, modifiers: command.modifiers, savedURL: URL(filePath: command.application.path),
+      )
+      return .init(changed: true, process: ModeLaunchHost.process(app, requireFinished: false))
     }
   }
 }

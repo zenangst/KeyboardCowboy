@@ -49,6 +49,8 @@ extension ServiceRunner.Dispatcher {
       changed = try await openDestination(url, bundleID)
     case let .originalApplication(url, bundleID):
       changed = try await openOriginalApplication(url, bundleID)
+    case .originalApplicationOpen:
+      return try await applicationOpen(input)
     default: throw ServiceIPC.Failure.unsupportedWorkflow
     }
     return complete(step, state: state, changed: changed, output: output)
@@ -239,6 +241,84 @@ extension ServiceRunner.Dispatcher {
     return complete(step, state: state, changed: changed)
   }
 
+  func savedApplicationOpen(_ input: Input) async throws -> Result {
+    let step = input.step
+    let state = input.context.snapshot
+    guard case let .savedApplicationOpen(saved, pin) = step.payload else {
+      throw ServiceIPC.Failure.unsupportedWorkflow
+    }
+
+    var command = saved
+    if let pin {
+      let app = command.application
+      command.application = .init(
+        bundleIdentifier: app.bundleIdentifier, bundleName: app.bundleName, displayName: app.displayName,
+        path: pin.url.path,
+      )
+      command.application.metadata = app.metadata
+    }
+    let inventory = modeHost.applicationInventory
+    let changed = try await ApplicationSpaceOpen.perform(focus: {
+      guard command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [
+        .background, .hidden, .onlyIfNotRunning,
+      ]) else { return .notAttempted }
+
+      try state.validateRun()
+      let id = command.application.bundleIdentifier
+      guard let running = modeHost.running([id]), running.count <= 1,
+            inventory.matchesSavedApplication(command, pin: pin, candidate: running.first) else {
+        throw ServiceRunner.RunFailure.keyboardTargetChanged
+      }
+      guard let expected = running.first else { return .notAttempted }
+
+      return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
+        bundleID: id, from: input.frontmost, using: spaces,
+        history: previousWindowFocus, accessibility: accessibility, validate: { app in
+          guard (try? state.validateRun()) != nil, ModeLaunchHost.process(app) == expected else { return false }
+
+          return inventory.matchesSavedApplication(command, pin: pin, candidate: expected)
+        },
+      )
+    }, fallbackAuthorized: true, fallback: {
+      try state.validateRun()
+      guard inventory.matchesSavedApplication(command, pin: pin) else {
+        throw ServiceRunner.RunFailure.keyboardTargetChanged
+      }
+
+      return try await openSavedApplication(command)
+    })
+    return complete(step, state: state, changed: changed)
+  }
+
+  func reviewedScriptAppOpen(_ input: Input) async throws -> Result {
+    let step = input.step
+    var state = input.context.snapshot
+    guard case let .reviewedScriptAppOpen(command) = step.payload else {
+      throw ServiceIPC.Failure.unsupportedWorkflow
+    }
+
+    let id = command.application.bundleIdentifier
+    let before = modeHost.snapshotForSavedOpen(id)
+    try Task.checkCancellation()
+    try state.validateRun()
+    guard let running = modeHost.running([id]), running.count <= 1,
+          before.matchesSavedApplication(command, candidate: running.first) else {
+      throw ServiceRunner.RunFailure.keyboardTargetChanged
+    }
+
+    let receipt = try await modeHost.openReviewedApplication(command)
+    try Task.checkCancellation()
+    try state.validateRun()
+    guard let process = receipt.process, running.first.map({ $0 == process }) ?? true,
+          before.matchesSavedApplication(command, candidate: process),
+          modeHost.applicationInventory.matchesSavedApplication(command, candidate: process) else {
+      throw ServiceRunner.RunFailure.keyboardTargetChanged
+    }
+
+    state.reviewedAppProcess = process
+    return complete(step, state: state, changed: receipt.changed)
+  }
+
   func application(_ input: Input) async throws -> Result {
     let step = input.step
     let frontmost = input.frontmost
@@ -247,21 +327,30 @@ extension ServiceRunner.Dispatcher {
     guard case let .application(action, bundleID, modifiers) = step.payload
     else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
+    func validateOpen() throws {
+      try state.validateRun()
+      guard modeHost.registrations(bundleID).count == 1 else {
+        throw ServiceRunner.RunFailure.keyboardTargetChanged
+      }
+    }
+
     if action == .open, modifiers.contains(.switchSpace), modifiers.isDisjoint(with: [
       .background,
       .hidden,
       .onlyIfNotRunning,
     ]) {
+      try validateOpen()
       changed = try await ApplicationSpaceOpen.perform(focus: {
         try await ApplicationSpaceOpen.focusExistingWindowOutcome(
           bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus,
-          accessibility: accessibility,
+          accessibility: accessibility, validate: { _ in (try? validateOpen()) != nil },
         )
       }, fallbackAuthorized: true, fallback: {
-        try state.validateRun()
+        try validateOpen()
         return try await runApplication(action, bundleID, modifiers)
       })
     } else {
+      if action == .open { try validateOpen() }
       changed = try await runApplication(action, bundleID, modifiers)
     }
     return complete(step, state: state, changed: changed)

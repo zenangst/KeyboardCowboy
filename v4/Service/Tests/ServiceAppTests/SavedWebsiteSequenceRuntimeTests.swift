@@ -8,7 +8,11 @@ import Testing
 
 @MainActor
 extension SavedWebsiteSequenceReviewTests {
-  @Test(arguments: ["success", "host denied", "open failed", "cancelled"])
+  @Test(arguments: [
+    "success", "already running", "host denied", "open failed", "cancelled", "secure input",
+    "registration drift", "executable drift", "running replacement", "before script",
+    "launched replaced", "pid reused", "missing receipt",
+  ])
   // swiftlint:disable:next cyclomatic_complexity function_body_length
   func `saved application script runs in order after consent preflight`(scenario: String) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -16,9 +20,9 @@ extension SavedWebsiteSequenceReviewTests {
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     try location.prepareForObservation()
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
-    let githubURL = home.appendingPathComponent("GitHub.app")
+    let githubURL = home.appending(path: "GitHub.app", directoryHint: .isDirectory)
     try writeWebApp(at: githubURL, uuid: "608D3B8D-F402-4CAD-B3D0-0F9C705DD735")
-    let justWatchURL = home.appendingPathComponent("Just Watch.app")
+    let justWatchURL = home.appending(path: "Just Watch.app", directoryHint: .isDirectory)
     try writeWebApp(at: justWatchURL, uuid: "566E2A17-FBDD-4F91-9BB0-7E1576DB2BFA")
     var file = try await importedWebsiteFile(
       at: home.appendingPathComponent("legacy.json"),
@@ -56,7 +60,7 @@ extension SavedWebsiteSequenceReviewTests {
       Issue.record("Expected a two-step application/AppleScript workflow")
     }
     #expect(InlineShellApproval.isApproved(receipt, at: location))
-    let hostURL = home.appendingPathComponent("Safari.app")
+    let hostURL = home.appending(path: "Safari.app", directoryHint: .isDirectory)
     let hostExecutable = hostURL.appendingPathComponent("Contents/MacOS/Safari")
     try FileManager.default.createDirectory(
       at: hostExecutable.deletingLastPathComponent(), withIntermediateDirectories: true,
@@ -80,19 +84,27 @@ extension SavedWebsiteSequenceReviewTests {
       ],
     ]
     let hostInfo: [String: Any] = ["CFBundleIdentifier": "com.apple.Safari.WebApp"]
-    let host = ModeLaunchHost(
+    let webID = "com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735"
+    var liveWrapper = githubURL
+    var liveExecutable = hostExecutable
+    let original = GuardedApplicationLaunch.Process(
+      pid: 101, launched: .distantPast, identifier: webID, wrapper: githubURL, executable: hostExecutable,
+    )
+    var running: [GuardedApplicationLaunch.Process] = ["already running", "running replacement"].contains(scenario)
+      ? [original] : []
+    var host = ModeLaunchHost(
       registrations: { id in
         switch id {
-        case "com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735":
-          [.init(url: githubURL, info: webInfo, executable: nil)]
+        case webID:
+          [.init(url: liveWrapper, info: webInfo, executable: nil)]
         case "com.apple.Safari.WebApp.566E2A17-FBDD-4F91-9BB0-7E1576DB2BFA":
           [.init(url: justWatchURL, info: justWatchInfo, executable: nil)]
         case "com.apple.Safari.WebApp":
-          [.init(url: hostURL, info: hostInfo, executable: hostExecutable)]
+          [.init(url: hostURL, info: hostInfo, executable: liveExecutable)]
         default: []
         }
       },
-      running: { _ in [] },
+      running: { _ in running },
       tap: { _, _, _ in },
       open: { _, _, _ in nil },
     )
@@ -100,36 +112,58 @@ extension SavedWebsiteSequenceReviewTests {
       currentWorkflow.commands.allSatisfy { $0.importedApplicationIsAvailable(registrations: host.registrations) },
     )
     var events: [String] = []
+    var secure = false
+    host.openReviewedApplication = { command in
+      #expect(command.action == .open)
+      #expect(command.application.bundleIdentifier == webID)
+      #expect(command.application.path == githubURL.path)
+      #expect(command.modifiers == [.onlyIfNotRunning])
+      events.append("exact open")
+      if scenario == "open failed" { throw CocoaError(.coderInvalidValue) }
+      if scenario == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
+      if scenario == "secure input" { secure = true }
+      if scenario == "registration drift" { liveWrapper = home.appendingPathComponent("Other.app") }
+      if scenario == "executable drift" {
+        liveExecutable = hostExecutable.deletingLastPathComponent().appendingPathComponent("Other")
+      }
+      running = [.init(
+        pid: ["running replacement", "launched replaced"].contains(scenario) ? 102 : 101,
+        launched: scenario == "pid reused" ? .distantFuture : .distantPast, identifier: webID,
+        wrapper: liveWrapper, executable: liveExecutable,
+      )]
+      return .init(
+        changed: !["already running", "running replacement"].contains(scenario),
+        process: scenario == "missing receipt" ? nil : original,
+      )
+    }
     let runner = ServiceRunner(
       frontmostApplication: { app },
+      hasAccessibility: { true },
       appleScriptConsent: { scenario != "host denied" },
       makeScriptDispatcher: {
+        if scenario == "before script" { running = [] }
         var routes = MixedScriptTests.fakeRoutes()
         routes.appleScriptInline = { _, _ in events.append("script"); return "fixture" }
         return .init(routes: routes)
       },
-      runApplication: { action, bundle, modifiers in
-        #expect(action == .open)
-        #expect(bundle == "com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735")
-        #expect(modifiers == [.onlyIfNotRunning])
-        events.append("open:\(bundle)")
-        if scenario == "open failed" { throw CocoaError(.coderInvalidValue) }
-        if scenario == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
-        return true
+      runApplication: { _, _, _ in
+        Issue.record("Reviewed handoff dropped the saved URL")
+        return false
       },
+      secureInput: { secure },
       modeHost: host,
       openEditor: { Issue.record("Unexpected Editor launch") },
     )
     defer { runner.stop() }
     runner.loadConfiguration(document)
     switch scenario {
-    case "success":
+    case "success", "already running":
       #expect(try await runner.run(
         "github-app-script",
         origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
         keyboardShell: (location, receipt),
       ) == .succeeded)
-      #expect(events == ["open:com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735", "script"])
+      #expect(events == ["exact open", "script"])
     case "host denied":
       await #expect(throws: ServiceIPC.Failure.appleScriptHostApprovalRequired) {
         try await runner.run(
@@ -147,8 +181,9 @@ extension SavedWebsiteSequenceReviewTests {
           keyboardShell: (location, receipt),
         )
       }
-      #expect(events == ["open:com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735"])
-    case "cancelled":
+      #expect(events == ["exact open"])
+    case "cancelled", "secure input", "registration drift", "executable drift", "running replacement", "before script",
+         "launched replaced", "pid reused", "missing receipt":
       await #expect(throws: ServiceIPC.Failure.workflowFailed) {
         try await runner.run(
           "github-app-script",
@@ -156,7 +191,7 @@ extension SavedWebsiteSequenceReviewTests {
           keyboardShell: (location, receipt),
         )
       }
-      #expect(events == ["open:com.apple.Safari.WebApp.608D3B8D-F402-4CAD-B3D0-0F9C705DD735"])
+      #expect(events == ["exact open"])
     default: Issue.record("Unexpected scenario \(scenario)")
     }
   }

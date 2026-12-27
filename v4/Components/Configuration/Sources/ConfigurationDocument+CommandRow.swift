@@ -15,6 +15,8 @@ public extension ConfigurationDocument {
     public internal(set) var inlineShellRevision: UUID?
     /// Pins a saved keyboard proposal to its script. This is not an execution grant.
     var keyboardScriptDigest: Data?
+    /// Review evidence for a migrated edited shell, independent of its original execution pin.
+    var migratedShellClaimDigest: Data?
 
     public enum DockAction: String, Codable, Sendable {
       case applicationWindows
@@ -144,6 +146,7 @@ public extension ConfigurationDocument.CommandRow {
     migrationReview = try fields.decodeIfPresent(MigrationReview.self, forKey: .migrationReview)
     inlineShellRevision = try fields.decodeIfPresent(UUID.self, forKey: .inlineShellRevision)
     keyboardScriptDigest = try fields.decodeIfPresent(Data.self, forKey: .keyboardScriptDigest)
+    migratedShellClaimDigest = try fields.decodeIfPresent(Data.self, forKey: .migratedShellClaimDigest)
     do {
       content = try fields.decode(Content.self, forKey: .content)
     } catch is DecodingError where fields.contains(.content) {

@@ -7,12 +7,15 @@ extension ShellScript {
   final class Executor {
     enum Error: Swift.Error {
       case createFileFailed
+      case invalidStandardOutput
     }
 
     let env: RuntimeEnvironment.Mode
+    let dependentOutput: Bool
 
-    init(_ env: RuntimeEnvironment.Mode) {
+    init(_ env: RuntimeEnvironment.Mode, dependentOutput: Bool = false) {
       self.env = env
+      self.dependentOutput = dependentOutput
     }
 
     func executeFile(at path: String) throws -> String? {
@@ -28,7 +31,7 @@ extension ShellScript {
         // A semicolon still launches the next command after a nonzero exit; the last status is reported.
         if let pOutput = try execute(
           process,
-          allowNonzeroExit: continueAfterNonzeroExit && index < processes.count - 1,
+          allowNonzeroExit: !dependentOutput && continueAfterNonzeroExit && index < processes.count - 1,
         ) {
           output.append(pOutput)
         }
@@ -81,7 +84,7 @@ extension ShellScript {
       process.standardOutput = standardOutput
       process.standardError = standardError
 
-      let captured = try process.runAndCaptureOutput()
+      let captured = try process.runAndCaptureOutput(requireCompleteOutput: dependentOutput)
 
       try Task.checkCancellation()
       if process.terminationReason != .exit || (!allowNonzeroExit && process.terminationStatus != 0) {
@@ -93,8 +96,11 @@ extension ShellScript {
         )
       }
 
+      let decoded = captured.stdout.flatMap { String(data: $0, encoding: .utf8) }
+      if dependentOutput, decoded?.utf8.contains(0) != false { throw Error.invalidStandardOutput }
+
       let output: String
-      if let data = captured.stdout, let rawOutput = String(data: data, encoding: .utf8) {
+      if let rawOutput = decoded {
         let ansiEscapePattern = "\u{001B}\\[[0-?]*[ -/]*[@-~]"
         let regex = try NSRegularExpression(pattern: ansiEscapePattern, options: [])
         let range = NSRange(rawOutput.startIndex..., in: rawOutput)

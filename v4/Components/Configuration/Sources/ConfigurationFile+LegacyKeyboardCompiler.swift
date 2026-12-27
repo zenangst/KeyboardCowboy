@@ -104,6 +104,7 @@ extension ConfigurationFile {
     }
 
     var claims: [KeyboardTriggers.Signature: [Claim]] = [:]
+    var claimRoots: [KeyboardTriggers.Signature] = []
     var timedReplacements: [String: ImportedKeyboardRoute] = [:]
     var modeExits: [String: ImportedKeyboardRoute] = [:]
     var modePairs: [String: ImportedKeyboardRoute] = [:]

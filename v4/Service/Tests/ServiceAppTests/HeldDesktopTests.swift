@@ -79,6 +79,7 @@ extension HeldDesktopTests {
       let host = ModifierRemapRuntime.Host(
         hasAccess: { true }, secureInput: { [self] in secure }, sessionActive: { true },
         keyHeld: { [self] in held.contains($0) },
+        physicalFlags: { [] }, canPost: { true },
         frontmost: { [self] in ModifierRemapRuntime.target(for: app) }, notifications: notifications,
         postSystem: { [self] event, _ in
           system.append(event.type)

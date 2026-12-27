@@ -13,6 +13,7 @@ public extension ConfigurationFile {
     for (workflow, ids) in workflows {
       let id = workflow.id
       guard !id.isEmpty, counts[id] == 1,
+            workflow.retainedWorkspaceEvidenceID == nil || workflow.retainedWorkspaceEvidenceIndex != nil,
             workflow.commands.allSatisfy({ workflow.isNativeMigrationRow($0, modeIDs: ids) }),
             Set(workflow.commands.map(\.id)).count == workflow.commands.count else { continue }
 
@@ -64,6 +65,8 @@ extension ConfigurationDocument.Workflow {
   }
 
   fileprivate func isNativeMigrationRow(_ row: ConfigurationDocument.CommandRow, modeIDs: Set<String>?) -> Bool {
+    if row.id == retainedWorkspaceEvidenceID { return row.isDisabledWorkspaceEvidence }
+
     // Storage only. The unresolved menu → AX → key handoff still blocks the entire workflow.
     if row.isDisabledCustomPoint {
       return hasDisabledPointHandoff && commands.last?.id == row.id && row.inlineShellRevision == nil &&

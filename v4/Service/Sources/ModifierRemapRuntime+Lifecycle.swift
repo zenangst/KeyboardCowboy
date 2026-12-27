@@ -48,7 +48,7 @@ extension ModifierRemapRuntime {
         return
       }
 
-      if IsSecureEventInputEnabled() {
+      if host.secureInput() {
         suspendForSecureInput()
         return
       }
@@ -114,21 +114,19 @@ extension ModifierRemapRuntime {
   }
 
   func sendMulti(_ events: [ModifierRemapping.Event], proxy: CGEventTapProxy? = nil) throws {
-    let poster = poster
+    let post = modifierEmitter(proxy: proxy)
     try multiInput.send(events, protected: protectedMultiModifiers) { event, flags in
       if event.keyCode == UInt16(kVK_Function) {
         if event.phase != .up, host.secureInput() { throw PostFailure.secureInput }
-        guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
+        guard host.canPost() else { throw PostFailure.permissionLost }
 
         let edge = try poster.createEvent(
           keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags,
         )
         edge.type = .flagsChanged
-        if let proxy { edge.tapPostEvent(proxy) } else { host.postSystem(edge, nil) }
+        host.postSystem(edge, proxy)
       } else {
-        try Self.post(
-          event, flags: flags, using: poster, proxy: proxy, secureInput: host.secureInput, post: host.postSystem,
-        )
+        try post(event, flags)
       }
     }
   }
@@ -145,23 +143,17 @@ extension ModifierRemapRuntime {
   }
 
   func submit(_ event: ModifierRemapping.Event) throws {
-    let poster = poster
-    try input.submit(event) {
-      try Self.post($0, flags: $1, using: poster, secureInput: host.secureInput, post: host.postSystem)
-    }
+    try input.submit(event, post: modifierEmitter())
   }
 
-  static func post(
-    _ event: ModifierRemapping.Event, flags: CGEventFlags, using poster: MachPortSystem.KeyboardEventPoster,
-    proxy: CGEventTapProxy? = nil,
-    secureInput: () -> Bool = { IsSecureEventInputEnabled() },
-    post: (CGEvent, CGEventTapProxy?) -> Void = { event, _ in event.post(tap: .cgSessionEventTap) },
-  ) throws {
-    if event.phase != .up, secureInput() { throw PostFailure.secureInput }
-    guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
+  func modifierEmitter(proxy: CGEventTapProxy? = nil) -> (ModifierRemapping.Event, CGEventFlags) throws -> Void {
+    { [poster, host] event, flags in
+      if event.phase != .up, host.secureInput() { throw PostFailure.secureInput }
+      guard host.canPost() else { throw PostFailure.permissionLost }
 
-    let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)
-    if let proxy { edge.tapPostEvent(proxy) } else { post(edge, nil) }
+      let edge = try poster.createEvent(keyCode: event.keyCode, action: event.phase == .up ? .up : .down, flags: flags)
+      host.postSystem(edge, proxy)
+    }
   }
 
   func recoverOutput() -> Bool {
@@ -176,18 +168,18 @@ extension ModifierRemapRuntime {
 
   func refreshPhysicalState() {
     let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
-      CGEventSource.keyState(.hidSystemState, key: $0)
+      host.keyHeld($0)
     })
-    input.reset(held: held, flags: CGEventSource.flagsState(.hidSystemState))
+    input.reset(held: held, flags: host.physicalFlags())
   }
 
   func rebaseEscape(streamGap: Bool, retaining arrivingUp: UInt16? = nil) {
     let held = Set([ModifierRemapInput.source, ModifierRemapInput.control.keyCode].filter {
-      $0 == arrivingUp || CGEventSource.keyState(.hidSystemState, key: $0)
+      $0 == arrivingUp || host.keyHeld($0)
     })
     input.arm(
       held: held,
-      flags: CGEventSource.flagsState(.hidSystemState),
+      flags: host.physicalFlags(),
       at: DispatchTime.now().uptimeNanoseconds,
       streamGap: streamGap,
     )
@@ -201,13 +193,11 @@ extension ModifierRemapRuntime {
     multiTimer?.cancel()
     multiTimer = nil
     refreshPhysicalState()
-    multiInput.refreshPhysicalFlags(CGEventSource.flagsState(.hidSystemState))
+    multiInput.refreshPhysicalFlags(host.physicalFlags())
     _ = input.session.updateRule(nil)
     _ = multiInput.reset()
     do {
-      try multiInput.recover(protected: protectedMultiModifiers) { event, flags in
-        try Self.post(event, flags: flags, using: poster)
-      }
+      try multiInput.recover(protected: protectedMultiModifiers, post: modifierEmitter())
     } catch {
       return false
     }

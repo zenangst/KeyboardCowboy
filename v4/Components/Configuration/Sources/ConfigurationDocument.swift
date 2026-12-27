@@ -76,6 +76,8 @@ public struct ConfigurationDocument: Sendable {
     public var commands: [CommandRow]
     public internal(set) var preventsReplay: Bool?
     public internal(set) var preventsManualExecution: Bool?
+    /// The disabled archived command still accounts for generated shortcut claims.
+    var retainedWorkspaceEvidenceID: String?
     public var execution: String?
     public var trigger: LegacyJSON?
     public internal(set) var keyboardBinding: KeyboardTriggers.Binding?

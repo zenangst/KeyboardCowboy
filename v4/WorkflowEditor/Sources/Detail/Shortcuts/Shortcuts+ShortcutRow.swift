@@ -40,7 +40,11 @@ extension DetailSplit {
         if let sequence = workflow.keyboardSequenceActivation {
           SequenceSummary(sequence: sequence, layout: layout)
         }
-        if bindingChords != nil, let route = workflow.importedKeyboardRoute {
+        if let blocker = shortcuts?.bindingBlocker {
+          Text(bindingMessage(blocker))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        } else if bindingChords != nil, let route = workflow.importedKeyboardRoute {
           if let label = LegacyShortcutSummary(workflow: workflow)?.text { Text(label) }
           Text("Scope: \(route.scopeDescription)")
             .font(.caption)
@@ -50,6 +54,10 @@ extension DetailSplit {
             workflow: workflow, legacy: legacy, layout: layout, revision: importRevision,
             isSaving: isSaving, error: error, save: save,
           )
+        }
+        if draft == nil, let binding = shortcuts?.inspectionBinding {
+          SavedShortcutInspector(binding: binding)
+            .id(detailRevision)
         }
         if let draft, let shortcuts, editingSequence {
           SequenceEditor(
@@ -92,6 +100,9 @@ extension DetailSplit {
     private func saveSequence(_ sequence: SequenceEditor.Sequence?, draft: EditorConfiguration.RenameDraft) {
       save {
         if let sequence {
+          if let shortcuts, shortcuts.wildcardPrefix != nil, !shortcuts.isCurrentLayout {
+            throw ConfigurationWriter.SaveError.conflict
+          }
           try await configuration.saveKeyboardSequence(draft, sequence: sequence)
         } else {
           try await configuration.clearKeyboardSequence(draft)
@@ -122,6 +133,17 @@ extension DetailSplit.ShortcutRow {
       .map(UInt16.init)
       .filter { !modifiers.contains(Int($0)) && EditorShortcutBadge.keyLegend($0, layout: layout) != nil }
       .sorted { keyName($0).localizedStandardCompare(keyName($1)) == .orderedAscending }
+  }
+
+  private func bindingMessage(_ blocker: ShortcutPresentation.BindingBlocker) -> LocalizedStringKey {
+    switch blocker {
+    case .wildcard:
+      "This Any Key chain is read-only if its prefix cannot be resolved or overlaps a reserved chord."
+    case .layoutUnavailable:
+      "The current keyboard layout is unavailable."
+    case .unresolvedChords:
+      "The picker cannot edit this saved binding on the current layout."
+    }
   }
 
   private func keyName(_ keyCode: UInt16) -> String {

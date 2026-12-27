@@ -69,13 +69,14 @@ extension ScriptCommandDispatcher {
   func executeApprovedInlineShell(
     _ approval: ApprovedInlineShell,
     environment: [String: String],
-    arguments: [String]? = nil,
+    arguments: [String]? = nil, dependentOutput: Bool = false,
   ) throws -> String? {
     do {
       return try executeReviewedInlineShell(
         usesLegacyDirectShell: approval.review.usesLegacyDirectShell,
         executableShellArguments: arguments ?? approval.review.executableShellArguments,
         environment: environment,
+        dependentOutput: dependentOutput,
       ) {
         do throws(ServiceIPC.Failure) {
           return try approval.approvedSource()

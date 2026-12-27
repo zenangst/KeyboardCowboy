@@ -37,8 +37,14 @@ public extension ConfigurationDocument.Workflow {
           reviewedQuoteLayerTap == nil, codes.count == binding.shortcuts.count,
           (1 ... KeyboardSequenceActivation.supportedLengths.upperBound).contains(codes.count) else { return nil }
 
+    return Self.bindingChords(codes: codes, shortcuts: binding.shortcuts)
+  }
+
+  internal static func bindingChords(
+    codes: [UInt16], shortcuts: some Collection<KeyboardTriggers.Binding.Chord>,
+  ) -> [KeyboardSequenceActivation.Chord]? {
     var result = [KeyboardSequenceActivation.Chord]()
-    for (code, shortcut) in zip(codes, binding.shortcuts) {
+    for (code, shortcut) in zip(codes, shortcuts) {
       let sides = shortcut.modifiers ?? []
       let modifiers = sides.compactMap(\.family)
       guard code < 128, shortcut.key != "any", modifiers.count == sides.count,
@@ -64,24 +70,7 @@ public extension ConfigurationFile {
           original.count == chords.count
     else { throw ConfigurationWriter.SaveError.unsupportedKeyboardShortcut }
 
-    for i in chords.indices {
-      let chord = chords[i]
-      guard chord.keyCode < 128, Set(chord.modifiers).count == chord.modifiers.count else {
-        throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
-      }
-
-      if chord.keyCode != original[i].keyCode {
-        let code = Int(chord.keyCode)
-        guard let label = KeyCodeSystem.specialKeys[code] ?? layout.printableLabel(at: code) else {
-          throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
-        }
-
-        binding.shortcuts[i].key = label
-      }
-      if Set(chord.modifiers) != Set(original[i].modifiers) {
-        binding.shortcuts[i].modifiers = binding.shortcuts[i].sides(for: chord.modifiers)
-      }
-    }
+    try binding.replacePrefix(original, with: chords, layout: layout)
     guard binding != row.keyboardBinding else { return }
     guard let path = compiler.signatures(for: binding.savedShortcuts), path.map(\.keyCode) == chords.map(\.keyCode),
           !chords[0].modifiers.isEmpty || original[0].modifiers.isEmpty else {
@@ -249,6 +238,33 @@ extension ConfigurationFile {
     guard proposed == expected else { throw ConfigurationWriter.SaveError.keyboardShortcutConflict }
 
     try verifyClaimPeers(in: candidate, excluding: [], layout: layout, heldEdit: row.id)
+  }
+}
+
+extension KeyboardTriggers.Binding {
+  mutating func replacePrefix(
+    _ original: [ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord],
+    with chords: [ConfigurationDocument.Workflow.KeyboardSequenceActivation.Chord],
+    layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) throws {
+    for i in chords.indices {
+      let chord = chords[i]
+      guard chord.keyCode < 128, Set(chord.modifiers).count == chord.modifiers.count else {
+        throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
+      }
+
+      if chord.keyCode != original[i].keyCode {
+        let code = Int(chord.keyCode)
+        guard let label = KeyCodeSystem.specialKeys[code] ?? layout.printableLabel(at: code) else {
+          throw ConfigurationWriter.SaveError.invalidKeyboardShortcut
+        }
+
+        shortcuts[i].key = label
+      }
+      if Set(chord.modifiers) != Set(original[i].modifiers) {
+        shortcuts[i].modifiers = shortcuts[i].sides(for: chord.modifiers)
+      }
+    }
   }
 }
 

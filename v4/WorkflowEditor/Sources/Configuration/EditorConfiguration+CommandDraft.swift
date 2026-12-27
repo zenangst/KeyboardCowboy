@@ -64,3 +64,9 @@ extension EditorConfiguration {
     }
   }
 }
+
+extension EditorConfiguration.RenameDraft {
+  @concurrent func commandActionAvailability() async -> ConfigurationFile.CommandActionAvailability {
+    snapshot.file?.commandActionAvailability(at: address) ?? .init()
+  }
+}

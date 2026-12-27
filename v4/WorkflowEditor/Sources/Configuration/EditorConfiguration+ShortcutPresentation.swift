@@ -1,4 +1,5 @@
 import Configuration
+import KeyboardTriggers
 import KeyCodeSystem
 
 extension EditorConfiguration {
@@ -19,8 +20,15 @@ struct ShortcutPresentation: Sendable {
   typealias Workflow = ConfigurationDocument.Workflow
   typealias Chord = Workflow.KeyboardSequenceActivation.Chord
 
+  enum BindingBlocker: Equatable, Sendable {
+    case wildcard, layoutUnavailable, unresolvedChords
+  }
+
   let layout: KeyCodeSystem.Layout.ShortcutLookup?
   var bindingChords: [Chord]?
+  var wildcardPrefix: [Chord]?
+  var bindingBlocker: BindingBlocker?
+  var inspectionBinding: KeyboardTriggers.Binding?
   var editableChord: Chord?
   var canEditShortcut = false
   var canClearShortcut = false
@@ -38,6 +46,7 @@ struct ShortcutPresentation: Sendable {
     guard !Task.isCancelled else { return nil }
 
     var result = Self(layout: layout, bindingChords: layout.flatMap { workflow.bindingChords(layout: $0) })
+    result.inspectionBinding = SavedShortcutInspection.unresolvedBinding(in: workflow, layout: layout)
     guard let draft, let file = draft.snapshot.file else { return result }
 
     let address = draft.address
@@ -48,6 +57,10 @@ struct ShortcutPresentation: Sendable {
 
     result.editableChord = chord
     if let length = draft.bindingLength {
+      if result.bindingChords == nil {
+        result.useUnresolvedBinding(target, length: length, file: file, address: address)
+        return result
+      }
       result.canEditShortcut = length == 1
       result.canEditSequence = length > 1
     } else {
@@ -62,5 +75,29 @@ struct ShortcutPresentation: Sendable {
       result.canClearSequence = file.canClearKeyboardSequence(at: address)
     }
     return result
+  }
+
+  private mutating func useUnresolvedBinding(
+    _ workflow: Workflow, length: Int, file: ConfigurationFile, address: ConfigurationWriter.WorkflowAddress,
+  ) {
+    wildcardPrefix = layout.flatMap { file.wildcardBindingPrefix(at: address, layout: $0) }
+    canEditSequence = wildcardPrefix != nil
+    bindingBlocker = if canEditSequence {
+      nil
+    } else if workflow.keyboardBinding?.shortcuts.last?.key == "any" {
+      .wildcard
+    } else if layout == nil {
+      .layoutUnavailable
+    } else {
+      .unresolvedChords
+    }
+    guard let layout, !Task.isCancelled else { return }
+
+    // Removal has independent ownership guards and need not resolve the saved keys.
+    var copy = file
+    guard (try? copy.clearBinding(at: address, layout: layout)) != nil else { return }
+
+    canClearShortcut = length == 1
+    canClearSequence = length > 1
   }
 }

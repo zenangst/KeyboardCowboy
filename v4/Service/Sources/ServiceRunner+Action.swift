@@ -36,6 +36,8 @@ extension ServiceRunner {
     case originalMenuBar(Command.MenuBar)
     case launchForHandoff(Command.Application)
     case originalApplicationOpen(Command.Application, requiresRegisteredURL: Bool = false)
+    case savedApplicationOpen(Command.Application, pin: GuardedApplicationLaunch.Inventory.PathlessOpen? = nil)
+    case reviewedScriptAppOpen(Command.Application)
     case originalOpen(Command.Open)
     case originalKeyTap(ConfigurationFile.ImportedKeyboardRoute.Key)
     case open(Command.Open), openDestination(URL, applicationBundleID: String?)
@@ -75,6 +77,7 @@ extension ServiceRunner {
       case let .savedSystem(action), let .originalSystem(action), let .notification(action): action.rawValue
       case .originalHide: "hide"
       case .originalApplication, .originalApplicationOpen, .launchForHandoff: "openApplication"
+      case .savedApplicationOpen, .reviewedScriptAppOpen: "application.open"
       case let .application(action, _, _): "application.\(action.rawValue)"
       case .relocatedOpen, .wrapperOpen, .originalOpen, .open, .openDestination: "open"
       case .originalMenuBar, .menuBar: "menu"
@@ -103,7 +106,8 @@ extension ServiceRunner {
     var needsAccessibility: Bool {
       switch self {
       case .open, .literalInlineShell: contextReferences.contains(where: \.usesAccessibility)
-      case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen, .application,
+      case .openDestination, .originalOpen, .originalHide, .originalApplication, .originalApplicationOpen,
+           .savedApplicationOpen, .reviewedScriptAppOpen, .application,
            .inputSource, .shortcut, .appleScript, .inlineJXA,
            .activateLastApplication, .savedSystem, .legacyUserMode: false
       case let .originalSystem(action): action == .fillAllOpenWindows || action == .minimizeAllOpenWindows

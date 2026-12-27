@@ -31,6 +31,9 @@ extension DetailSplit {
     @State private var shellReview: EditorConfiguration.ShellReviewDraft?
     @State private var approvalRevision = 0
     @State private var approvalResult: ApprovalResult?
+    @State private var actionResult: (
+      revision: Int, availability: ConfigurationFile.CommandActionAvailability,
+    )?
 
     struct ApprovalKey: Equatable {
       let detail: Int
@@ -69,8 +72,15 @@ extension DetailSplit {
       Editing(configuration: configuration, commands: commands, values: $values, draft: $draft, error: $error)
     }
 
+    var commandActionAvailability: ConfigurationFile.CommandActionAvailability? {
+      guard actionResult?.revision == configuration.detailRevision else { return nil }
+
+      return actionResult?.availability
+    }
+
     var content: some View {
       let revision = configuration.renameDraft()
+      let detailRevision = configuration.detailRevision
       let canRequestReview = !WorkflowEditorMain.isPrivateAcceptance && configuration.location?.isDefault == true
       let approvalKey = approvalKey
       let result = approvalResult?.key == approvalKey ? approvalResult : nil
@@ -180,6 +190,14 @@ extension DetailSplit {
       }
       .task(id: approvalKey) {
         if observesApprovals, let revision { await loadApprovals(revision, key: approvalKey) }
+      }
+      .task(id: detailRevision) {
+        guard let revision else { return }
+
+        let availability = await revision.commandActionAvailability()
+        guard !Task.isCancelled, detailRevision == configuration.detailRevision else { return }
+
+        actionResult = (detailRevision, availability)
       }
       .onChange(of: matchesRevision) { _, matches in
         if matches == false, let draft, !configuration.matches(draft.revision) {

@@ -253,7 +253,8 @@ extension UIAutomation {
             try role(match.element) == match.role else { throw ButtonFailure.targetChanged }
       guard try enabled(match.element) else { throw ButtonFailure.disabled }
       guard try supportsPress(match.element) else { throw ButtonFailure.missingPress }
-      guard try focusedWindow() == window, isFrontmost() else { throw ButtonFailure.targetChanged }
+      guard try focusedWindow() == window, try windowContaining(match.element) == window,
+            isFrontmost() else { throw ButtonFailure.targetChanged }
     }
   }
 }

@@ -22,7 +22,7 @@ extension DetailSplit {
       let offersSequence = canClearSequence || shortcuts?.canEditSequence == true
       HStack {
         Label("Keyboard Shortcut", systemImage: "keyboard")
-        let isTypedBinding = bindingChords != nil
+        let isTypedBinding = workflow.keyboardBinding != nil
         let saved = isTypedBinding || hasSavedEditableChord ||
           workflow.keyboardActivation != nil || workflow.keyboardModeActivation != nil
         let status = configuration.keyboardShortcutStatus(for: workflow, hasSavedEditableChord: hasSavedEditableChord)
@@ -38,14 +38,16 @@ extension DetailSplit {
           EditorShortcutBadge(activation: activation, layout: layout)
         } else if workflow.keyboardSequenceActivation != nil {
           Text("Chord Chain").foregroundStyle(.secondary)
-        } else if isTypedBinding {
+        } else if let bindingChords {
           Text(
-            (bindingChords?.count ?? 0) > 1 ? "Chord Chain" :
+            bindingChords.count > 1 ? "Chord Chain" :
               workflow.editableBindingChords == nil ? "Unreviewed Binding" : "Reviewed Binding",
           )
           .foregroundStyle(.secondary)
         } else if let savedShortcut = LegacyShortcutSummary(workflow: workflow)?.text {
           Text(savedShortcut).foregroundStyle(.secondary)
+        } else if isTypedBinding {
+          Text("Saved Binding").foregroundStyle(.secondary)
         } else if shortcuts != nil {
           Text("None").foregroundStyle(.secondary)
         }
@@ -53,7 +55,9 @@ extension DetailSplit {
           Text("Checking shortcut…").foregroundStyle(.secondary)
         }
         if !hasDraft, (bindingChords?.count ?? 0) <= 1, offersShortcut {
-          let title: LocalizedStringKey = if saved || canClearShortcut {
+          let title: LocalizedStringKey = if canClearShortcut, shortcuts?.canEditShortcut != true {
+            "Shortcut Options…"
+          } else if saved || canClearShortcut {
             "Edit Shortcut…"
           } else if workflow.needsConsumingPeekShortcut {
             "Add Peek Shortcut…"
@@ -63,7 +67,13 @@ extension DetailSplit {
           Button(title) { edit(false) }
         }
         if !hasDraft, (bindingChords?.count ?? 0) != 1, offersSequence {
-          let title = isTypedBinding || canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
+          let title: LocalizedStringKey = if canClearSequence, shortcuts?.canEditSequence != true {
+            "Chord Chain Options…"
+          } else if shortcuts?.wildcardPrefix != nil {
+            "Edit Fixed Chords…"
+          } else {
+            isTypedBinding || canClearSequence ? "Edit Chord Chain…" : "Add Chord Chain…"
+          }
           Button(title) { edit(true) }
         }
       }

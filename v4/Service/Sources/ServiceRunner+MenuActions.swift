@@ -277,6 +277,7 @@ extension ServiceRunner.Dispatcher {
         state.buttonWindow = try await focusedButtonWindow(app)
       }
       try Task.checkCancellation()
+      try state.validateRun()
       if let expected = state.matchedWindowID {
         guard state.handoffIsCurrent?() == true else { throw ServiceRunner.RunFailure.staleConfiguration }
         guard state.buttonWindow?.id == expected else { throw ServiceRunner.RunFailure.buttonUnavailable }

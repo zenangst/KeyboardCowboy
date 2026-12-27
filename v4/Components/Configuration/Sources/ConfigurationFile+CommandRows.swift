@@ -127,12 +127,24 @@ extension ConfigurationDocument.CommandRow {
   var isKeyboardClaim: Bool { kind == "keyboardCommand" || isNativeKeyboardOutput }
 
   func duplicate(from workflowID: String, workflowIDs: [String: String] = [:]) throws -> Self {
+    let rowID = UUID().uuidString
+    let (content, isLiteralShell) = try duplicatedContent(from: workflowID, rowID: rowID)
+    var copy = content
+    if case let .runWorkflow(call) = copy, let target = workflowIDs[call.workflowID] {
+      copy = .runWorkflow(.init(workflowID: target, meta: call.meta))
+    }
+    return .init(
+      id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy,
+      legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell || editableInlineJXA != nil ? UUID() : nil,
+    )
+  }
+
+  func duplicatedContent(from workflowID: String, rowID: String) throws -> (Content, isLiteralShell: Bool) {
     // Legacy payloads may contain identities outside the typed command.
     let isLiteralShell = editableLiteralInlineShell != nil
     guard legacyPayload == nil || isLiteralShell
     else { throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication }
 
-    let rowID = UUID().uuidString
     switch content {
     case let .runWorkflow(call) where call.workflowID == workflowID:
       throw ConfigurationWriter.SaveError.unsupportedWorkflowDuplication
@@ -146,14 +158,7 @@ extension ConfigurationDocument.CommandRow {
     }
 
     metadata.id = rowID
-    var copy = content.replacingMetadata(metadata)
-    if case let .runWorkflow(call) = copy, let target = workflowIDs[call.workflowID] {
-      copy = .runWorkflow(.init(workflowID: target, meta: metadata))
-    }
-    return .init(
-      id: rowID, name: name, isEnabled: isEnabled, kind: kind, content: copy,
-      legacyPayload: legacyPayload, inlineShellRevision: isLiteralShell || editableInlineJXA != nil ? UUID() : nil,
-    )
+    return (content.replacingMetadata(metadata), isLiteralShell)
   }
 
   static func windowFocus(_ kind: Command.WindowFocus.Kind, name: String) -> Self {

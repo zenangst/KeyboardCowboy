@@ -92,16 +92,23 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
           workspaceRootFlags[context.root.keyCode] == nil, wildcardContinuationScopes.isEmpty,
           context.scopes.values.allSatisfy({ validSharedPeers($0, hasText: context.hasText) }) else { return false }
 
-    for peers in context.scopes.values {
-      for winners in Dictionary(grouping: peers, by: \.path).values {
-        guard let winner = winners.last, let path = winner.path else { continue }
+    let pathsByScope = context.scopes.mapValues { Dictionary(grouping: $0, by: \.path) }
+    var seen: [String?: Set<[KeyboardTriggers.Signature]>] = [:]
+    // Pick each last exact claim, then emit the winners in saved order for partial precedence.
+    let winners = context.family.reversed().filter { claim in
+      guard let path = claim.path else { return false }
 
-        resolveSharedWinner(
-          SharedWinnerContext(winner: winner, winners: winners, peers: peers, path: path),
-          context: context,
-          buttonScopes: buttonScopes,
-        )
-      }
+      return seen[claim.bundle, default: []].insert(path).inserted
+    }
+    for winner in winners.reversed() {
+      guard let path = winner.path, let peers = context.scopes[winner.bundle],
+            let samePath = pathsByScope[winner.bundle]?[path] else { continue }
+
+      resolveSharedWinner(
+        SharedWinnerContext(winner: winner, winners: samePath, peers: peers, path: path),
+        context: context,
+        buttonScopes: buttonScopes,
+      )
     }
     return context.buttonFamily
   }

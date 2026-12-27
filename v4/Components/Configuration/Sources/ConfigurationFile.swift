@@ -163,15 +163,7 @@ public struct ConfigurationFile: Codable, Sendable {
       throw ConfigurationWriter.SaveError.invalidName
     }
     let original = configurations[indices.configuration].groups[indices.group].workflows[indices.workflow]
-    let conflicts = original.commands.filter(\.hasConflictingIdentity)
-    let updatedConflicts = candidate.commands.filter(\.hasConflictingIdentity)
-    if !conflicts.isEmpty || !updatedConflicts.isEmpty {
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = .sortedKeys
-      guard try encoder.encode(conflicts) == encoder.encode(updatedConflicts) else {
-        throw ConfigurationWriter.SaveError.commandNotFound
-      }
-    }
+    try original.verifyProtectedCommands(in: candidate)
     configurations[indices.configuration].groups[indices.group].workflows[indices.workflow] = candidate
   }
 

@@ -170,7 +170,10 @@ public enum ConfigurationWriter {
     guard var file = snapshot.file else { throw SaveError.importRequired }
 
     let baseline = try editableBytes(in: snapshot, file: file)
+    let workspaceEvidence = try file.workspaceEvidenceRecords()
     try update(&file)
+    guard try file.workspaceEvidenceRecords() == workspaceEvidence else { throw SaveError.unsupportedSource }
+
     let bytes = try file.encoded()
     if bytes == baseline {
       if let upgraded = snapshot.upgradedSource {

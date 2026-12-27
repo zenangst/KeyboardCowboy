@@ -102,7 +102,10 @@ package extension HostOpen {
 
       application = savedURL
     } else {
-      guard let found = workspace.urlForApplication(withBundleIdentifier: bundleID)
+      let registered = workspace.urlsForApplications(withBundleIdentifier: bundleID)
+      guard registered.count == 1, let found = registered.first,
+            found == workspace.urlForApplication(withBundleIdentifier: bundleID),
+            Bundle(url: found)?.bundleIdentifier == bundleID
       else { throw LiteralError.applicationNotFound }
 
       application = found

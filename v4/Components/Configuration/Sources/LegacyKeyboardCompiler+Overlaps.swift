@@ -65,12 +65,14 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     let leaders = resolved.leaders
     let reservations = resolved.reservations
     let leaderFamilies = resolved.leaderFamilies
-    for (root, winners) in leaderFamilies where winners.allSatisfy({ winner in
-      guard let route = leaders[winner.id],
-            !reservedRoots.contains(where: { $0.overlaps(route) }) else { return false }
+    for root in claimRoots {
+      guard let winners = leaderFamilies[root], winners.allSatisfy({ winner in
+        guard let route = leaders[winner.id],
+              !reservedRoots.contains(where: { $0.overlaps(route) }) else { return false }
 
-      return !requireMarker || winner.marker == route
-    }) {
+        return !requireMarker || winner.marker == route
+      }) else { continue }
+
       for rule in reservations[root] ?? [] { addSharedRule(rule) }
       for winner in winners { result[winner.id] = leaders[winner.id] }
     }

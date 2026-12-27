@@ -98,16 +98,15 @@ extension ModifierRemapRuntime {
       return true
     }
     let now = epoch.duration(to: clock.now)
-    let poster = poster
     let physicalFlags = event.event.flags
     let functionForwards = routeFunction(event)
     var forwards = functionForwards ?? true
     let routesModifierInput = event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged
     let hasModifierRoute = input.session.rule != nil || isDraining || input.reconciledRelease
     if functionForwards == nil, routesModifierInput, hasModifierRoute {
-      let decision = input.route(event, at: now, draining: isDraining, delivery: &delivery) {
-        try Self.post($0, flags: $1, using: poster, proxy: event.proxy)
-      }
+      let decision = input.route(
+        event, at: now, draining: isDraining, delivery: &delivery, post: modifierEmitter(proxy: event.proxy),
+      )
       forwards = decision.forwards
       if decision.failed {
         status = clearEscapePressState()

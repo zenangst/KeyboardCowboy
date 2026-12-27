@@ -39,10 +39,11 @@ struct ServiceRepeatLastTests {
 
       return ModeLaunchHost.installedFixture(id, path: "/Fixtures/\(name).app").registrations(id)
     }
-    let runner = ServiceRunner(frontmostApplication: { app }, runApplication: { _, bundle, _ in
-      opened.append(bundle)
+    inventory.running = { _ in [] }
+    let runner = ServiceRunner(frontmostApplication: { app }, modeHost: inventory, openSavedApplication: { command in
+      opened.append(command.application.path)
       return true
-    }, modeHost: inventory, openEditor: { Issue.record("Unexpected editor launch") })
+    }, openEditor: { Issue.record("Unexpected editor launch") })
     defer { runner.stop() }
     try await runner.loadConfiguration(ConfigurationWriter.prepareActivationApproval(in: document).document)
     let pid = app.processIdentifier
@@ -51,7 +52,7 @@ struct ServiceRepeatLastTests {
     #expect(try await runner.run("last-app") == .succeeded)
     #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: -1)) == .noOp)
     #expect(try await runner.run("repeat", origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
-    #expect(opened == ["org.example.first", "org.example.first", "org.example.second", "org.example.second"])
+    #expect(opened == ["/Fixtures/first.app", "/Fixtures/first.app", "/Fixtures/second.app", "/Fixtures/second.app"])
   }
 
   private func snapshot() async throws -> ConfigurationDocument {

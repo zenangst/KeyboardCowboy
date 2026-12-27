@@ -1,7 +1,9 @@
 import AppKit
+import Commands
 import Configuration
 import HostInput
 import MachPortSystem
+import ServiceIPC
 
 @MainActor
 struct ModeLaunchHost {
@@ -11,9 +13,28 @@ struct ModeLaunchHost {
   var tap: (ConfigurationFile.ImportedKeyboardRoute.Key, NSRunningApplication, HostInput.KeystrokeDelivery) throws
     -> Void
   var open: (URL, Bool, ContinuousClock.Instant) async throws -> Launch.Process?
+  var openReviewedApplication: (Command.Application) async throws -> ServiceRunner.ReviewedAppOpenReceipt = { _ in
+    throw ServiceIPC.Failure.unsupportedWorkflow
+  }
 
-  static func process(_ app: NSRunningApplication) -> Launch.Process? {
-    guard !app.isTerminated, app.isFinishedLaunching, let date = app.launchDate, let id = app.bundleIdentifier,
+  var applicationInventory: Launch.Inventory { .init(registrations: registrations, running: running) }
+
+  func snapshotForSavedOpen(_ id: String) -> Launch.Inventory {
+    let registered = registrations(id)
+    let templateID = "com.apple.Safari.WebApp"
+    let templates = Launch.requiresWebAppIdentity(id) ? registrations(templateID) : []
+    return .init(registrations: {
+      switch $0 {
+      case id: registered
+      case templateID: templates
+      default: []
+      }
+    }, running: running)
+  }
+
+  static func process(_ app: NSRunningApplication, requireFinished: Bool = true) -> Launch.Process? {
+    guard !app.isTerminated, !requireFinished || app.isFinishedLaunching,
+          let date = app.launchDate, let id = app.bundleIdentifier,
           let wrapper = app.bundleURL, let executable = app.executableURL else { return nil }
 
     return .init(pid: app.processIdentifier, launched: date, identifier: id, wrapper: wrapper, executable: executable)
@@ -68,6 +89,6 @@ struct ModeLaunchHost {
         return process(app)
       }
       return nil
-    })
+    }, openReviewedApplication: ServiceRunner.Native.openReviewedApplication)
   }
 }

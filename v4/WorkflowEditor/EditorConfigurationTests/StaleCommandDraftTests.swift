@@ -3,6 +3,34 @@ import Foundation
 import Testing
 @testable import WorkflowEditor
 
+@Test @MainActor func `duplicate availability matches saved schema one commands`() async throws {
+  try await withCommandDraft { editor, location, draft, archivedID in
+    let payload = try JSONDecoder().decode(LegacyJSON.self, from: Data(#""{}""#.utf8))
+    let external = try await ConfigurationWriter.prepareEdit(in: draft.snapshot) {
+      try $0.editWorkflow(at: draft.address) { workflow in
+        let index = try #require(workflow.commands.firstIndex { $0.id == archivedID })
+        workflow.commands[index].legacyPayload = payload
+      }
+    }
+    try ConfigurationWriter.save(external, at: location)
+    try await waitForRevision(external.document, in: editor)
+
+    let current = try #require(editor.renameDraft())
+    let native = try #require(editor.selectedWorkflow?.commands.first)
+    #expect(await current.commandActionAvailability().duplicable == [native.id])
+    await #expect(throws: ConfigurationWriter.SaveError.unsupportedWorkflowDuplication) {
+      try await editor.duplicateCommand(current, commandID: archivedID)
+    }
+    #expect(try ConfigurationReader.read(from: location.url) == external.document.source)
+    try await editor.duplicateCommand(current, commandID: native.id)
+    let reopened = try #require(ConfigurationReader.load(from: location.url).file)
+    let rows = try reopened.workflow(at: draft.address).commands
+    #expect(rows.count == 3 && rows[1].id != native.id && rows[1].kind == native.kind)
+    #expect(rows.last?.legacyPayload?.source == payload.source)
+    #expect(rows.last?.isEffectivelyEnabled == false)
+  }
+}
+
 @Test @MainActor func `reload keeps a draft for an unchanged command after it moves`() async throws {
   try await withCommandDraft { configuration, location, draft, commandID in
     let proposedText = "My draft"

@@ -7,6 +7,10 @@ usage() {
   exit 2
 }
 case "$#:${1:-}" in
+  *:--quote-keypad)
+    echo "No Quote-to-Keypad witness is available. See Features/ModifierRemapping/Tools/README.md for partial checks." >&2
+    exit 2
+    ;;
   1:--escape) mode=--escape-tap-hold ;;
   1:--tab-fn) mode=--tab-fn ;;
   1:--build-only|0:|1:) ;;

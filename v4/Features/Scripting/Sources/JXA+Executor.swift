@@ -8,9 +8,11 @@ extension JXA {
   final class Executor {
     let env: RuntimeEnvironment.Mode
     let fileManager: FileManager
+    let dependentOutput: Bool
 
-    init(_ env: RuntimeEnvironment.Mode) {
+    init(_ env: RuntimeEnvironment.Mode, dependentOutput: Bool = false) {
       self.env = env
+      self.dependentOutput = dependentOutput
       fileManager = FileManager(env)
     }
 
@@ -57,7 +59,7 @@ extension JXA {
         at: URL(fileURLWithPath: "/usr/bin/osascript"), arguments: ["-l", "JavaScript", path],
       )
       let processes = [process]
-      let output = try ShellScript.Executor(env).execute(processes)
+      let output = try ShellScript.Executor(env, dependentOutput: dependentOutput).execute(processes)
 
       return (output, processes)
     }

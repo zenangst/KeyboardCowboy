@@ -226,10 +226,24 @@ extension ServiceRunner {
     let fromEditor = plan.fromEditor
     guard fromOriginalBinding, !isReplay, !fromEditor, let route = workflow.importedKeyboardRoute,
           route.isStandalonePlayback, let sequence = route.generatedKeyboardSequence, sequence.meta.notification != nil,
-          case .unsupported = workflow.commands.first?.content, cachedOriginalRoute(id, in: file) == route
+          let row = workflow.commands.first, cachedOriginalRoute(id, in: file) == route
     else { return plan.support }
 
-    // Older imports retained notified playback as opaque data. Keep manual execution unavailable.
+    if case .unsupported = row.content { return .steps([.keyboardSequence(sequence)]) }
+
+    // A reviewed native shortcut can play without making its workflow manually runnable.
+    guard Self.isNativeScopedKeyboardOnlyPlayback(workflow),
+          plan.invocation.matchedApplication != nil else { return plan.support }
+
     return .steps([.keyboardSequence(sequence)])
+  }
+
+  static func isNativeScopedKeyboardOnlyPlayback(_ workflow: ConfigurationDocument.Workflow) -> Bool {
+    guard workflow.importedKeyboardRoute?.isScopedNotifiedPlayback == true,
+          workflow.preventsManualExecution == true,
+          workflow.commands.count == 1, let row = workflow.commands.first, row.legacyPayload == nil
+    else { return false }
+
+    return row.editableKeyboardSequence != nil
   }
 }

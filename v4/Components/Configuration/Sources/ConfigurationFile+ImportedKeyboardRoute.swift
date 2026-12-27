@@ -115,6 +115,13 @@ public extension ConfigurationFile {
 
     public internal(set) var modeLaunch: ModeLaunch?
     public var isStandalonePlayback: Bool { keys.count == 1 && generatedKeyboardSequence != nil }
+    public var isScopedNotifiedPlayback: Bool {
+      isStandalonePlayback && !allowedBundles.isEmpty && excludedBundleIdentifiers == nil &&
+        dispatchesRepeat != true && playbackHoldDuration == nil && prefixHoldMilliseconds == nil &&
+        claimsSharedPrefix != true && guardedSharedPlayback != true && requiredModeID == nil && replacement == nil &&
+        generatedKeyboardSequence?.meta.notification != nil
+    }
+
     public internal(set) var playbackHoldDuration: Double?
     public internal(set) var guardedSharedPlayback: Bool?
     public var usesPlaybackEdges: Bool {

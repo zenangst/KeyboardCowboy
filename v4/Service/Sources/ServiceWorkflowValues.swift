@@ -22,11 +22,13 @@ enum ServiceWorkflowValues {
   @MainActor static func runAppleScript(
     _ command: Command.Script,
     using dispatcher: ScriptCommandDispatcher,
+    validateOutput: (String?) throws -> Void = { _ in },
   ) async throws -> String {
     guard case .appleScript(variant: .regular) = command.kind, case let .inline(source) = command.source
     else { throw CocoaError(.executableLoad) }
 
     let output = try await dispatcher.executeReviewedAppleScript(id: command.id) { source }
+    try validateOutput(output)
     return scriptOutput(command.meta, output: output)
   }
 

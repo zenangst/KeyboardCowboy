@@ -10,6 +10,76 @@ import WorkflowRuntime
 
 @MainActor
 struct ContextualApplicationRouteTests {
+  @Test(arguments: [0, 1, 2])
+  func `ID-only Open requires exactly one registration`(registrations: Int) async throws {
+    let id = "org.example.IDOnlyOpenFixture"
+    var host = ModeLaunchHost.installedFixture(id, path: "/Fixtures/IDOnlyOpen.app")
+    let fixture = host.registrations(id)
+    host.registrations = { _ in Array(repeating: fixture[0], count: registrations) }
+    var calls = 0
+    let runner = ServiceRunner(
+      runApplication: { action, bundle, modifiers in
+        #expect(action == .open && bundle == id && modifiers.isEmpty)
+        calls += 1
+        return true
+      }, modeHost: host, openEditor: { Issue.record("Unexpected Editor launch") },
+    )
+    defer { runner.stop() }
+    if registrations == 1 {
+      #expect(try await runner.run(.openApp, argument: id, includeOutput: false).outcome == .succeeded)
+    } else {
+      await #expect(throws: ServiceIPC.Failure.commandFailed) {
+        try await runner.run(.openApp, argument: id, includeOutput: false)
+      }
+    }
+    #expect(calls == (registrations == 1 ? 1 : 0))
+  }
+
+  @Test(arguments: [false, true])
+  func `original Switch Space retains the archived Keyboard Cowboy v3 destination`(drift: Bool) async throws {
+    let bundle = "com.zenangst.Keyboard-Cowboy"
+    let saved = "/Applications/Keyboard Cowboy.app"
+    let fixture = try writeContextualRoutes(bundle: bundle, path: saved)
+    defer { try? FileManager.default.removeItem(at: fixture) }
+    let document = try await approveContextualRoutes(url: fixture)
+    let app = RepeatTestApplication()
+    var host = ModeLaunchHost.installedFixture(bundle, path: saved)
+    let expected = host.registrations
+    let moved = ModeLaunchHost.installedFixture(bundle, path: "/Fixtures/Second.app").registrations
+    var passedPreflight = false
+    var dispatching = false
+    var launched: [String] = []
+    host.registrations = { id in
+      if !dispatching { passedPreflight = true }
+      return dispatching && drift ? moved(id) : expected(id)
+    }
+    host.running = { _ in [] }
+    let runner = ServiceRunner(
+      frontmostApplication: {
+        if passedPreflight { dispatching = true }
+        return app
+      }, runApplication: { _, _, _ in
+        Issue.record("Original Switch Space discarded the saved URL")
+        return false
+      }, modeHost: host, openSavedApplication: { command in
+        #expect(command.application.bundleIdentifier == bundle && command.modifiers == [.switchSpace])
+        launched.append(command.application.path)
+        return true
+      },
+      openEditor: { Issue.record("Unexpected Editor launch") },
+    )
+    defer { runner.stop() }
+    runner.loadConfiguration(document)
+    let origin = WorkflowRuntime.Origin.keyboardTrigger(processIdentifier: app.processIdentifier)
+    if drift {
+      await #expect(throws: ServiceIPC.Failure.workflowFailed) { try await runner.run("open", origin: origin) }
+    } else {
+      #expect(try await runner.run("open", origin: origin) == .succeeded)
+    }
+    #expect(passedPreflight && dispatching)
+    #expect(launched == (drift ? [] : [saved]))
+  }
+
   @Test func `standalone open and scoped cycle yield to incoming pairs and triples`() async throws {
     let apps = NSWorkspace.shared
       .runningApplications
@@ -31,8 +101,8 @@ struct ContextualApplicationRouteTests {
       modeHost: .installedFixture(bundle, path: "/Applications/App.app"),
       recordAction: { action in
         switch action {
-        case let .application(.open, target, modifiers):
-          #expect(target == bundle && modifiers == [.switchSpace])
+        case let .savedApplicationOpen(command, _):
+          #expect(command.application.bundleIdentifier == bundle && command.modifiers == [.switchSpace])
           actions.append("open")
         case .originalWindowFocus(.cycle(.moveFocusToNextWindowFront)): actions.append("cycle")
         default: Issue.record("Unexpected action")
@@ -89,14 +159,12 @@ struct ContextualApplicationRouteTests {
     return consumed
   }
 
-  private func writeContextualRoutes(
-    bundle: String,
-  ) throws -> URL {
+  private func writeContextualRoutes(bundle: String, path: String = "/Applications/App.app") throws -> URL {
     let source = #"""
     [{"id":"c","name":"Config","groups":[{"id":"g","name":"Apps","workflows":[
       {"id":"open","name":"Open","commands":[{"applicationCommand":{"action":"open",\#
     "application":{"bundleIdentifier":"\#(bundle)","bundleName":"App","displayName":"App",\#
-    "path":"/Applications/App.app"},"meta":{"id":"a","enabled":true,"name":"Open"}}}],\#
+    "path":"\#(path)"},"meta":{"id":"a","enabled":true,"name":"Open"}}}],\#
     "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"m","modifiers":["fn"]}]}}},
       {"id":"pair","name":"Pair","commands":[],"trigger":{"keyboardShortcuts":{"shortcuts":[{"key":"p",\#
     "modifiers":["fn"]},{"key":"m","modifiers":["fn"]}]}}},
@@ -287,8 +355,9 @@ extension ContextualApplicationRouteTests {
       #expect(try await runner.run(id, origin: .keyboardTrigger(processIdentifier: pid)) == .succeeded)
       #expect(recorded.count == 1)
       switch try #require(recorded.first) {
-      case let .application(.open, target, modifiers):
-        #expect(target == route.switchSpaceBundleIdentifier && modifiers == [.switchSpace])
+      case let .savedApplicationOpen(command, _):
+        #expect(command.application.bundleIdentifier == route.switchSpaceBundleIdentifier)
+        #expect(command.modifiers == [.switchSpace] && command.application.path == "/Applications/Browser.app")
       default: Issue.record("Unexpected contextual application dispatch")
       }
     }

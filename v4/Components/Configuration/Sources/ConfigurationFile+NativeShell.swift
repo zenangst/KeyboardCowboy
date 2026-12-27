@@ -1,6 +1,8 @@
 import Commands
 import CryptoKit
 import Foundation
+import KeyboardTriggers
+import KeyCodeSystem
 
 public extension ConfigurationDocument.CommandRow {
   /// Storage-only scripts can be edited, but are never executable literals or review proposals.
@@ -96,5 +98,70 @@ extension ConfigurationDocument.CommandRow {
           let shell = editableLiteralInlineShell, shell.command.shellExecution != nil else { return nil }
 
     return shell.command
+  }
+}
+
+extension ConfigurationFile {
+  mutating func preserveEditedShellClaims(previous: Self, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
+    guard configurations.count == 1 else { return }
+
+    func proposals(_ file: Self) -> [String: ImportedKeyboardRoute] {
+      var projection = file
+      projection.requiresActivationReview = false
+      return projection.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+    }
+    lazy var prior = proposals(previous)
+    let baseline = self
+    let configurationID = configurations[0].id
+    var restored = [String: ImportedKeyboardRoute]()
+    for (groupIndex, group) in configurations[0].groups.enumerated() {
+      let original = previous.configurations[0].groups[groupIndex]
+      for (offset, workflow) in group.workflows.enumerated() {
+        guard original.workflows[offset].commands.first?.legacyPayload != nil,
+              let evidence = workflow.editedShellClaimDigest(configurationID: configurationID, group: group),
+              let route = prior[workflow.id], route.keys.count == 1 else { continue }
+
+        configurations[0].groups[groupIndex].workflows[offset].commands[0].migratedShellClaimDigest = evidence
+        restored[workflow.id] = route
+      }
+    }
+    guard !restored.isEmpty else { return }
+
+    let expected = proposals(baseline).merging(restored) { unchanged, _ in unchanged }
+    guard restored.allSatisfy({ expected[$0.key] == $0.value }), proposals(self) == expected else {
+      throw ConfigurationWriter.SaveError.keyboardShortcutConflict
+    }
+  }
+}
+
+extension ConfigurationDocument.Workflow {
+  func editedShellClaimDigest(configurationID: String, group: ConfigurationDocument.Group) -> Data? {
+    guard execution == "serial", commands.count == 1, let row = commands.first,
+          let revision = row.inlineShellRevision, let origin = row.keyboardScriptDigest,
+          let script = row.nativeShell, script.shellExecution == .shell,
+          let binding = try? resolvedKeyboardBinding(), binding.shortcuts.count == 1,
+          let source = ConfigurationDocument.CommandRow.scriptDigest(script), source != origin else { return nil }
+
+    let scope = group.originalKeyboardScope
+    guard scope.supported else { return nil }
+
+    let evidence = EditedShellClaim(
+      owners: [configurationID, group.id, id, row.id], revision: revision, originalPin: origin,
+      shellDigest: source, binding: binding, bundles: scope.claims,
+    )
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    guard let bytes = try? encoder.encode(evidence) else { return nil }
+
+    return Data(SHA256.hash(data: bytes))
+  }
+
+  private struct EditedShellClaim: Encodable {
+    let owners: [String]
+    let revision: UUID
+    let originalPin: Data
+    let shellDigest: Data
+    let binding: KeyboardTriggers.Binding
+    let bundles: [String?]
   }
 }

@@ -21,7 +21,7 @@ extension ConfigurationDocument.Workflow {
 }
 
 /// Registration identifies a wrapper, not a running instance or permission to launch it.
-public struct GuardedApplicationLaunch: Equatable {
+public struct GuardedApplicationLaunch: Equatable, Sendable {
   private static let safariHost = "com.apple.Safari.WebApp"
 
   public static func requiresWebAppIdentity(_ identifier: String) -> Bool {
@@ -175,15 +175,6 @@ public struct GuardedApplicationLaunch: Equatable {
     return matches(result, running: after)
   }
 
-  public struct Inventory {
-    let registrations: (String) -> [Registration]
-    let running: ([String]) -> [Process]?
-    public init(registrations: @escaping (String) -> [Registration], running: @escaping ([String]) -> [Process]?) {
-      self.registrations = registrations
-      self.running = running
-    }
-  }
-
   public struct ModePress {
     let enabled: Bool
     let generation: UUID
@@ -300,5 +291,61 @@ public struct GuardedApplicationLaunch: Equatable {
       return command
     default: return nil
     }
+  }
+}
+
+extension GuardedApplicationLaunch {
+  public struct Inventory {
+    public struct PathlessOpen: Sendable {
+      fileprivate let target: GuardedApplicationLaunch
+      fileprivate let process: Process?
+
+      public var url: URL { target.wrapper }
+    }
+
+    let registrations: (String) -> [Registration]
+    let running: ([String]) -> [Process]?
+    public init(registrations: @escaping (String) -> [Registration], running: @escaping ([String]) -> [Process]?) {
+      self.registrations = registrations
+      self.running = running
+    }
+
+    public func pinPathlessOpen(_ command: Command.Application) -> PathlessOpen? {
+      let app = command.application
+      guard command.action == .open, app.path.isEmpty else { return nil }
+
+      let matches = registrations(app.bundleIdentifier)
+      guard matches.count == 1, let url = matches.first?.url,
+            let target = GuardedApplicationLaunch(identifier: app.bundleIdentifier, savedURL: url, registrations: {
+              $0 == app.bundleIdentifier ? matches : registrations($0)
+            }), let processes = running([app.bundleIdentifier]),
+            target.matchesRunning(processes) else { return nil }
+
+      return PathlessOpen(target: target, process: processes.first)
+    }
+
+    public func matchesSavedApplication(
+      _ command: Command.Application, pin: PathlessOpen? = nil, candidate: Process? = nil,
+    ) -> Bool {
+      let app = command.application
+      guard !app.path.isEmpty, let target = GuardedApplicationLaunch(
+        identifier: app.bundleIdentifier, savedURL: URL(filePath: app.path, directoryHint: .isDirectory),
+        registrations: registrations,
+      ), pin.map({ $0.target == target }) ?? true,
+            let processes = running([app.bundleIdentifier]) else { return false }
+
+      if let process = pin?.process {
+        guard candidate.map({ $0 == process }) ?? true else { return false }
+
+        return target.matches(process, running: processes)
+      }
+      if let candidate { return target.matches(candidate, running: processes) }
+
+      return target.matchesRunning(processes)
+    }
+  }
+
+  private func matchesRunning(_ processes: [Process]) -> Bool {
+    processes.isEmpty || (processes.count == 1 && matches(processes[0], running: processes))
   }
 }

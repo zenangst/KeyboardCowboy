@@ -73,6 +73,7 @@ extension ServiceRunner {
     var keyboardTarget: Target?
     var activationIsCurrent: ApplicationActivation.TargetCheck?
     var handoffIsCurrent: (@MainActor @Sendable () -> Bool)?
+    var reviewedAppProcess: GuardedApplicationLaunch.Process?
     var verifyTextFocus: (@MainActor @Sendable () async throws -> Void)?
     var searchFocus: AccessibilitySystem.Session.TextFocus?
     var checkSelectionSearch: SearchCheck?

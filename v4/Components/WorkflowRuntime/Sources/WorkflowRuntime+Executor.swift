@@ -72,15 +72,14 @@ public extension WorkflowRuntime {
       var context = initialContext
       var outcomes: [Outcome] = []
       var terminalOutcome = Diagnostics.TerminalOutcome.completed
-      for step in enabled.steps {
+      for (index, step) in enabled.steps.enumerated() {
         try Task.checkCancellation()
         do {
-          let result = try await dispatch(step, enabled, context, RunChild { child, childContext, childPolicy in
-            try await run(
-              child, from: childContext.initial, lane: lane, policy: childPolicy, ancestors: path,
-              forwardsPartialContext: childContext.isShared,
-            )
-          })
+          let tail = enabled.steps.dropFirst(index + 1)
+          var current = enabled
+          current.continuation = request.followedBy(tail)
+          let continuation = request.followedBy(tail, overwriting: step.metadata.variableName)
+          let result = try await dispatch(step, current, context, childRunner(lane, path, continuation))
           try Task.checkCancellation()
           context.apply(result, variable: step.metadata.variableName)
           outcomes.append(.succeeded(commandID: step.metadata.id, output: result.output))
@@ -111,6 +110,19 @@ public extension WorkflowRuntime {
         context: context, outcomes: outcomes,
         diagnostics: .init(workflowID: request.workflowID, terminalOutcome: terminalOutcome),
       )
+    }
+
+    private func childRunner(
+      _ lane: Lane, _ ancestors: Set<String>, _ continuation: [Request<Payload>.Continuation],
+    ) -> RunChild {
+      RunChild { child, childContext, childPolicy in
+        var child = child
+        child.continuation = childContext.isShared ? continuation : nil
+        return try await run(
+          child, from: childContext.initial, lane: lane, policy: childPolicy, ancestors: ancestors,
+          forwardsPartialContext: childContext.isShared,
+        )
+      }
     }
 
     private func sharedFailure(

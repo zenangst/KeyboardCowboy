@@ -36,12 +36,7 @@ extension ServiceRunner {
       }
 
       return [
-        .init(
-          metadata: open.meta,
-          payload: .application(
-            open.action, bundleID: open.application.bundleIdentifier, modifiers: open.modifiers,
-          ),
-        ),
+        .init(metadata: open.meta, payload: .reviewedScriptAppOpen(open)),
         .init(metadata: script.meta, payload: .appleScript(script)),
       ]
     } else if fromOriginalBinding, let key = workflow.importedKeyboardRoute?.keyTap {
@@ -92,10 +87,7 @@ extension ServiceRunner {
 
         return [.init(metadata: command.meta, payload: .originalApplicationOpen(command, requiresRegisteredURL: true))]
       } else {
-        return [.init(
-          metadata: command.meta,
-          payload: .application(.open, bundleID: target, modifiers: [.switchSpace]),
-        )]
+        return [.init(metadata: command.meta, payload: .savedApplicationOpen(command))]
       }
     } else if fromOriginalBinding, let route = workflow.importedKeyboardRoute, let bridge = route.spaceBridge {
       guard !fromEditor, !isReplay, keyboardShell == nil, matchedApplication?.launchDate != nil,
@@ -240,7 +232,10 @@ extension ServiceRunner {
       let action = workflow.importedKeyboardRoute?
         .newWindowTiling
         .map { Action.openAndTileNewWindow(sequence, $0) } ?? .keyboardSequence(sequence)
-      return [.init(metadata: sequence.meta, payload: action)]
+      var metadata = sequence.meta
+      // The original shortcut used a separate opt-in HUD, not a command notification.
+      if Self.isNativeScopedKeyboardOnlyPlayback(workflow) { metadata.notification = nil }
+      return [.init(metadata: metadata, payload: action)]
     }
     return try destinationSteps(plan, supported: supported)
   }

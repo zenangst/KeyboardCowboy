@@ -63,8 +63,11 @@ extension DetailSplit {
         case let .windowManagement(value): commandDetails(value)
         case let .windowTidy(value): commandDetails(value)
         case let .windowSystem(value): commandDetails(value)
+        case .navigation(.backSpace, _): Text("Back to Previous Space has no editable options.")
         case let .navigation(action, _): Text(ConfigurationFile.SystemCommand.navigation(action).name)
-        case .dock, .showNotificationCenter, .legacyUserMode:
+        case .dock, .showNotificationCenter:
+          Text("This system action has no editable options.")
+        case .legacyUserMode:
           Text("Read-only in Editor")
         case let .userMode(action, modeID, _): Text("\(action.rawValue.capitalized) User Mode (\(modeID))")
         case let .unresolvedUserMode(action, id, name, _, _):

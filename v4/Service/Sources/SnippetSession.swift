@@ -30,6 +30,7 @@ final class SnippetSession {
   private let matcher: NativeSnippetMatcher
   private var generation = UUID()
   private var processID: Int32?
+  private var isDelivering = false
 
   init?(_ configuration: ConfigurationDocument.Configuration) {
     guard let matcher = NativeSnippetMatcher(configuration) else { return nil }
@@ -52,9 +53,14 @@ final class SnippetSession {
     if processID != field.processID { cancel() }
     processID = field.processID
     let run = UUID()
+    // New input invalidates the run but cannot start another edit before it unwinds.
     generation = run
     guard !Task.isCancelled, field.processID > 0, field.selection.length == 0 else {
       cancel()
+      return false
+    }
+    guard !isDelivering else {
+      matcher.blockUntilBoundary(at: field.destination)
       return false
     }
     guard let match = matcher.receive(character, at: field.destination, caret: field.selection.location)
@@ -66,6 +72,9 @@ final class SnippetSession {
     }
     guard let range = matcher.consume(match, at: field.destination, text: field.text, selection: field.selection),
           let insertions = match.insertions, !insertions.isEmpty else { return false }
+
+    isDelivering = true
+    defer { isDelivering = false }
 
     let request = WorkflowRuntime.Request(
       workflowID: match.workflowID, origin: .keyboardTrigger(processIdentifier: field.processID),
@@ -90,7 +99,10 @@ final class SnippetSession {
       },
     )
     _ = try await executor.run(request, from: .init(snapshot: field), lane: .serial)
-    completed = generation == run
-    return completed
+    // The adapter may already have committed; an invalidated run is not an unhandled input.
+    guard generation == run, !Task.isCancelled else { throw CancellationError() }
+
+    completed = true
+    return true
   }
 }

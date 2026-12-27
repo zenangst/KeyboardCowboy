@@ -60,7 +60,9 @@ extension ServiceRunner {
          .windowFocus where workflow.hasNativeImportedKeyboardAction:
       return nativeReplay(steps[0], workflow: workflow)
     case let .keyboardSequence(sequence):
-      guard route.isStandalonePlayback, !route.usesPlaybackEdges, route.playbackHoldDuration == nil,
+      // The keyboard-only plan supplies a step for this press, not for Repeat Last.
+      guard !isNativeScopedKeyboardOnlyPlayback(workflow),
+            route.isStandalonePlayback, !route.usesPlaybackEdges, route.playbackHoldDuration == nil,
             route.newWindowTiling == nil, sequence == route.generatedKeyboardSequence else { return nil }
 
       return .init(metadata: sequence.meta, payload: .keyboardSequence(sequence))
@@ -220,9 +222,7 @@ extension ServiceRunner {
     case let .open(command):
       return .init(metadata: command.meta, payload: .open(command))
     case let .application(command):
-      return .init(metadata: command.meta, payload: .application(
-        command.action, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers,
-      ))
+      return .init(metadata: command.meta, payload: savedApplicationAction(command))
     case let .text(insertion):
       return .init(metadata: insertion.meta, payload: .text(insertion))
     case let .shortcut(command):
@@ -239,6 +239,12 @@ extension ServiceRunner {
       return .init(metadata: metadata, payload: .activateLastApplication)
     default: return try modeStep(step)
     }
+  }
+
+  private static func savedApplicationAction(_ command: Command.Application) -> Action {
+    if command.action == .open { return .savedApplicationOpen(command) }
+
+    return .application(command.action, bundleID: command.application.bundleIdentifier, modifiers: command.modifiers)
   }
 
   private static func modeStep(

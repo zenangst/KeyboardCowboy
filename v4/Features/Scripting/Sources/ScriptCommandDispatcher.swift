@@ -13,44 +13,53 @@ import System
 /// Hosts must explicitly clear the AppleScript cache when lifecycle policy requires it.
 public actor ScriptCommandDispatcher {
   private let routes: Routes
+  private let dependentRoutes: Routes
 
   public init(routes: Routes) {
     self.routes = routes
+    dependentRoutes = routes
   }
 
   /// The same AppleScript executor is retained for all requests and cache invalidation.
   @MainActor public init(_ environment: RuntimeEnvironment.Mode, isolated: AppleScript.XPC? = nil) {
     let appleScript = AppleScript.Executor(environment)
+    var configured = Self.processRoutes(environment, appleScript: appleScript, dependentOutput: false)
+    isolated?.configure(&configured)
+    routes = configured
+    dependentRoutes = Self.processRoutes(environment, appleScript: appleScript, dependentOutput: true)
+  }
+
+  private static func processRoutes(
+    _ environment: RuntimeEnvironment.Mode, appleScript: AppleScript.Executor, dependentOutput: Bool,
+  ) -> Routes {
     var configured = Routes(
       appleScriptInline: { source, key in try appleScript.execute(source, key: key) },
       appleScriptFile: { path, key in
         try await appleScript.execute(FilePath(path), key: key)
       },
-      jxaInline: { source in try JXA.Executor(environment).execute(source).0 },
+      jxaInline: { source in try JXA.Executor(environment, dependentOutput: dependentOutput).execute(source).0 },
       shellInline: { source in
-        try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(source))
+        try ShellScript.Executor(environment, dependentOutput: dependentOutput)
+          .execute(ShellScript.Builder(environment).build(source))
       },
       shellFile: { path in try ShellScript.Executor(environment).executeFile(at: path) },
       clearAppleScriptCache: { await appleScript.clearCache() },
       legacyDirectShellInline: { source in
-        try ShellScript.Executor(environment).execute(
+        try ShellScript.Executor(environment, dependentOutput: dependentOutput).execute(
           ShellScript.Builder(environment).buildLegacyDirect(source), continueAfterNonzeroExit: true,
         )
       },
       reviewedShellFile: { arguments in
-        try ShellScript.Executor(environment)
+        try ShellScript.Executor(environment, dependentOutput: dependentOutput)
           .execute([ShellScript.Builder(environment).buildReviewedShellFile(arguments)])
       },
     )
     configured.contextShell = { source, context in
-      try ShellScript.Executor(environment).execute(ShellScript.Builder(environment).build(
-        source,
-        contextEnvironment: context,
-      ))
+      let processes = try ShellScript.Builder(environment).build(source, contextEnvironment: context)
+      return try ShellScript.Executor(environment, dependentOutput: dependentOutput).execute(processes)
     }
     configured.reviewedAppleScriptFile = { try appleScript.executeReviewed($0) }
-    isolated?.configure(&configured)
-    routes = configured
+    return configured
   }
 
   @MainActor public func executeReviewedAppleScriptFile(
@@ -69,10 +78,11 @@ public actor ScriptCommandDispatcher {
   /// Resolve consent on this actor immediately before dispatching the exact source.
   public func executeReviewedInlineShell(
     usesLegacyDirectShell: Bool, executableShellArguments: [String]? = nil, environment: [String: String] = [:],
-    source: @Sendable () throws -> String,
+    dependentOutput: Bool = false, source: @Sendable () throws -> String,
   ) throws -> String? {
     try Task.checkCancellation()
     let approvedSource = try source()
+    let routes = dependentOutput ? dependentRoutes : routes
     let output: String?
     if let executableShellArguments {
       output = try routes.reviewedShellFile(executableShellArguments)
@@ -93,11 +103,13 @@ public actor ScriptCommandDispatcher {
     return output
   }
 
-  public func executeReviewedInlineJXA(source: @Sendable () throws -> String) throws -> String? {
+  public func executeReviewedInlineJXA(
+    dependentOutput: Bool = false, source: @Sendable () throws -> String,
+  ) throws -> String? {
     try Task.checkCancellation()
     let approvedSource = try source()
     try Task.checkCancellation()
-    let output = try routes.jxaInline(approvedSource)
+    let output = try (dependentOutput ? dependentRoutes : routes).jxaInline(approvedSource)
     try Task.checkCancellation()
     return output
   }

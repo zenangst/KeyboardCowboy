@@ -33,7 +33,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
           workflow.keyboardActivation == nil, workflow.keyboardModeActivation == nil,
           workflow.keyboardSequenceActivation == nil,
           let row = selectedRow, row.isEffectivelyEnabled,
-          shortcut || compiled || row.hasShellClaimEvidence,
+          shortcut || compiled || row.hasShellClaimEvidence || hasMigratedShellClaimEvidence(row),
           compiled || shortcut ||
           (shortcuts.count == 1 && scope.bundle != nil && workflow.originalCopyHandoff(layout: owner.layout) != nil) ||
           (workflow.commands
@@ -119,6 +119,12 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
 
   private var explicitOnce: Bool {
     options?.present == [.allowRepeat] && options?.validRepeat == true && options?.allowRepeat == false
+  }
+
+  private func hasMigratedShellClaimEvidence(_ row: ConfigurationDocument.CommandRow) -> Bool {
+    guard explicitOnce, let digest = row.migratedShellClaimDigest else { return false }
+
+    return digest == workflow.editedShellClaimDigest(configurationID: owner.configuration.id, group: group)
   }
 }
 

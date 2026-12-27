@@ -47,7 +47,7 @@ extension DetailSplit {
       self.error = error
       self.cancel = cancel
       self.commit = commit
-      chords = (shortcuts.bindingChords ?? current?.chords)?.map { chord in
+      chords = (shortcuts.bindingChords ?? shortcuts.wildcardPrefix ?? current?.chords)?.map { chord in
         ChordDraft(keyCode: chord.keyCode, modifiers: Set(chord.modifiers.compactMap {
           EditorShortcutBadge.Modifier(rawValue: $0.rawValue)
         }))
@@ -60,7 +60,7 @@ extension DetailSplit {
     }
 
     var content: some View {
-      let typedBinding = shortcuts.bindingChords != nil
+      let typedBinding = shortcuts.bindingChords != nil || shortcuts.wildcardPrefix != nil
       let canEdit = shortcuts.canEditSequence
       let sequence = canEdit ? proposedSequence : nil
       let issue = typedBinding ? nil : sequence.flatMap { configuration.keyboardSequenceIssue(draft, sequence: $0) }
@@ -68,6 +68,11 @@ extension DetailSplit {
       VStack(alignment: .leading) {
         if canEdit {
           chordFields(typedBinding: typedBinding)
+          if shortcuts.wildcardPrefix != nil {
+            Text("Final chord: Any Key (unchanged)")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
           if !typedBinding { scopeFields }
         } else {
           Text("This chord chain can be removed, but the workflow isn’t eligible for editing it.")

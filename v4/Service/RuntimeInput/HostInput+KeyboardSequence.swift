@@ -27,7 +27,9 @@ public extension HostInput {
       ) != nil
     }
     func postPair(_ code: UInt16, _ flags: CGEventFlags) throws {
-      try submitKeyboardPair(code, flags, delivery: delivery, original: target, using: poster)
+      try submitKeyboardPair(
+        code, flags, delivery: delivery, original: target, using: poster, requireOriginalFocus: requireOriginalFocus,
+      )
     }
     let layout = sequence.layoutPlayback == nil
       ? nil
@@ -72,7 +74,7 @@ extension HostInput {
   @MainActor
   static func submitKeyboardPair(
     _ code: UInt16, _ flags: CGEventFlags, delivery: KeystrokeDelivery, original: KeyboardProcess?,
-    using poster: MachPortSystem.KeyboardEventPoster,
+    using poster: MachPortSystem.KeyboardEventPoster, requireOriginalFocus: Bool = false,
     canPost: () -> Bool = { CGPreflightPostEventAccess() && !IsSecureEventInputEnabled() },
     frontmost: () -> KeyboardProcess? = { KeyboardProcess(NSWorkspace.shared.frontmostApplication) },
     post: (CGEvent, KeyboardDestination) -> Void = { event, destination in
@@ -85,9 +87,15 @@ extension HostInput {
     let down = try poster.createEvent(keyCode: code, action: .down, flags: flags)
     let up = try poster.createEvent(keyCode: code, action: .up, flags: flags)
     guard canPost() else { throw SequenceFailure.postingUnavailable }
-    guard let destination = delivery.destination(original: original, frontmost: frontmost())
+
+    let current = requireOriginalFocus || delivery == .originalApp ? frontmost() : nil
+    guard !requireOriginalFocus || (original != nil && original == current),
+          let destination = delivery.destination(original: original, frontmost: current)
     else { throw SequenceFailure.focusChanged }
 
+    try Task.checkCancellation()
+
+    // Once down is submitted, finish the pair at the chosen destination.
     post(down, destination)
     post(up, destination)
   }

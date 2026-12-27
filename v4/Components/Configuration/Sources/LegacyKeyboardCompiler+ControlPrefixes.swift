@@ -47,8 +47,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     guard globals.isEmpty, !incoming.contains(nil), workspaceRootFlags[root.keyCode] == nil,
           family.contains(where: { timedControlLeaves[$0.id] != nil }) else { return }
 
-    for (scope, peers) in Dictionary(grouping: family, by: \.bundle) {
-      guard let scope, !incoming.contains(scope), let delay = peers.last?.controlDelay, delay > 0,
+    for (scope, peers) in scopedFamilies(in: family) {
+      guard !incoming.contains(scope), let delay = peers.last?.controlDelay, delay > 0,
             peers.allSatisfy({ !$0.preferred && ($0.controlDelay == 0 || $0.controlDelay == delay) }),
             Set(peers.compactMap { $0.path?[1] }).count == peers.count,
             peers.contains(where: { timedControlLeaves[$0.id] != nil }) else { continue }
@@ -117,8 +117,8 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
     else { return }
 
     let blocked = continuationScopes[root, default: []].union(wildcardContinuationScopes)
-    for (scope, peers) in Dictionary(grouping: family, by: \.bundle) {
-      guard let scope, !blocked.contains(scope), !wildcardContinuationScopes.contains(nil),
+    for (scope, peers) in scopedFamilies(in: family) {
+      guard !blocked.contains(scope), !wildcardContinuationScopes.contains(nil),
             let first = peers.first.flatMap({ timedSequences[$0.id] }) else { continue }
 
       // The first partial owns leader timing; the last exact path owns the destination.
@@ -143,6 +143,16 @@ extension ConfigurationFile.LegacyKeyboardCompiler {
       if blocked.contains(nil) {
         overlappingHeld.append(peers)
       } else { for peer in peers { result[peer.id] = timedSequences[peer.id] } }
+    }
+  }
+
+  private func scopedFamilies(in family: [Claim]) -> [(String, [Claim])] {
+    let byScope = Dictionary(grouping: family, by: \.bundle)
+    var seen: Set<String> = []
+    return family.compactMap { claim in
+      guard let scope = claim.bundle, seen.insert(scope).inserted, let peers = byScope[scope] else { return nil }
+
+      return (scope, peers)
     }
   }
 

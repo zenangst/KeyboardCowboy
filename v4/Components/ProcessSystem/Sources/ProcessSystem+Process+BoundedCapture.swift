@@ -8,17 +8,17 @@ extension ProcessSystem.Process {
   /// `CaptureError` rather than truncating when either limit is exceeded.
   /// Stderr overflow is reported even when stdout would otherwise be preferred.
   /// On capture failure, the direct child is terminated and reaped.
-  public func runAndCaptureOutput() throws -> (stdout: Data?, stderr: Data?) {
+  public func runAndCaptureOutput(requireCompleteOutput: Bool = false) throws -> (stdout: Data?, stderr: Data?) {
     try Task.checkCancellation()
     do {
-      return try captureOutput()
+      return try captureOutput(requireCompleteOutput: requireCompleteOutput)
     } catch {
       try Task.checkCancellation()
       throw error
     }
   }
 
-  private func captureOutput() throws -> (stdout: Data?, stderr: Data?) {
+  private func captureOutput(requireCompleteOutput: Bool) throws -> (stdout: Data?, stderr: Data?) {
     #if DEBUG
     if case .testing = mode { return try captureTestOutput() }
     #endif
@@ -54,6 +54,7 @@ extension ProcessSystem.Process {
     }
     var capture = BoundedCapture(descriptors: [output, error], spool: spool)
     try capture.drain(child)
+    if requireCompleteOutput, capture.open.contains(true) { throw CaptureError.outputNotClosed }
     child.waitUntilExit()
     finished = true
     try Task.checkCancellation()

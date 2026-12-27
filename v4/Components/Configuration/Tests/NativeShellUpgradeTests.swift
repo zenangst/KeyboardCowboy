@@ -5,6 +5,102 @@ import KeyCodeSystem
 import Testing
 
 extension InlineShellApprovalTests {
+  @MainActor @Test func `publication preserves five edited shell previews without granting them`() async throws {
+    let fixture = try Fixture()
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    let source = "printf 'edited fixture'"
+    let archived = Fixture.legacyPayload.replacingOccurrences(of: Fixture.source, with: "/usr/bin/printf old")
+    let payload = LegacyJSON(archived)
+    var script = try #require(ConfigurationDocument.CommandRow.retainedLiteralInlineShell(payload))
+    script.source = .inline(source)
+    let rows = ["a", "s", "d", "f", "g"].map { key in
+      let chord = #"{"key":"\#(key)","modifiers":["r@","fn"]}"#
+      let trigger = #"{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[\#(chord)]}}"#
+      let row = ConfigurationDocument.CommandRow(
+        id: "first", name: "Shell", isEnabled: true, kind: "scriptCommand",
+        content: .script(script), legacyPayload: payload, inlineShellRevision: UUID(),
+      )
+      return ConfigurationDocument.Workflow(
+        id: key, name: key, isEnabled: true, commands: [row], execution: "serial", trigger: .init(trigger),
+      )
+    }
+    let group = ConfigurationDocument.Group(
+      id: "group", name: "Group", symbol: "", color: "", isEnabled: true, workflows: rows,
+    )
+    let configuration = ConfigurationDocument.Configuration(id: "config", name: "Configuration", groups: [group])
+    let original = ConfigurationFile(configurations: [configuration], requiresActivationReview: false)
+    try original.encoded().write(to: fixture.location.url)
+    let before = try ConfigurationReader.load(from: fixture.location.url)
+    let prior = original.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+    #expect(prior.count == 5)
+    let receipts = try rows.map { row in
+      let grant = try #require(shellReview(before, row.id, fixture)).grant
+      guard row.id == "g" else { return grant }
+
+      return InlineShellApproval.Grant(
+        key: grant.key, nonce: UUID(), sourceDigest: grant.sourceDigest, policy: grant.policy,
+        fingerprint: grant.fingerprint, allowedBundles: grant.allowedBundles, excludedBundles: grant.excludedBundles,
+      )
+    }
+    try await verifyEditedShellPublication(fixture, layout: layout, prior: prior, receipts: receipts)
+  }
+
+  @MainActor private func verifyEditedShellPublication(
+    _ fixture: Fixture, layout: KeyCodeSystem.Layout.ShortcutLookup,
+    prior: [String: ConfigurationFile.ImportedKeyboardRoute], receipts: [InlineShellApproval.Grant],
+  ) async throws {
+    struct Store: Encodable { let entries: [InlineShellApproval.Grant] }
+    let bytes = try JSONEncoder().encode(Store(entries: receipts))
+    let sidecar = InlineShellApproval.keyboardApprovalURL(at: fixture.location)
+    try bytes.write(to: sidecar)
+    let before = try ConfigurationReader.load(from: fixture.location.url)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: before, at: fixture.location).count == 4)
+    let pending = try await ConfigurationWriter.NativePublication(upgrading: fixture.location.url, layout: layout)
+    #expect(pending.document.file?.requiresActivationReview == true)
+    let approved = try await ConfigurationWriter.prepareActivationApproval(in: pending.document).document
+    let file = try #require(approved.file)
+    let proposals = file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+    for id in prior.keys.sorted() {
+      #expect(proposals[id] == prior[id], "\(id) lost its existing preview")
+      let old = try #require(shellReview(before, id, fixture))
+      let upgraded = shellReview(approved, id, fixture)
+      #expect(upgraded?.source == old.source && upgraded?.usesLegacyDirectShell == old.usesLegacyDirectShell)
+      #expect(upgraded?.grant.nonce == old.grant.nonce)
+    }
+    try approved.source.write(to: fixture.location.url)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: approved, at: fixture.location).isEmpty)
+    #expect(try Data(contentsOf: sidecar) == bytes)
+    #expect(!FileManager.default.fileExists(atPath: fixture.sidecar.path))
+    try verifyEditedShellClaimInvalidation(file, layout: layout)
+  }
+
+  private func verifyEditedShellClaimInvalidation(
+    _ file: ConfigurationFile, layout: KeyCodeSystem.Layout.ShortcutLookup,
+  ) throws {
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "config", groupID: "group", workflowID: "a")
+    let oldSource = try #require(try file.workflow(at: address).commands.first?.editableLiteralInlineShell?.source)
+    var edited = file
+    try edited.setLiteralInlineShellSource("printf changed", commandID: "first", at: address)
+    try edited.setLiteralInlineShellSource(oldSource, commandID: "first", at: address)
+    edited.requiresActivationReview = false
+    let editedProposals = edited.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+    #expect(editedProposals["a"] == nil && editedProposals.count == 4)
+
+    var rekeyed = file
+    try rekeyed.editWorkflow(at: address) { $0.keyboardBinding?.shortcuts[0].key = "h" }
+    let rekeyedProposals = rekeyed.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true)
+    #expect(rekeyedProposals["a"] == nil && rekeyedProposals.count == 4)
+  }
+
+  @MainActor private func shellReview(
+    _ document: ConfigurationDocument, _ id: String, _ fixture: Fixture,
+  ) -> InlineShellApproval.Review? {
+    InlineShellApproval.keyboardReview(
+      in: document, at: fixture.location,
+      workflow: .init(configurationID: "config", groupID: "group", workflowID: id), commandID: "first",
+    )
+  }
+
   @Test func `edited direct single migrates as shell without pinning its new bytes`() throws {
     let old = "/usr/bin/printf original"
     let source = "/bin/sh /fixture/toggle.sh"

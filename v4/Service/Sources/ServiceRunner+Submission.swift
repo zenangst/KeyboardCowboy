@@ -57,7 +57,7 @@ extension ServiceRunner {
     try authorizeOriginal(plan)
     // A reviewed relocation checks its replacement at dispatch, not the missing original.
     guard (fromOriginalBinding && workflow.importedKeyboardRoute?.relocatedOpen != nil) ||
-      workflow.commands.allSatisfy({ $0.importedApplicationIsAvailable(registrations: modeHost.registrations) })
+      workflow.commands.allSatisfy({ allowsApplicationDestination($0, schemaVersion: file.schemaVersion) })
     else { throw .unsupportedWorkflow }
 
     let steps: Steps
@@ -75,6 +75,17 @@ extension ServiceRunner {
     return try await submit(
       plan, supported: supported, steps: steps, windowSteps: windowSteps, requiredMode: requiredMode,
     )
+  }
+
+  private func allowsApplicationDestination(
+    _ row: ConfigurationDocument.CommandRow, schemaVersion: Int,
+  ) -> Bool {
+    if schemaVersion == ConfigurationFile.currentVersion, case let .application(command) = row.content,
+       command.action == .open, command.application.path.isEmpty {
+      // A schema-1 ID-only Open is checked and pinned when its execution step is built.
+      return true
+    }
+    return row.importedApplicationIsAvailable(registrations: modeHost.registrations)
   }
 
   private func reviewedWindowSteps(_ plan: WorkflowPlan, supported: Supported) throws(ServiceIPC.Failure) -> Steps? {
@@ -225,10 +236,8 @@ extension ServiceRunner {
           applicationScript.script.meta.id == row, app.launchDate != nil,
           let resolved = try resolveSteps(plan, supported: supported), resolved.count == 2,
           case let .appleScript(script, _) = resolved[1].payload, script.id == row,
-          case let .application(action, bundleID, modifiers) = resolved[0].payload,
-          action == applicationScript.application.action,
-          bundleID == applicationScript.application.application.bundleIdentifier,
-          modifiers == applicationScript.application.modifiers else { throw .unsupportedWorkflow }
+          case let .reviewedScriptAppOpen(command) = resolved[0].payload,
+          command == applicationScript.application else { throw .unsupportedWorkflow }
 
     var steps = resolved
     steps[1] = .init(metadata: resolved[1].metadata, payload: .appleScript(script, approval: approval))
@@ -272,12 +281,31 @@ extension ServiceRunner {
     case .applicationTrigger: false
     }
     return try await execute(
-      steps, id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
+      pinPathlessOpens(steps, schemaVersion: plan.file.schemaVersion),
+      id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: savedRun,
       inlineShellApprovals: approvals,
       matchedApplication: matchedApplication, matchedWindowID: windowSteps == nil ? nil : matchedWindowID,
       guardedPlayback: keyboardPair || guardedPlayback, requiredMode: requiredMode,
       modeEnabled: inactiveGeneration == nil,
     ).outcome
+  }
+
+  private func pinPathlessOpens(_ steps: Steps, schemaVersion: Int) throws(ServiceIPC.Failure) -> Steps {
+    try steps.map { step throws(ServiceIPC.Failure) in
+      switch step.payload {
+      case let .savedApplicationOpen(command, _) where command.application.path.isEmpty:
+        guard schemaVersion == ConfigurationFile.currentVersion,
+              let pin = modeHost.applicationInventory.pinPathlessOpen(command) else { throw .unsupportedWorkflow }
+
+        return .init(metadata: step.metadata, payload: .savedApplicationOpen(command, pin: pin))
+      case let .runWorkflow(id, child):
+        return .init(
+          metadata: step.metadata,
+          payload: .runWorkflow(id, steps: try pinPathlessOpens(child, schemaVersion: schemaVersion)),
+        )
+      default: return step
+      }
+    }
   }
 }

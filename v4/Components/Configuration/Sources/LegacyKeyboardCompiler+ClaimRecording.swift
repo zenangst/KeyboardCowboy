@@ -19,6 +19,7 @@ extension ConfigurationFile.LegacyKeyboardCompiler.ClaimCandidate {
   }
 
   private func recordClaim(_ bundle: String?, snapshots: ConfigurationFile.LegacyKeyboardCompiler.Snapshots) {
+    if owner.claims[root] == nil { owner.claimRoots.append(root) }
     owner.claims[root, default: []].append(.init(
       id: workflow.id,
       bundle: bundle,

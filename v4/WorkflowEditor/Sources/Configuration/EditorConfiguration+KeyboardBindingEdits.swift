@@ -55,6 +55,19 @@ extension EditorConfiguration {
     _ draft: RenameDraft, sequence: ConfigurationDocument.Workflow.KeyboardSequenceActivation,
   ) async throws {
     if draft.bindingLength != nil {
+      if try draft.snapshot.file?.workflow(at: draft.address).keyboardBinding?.shortcuts.last?.key == "any" {
+        guard sequence.bundleIdentifier == nil, sequence.leaderKey != true, sequence.heldLeader != true,
+              sequence.minimumHoldMilliseconds == nil, sequence.allowRepeat != true else {
+          throw ConfigurationWriter.SaveError.invalidKeyboardSequence
+        }
+
+        let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+        return try await saveRevision(
+          draft.snapshot,
+          while: { matches(draft) && layout.isCurrent },
+          update: { try $0.setWildcardBindingPrefix(at: draft.address, chords: sequence.chords, layout: layout) },
+        )
+      }
       return try await saveBindingChords(draft, chords: sequence.chords)
     }
     let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current()

@@ -169,6 +169,7 @@ struct NativeRuntimeAcceptanceTests {
 
   private func matches(_ row: ConfigurationDocument.CommandRow, _ action: ServiceRunner.Action) -> Bool {
     switch (row.content, action) {
+    case let (.application(saved), .savedApplicationOpen(actual, _)): saved == actual
     case let (.application(saved), .application(kind, bundle, modifiers)):
       saved.action == kind && saved.application.bundleIdentifier == bundle && saved.modifiers == modifiers
     case let (.keyboardSequence(saved), .keyboardSequence(actual)): saved == actual

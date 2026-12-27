@@ -6,17 +6,13 @@ import KeyCodeSystem
 public extension ConfigurationFile {
   mutating func duplicateCommand(_ commandID: String, at address: ConfigurationWriter.WorkflowAddress) throws {
     let workflow = try workflow(at: address)
-    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands),
-          !workflow.commands[index].hasConflictingIdentity else { throw ConfigurationWriter.SaveError.commandNotFound }
-
-    if Self.canEditUIElements(in: workflow.commands) || workflow.commands[index].editableButtonPredicate != nil {
-      throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
-    }
-    if case .uiElement = workflow.commands[index].content {
-      throw ConfigurationWriter.SaveError.uiElementRequiresEmptyWorkflow
+    guard !commandID.isEmpty, let index = Self.uniqueIndex(commandID, in: workflow.commands) else {
+      throw ConfigurationWriter.SaveError.commandNotFound
     }
 
-    let copy = try workflow.commands[index].duplicate(from: workflow.id)
+    let row = workflow.commands[index]
+    try Self.checkCommandDuplication(row, hasUIChain: Self.canEditUIElements(in: workflow.commands))
+    let copy = try row.duplicate(from: workflow.id)
     try editWorkflow(at: address) { $0.commands.insert(copy, at: index + 1) }
     if workflow.hasExplicitActivation { requiresActivationReview = true }
   }
@@ -42,33 +38,13 @@ public extension ConfigurationFile {
     let row = workflow.commands[index]
     guard row.isEffectivelyEnabled != isEnabled else { return }
 
-    if case .unresolvedUserMode = row.content { throw ConfigurationWriter.SaveError.unsupportedSource }
-    if case .unresolvedCommandLine = row.content { throw ConfigurationWriter.SaveError.unsupportedSource }
-
-    if isEnabled, row.isDisabledCustomPoint { throw ConfigurationWriter.SaveError.unsupportedSource }
-
-    if isEnabled, case let .script(script) = row.content,
-       script.shellExecution?.isTemplate == true || (row.requiresFileInterpreter && !script.meta.isEnabled) ||
-       Self.isMenuSelectionChain(workflow.commands) {
-      throw ConfigurationWriter.SaveError.unsupportedSource
-    }
-
-    let content = isEnabled ? row.content.enablingMetadata() : row.content
-    var digest = row.keyboardScriptDigest
-    if schemaVersion == 1, row.pinnedShell != nil,
-       workflow.importedKeyboardRoute != nil || workflow.hasSingleLegacyChord,
-       case let .script(script) = content {
-      digest = ConfigurationDocument.CommandRow.scriptDigest(script)
+    try Self.checkCommandToggle(row, enabling: isEnabled, isMenuSelection: Self.isMenuSelectionChain(workflow.commands))
+    var updated = toggledCommand(row, enabling: isEnabled, in: workflow)
+    if row.needsInlineShellRevision(enabling: isEnabled) {
+      updated.inlineShellRevision = UUID()
     }
     try editWorkflow(at: address) {
-      $0.commands[index] = .init(
-        id: row.id, name: row.name, isEnabled: isEnabled, kind: row.kind,
-        content: content, legacyPayload: row.legacyPayload, inlineShellRevision: row.inlineShellRevision,
-        keyboardScriptDigest: digest,
-      )
-      if isEnabled, row.legacyPayload == nil, row.inlineShellRevision == nil, row.editableLiteralInlineShell != nil {
-        $0.commands[index].inlineShellRevision = UUID()
-      }
+      $0.commands[index] = updated
     }
     if workflow.hasExplicitActivation || workflow.hasPinnedUIChain { requiresActivationReview = true }
   }

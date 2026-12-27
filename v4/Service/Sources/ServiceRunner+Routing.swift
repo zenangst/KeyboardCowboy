@@ -35,7 +35,8 @@ extension ServiceRunner.Dispatcher {
     case .space, .moveWindowToDesktop, .lastFocusedWindow, .inputSource: try await spacesAction(input)
     case .keyboardSequence: try await keyboard(input)
     case .menuAndTileNewWindow, .openAndTileNewWindow, .originalKeyTap: try await tiling(input)
-    case .originalHide, .originalOpen, .open, .openDestination, .originalApplication: try await open(input)
+    case .originalHide, .originalOpen, .open, .openDestination, .originalApplication, .originalApplicationOpen:
+      try await open(input)
     case .wrapperOpen, .relocatedOpen: try await wrapper(input)
     default: try await performApplication(input)
     }
@@ -44,7 +45,8 @@ extension ServiceRunner.Dispatcher {
   private func performApplication(_ input: Input) async throws -> Result {
     switch input.step.payload {
     case .launchForHandoff: try await launch(input)
-    case .originalApplicationOpen: try await applicationOpen(input)
+    case .reviewedScriptAppOpen: try await reviewedScriptAppOpen(input)
+    case .savedApplicationOpen: try await savedApplicationOpen(input)
     case .application: try await application(input)
     case .searchFieldText, .text: try await text(input)
     case .keyboardShortcut, .shortcut: try await shortcut(input)

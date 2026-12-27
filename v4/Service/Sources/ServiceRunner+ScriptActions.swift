@@ -117,12 +117,14 @@ extension ServiceRunner.Dispatcher {
             !review.requiresPinnedKeyboardTarget || state.handoffIsCurrent != nil
       else { throw ServiceRunner.RunFailure.staleConfiguration }
     }
+    try validateReviewedApplication(state, approval: approval)
   }
 
   func appleScript(_ input: Input) async throws -> Result {
     let step = input.step
     let request = input.request
     let state = input.context.snapshot
+    let consumers = input.dependentScriptOutput
     let output: String
     guard case let .appleScript(command, approval) = step.payload else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
@@ -137,21 +139,36 @@ extension ServiceRunner.Dispatcher {
         }
         _ = try approvedAppleScript(approval)
         let result = try await dispatcher.executeReviewedAppleScriptFile(snapshot)
+        try input.validateScriptOutput(result, usedBy: consumers)
         output = ServiceWorkflowValues.scriptOutput(command.meta, output: result)
       } else {
         guard case .keyboardTrigger = request.origin else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
         let result = try await dispatcher.executeReviewedAppleScript(id: command.id) {
-          try approvedAppleScript(approval)
+          try validateReviewedApplication(state, approval: approval)
+          return try approvedAppleScript(approval)
         }
+        try input.validateScriptOutput(result, usedBy: consumers)
         output = ServiceWorkflowValues.scriptOutput(command.meta, output: result)
       }
     } else {
-      output = try await ServiceWorkflowValues.runAppleScript(command, using: dispatcher)
+      output = try await ServiceWorkflowValues.runAppleScript(command, using: dispatcher) { result in
+        try input.validateScriptOutput(result, usedBy: consumers)
+      }
     }
     try validateAppleScript(state, approval: approval)
     if let approval { _ = try approvedAppleScript(approval) }
     return complete(step, state: state, changed: true, output: output)
+  }
+
+  private func validateReviewedApplication(
+    _ state: ServiceRunner.RunState, approval: ApprovedInlineShell?,
+  ) throws {
+    guard let command = approval?.review.binding?.applicationScript?.application else { return }
+    guard let process = state.reviewedAppProcess,
+          modeHost.applicationInventory.matchesSavedApplication(command, candidate: process) else {
+      throw ServiceRunner.RunFailure.keyboardTargetChanged
+    }
   }
 
   private func approvedAppleScript(_ approval: ApprovedInlineShell) throws -> String {
@@ -166,10 +183,11 @@ extension ServiceRunner.Dispatcher {
     else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
     let state = input.context.snapshot
+    let consumers = input.dependentScriptOutput
     try state.validateRun()
     let result: String?
     do {
-      result = try await makeScriptDispatcher().executeReviewedInlineJXA {
+      result = try await makeScriptDispatcher().executeReviewedInlineJXA(dependentOutput: !consumers.isEmpty) {
         do throws(ServiceIPC.Failure) {
           return try approval.approvedSource()
         } catch { throw InlineShellLaunchFailure.authorization(error) }
@@ -183,6 +201,7 @@ extension ServiceRunner.Dispatcher {
     }
     try state.validateRun()
     _ = try approval.approvedSource()
+    try input.validateScriptOutput(result, usedBy: consumers)
     return complete(input.step, state: state, changed: true, output: ServiceWorkflowValues.scriptOutput(
       input.step.metadata, output: result,
     ))
@@ -190,14 +209,11 @@ extension ServiceRunner.Dispatcher {
 
   func shell(_ input: Input) async throws -> Result {
     let step = input.step
-    let request = input.request
-    let context = input.context
     let state = input.context.snapshot
-    let changed: Bool
-    var output = ""
+    let consumers = input.dependentScriptOutput
     guard case let .literalInlineShell(approval) = step.payload else { throw ServiceIPC.Failure.unsupportedWorkflow }
 
-    switch (request.origin, approval.review.binding) {
+    switch (input.request.origin, approval.review.binding) {
     case (.manual, nil), (.keyboardTrigger, .some): break
     default: throw ServiceIPC.Failure.unsupportedWorkflow
     }
@@ -216,7 +232,7 @@ extension ServiceRunner.Dispatcher {
       let first = step.metadata.id == handoff.start.meta.id
       if !first {
         guard step.metadata.id == handoff.finish.meta.id,
-              let count = context.variables[name] else { throw ServiceIPC.Failure.workflowFailed }
+              let count = input.context.variables[name] else { throw ServiceIPC.Failure.workflowFailed }
 
         arguments[arguments.count - 1] = count
       }
@@ -224,6 +240,7 @@ extension ServiceRunner.Dispatcher {
         approval,
         environment: [:],
         arguments: arguments,
+        dependentOutput: first || !consumers.isEmpty,
       )
       if first, result?.wholeMatch(of: /[0-9]{1,20}/) == nil { throw ServiceIPC.Failure.workflowFailed }
     } else {
@@ -233,13 +250,14 @@ extension ServiceRunner.Dispatcher {
           state.contextVariables,
           source: approval.review.source,
         ),
+        dependentOutput: !consumers.isEmpty,
       )
     }
-    output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(
+    try input.validateScriptOutput(result, usedBy: consumers)
+    let output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(
       step.metadata,
       output: result,
     )
-    changed = true
-    return complete(step, state: state, changed: changed, output: output)
+    return complete(step, state: state, changed: true, output: output)
   }
 }

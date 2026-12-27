@@ -8,7 +8,29 @@ The presets contain v3's exact source flags: non-coalesced alone or with one sid
 
 Tab hold transforms keyboard events in the session tap before workflow matching. Unconsumed events continue downstream with the transformed keycode and flags. The hold sends Fn `flagsChanged`; a native Fn press can take over the release. All 31 legacy virtual-key translations are one-step replacements, and Numeric Pad is added based on the output. For actual keyboard events `96 → 0` and `71 → 0` mean ANSI A, not Power/Eject. Subtype-8 auxiliary brightness, volume, mute, keyboard illumination, play, previous and next controls use their own NX IDs. Unknown system-defined events pass unchanged. Firmware-only inputs and events reserved upstream of the session tap are not observable; a synthetic Fn flag does not change the keyboard's firmware mode.
 
-### Physical witness
+### Before a physical trial
+
+Use a user-authorized disposable macOS account or VM. The Service's `--configuration`
+override selects a workflow file; it does not isolate remap files, preferences, or
+permissions. Keep only one remapper active. The standalone tap/hold probe
+(`--escape` or no arguments) installs its own tap and needs Input Monitoring and
+Accessibility; stop the Service and any other remapper before using it.
+
+### Quote-to-Keypad trial limitation
+
+Older trial notes refer to `--quote-keypad <letter-keycode> <digit>`. Neither the
+wrapper nor the probe implements that mode. `--tab-fn` observes only Tab, Fn,
+ANSI A and F1, and `--escape` checks a standalone Escape rule. Neither is a
+substitute for testing the Service's Quote layer.
+
+For a partial check in an authorized disposable trial, use the passive
+[Keyboard Fixture](../../../Service/SMOKE_TESTS.md#app-scoped-leader-key) with the
+trial Service as the only remapper. Its focused window can show keypad down,
+repeat and up events, including when Quote is released first. It does not log
+Numeric Pad or modifier flags and cannot see releases delivered elsewhere. Do
+not count this as a full Quote-layer pass.
+
+### Tab / Fn physical witness
 
 Run on a keyboard with physical Tab, Fn/Globe and an F1-position key, with no remapper intercepting those keys. Use the current keyboard settings; no input permissions are needed.
 

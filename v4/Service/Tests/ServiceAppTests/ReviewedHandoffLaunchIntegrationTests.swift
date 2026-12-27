@@ -9,7 +9,7 @@ import WorkflowRuntime
 
 @MainActor
 extension ReviewedAppleScriptIntegrationTests {
-  @Test(arguments: ["success", "wrong target", "host denied", "first step failed", "cancelled"])
+  @Test(arguments: ["success", "wrong target", "host denied", "first step failed", "cancelled", "secure input"])
   // swiftlint:disable:next function_body_length
   func `handoff launch identity gates ordered AppleScript dispatch`(scenario: String) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -25,6 +25,7 @@ extension ReviewedAppleScriptIntegrationTests {
     let receipt = try #require(InlineShellApproval.approvedKeyboardReviews(in: document, at: location)["w"])
     let approval = ApprovedInlineShell(review: receipt, location: location, revision: document.source)
     var events: [String] = []
+    var secure = false
     let path = try #require(app.bundleURL?.path)
     let command = Command.Application(
       id: "launch",
@@ -43,16 +44,19 @@ extension ReviewedAppleScriptIntegrationTests {
     )
     let runner = ServiceRunner(
       frontmostApplication: { app },
+      hasAccessibility: { true },
       appleScriptConsent: { scenario != "host denied" },
       makeScriptDispatcher: {
         var routes = MixedScriptTests.fakeRoutes()
         routes.appleScriptInline = { _, _ in events.append("script"); return "fixture" }
         return .init(routes: routes)
       },
+      secureInput: { secure },
       launchForMenu: { requested in
         events.append("launch:\(requested.application.bundleIdentifier):\(requested.application.path)")
         if scenario == "first step failed" { throw CocoaError(.coderInvalidValue) }
         if scenario == "cancelled" { withUnsafeCurrentTask { $0?.cancel() } }
+        if scenario == "secure input" { secure = true }
         return app
       },
       openEditor: { Issue.record("Unexpected Editor launch") },
@@ -100,7 +104,7 @@ extension ReviewedAppleScriptIntegrationTests {
         )
       }
       #expect(events == [expectedLaunch])
-    case "cancelled":
+    case "cancelled", "secure input":
       await #expect(throws: ServiceIPC.Failure.workflowFailed) {
         try await runner.execute(
           steps, id: "w", lane: .concurrent,

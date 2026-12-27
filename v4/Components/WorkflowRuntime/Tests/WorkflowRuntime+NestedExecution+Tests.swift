@@ -21,6 +21,8 @@ private func request(_ id: String, _ steps: Step...) -> Request {
     calls.append(step.payload)
     if run.workflowID == "child" {
       #expect(context.variables["seed"] == "parent")
+      #expect(run.continuation?.flatMap { $0.steps.map(\.payload) } == ["after"])
+      #expect(run.continuation?.first?.overwrittenVariable == "expansion")
       return .init(snapshot: context.snapshot + 1, output: String(context.snapshot))
     }
     if step.payload == "expand" {
@@ -50,6 +52,7 @@ private func request(_ id: String, _ steps: Step...) -> Request {
   let executor = Executor(dispatchingNested: { step, run, context, runChild in
     if run.workflowID == "child" {
       #expect(context.variables.isEmpty)
+      #expect(run.continuation?.isEmpty == true)
       snapshots.append(context.snapshot)
       return .init(snapshot: context.snapshot + 1, output: "child")
     }

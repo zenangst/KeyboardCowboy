@@ -5,7 +5,7 @@ import Testing
 private enum ButtonScenario: CaseIterable {
   case unique, missing, duplicate, incomplete, staleApplication, staleWindow, replacedButton, newDuplicate, disabled,
        pressError
-  case actionUnsupported, cancelled, incompleteVerification
+  case actionUnsupported, cancelled, incompleteVerification, buttonMovedDuringActionRead
 }
 
 private enum FakeFailure: Error { case incomplete, press }
@@ -58,6 +58,7 @@ private func `unique button press`(scenario: ButtonScenario) throws {
   var presses: [Int] = []
   var searches = 0
   var focusChecks = 0
+  var buttonWindow = 1
   func run() throws -> Bool {
     try UIAutomation.ButtonSearch<Int>(
       predicate: .init(matchingRole: .button, value: "Open"),
@@ -77,9 +78,12 @@ private func `unique button press`(scenario: ButtonScenario) throws {
       },
       role: { _ in .button },
       text: { _ in scenario == .missing ? "open" : "Open" },
-      windowContaining: { _ in 1 },
+      windowContaining: { _ in buttonWindow },
       enabled: { _ in scenario != .disabled },
-      supportsPress: { _ in scenario != .actionUnsupported },
+      supportsPress: { _ in
+        if scenario == .buttonMovedDuringActionRead { buttonWindow = 2 }
+        return scenario != .actionUnsupported
+      },
       checkpoint: {
         if scenario == .cancelled, focusChecks == 3 { throw CancellationError() }
       },
@@ -215,7 +219,7 @@ private func checkButton(
   case .incomplete, .incompleteVerification:
     #expect(throws: FakeFailure.incomplete) { try run() }
     #expect(searches() == (scenario == .incomplete ? 1 : 2))
-  case .staleApplication, .staleWindow, .replacedButton:
+  case .staleApplication, .staleWindow, .replacedButton, .buttonMovedDuringActionRead:
     #expect(throws: UIAutomation.ButtonFailure.targetChanged) { try run() }
   case .disabled:
     #expect(throws: UIAutomation.ButtonFailure.disabled) { try run() }

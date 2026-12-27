@@ -9,7 +9,9 @@ import KeyCodeSystem
 extension ConfigurationFile.LegacyKeyboardCompiler {
   /// Resolve script reservations only after ordinary ownership is known.
   @inline(never) func resolveFamilies() {
-    for (root, var family) in claims where !reviewedCodes.contains(root.keyCode) {
+    for root in claimRoots where !reviewedCodes.contains(root.keyCode) {
+      var family = claims[root, default: []]
+
       if !heldOnly, !shellOnly, family.contains(where: { $0.snapshots.fallback != nil }) {
         resolveConvertedMenu(root, family: family)
         continue

@@ -21,6 +21,11 @@ extension ConfigurationWriter {
     file.migrateNativeCommands(layout: layout, projected: projected)
     try file.reconcileDisabledSiblings(previous: before, layout: layout)
     try file.migratePairedToggles(previous: before, layout: layout)
+    try file.preserveEditedShellClaims(previous: before, layout: layout)
+    try file.migrateScopedNotifiedPlayback(previous: before, layout: layout)
+    guard let stored = try ConfigurationReader.parse(source).file else { throw SaveError.unsupportedSource }
+
+    file.preserveManualAccess(from: stored)
     return try file.encoded()
   }
 }
@@ -83,9 +88,8 @@ extension ConfigurationDocument.CommandRow {
          guard case let .uiElement(match) = $0.content else { return false }
 
          return match.role == .wildcard && match.property == .title
-       }), case let .uiElement(match) = content, match.role == .wildcard, match.property == .description {
-      return migratedButton()
-    }
+       }), case let .uiElement(match) = content,
+       match.role == .wildcard, match.property == .description { return migratedButton() }
 
     return migratedAction(shortcuts: shortcuts, modeIDs: modeIDs)
   }
@@ -220,6 +224,27 @@ extension ConfigurationDocument.CommandRow {
     }
   }
 
+  func migratedNotifiedRewrite(owner: ConfigurationFile.ImportedKeyboardRoute?) -> Self? {
+    guard let notice = owner?.replacementNotification, owner?.replacement != nil else { return nil }
+
+    return migratedOpaqueKeyboardSequence { $0.meta == notice }
+  }
+
+  func migratedOpaqueKeyboardSequence(matching accepts: (Command.KeyboardSequence) -> Bool) -> Self? {
+    guard kind == "keyboardCommand", case .unsupported = content,
+          let legacyPayload, !hasConflictingIdentity, migrationReview == nil,
+          inlineShellRevision == nil, keyboardScriptDigest == nil else { return nil }
+
+    let bytes = Data(legacyPayload.source.utf8)
+    guard ConfigurationWriter.LegacyJSONSource.hasUniqueObjectKeys(in: bytes),
+          case let .keyboardSequence(sequence) = try? V3KeyboardCommand.nativeOutput(from: bytes),
+          accepts(sequence) else { return nil }
+
+    return .init(
+      id: id, name: name, isEnabled: isEnabled, kind: "keyboardSequence", content: .keyboardSequence(sequence),
+    )
+  }
+
   private func migratedPlayback(
     _ source: Command.KeyboardSequence, _ current: Command.KeyboardSequence,
   ) -> Command.KeyboardSequence? {
@@ -288,6 +313,14 @@ extension ConfigurationFile {
                 !needsOwner || marker == nil || previous[workflow.id] == marker
           else { continue }
 
+          // Only the exact installed rewrite may survive; its ordinary execution must stay blocked.
+          if rows.count == 1, let native = rows[0].migratedNotifiedRewrite(owner: previous[workflow.id]) {
+            configurations[c].groups[g].workflows[w].commands[0] = native
+            configurations[c].groups[g].workflows[w].preventsManualExecution = true
+            requiresActivationReview = true
+            continue
+          }
+
           let buttons = workflow.migratedUIElements
           for index in rows.indices {
             guard let native = buttons?[index] ?? rows[index].migratedNativeCommand(modeIDs: modeIDs, rows: rows)
@@ -327,9 +360,7 @@ extension ConfigurationFile {
         if old.textDigest != nil, let digest = route.textDigest { old.textDigest = digest }
         old.updateReviewedCommands(from: route)
         if let tidy = route.reviewedTidy, old.reviewedTidy?.planID == nil,
-           old.reviewedTidy?.rules == tidy.rules, old.reviewedTidy?.meta == tidy.meta {
-          old.reviewedTidy = tidy
-        }
+           old.reviewedTidy?.rules == tidy.rules, old.reviewedTidy?.meta == tidy.meta { old.reviewedTidy = tidy }
         guard old == route else { continue }
 
         configurations[0].groups[g].workflows[w].importedKeyboardRoute = route
