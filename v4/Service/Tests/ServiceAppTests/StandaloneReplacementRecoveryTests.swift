@@ -12,6 +12,42 @@ struct StandaloneReplacementRecoveryTests {
     case ordinary, focus, eventTarget, stop, interruption, reusedPID, secure, postingDenied, reload
   }
 
+  enum RepeatBoundary: CaseIterable {
+    case ordinary, focus, eventTarget, reusedPID, secure, postingDenied
+  }
+
+  @Test(arguments: [false, true], RepeatBoundary.allCases)
+  func `same-key repeats post only to the verified original process`(
+    changesModifiers: Bool, boundary: RepeatBoundary,
+  ) throws {
+    let stream = Stream()
+    defer { stream.keyboard.stopTap() }
+    let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+    let source = Stream.Key(display: "^ J", code: UInt16(kVK_ANSI_J), flags: 0x40101)
+    let output = changesModifiers ? Stream.Key(display: "~ J", code: source.code, flags: 0x80120) : source
+    let route = ConfigurationFile.ImportedKeyboardRoute(
+      keys: [source], bundleIdentifier: stream.original.bundleIdentifier, replacement: output, dispatchesRepeat: true,
+    )
+    stream.install(route, layout: layout)
+    let down = try #require(try stream.edge(source, type: .keyDown))
+    #expect(down.flags.rawValue == output.flags)
+
+    let eventPID = stream.enterRepeatBoundary(boundary)
+    let repeatResult = try stream.edge(source, type: .keyDown, repeating: true, pid: eventPID)
+    #expect((repeatResult != nil) == (boundary == .secure))
+    #expect(stream.repeats.map(\.code) == (boundary == .ordinary ? [output.code] : []))
+    #expect(stream.repeats.allSatisfy { $0.flags == output.flags })
+
+    let rawUp = Stream.Key(display: "J", code: source.code, flags: CGEventFlags.maskNonCoalesced.rawValue)
+    let up = try #require(try stream.edge(rawUp, type: .keyUp))
+    #expect(up.getIntegerValueField(.keyboardEventKeycode) == Int64(source.code))
+    #expect(up.getIntegerValueField(.eventSourceUnixProcessID) == 0)
+    #expect(up.flags.rawValue == (boundary == .secure ? rawUp.flags : output.flags))
+    #expect(up.getIntegerValueField(.eventTargetUnixProcessID) == (boundary == .focus ? 43 : 42))
+    stream.keyboard.stopTap()
+    #expect(stream.releases.isEmpty)
+  }
+
   @Test(arguments: Boundary.allCases)
   func `standalone arrow replacement releases only through its original process`(boundary: Boundary) throws {
     let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
@@ -26,7 +62,7 @@ struct StandaloneReplacementRecoveryTests {
     let down = try #require(try stream.edge(source, type: .keyDown))
     #expect(down.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code))
     #expect(try stream.edge(source, type: .keyDown, repeating: true) == nil)
-    #expect(stream.repeats == [output.code])
+    #expect(stream.repeats.map(\.code) == [output.code])
 
     try stream.finish(boundary, route: route, layout: layout)
     stream.keyboard.stopTap()
@@ -79,7 +115,7 @@ struct StandaloneReplacementRecoveryTests {
   @MainActor
   private final class Stream {
     typealias Key = ConfigurationFile.ImportedKeyboardRoute.Key
-    struct Release {
+    struct PostedEdge {
       let pid: pid_t
       let code: UInt16
       let flags: UInt64
@@ -90,8 +126,8 @@ struct StandaloneReplacementRecoveryTests {
     var secure = false
     var canPost = true
     var tap: MachPortSystem.EventTap.Context?
-    var releases: [Release] = []
-    var repeats: [UInt16] = []
+    var releases: [PostedEdge] = []
+    var repeats: [PostedEdge] = []
     lazy var keyboard = KeyboardActivation(
       frontmost: { [unowned self] in other ?? original },
       canPost: { [unowned self] in canPost },
@@ -106,7 +142,10 @@ struct StandaloneReplacementRecoveryTests {
       postPlaybackEvent: { [unowned self] event, app, delivery in
         #expect(event.type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) == 1)
         #expect(app === original && delivery == .originalApp)
-        repeats.append(UInt16(event.getIntegerValueField(.keyboardEventKeycode)))
+        repeats.append(.init(
+          pid: app.processIdentifier, code: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
+          flags: event.flags.rawValue,
+        ))
       },
     )
 
@@ -160,6 +199,21 @@ struct StandaloneReplacementRecoveryTests {
       return event
     }
 
+    func enterRepeatBoundary(_ boundary: RepeatBoundary) -> pid_t? {
+      switch boundary {
+      case .ordinary: break
+      case .focus, .reusedPID:
+        let replacement = Application()
+        replacement.pid = boundary == .focus ? 43 : original.pid
+        replacement.date = .distantFuture
+        other = replacement
+      case .eventTarget: return 43
+      case .secure: secure = true
+      case .postingDenied: canPost = false
+      }
+      return nil
+    }
+
     func finish(
       _ boundary: Boundary, route: ConfigurationFile.ImportedKeyboardRoute,
       layout: KeyCodeSystem.Layout.LegacyShortcutLookup,
@@ -173,7 +227,7 @@ struct StandaloneReplacementRecoveryTests {
           updated.replacement = .init(display: "↓", code: UInt16(kVK_DownArrow), flags: output.flags)
           install(updated, layout: layout)
           #expect(try edge(source, type: .keyDown, repeating: true) == nil)
-          #expect(repeats == [output.code])
+          #expect(repeats.map(\.code) == [output.code])
         }
         let up = try #require(try edge(source, type: .keyUp))
         #expect(up.getIntegerValueField(.keyboardEventKeycode) == Int64(output.code))
@@ -186,7 +240,7 @@ struct StandaloneReplacementRecoveryTests {
         if boundary == .focus { keyboard.releaseDisplacedReplacements() }
         #expect(try edge(source, type: .keyDown, repeating: true) == nil)
         #expect(try edge(source, type: .keyUp) == nil)
-        #expect(repeats == [output.code])
+        #expect(repeats.map(\.code) == [output.code])
 
       case .eventTarget:
         #expect(try edge(source, type: .keyUp, pid: 43) == nil)

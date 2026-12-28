@@ -260,8 +260,7 @@ extension KeyboardActivation {
       switch disposition {
       case let .dispatchRepeat(down):
         if let app, let target, ModifierRemapRuntime.target(for: frontmost()) == target, !secureInput(), canPost() {
-          let pinned = context.forwardsContinuation() || PeekKey(event).map { replacementDowns[$0] != nil } == true
-          postPlaybackEvent(down, app, pinned ? .originalApp : .systemWide)
+          postPlaybackEvent(down, app, .originalApp)
         }
         return false
       case .suppress: return false
