@@ -28,6 +28,7 @@ extension KeyboardActivation {
     skippedRemap: @escaping @MainActor (MachPortSystem.InterceptedEvent) -> Void = { _ in },
     shortcutOverride: @escaping @MainActor (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch = { _ in .none },
     forwardsContinuation: @escaping @MainActor () -> Bool = { false },
+    ownsFreshPair: @escaping @MainActor () -> Bool = { false },
     finishMatch: @escaping @MainActor (MachPortSystem.InterceptedEvent, Bool) -> Bool = { _, forwards in forwards },
     ownedTabDown: @escaping @MainActor () -> Void = {},
     invalidateHold: @escaping () -> Void = {},
@@ -49,6 +50,7 @@ extension KeyboardActivation {
               remap: $0,
               shortcutOverride: shortcutOverride,
               forwardsContinuation: forwardsContinuation,
+              ownsFreshPair: ownsFreshPair,
               finishMatch: finishMatch,
               ownedTabDown: ownedTabDown,
               requiresRemapping: true,
@@ -64,7 +66,7 @@ extension KeyboardActivation {
           self.invalidateHold = nil
           self.clearBinding(replayLeader: false)
           self.leader = .init()
-          self.rebinding.lostStream()
+          self.loseReplacementStream()
           self.resetPeek()
           onDisruption(reason)
         }

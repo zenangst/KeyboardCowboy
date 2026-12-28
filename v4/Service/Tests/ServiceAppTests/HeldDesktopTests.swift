@@ -32,6 +32,7 @@ struct HeldDesktopTests {
     let tap = try #require(input.context)
     defer { input.firstCompletion?.resume() }
     try await input.run(transition, tap: tap, runtime: runtime, bind: bind)
+    #expect(input.replayed.isEmpty)
   }
 }
 
@@ -57,8 +58,8 @@ extension HeldDesktopTests {
     var secure = false
     var held: Set<UInt16> = []
     let notifications = NotificationCenter()
-    var system: [CGEventType] = []
     var posted: [PostedEdge] = []
+    var replayed: [CGEventType] = []
     var launches: [String] = []
     var effects: [Int] = []
     var firstCompletion: CheckedContinuation<Void, Never>?
@@ -72,7 +73,9 @@ extension HeldDesktopTests {
           onDisruption: disrupted,
           operations: .init(start: { [self] _, _, ctx in context = ctx; return ctx }, stop: { _, _, _ in }),
         )
-      }, frontmost: { [self] in app }, canPost: { true }, hasAccess: { true }, secureInput: { [self] in secure })
+      }, frontmost: { [self] in app }, canPost: { true }, hasAccess: { true }, secureInput: { [self] in secure },
+      postReplay: { [self] event, _ in replayed.append(event.type) },
+      postPlaybackEvent: { _, _, _ in Issue.record("Unexpected keyboard playback") })
     }
 
     func makeRuntime(_ keyboard: KeyboardActivation) -> ModifierRemapRuntime {
@@ -82,13 +85,13 @@ extension HeldDesktopTests {
         physicalFlags: { [] }, canPost: { true },
         frontmost: { [self] in ModifierRemapRuntime.target(for: app) }, notifications: notifications,
         postSystem: { [self] event, _ in
-          system.append(event.type)
           posted.append(.init(
             keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
             type: event.type,
             flags: event.flags,
           ))
         },
+        postToTarget: { _, _ in Issue.record("Unexpected targeted key post") },
       )
       return ModifierRemapRuntime(keyboard: keyboard, host: host, isV3Running: { false })
     }
@@ -216,7 +219,7 @@ extension HeldDesktopTests {
       let deadline = ContinuousClock.now + .seconds(15)
       while effects.count < 5, ContinuousClock.now < deadline { await Task.yield() }
       #expect(effects == [1, 2, 3, 4, 4])
-      #expect(system == [.flagsChanged])
+      #expect(posted.map(\.type) == [.flagsChanged])
       #expect(!actionObservedCancellation)
     }
 
@@ -251,12 +254,17 @@ extension HeldDesktopTests {
         #expect(try edge(tap, kVK_ANSI_3, true)?.flags.contains(.maskSecondaryFn) == false)
         #expect(try edge(tap, kVK_ANSI_3, false) != nil)
       }
-      if transition == .secure || transition == .lostTab || transition == .disruption {
-        #expect(system == [.flagsChanged])
-      }
       firstCompletion?.resume()
       firstCompletion = nil
       for _ in 0 ..< 20 { await Task.yield() }
+      if transition == .disruption {
+        #expect(posted == [
+          .init(keyCode: UInt16(kVK_Function), type: .flagsChanged, flags: [.maskNonCoalesced, .maskSecondaryFn]),
+          .init(keyCode: UInt16(kVK_Function), type: .flagsChanged, flags: .maskNonCoalesced),
+        ])
+      } else if transition == .secure || transition == .lostTab {
+        #expect(posted.map(\.type) == [.flagsChanged])
+      }
       #expect(effects == [1])
     }
   }

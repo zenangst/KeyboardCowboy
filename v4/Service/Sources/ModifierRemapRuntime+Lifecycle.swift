@@ -223,33 +223,36 @@ extension ModifierRemapRuntime {
     multiInput.cancelTypingStreak()
     multiTimer?.cancel()
     multiTimer = nil
-    do {
-      try functionInput.releasePairs(emit: functionEmitter)
-    } catch {
-      workflowHoldStatus = "Could not release a translated key"
-    }
+    closeFunctionOutput()
     isDraining = false
     isWorkflowHoldDraining = false
     keyboard.stopRemapping()
     if !isOptedIn, !isWorkflowHoldActive { removeBoundaryObservers() }
   }
 
-  func releaseFunctionPairs(from target: Target) {
-    do {
-      try functionInput.releasePairs(includeUntranslated: true) { code, _, flags, _ in
-        guard !host.secureInput() else { return }
+  private func closeFunctionOutput() {
+    cancelFunctionHold(emitRelease: !host.keyHeld(UInt16(kVK_Function)))
+    tabTarget = nil
+    if let functionTarget { releaseFunctionPairs(from: functionTarget, includeUntranslated: false) }
+  }
 
-        let app = NSRunningApplication(processIdentifier: target.pid)
-        if app == nil, kill(target.pid, 0) == 0 || errno != ESRCH { throw PostFailure.targetUnavailable }
-        guard try Self.matchesTarget(target, application: app) else { return }
-        guard CGPreflightPostEventAccess() else { throw PostFailure.permissionLost }
-
-        try poster.createEvent(keyCode: code, action: .up, flags: flags).postToPid(target.pid)
+  func releaseFunctionPairs(
+    from target: Target, includeUntranslated: Bool = true, matching event: MachPortSystem.InterceptedEvent? = nil,
+  ) {
+    var failed = false
+    try? functionInput.releasePairs(includeUntranslated: includeUntranslated, matching: event) { code, _, flags, _ in
+      guard !host.secureInput(), host.canPost(),
+            (try? Self.matchesTarget(target, application: host.runningApplication(target.pid))) == true else { return }
+      guard let up = try? poster.createEvent(keyCode: code, action: .up, flags: flags) else {
+        failed = true
+        return
       }
-      functionTarget = nil
-    } catch {
-      workflowHoldStatus = "Could not release a translated key in the previous application"
+      guard !host.secureInput(), host.canPost() else { return }
+
+      host.postToTarget(up, target.pid)
     }
+    if !functionInput.active, !functionInput.hasForwardedPairs { functionTarget = nil }
+    if failed { workflowHoldStatus = "Could not release a translated key in the previous application" }
   }
 
   func recoverAndStopTap(_ message: String? = nil, code: TabReason = .notOptedIn) {
@@ -284,7 +287,9 @@ extension ModifierRemapRuntime {
   }
 
   func disrupted(_ reason: MachPortSystem.EventTap.Disruption) {
+    closeFunctionOutput()
     functionInput = .init()
+    functionTarget = nil
     if quitReply != nil {
       Task { [weak self] in self?.finishQuit() }
     } else {

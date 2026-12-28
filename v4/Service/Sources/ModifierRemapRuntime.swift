@@ -58,10 +58,13 @@ final class ModifierRemapRuntime {
     var physicalFlags = { CGEventSource.flagsState(.hidSystemState) }
     var canPost = { CGPreflightPostEventAccess() }
     var frontmost = { ModifierRemapRuntime.target(for: NSWorkspace.shared.frontmostApplication) }
+    var runningApplication: (pid_t) -> NSRunningApplication? = NSRunningApplication.init(processIdentifier:)
     var notifications: NotificationCenter = NSWorkspace.shared.notificationCenter
     var postSystem: (CGEvent, CGEventTapProxy?) -> Void = { event, proxy in
       if let proxy { event.tapPostEvent(proxy) } else { event.post(tap: .cgSessionEventTap) }
     }
+
+    var postToTarget: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
   }
 
   let host: Host

@@ -221,6 +221,7 @@ extension KeyboardActivation {
           self?.heldQueue.removeAll()
           self?.heldRepeats.removeAll()
           self?.releasePlaybackEdges()
+          self?.releaseDisplacedReplacements()
           self?.rebinding.cancelRepeat()
           self?.peek?.applicationActivated(app)
         }

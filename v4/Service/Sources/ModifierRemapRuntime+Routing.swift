@@ -58,6 +58,7 @@ extension ModifierRemapRuntime {
       skippedRemap: { [weak self] event in self?.drainSkippedMultiEdge(event) },
       shortcutOverride: { [weak self] keyCode in self?.shortcutOverride(for: keyCode) ?? .none },
       forwardsContinuation: { [weak self] in self?.functionInput.forwardingContinuation == true },
+      ownsFreshPair: { [weak self] in self?.functionInput.ownsFreshPair == true },
       finishMatch: { [weak self] event, forwards in
         guard let self else { return forwards }
 
@@ -93,8 +94,8 @@ extension ModifierRemapRuntime {
   func receive(_ event: MachPortSystem.InterceptedEvent) -> Bool {
     functionInput.beginEvent()
     reconcileRemapBoundary(for: event)
-    if event.type.rawValue == NSEvent.EventType.systemDefined.rawValue,
-       functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) {
+    let isSystemDefined = event.type.rawValue == NSEvent.EventType.systemDefined.rawValue
+    if isSystemDefined, functionInput.rule == nil || !SystemFunctionInput.recognizesAuxiliary(event) {
       return true
     }
     let now = epoch.duration(to: clock.now)
@@ -159,6 +160,7 @@ extension ModifierRemapRuntime {
       !modifiers.contains($0) && ($0 == arrivingUp || host.keyHeld($0))
     })
     functionInput.reconcile(held: held, nativeFn: host.keyHeld(UInt16(kVK_Function)))
+    if !functionInput.active, !functionInput.hasForwardedPairs { functionTarget = nil }
   }
 
   var functionEmitter: SystemFunctionInput.Emit {
@@ -189,7 +191,7 @@ extension ModifierRemapRuntime {
     functionTimer?.cancel()
     functionTimer = nil
     do {
-      try functionInput.cancel(emit: emitRelease ? functionEmitter : { _, _, _, _ in })
+      try functionInput.cancel(emit: emitRelease && host.canPost() ? functionEmitter : { _, _, _, _ in })
     } catch {
       workflowHoldStatus = "Could not release the logical Fn key"
     }
@@ -199,12 +201,17 @@ extension ModifierRemapRuntime {
     guard functionInput.rule != nil, isWorkflowHoldActive || functionInput.awaitsRelease else { return nil }
 
     let isSource = isTabSource(event)
-    let target = functionTarget(for: event, isSource: isSource)
+    let frontmost = host.frontmost()
+    let pid = event.event.getIntegerValueField(.eventTargetUnixProcessID)
+    let target = isSource || functionInput.active ? Self.tabEventTarget(frontmost: frontmost, eventPID: pid) : nil
     if target != tabTarget { followFunctionFocus(to: target) }
     let eligible = functionEventIsEligible(event, target: target)
+    let mismatchedPID = event.event.getIntegerValueField(.eventSourceUnixProcessID) == 0
+      && pid > 0 && frontmost.map { pid != Int64($0.pid) } == true
+    let holdEligible = eligible || (!isSource && mismatchedPID && functionEventIsEligible(event, target: frontmost))
     let sourceKnown = isSource || !functionInput.active || host.keyHeld(UInt16(kVK_Tab))
-    cancelIneligibleFunctionHold(eligible: eligible, sourceKnown: sourceKnown)
-    releaseFunctionPairsIfFocusChanged()
+    cancelIneligibleFunctionHold(eligible: holdEligible, sourceKnown: sourceKnown)
+    releaseDisplacedFunctionPairs(for: event, frontmost: frontmost, mismatchedPID: mismatchedPID)
     do {
       let emitter = functionEmitter
       let result = try functionInput.route(event, eligible: eligible, emit: emitter)
@@ -227,15 +234,6 @@ extension ModifierRemapRuntime {
     event.keyCode == kVK_Tab && (event.type == .keyDown || event.type == .keyUp)
   }
 
-  private func functionTarget(for event: MachPortSystem.InterceptedEvent, isSource: Bool) -> Target? {
-    guard isSource || functionInput.active else { return nil }
-
-    return Self.tabEventTarget(
-      frontmost: host.frontmost(),
-      eventPID: event.event.getIntegerValueField(.eventTargetUnixProcessID),
-    )
-  }
-
   private func functionEventIsEligible(_ event: MachPortSystem.InterceptedEvent, target: Target?) -> Bool {
     // A consumed digit's physical up can still carry the previous Space's target.
     let isCurrentTarget = target != nil && (tabTarget == nil || target == tabTarget)
@@ -251,10 +249,16 @@ extension ModifierRemapRuntime {
     cancelFunctionHold(emitRelease: sourceKnown)
   }
 
-  private func releaseFunctionPairsIfFocusChanged() {
-    guard let previous = functionTarget, host.frontmost() != previous else { return }
+  private func releaseDisplacedFunctionPairs(
+    for event: MachPortSystem.InterceptedEvent, frontmost: Target?, mismatchedPID: Bool,
+  ) {
+    guard let previous = functionTarget else { return }
 
-    releaseFunctionPairs(from: previous)
+    if frontmost != previous {
+      releaseFunctionPairs(from: previous)
+    } else if mismatchedPID {
+      releaseFunctionPairs(from: previous, matching: event)
+    }
   }
 
   private func updateFunctionRouteState(
@@ -325,7 +329,7 @@ extension ModifierRemapRuntime {
       if functionInput.active { keyboard.cancelDesktopDispatch() }
       cancelFunctionHold(emitRelease: host.keyHeld(UInt16(kVK_Tab)))
     }
-    if let previous = functionTarget, previous != target { releaseFunctionPairs(from: previous) }
+    if let previous = functionTarget, previous != host.frontmost() { releaseFunctionPairs(from: previous) }
     if wantsTap, host.secureInput() {
       suspendForSecureInput()
       return

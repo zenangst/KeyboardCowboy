@@ -100,7 +100,7 @@ extension KeyboardActivation {
     bindingRecovery = nil
     tapGeneration &+= 1
     releasePlaybackEdges()
-    rebinding.lostStream()
+    loseReplacementStream()
     abandonSequence(replay: true)
     cancelPeek()
     tap?.stop()

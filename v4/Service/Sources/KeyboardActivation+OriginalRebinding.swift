@@ -21,11 +21,17 @@ extension KeyboardActivation {
       let bundle: String
     }
 
+    private struct RepeatOwner {
+      let physical: PeekKey
+      let bundle: String
+      let target: ModifierRemapRuntime.Target?
+    }
+
     private var observed: [PeekKey: Observation] = [:]
     private var held: [PeekKey: Route] = [:]
     private var prefixKeys: Set<KeyboardTriggers.Signature> = []
     private var pressedPrefixes: [PeekKey: (signature: KeyboardTriggers.Signature, bundle: String)] = [:]
-    private var repeating: (physical: PeekKey, bundle: String)?
+    private var repeating: RepeatOwner?
     var isDraining: Bool { !held.isEmpty || !pressedPrefixes.isEmpty || !observed.isEmpty }
     var isInstalled: Bool { !routes.isEmpty || !forwarded.isEmpty }
     var observesForwardedPresses: Bool { !forwarded.isEmpty }
@@ -100,6 +106,7 @@ extension KeyboardActivation {
 
     @MainActor mutating func receive(
       _ input: MachPortSystem.InterceptedEvent, bundle: String?, secure: Bool,
+      target: ModifierRemapRuntime.Target? = nil,
       modeActivation: ((LegacyUserModeState.Key, Bool) -> UUID?)? = nil,
       mayBegin: @autoclosure () -> Bool,
     ) -> Disposition {
@@ -121,9 +128,9 @@ extension KeyboardActivation {
       guard input.type == .keyDown else { return .unhandled }
 
       if input.isRepeat || event.getIntegerValueField(.keyboardEventAutorepeat) == 1 {
-        return repeatDown(input, physical: physical, bundle: bundle)
+        return repeatDown(input, physical: physical, bundle: bundle, target: target)
       }
-      return begin(physical, event: event, bundle: bundle, mayBegin: mayBegin)
+      return begin(physical, event: event, bundle: bundle, target: target, mayBegin: mayBegin)
     }
 
     private mutating func release(_ physical: PeekKey, event: CGEvent) -> Disposition {
@@ -137,9 +144,12 @@ extension KeyboardActivation {
 
     @MainActor private mutating func repeatDown(
       _ input: MachPortSystem.InterceptedEvent, physical: PeekKey, bundle: String?,
+      target: ModifierRemapRuntime.Target?,
     ) -> Disposition {
       guard input.event.type == .keyDown, let key = held[physical]?.replacement else { return .unhandled }
-      guard input.isRepeat, repeating?.physical == physical, repeating?.bundle == bundle else {
+      guard input.isRepeat, repeating?.physical == physical, repeating?.bundle == bundle,
+            repeating?.target == target
+      else {
         cancelRepeat()
         return .suppress
       }
@@ -160,7 +170,7 @@ extension KeyboardActivation {
     }
 
     private mutating func begin(
-      _ physical: PeekKey, event: CGEvent, bundle: String?, mayBegin: () -> Bool,
+      _ physical: PeekKey, event: CGEvent, bundle: String?, target: ModifierRemapRuntime.Target?, mayBegin: () -> Bool,
     ) -> Disposition {
       if held[physical]?.dispatchesRepeat == true { return .suppress }
       held.removeValue(forKey: physical)
@@ -180,7 +190,7 @@ extension KeyboardActivation {
         prefix.bundle == bundle && keys.contains { $0.signature == prefix.signature }
       }) { return .unhandled }
 
-      if route.dispatchesRepeat == true { repeating = (physical, bundle) }
+      if route.dispatchesRepeat == true { repeating = .init(physical: physical, bundle: bundle, target: target) }
       held[physical] = route
       write(replacement, to: event)
       return .forward(route.replacementNotification)

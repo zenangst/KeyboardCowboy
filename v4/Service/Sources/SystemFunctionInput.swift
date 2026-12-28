@@ -12,6 +12,7 @@ struct SystemFunctionInput {
   private static let fn = UInt16(kVK_Function)
   var rule: Rule?
   private var held: Set<UInt16> = []
+  private var sampledHeld: Set<UInt16> = []
   private var pairs: [UInt16: Pair] = [:]
   private var sourceOwned = false
   private(set) var active = false
@@ -24,8 +25,10 @@ struct SystemFunctionInput {
   private(set) var forwardingContinuation = false
   private(set) var deadline: UInt64?
   private var fresh: UInt16?
+  var ownsFreshPair: Bool { fresh != nil }
   var awaitsRelease: Bool { sourceOwned || !pairs.isEmpty }
-  var canFollowFocus: Bool { active && committed && !tapAllowed && pairs.values.allSatisfy(\.consumed) }
+  var hasForwardedPairs: Bool { pairs.values.contains { !$0.consumed } }
+  var canFollowFocus: Bool { active && committed && !tapAllowed && !hasForwardedPairs }
   func drainsConsumedPair(_ input: MachPortSystem.InterceptedEvent) -> Bool {
     guard let key = Key(input), key.type == .keyUp || key.repeats else { return false }
 
@@ -49,7 +52,9 @@ struct SystemFunctionInput {
   }
 
   mutating func reconcile(held: Set<UInt16>, nativeFn: Bool) {
-    self.held = held
+    self.held.formIntersection(held)
+    // Previously observed holds still count for taps, but an ordinary key may have released during the gap.
+    sampledHeld = held.filter { $0 != kVK_Tab && pairs[$0] == nil }
     self.nativeFn = nativeFn
     sourceOwned = sourceOwned && held.contains(UInt16(kVK_Tab))
     // HID can retain Tab after a suppressed release. Only a fresh, non-repeat down can start a hold.
@@ -66,8 +71,20 @@ struct SystemFunctionInput {
 
   /// A stopped tap cannot translate the eventual hardware up. Balance only
   /// the outputs whose identity differs; native pairs still have their own up.
-  mutating func releasePairs(includeUntranslated: Bool = false, emit: Emit) throws {
-    for (physical, pair) in pairs where !pair.consumed && (includeUntranslated || physical != pair.deliveredKey) {
+  mutating func releasePairs(
+    includeUntranslated: Bool = false, matching input: MachPortSystem.InterceptedEvent? = nil, emit: Emit,
+  ) throws {
+    let identity: UInt16?
+    if let input {
+      guard let key = Key(input) else { return }
+
+      identity = key.identity
+    } else {
+      identity = nil
+    }
+    for (physical, pair) in pairs where !pair.consumed && (identity == nil || identity == physical) {
+      guard includeUntranslated || physical != pair.deliveredKey else { continue }
+
       var releaseFlags = flags
       if !nativeFn { releaseFlags.remove(.maskSecondaryFn) }
       if pair.numericPad { releaseFlags.insert(.maskNumericPad) }
@@ -111,8 +128,15 @@ struct SystemFunctionInput {
     guard let key = Key(input) else { return nil }
 
     flags = rawFlags
-    let newDown = key.type == .keyDown && !key.repeats && held.insert(key.identity).inserted
-    if key.type == .keyUp { held.remove(key.identity) }
+    var newDown = false
+    if key.type == .keyDown, !key.repeats {
+      let wasSampled = sampledHeld.remove(key.identity) != nil
+      newDown = held.insert(key.identity).inserted || wasSampled
+    }
+    if key.type == .keyUp {
+      held.remove(key.identity)
+      sampledHeld.remove(key.identity)
+    }
 
     if key.identity == kVK_Tab {
       if sourceOwned { return releaseTab(key, event: event, eligible: eligible) }
@@ -139,7 +163,7 @@ struct SystemFunctionInput {
       event.flags.remove(.maskSecondaryFn)
       return true
     }
-    if wasActive, eligible, tapAllowed, let rule, event.timestamp <= tapLimit, !held.contains(rule.tapKeyCode) {
+    if wasActive, eligible, tapAllowed, let rule, event.timestamp <= tapLimit, !isHeld(rule.tapKeyCode) {
       event.type = .keyDown
       event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
       event.setIntegerValueField(.keyboardEventKeycode, value: Int64(rule.tapKeyCode))
@@ -166,7 +190,7 @@ struct SystemFunctionInput {
 
     sourceOwned = true
     active = true
-    // Unrelated keys sampled at startup may never release. Only a subsequent chord cancels plain Tab.
+    // Unrelated samples cannot establish a chord. Observed holds still block custom taps.
     tapAllowed = rule.tapKeyCode == kVK_Tab || held.count == 1
     tapLimit = event.timestamp + UInt64(rule.tapMilliseconds) * 1_000_000
     deadline = event.timestamp + UInt64(max(0, rule.tapMilliseconds - 10)) * 1_000_000
@@ -202,7 +226,7 @@ struct SystemFunctionInput {
     // An already forwarded output must keep its own release. Consume the
     // colliding physical pair instead of delivering a second down/early up.
     let occupied = pairs.values.contains { !$0.consumed && $0.deliveredKey == logical.keyCode }
-      || (logical.keyCode != key.identity && held.contains(logical.keyCode) && pairs[logical.keyCode] == nil)
+      || (logical.keyCode != key.identity && isHeld(logical.keyCode) && pairs[logical.keyCode] == nil)
     let pair = Pair(output: logical.keyCode, downFlags: logical.flags, consumed: occupied)
     pairs[key.identity] = pair
     guard !occupied else { return false }
@@ -228,10 +252,14 @@ struct SystemFunctionInput {
       // code. If the stream breaks, release the output that actually left it.
       pairs[fresh]?.replacement = (key, input.event.flags)
       pass = !pairs.contains { $0.key != fresh && !$0.value.consumed && $0.value.deliveredKey == key }
-        && (key == fresh || !held.contains(key) || pairs[key] != nil)
+        && (key == fresh || !isHeld(key) || pairs[key] != nil)
     }
     pairs[fresh]?.consumed = !pass
     return pass
+  }
+
+  private func isHeld(_ key: UInt16) -> Bool {
+    held.contains(key) || sampledHeld.contains(key)
   }
 
   private struct Key {

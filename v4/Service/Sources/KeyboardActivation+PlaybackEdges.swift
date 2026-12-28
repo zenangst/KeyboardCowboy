@@ -65,11 +65,12 @@ extension KeyboardActivation {
   func receivePlaybackEdges(
     _ event: MachPortSystem.InterceptedEvent, remap: (MachPortSystem.InterceptedEvent) -> Bool,
     physicalFlags: CGEventFlags,
+    layoutIsCurrent: (KeyboardActivation) -> Bool = { $0.originalLayout?.isCurrent == true },
   ) -> Bool {
     guard !playbackEdges.isEmpty, let key = PeekKey(event), let held = playbackEdges[key],
           event.type == .keyDown || event.type == .keyUp else { return false }
     guard frontmost() == held.target, !held.target.isTerminated, held.target.launchDate == held.launchDate,
-          !secureInput(), canPost(), originalLayout?.isCurrent == true
+          !secureInput(), canPost(), layoutIsCurrent(self)
     else {
       releasePlaybackEdges()
       return true
@@ -101,7 +102,8 @@ extension KeyboardActivation {
   }
 
   private func postPlaybackUps(_ held: PlaybackEdges.Held) {
-    guard !held.target.isTerminated, held.target.launchDate == held.launchDate else { return }
+    guard !secureInput(), canPost(), !held.target.isTerminated, held.target.launchDate == held.launchDate
+    else { return }
 
     let delivery: HostInput.KeystrokeDelivery = frontmost() == held.target ? held.delivery : .originalApp
     held.ups.forEach { postPlaybackEvent($0, held.target, delivery) }

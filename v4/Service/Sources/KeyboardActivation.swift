@@ -62,6 +62,9 @@ final class KeyboardActivation {
   var nextDesktops: [String] = []
   var original = OriginalInput()
   var rebinding = OriginalRebinding()
+  var replacementDowns: [PeekKey: ReplacementDown] = [:]
+  var releasedReplacementSources: Set<PeekKey> = []
+  var runningReplacementApplication: (pid_t) -> NSRunningApplication? = NSRunningApplication.init(processIdentifier:)
   var importedSession: KeyboardTriggers.OriginalKeyboardSession?
   var sharedSession: KeyboardTriggers.SequenceSession?
   var newWindowIncomingSession: KeyboardTriggers.SequenceSession?

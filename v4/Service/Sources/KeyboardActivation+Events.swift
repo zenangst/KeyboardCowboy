@@ -22,6 +22,7 @@ extension KeyboardActivation {
     let incomingTarget: ShellTarget?
     let requiresRemapping: Bool
     let forwardsContinuation: () -> Bool
+    let ownsFreshPair: () -> Bool
     let shortcutOverride: (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch
   }
 
@@ -30,6 +31,7 @@ extension KeyboardActivation {
     remap: (MachPortSystem.InterceptedEvent) -> Bool,
     shortcutOverride: @escaping (UInt16) -> MultiModifierRemapInput.ShortcutOverrideMatch = { _ in .none },
     forwardsContinuation: @escaping () -> Bool = { false },
+    ownsFreshPair: @escaping () -> Bool = { false },
     finishMatch: (MachPortSystem.InterceptedEvent, Bool) -> Bool = { _, forwards in forwards },
     ownedTabDown: () -> Void = {},
     requiresRemapping: Bool = false,
@@ -60,30 +62,40 @@ extension KeyboardActivation {
       rawSignature: rawSignature, physicalFlags: physicalFlags, physicalDown: physicalDown,
       incomingShell: incomingShell, incomingTarget: incomingTarget,
       requiresRemapping: requiresRemapping, forwardsContinuation: forwardsContinuation,
+      ownsFreshPair: ownsFreshPair,
       shortcutOverride: shortcutOverride,
     )
     var isContinuation = false
+    var finishedMatch = false
+    func finish(_ event: Input, _ forwards: Bool) -> Bool {
+      finishedMatch = true
+      return finishMatch(event, forwards)
+    }
     let forwards = Self.route(event, remap: { event in
       beforeRemap(event, context: context, remap: remap, ownedTabDown: ownedTabDown, preceding: &precedingSignature)
     }, afterRemap: { event in
-      afterRemap(event, context: context, isContinuation: &isContinuation, finishMatch: finishMatch)
+      afterRemap(event, context: context, isContinuation: &isContinuation, finishMatch: finish)
     }, match: { event in
-      matchesForward = matchEvent(event, context: context, isContinuation: isContinuation, finishMatch: finishMatch)
-    })
+      matchesForward = matchEvent(event, context: context, isContinuation: isContinuation, finishMatch: finish)
+    }) && matchesForward
+    // A remapped down may be consumed before the matcher can record its disposition.
+    if !forwards, !finishedMatch { _ = finishMatch(event, false) }
+    finishReplacementUp(event, forwarded: forwards)
     if let id = matchedForDiagnostics {
       matchedForDiagnostics = nil
-      RunDiagnostics.active?.record(
-        forwards && matchesForward ? "matched forwarded" : "matched suppressed",
-        workflow: id,
-      )
+      RunDiagnostics.active?.record(forwards ? "matched forwarded" : "matched suppressed", workflow: id)
     }
-    return forwards && matchesForward
+    return forwards
   }
 
   private func beforeRemap(
     _ event: Input, context: EventContext, remap: RemapEvent, ownedTabDown: () -> Void,
     preceding: inout KeyboardTriggers.Signature?,
   ) -> Bool {
+    if drainsReleasedReplacement(event) {
+      _ = remap(event)
+      return false
+    }
     guard prepare(event, physicalFlags: context.physicalFlags, remap: remap, ownedTabDown: ownedTabDown)
     else { return false }
 
@@ -231,12 +243,15 @@ extension KeyboardActivation {
     _ event: Input, context: EventContext, isContinuation: Bool, finishMatch: Finish,
   ) -> Bool? {
     if rebinding.isInstalled || rebinding.isDraining {
+      let app = frontmost()
+      let target = replacementTarget(for: event, app: app)
       let disposition = rebinding.receive(
         event,
-        bundle: frontmost()?.bundleIdentifier,
+        bundle: app?.bundleIdentifier,
         secure: secureInput(),
+        target: target,
         modeActivation: modeActivation,
-        mayBegin: !isContinuation && !context.forwardsContinuation() &&
+        mayBegin: target != nil && !isContinuation && !context.forwardsContinuation() &&
           (!context.requiresRemapping || isRemapping) && pending == nil && peek == nil &&
           binding?.matcher.pendingChordCount == 0
           && importedSession?.hasPendingPrefix != true && originalLayout?
@@ -244,7 +259,10 @@ extension KeyboardActivation {
       )
       switch disposition {
       case let .dispatchRepeat(down):
-        down.post(tap: .cghidEventTap)
+        if let app, let target, ModifierRemapRuntime.target(for: frontmost()) == target, !secureInput(), canPost() {
+          let pinned = context.forwardsContinuation() || PeekKey(event).map { replacementDowns[$0] != nil } == true
+          postPlaybackEvent(down, app, pinned ? .originalApp : .systemWide)
+        }
         return false
       case .suppress: return false
       case let .forward(notification):
@@ -257,7 +275,8 @@ extension KeyboardActivation {
         if !rebinding.isDraining, binding?.intercepts != true, !isRemapping {
           Task { [weak self] in self?.refreshTap() }
         }
-        return finishMatch(event, true)
+        return finishReplacementForward(event, target: target, remapperOwnsPair: context.ownsFreshPair(),
+                                        finishMatch: finishMatch)
       case .unhandled: break
       }
     }
