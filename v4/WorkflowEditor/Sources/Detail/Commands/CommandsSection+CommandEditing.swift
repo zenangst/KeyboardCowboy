@@ -155,14 +155,6 @@ extension DetailSplit.CommandsSection {
       draft = Draft(revision: revision, commandID: commandID, kind: .open(savedReuse: values.reuseSafariTab))
     }
 
-    func editShell(_ source: String = "", commandID: String? = nil, kind: Draft.Kind = .inlineShell) {
-      guard let revision = configuration.renameDraft() else { return }
-
-      values.input = source
-      error = nil
-      draft = Draft(revision: revision, commandID: commandID, kind: kind)
-    }
-
     func editInlineAppleScript(_ source: String = "", commandID: String? = nil) {
       guard let revision = configuration.renameDraft() else { return }
 

@@ -35,6 +35,7 @@ extension ServiceRunner.Dispatcher {
     if let target = state.keyboardTarget, !target.matches(frontmost) {
       throw ServiceRunner.RunFailure.keyboardTargetChanged
     }
+    if let approval = state.shellResultApproval { _ = try approval.authorizedSource() }
     if let recordAction {
       recordAction(step.payload)
       state.changed = true

@@ -190,25 +190,34 @@ struct ServiceInlineShellTests {
       reviewedShellFile: reviewedShellFile,
     ))
   }
+}
 
+extension ServiceInlineShellTests {
   final class Fixture {
     static let source = "  printf '%s\\n' \"$literal-é\"\n"
     static let directSource = "/nonexistent/fixture-script"
     static let explicitPath = "/nonexistent/fixture script"
 
-    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let home: URL
     let location: ConfigurationLocation
     var document: ConfigurationDocument
 
-    init(source: String = Fixture.source, pathSource: Bool = false) async throws {
+    init(source: String = Fixture.source, pathSource: Bool = false, keyboard: Bool = false) async throws {
+      let temporary = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
+      defer { free(temporary) }
+      home = URL(filePath: String(cString: temporary)).appending(path: UUID().uuidString)
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
       let legacy = home.appending(path: "v3.json")
       let encoded = try JSONEncoder().encode([pathSource ? "path" : "inline": ["_0": source]])
       let sourceJSON = try #require(String(data: encoded, encoding: .utf8))
+      let trigger = keyboard ? #"""
+      "execution":"serial",
+      "trigger":{"keyboardShortcuts":{"allowRepeat":false,"shortcuts":[{"key":"j","modifiers":["fn"]}]}},
+      """# : ""
       try Data(#"""
       [{"id":"config","name":"Fixture","groups":[{"id":"shells","name":"Shells","workflows":[
-        {"id":"child","name":"Child","commands":[
+        {"id":"child","name":"Child",\#(trigger)"commands":[
           {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"script","name":"Shell","enabled":true}}},
           {"scriptCommand":{"kind":"sh","source":\#(sourceJSON),"meta":{"id":"disabled","name":"Disabled",\#
       "enabled":false}}}
@@ -228,12 +237,19 @@ struct ServiceInlineShellTests {
       """#.utf8).write(to: legacy)
       let preview = try await ConfigurationWriter.prepareLegacyImport(from: legacy)
       let imported = try ConfigurationWriter.saveImport(preview, at: location, approveAll: true)
+      document = imported
+      guard !keyboard else { return }
+
+      try await addNestedWorkflow()
+    }
+
+    private func addNestedWorkflow() async throws {
       let nestedFixture = URL(filePath: #filePath)
         .deletingLastPathComponent()
         .appending(path: "../../../Scripts/Fixtures/SavedNestedWorkflow.json")
         .standardizedFileURL
       let nested = try ConfigurationReader.load(from: nestedFixture)
-      let edit = try await ConfigurationWriter.prepareEdit(in: imported) { file in
+      let edit = try await ConfigurationWriter.prepareEdit(in: document) { file in
         var configuration = nested.configurations[0]
         var parent = configuration.groups[0].workflows[0]
         let preceding = file.configurations[0].groups[0].workflows[3].commands[0]

@@ -218,15 +218,58 @@ extension ServiceRunner.Dispatcher {
     default: throw ServiceIPC.Failure.unsupportedWorkflow
     }
 
+    let references = step.payload.contextReferences
+    let validateLaunch: @MainActor @Sendable () throws -> Void = {
+      try validateShellLaunch(state, approval: approval, references: references)
+    }
+    try validateLaunch()
+    _ = try approval.authorizedSource()
+    let result = try await dispatchShell(
+      approval, input: input, dependentOutput: !consumers.isEmpty, validateLaunch: validateLaunch,
+    )
+    try validateLaunch()
+    _ = try approval.authorizedSource()
+    try input.validateScriptOutput(result, usedBy: consumers)
+    let output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(
+      step.metadata,
+      output: result,
+    )
+    var completed = state
+    if !consumers.isEmpty { completed.shellResultApproval = approval }
+    return complete(step, state: completed, changed: true, output: output)
+  }
+
+  private func validateShellLaunch(
+    _ state: ServiceRunner.RunState, approval: ApprovedInlineShell, references: Set<Command.ContextVariable>,
+  ) throws {
+    try Task.checkCancellation()
+    try state.validateRun()
+    let frontmost = frontmostApplication()
+    if let binding = approval.review.binding {
+      guard state.keyboardTarget?.matches(frontmost) == true, let bundle = frontmost?.bundleIdentifier,
+            binding.matchesScope(bundle) else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+      guard !secureInput(), hasAccessibility(), approval.review.shortcutLayout?.isCurrent != false,
+            state.handoffIsCurrent?() != false else { throw ServiceRunner.RunFailure.staleConfiguration }
+    }
     if approval.review.requiresPinnedKeyboardTarget {
-      try Task.checkCancellation()
-      guard state.keyboardTarget?.matches(frontmostApplication()) == true
-      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
-      guard approval.review.shortcutLayout?.isCurrent == true, !secureInput(), hasAccessibility(),
-            state.handoffIsCurrent?() == true
+      guard approval.review.shortcutLayout?.isCurrent == true, state.handoffIsCurrent?() == true
       else { throw ServiceRunner.RunFailure.staleConfiguration }
     }
-    let result: String?
+    if let handoff = approval.review.copyHandoff {
+      guard handoff.layout.isCurrent, canPost() else { throw ServiceRunner.RunFailure.staleConfiguration }
+    }
+    if references.contains(where: \.usesAccessibility) {
+      guard state.shellContextTarget?.matches(frontmost) == true, hasAccessibility(),
+            !references.contains(.selectedText) || !secureInput()
+      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+    }
+  }
+
+  private func dispatchShell(
+    _ approval: ApprovedInlineShell, input: Input, dependentOutput: Bool,
+    validateLaunch: @escaping @MainActor @Sendable () throws -> Void,
+  ) async throws -> String? {
+    let step = input.step
     if let handoff = approval.review.copyHandoff, let name = handoff.start.meta.variableName {
       var arguments = handoff.arguments
       let first = step.metadata.id == handoff.start.meta.id
@@ -236,28 +279,24 @@ extension ServiceRunner.Dispatcher {
 
         arguments[arguments.count - 1] = count
       }
-      result = try await makeScriptDispatcher().executeApprovedInlineShell(
+      let result = try await makeScriptDispatcher().executeApprovedInlineShell(
         approval,
         environment: [:],
         arguments: arguments,
-        dependentOutput: first || !consumers.isEmpty,
+        dependentOutput: first || dependentOutput,
+        validateLaunch: validateLaunch,
       )
       if first, result?.wholeMatch(of: /[0-9]{1,20}/) == nil { throw ServiceIPC.Failure.workflowFailed }
-    } else {
-      result = try await makeScriptDispatcher().executeApprovedInlineShell(
-        approval,
-        environment: ServiceWorkflowContext.shellEnvironment(
-          state.contextVariables,
-          source: approval.review.source,
-        ),
-        dependentOutput: !consumers.isEmpty,
-      )
+      return result
     }
-    try input.validateScriptOutput(result, usedBy: consumers)
-    let output = step.metadata.notification == nil ? result ?? "" : ServiceWorkflowValues.scriptOutput(
-      step.metadata,
-      output: result,
+    return try await makeScriptDispatcher().executeApprovedInlineShell(
+      approval,
+      environment: ServiceWorkflowContext.shellEnvironment(
+        input.context.snapshot.contextVariables,
+        source: approval.review.source,
+      ),
+      dependentOutput: dependentOutput,
+      validateLaunch: validateLaunch,
     )
-    return complete(step, state: state, changed: true, output: output)
   }
 }

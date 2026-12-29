@@ -29,6 +29,7 @@ extension DetailSplit {
     @FocusState var keyboardFocus: FocusTarget?
     @State var removal: Removal?
     @State private var shellReview: EditorConfiguration.ShellReviewDraft?
+    @State private var shellSavePreview: EditorConfiguration.ShellSavePreview?
     @State private var approvalRevision = 0
     @State private var approvalResult: ApprovalResult?
     @State private var actionResult: (
@@ -175,6 +176,7 @@ extension DetailSplit {
         }
       }
       .sheet(item: $shellReview) { ShellReviewSheet(draft: $0) }
+      .modifier(ShellSaveConfirmation(preview: $shellSavePreview, save: save))
       .onReceive(DistributedNotificationCenter.default().publisher(for: EditorShortcutBadge.inputSourceChanged)) { _ in
         approvalRevision &+= 1
       }
@@ -257,33 +259,9 @@ extension DetailSplit {
 }
 
 extension DetailSplit.CommandsSection {
-  enum EditorPlacement: Equatable {
-    case stale, command(String), newCommand, none
-
-    static func resolve(commandID: String?, hasDraft: Bool, isStale: Bool) -> Self {
-      guard hasDraft else { return .none }
-
-      if isStale { return .stale }
-      guard let commandID else { return .newCommand }
-
-      return .command(commandID)
-    }
-  }
-
-  func editButton(for row: ConfigurationDocument.CommandRow, action: @escaping () -> Void) -> some View {
-    let address = configuration.workflowAddress
-    return Button("Edit…") {
-      guard configuration.workflowAddress == address, configuration.canStartCommandDraft(for: row) else { return }
-
-      action()
-    }
-    .accessibilityLabel("Edit \(row.editorDisplayName)")
-    .focused($keyboardFocus, equals: .edit(row.id))
-    .disabled(draft != nil || isSaving)
-  }
-
   func closeEditor(_ draft: Draft) {
     self.draft = nil
+    shellSavePreview = nil
     requiresReview = false
     error = nil
     guard configuration.workflowAddress == draft.revision.address,
@@ -312,7 +290,10 @@ extension DetailSplit.CommandsSection {
           commandID: draft.commandID,
         )
         let reviewedKind = try draft.reviewedKind(revision, workflow: workflow)
-        self.draft = Draft(revision: revision, commandID: draft.commandID, kind: reviewedKind)
+        let shellEdit = try draft.shellEdit.flatMap {
+          try configuration.beginShellEdit(revision, commandID: $0.commandID)
+        }
+        self.draft = Draft(revision: revision, commandID: draft.commandID, kind: reviewedKind, shellEdit: shellEdit)
         requiresReview = false
       } catch {
         self.error = error.localizedDescription
@@ -323,14 +304,39 @@ extension DetailSplit.CommandsSection {
   func save(_ draft: Draft) {
     guard !isSaving, !isReviewing, !requiresReview, configuration.matches(draft.revision) else { return }
 
+    let snapshot = values
+    saveCommand {
+      if let shellEdit = draft.shellEdit {
+        let preview = try await configuration.previewShellSave(shellEdit, source: snapshot.input)
+        if preview.hasChanges {
+          shellSavePreview = preview
+          return
+        }
+        try await configuration.saveShell(preview, renew: false)
+      } else {
+        try await snapshot.save(draft, configuration: configuration)
+      }
+      closeEditor(draft)
+    }
+  }
+
+  private func save(_ preview: EditorConfiguration.ShellSavePreview, renew: Bool) {
+    guard !isSaving, !isReviewing, !requiresReview, let draft,
+          values.input.utf8.elementsEqual(preview.source.utf8) else { return }
+
+    saveCommand {
+      try await configuration.saveShell(preview, renew: renew)
+      closeEditor(draft)
+    }
+  }
+
+  private func saveCommand(_ operation: @escaping @MainActor () async throws -> Void) {
     isSaving = true
     error = nil
-    let snapshot = values
     Task {
       defer { isSaving = false }
       do {
-        try await snapshot.save(draft, configuration: configuration)
-        closeEditor(draft)
+        try await operation()
       } catch ConfigurationWriter.SaveError.conflict {
         requiresReview = true
       } catch {
@@ -373,9 +379,10 @@ extension DetailSplit.CommandsSection {
 
   func restoreShell(_ source: String, commandID: String, revision: EditorConfiguration.RenameDraft) {
     update {
-      try await configuration.saveRevision(revision.snapshot, while: { configuration.matches(revision) }, update: {
-        try $0.setLiteralInlineShellSource(source, commandID: commandID, at: revision.address)
-      })
+      try await configuration.saveRevision(
+        revision.snapshot, while: { configuration.matches(revision) }, preservingApprovals: false,
+        update: { try $0.setLiteralInlineShellSource(source, commandID: commandID, at: revision.address) },
+      )
     }
   }
 

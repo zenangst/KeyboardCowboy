@@ -55,7 +55,8 @@ extension MigrationPermissionPreview {
         let id = address(grant.key, kind: .manual)
         guard !file.requiresActivationReview, let target = target(for: id),
               target.manualPlan?.literalInlineShellCommandIDsRequiringApproval.contains(id.commandID) == true,
-              let review = manualReview(for: id), review.grant == grant,
+              let review = manualReview(for: id),
+              InlineShellApproval.storedGrantMatches(grant, review: review, documentDigest: context.documentDigest),
               InlineShellApproval.externalFilesAreCurrent(review) else { return nil }
 
         return (id, disclose(review, target: target, id: id, stored: grant))
@@ -154,6 +155,10 @@ extension MigrationPermissionPreview {
       } else {
         Behavior(review: review, target: target, effects: effects, files: files, peerReviews: peerReviews)
       }
+      let matches = InlineShellApproval.storedGrantMatches(
+        stored, review: review, documentDigest: context.documentDigest,
+      )
+      let receipt = if matches, let stored, stored.durableID != nil { stored } else { review.grant }
       return Disclosure(
         configurationName: target.configuration, groupName: target.group,
         workflowName: target.workflow.name, commandName: target.command.name,
@@ -164,10 +169,8 @@ extension MigrationPermissionPreview {
         copyHandoff: review.copyHandoff, reservedLeaves: review.reservedLeaves,
         orderedEffects: effects, execution: target.workflow.execution,
         preventsReplay: target.workflow.preventsReplay == true,
-        existingReceiptMatches: InlineShellApproval.storedGrantMatches(
-          stored, review: review, documentDigest: context.documentDigest,
-        ),
-        receipt: review.grant, behavior: behavior, files: files,
+        existingReceiptMatches: matches,
+        receipt: receipt, behavior: behavior, files: files,
       )
     }
   }
@@ -264,7 +267,7 @@ extension MigrationPermissionPreview {
     init(_ review: InlineShellApproval.Review) {
       source = Data(review.source.utf8)
       nonce = review.grant.nonce
-      let policy = review.grant.policy
+      let policy = InlineShellApproval.ordinaryGrant(for: review).policy
       self.policy = review.binding == nil && policy.hasPrefix("native/") ? String(policy.dropFirst(7)) : policy
       usesLegacyDirectShell = review.usesLegacyDirectShell
       executableShellArguments = review.executableShellArguments

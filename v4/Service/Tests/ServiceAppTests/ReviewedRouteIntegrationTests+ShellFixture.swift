@@ -69,7 +69,7 @@ import Testing
     #expect(InlineShellApproval.keyboardReview(in: blocked, at: location, workflow: address, commandID: "s") == nil)
   }
 
-  lazy var runner = ServiceRunner(frontmostApplication: { [input] in input.foreground },
+  lazy var runner = ServiceRunner(frontmostApplication: { [input] in input.foreground }, hasAccessibility: { true },
                                   makeScriptDispatcher: { [unowned self] in
                                     dispatches += 1
                                     return ServiceInlineShellTests.shellDispatcher { source in
@@ -79,7 +79,7 @@ import Testing
                                       #expect(source == "/fixture/tool --direction west")
                                       return nil
                                     }
-                                  }, openEditor: { Issue.record("Unexpected editor") })
+                                  }, secureInput: { false }, openEditor: { Issue.record("Unexpected editor") })
   lazy var keyboard = KeyboardActivation(makeRemapTap: { [unowned self] signature, handler, disrupted in
     .init(
       syntheticSignature: signature,

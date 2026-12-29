@@ -6,6 +6,22 @@ import Foundation
 import KeyCodeSystem
 
 extension EditorConfiguration {
+  struct ShellEditDraft {
+    let revision: RenameDraft
+    let commandID: String
+    fileprivate let trust: InlineShellApproval.EditorTrust
+  }
+
+  struct ShellSavePreview {
+    let draft: ShellEditDraft
+    let source: String
+    fileprivate let edit: ConfigurationWriter.EditorEdit
+
+    var renewsManual: Bool { edit.renewsManual }
+    var renewsKeyboard: Bool { edit.renewsKeyboard }
+    var hasChanges: Bool { edit.document.source != draft.revision.snapshot.source }
+  }
+
   func saveRename(_ draft: RenameDraft, name: String) async throws {
     try await saveWorkflow(draft) { file in
       try file.editWorkflow(at: draft.address) { $0.name = name }
@@ -159,6 +175,51 @@ extension EditorConfiguration {
         try file.appendShell(source, executable: executable, at: draft.address)
       }
     }
+  }
+
+  func beginShellEdit(_ revision: RenameDraft, commandID: String) throws -> ShellEditDraft? {
+    guard let location else { return nil }
+    guard matches(revision) else { throw ConfigurationWriter.SaveError.conflict }
+    guard let trust = try editorTrust(in: revision.snapshot, at: location) else { return nil }
+
+    return ShellEditDraft(revision: revision, commandID: commandID, trust: trust)
+  }
+
+  func previewShellSave(_ draft: ShellEditDraft, source: String) async throws -> ShellSavePreview {
+    let edit = try await prepareShellSave(draft, source: source, renew: true)
+    return ShellSavePreview(draft: draft, source: source, edit: edit)
+  }
+
+  func saveShell(_ preview: ShellSavePreview, renew: Bool) async throws {
+    let draft = preview.draft
+    let edit = if !renew, preview.renewsManual || preview.renewsKeyboard {
+      try await prepareShellSave(draft, source: preview.source, renew: false)
+    } else {
+      preview.edit
+    }
+    try Task.checkCancellation()
+    guard let location, location.isDefault, matches(draft.revision) else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+
+    try commitEditorEdit(edit, at: location)
+  }
+
+  private func prepareShellSave(
+    _ draft: ShellEditDraft, source: String, renew: Bool,
+  ) async throws -> ConfigurationWriter.EditorEdit {
+    guard let location, location.isDefault, matches(draft.revision) else {
+      throw ConfigurationWriter.SaveError.conflict
+    }
+
+    let edit = try await ConfigurationWriter.prepareShellEdit(
+      workflow: draft.revision.address,
+      commandID: draft.commandID, source: source, trust: draft.trust, renew: renew,
+    )
+    try Task.checkCancellation()
+    guard matches(draft.revision) else { throw ConfigurationWriter.SaveError.conflict }
+
+    return edit
   }
 
   func saveInlineAppleScript(_ draft: RenameDraft, commandID: String?, source: String) async throws {

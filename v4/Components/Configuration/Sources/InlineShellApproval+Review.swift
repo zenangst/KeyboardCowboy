@@ -26,7 +26,7 @@ public extension InlineShellApproval {
   }
 
   enum Failure: Error {
-    case wrongLocation, invalidStore
+    case wrongLocation, invalidStore, ineligibleDurableApproval
   }
 
   struct RevocationPreview: Sendable {
@@ -58,6 +58,7 @@ extension InlineShellApproval {
     let document: ConfigurationDocument
     let documentDigest: Data
     let layout: KeyCodeSystem.Layout.ShortcutLookup
+    let layoutDigest: Data
     let routes: [String: ConfigurationFile.ImportedKeyboardRoute]
 
     init?(
@@ -69,6 +70,7 @@ extension InlineShellApproval {
       self.document = document
       documentDigest = Data(SHA256.hash(data: document.source))
       self.layout = layout
+      layoutDigest = layout.fingerprint
       routes = includeKeyboard && !file.requiresActivationReview
         ? file.legacyKeyboardRoutes(layout: layout, requireMarker: false, shellOnly: true) : [:]
     }
@@ -96,6 +98,14 @@ extension InlineShellApproval {
 
   static func storedGrantMatches(_ stored: Grant?, review: Review, documentDigest: @autoclosure () -> Data) -> Bool {
     guard let stored else { return false }
+
+    if let id = stored.durableID {
+      let digest = documentDigest()
+      guard stored.documentDigest == digest, review.grant.durableID.map({ $0 == id }) ?? true else { return false }
+
+      return stored == (try? durableGrant(for: review, id: id, documentDigest: digest))
+    }
+    guard review.grant.durableID == nil else { return false }
 
     if stored == review.grant { return true }
 

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 public extension FileSystem {
   /// Byte-level revisions and coordinated, atomic saves for independent file formats.
@@ -43,6 +44,45 @@ public extension FileSystem {
       guard let result else { throw Failure.coordinationFailed }
 
       try result.get()
+    }
+
+    /// Replace one file only if its revision and every checked sidecar still match, including expected absence.
+    /// With sidecar checks, use distinct local paths without symbolic links.
+    public static func save(
+      _ data: Data, replacing original: Data?, at url: URL, checking revisions: [URL: Data?],
+    ) throws {
+      guard !revisions.isEmpty else { return try save(data, replacing: original, at: url) }
+
+      let checks = Array(revisions)
+      let urls = [url] + checks.map(\.key)
+      try validate(urls)
+
+      let destination = NSFileAccessIntent.writingIntent(with: url, options: .forReplacing)
+      let sidecars = checks.map { NSFileAccessIntent.readingIntent(with: $0.key, options: .withoutChanges) }
+      let result = OSAllocatedUnfairLock(initialState: Result<Void, any Error>.failure(Failure.coordinationFailed))
+      let completed = DispatchSemaphore(value: 0)
+      let coordinator = NSFileCoordinator()
+      // Submit the entire read/write set together; nesting requests can deadlock against update(at:checking:of:_:).
+      coordinator.coordinate(with: [destination] + sidecars, queue: OperationQueue()) { error in
+        let outcome = Result {
+          if let error { throw error }
+
+          let coordinatedURLs = [destination.url] + sidecars.map(\.url)
+          guard coordinatedURLs.map(\.path) == urls.map(\.path) else { throw Failure.conflict }
+
+          try validate(coordinatedURLs)
+          for (sidecar, check) in zip(sidecars, checks) {
+            guard try read(at: sidecar.url) == check.value else { throw Failure.conflict }
+          }
+          guard try read(at: destination.url) == original else { throw Failure.conflict }
+
+          try write(data, replacing: original, at: destination.url)
+        }
+        result.withLock { $0 = outcome }
+        completed.signal()
+      }
+      withExtendedLifetime(coordinator) { completed.wait() }
+      try result.withLock { try $0.get() }
     }
 
     /// Read and update a sidecar while holding a coordinated read of its required source revision.
@@ -92,14 +132,50 @@ public extension FileSystem {
     }
 
     private static func exists(at url: URL) throws -> Bool {
-      var info = stat()
-      guard lstat(url.path, &info) == 0 else {
-        if errno == ENOENT || errno == ENOTDIR { return false }
-        throw posixError(at: url)
-      }
+      guard let info = try status(at: url) else { return false }
       guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.readOnly }
 
       return true
+    }
+
+    private static func validate(_ urls: [URL]) throws {
+      var paths = Set<String>()
+      var inodes = [dev_t: Set<ino_t>]()
+      for url in urls {
+        let components = url.pathComponents
+        guard url.isFileURL, url.host == nil || url.host == "localhost",
+              components.first == "/", components.count > 1,
+              !components.dropFirst().contains(where: { $0 == "." || $0 == ".." || $0.contains("\0") })
+        else { throw Failure.conflict }
+
+        // Check path aliases even when neither name exists yet.
+        let path = url.standardizedFileURL.path.folding(options: .caseInsensitive, locale: nil)
+        guard !paths.contains(where: { $0 == path || $0.hasPrefix(path + "/") || path.hasPrefix($0 + "/") })
+        else { throw Failure.conflict }
+
+        paths.insert(path)
+        var parent = url.deletingLastPathComponent()
+        while parent.path != "/" {
+          if let info = try status(at: parent), info.st_mode & mode_t(S_IFMT) != mode_t(S_IFDIR) {
+            throw Failure.readOnly
+          }
+          parent.deleteLastPathComponent()
+        }
+        if let info = try status(at: url) {
+          guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw Failure.readOnly }
+          guard inodes[info.st_dev, default: []].insert(info.st_ino).inserted else { throw Failure.conflict }
+        }
+      }
+    }
+
+    private static func status(at url: URL) throws -> stat? {
+      var info = stat()
+      guard lstat(url.path, &info) == 0 else {
+        if errno == ENOENT || errno == ENOTDIR { return nil }
+        throw posixError(at: url)
+      }
+
+      return info
     }
 
     private static func posixError(at url: URL) -> NSError {

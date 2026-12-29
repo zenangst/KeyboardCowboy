@@ -44,20 +44,33 @@ struct ApprovedInlineShell: Sendable {
     guard (try? FileSystem.RevisionedFile.read(at: location.url)) == document.source else { throw .staleConfiguration }
     guard let review = InlineShellApproval.review(in: document, at: location, workflow: address, commandID: commandID)
     else { throw .inlineShellApprovalRequired }
+    guard let pinned = InlineShellApproval.pinManualReviewForExecution(review, at: location) else {
+      guard (try? FileSystem.RevisionedFile.read(at: location.url)) == document.source
+      else { throw .staleConfiguration }
 
-    self.review = review
-    self.location = location
-    revision = document.source
+      throw .inlineShellApprovalRequired
+    }
+
+    self.init(review: pinned, location: location, revision: document.source)
   }
 
   func approvedSource() throws(ServiceIPC.Failure) -> String {
     guard (try? FileSystem.RevisionedFile.read(at: location.url)) == revision else { throw .staleConfiguration }
 
-    if let source = InlineShellApproval.approvedSource(for: review, at: location) { return source }
+    if review.isPinnedForExecution, let source = InlineShellApproval.approvedSource(for: review, at: location) {
+      return source
+    }
+
     // The approval read also checks the saved bytes, which may have changed since our first read.
     guard (try? FileSystem.RevisionedFile.read(at: location.url)) == revision else { throw .staleConfiguration }
 
     throw review.isKeyboardAppleScript ? .keyboardScriptApprovalRequired : .inlineShellApprovalRequired
+  }
+
+  func authorizedSource() throws -> String {
+    do throws(ServiceIPC.Failure) {
+      return try approvedSource()
+    } catch { throw InlineShellLaunchFailure.authorization(error) }
   }
 }
 
@@ -70,7 +83,9 @@ extension ScriptCommandDispatcher {
     _ approval: ApprovedInlineShell,
     environment: [String: String],
     arguments: [String]? = nil, dependentOutput: Bool = false,
-  ) throws -> String? {
+    validateLaunch: @MainActor @Sendable () throws -> Void,
+  ) async throws -> String? {
+    try await validateLaunch()
     do {
       return try executeReviewedInlineShell(
         usesLegacyDirectShell: approval.review.usesLegacyDirectShell,
@@ -78,9 +93,9 @@ extension ScriptCommandDispatcher {
         environment: environment,
         dependentOutput: dependentOutput,
       ) {
-        do throws(ServiceIPC.Failure) {
-          return try approval.approvedSource()
-        } catch { throw InlineShellLaunchFailure.authorization(error) }
+        let source = try approval.authorizedSource()
+        try Task.checkCancellation()
+        return source
       }
     } catch let error as InlineShellLaunchFailure {
       throw error

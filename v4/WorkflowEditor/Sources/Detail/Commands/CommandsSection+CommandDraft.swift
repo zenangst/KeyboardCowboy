@@ -33,6 +33,7 @@ extension DetailSplit.CommandsSection {
     let revision: EditorConfiguration.RenameDraft
     let commandID: String?
     let kind: Kind
+    var shellEdit: EditorConfiguration.ShellEditDraft?
 
     var title: String {
       switch kind {

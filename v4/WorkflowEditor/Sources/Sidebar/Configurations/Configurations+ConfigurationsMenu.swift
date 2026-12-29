@@ -51,6 +51,10 @@ extension SidebarSplit {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        if let notice = configuration.saveApprovalNotice {
+          Label(notice, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+        }
         if configuration.canImportLegacy {
           ImportLegacyConfiguration()
         }

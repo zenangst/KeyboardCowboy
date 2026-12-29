@@ -188,9 +188,11 @@ extension KeyboardActivation {
       guard sameTarget, let runShell, let bundle = app.bundleIdentifier,
             review.binding?.matchesScope(bundle) == true else { return true }
 
-      enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
-        guard !review
-          .requiresPinnedKeyboardTarget || (app.launchDate != nil && !app.isTerminated && self?.frontmost() == app)
+      enqueue(
+        id, pid: app.processIdentifier, matching: app,
+      ) { [revision = shellBindingRevision, layout = originalLayout] id, pid in
+        guard revision?.isCurrent == true, layout?.isCurrent == true,
+              !review.requiresPinnedKeyboardTarget || app.launchDate != nil
         else { return }
 
         await runShell(id, pid, review)

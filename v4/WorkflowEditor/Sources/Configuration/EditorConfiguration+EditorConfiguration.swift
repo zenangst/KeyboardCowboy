@@ -27,6 +27,7 @@ final class EditorConfiguration {
   private(set) var selectedGroupID: String?
   private(set) var selectedWorkflowIDs: Set<String> = [] { didSet { detailRevision &+= 1 } }
   private(set) var reloadError: String? { didSet { detailRevision &+= 1 } }
+  private(set) var saveApprovalNotice: String?
   private(set) var isRunningWorkflow = false
   var detailRevision = 0
 
@@ -146,12 +147,13 @@ extension EditorConfiguration {
   func approveActivation(_ draft: ActivationDraft) async throws {
     guard let location, location.isDefault else { throw ConfigurationWriter.SaveError.readOnlyLocation }
 
+    let trust = try editorTrust(in: draft.snapshot, at: location)
     let edit = try await ConfigurationWriter.prepareActivationApproval(in: draft.snapshot)
+    let guardedEdit = try await prepareApprovalCarry(edit, in: draft.snapshot, at: location, trust: trust)
     try Task.checkCancellation()
     guard activationSnapshot?.source == draft.snapshot.source else { throw ConfigurationWriter.SaveError.conflict }
 
-    try ConfigurationWriter.save(edit, at: location)
-    acceptSave(edit.document)
+    try commitRevision(edit, carrying: guardedEdit, at: location)
   }
 
   func importLegacy(_ preview: ConfigurationWriter.LegacyImport) async throws -> URL {
@@ -191,11 +193,13 @@ extension EditorConfiguration {
     guard canAddWorkflow, let current = document else { throw ConfigurationWriter.SaveError.unsupportedSource }
 
     let showingSample = isShowingSample
+    let trust = try showingSample ? nil : editorTrust(in: current, at: location)
     let configurationID = selectedConfigurationID
     let groupID = selectedGroupID
     let addition = try await ConfigurationWriter.prepareNextWindowWorkflow(
       in: showingSample ? nil : current, configurationID: configurationID, groupID: groupID,
     )
+    let edit = try await prepareApprovalCarry(addition.edit, in: current, at: location, trust: trust)
     try Task.checkCancellation()
     guard canAddWorkflow, isShowingSample == showingSample, document?.source == current.source,
           selectedConfigurationID == configurationID, selectedGroupID == groupID
@@ -203,8 +207,7 @@ extension EditorConfiguration {
       throw ConfigurationWriter.SaveError.conflict
     }
 
-    try ConfigurationWriter.save(addition.edit, at: location)
-    acceptSave(addition.edit.document)
+    try commitRevision(addition.edit, carrying: edit, at: location)
     selectConfiguration(addition.address.configurationID)
     selectGroup(addition.address.groupID)
     selectWorkflow(addition.address.workflowID)
@@ -223,30 +226,13 @@ extension EditorConfiguration {
 }
 
 extension EditorConfiguration {
-  func saveRevision(
-    _ snapshot: ConfigurationDocument, while isCurrent: () -> Bool,
-    update: @Sendable (inout ConfigurationFile) throws -> Void,
-  ) async throws {
-    guard let location, location.isDefault || location.allowsPrivateEditing else {
-      throw ConfigurationWriter.SaveError.readOnlyLocation
-    }
-    guard isCurrent() else { throw ConfigurationWriter.SaveError.conflict }
-
-    let edit = try await ConfigurationWriter.prepareEdit(in: snapshot, update: update)
-    try Task.checkCancellation()
-    guard isCurrent() else { throw ConfigurationWriter.SaveError.conflict }
-
-    // Commit and advance the baseline without yielding to the watch task.
-    try ConfigurationWriter.save(edit, at: location)
-    acceptSave(edit.document)
-  }
-
-  private func acceptSave(_ document: ConfigurationDocument) {
+  func acceptSave(_ document: ConfigurationDocument, receiptsConfirmed: Bool = true) {
     baseline.acceptLocalSave(document)
     hasUserSnapshot = true
     isShowingSample = false
     if reloadError != nil { reloadError = nil }
     apply(document)
+    saveApprovalNotice = receiptsConfirmed ? nil : "Saved. Some script approvals need review."
   }
 
   func selectConfiguration(_ id: String) {
@@ -364,6 +350,7 @@ extension EditorConfiguration {
 
   private func apply(_ document: ConfigurationDocument) {
     if self.document?.source == document.source { return }
+    saveApprovalNotice = nil
     hasEditableSnapshot = (location?.isDefault == true || location?.allowsPrivateEditing == true) &&
       ConfigurationWriter.isEditable(document)
     effectiveKeyboardShortcutIDs = Set(document.file?.keyboardActivations().map(\.workflowID) ?? [])

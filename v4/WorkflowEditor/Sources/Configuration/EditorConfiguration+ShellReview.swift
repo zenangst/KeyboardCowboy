@@ -25,6 +25,10 @@ extension EditorConfiguration {
   }
 
   struct ShellReviewDraft: Identifiable {
+    enum ApprovalState: Equatable {
+      case notApproved, revisionOnly, followsEditorEdits, staleOptIn
+    }
+
     let id = UUID()
     let revision: RenameDraft
     let detailRevision: Int
@@ -32,12 +36,35 @@ extension EditorConfiguration {
     let name: String
     let review: InlineShellApproval.Review
     let keyboardReview: InlineShellApproval.Review?
+    let keyboardRevocationReview: InlineShellApproval.Review
     let isManuallyApproved: Bool
     let isKeyboardApproved: Bool
+    let manualFollowsEditorEdits: Bool
+    let keyboardFollowsEditorEdits: Bool
+    let manualApplicationRule: ConfigurationFile.GroupApplicationRule?
+    let manualRouteAvailable: Bool
+    let keyboardRouteAvailable: Bool
     let hasNarrowerKeyboardApproval: Bool
     let keyboardRevocationPreview: InlineShellApproval.RevocationPreview?
 
     var hasManualReview: Bool { review.binding == nil }
+
+    func approvalState(keyboard: Bool) -> ApprovalState {
+      let follows = keyboard ? keyboardFollowsEditorEdits : manualFollowsEditorEdits
+      let approved = keyboard ? isKeyboardApproved || hasNarrowerKeyboardApproval : isManuallyApproved
+      if follows { return approved ? .followsEditorEdits : .staleOptIn }
+      return approved ? .revisionOnly : .notApproved
+    }
+
+    func canFollowEditorEdits(keyboard: Bool) -> Bool {
+      if keyboard {
+        guard !hasNarrowerKeyboardApproval, !keyboardFollowsEditorEdits || isKeyboardApproved,
+              let keyboardReview else { return false }
+
+        return InlineShellApproval.canFollowEditorEdits(keyboardReview)
+      }
+      return hasManualReview && InlineShellApproval.canFollowEditorEdits(review)
+    }
 
     var needsReview: Bool {
       keyboardReview != nil ? !isKeyboardApproved : !isManuallyApproved
@@ -67,49 +94,70 @@ extension EditorConfiguration {
   func shellReviewDraft(_ revision: RenameDraft, commandID: String) -> ShellReviewDraft? {
     guard !WorkflowEditorMain.isPrivateAcceptance, matches(revision), let location,
           let context = try? ShellApprovalContext(at: location),
-          let row = selectedWorkflow?.commands.first(where: { $0.id == commandID }),
+          let workflow = selectedWorkflow, let row = workflow.commands.first(where: { $0.id == commandID }),
           let reviews = CommandApprovalProbe.reviews(
             in: revision.snapshot, at: location, workflow: revision.address, commandID: commandID,
           ) else { return nil }
 
     let (review, keyboard) = reviews
+    let revocationReview = keyboard ?? InlineShellApproval.keyboardRevocationReview(review)
+    let keyboardFollows = InlineShellApproval.followsEditorEdits(revocationReview, at: location)
     let approved = keyboard.map { InlineShellApproval.isApproved($0, at: location) } ?? false
-    let narrower = !approved && keyboard?.binding?.scopedScriptPrefixes != nil &&
-      InlineShellApproval
-      .approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID] != nil
-    let impact = keyboard.flatMap {
+    let runnableKeyboard = keyboard.flatMap { _ in
+      InlineShellApproval.approvedKeyboardReviews(in: revision.snapshot, at: location)[revision.address.workflowID]
+    }
+    let keyboardAvailable = runnableKeyboard?.commandID == commandID
+    let narrower = !approved && keyboardAvailable
+    let impact = (narrower ? runnableKeyboard : keyboard).flatMap {
       InlineShellApproval.keyboardRevocationPreview($0, in: revision.snapshot, at: location)
     }
     let isManuallyApproved = review.binding == nil && InlineShellApproval.isApproved(review, at: location)
+    let manualFollows = review.binding == nil && InlineShellApproval.followsEditorEdits(review, at: location)
+    let manualAvailable = revision.snapshot.file?.requiresActivationReview == false &&
+      selectedGroup?.isEnabled == true && workflow.isEnabled && workflow.preventsManualExecution != true &&
+      row.isEnabled != false
     guard (try? ShellApprovalContext(at: location)) == context,
           (try? FileSystem.RevisionedFile.read(at: location.url)) == revision.snapshot.source else { return nil }
 
     return ShellReviewDraft(
       revision: revision, detailRevision: detailRevision, context: context,
-      name: row.editorDisplayName, review: review, keyboardReview: keyboard, isManuallyApproved: isManuallyApproved,
-      isKeyboardApproved: approved, hasNarrowerKeyboardApproval: narrower, keyboardRevocationPreview: impact,
+      name: row.editorDisplayName, review: review, keyboardReview: keyboard, keyboardRevocationReview: revocationReview,
+      isManuallyApproved: isManuallyApproved, isKeyboardApproved: approved,
+      manualFollowsEditorEdits: manualFollows, keyboardFollowsEditorEdits: keyboardFollows,
+      manualApplicationRule: selectedGroup?.applicationRule,
+      manualRouteAvailable: manualAvailable, keyboardRouteAvailable: keyboardAvailable,
+      hasNarrowerKeyboardApproval: narrower, keyboardRevocationPreview: impact,
     )
   }
 
-  func setShellApproval(_ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false) throws {
+  func setShellApproval(
+    _ approve: Bool, for draft: ShellReviewDraft, keyboard: Bool = false, followsEditorEdits: Bool = false,
+  ) throws {
     guard !WorkflowEditorMain.isPrivateAcceptance, draft.detailRevision == detailRevision, matches(draft.revision),
           let location, (try? ShellApprovalContext(at: location)) == draft.context
     else {
       throw ConfigurationWriter.SaveError.conflict
     }
-    guard let review = keyboard ? draft.keyboardReview : draft.review,
-          keyboard || review.binding == nil else { throw ShellReviewError.unconfirmedChange }
+
+    let keyboardReview = approve || !draft.keyboardFollowsEditorEdits
+      ? draft.keyboardReview : draft.keyboardRevocationReview
+    guard let review = keyboard ? keyboardReview : draft.review,
+          keyboard || draft.hasManualReview,
+          !followsEditorEdits || (approve && draft.canFollowEditorEdits(keyboard: keyboard))
+    else { throw ShellReviewError.unconfirmedChange }
 
     do {
       try InlineShellApproval.setApproval(
         approve, for: review, at: location,
         expectedStoreRevision: keyboard ? draft.context.keyboardStore : draft.context.manualStore,
+        followsEditorEdits: followsEditorEdits,
       )
     } catch FileSystem.RevisionedFile.Failure.conflict {
       throw ConfigurationWriter.SaveError.conflict
     }
     let isApproved = InlineShellApproval.isApproved(review, at: location)
-    guard isApproved == approve else { throw ShellReviewError.unconfirmedChange }
+    let follows = InlineShellApproval.followsEditorEdits(review, at: location)
+    guard isApproved == approve, follows == followsEditorEdits else { throw ShellReviewError.unconfirmedChange }
 
     detailRevision &+= 1
   }

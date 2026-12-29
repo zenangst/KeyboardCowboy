@@ -198,7 +198,7 @@ struct ShellReviewDraftTests {
     }
   }
 
-  private func withEditor(
+  func withEditor(
     active: Bool = false,
     replaceFocus: Bool = false,
     _ check: (EditorConfiguration, ConfigurationLocation, ConfigurationDocument) async throws -> Void,

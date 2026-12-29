@@ -126,22 +126,26 @@ extension KeyboardActivation {
         await runShell(id, pid, review)
       }
     } else if review.requiresPinnedKeyboardTarget {
-      enqueue(id, pid: pid) { [weak self] id, pid in
-        guard self?.frontmost() == app, !app.isTerminated, self?.shellBindingRevision?.isCurrent == true,
+      enqueue(id, pid: pid, matching: app) { [revision = shellBindingRevision] id, pid in
+        guard revision?.isCurrent == true,
               review.shortcutLayout?.isCurrent == true else { return }
 
         await runShell(id, pid, review)
       }
     } else if review.copyHandoff != nil {
-      enqueue(id, pid: pid) { [weak self] id, pid in
-        guard let self, frontmost() == app, !app.isTerminated, canPost() else { return }
+      enqueue(id, pid: pid, matching: app) { [weak self, revision = shellBindingRevision] id, pid in
+        guard revision?.isCurrent == true, self?.canPost() == true else { return }
 
         await runShell(id, pid, review)
       }
     } else if review.usesLegacyDirectShell, review.binding?.keys.count == 1 {
       enqueueDirect(id, app: app, review: review, runShell: runShell)
     } else {
-      enqueue(id, pid: pid) { id, pid in await runShell(id, pid, review) }
+      enqueue(id, pid: pid, matching: app) { [revision = shellBindingRevision, layout = originalLayout] id, pid in
+        guard revision?.isCurrent == true, layout?.isCurrent == true else { return }
+
+        await runShell(id, pid, review)
+      }
     }
   }
 
@@ -149,13 +153,15 @@ extension KeyboardActivation {
     _ id: String, app: NSRunningApplication, review: InlineShellApproval.Review, runShell: @escaping RunShell,
   ) {
     directPresses = DirectPresses(id: id, app: app)
-    enqueue(id, pid: app.processIdentifier) { [weak self] id, pid in
+    enqueue(
+      id, pid: app.processIdentifier, matching: app,
+    ) { [weak self, revision = shellBindingRevision, layout = originalLayout] id, pid in
       guard let self else { return }
 
       repeat {
         guard !Task.isCancelled, frontmost() == app, !app.isTerminated,
-              !secureInput(), checkPermissions(), shellBindingRevision?.isCurrent == true,
-              originalLayout?.isCurrent == true, canRunShell?() == true else { return }
+              !secureInput(), checkPermissions(), revision?.isCurrent == true,
+              layout?.isCurrent == true, canRunShell?() == true else { return }
 
         await runShell(id, pid, review)
         guard !Task.isCancelled, let queued = directPresses?.queued, queued > 0 else { return }

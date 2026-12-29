@@ -6,6 +6,31 @@ import InputSourceSystem
 import SwiftUI
 
 extension DetailSplit.CommandsSection {
+  enum EditorPlacement: Equatable {
+    case stale, command(String), newCommand, none
+
+    static func resolve(commandID: String?, hasDraft: Bool, isStale: Bool) -> Self {
+      guard hasDraft else { return .none }
+
+      if isStale { return .stale }
+      guard let commandID else { return .newCommand }
+
+      return .command(commandID)
+    }
+  }
+
+  func editButton(for row: ConfigurationDocument.CommandRow, action: @escaping () -> Void) -> some View {
+    let address = configuration.workflowAddress
+    return Button("Edit…") {
+      guard configuration.workflowAddress == address, configuration.canStartCommandDraft(for: row) else { return }
+
+      action()
+    }
+    .accessibilityLabel("Edit \(row.editorDisplayName)")
+    .focused($keyboardFocus, equals: .edit(row.id))
+    .disabled(draft != nil || isSaving)
+  }
+
   func editor(_ draft: Draft, command: ConfigurationDocument.CommandRow? = nil, isStale: Bool) -> some View {
     VStack {
       HStack {
@@ -17,7 +42,7 @@ extension DetailSplit.CommandsSection {
       }
       if isStale {
         Text("Stale command draft").font(.subheadline.weight(.medium))
-        Text("The configuration changed on disk. Your draft has been kept.")
+        Text("The saved configuration or script approvals changed. Your draft has been kept.")
           .foregroundStyle(.secondary)
         if configuration.canRenameWorkflow, configuration.workflowAddress == draft.revision.address {
           Button("Reload Current Revision") { reload(draft) }

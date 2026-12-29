@@ -16,6 +16,8 @@ public struct ConfigurationFile: Codable, Sendable {
   public internal(set) var schemaVersion: Int
   public var configurations: [ConfigurationDocument.Configuration]
   public var requiresActivationReview: Bool
+  /// Prevents an Editor publication from recreating an earlier byte-bound receipt revision.
+  var inlineShellPublication: UUID?
   /// The old remap file stays intact; its activator now belongs to workflow groups.
   public private(set) var migratedLayerSource: UInt16?
 

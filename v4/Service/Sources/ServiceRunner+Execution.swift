@@ -328,6 +328,7 @@ extension ServiceRunner {
       let source = references.contains(where: \.usesAccessibility) ? app.map(RunState.Target.init(application:)) : nil
       state.contextVariables = try await captureContext(references, app)
       if let source, !source.matches(frontmostApplication()) { return false }
+      state.shellContextTarget = source
       for step in steps {
         guard case .literalInlineShell = step.payload else { continue }
         guard step.payload.contextReferences.allSatisfy({ state.contextVariables[$0.rawValue]?.isEmpty == false })
@@ -341,7 +342,7 @@ extension ServiceRunner {
       return false
     }
     if !references.isEmpty {
-      for approval in plan.inlineShellApprovals { _ = try approval.approvedSource() }
+      for approval in plan.inlineShellApprovals { _ = try approval.authorizedSource() }
     }
     return true
   }

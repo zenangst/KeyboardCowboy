@@ -85,6 +85,8 @@ extension ServiceRunner {
     var originalFrontmostApplication: NSRunningApplication?
     var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
+    var shellContextTarget: Target?
+    var shellResultApproval: ApprovedInlineShell?
     var commandOutput: String?
     var applyLegacyUserMode: (@MainActor @Sendable (
       LegacyUserModeState.Action, LegacyUserModeState.Key,

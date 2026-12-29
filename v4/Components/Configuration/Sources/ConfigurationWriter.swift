@@ -15,8 +15,9 @@ public enum ConfigurationWriter {
   }
 
   public struct Edit: Sendable {
-    fileprivate let source: Data?
+    let source: Data?
     public let document: ConfigurationDocument
+    fileprivate var allowsReceiptRebinding = true
   }
 
   public enum SaveError: LocalizedError, Equatable {
@@ -161,7 +162,9 @@ public enum ConfigurationWriter {
     )
     else { throw SaveError.unsupportedSource }
 
-    return try Edit(source: snapshot.source, document: ConfigurationReader.parse(approved))
+    return try Edit(
+      source: snapshot.source, document: ConfigurationReader.parse(approved), allowsReceiptRebinding: false,
+    )
   }
 
   @concurrent public static func prepareEdit(
@@ -181,7 +184,11 @@ public enum ConfigurationWriter {
       }
       return Edit(source: snapshot.source, document: snapshot)
     }
-    return try Edit(source: snapshot.source, document: ConfigurationReader.parse(bytes))
+    let removesActivationGate = snapshot.file?.requiresActivationReview == true && !file.requiresActivationReview
+    return try Edit(
+      source: snapshot.source, document: ConfigurationReader.parse(bytes),
+      allowsReceiptRebinding: !removesActivationGate,
+    )
   }
 
   public static func isEditable(_ snapshot: ConfigurationDocument) -> Bool {
@@ -210,6 +217,10 @@ public enum ConfigurationWriter {
 
   /// Compare the original bytes (or expected absence) inside the coordinated write.
   public static func save(_ edit: Edit, at location: ConfigurationLocation) throws {
+    try save(edit, at: location, checking: [:])
+  }
+
+  static func save(_ edit: Edit, at location: ConfigurationLocation, checking revisions: [URL: Data?]) throws {
     #if PRIVATE_ACCEPTANCE
     guard location.allowsPrivateEditing, edit.source != nil,
           edit.document.file?.schemaVersion == ConfigurationFile.nativeVersion,
@@ -220,8 +231,16 @@ public enum ConfigurationWriter {
 
     #endif
 
+    let checkedRevisions = try revisions.isEmpty && !edit.canRebindReceipts && location.isDefault
+      ? activationStoreRevisions(at: location) : revisions
     do {
-      try FileSystem.RevisionedFile.save(edit.document.source, replacing: edit.source, at: location.url)
+      if checkedRevisions.isEmpty {
+        try FileSystem.RevisionedFile.save(edit.document.source, replacing: edit.source, at: location.url)
+      } else {
+        try FileSystem.RevisionedFile.save(
+          edit.document.source, replacing: edit.source, at: editorCheckedURL(location.url), checking: checkedRevisions,
+        )
+      }
     } catch let error as FileSystem.RevisionedFile.Failure {
       switch error {
       case .conflict: throw SaveError.conflict
@@ -229,6 +248,35 @@ public enum ConfigurationWriter {
       case .coordinationFailed: throw SaveError.coordinationFailed
       }
     }
+  }
+
+  private static func activationStoreRevisions(at location: ConfigurationLocation) throws -> [URL: Data?] {
+    let manual = try InlineShellApproval.EditorStore(
+      at: InlineShellApproval.manualApprovalURL(at: location), read: true,
+    )
+    let keyboard = try InlineShellApproval.EditorStore(
+      at: InlineShellApproval.keyboardApprovalURL(at: location), read: true,
+    )
+    // A raw activation edit can recreate exact bytes from before activation was withheld.
+    guard !manual.hasDurableEntries, !keyboard.hasDurableEntries else { throw SaveError.conflict }
+
+    return [editorCheckedURL(manual.url): manual.revision, editorCheckedURL(keyboard.url): keyboard.revision]
+  }
+
+  // Foundation's temporary directory can use the system /var alias. Never resolve workflow-owned symlinks.
+  static func editorCheckedURL(_ url: URL) -> URL {
+    let path = url.path
+    guard path.hasPrefix("/var/"),
+          (try? FileManager.default.destinationOfSymbolicLink(atPath: "/var")) == "private/var" else { return url }
+
+    return URL(filePath: "/private" + path)
+  }
+}
+
+extension ConfigurationWriter.Edit {
+  var canRebindReceipts: Bool { allowsReceiptRebinding }
+  func replacingDocument(with document: ConfigurationDocument) -> Self {
+    Self(source: source, document: document, allowsReceiptRebinding: allowsReceiptRebinding)
   }
 }
 
