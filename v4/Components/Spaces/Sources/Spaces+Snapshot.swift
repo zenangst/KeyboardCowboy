@@ -88,7 +88,6 @@ public extension Spaces {
   }
 
   /// Unnumbered Space IDs, or nil when membership is unavailable on this OS.
-  @MainActor
   static func windowSpaceIDs(_ window: CGWindowID) -> [UInt64]? {
     typealias Connection = @convention(c) () -> Int32
     typealias ReadMembership = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?

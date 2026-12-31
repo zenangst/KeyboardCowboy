@@ -95,6 +95,20 @@ enum ApplicationSpaceOpen {
     }
   }
 
+  private struct WindowSelection {
+    let target: WindowFocusTarget?
+    var local: WindowFocusTarget.LocalWindow?
+    var space: Spaces.Snapshot?
+
+    @MainActor func spaceIsCurrent() -> Bool {
+      guard let space else { return true }
+      guard let current = Spaces.snapshot() else { return false }
+
+      return current.displayID == space.displayID && current.currentID == space.currentID &&
+        current.orderedIDs == space.orderedIDs
+    }
+  }
+
   private static let log = Logger(subsystem: "com.zenangst.keyboardcowboy.v4", category: "ApplicationSpaceOpen")
 
   /// A fallback is safe only when focus was not submitted at all.
@@ -119,27 +133,37 @@ enum ApplicationSpaceOpen {
   static func focusExistingWindowOutcome(
     bundleID: String, from source: NSRunningApplication?, using spaces: Spaces.Navigator,
     history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
-    allowRestoredFrontmost: Bool = false,
+    standaloneOpen: Bool = false,
     validate: (NSRunningApplication) -> Bool = { _ in true },
   ) async throws -> FocusOutcome {
     guard Spaces.canPostSwipe else { return .notAttempted }
 
     // A drag can switch Spaces using synthetic key downs; it never gets the relaxed focus policy.
-    let input = allowRestoredFrontmost && source != nil &&
+    let input = standaloneOpen && source != nil &&
       !CGEventSource.buttonState(.combinedSessionState, button: .left) ? PhysicalDowns() : nil
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
     guard apps.count <= 1 else { return .unconfirmed }
     guard let app = apps.first, !app.isHidden else { return .notAttempted }
     guard let pinned = PinnedApplication(app), validate(app) else { return .unconfirmed }
 
-    var target = history.lastWindow(in: app)
-    if target == nil { target = try? await WindowFocusTarget.preferred(in: app, using: accessibility) }
+    let selection = try await selectWindow(
+      in: app, history: history, accessibility: accessibility, preferCurrentSpace: standaloneOpen,
+    )
+    let target = selection.target
     try Task.checkCancellation()
     guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden,
-          validate(app) else { return .unconfirmed }
+          validate(app), selection.spaceIsCurrent() else { return .unconfirmed }
 
+    if let local = selection.local {
+      return try await focus(
+        local.target, in: pinned, using: accessibility, validate: validate,
+        landing: watchFocus(from: source, in: pinned, input: input), local: local, validateLanding: {
+          selection.spaceIsCurrent() && pinned.isCurrent() && validate(app)
+        },
+      )
+    }
     if target?.exists(onScreenOnly: true) != true {
-      guard let start = Spaces.snapshot(),
+      guard let start = selection.space ?? Spaces.snapshot(),
             let destination = destination(for: target, app: pinned, on: start),
             destination != start.currentID else { return .notAttempted }
       guard pinned.isCurrent(), validate(app), input.map({ $0 == PhysicalDowns() }) ?? true,
@@ -152,13 +176,7 @@ enum ApplicationSpaceOpen {
           { startInput == PhysicalDowns() }
         },
         focus: { frontmost in
-          let landing = input.flatMap { startInput in
-            frontmost.map { frontmost in
-              LandedFocus(frontmost: frontmost, target: app, isCurrent: {
-                startInput == PhysicalDowns() && pinned.isCurrent()
-              })
-            }
-          }
+          let landing = watchFocus(from: frontmost, in: pinned, input: input)
           log.info("Reached application window's Space before activation.")
           return try await focus(
             target, in: pinned, using: accessibility, validate: validate, landing: landing, validateLanding: {
@@ -173,6 +191,37 @@ enum ApplicationSpaceOpen {
     }
 
     return try await focus(target, in: pinned, using: accessibility, validate: validate)
+  }
+
+  private static func selectWindow(
+    in app: NSRunningApplication, history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
+    preferCurrentSpace: Bool,
+  ) async throws -> WindowSelection {
+    let space = preferCurrentSpace ? Spaces.snapshot() : nil
+    if let space, let local = try await WindowFocusTarget.preferredLocal(
+      in: app, on: space, recent: history.recentWindows(in: app), using: accessibility,
+    ) {
+      return .init(target: local.target, local: local, space: space)
+    }
+
+    var target = history.lastWindow(in: app)
+    if target == nil { target = try? await WindowFocusTarget.preferred(in: app, using: accessibility) }
+    if let space, let target, Spaces.windowSpaceIDs(target.id)?.contains(space.currentID) == true {
+      // The local eligibility check already rejected this window; leave ordinary Open fallback intact.
+      return .init(target: nil, space: space)
+    }
+
+    return .init(target: target, space: space)
+  }
+
+  private static func watchFocus(
+    from frontmost: NSRunningApplication?, in pinned: PinnedApplication, input: PhysicalDowns?,
+  ) -> LandedFocus? {
+    guard let frontmost, let input else { return nil }
+
+    return LandedFocus(frontmost: frontmost, target: pinned.application, isCurrent: {
+      input == PhysicalDowns() && pinned.isCurrent()
+    })
   }
 
   static func focusAfterReveal(
@@ -191,7 +240,7 @@ enum ApplicationSpaceOpen {
   private static func focus(
     _ target: WindowFocusTarget?, in pinned: PinnedApplication, using accessibility: AccessibilitySystem.Client,
     validate: (NSRunningApplication) -> Bool,
-    landing: LandedFocus? = nil, validateLanding: () -> Bool = { true },
+    landing: LandedFocus? = nil, local: WindowFocusTarget.LocalWindow? = nil, validateLanding: () -> Bool = { true },
   ) async throws -> FocusOutcome {
     // With no trusted AX window ID, let the app choose its window after landing.
     guard let target else { return .notAttempted }
@@ -206,7 +255,9 @@ enum ApplicationSpaceOpen {
     defer {
       if let observation { NSWorkspace.shared.notificationCenter.removeObserver(observation) }
     }
-    guard try await target.focus(using: accessibility, landing: landing, validateLanding: validateLanding),
+    guard try await target.focus(
+            using: accessibility, landing: landing, local: local, validateLanding: validateLanding,
+          ),
           pinned.isCurrent(),
           validate(pinned.application) else { return .unconfirmed }
 

@@ -4,6 +4,26 @@ import OSLog
 import Spaces
 
 struct WindowFocusTarget: Equatable, Sendable {
+  struct LocalWindow: Sendable {
+    let target: WindowFocusTarget
+    let spaceID: UInt64
+    let identity: AccessibilitySystem.Session.WindowIdentity
+
+    func matches(_ id: CGWindowID, window: AccessibilitySystem.Element, in session: AccessibilitySystem.Session)
+      throws -> Bool {
+      guard id == target.id, try session.matchesWindow(identity, window),
+            try Self.isEligible(window, in: session) else { return false }
+
+      return Spaces.windowSpaceIDs(id) == [spaceID]
+    }
+
+    static func isEligible(_ window: AccessibilitySystem.Element, in session: AccessibilitySystem.Session) throws
+      -> Bool {
+      try session.read(.subrole, of: window) == kAXStandardWindowSubrole &&
+        session.read(.minimized, of: window) == false
+    }
+  }
+
   let id: CGWindowID
   let pid: pid_t
   let launchDate: Date?
@@ -51,10 +71,70 @@ struct WindowFocusTarget: Equatable, Sendable {
       return nil
     }
   }
+}
 
+extension WindowFocusTarget {
+  @MainActor
+  static func preferredLocal(
+    in app: NSRunningApplication, on space: Spaces.Snapshot, recent: [WindowFocusTarget],
+    using accessibility: AccessibilitySystem.Client,
+  ) async throws -> LocalWindow? {
+    let pid = app.processIdentifier
+    guard pid != getpid(), !app.isTerminated else { return nil }
+
+    let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] ?? []
+    let ordered = localWindowIDs(in: rows, pid: pid, spaceID: space.currentID, membership: Spaces.windowSpaceIDs)
+    guard !ordered.isEmpty else { return nil }
+
+    let preferences = recent.map(\.id)
+    let spaceID = space.currentID
+    return try await accessibility.withApplication(processIdentifier: pid) { session in
+      let windows = try session.windows()
+      let candidates = try session.windowIDCandidates(for: windows)
+      let localIDs = Set(ordered)
+      var byID: [CGWindowID: AccessibilitySystem.Element] = [:]
+      var ambiguous: Set<CGWindowID> = []
+      for (window, candidate) in zip(windows, candidates) {
+        guard let id = candidate, localIDs.contains(id) else { continue }
+
+        if byID.updateValue(window, forKey: id) != nil { ambiguous.insert(id) }
+      }
+      guard let id = preferredLocalID(frontToBack: ordered, recent: preferences, isEligible: { id in
+        guard !ambiguous.contains(id), let window = byID[id] else { return false }
+
+        return (try? LocalWindow.isEligible(window, in: session)) == true
+      }), let window = byID[id] else { return nil }
+
+      return LocalWindow(target: Self(id: id, app: app), spaceID: spaceID, identity: try session.windowIdentity(window))
+    }
+  }
+
+  static func preferredLocalID(
+    frontToBack: [CGWindowID], recent: [CGWindowID], isEligible: (CGWindowID) -> Bool,
+  ) -> CGWindowID? {
+    let local = Set(frontToBack)
+    return recent.first { local.contains($0) && isEligible($0) } ?? frontToBack.first(where: isEligible)
+  }
+
+  static func localWindowIDs(
+    in rows: [[String: Any]], pid: pid_t, spaceID: UInt64, membership: (CGWindowID) -> [UInt64]?,
+  ) -> [CGWindowID] {
+    rows.compactMap { row in
+      guard row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowLayer as String] as? Int == 0,
+            let id = row[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
+            let alpha = row[kCGWindowAlpha as String] as? Double, alpha > 0, membership(id) == [spaceID]
+      else { return nil }
+
+      return id
+    }
+  }
+}
+
+extension WindowFocusTarget {
   @MainActor
   static func focused(
-    in app: NSRunningApplication?, using accessibility: AccessibilitySystem.Client,
+    in app: NSRunningApplication?, using accessibility: AccessibilitySystem.Client, local: LocalWindow? = nil,
   ) async throws -> Self? {
     guard let app, app.processIdentifier != getpid(), !app.isTerminated,
           NSWorkspace.shared.frontmostApplication == app else { return nil }
@@ -62,9 +142,11 @@ struct WindowFocusTarget: Equatable, Sendable {
     let pid = app.processIdentifier
     let id = try await accessibility.withApplication(processIdentifier: pid) { session -> CGWindowID? in
       guard let window = try session.focusedWindow(),
-            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue else { return nil }
+            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue,
+            let id = try session.windowIDCandidate(for: window),
+            try local?.matches(id, window: window, in: session) ?? true else { return nil }
 
-      return try session.windowIDCandidate(for: window)
+      return id
     }
     guard let id, NSWorkspace.shared.frontmostApplication == app else { return nil }
 
@@ -199,22 +281,25 @@ struct WindowFocusTarget: Equatable, Sendable {
   @MainActor
   func focus(
     using accessibility: AccessibilitySystem.Client, landing: ApplicationSpaceOpen.LandedFocus? = nil,
+    local: LocalWindow? = nil,
     validateLanding: () -> Bool = { true },
   ) async throws -> Bool {
     func landingIsCurrent() -> Bool {
-      landing.map { validateLanding() && $0.allowsFocus(from: NSWorkspace.shared.frontmostApplication) } ?? true
+      guard landing != nil || local != nil else { return true }
+
+      return validateLanding() && (landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) ?? true)
     }
 
     guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
           matches(app), !app.isHidden,
           let frontmost = NSWorkspace.shared.frontmostApplication, landingIsCurrent() else { return false }
 
-    if frontmost == app, try await Self.focused(in: app, using: accessibility) == self {
+    if frontmost == app, try await Self.focused(in: app, using: accessibility, local: local) == self {
       return landingIsCurrent()
     }
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
-      try raiseForFocus(in: app, from: frontmost, session: session, landing: landing)
+      try raiseForFocus(in: app, from: frontmost, session: session, landing: landing, local: local)
     }
     guard raised, landingIsCurrent() else { return false }
 
@@ -224,7 +309,7 @@ struct WindowFocusTarget: Equatable, Sendable {
             app.activate(from: frontmost) else { return false }
     }
     for _ in 0 ..< 15 {
-      if try await Self.focused(in: app, using: accessibility) == self {
+      if try await Self.focused(in: app, using: accessibility, local: local) == self {
         return landingIsCurrent()
       }
       if landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) == false { return false }
@@ -235,7 +320,7 @@ struct WindowFocusTarget: Equatable, Sendable {
 
   private func raiseForFocus(
     in app: NSRunningApplication, from frontmost: NSRunningApplication, session: AccessibilitySystem.Session,
-    landing: ApplicationSpaceOpen.LandedFocus?,
+    landing: ApplicationSpaceOpen.LandedFocus?, local: LocalWindow?,
   ) throws -> Bool {
     let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
       let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: id) != nil }
@@ -248,6 +333,7 @@ struct WindowFocusTarget: Equatable, Sendable {
       return window
     }
     guard let window = candidate, matches(app), !app.isHidden,
+          try local?.matches(id, window: window, in: session) ?? true,
           exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost,
           landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication, submittingRaise: true) ?? true
     else { return false }
