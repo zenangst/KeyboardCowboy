@@ -98,6 +98,10 @@ extension ServiceRunner {
       originalFrontmostApplication: originalFrontmostApplication,
       keystrokeDelivery: keystrokeDelivery(),
     )
+    switch origin {
+    case .applicationTrigger: break
+    case .manual, .keyboardTrigger: state.standaloneApplicationOpen = steps.isStandaloneApplicationOpen
+    }
     // v3's concurrent lane awaits each menu but a missing item does not stop the next lookup.
     state.concurrentHandoff = lane == .concurrent && guardedPlayback
     state.activationIsCurrent = savedRun?.activationIsCurrent

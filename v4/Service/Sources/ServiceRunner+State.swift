@@ -83,6 +83,7 @@ extension ServiceRunner {
     var textSearch: ServiceRunGate.Search?
     var matchedWindowID: CGWindowID?
     var originalFrontmostApplication: NSRunningApplication?
+    var standaloneApplicationOpen = false
     var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
     var shellContextTarget: Target?

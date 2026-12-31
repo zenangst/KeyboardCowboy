@@ -197,40 +197,62 @@ struct WindowFocusTarget: Equatable, Sendable {
   }
 
   @MainActor
-  func focus(using accessibility: AccessibilitySystem.Client) async throws -> Bool {
+  func focus(
+    using accessibility: AccessibilitySystem.Client, landing: ApplicationSpaceOpen.LandedFocus? = nil,
+    validateLanding: () -> Bool = { true },
+  ) async throws -> Bool {
+    func landingIsCurrent() -> Bool {
+      landing.map { validateLanding() && $0.allowsFocus(from: NSWorkspace.shared.frontmostApplication) } ?? true
+    }
+
     guard exists(onScreenOnly: true), let app = NSRunningApplication(processIdentifier: pid),
           matches(app), !app.isHidden,
-          let frontmost = NSWorkspace.shared.frontmostApplication else { return false }
+          let frontmost = NSWorkspace.shared.frontmostApplication, landingIsCurrent() else { return false }
 
-    if frontmost == app, try await Self.focused(in: app, using: accessibility) == self { return true }
+    if frontmost == app, try await Self.focused(in: app, using: accessibility) == self {
+      return landingIsCurrent()
+    }
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
-      let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
-        let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: id) != nil }
-        incomplete = matches.isEmpty
-        guard matches.count == 1, let window = matches.first,
-              try session.processIdentifier(of: window) == pid,
-              try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue
-        else { return nil }
-
-        return window
-      }
-      guard let window = candidate, matches(app), !app.isHidden,
-            exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost
-      else { return false }
-
-      try session.perform(.raise, on: window)
-      return true
+      try raiseForFocus(in: app, from: frontmost, session: session, landing: landing)
     }
-    guard raised else { return false }
+    guard raised, landingIsCurrent() else { return false }
 
     if NSWorkspace.shared.frontmostApplication != app {
-      guard NSWorkspace.shared.frontmostApplication == frontmost, app.activate(from: frontmost) else { return false }
+      guard NSWorkspace.shared.frontmostApplication == frontmost,
+            landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) ?? true,
+            app.activate(from: frontmost) else { return false }
     }
     for _ in 0 ..< 15 {
-      if try await Self.focused(in: app, using: accessibility) == self { return true }
+      if try await Self.focused(in: app, using: accessibility) == self {
+        return landingIsCurrent()
+      }
+      if landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) == false { return false }
       try await Task.sleep(for: .milliseconds(20))
     }
     return false
+  }
+
+  private func raiseForFocus(
+    in app: NSRunningApplication, from frontmost: NSRunningApplication, session: AccessibilitySystem.Session,
+    landing: ApplicationSpaceOpen.LandedFocus?,
+  ) throws -> Bool {
+    let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
+      let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: id) != nil }
+      incomplete = matches.isEmpty
+      guard matches.count == 1, let window = matches.first,
+            try session.processIdentifier(of: window) == pid,
+            try session.read(.subrole, of: window) != NSAccessibility.Subrole.systemDialog.rawValue
+      else { return nil }
+
+      return window
+    }
+    guard let window = candidate, matches(app), !app.isHidden,
+          exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost,
+          landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication, submittingRaise: true) ?? true
+    else { return false }
+
+    try session.perform(.raise, on: window)
+    return true
   }
 }

@@ -75,12 +75,12 @@ public extension Spaces {
     }
 
     /// Reveals a specific Space without changing the independent Space Back history.
-    public func reveal(_ destination: UInt64, from start: Snapshot) async throws -> Bool {
+    public func reveal(_ destination: UInt64, from start: Snapshot, allowDrag: Bool = true) async throws -> Bool {
       guard !moving else { throw Failure.busy }
       guard let fresh = freshSnapshot(matching: start) else { return false }
       guard destination != fresh.currentID else { return true }
 
-      return try await jump(from: fresh, to: destination, recordsHistory: false)
+      return try await jump(from: fresh, to: destination, recordsHistory: false, allowDrag: allowDrag)
     }
 
     public enum DragMode: Sendable { case dock, titleBar, gesture }
@@ -135,7 +135,8 @@ public extension Spaces {
     }
 
     private func jump(
-      from start: Snapshot, to destination: UInt64, recordsHistory: Bool, onSwipePosted: () -> Void = {},
+      from start: Snapshot, to destination: UInt64, recordsHistory: Bool, allowDrag: Bool = true,
+      onSwipePosted: () -> Void = {},
     ) async throws -> Bool {
       guard permissionEffect() else { throw Failure.permissionRequired }
 
@@ -147,6 +148,8 @@ public extension Spaces {
         onSwipePosted()
         end = try await jumpEffect(start, destination)
       } else if Self.isDragging {
+        guard allowDrag else { throw Failure.dragMouseBusy }
+
         end = try await jumpDuringDrag(from: start, to: destination)
       } else {
         guard let swipe = Spaces.prepareJump(from: start, toSpace: destination, travel: .commit) else {

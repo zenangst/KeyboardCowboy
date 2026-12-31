@@ -224,8 +224,11 @@ extension ServiceRunner.Dispatcher {
 
       return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
         bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus,
-        accessibility: accessibility,
-        validate: { _ in ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) },
+        accessibility: accessibility, allowRestoredFrontmost: state.standaloneApplicationOpen,
+        validate: { _ in
+          (!state.standaloneApplicationOpen || (try? state.validateRun()) != nil) &&
+            ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL)
+        },
       )
     }, fallbackAuthorized: command.action == .open, fallback: {
       try state.validateRun()
@@ -274,7 +277,8 @@ extension ServiceRunner.Dispatcher {
 
       return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
         bundleID: id, from: input.frontmost, using: spaces,
-        history: previousWindowFocus, accessibility: accessibility, validate: { app in
+        history: previousWindowFocus, accessibility: accessibility,
+        allowRestoredFrontmost: state.standaloneApplicationOpen, validate: { app in
           (try? state.validateRun()) != nil &&
             modeHost.matchesSavedOpenFocus(app, expected: expected, command: command, pin: pin)
         },
@@ -345,7 +349,8 @@ extension ServiceRunner.Dispatcher {
       changed = try await ApplicationSpaceOpen.perform(focus: {
         try await ApplicationSpaceOpen.focusExistingWindowOutcome(
           bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus,
-          accessibility: accessibility, validate: { _ in (try? validateOpen()) != nil },
+          accessibility: accessibility, allowRestoredFrontmost: state.standaloneApplicationOpen,
+          validate: { _ in (try? validateOpen()) != nil },
         )
       }, fallbackAuthorized: true, fallback: {
         try validateOpen()

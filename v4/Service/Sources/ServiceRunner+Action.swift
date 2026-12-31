@@ -186,6 +186,17 @@ extension ServiceRunner {
 }
 
 extension Array<WorkflowRuntime.Step<ServiceRunner.Action>> {
+  var isStandaloneApplicationOpen: Bool {
+    guard count == 1 else { return false }
+
+    switch self[0].payload {
+    case let .originalApplicationOpen(command, _), let .savedApplicationOpen(command, _):
+      return command.action == .open
+    case .application(.open, _, _): return true
+    default: return false
+    }
+  }
+
   var isPopupTextChain: Bool {
     guard count == 2, case let .uiElement(popup) = self[0].payload,
           case let .uiElement(text) = self[1].payload else { return false }
