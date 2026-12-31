@@ -1,3 +1,4 @@
+import AppKit
 import Commands
 @testable import Configuration
 import Foundation
@@ -10,6 +11,56 @@ struct SavedApplicationDispatchTests {
   private static let identifier = "com.apple.Notes"
   private static let savedPath = "/System/Applications/Notes.app"
   private static let otherPath = "/Fixtures/Notes.app"
+
+  @Test(
+    .enabled(if: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").count == 1),
+    arguments: [false, true],
+  )
+  func `saved open accepts the running Finder process`(pathless: Bool) async throws {
+    let id = "com.apple.finder"
+    let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+    let path = try #require(finder.bundleURL).path
+    let command = Command.Application(id: "open", application: .init(
+      bundleIdentifier: id, bundleName: "Finder", path: pathless ? "" : path,
+    ), modifiers: [.background])
+    var opened: [String] = []
+    let runner = ServiceRunner(frontmostApplication: { nil }, openSavedApplication: {
+      opened.append($0.application.path)
+      return true
+    }, openEditor: { Issue.record("Unexpected Editor launch") })
+    defer { runner.stop() }
+    try runner.loadConfiguration(document(command))
+
+    #expect(try await runner.run("saved") == .succeeded)
+    #expect(opened == [path])
+  }
+
+  @Test(.enabled(if: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").count == 1))
+  func `saved Open verifies live Finder for focus against the registered executable`() throws {
+    let id = "com.apple.finder"
+    let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: id).first)
+    let wrapper = try #require(finder.bundleURL)
+    let application = Command.Application(id: "open", application: .init(
+      bundleIdentifier: id, bundleName: "Finder", path: wrapper.path,
+    ), modifiers: [.switchSpace])
+    var host = ModeLaunchHost.native()
+    let running = try #require(host.runningForSavedOpen([id]))
+    let process = try #require(running.first)
+    #expect(running.count == 1)
+    let pinnedFinder = try #require(ApplicationSpaceOpen.PinnedApplication(finder))
+    #expect(pinnedFinder.isCurrent())
+    #expect(host.matchesSavedOpenFocus(finder, expected: process, command: application, pin: nil))
+    if finder.launchDate == nil {
+      #expect(ModeLaunchHost.process(finder) == nil)
+      #expect(host.running([id]) == nil)
+    }
+
+    host.registrations = { _ in
+      [.init(url: wrapper, info: ["CFBundleIdentifier": id],
+             executable: wrapper.appending(path: "Contents/MacOS/DifferentExecutable"))]
+    }
+    #expect(!host.matchesSavedOpenFocus(finder, expected: process, command: application, pin: nil))
+  }
 
   @Test(arguments: [
     "stable", "other URL", "other executable", "duplicate", "late duplicate", "invalid executable",

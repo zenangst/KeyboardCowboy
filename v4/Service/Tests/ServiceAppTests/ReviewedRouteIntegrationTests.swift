@@ -74,7 +74,7 @@ struct ReviewedRouteIntegrationTests {
       activeModeID: nil,
       shellLocation: location,
       canRunShell: { true },
-      runShell: { id, pid, token in
+      runShell: { id, pid, token, _ in
         do { #expect(try await runner.run(
           id,
           origin: .keyboardTrigger(processIdentifier: pid),

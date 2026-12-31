@@ -80,8 +80,8 @@ extension ServiceRunner {
   private func allowsApplicationDestination(
     _ row: ConfigurationDocument.CommandRow, schemaVersion: Int,
   ) -> Bool {
-    if schemaVersion == ConfigurationFile.currentVersion, case let .application(command) = row.content,
-       command.action == .open, command.application.path.isEmpty {
+    let isCurrentSchema = schemaVersion == ConfigurationFile.currentVersion
+    if isCurrentSchema, case let .application(app) = row.content, app.action == .open, app.application.path.isEmpty {
       // A schema-1 ID-only Open is checked and pinned when its execution step is built.
       return true
     }
@@ -183,8 +183,7 @@ extension ServiceRunner {
     let fromOriginalBinding = plan.fromOriginalBinding
     let isReplay = plan.isReplay
     let fromEditor = plan.fromEditor
-    guard case let .keyboardTrigger(pid) = origin, !fromOriginalBinding || review.binding?.applicationScript != nil,
-          !fromEditor, !isReplay,
+    guard case let .keyboardTrigger(pid) = origin, !fromEditor, !isReplay,
           let row = workflow.commands.first(where: { $0.id == review.commandID })?.id,
           review.authorizesKeyboardCommand(row, workflow: id, in: configuration),
           let app = frontmostApplication(), app.processIdentifier == pid,
@@ -197,7 +196,10 @@ extension ServiceRunner {
         plan, supported: supported, review: review, app: app, location: location,
       )
     }
-    guard supported.count == 1 else { throw .unsupportedWorkflow }
+    guard supported.count == 1,
+          !fromOriginalBinding || (plan.file.schemaVersion == ConfigurationFile.currentVersion &&
+            Self.matchesImportedExecutable(workflow, step: supported[0], review: review))
+    else { throw .unsupportedWorkflow }
 
     switch supported[0] {
     case let .shortcut(command)
@@ -221,6 +223,18 @@ extension ServiceRunner {
     default: throw .unsupportedWorkflow
     }
     return try await submit(plan, supported: supported, steps: steps, windowSteps: nil, requiredMode: nil)
+  }
+
+  static func matchesImportedExecutable(
+    _ workflow: ConfigurationDocument.Workflow, step: ConfigurationDocument.Workflow.ExecutionStep,
+    review: InlineShellApproval.Review,
+  ) -> Bool {
+    guard workflow.commands.count == 1, let marker = workflow.importedKeyboardRoute,
+          marker.keys.count == 1, let binding = review.binding,
+          case let .literalInlineShell(command, _, _) = step, command.shellExecution == .executable,
+          case let .path(path) = command.source, review.executableShellArguments == [path] else { return false }
+
+    return marker.matchesPlainClaim(of: binding)
   }
 
   private func runReviewedApplicationScript(
@@ -296,13 +310,13 @@ extension ServiceRunner {
       switch step.payload {
       case let .savedApplicationOpen(command, _) where command.application.path.isEmpty:
         guard schemaVersion == ConfigurationFile.currentVersion,
-              let pin = modeHost.applicationInventory.pinPathlessOpen(command) else { throw .unsupportedWorkflow }
+              let pin = modeHost.savedOpenInventory.pinPathlessOpen(command) else { throw .unsupportedWorkflow }
 
         return .init(metadata: step.metadata, payload: .savedApplicationOpen(command, pin: pin))
       case let .runWorkflow(id, child):
-        return .init(
+        return try .init(
           metadata: step.metadata,
-          payload: .runWorkflow(id, steps: try pinPathlessOpens(child, schemaVersion: schemaVersion)),
+          payload: .runWorkflow(id, steps: pinPathlessOpens(child, schemaVersion: schemaVersion)),
         )
       default: return step
       }

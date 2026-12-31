@@ -141,7 +141,7 @@ import Testing
       activeModeID: nil,
       shellLocation: location,
       canRunShell: { [unowned self] in canRun },
-      runShell: { [unowned self] id, pid, token in
+      runShell: { [unowned self] id, pid, token, _ in
         do { #expect(try await runner.run(
           id,
           origin: .keyboardTrigger(processIdentifier: pid),

@@ -195,7 +195,7 @@ extension KeyboardActivation {
               !review.requiresPinnedKeyboardTarget || app.launchDate != nil
         else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
       }
     } else {
       return dispatchSharedInput(id, event: event, press: press, sameTarget: sameTarget, run: run)

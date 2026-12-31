@@ -292,8 +292,11 @@ extension KeyboardActivation {
       prefix: context.incomingShell,
       isContinuation: isContinuation,
     ) {
-      if case let .run(id, app, review) = match {
+      switch match {
+      case let .run(id, app, review):
         dispatchShell(id, app: app, review: review, event: event, runShell: runShell)
+      case let .executable(press): dispatchExecutable(press, runShell: runShell)
+      case .consume: break
       }
       return finishMatch(event, false)
     }

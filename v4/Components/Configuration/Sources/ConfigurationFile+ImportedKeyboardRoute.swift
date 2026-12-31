@@ -28,6 +28,17 @@ public extension ConfigurationFile {
       (allowedBundles.isEmpty || allowedBundles.contains(bundle)) && excludedBundleIdentifiers?.contains(bundle) != true
     }
 
+    /// A saved key and scope can match a review with resolver-added precedence guards.
+    public func matchesPlainClaim(of reviewed: Self) -> Bool {
+      var plain = Self(keys: keys, bundleIdentifier: bundleIdentifier)
+      plain.additionalBundleIdentifiers = additionalBundleIdentifiers
+      plain.excludedBundleIdentifiers = excludedBundleIdentifiers
+      guard self == plain else { return false }
+
+      plain.guardedPrecedingKeys = reviewed.guardedPrecedingKeys
+      return plain == reviewed
+    }
+
     public internal(set) var excludedBundleIdentifiers: [String]?
     public internal(set) var replacement: Key?
     public internal(set) var replacementNotification: Command.Metadata?

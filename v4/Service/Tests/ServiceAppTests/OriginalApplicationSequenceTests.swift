@@ -14,9 +14,7 @@ import Testing
 struct OriginalApplicationSequenceTests {
   @Test(arguments: ["same", "changed", "repeat", "scope", "submit"])
   func `reopen and key requires the same focused window`(scenario: String) async throws {
-    let app = try #require(NSWorkspace.shared.runningApplications.first { app in
-      isInjectedKeyboardTarget(app) && app.isFinishedLaunching
-    })
+    let app = try #require(handoffApplications.first(where: isRegisteredHandoffTarget))
     let id = try #require(app.bundleIdentifier)
     let path = try #require(app.bundleURL?.path)
     let encodedData = try JSONEncoder().encode(path)
@@ -98,10 +96,8 @@ struct OriginalApplicationSequenceTests {
     modifier: String,
     prefix: String,
   ) async throws {
-    let apps = NSWorkspace.shared
-      .runningApplications
-      .filter { isInjectedKeyboardTarget($0) && $0.isFinishedLaunching }
-    let target = try #require(apps.first)
+    let apps = handoffApplications
+    let target = try #require(apps.first(where: isRegisteredHandoffTarget))
     let source = try #require(apps.first { $0 != target })
     let url = try writeApplicationSequence(target: target, prefix: prefix, modifier: modifier)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -132,6 +128,21 @@ struct OriginalApplicationSequenceTests {
       route: route,
     )
     await verifyLostHandoff(state: state, source: source, runner: runner, target: target)
+  }
+
+  private var handoffApplications: [NSRunningApplication] {
+    NSWorkspace.shared
+      .runningApplications
+      .filter { isInjectedKeyboardTarget($0) && $0.isFinishedLaunching }
+      .sorted { ($0.bundleIdentifier ?? "") < ($1.bundleIdentifier ?? "") }
+  }
+
+  private func isRegisteredHandoffTarget(_ app: NSRunningApplication) -> Bool {
+    guard let identifier = app.bundleIdentifier, let url = app.bundleURL else { return false }
+
+    return GuardedApplicationLaunch(identifier: identifier, savedURL: url, registrations: { id in
+      NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).map(GuardedApplicationLaunch.Registration.init)
+    }) != nil
   }
 
   private func writeApplicationSequence(

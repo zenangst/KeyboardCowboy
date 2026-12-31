@@ -90,6 +90,8 @@ extension KeyboardActivation {
     canRunShell = nil
     shellPress = nil
     directPresses = nil
+    importedExecutableIDs.removeAll()
+    executablePresses = nil
     previousShellKey = nil
     previousShellTarget = nil
     scopedScriptRoots.removeAll()
@@ -255,6 +257,7 @@ extension KeyboardActivation {
           self?.pending = nil
           self?.pendingReplay = false
           self?.directPresses = nil
+          self?.executablePresses = nil
           self?.runningHeldWorkflow = false
           self?.heldQueue.removeAll()
           self?.desktopPending = false

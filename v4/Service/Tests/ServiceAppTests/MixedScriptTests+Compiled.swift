@@ -212,7 +212,7 @@ extension MixedScriptTests {
       activeModeID: nil,
       shellLocation: fixture.location,
       canRunShell: { true },
-      runShell: { id, _, token in
+      runShell: { id, _, token, _ in
         do {
           #expect(try await runner.run(id, origin: origin, keyboardShell: (fixture.location, token)) == .succeeded)
         } catch { Issue.record(error) }

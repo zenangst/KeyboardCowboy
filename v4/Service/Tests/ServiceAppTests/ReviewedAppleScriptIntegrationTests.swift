@@ -269,7 +269,7 @@ extension ReviewedAppleScriptIntegrationTests {
         activeModeID: nil,
         shellLocation: location,
         allowAppleScript: approved,
-        runShell: { [self] id, pid, token in
+        runShell: { [self] id, pid, token, _ in
           do { #expect(try await runner.run(
             id,
             origin: .keyboardTrigger(processIdentifier: pid),

@@ -289,13 +289,13 @@ extension ServiceDelegate {
       shellLocation: configurationLocation,
       allowAppleScript: runner.appleScriptAllowed(),
       canRunShell: { [weak self] in self?.runner.canRunKeyboardShell == true },
-      runShell: { [weak self] id, pid, review in
+      runShell: { [weak self] id, pid, review, app in
         guard let self, let location = configurationLocation else { return }
 
         _ = try? await runner.run(
           id,
           origin: .keyboardTrigger(processIdentifier: pid),
-          keyboardShell: (location, review),
+          keyboardShell: (location, review), matchedApplication: app,
         )
       },
       pressPeek: { [weak self] command, source in

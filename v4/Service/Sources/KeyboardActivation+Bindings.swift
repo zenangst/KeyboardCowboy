@@ -49,7 +49,7 @@ extension KeyboardActivation {
     shellLocation: ConfigurationLocation? = nil,
     allowAppleScript: Bool = true,
     canRunShell: (() -> Bool)? = nil,
-    runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)? = nil,
+    runShell: RunShell? = nil,
     pressPeek: @escaping Peek.Press, releasePeek: @escaping Peek.Release,
     switchLastApp: Peek.LastApplication? = nil,
     run: @escaping @MainActor (String, pid_t) async -> Void,
@@ -74,9 +74,8 @@ extension KeyboardActivation {
       if case .repeatLastWorkflow = workflow.commands[0].content { repeatWorkflowIDs.insert(workflow.id) }
     }
     if let document, let location = shellLocation, location.isDefault, let runShell {
-      installShell(
-        document, location: location, allowAppleScript: allowAppleScript, canRunShell: canRunShell, runShell: runShell,
-      )
+      installShell(document, location: location, allowAppleScript: allowAppleScript,
+                   canRunShell: canRunShell, runShell: runShell)
     }
     let canReplay = canPost()
     let configuredSequences = file.keyboardSequenceActivations()
@@ -135,11 +134,10 @@ extension KeyboardActivation {
   }
 
   private func installShell(
-    _ document: ConfigurationDocument, location: ConfigurationLocation, allowAppleScript: Bool,
-    canRunShell: (() -> Bool)?,
-    runShell: @escaping @MainActor (String, pid_t, InlineShellApproval.Review) async -> Void,
+    _ document: ConfigurationDocument, location: ConfigurationLocation,
+    allowAppleScript: Bool, canRunShell: (() -> Bool)?, runShell: @escaping RunShell,
   ) {
-    guard let revision = ShellBindingRevision(files: [
+    guard let file = document.file, let revision = ShellBindingRevision(files: [
       location.url,
       InlineShellApproval.keyboardApprovalURL(at: location),
     ]),
@@ -153,12 +151,25 @@ extension KeyboardActivation {
       }
       if review.binding?.claimsSharedPrefix == true {
         sharedShellReviews[id] = review
-      } else if let key = review.binding?.keys.first { shellReviews[key.signature, default: []].append((id, review)) }
+      } else if let key = review.binding?.keys.first {
+        shellReviews[key.signature, default: []].append((id, review))
+        if Self.isImportedExecutable(id, review: review, file: file) { importedExecutableIDs.insert(id) }
+      }
     }
     originalLayout = layout
     shellBindingRevision = revision
     self.canRunShell = canRunShell
     self.runShell = runShell
+  }
+
+  private static func isImportedExecutable(
+    _ id: String, review: InlineShellApproval.Review, file: ConfigurationFile,
+  ) -> Bool {
+    guard file.schemaVersion == ConfigurationFile.currentVersion, review.executableShellArguments != nil,
+          let workflow = try? file.workflowForRun(id), case let .steps(steps) = file.executionSupport(for: workflow),
+          steps.count == 1 else { return false }
+
+    return ServiceRunner.matchesImportedExecutable(workflow, step: steps[0], review: review)
   }
 
   private func singleRules(_ routes: [ConfigurationFile.KeyboardActivation]) -> [KeyboardTriggers.Rule] {

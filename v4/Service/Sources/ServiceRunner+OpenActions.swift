@@ -257,7 +257,7 @@ extension ServiceRunner.Dispatcher {
       )
       command.application.metadata = app.metadata
     }
-    let inventory = modeHost.applicationInventory
+    let inventory = modeHost.savedOpenInventory
     let changed = try await ApplicationSpaceOpen.perform(focus: {
       guard command.modifiers.contains(.switchSpace), command.modifiers.isDisjoint(with: [
         .background, .hidden, .onlyIfNotRunning,
@@ -265,8 +265,9 @@ extension ServiceRunner.Dispatcher {
 
       try state.validateRun()
       let id = command.application.bundleIdentifier
-      guard let running = modeHost.running([id]), running.count <= 1,
-            inventory.matchesSavedApplication(command, pin: pin, candidate: running.first) else {
+      guard let running = modeHost.runningForSavedOpen([id]), running.count <= 1,
+            inventory.matchesSavedApplication(command, pin: pin, candidate: running.first)
+      else {
         throw ServiceRunner.RunFailure.keyboardTargetChanged
       }
       guard let expected = running.first else { return .notAttempted }
@@ -274,9 +275,8 @@ extension ServiceRunner.Dispatcher {
       return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
         bundleID: id, from: input.frontmost, using: spaces,
         history: previousWindowFocus, accessibility: accessibility, validate: { app in
-          guard (try? state.validateRun()) != nil, ModeLaunchHost.process(app) == expected else { return false }
-
-          return inventory.matchesSavedApplication(command, pin: pin, candidate: expected)
+          (try? state.validateRun()) != nil &&
+            modeHost.matchesSavedOpenFocus(app, expected: expected, command: command, pin: pin)
         },
       )
     }, fallbackAuthorized: true, fallback: {
@@ -302,7 +302,8 @@ extension ServiceRunner.Dispatcher {
     try Task.checkCancellation()
     try state.validateRun()
     guard let running = modeHost.running([id]), running.count <= 1,
-          before.matchesSavedApplication(command, candidate: running.first) else {
+          before.matchesSavedApplication(command, candidate: running.first)
+    else {
       throw ServiceRunner.RunFailure.keyboardTargetChanged
     }
 
@@ -311,7 +312,8 @@ extension ServiceRunner.Dispatcher {
     try state.validateRun()
     guard let process = receipt.process, running.first.map({ $0 == process }) ?? true,
           before.matchesSavedApplication(command, candidate: process),
-          modeHost.applicationInventory.matchesSavedApplication(command, candidate: process) else {
+          modeHost.applicationInventory.matchesSavedApplication(command, candidate: process)
+    else {
       throw ServiceRunner.RunFailure.keyboardTargetChanged
     }
 

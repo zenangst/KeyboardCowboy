@@ -13,6 +13,13 @@ extension KeyboardActivation {
   enum ShellMatch {
     case consume
     case run(String, NSRunningApplication, InlineShellApproval.Review)
+    case executable(ExecutablePress)
+  }
+
+  struct ExecutablePress {
+    let id: String
+    let target: ServiceRunner.RunState.Target
+    let review: InlineShellApproval.Review
   }
 
   static func trustedModifiers(_ physical: CGEventFlags, mapped: CGEventFlags) -> Bool {
@@ -55,6 +62,14 @@ extension KeyboardActivation {
       else { return .consume }
 
       return .run(id, app, review)
+    }
+    if let (id, review) = matches.first, importedExecutableIDs.contains(id) {
+      guard matches.count == 1, !isContinuation, isPhysicalPrefixEvent(event, app: app),
+            let route = review.binding, !blockedByPrefix(route, app: app, bundle: bundle),
+            pending == nil ? canRunShell?() == true : executablePresses != nil else { return nil }
+
+      leader.own(keyCode: signature.keyCode, keyboardType: physical.keyboardType, sourcePID: 0)
+      return .executable(.init(id: id, target: .init(application: app), review: review))
     }
     return shellPress(matches, app: app, bundle: bundle, signature: signature, physical: physical)
   }
@@ -106,7 +121,38 @@ extension KeyboardActivation {
     return false
   }
 
-  typealias RunShell = @MainActor (String, pid_t, InlineShellApproval.Review) async -> Void
+  typealias RunShell = @MainActor (
+    String, pid_t, InlineShellApproval.Review, NSRunningApplication?,
+  ) async -> Void
+
+  func dispatchExecutable(_ press: ExecutablePress, runShell: @escaping RunShell) {
+    matchedForDiagnostics = press.id
+    if let count = executablePresses?.count {
+      // shortcut: consume overflow beyond 16 waiting taps; revisit if bursts need a larger buffer.
+      if count < 16 { executablePresses?.append(press) }
+      return
+    }
+    executablePresses = [press]
+    let generation = dispatchGeneration
+    // Validate each tap separately: an earlier executable can change the frontmost app.
+    enqueue(press.id, pid: press.target.application.processIdentifier) { [weak self] _, _ in
+      await self?.drainExecutablePresses(generation, runShell: runShell)
+    }
+  }
+
+  private func drainExecutablePresses(_ generation: UInt64, runShell: RunShell) async {
+    while executablePresses?.isEmpty == false {
+      guard generation == dispatchGeneration, !Task.isCancelled, !secureInput(), checkPermissions(),
+            shellBindingRevision?.isCurrent == true, originalLayout?.isCurrent == true,
+            canRunShell?() == true, let press = executablePresses?.removeFirst() else { return }
+      guard let app = frontmost(), press.target.matches(app),
+            let bundle = app.bundleIdentifier, press.review.binding?.matchesScope(bundle) == true else { continue }
+
+      let pinned = press.target.application
+      await runShell(press.id, pinned.processIdentifier, press.review, pinned)
+    }
+  }
+
   func dispatchShell(
     _ id: String, app: NSRunningApplication, review: InlineShellApproval.Review, event: Input,
     runShell: @escaping RunShell,
@@ -123,20 +169,20 @@ extension KeyboardActivation {
         defer { reviewedAppleScriptTasks[taskID] = nil }
         guard !Task.isCancelled, !secureInput(), checkPermissions() else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
       }
     } else if review.requiresPinnedKeyboardTarget {
       enqueue(id, pid: pid, matching: app) { [revision = shellBindingRevision] id, pid in
         guard revision?.isCurrent == true,
               review.shortcutLayout?.isCurrent == true else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
       }
     } else if review.copyHandoff != nil {
       enqueue(id, pid: pid, matching: app) { [weak self, revision = shellBindingRevision] id, pid in
         guard revision?.isCurrent == true, self?.canPost() == true else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
       }
     } else if review.usesLegacyDirectShell, review.binding?.keys.count == 1 {
       enqueueDirect(id, app: app, review: review, runShell: runShell)
@@ -144,7 +190,7 @@ extension KeyboardActivation {
       enqueue(id, pid: pid, matching: app) { [revision = shellBindingRevision, layout = originalLayout] id, pid in
         guard revision?.isCurrent == true, layout?.isCurrent == true else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
       }
     }
   }
@@ -163,7 +209,7 @@ extension KeyboardActivation {
               !secureInput(), checkPermissions(), revision?.isCurrent == true,
               layout?.isCurrent == true, canRunShell?() == true else { return }
 
-        await runShell(id, pid, review)
+        await runShell(id, pid, review, nil)
         guard !Task.isCancelled, let queued = directPresses?.queued, queued > 0 else { return }
 
         directPresses?.queued -= 1

@@ -89,10 +89,12 @@ final class KeyboardActivation {
   }
 
   var shellPrefix: ShellPrefix?
-  var runShell: (@MainActor (String, pid_t, InlineShellApproval.Review) async -> Void)?
+  var runShell: RunShell?
   var canRunShell: (() -> Bool)?
   var shellPress: PeekKey?
   var directPresses: DirectPresses?
+  var importedExecutableIDs: Set<String> = []
+  var executablePresses: [ExecutablePress]?
   var previousShellKey: KeyboardTriggers.Signature?
   var scopedScriptRoots: Set<KeyboardTriggers.Signature> = []
   var previousShellTarget: (app: NSRunningApplication, time: ContinuousClock.Instant)?
