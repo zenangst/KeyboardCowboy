@@ -208,7 +208,7 @@ extension ImportedExecutableDispatchTests {
   }
 
   @MainActor
-  private struct Fixture {
+  struct Fixture {
     let home: URL
     let location: ConfigurationLocation
     let document: ConfigurationDocument
@@ -296,7 +296,11 @@ extension ImportedExecutableDispatchTests {
       return InlineShellApproval.approvedKeyboardReviews(in: document, at: location)
     }
 
-    func runner(frontmost: (@MainActor @Sendable () -> NSRunningApplication?)? = nil) -> ServiceRunner {
+    func runner(
+      frontmost: (@MainActor @Sendable () -> NSRunningApplication?)? = nil,
+      previousWindowFocus: PreviousWindowFocus? = nil,
+      onLaunch: @escaping @Sendable () -> Void = {},
+    ) -> ServiceRunner {
       let runner = ServiceRunner(
         frontmostApplication: frontmost ?? { app }, hasAccessibility: { true }, canPost: { false },
         makeScriptDispatcher: {
@@ -304,11 +308,13 @@ extension ImportedExecutableDispatchTests {
           routes.reviewedShellFile = { arguments in
             #expect(arguments.count == 1)
             arguments.forEach(recorder.record)
+            onLaunch()
             return nil
           }
           return .init(routes: routes)
         },
-        secureInput: { false }, openEditor: { Issue.record("Unexpected Editor launch") },
+        secureInput: { false }, previousWindowFocus: previousWindowFocus,
+        openEditor: { Issue.record("Unexpected Editor launch") },
       )
       runner.loadConfiguration(document)
       return runner

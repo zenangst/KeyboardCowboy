@@ -170,7 +170,8 @@ public enum InlineShellApproval {
             storedGrantMatches(entry, review: review, documentDigest: context.documentDigest) else { continue }
 
       review.grant = entry
-      if review.requiresPinnedKeyboardTarget || review.isKeyboardAppleScript || entry.durableID != nil {
+      if review.requiresPinnedKeyboardTarget || review.isKeyboardAppleScript || entry.durableID != nil ||
+        (review.executableShellArguments != nil && review.copyHandoff == nil) {
         review.shortcutLayout = context.layout
       }
       review.storeRevision = bytes

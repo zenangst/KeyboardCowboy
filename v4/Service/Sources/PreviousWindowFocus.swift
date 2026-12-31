@@ -99,17 +99,33 @@ final class PreviousWindowFocus {
     }
   }
 
-  private let accessibility = AccessibilitySystem.Client()
+  private let accessibility: AccessibilitySystem.Client
+  private let frontmostApplication: @MainActor () -> NSRunningApplication?
+  private let readFocused: @MainActor (NSRunningApplication?) async throws -> Window?
   private let observation = AccessibilitySystem.WindowObservation()
   private var observers: [NSObjectProtocol] = []
   private var observedPID: pid_t?
   private var capture: Task<Void, Never>?
+  private var captureRevision: UInt64 = 0
+  private var verifiedRevision: UInt64?
   private var history = History()
   private var applicationHistory = ApplicationHistory()
   private var recentByPID: [pid_t: AppHistory] = [:]
   private var switching = false
   private var started = false
   var observedFocus: ((Window) -> Void)?
+
+  init(
+    frontmostApplication: @escaping @MainActor () -> NSRunningApplication? = {
+      NSWorkspace.shared.frontmostApplication
+    },
+    readFocused: (@MainActor (NSRunningApplication?) async throws -> Window?)? = nil,
+  ) {
+    self.frontmostApplication = frontmostApplication
+    let accessibility = AccessibilitySystem.Client()
+    self.accessibility = accessibility
+    self.readFocused = readFocused ?? { try await Window.focused(in: $0, using: accessibility) }
+  }
 
   func start() {
     guard !started else { return }
@@ -147,8 +163,7 @@ final class PreviousWindowFocus {
     observers.removeAll()
     observation.stop()
     observedPID = nil
-    capture?.cancel()
-    capture = nil
+    invalidateCapture()
     applicationHistory = .init()
     recentByPID.removeAll()
   }
@@ -244,7 +259,7 @@ final class PreviousWindowFocus {
   private func refresh() {
     guard started else { return }
 
-    let app = NSWorkspace.shared.frontmostApplication
+    let app = frontmostApplication()
     recordApplication(app)
     if observedPID != app?.processIdentifier {
       observation.stop()
@@ -261,44 +276,119 @@ final class PreviousWindowFocus {
     }
     guard !switching else { return }
 
-    capture?.cancel()
+    captureFocus(of: app)
+  }
+}
+
+extension PreviousWindowFocus {
+  @discardableResult
+  func captureFocus(of app: NSRunningApplication?) -> Task<Void, Never>? {
+    invalidateCapture()
+    guard let app else { return nil }
+
+    let revision = captureRevision
     capture = Task { [weak self] in
-      guard let self, let app else { return }
+      guard let self else { return }
 
       // Activation can arrive before the new key window is readable through AX and CG.
       for _ in 0 ..< 6 {
-        guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication == app else { return }
+        guard !Task.isCancelled, frontmostApplication() == app else { return }
 
-        if let window = try? await Window.focused(in: app, using: accessibility), !Task.isCancelled {
+        if let window = try? await readFocused(app), !Task.isCancelled, captureRevision == revision,
+           frontmostApplication() == app, window.matches(app) {
+          verifiedRevision = revision
           record(window)
           return
         }
         try? await Task.sleep(for: .milliseconds(30))
       }
     }
+    return capture
+  }
+
+  private func invalidateCapture() {
+    captureRevision &+= 1
+    capture?.cancel()
+    capture = nil
+  }
+
+  func captureOutgoingWindow(from source: ServiceRunner.RunState.Target, validate: () throws -> Void) async throws {
+    try Task.checkCancellation()
+    guard !switching, source.matches(frontmostApplication())
+    else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+
+    for _ in 0 ..< 2 {
+      let revision = captureRevision
+      let window = try await readOutgoingWindow(of: source.application)
+      try Task.checkCancellation()
+      try validate()
+      guard !switching, source.matches(frontmostApplication())
+      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+
+      if revision == captureRevision {
+        finishOutgoingCapture(window?.matches(source.application) == true ? window : nil)
+        return
+      }
+      if verifiedRevision == captureRevision, history.current?.matches(source.application) == true { return }
+      // A pending observer superseded the sample without verifying a replacement. Take one fresh read.
+    }
+    finishOutgoingCapture(nil)
+  }
+
+  private func readOutgoingWindow(of app: NSRunningApplication) async throws -> Window? {
+    do {
+      return try await readFocused(app)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      return nil
+    }
+  }
+
+  private func finishOutgoingCapture(_ window: Window?) {
+    invalidateCapture()
+    if let window {
+      record(window)
+    } else {
+      // An unverified departure is a break in the timeline, not an older window to toggle to.
+      history = .init()
+    }
   }
 
   func run(using spaces: Spaces.Navigator, acrossSpaces: Bool) async throws -> Bool {
-    guard let source = try await Window.focused(in: NSWorkspace.shared.frontmostApplication, using: accessibility)
+    try await switchToPrevious { target in
+      guard let app = NSRunningApplication(processIdentifier: target.pid),
+            target.matches(app), !app.isHidden else { return false }
+
+      if !target.exists(onScreenOnly: true) {
+        guard acrossSpaces, target.exists(onScreenOnly: false), let start = Spaces.snapshot(),
+              let id = Spaces.destination(for: target.id, in: start), id != start.currentID,
+              try await spaces.reveal(id, from: start) else { return false }
+      }
+      return try await target.focus(using: accessibility)
+    }
+  }
+
+  func switchToPrevious(focus: (Window) async throws -> Bool) async throws -> Bool {
+    let app = frontmostApplication()
+    let revision = captureRevision
+    guard let app, let source = try await readFocused(app), frontmostApplication() == app, source.matches(app),
+          revision == captureRevision || (verifiedRevision == captureRevision && history.current == source)
     else { return false }
 
-    capture?.cancel()
+    try Task.checkCancellation()
+    invalidateCapture()
     record(source)
-    guard let target = history.previous, let app = NSRunningApplication(processIdentifier: target.pid),
-          target.matches(app), !app.isHidden else { return false }
+    guard let target = history.previous else { return false }
 
     switching = true
     defer {
       switching = false
       refresh()
     }
-    if !target.exists(onScreenOnly: true) {
-      guard acrossSpaces, target.exists(onScreenOnly: false), let start = Spaces.snapshot(),
-            let id = Spaces.destination(for: target.id, in: start), id != start.currentID,
-            try await spaces.reveal(id, from: start) else { return false }
-    }
-    guard try await target.focus(using: accessibility) else { return false }
+    guard try await focus(target) else { return false }
 
+    try Task.checkCancellation()
     record(target)
     return true
   }

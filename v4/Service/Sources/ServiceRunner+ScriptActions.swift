@@ -224,6 +224,15 @@ extension ServiceRunner.Dispatcher {
     }
     try validateLaunch()
     _ = try approval.authorizedSource()
+    if case .keyboardTrigger = input.request.origin, approval.review.executableShellArguments != nil,
+       approval.review.copyHandoff == nil, let target = state.keyboardTarget {
+      guard approval.review.shortcutLayout != nil else { throw ServiceRunner.RunFailure.staleConfiguration }
+
+      try await previousWindowFocus.captureOutgoingWindow(from: target) {
+        try validateLaunch()
+        _ = try approval.authorizedSource()
+      }
+    }
     let result = try await dispatchShell(
       approval, input: input, dependentOutput: !consumers.isEmpty, validateLaunch: validateLaunch,
     )

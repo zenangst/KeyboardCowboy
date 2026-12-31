@@ -1,6 +1,10 @@
 import AppKit
+import Carbon
+import Configuration
 import Foundation
+import os
 @testable import ServiceApp
+import ServiceIPC
 import Testing
 
 @Test func `drag diagnostic roles exclude application defined strings`() {
@@ -97,4 +101,179 @@ func `undated window identity requires the captured running application`() throw
   let relaunched = PreviousWindowFocus.Window(id: 11, pid: 42, launchDate: launch.addingTimeInterval(1))
   history.record(relaunched)
   #expect(history.windows == [relaunched])
+}
+
+extension ImportedExecutableDispatchTests {
+  @Test(arguments: [true, false])
+  func `approved executable records the middle focus before it can move away`(middleIsVerifiable: Bool) async throws {
+    let fixture = try Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain)
+    defer { fixture.remove() }
+    let review = try #require(fixture.approve()["l"])
+    let first = fixture.app
+    let middle = FocusApplication(pid: 43, launched: nil)
+    let last = FocusApplication(pid: 44, launched: .distantPast)
+    let foreground = OSAllocatedUnfairLock(initialState: first as NSRunningApplication)
+    let history = PreviousWindowFocus(frontmostApplication: { foreground.withLock { $0 } }, readFocused: { app in
+      guard let app, app != middle || middleIsVerifiable else { return nil }
+
+      return focusWindow(of: app)
+    })
+    let runner = fixture.runner(
+      frontmost: { foreground.withLock { $0 } }, previousWindowFocus: history, onLaunch: {
+        foreground.withLock { $0 = $0 == first ? middle : last }
+      },
+    )
+    defer { runner.stop() }
+
+    let hadPrevious = try await history.switchToPrevious { _ in false }
+    #expect(!hadPrevious)
+    for app in [first, middle] as [NSRunningApplication] {
+      // The injected executable moves focus before the runner's existing post-launch source check.
+      await #expect(throws: ServiceIPC.Failure.workflowFailed) {
+        try await fixture.run("l", on: runner, review: review, app: app)
+      }
+    }
+    #expect(fixture.recorder.effects == [fixture.path("l"), fixture.path("l")])
+
+    var attempts: [CGWindowID] = []
+    let switched = try await history.switchToPrevious { window in
+      attempts.append(window.id)
+      foreground.withLock { $0 = middle }
+      return true
+    }
+    #expect(switched == middleIsVerifiable)
+    #expect(attempts == (middleIsVerifiable ? [43] : []))
+    guard middleIsVerifiable, attempts == [43] else { return }
+
+    let toggled = try await history.switchToPrevious { window in
+      attempts.append(window.id)
+      foreground.withLock { $0 = last }
+      return true
+    }
+    #expect(toggled)
+    #expect(attempts == [43, 44])
+  }
+
+  @Test func `revoking an executable during the outgoing focus read blocks launch and history changes`() async throws {
+    let fixture = try Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain)
+    defer { fixture.remove() }
+    let review = try #require(fixture.approve()["l"])
+    let app = fixture.app
+    let history = PreviousWindowFocus(frontmostApplication: { app }, readFocused: { _ in
+      try InlineShellApproval.revoke(review, at: fixture.location)
+      return focusWindow(of: app)
+    })
+    let runner = fixture.runner(previousWindowFocus: history)
+    defer { runner.stop() }
+
+    await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) {
+      try await fixture.run("l", on: runner, review: review, app: app)
+    }
+    #expect(fixture.recorder.effects.isEmpty)
+    #expect(history.recentWindows(in: app).isEmpty)
+  }
+}
+
+@Test @MainActor func `an outgoing checkpoint supersedes a delayed observer without reordering history`() async throws {
+  let first = FocusApplication(pid: 42, launched: .distantPast)
+  let middle = FocusApplication(pid: 43, launched: nil)
+  let last = FocusApplication(pid: 44, launched: .distantPast)
+  let reader = FocusReadFixture(first)
+  let history = PreviousWindowFocus(frontmostApplication: { reader.foreground }, readFocused: reader.read)
+
+  try await history.captureOutgoingWindow(from: .init(application: first), validate: {})
+  reader.delayedApp = first
+  let observation = try #require(history.captureFocus(of: first))
+  var iterator = reader.reads.stream.makeAsyncIterator()
+  let pending = try #require(await iterator.next())
+  reader.foreground = middle
+  do {
+    defer { pending.resume(returning: focusWindow(of: first)) }
+    try await history.captureOutgoingWindow(from: .init(application: middle), validate: {})
+  }
+  await observation.value
+
+  reader.foreground = last
+  let switched = try await history.switchToPrevious { window in
+    #expect(window == focusWindow(of: middle))
+    return true
+  }
+  #expect(switched)
+}
+
+@Test @MainActor func `outgoing checkpoint rechecks focus when an observer supersedes its read`() async throws {
+  let middle = FocusApplication(pid: 43, launched: nil)
+  let last = FocusApplication(pid: 44, launched: .distantPast)
+  let reader = FocusReadFixture(middle)
+  reader.delayedApp = middle
+  let history = PreviousWindowFocus(frontmostApplication: { reader.foreground }, readFocused: reader.read)
+  let outgoing = Task {
+    defer { reader.reads.continuation.finish() }
+    try await history.captureOutgoingWindow(from: .init(application: middle), validate: {})
+  }
+
+  var iterator = reader.reads.stream.makeAsyncIterator()
+  let original = try #require(await iterator.next())
+  let observer = try #require(history.captureFocus(of: middle))
+  let pending = try #require(await iterator.next())
+  let fresh = focusWindow(of: middle)
+  do {
+    defer { pending.resume(returning: fresh) }
+    original.resume(returning: fresh.replacingWindow(with: 90))
+    let recheck = try #require(await iterator.next())
+    recheck.resume(returning: fresh)
+    try await outgoing.value
+  }
+  await observer.value
+
+  reader.foreground = last
+  let switched = try await history.switchToPrevious { window in
+    #expect(window == fresh)
+    return true
+  }
+  #expect(switched)
+}
+
+@MainActor
+private final class FocusReadFixture {
+  let reads = AsyncStream<CheckedContinuation<WindowFocusTarget?, Never>>.makeStream()
+  var foreground: NSRunningApplication
+  var delayedApp: NSRunningApplication?
+
+  init(_ foreground: NSRunningApplication) { self.foreground = foreground }
+
+  func read(_ app: NSRunningApplication?) async -> WindowFocusTarget? {
+    guard let app else { return nil }
+
+    if app == delayedApp {
+      return await withCheckedContinuation {
+        reads.continuation.yield($0)
+      }
+    }
+    return focusWindow(of: app)
+  }
+}
+
+private final class FocusApplication: NSRunningApplication, @unchecked Sendable {
+  let pid: pid_t
+  let launched: Date?
+
+  init(pid: pid_t, launched: Date?) {
+    self.pid = pid
+    self.launched = launched
+    super.init()
+  }
+
+  override var processIdentifier: pid_t { pid }
+  override var bundleIdentifier: String? { "com.example.Focus.\(pid)" }
+  override var launchDate: Date? { launched }
+  override var isTerminated: Bool { false }
+  override func isEqual(_ object: Any?) -> Bool { self === object as AnyObject? }
+}
+
+private func focusWindow(of app: NSRunningApplication) -> WindowFocusTarget {
+  .init(
+    id: UInt32(app.processIdentifier), pid: app.processIdentifier, launchDate: app.launchDate,
+    undatedApplication: app.launchDate == nil ? app : nil,
+  )
 }

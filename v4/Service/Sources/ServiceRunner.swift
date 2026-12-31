@@ -28,7 +28,7 @@ final class ServiceRunner {
   let runGate = ServiceRunGate()
   let appleScriptAllowed: @MainActor () -> Bool
   let modeHost: ModeLaunchHost
-  let previousWindowFocus = PreviousWindowFocus()
+  let previousWindowFocus: PreviousWindowFocus
   var windowSwitcher: WindowSwitcherPicker?
   typealias PresentMacros = @MainActor (
     NavigationMacros,
@@ -174,6 +174,7 @@ final class ServiceRunner {
     openOriginalDestination: (@MainActor (Command.Open) async throws -> Void)? = nil,
     openSavedApplication: (@MainActor (Command.Application) async throws -> Bool)? = nil,
     launchForMenu: (@MainActor (Command.Application) async throws -> NSRunningApplication)? = nil,
+    previousWindowFocus: PreviousWindowFocus? = nil,
     spaces: Spaces.Navigator = .init(syntheticSignature: KeyboardActivation.syntheticSignature),
     recordAction: (@MainActor @Sendable (Action) -> Void)? = nil,
     openOriginalApplication: @escaping @MainActor (URL, String) async throws -> Bool = { url, id in
@@ -195,17 +196,17 @@ final class ServiceRunner {
     self.isApplicationRunning = isApplicationRunning
     self.pickOriginalMenuBar = pickOriginalMenuBar
     self.captureContext = captureContext
+    self.previousWindowFocus = previousWindowFocus ?? .init(frontmostApplication: frontmostApplication)
     appleScriptAllowed = { [injected = makeScriptDispatcher != nil] in
       (injected || appleScriptClient != nil) && (appleScriptConsent?() ?? injected)
     }
     let makeDispatcher = makeScriptDispatcher ?? { ScriptCommandDispatcher(.production, isolated: appleScriptClient) }
     let windows = windows ?? ServiceWindowCommands(makeDispatcher: makeDispatcher, consent: appleScriptAllowed)
-    let native = Native(openEditor: openEditor, previousWindowFocus: previousWindowFocus)
-    previousWindowFocus.observedFocus = windows.observeStageFocus
+    let native = Native(openEditor: openEditor, previousWindowFocus: self.previousWindowFocus)
+    self.previousWindowFocus.observedFocus = windows.observeStageFocus
     let checks = AccessibilityChecks(accessibility: native.accessibility)
     focusedWindow = focusedButtonWindow ?? native.focusedButtonWindow
-    let presentNotification = presentNotification ?? SavedCommandNotification().present
-    self.presentNotification = presentNotification
+    self.presentNotification = presentNotification ?? SavedCommandNotification().present
     let dispatcher = Dispatcher(
       windows: windows, frontmostApplication: frontmostApplication,
       hasAccessibility: hasAccessibility, canPost: canPost,
@@ -229,10 +230,10 @@ final class ServiceRunner {
       openOriginalDestination: openOriginalDestination ?? native.openOriginalDestination,
       openSavedApplication: openSavedApplication ?? native.openSavedApplication, launchForMenu: launchForMenu,
       recordAction: recordAction, openOriginalApplication: openOriginalApplication,
-      previousWindowFocus: previousWindowFocus,
+      previousWindowFocus: self.previousWindowFocus,
       poster: native.poster, accessibility: native.accessibility,
       runLog: log, spaces: spaces,
     )
-    scheduler = Self.makeScheduler(dispatcher, present: presentNotification, runLog: log)
+    scheduler = Self.makeScheduler(dispatcher, present: self.presentNotification, runLog: log)
   }
 }
