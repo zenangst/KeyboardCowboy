@@ -2,6 +2,7 @@ import AppKit
 import Carbon
 @testable import Configuration
 import Foundation
+import KeyCodeSystem
 @testable import MachPortSystem
 import ScriptingFeature
 @testable import ServiceApp
@@ -15,8 +16,9 @@ struct ImportedExecutableDispatchTests {
 }
 
 extension ImportedExecutableDispatchTests {
-  @Test func `rapid physical Fn taps are consumed and dispatched serially in order`() async throws {
-    let fixture = try Fixture(chords: Self.chords, scenario: .plain)
+  @Test(arguments: [false, true])
+  func `rapid physical Fn taps are consumed and dispatched serially in order`(native: Bool) async throws {
+    let fixture = try await Fixture(chords: Self.chords, scenario: .plain, native: native)
     defer { fixture.remove() }
     let reviews = try fixture.approve()
     #expect(reviews["l"]?.executableShellArguments == [fixture.path("l")])
@@ -46,6 +48,7 @@ extension ImportedExecutableDispatchTests {
       run: { _, _ in Issue.record("Unexpected ordinary dispatch") },
     )
 
+    #expect(keyboard.importedExecutableIDs == Set(Self.chords.map(\.0)))
     #expect(try !Self.forwarded(kVK_ANSI_L, .keyDown, on: keyboard))
     let deadline = ContinuousClock.now + .seconds(2)
     while first == nil, ContinuousClock.now < deadline { await Task.yield() }
@@ -78,9 +81,9 @@ extension ImportedExecutableDispatchTests {
     #expect(try !forwarded(kVK_ANSI_L, .keyDown, on: keyboard))
   }
 
-  @Test(arguments: [Boundary.focus, .interruption, .revocation])
-  func `queued taps keep their own match target and respect dispatch boundaries`(boundary: Boundary) async throws {
-    let fixture = try Fixture(chords: Self.chords, scenario: .plain)
+  @Test(arguments: [Boundary.focus, .interruption, .revocation], [false, true])
+  func `queued taps respect dispatch boundaries`(boundary: Boundary, native: Bool) async throws {
+    let fixture = try await Fixture(chords: Self.chords, scenario: .plain, native: native)
     defer { fixture.remove() }
     let reviews = try fixture.approve()
     let other = RepeatTestApplication()
@@ -156,15 +159,18 @@ extension ImportedExecutableDispatchTests {
 }
 
 extension ImportedExecutableDispatchTests {
-  @Test func `preferred imports retain approval and dispatch each exact executable`() async throws {
-    let fixture = try Fixture(chords: Self.chords, scenario: .plain)
+  @Test(arguments: [false, true])
+  func `preferred imports retain approval and dispatch each exact executable`(native: Bool) async throws {
+    let fixture = try await Fixture(chords: Self.chords, scenario: .plain, native: native)
     defer { fixture.remove() }
     let reviews = try fixture.approve()
     let runner = fixture.runner()
     defer { runner.stop() }
 
+    let file = try #require(fixture.document.file)
     for (letter, _) in Self.chords {
       let review = try #require(reviews[letter])
+      #expect(review.executableShellArguments == [fixture.path(letter)])
       #expect(review.binding?.guardedPrecedingKeys?.map(\.code) == [UInt16(kVK_ANSI_W)])
       await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
         try await runner.run(letter, keyboardShell: (fixture.location, review))
@@ -172,6 +178,14 @@ extension ImportedExecutableDispatchTests {
       #expect(try await fixture.run(letter, on: runner, review: review) == .succeeded)
     }
     let wrongReceipt = try #require(reviews["h"])
+    let workflow = try file.workflowForRun("h")
+    guard case let .steps(steps) = file.executionSupport(for: workflow) else {
+      Issue.record("Expected executable workflow steps")
+      return
+    }
+
+    let step = try #require(steps.first)
+    #expect(!ServiceRunner.matchesImportedExecutable(workflow, step: step, review: wrongReceipt, schema: 3))
     await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
       try await fixture.run("l", on: runner, review: wrongReceipt)
     }
@@ -186,14 +200,23 @@ extension ImportedExecutableDispatchTests {
     #expect(InlineShellApproval.approvedKeyboardReviews(in: withoutMarkers, at: fixture.location).isEmpty)
   }
 
-  @Test(arguments: [Scenario.inline, .repeatMarker, .sharedMarker, .otherScope, .savedGuard])
-  func `a valid keyboard receipt does not authorize other imported routes`(scenario: Scenario) async throws {
+  @Test(arguments: [Scenario.inline, .repeatMarker, .sharedMarker, .otherScope, .savedGuard], [false, true])
+  func `a valid receipt does not authorize other imported routes`(scenario: Scenario, native: Bool) async throws {
     let chord = try #require(Self.chords.last)
-    let fixture = try Fixture(chords: [chord], scenario: scenario)
+    let fixture = try await Fixture(chords: [chord], scenario: scenario, native: native)
     defer { fixture.remove() }
     let reviews = try fixture.approve()
     let review = try #require(reviews[chord.0])
     #expect(review.isPinnedForExecution)
+    let keyboard = fixture.keyboard()
+    defer { keyboard.stop() }
+    keyboard.replace(
+      from: fixture.document, activeModeID: nil, shellLocation: fixture.location, canRunShell: { true },
+      runShell: { _, _, _, _ in Issue.record("Unexpected shell dispatch") },
+      pressPeek: { _, _ in nil }, releasePeek: { _, _ in },
+      run: { _, _ in Issue.record("Unexpected ordinary dispatch") },
+    )
+    #expect(keyboard.importedExecutableIDs.isEmpty)
     let runner = fixture.runner()
     defer { runner.stop() }
 
@@ -211,11 +234,11 @@ extension ImportedExecutableDispatchTests {
   struct Fixture {
     let home: URL
     let location: ConfigurationLocation
-    let document: ConfigurationDocument
+    var document: ConfigurationDocument
     let app = RepeatTestApplication()
     let recorder = MixedScriptTests.Recorder()
 
-    init(chords: [(String, Int)], scenario: Scenario) throws {
+    init(chords: [(String, Int)], scenario: Scenario, native: Bool = false) async throws {
       home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
@@ -230,6 +253,14 @@ extension ImportedExecutableDispatchTests {
       file.requiresActivationReview = false
       document = try ConfigurationReader.parse(file.encoded())
       try document.source.write(to: location.url, options: .atomic)
+      if native {
+        let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
+        let pending = try await ConfigurationWriter.NativePublication(upgrading: location.url, layout: layout).document
+        document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+        try document.source.write(to: location.url, options: .atomic)
+      }
+      try #require(document.file?.schemaVersion ==
+        (native ? ConfigurationFile.nativeVersion : ConfigurationFile.currentVersion))
     }
 
     private static func file(chords: [(String, Int)], scenario: Scenario) throws -> ConfigurationFile {

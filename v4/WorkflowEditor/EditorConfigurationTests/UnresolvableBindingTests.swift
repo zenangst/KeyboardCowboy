@@ -5,7 +5,11 @@ import Testing
 @testable import WorkflowEditor
 
 enum TypedBindingFixture: CaseIterable {
-  case unavailableKey, wildcard, wildcardUnavailable, resolved
+  case unavailableKey, wildcard, wildcardUnavailable, resolved, resolvedChain
+
+  var requiresPrintableKey: Bool {
+    self == .resolved || self == .resolvedChain || self == .wildcard
+  }
 
   func chords(resolvedKey: String) -> [[String: Any]] {
     switch self {
@@ -13,6 +17,7 @@ enum TypedBindingFixture: CaseIterable {
     case .wildcard: [["key": resolvedKey, "modifiers": ["r@", "fn"], "id": "prefix"], ["key": "any", "id": "terminal"]]
     case .wildcardUnavailable: [["key": "No such key", "modifiers": ["@"]], ["key": "any"]]
     case .resolved: [["key": resolvedKey, "modifiers": ["r$", "fn"], "id": "saved-key"]]
+    case .resolvedChain: [["key": resolvedKey, "modifiers": ["r$", "fn"]], ["key": "Space"]]
     }
   }
 }
@@ -95,8 +100,38 @@ enum TypedBindingFixture: CaseIterable {
   }
 }
 
+@Test(arguments: [TypedBindingFixture.resolved, .resolvedChain], [false, true])
+@MainActor func `resolved typed binding removal matches writer eligibility`(
+  fixture: TypedBindingFixture, multipleConfigurations: Bool,
+) async throws {
+  try await withTypedBinding(
+    fixture, multipleConfigurations: multipleConfigurations,
+  ) { editor, location, draft, layout in
+    let isSequence = fixture == .resolvedChain
+    let presentation = try #require(await editor.shortcutPresentation(layout: layout))
+    try #require(presentation.bindingChords?.count == (isSequence ? 2 : 1))
+    #expect(presentation.canEditShortcut == !isSequence)
+    #expect(presentation.canEditSequence == isSequence)
+    #expect(presentation.canClearShortcut == (!multipleConfigurations && !isSequence))
+    #expect(presentation.canClearSequence == (!multipleConfigurations && isSequence))
+
+    let clear = isSequence ? editor.clearKeyboardSequence : editor.clearKeyboardShortcut
+    if multipleConfigurations {
+      await #expect(throws: ConfigurationWriter.SaveError.unsupportedKeyboardShortcut) {
+        try await clear(draft)
+      }
+      #expect(try ConfigurationReader.read(from: location.url) == draft.snapshot.source)
+    } else {
+      try await clear(draft)
+      let saved = try #require(ConfigurationReader.load(from: location.url).file)
+      #expect(try saved.workflow(at: draft.address).keyboardBinding == nil)
+      #expect(saved.requiresActivationReview)
+    }
+  }
+}
+
 @MainActor private func withTypedBinding(
-  _ fixture: TypedBindingFixture,
+  _ fixture: TypedBindingFixture, multipleConfigurations: Bool = false,
   check: (
     EditorConfiguration, ConfigurationLocation, EditorConfiguration.RenameDraft, KeyCodeSystem.Layout.ShortcutLookup,
   ) async throws -> Void,
@@ -112,8 +147,10 @@ enum TypedBindingFixture: CaseIterable {
     try file.setOpenCommand(at: original.address, commandID: nil, path: "/", application: nil)
   }
   let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
-  let key = fixture == .resolved || fixture == .wildcard ? try #require(layout.printableLabel(at: 0)) : ""
-  let source = try bindingFixture(edit.document.source, chords: fixture.chords(resolvedKey: key))
+  let key = fixture.requiresPrintableKey ? try #require(layout.printableLabel(at: 0)) : ""
+  let source = try bindingFixture(
+    edit.document.source, chords: fixture.chords(resolvedKey: key), multipleConfigurations: multipleConfigurations,
+  )
   try source.write(to: location.url)
 
   let editor = EditorConfiguration()
@@ -130,7 +167,9 @@ enum TypedBindingFixture: CaseIterable {
   await observer.value
 }
 
-private func bindingFixture(_ bytes: Data, chords: [[String: Any]]) throws -> Data {
+private func bindingFixture(
+  _ bytes: Data, chords: [[String: Any]], multipleConfigurations: Bool,
+) throws -> Data {
   var object = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
   var configurations = try #require(object["configurations"] as? [[String: Any]])
   var groups = try #require(configurations[0]["groups"] as? [[String: Any]])
@@ -139,6 +178,9 @@ private func bindingFixture(_ bytes: Data, chords: [[String: Any]]) throws -> Da
   groups[0]["applicationScope"] = ["allowedBundleIdentifiers": ["example.app"]]
   groups[0]["workflows"] = workflows
   configurations[0]["groups"] = groups
+  if multipleConfigurations {
+    configurations.append(["id": "second", "name": "Second", "groups": []])
+  }
   object["configurations"] = configurations
   object["schemaVersion"] = 2
   object["requiresActivationReview"] = true

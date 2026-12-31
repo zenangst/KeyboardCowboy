@@ -197,8 +197,8 @@ extension ServiceRunner {
       )
     }
     guard supported.count == 1,
-          !fromOriginalBinding || (plan.file.schemaVersion == ConfigurationFile.currentVersion &&
-            Self.matchesImportedExecutable(workflow, step: supported[0], review: review))
+          !fromOriginalBinding ||
+          Self.matchesImportedExecutable(workflow, step: supported[0], review: review, schema: plan.file.schemaVersion)
     else { throw .unsupportedWorkflow }
 
     switch supported[0] {
@@ -227,9 +227,10 @@ extension ServiceRunner {
 
   static func matchesImportedExecutable(
     _ workflow: ConfigurationDocument.Workflow, step: ConfigurationDocument.Workflow.ExecutionStep,
-    review: InlineShellApproval.Review,
+    review: InlineShellApproval.Review, schema: Int,
   ) -> Bool {
-    guard workflow.commands.count == 1, let marker = workflow.importedKeyboardRoute,
+    guard schema == ConfigurationFile.currentVersion || schema == ConfigurationFile.nativeVersion,
+          workflow.commands.count == 1, let marker = workflow.importedKeyboardRoute,
           marker.keys.count == 1, let binding = review.binding,
           case let .literalInlineShell(command, _, _) = step, command.shellExecution == .executable,
           case let .path(path) = command.source, review.executableShellArguments == [path] else { return false }

@@ -2,6 +2,7 @@
 import AppKit
 import Commands
 @testable import Configuration
+import CryptoKit
 import KeyboardTriggers
 import KeyCodeSystem
 @testable import MachPortSystem
@@ -61,10 +62,15 @@ struct NativeRuntimeAcceptanceTests {
     let document = try ConfigurationReader.load(from: URL(filePath: path))
     var file = try #require(document.file)
     try #require(file.schemaVersion == ConfigurationFile.nativeVersion && file.requiresActivationReview)
+    var inventory = file
+    let inventoryRows = isolateManualWorkflows(in: &inventory) { focusInventoryEntry($0) != nil }
+    try #require(Set(inventoryRows.map(\.id)).count == inventoryRows.count)
+    let entries = inventoryRows.compactMap(focusInventoryEntry)
+    try #require(matchesFocusInventory(entries), "Unexpected focus inventory: \(entries.count) entries")
+
     let rows = isolateManualWorkflows(in: &file) { row in
       row.commands.count == 1 && row.commands[0].isEffectivelyEnabled && row.commands[0].editableWindowFocus != nil
     }
-    try #require(Set(rows.map(\.id)).count == 23 && rows.count == 23)
     let first = try #require(rows.first)
     let target = RepeatTestApplication()
     var recorded: [Command.WindowFocus.Kind] = []
@@ -266,5 +272,34 @@ struct NativeRuntimeAcceptanceTests {
     state.install(keyboard, document: document)
     #expect(keyboard.binding == nil && state.starts == 0 && state.runs.isEmpty)
   }
+}
+
+private func matchesFocusInventory(_ entries: [String]) -> Bool {
+  guard entries.count == 23 else { return false }
+
+  // Pin the two audited inventories without adding private IDs or executable paths to the test.
+  let expected = [
+    "b3722061a895d98a15e7f4acc8889f799e4980dd0b4110242fe433f9f0a8a376", // 23 native
+    "e37f7b5534fb54afef65536e8fa021badbe1ef26b29bedfcf10b51834c415856", // 19 native and four substitutions
+  ]
+  let fingerprint = SHA256.hash(data: Data(entries.sorted().joined(separator: "\n").utf8))
+    .map { String(format: "%02x", $0) }
+    .joined()
+  return expected.contains(fingerprint)
+}
+
+private func focusInventoryEntry(_ row: ConfigurationDocument.Workflow) -> String? {
+  guard row.commands.count == 1, let command = row.commands.first, command.isEffectivelyEnabled else { return nil }
+
+  let address = "\(row.id)\t\(command.id)\t"
+  if let focus = command.editableWindowFocus { return address + focus.kind.rawValue }
+
+  guard row.execution == "serial", case let .script(script) = command.content, script.shellExecution == .executable,
+        case let .path(path) = script.source,
+        ["focus_west.sh", "focus_south.sh", "focus_north.sh", "focus_east.sh"]
+          .contains(URL(fileURLWithPath: path).lastPathComponent),
+        let keys = row.importedKeyboardRoute?.keys, keys.count == 1, let key = keys.first else { return nil }
+
+  return address + "external\t\(key.code)\t\(key.flags)\t\(path)"
 }
 #endif

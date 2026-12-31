@@ -6,7 +6,7 @@ import KeyCodeSystem
 /// The v4-owned, editable on-disk model.
 public struct ConfigurationFile: Codable, Sendable {
   public static let currentVersion = 1
-  static let nativeVersion = 2
+  public static let nativeVersion = 2
 
   public enum CommandMoveDirection: Sendable {
     case up

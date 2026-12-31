@@ -58,18 +58,22 @@ struct ShortcutPresentation: Sendable {
     result.editableChord = chord
     if let length = draft.bindingLength {
       if result.bindingChords == nil {
-        result.useUnresolvedBinding(target, length: length, file: file, address: address)
-        return result
+        result.useUnresolvedBinding(target, file: file, address: address)
+      } else {
+        result.canEditShortcut = length == 1
+        result.canEditSequence = length > 1
       }
-      result.canEditShortcut = length == 1
-      result.canEditSequence = length > 1
     } else {
       result.canEditShortcut = chord != nil || (try? file.checkKeyboardShortcutEligibility(at: address)) != nil
       result.canEditSequence = (try? file.checkKeyboardSequenceEligibility(at: address)) != nil
     }
     if let binding = target.keyboardBinding {
-      result.canClearSequence = target.keyboardSequenceActivation?.heldLeader == true || binding.shortcuts.count > 1
-      result.canClearShortcut = !result.canClearSequence
+      // Removal has independent ownership guards and need not resolve the saved keys.
+      var copy = file
+      if let layout, !Task.isCancelled, (try? copy.clearBinding(at: address, layout: layout)) != nil {
+        result.canClearSequence = target.keyboardSequenceActivation?.heldLeader == true || binding.shortcuts.count > 1
+        result.canClearShortcut = !result.canClearSequence
+      }
     } else {
       result.canClearShortcut = chord != nil || file.canClearKeyboardShortcut(at: address)
       result.canClearSequence = file.canClearKeyboardSequence(at: address)
@@ -78,7 +82,7 @@ struct ShortcutPresentation: Sendable {
   }
 
   private mutating func useUnresolvedBinding(
-    _ workflow: Workflow, length: Int, file: ConfigurationFile, address: ConfigurationWriter.WorkflowAddress,
+    _ workflow: Workflow, file: ConfigurationFile, address: ConfigurationWriter.WorkflowAddress,
   ) {
     wildcardPrefix = layout.flatMap { file.wildcardBindingPrefix(at: address, layout: $0) }
     canEditSequence = wildcardPrefix != nil
@@ -91,13 +95,5 @@ struct ShortcutPresentation: Sendable {
     } else {
       .unresolvedChords
     }
-    guard let layout, !Task.isCancelled else { return }
-
-    // Removal has independent ownership guards and need not resolve the saved keys.
-    var copy = file
-    guard (try? copy.clearBinding(at: address, layout: layout)) != nil else { return }
-
-    canClearShortcut = length == 1
-    canClearSequence = length > 1
   }
 }

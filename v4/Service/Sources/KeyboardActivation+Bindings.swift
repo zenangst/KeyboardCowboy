@@ -165,11 +165,11 @@ extension KeyboardActivation {
   private static func isImportedExecutable(
     _ id: String, review: InlineShellApproval.Review, file: ConfigurationFile,
   ) -> Bool {
-    guard file.schemaVersion == ConfigurationFile.currentVersion, review.executableShellArguments != nil,
+    guard review.executableShellArguments != nil,
           let workflow = try? file.workflowForRun(id), case let .steps(steps) = file.executionSupport(for: workflow),
           steps.count == 1 else { return false }
 
-    return ServiceRunner.matchesImportedExecutable(workflow, step: steps[0], review: review)
+    return ServiceRunner.matchesImportedExecutable(workflow, step: steps[0], review: review, schema: file.schemaVersion)
   }
 
   private func singleRules(_ routes: [ConfigurationFile.KeyboardActivation]) -> [KeyboardTriggers.Rule] {

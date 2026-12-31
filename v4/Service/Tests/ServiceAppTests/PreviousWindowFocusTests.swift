@@ -104,9 +104,9 @@ func `undated window identity requires the captured running application`() throw
 }
 
 extension ImportedExecutableDispatchTests {
-  @Test(arguments: [true, false])
-  func `approved executable records the middle focus before it can move away`(middleIsVerifiable: Bool) async throws {
-    let fixture = try Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain)
+  @Test(arguments: [true, false], [false, true])
+  func `approved executable records the middle focus`(middleIsVerifiable: Bool, native: Bool) async throws {
+    let fixture = try await Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain, native: native)
     defer { fixture.remove() }
     let review = try #require(fixture.approve()["l"])
     let first = fixture.app
@@ -154,8 +154,9 @@ extension ImportedExecutableDispatchTests {
     #expect(attempts == [43, 44])
   }
 
-  @Test func `revoking an executable during the outgoing focus read blocks launch and history changes`() async throws {
-    let fixture = try Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain)
+  @Test(arguments: [false, true])
+  func `revoking during the outgoing focus read blocks launch and history changes`(native: Bool) async throws {
+    let fixture = try await Fixture(chords: [("l", kVK_ANSI_L)], scenario: .plain, native: native)
     defer { fixture.remove() }
     let review = try #require(fixture.approve()["l"])
     let app = fixture.app
