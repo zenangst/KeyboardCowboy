@@ -76,13 +76,12 @@ extension KeyboardActivation {
       signature,
       at: now,
       frontmostBundleIdentifier: app.bundleIdentifier,
-    ) {
-      isIncomingWindowKey = true
-    }
+    ) { isIncomingWindowKey = true }
     var buttonWindow: CGWindowID?
+    var unavailable: String?
     let decision = session
       .receiveDecision(signature, at: now, frontmostBundleIdentifier: app.bundleIdentifier) { [self] id in
-        canRunShared(id, app: app, buttonWindow: &buttonWindow)
+        canRunShared(id, app: app, buttonWindow: &buttonWindow) { unavailable = $0 }
       }
     if press.translatedReturn {
       guard case let .exact(id) = decision.match,
@@ -106,11 +105,23 @@ extension KeyboardActivation {
     if sameTarget { replay(decision.replayTaps, to: app) }
     retainSharedTarget(press, session: session, decision: decision, window: &buttonWindow,
                        target: (sameTarget, context.incomingTarget))
+    // Only a blocked leaf of an owned path uses the failed check as its winning rule.
+    defer {
+      if decision.match == .unavailable, sameTarget, pending == nil,
+         let unavailable, let command = sharedApplicationOpens[unavailable] {
+        reportApplicationFailure?(unavailable, command)
+      }
+    }
     return completeShared(event, press: press, decision: decision, context: context, target: (sameTarget, buttonWindow))
   }
 
-  private func canRunShared(_ id: String, app: NSRunningApplication, buttonWindow: inout CGWindowID?) -> Bool {
-    guard pinnedWindowIDs.contains(id) else { return canRunSharedDestination(id) }
+  private func canRunShared(
+    _ id: String, app: NSRunningApplication, buttonWindow: inout CGWindowID?,
+    onUnavailableApplication: @escaping (String) -> Void,
+  ) -> Bool {
+    guard pinnedWindowIDs.contains(id) else {
+      return canRunSharedDestination(id, onUnavailableApplication: onUnavailableApplication)
+    }
     guard pending == nil, binding?.runWindow != nil, let route = sharedDestinations[id]?.importedKeyboardRoute,
           app.launchDate != nil || route.reviewedTidy != nil,
           let bundle = app.bundleIdentifier, route.matchesScope(bundle) else { return false }

@@ -17,7 +17,7 @@ extension ServiceDelegate {
   var hasAppleScriptHelper: Bool { appleScriptClient != nil }
 
   func makeRunner(keyboard: KeyboardActivation) -> ServiceRunner {
-    ServiceRunner(
+    let runner = ServiceRunner(
       keystrokeDelivery: { [preferences] in preferences.keystrokeDelivery },
       presentNotification: keyboard.presentNotification,
       appleScriptClient: appleScriptClient,
@@ -27,6 +27,8 @@ extension ServiceDelegate {
         try await EditorLauncher.open(arguments: arguments)
       },
     )
+    installApplicationAlerts(keyboard: keyboard, runner: runner)
+    return runner
   }
 
   func setAppleScriptHostApproved(_ approved: Bool) {

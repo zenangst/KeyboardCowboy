@@ -73,6 +73,7 @@ extension KeyboardActivation {
     incomingSession = nil
     guardedStandaloneIDs.removeAll()
     sharedDestinations.removeAll()
+    sharedApplicationOpens.removeAll()
     playbackRoutes.removeAll()
     importedHoldRoots.removeAll()
     importedHoldIDs.removeAll()

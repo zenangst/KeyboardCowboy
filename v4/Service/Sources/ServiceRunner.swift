@@ -89,6 +89,7 @@ final class ServiceRunner {
   let isApplicationRunning: (NSRunningApplication) -> Bool
   let pickOriginalMenuBar: (@MainActor (Command.MenuBar, NSRunningApplication) async throws -> Bool)?
   let presentNotification: @MainActor (String, SavedCommandNotification.Event) -> Bool
+  var reportApplicationFailure: (@MainActor (String, ApplicationOpenFailure) -> Void)?
 
   init(
     windows: ServiceWindowCommands? = nil,

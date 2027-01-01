@@ -8,6 +8,7 @@ extension SidebarSplit {
     @Environment(\.brand) private var brand
     @State private var groupNameDraft: EditorConfiguration.GroupNameDraft?
     @State private var groupEditorWindow: NSWindow?
+    let showsAddGroup: Bool
 
     var content: some View {
       VStack(spacing: \.none) {
@@ -40,7 +41,11 @@ extension SidebarSplit {
         .padding(.vertical)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .toolbar { SidebarToolbar { groupNameDraft = configuration.addGroupDraft() } }
+      .toolbar {
+        if showsAddGroup {
+          SidebarToolbar { groupNameDraft = configuration.addGroupDraft() }
+        }
+      }
       .sheet(item: $groupNameDraft) { GroupNameSheet(draft: $0) }
     }
   }

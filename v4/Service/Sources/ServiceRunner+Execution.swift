@@ -20,7 +20,7 @@ import WindowFeature
 import WorkflowRuntime
 
 extension ServiceRunner {
-  private func validate(_ run: SavedRun) throws(ServiceIPC.Failure) {
+  func validate(_ run: SavedRun) throws(ServiceIPC.Failure) {
     guard !runGate.isStopped else { throw .unavailable }
     guard run.session == workflowSession else { throw .workflowsPaused }
     guard run.revision == configurationRevision, !configurationReloadFailed else { throw .staleConfiguration }
@@ -147,6 +147,7 @@ extension ServiceRunner {
   private func attachGuards(_ plan: ExecutionPlan, savedRun: SavedRun, state: inout RunState) -> Bool {
     state.savedFile = configuration?.file
     state.optedInRevision = savedRun.optedInRevision
+    state.reportApplicationFailure = applicationFailureReporter(for: plan.origin)
     state.validateRun = { [weak self] in
       guard let self else { throw RunFailure.serviceStopped }
 

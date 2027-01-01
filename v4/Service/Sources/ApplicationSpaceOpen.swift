@@ -1,5 +1,6 @@
 import AccessibilitySystem
 import AppKit
+import Commands
 import os
 import OSLog
 import Spaces
@@ -139,7 +140,8 @@ enum ApplicationSpaceOpen {
     history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
     standaloneOpen: Bool = false,
     beforeSubmitting: SubmissionCheck? = nil,
-    validate: (NSRunningApplication) -> Bool = { _ in true },
+    onFocusFailure: ((NSRunningApplication) -> Void)? = nil,
+    validate: @escaping (NSRunningApplication) -> Bool = { _ in true },
   ) async throws -> FocusOutcome {
     guard Spaces.canPostSwipe else { return .notAttempted }
 
@@ -163,7 +165,7 @@ enum ApplicationSpaceOpen {
         local.target, in: pinned, using: accessibility, validate: validate, beforeSubmitting: beforeSubmitting,
         landing: watchFocus(from: source, in: pinned, input: input), local: local, validateLanding: {
           selection.spaceIsCurrent() && pinned.isCurrent() && validate(app)
-        },
+        }, onFocusFailure: onFocusFailure,
       )
     }
     if selection.target?.exists(onScreenOnly: true) != true {
@@ -190,14 +192,14 @@ enum ApplicationSpaceOpen {
 
               return current.currentID == destination && current.orderedIDs == start.orderedIDs
                 && Spaces.destination(for: target.id, in: current) == destination && validate(app)
-            },
+            }, onFocusFailure: onFocusFailure,
           )
         },
       )
     }
 
     return try await focus(selection.target, in: pinned, using: accessibility,
-                           validate: validate, beforeSubmitting: beforeSubmitting)
+                           validate: validate, beforeSubmitting: beforeSubmitting, onFocusFailure: onFocusFailure)
   }
 
   private static func selectWindow(
@@ -243,11 +245,14 @@ enum ApplicationSpaceOpen {
 
     return try await focus(current)
   }
+}
 
+extension ApplicationSpaceOpen {
   private static func focus(
     _ target: WindowFocusTarget?, in pinned: PinnedApplication, using accessibility: AccessibilitySystem.Client,
     validate: (NSRunningApplication) -> Bool, beforeSubmitting: SubmissionCheck?,
-    landing: LandedFocus? = nil, local: WindowFocusTarget.LocalWindow? = nil, validateLanding: () -> Bool = { true },
+    landing: LandedFocus? = nil, local: WindowFocusTarget.LocalWindow? = nil,
+    validateLanding: @escaping () -> Bool = { true }, onFocusFailure: ((NSRunningApplication) -> Void)? = nil,
   ) async throws -> FocusOutcome {
     // With no trusted AX window ID, let the app choose its window after landing.
     guard let target else { return .notAttempted }
@@ -266,15 +271,36 @@ enum ApplicationSpaceOpen {
       try await target.focus(
         using: accessibility, landing: landing, local: local, beforeFocus: check, validateLanding: validateLanding,
       )
-    }, isCurrent: { pinned.isCurrent() && validate(pinned.application) })
+    }, isCurrent: {
+      pinned.isCurrent() && validate(pinned.application)
+    }, onUnconfirmed: onFocusFailure.map { report in
+      {
+        guard !pinned.application.isHidden, target.exists(onScreenOnly: true), validateLanding(),
+              landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) ?? true else { return }
+
+        report(pinned.application)
+      }
+    })
   }
 
   static func finishFocus(
     beforeSubmitting: SubmissionCheck?, submit: (SubmissionCheck?) async throws -> Bool, isCurrent: () -> Bool,
+    onUnconfirmed: (() -> Void)? = nil,
   ) async throws -> FocusOutcome {
-    guard try await submit(beforeSubmitting), isCurrent() else { return .unconfirmed }
+    // A failed lookup or Space reveal doesn't imply a window focus request was submitted.
+    let submitted = onUnconfirmed.map { _ in OSAllocatedUnfairLock(initialState: false) }
+    let check: SubmissionCheck? = if let submitted {
+      {
+        try beforeSubmitting?()
+        submitted.withLock { $0 = true }
+      }
+    } else {
+      beforeSubmitting
+    }
 
-    return .confirmed
+    if try await submit(check) { return isCurrent() ? .confirmed : .unconfirmed }
+    if !Task.isCancelled, submitted?.withLock({ $0 }) == true, isCurrent() { onUnconfirmed?() }
+    return .unconfirmed
   }
 
   private static func destination(
@@ -306,5 +332,17 @@ enum ApplicationSpaceOpen {
     guard spaces.count == 1, let destination = spaces.first, display.contains(destination) else { return nil }
 
     return destination
+  }
+}
+
+extension ServiceRunner.Dispatcher {
+  func focusFailureReporter(_ command: Command.Application, _ input: Input) -> (NSRunningApplication) -> Void {
+    let source = input.frontmost.map(ServiceRunner.RunState.Target.init)
+    return { target in
+      guard command.action == .open, hasAccessibility(), canPost(), !secureInput(),
+            let current = frontmostApplication(), current == target || source?.matches(current) == true else { return }
+
+      report(.activation(command), input)
+    }
   }
 }

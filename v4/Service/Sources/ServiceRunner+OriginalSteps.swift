@@ -31,7 +31,8 @@ extension ServiceRunner {
     if fromOriginalBinding, let applicationScript = workflow.importedKeyboardRoute?.applicationScript {
       guard !isReplay, !fromEditor, workflow.originalApplicationScript == applicationScript, supported.count == 2,
             case let .application(open) = supported[0], open == applicationScript.application,
-            case let .appleScript(script) = supported[1], script == applicationScript.script else {
+            case let .appleScript(script) = supported[1], script == applicationScript.script
+      else {
         throw .unsupportedWorkflow
       }
 
@@ -83,7 +84,10 @@ extension ServiceRunner {
             command.application.bundleIdentifier == target else { throw .unsupportedWorkflow }
 
       if workflow.importedKeyboardRoute?.claimsSharedPrefix == true {
-        guard Self.hasSavedApplication(command) else { throw .unsupportedWorkflow }
+        guard Self.hasSavedApplication(command) else {
+          reportUnavailableApplication(command, plan: plan) { ApplicationOpenFailure.unavailable(command) }
+          throw .unsupportedWorkflow
+        }
 
         return [.init(metadata: command.meta, payload: .originalApplicationOpen(command, requiresRegisteredURL: true))]
       } else {
@@ -257,8 +261,16 @@ extension ServiceRunner {
     if let route, let command = sequence, route.claimsSharedPrefix == true || !command.modifiers.isEmpty {
       guard let layout = try? KeyCodeSystem.Layout.LegacyShortcutLookup.current(),
             file.approvedImportedKeyboardRoutes(layout: layout)[id] == route,
-            let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle),
-            Self.hasSavedApplication(command, requiresRegisteredURL: false) else { throw .unsupportedWorkflow }
+            let bundle = frontmostApplication()?.bundleIdentifier, route.matchesScope(bundle)
+      else {
+        throw .unsupportedWorkflow
+      }
+      guard Self.hasSavedApplication(command, requiresRegisteredURL: false) else {
+        reportUnavailableApplication(command, plan: plan) {
+          ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: false)
+        }
+        throw .unsupportedWorkflow
+      }
 
       return [.init(metadata: command.meta, payload: .originalApplicationOpen(command))]
     } else if fromOriginalBinding, fallback {

@@ -101,6 +101,7 @@ extension ServiceRunner {
     var matchedWindowID: CGWindowID?
     var originalFrontmostApplication: NSRunningApplication?
     var standaloneApplicationOpen = false
+    var reportApplicationFailure: (@MainActor @Sendable (String, ApplicationOpenFailure) -> Void)?
     var keystrokeDelivery: HostInput.KeystrokeDelivery = .systemWide
     var contextVariables: [String: String] = [:]
     var shellContextTarget: Target?

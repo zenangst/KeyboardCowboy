@@ -55,10 +55,7 @@ extension ServiceRunner {
       requiredMode = .init(configurationID: configurationID, modeID: mode)
     }
     try authorizeOriginal(plan)
-    // A reviewed relocation checks its replacement at dispatch, not the missing original.
-    guard (fromOriginalBinding && workflow.importedKeyboardRoute?.relocatedOpen != nil) ||
-      workflow.commands.allSatisfy({ allowsApplicationDestination($0, schemaVersion: file.schemaVersion) })
-    else { throw .unsupportedWorkflow }
+    try validateApplicationDestinations(plan, supported: supported)
 
     let steps: Steps
     if let companion = plan.companion {
@@ -75,6 +72,26 @@ extension ServiceRunner {
     return try await submit(
       plan, supported: supported, steps: steps, windowSteps: windowSteps, requiredMode: requiredMode,
     )
+  }
+
+  private func validateApplicationDestinations(_ plan: WorkflowPlan, supported: Supported) throws(ServiceIPC.Failure) {
+    // A reviewed relocation checks its replacement at dispatch, not the missing original.
+    if plan.fromOriginalBinding, plan.workflow.importedKeyboardRoute?.relocatedOpen != nil { return }
+
+    let schema = plan.file.schemaVersion
+    guard let unavailable = plan.workflow.commands.first(where: {
+      !allowsApplicationDestination($0, schemaVersion: schema)
+    }) else { return }
+    guard case .application = unavailable.content,
+          case let .application(command)? = supported.first(where: {
+            if case let .application(candidate) = $0 { return candidate.meta.id == unavailable.id }
+            return false
+          }) else { throw .unsupportedWorkflow }
+
+    reportUnavailableApplication(command, plan: plan) {
+      ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: false) ?? .registration(command)
+    }
+    throw .unsupportedWorkflow
   }
 
   private func allowsApplicationDestination(
@@ -296,7 +313,7 @@ extension ServiceRunner {
     case .applicationTrigger: false
     }
     return try await execute(
-      pinPathlessOpens(steps, schemaVersion: plan.file.schemaVersion),
+      pinPathlessOpens(steps, workflowID: workflow.id, plan: plan),
       id: workflow.id, lane: workflow.execution == "concurrent" ? .concurrent : .serial, origin: origin,
       savedRun: savedRun,
       inlineShellApprovals: approvals,
@@ -306,18 +323,26 @@ extension ServiceRunner {
     ).outcome
   }
 
-  private func pinPathlessOpens(_ steps: Steps, schemaVersion: Int) throws(ServiceIPC.Failure) -> Steps {
+  private func pinPathlessOpens(
+    _ steps: Steps, workflowID: String, plan: WorkflowPlan,
+  ) throws(ServiceIPC.Failure) -> Steps {
     try steps.map { step throws(ServiceIPC.Failure) in
       switch step.payload {
       case let .savedApplicationOpen(command, _) where command.application.path.isEmpty:
-        guard schemaVersion == ConfigurationFile.currentVersion,
-              let pin = modeHost.savedOpenInventory.pinPathlessOpen(command) else { throw .unsupportedWorkflow }
+        guard plan.file.schemaVersion == ConfigurationFile.currentVersion else { throw .unsupportedWorkflow }
+        guard let pin = modeHost.savedOpenInventory.pinPathlessOpen(command) else {
+          reportUnavailableApplication(command, plan: plan, workflowID: workflowID) {
+            let registration = GuardedApplicationLaunch.Inventory(registrations: modeHost.registrations) { _ in [] }
+            return registration.pinPathlessOpen(command) == nil ? .registration(command) : nil
+          }
+          throw .unsupportedWorkflow
+        }
 
         return .init(metadata: step.metadata, payload: .savedApplicationOpen(command, pin: pin))
       case let .runWorkflow(id, child):
         return try .init(
           metadata: step.metadata,
-          payload: .runWorkflow(id, steps: pinPathlessOpens(child, schemaVersion: schemaVersion)),
+          payload: .runWorkflow(id, steps: pinPathlessOpens(child, workflowID: id, plan: plan)),
         )
       default: return step
       }

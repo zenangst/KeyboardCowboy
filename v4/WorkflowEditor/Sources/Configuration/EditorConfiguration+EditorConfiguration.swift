@@ -43,13 +43,14 @@ final class EditorConfiguration {
   private var hasEditableSnapshot = false
   private(set) var effectiveKeyboardShortcutIDs: Set<String> = []
   @ObservationIgnored private let baseline = ConfigurationReader.Baseline()
-  @ObservationIgnored private let arguments = Array(CommandLine.arguments.dropFirst())
+  @ObservationIgnored private let arguments: [String]
   private(set) var isShowingSample = false
   private let selectionDefaults: UserDefaults?
   private static let lastWorkflowKey = "lastSelectedWorkflow"
 
-  init(selectionDefaults: UserDefaults? = nil) {
+  init(selectionDefaults: UserDefaults? = nil, arguments: [String] = Array(CommandLine.arguments.dropFirst())) {
     self.selectionDefaults = selectionDefaults
+    self.arguments = arguments
   }
 }
 
@@ -313,7 +314,10 @@ extension EditorConfiguration {
         isShowingSample = false
         if reloadError != nil { reloadError = nil }
         apply(document)
-        if firstSnapshot { restoreWorkflowSelection() }
+        if firstSnapshot {
+          restoreWorkflowSelection()
+          selectLaunchWorkflow(arguments: arguments)
+        }
       case .failure(.missingFile) where location.isDefault && !hasUserSnapshot:
         loadSampleIfNeeded()
       case let .failure(error):

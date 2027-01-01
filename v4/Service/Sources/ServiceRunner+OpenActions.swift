@@ -48,7 +48,10 @@ extension ServiceRunner.Dispatcher {
     case let .openDestination(url, bundleID):
       changed = try await openDestination(url, bundleID)
     case let .originalApplication(url, bundleID):
-      changed = try await openOriginalApplication(url, bundleID)
+      let command = Command.Application(id: step.metadata.id, application: .init(
+        bundleIdentifier: bundleID, bundleName: url.deletingPathExtension().lastPathComponent, path: url.path,
+      ))
+      changed = try await opening(command, input) { try await openOriginalApplication(url, bundleID) }
     case .originalApplicationOpen:
       return try await applicationOpen(input)
     default: throw ServiceIPC.Failure.unsupportedWorkflow
@@ -110,9 +113,12 @@ extension ServiceRunner.Dispatcher {
 
     let id = command.application.bundleIdentifier
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
-    guard let frontmost, state.keyboardTarget != nil, running.count <= 1,
-          ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false)
+    guard let frontmost, state.keyboardTarget != nil, running.count <= 1
     else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+    guard ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) else {
+      report(ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: false), input)
+      throw ServiceRunner.RunFailure.keyboardTargetChanged
+    }
 
     let reopensForKeys = if case .keyboardSequence = request.steps.last?.payload { true } else { false }
     if reopensForKeys {
@@ -128,7 +134,18 @@ extension ServiceRunner.Dispatcher {
       state.buttonWindow = window
     }
 
-    let opened = try await openHandoff(command, running: running, frontmost: frontmost, state: state)
+    let opened = try await openHandoff(command, running: running, frontmost: frontmost, input: input)
+    try await verifyHandoff(opened, command: command, running: running, frontmost: frontmost, input: input)
+    state.keyboardTarget = .init(application: opened)
+    changed = reopensForKeys
+    return complete(step, state: state, changed: changed)
+  }
+
+  private func verifyHandoff(
+    _ opened: NSRunningApplication, command: Command.Application, running: [NSRunningApplication],
+    frontmost: NSRunningApplication, input: Input,
+  ) async throws {
+    let id = command.application.bundleIdentifier
     guard opened.bundleIdentifier == id, opened.launchDate != nil,
           running.first.map({ KeyboardActivation.Peek.sameApplication($0, opened) }) ?? true
     else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
@@ -145,27 +162,31 @@ extension ServiceRunner.Dispatcher {
       try await Task.sleep(for: .milliseconds(50))
     }
     let matches = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
-    guard matches.count == 1, opened.isFinishedLaunching, KeyboardActivation.Peek.sameApplication(
-            opened,
-            matches.first,
-          ),
-          KeyboardActivation.Peek.sameApplication(opened, frontmostApplication()),
-          ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false)
+    guard matches.count == 1, opened.isFinishedLaunching, KeyboardActivation.Peek.sameApplication(opened, matches.first)
     else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
 
-    state.keyboardTarget = .init(application: opened)
-    changed = reopensForKeys
-    return complete(step, state: state, changed: changed)
+    let current = frontmostApplication()
+    let isFocused = KeyboardActivation.Peek.sameApplication(opened, current)
+    guard isFocused,
+          ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false)
+    else {
+      let sourceStillFocused = !isFocused && KeyboardActivation.Peek.sameApplication(frontmost, current)
+      if sourceStillFocused, ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) {
+        report(.activation(command), input)
+      }
+      throw ServiceRunner.RunFailure.keyboardTargetChanged
+    }
   }
 
   private func openHandoff(
     _ command: Command.Application, running: [NSRunningApplication], frontmost: NSRunningApplication,
-    state: ServiceRunner.RunState,
+    input: Input,
   ) async throws -> NSRunningApplication {
+    let state = input.context.snapshot
     let id = command.application.bundleIdentifier
     let opened: NSRunningApplication
     if let launchForMenu {
-      opened = try await launchForMenu(command)
+      opened = try await opening(command, input) { try await launchForMenu(command) }
     } else {
       let switchSpace = command.modifiers.contains(.switchSpace)
       let outcome: ApplicationSpaceOpen.FocusOutcome = if switchSpace, let existing = running.first {
@@ -187,15 +208,20 @@ extension ServiceRunner.Dispatcher {
       case .notAttempted:
         try Task.checkCancellation()
         try state.validateRun()
-        guard state.keyboardTarget?.matches(frontmostApplication()) == true,
-              ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false)
+        guard state.keyboardTarget?.matches(frontmostApplication()) == true
         else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+        guard ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: false) else {
+          report(ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: false), input)
+          throw ServiceRunner.RunFailure.keyboardTargetChanged
+        }
 
-        opened = try await HostOpen.launchApplication(
-          bundleID: id,
-          modifiers: command.modifiers,
-          savedURL: URL(filePath: command.application.path),
-        )
+        opened = try await opening(command, input) {
+          try await HostOpen.launchApplication(
+            bundleID: id,
+            modifiers: command.modifiers,
+            savedURL: URL(filePath: command.application.path),
+          )
+        }
       }
     }
     return opened
@@ -206,12 +232,12 @@ extension ServiceRunner.Dispatcher {
     let frontmost = input.frontmost
     let state = input.context.snapshot
     let changed: Bool
-    guard case let .originalApplicationOpen(command, requiresRegisteredURL) = step.payload,
-          ServiceRunner.hasSavedApplication(
-            command,
-            requiresRegisteredURL: requiresRegisteredURL,
-          )
+    guard case let .originalApplicationOpen(command, requiresRegisteredURL) = step.payload
     else { throw ServiceIPC.Failure.unsupportedWorkflow }
+    guard ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) else {
+      report(ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: requiresRegisteredURL), input)
+      throw ServiceIPC.Failure.unsupportedWorkflow
+    }
 
     let target = command.application
     let url = URL(filePath: target.path)
@@ -226,21 +252,24 @@ extension ServiceRunner.Dispatcher {
         bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus,
         accessibility: accessibility, standaloneOpen: state.standaloneApplicationOpen,
         beforeSubmitting: state.optedInSubmissionCheck,
-        validate: { _ in
+        onFocusFailure: focusFailureReporter(command, input), validate: { _ in
           (!state.standaloneApplicationOpen || (try? state.validateRun()) != nil) &&
             ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL)
         },
       )
     }, fallbackAuthorized: command.action == .open, fallback: {
       try state.validateRun()
-      guard ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL)
-      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+      guard ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL) else {
+        report(ApplicationOpenFailure.unavailable(command, requiresRegisteredURL: requiresRegisteredURL), input)
+        throw ServiceRunner.RunFailure.keyboardTargetChanged
+      }
 
-      if command.modifiers == [.switchSpace] { return try await openOriginalApplication(
-        url,
-        target.bundleIdentifier,
-      ) }
-      return try await openSavedApplication(command)
+      return try await opening(command, input) {
+        if command.modifiers == [.switchSpace] {
+          return try await openOriginalApplication(url, target.bundleIdentifier)
+        }
+        return try await openSavedApplication(command)
+      }
     })
     return complete(step, state: state, changed: changed)
   }
@@ -272,6 +301,7 @@ extension ServiceRunner.Dispatcher {
       guard let running = modeHost.runningForSavedOpen([id]), running.count <= 1,
             inventory.matchesSavedApplication(command, pin: pin, candidate: running.first)
       else {
+        report(savedOpenUnavailable(command), input)
         throw ServiceRunner.RunFailure.keyboardTargetChanged
       }
       guard let expected = running.first else { return .notAttempted }
@@ -280,6 +310,7 @@ extension ServiceRunner.Dispatcher {
         bundleID: id, from: input.frontmost, using: spaces,
         history: previousWindowFocus, accessibility: accessibility,
         standaloneOpen: state.standaloneApplicationOpen, beforeSubmitting: state.optedInSubmissionCheck,
+        onFocusFailure: focusFailureReporter(command, input),
         validate: { app in
           (try? state.validateRun()) != nil &&
             modeHost.matchesSavedOpenFocus(app, expected: expected, command: command, pin: pin)
@@ -288,10 +319,11 @@ extension ServiceRunner.Dispatcher {
     }, fallbackAuthorized: true, fallback: {
       try state.validateRun()
       guard inventory.matchesSavedApplication(command, pin: pin) else {
+        report(savedOpenUnavailable(command), input)
         throw ServiceRunner.RunFailure.keyboardTargetChanged
       }
 
-      return try await openSavedApplication(command)
+      return try await opening(command, input) { try await openSavedApplication(command) }
     })
     return complete(step, state: state, changed: changed)
   }
@@ -313,7 +345,7 @@ extension ServiceRunner.Dispatcher {
       throw ServiceRunner.RunFailure.keyboardTargetChanged
     }
 
-    let receipt = try await modeHost.openReviewedApplication(command)
+    let receipt = try await opening(command, input) { try await modeHost.openReviewedApplication(command) }
     try Task.checkCancellation()
     try state.validateRun()
     guard let process = receipt.process, running.first.map({ $0 == process }) ?? true,

@@ -29,22 +29,6 @@ extension ContentSplit {
       } message: { Text(editError ?? "") }
       .frame(maxWidth: .infinity, alignment: .leading)
       .navigationTitle(configuration.selectedGroup?.name ?? "Workflows")
-      .toolbar {
-        ToolbarItem(placement: .navigation) {
-          AddWorkflow()
-            .id(GroupSelection(
-              configurationID: configuration.selectedConfigurationID,
-              groupID: configuration.selectedGroupID,
-            ))
-            .tint(nil)
-        }
-        .hideSharedBackground()
-      }
-    }
-
-    private struct GroupSelection: Hashable {
-      let configurationID: String?
-      let groupID: String?
     }
   }
 }

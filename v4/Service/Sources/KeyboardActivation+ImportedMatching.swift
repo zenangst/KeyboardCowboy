@@ -237,7 +237,9 @@ extension KeyboardActivation {
       }
       // A shared prefix with no runnable destination can pass through instead of owning the leaf.
       if let owners = menuContinuations[id],
-         !isPhysicalPrefixEvent(event, app: app) || !owners.allSatisfy(canRunSharedDestination) { return .suppress }
+         !isPhysicalPrefixEvent(event, app: app) || !owners.allSatisfy({ canRunSharedDestination($0) }) {
+        return .suppress
+      }
 
       enqueue(id, pid: app.processIdentifier) { id, _ in await runMatchedMenu(id, app) }
     } else if wasHeld, importedHoldIDs.contains(id) {
@@ -262,7 +264,7 @@ extension KeyboardActivation {
     return true
   }
 
-  func canRunSharedDestination(_ id: String) -> Bool {
+  func canRunSharedDestination(_ id: String, onUnavailableApplication: ((String) -> Void)? = nil) -> Bool {
     if lastAppIDs.contains(id) { return pending == nil && switchLastApp != nil }
     if sharedShellReviews[id] != nil {
       return pending == nil && canRunShell?() == true && shellBindingRevision?.isCurrent == true
@@ -273,7 +275,9 @@ extension KeyboardActivation {
     if guardedInputIDs.contains(id) { return pending == nil && canPost() && binding?.runMatchedMenu != nil }
     if menuIDs.contains(id) { return pending == nil && binding?.runMatchedMenu != nil }
     if workflow.importedKeyboardRoute?.generatedKeyboardSequence != nil { return canPost() && pending == nil }
-    return canOpenSharedDestination(workflow)
+    let available = canOpenSharedDestination(workflow)
+    if !available, sharedApplicationOpens[id] != nil { onUnavailableApplication?(id) }
+    return available
   }
 
   private func canOpenSharedDestination(_ workflow: ConfigurationDocument.Workflow) -> Bool {
@@ -301,7 +305,7 @@ extension KeyboardActivation {
       preceding.signature,
       followedBy: key,
       bundle: bundle,
-      canRunWorkflow: canRunSharedDestination,
+      canRunWorkflow: { self.canRunSharedDestination($0) },
     ) == true
   }
 

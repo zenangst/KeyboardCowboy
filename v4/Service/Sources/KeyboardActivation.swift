@@ -71,6 +71,8 @@ final class KeyboardActivation {
   var incomingSession: KeyboardTriggers.SequenceSession?
   var guardedStandaloneIDs: Set<String> = []
   var sharedDestinations: [String: ConfigurationDocument.Workflow] = [:]
+  var sharedApplicationOpens: [String: Command.Application] = [:]
+  var reportApplicationFailure: (@MainActor (String, Command.Application) -> Void)?
   var playbackRoutes: [String: ConfigurationFile.ImportedKeyboardRoute] = [:]
   var importedHoldTarget: (app: NSRunningApplication, keyboardType: Int64)?
   var importedHoldRoots: Set<KeyboardTriggers.Signature> = []

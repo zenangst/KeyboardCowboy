@@ -189,7 +189,15 @@ extension KeyboardActivation {
   ) {
     let sharedIDs = Set(sharedRules.filter(\.isAvailable).map(\.workflowID))
     for workflow in file.configurations.flatMap(\.groups).flatMap(\.workflows) {
-      if sharedIDs.contains(workflow.id), approved[workflow.id] != nil { sharedDestinations[workflow.id] = workflow }
+      if sharedIDs.contains(workflow.id), let route = approved[workflow.id] {
+        sharedDestinations[workflow.id] = workflow
+        // Keep the approved command available if its bundle disappears before the shortcut completes.
+        if route.switchSpaceBundleIdentifier != nil {
+          sharedApplicationOpens[workflow.id] = workflow.originalSwitchSpaceApplication
+        } else {
+          sharedApplicationOpens[workflow.id] = workflow.originalApplicationSequenceOpen
+        }
+      }
       if let route = approved[workflow.id], isHeldFocus(workflow, route: route) {
         heldFocusIDs.insert(workflow.id)
       }
