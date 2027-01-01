@@ -52,7 +52,7 @@ extension OriginalApplicationSequenceTests {
       .receive(leaf.signature, at: .zero, frontmostBundleIdentifier: app.bundleIdentifier) == .exact("open"))
     var calls = 0
     let runner = ServiceRunner(frontmostApplication: { app }, recordAction: { action in
-      guard case let .originalApplicationOpen(saved, _) = action else { Issue.record("Unexpected action"); return }
+      guard case let .originalApplicationOpen(saved, _, nil) = action else { Issue.record("Unexpected action"); return }
 
       #expect(saved.application.path == path && saved.modifiers == [.switchSpace])
       calls += 1
