@@ -72,6 +72,7 @@ public enum ConfigurationWriter {
     case unsupportedSource
     case importRequired
     case importDestinationExists
+    case importReaderUnavailable
     case readOnlyLocation
     case conflict
     case coordinationFailed
@@ -84,6 +85,7 @@ public enum ConfigurationWriter {
       case .groupNotFound: "The workflow group could not be identified uniquely."
       case .importDestinationExists: "A v4 configuration already exists. Import will not overwrite it."
       case .importRequired: "Import the legacy configuration before editing it."
+      case .importReaderUnavailable: "Import requires a compatible running Service with first import enabled."
       case .invalidCommandText: "Enter nonempty text within the limits of the command’s insertion mode."
       case .invalidGroupName: "Enter a group name."
       case .invalidGroupRule: "Enter distinct application bundle IDs, such as com.apple.TextEdit."
@@ -175,6 +177,7 @@ public enum ConfigurationWriter {
     let baseline = try editableBytes(in: snapshot, file: file)
     let workspaceEvidence = try file.workspaceEvidenceRecords()
     try update(&file)
+    try file.discardStaleManualInvocationReviews()
     guard try file.workspaceEvidenceRecords() == workspaceEvidence else { throw SaveError.unsupportedSource }
 
     let bytes = try file.encoded()

@@ -38,10 +38,11 @@ extension ServiceRunner {
     let file: ConfigurationFile
     var workflow: ConfigurationDocument.Workflow
     var support: ConfigurationDocument.Workflow.ExecutionSupport
-    let savedRun: SavedRun
+    var savedRun: SavedRun
     let companion: Command.Application?
     let fromOriginalBinding: Bool
     var isReplay = false
+    var replayRecipient: NSRunningApplication?
     var workflowSession: UUID { savedRun.session }
     var fromEditor: Bool { invocation.editorSnapshot != nil }
     var keyboardPair: Bool {
@@ -95,7 +96,7 @@ extension ServiceRunner {
     let file = try validatedFile(configuration, editorSnapshot: editorSnapshot)
     let fromEditor = editorSnapshot != nil
 
-    let workflow = try savedWorkflow(id, in: file)
+    let workflow = try savedWorkflow(id, in: file, throughTrigger: origin != .manual)
     let support = file.executionSupport(for: workflow)
     let companion: Command.Application?
     if case let .applicationTrigger(bundle, context) = origin {
@@ -117,6 +118,7 @@ extension ServiceRunner {
       invocation: invocation, configuration: configuration, file: file, workflow: workflow, support: support,
       savedRun: savedRun, companion: companion, fromOriginalBinding: fromOriginalBinding,
     )
+    try requireCurrentManualOptIn(&plan)
     if case .repeatLastWorkflow = support, let result = try await replay(&plan) { return result }
     return try await performWorkflow(plan)
   }
@@ -135,12 +137,39 @@ extension ServiceRunner {
   }
 
   private func savedWorkflow(
-    _ id: String, in file: ConfigurationFile,
+    _ id: String, in file: ConfigurationFile, throughTrigger: Bool,
   ) throws(ServiceIPC.Failure) -> ConfigurationDocument.Workflow {
     do {
-      return try file.workflowForRun(id)
+      return try file.workflowForRun(id, throughTrigger: throughTrigger)
     } catch {
       throw Self.failure(for: error)
+    }
+  }
+
+  private func requireCurrentManualOptIn(_ plan: inout WorkflowPlan) throws(ServiceIPC.Failure) {
+    guard plan.savedRun.optedInRevision == nil else { return }
+
+    let manualRoot = plan.invocation.origin == .manual && plan.workflow.requiresTriggerForRun == true
+    guard manualRoot || Self.usesNestedManualOptIn(plan.support, in: plan.file) else { return }
+    guard let configurationURL else { throw .staleConfiguration }
+
+    // Nested calls and replay use the same saved bytes as the original admission.
+    let revision = SavedFileRevision(url: configurationURL, source: plan.configuration.source)
+    try revision.validate()
+    plan.savedRun.optedInRevision = revision
+  }
+
+  private static func usesNestedManualOptIn(
+    _ support: ConfigurationDocument.Workflow.ExecutionSupport, in file: ConfigurationFile,
+  ) -> Bool {
+    guard case let .steps(steps) = support else { return false }
+
+    return steps.contains { step in
+      guard case let .runWorkflow(call, child) = step else { return false }
+
+      return file.configurations.lazy.flatMap(\.groups).flatMap(\.workflows).contains {
+        $0.id == call.workflowID && $0.requiresTriggerForRun == true
+      } || usesNestedManualOptIn(.steps(child), in: file)
     }
   }
 
@@ -179,14 +208,24 @@ extension ServiceRunner {
 
     RunDiagnostics.active?.record("repeat target", workflow: lastWorkflowID)
 
-    let workflow = try savedWorkflow(lastWorkflowID, in: plan.file)
+    let workflow = try savedWorkflow(lastWorkflowID, in: plan.file, throughTrigger: origin != .manual)
     let support = plan.file.executionSupport(for: workflow)
     plan.workflow = workflow
     plan.support = support
     plan.isReplay = true
+    try requireCurrentManualOptIn(&plan)
     if case let .keyboardTrigger(pid) = origin, case let .steps(steps) = support {
       let replay = Self.keyboardReplayStep(steps, workflow: workflow)
       if let replay { return try await replayKeyboard(plan, pid: pid, step: replay) }
+      if workflow.requiresTriggerForRun == true {
+        guard let app = frontmostApplication(), app.processIdentifier == pid, let bundle = app.bundleIdentifier,
+              isApplicationRunning(app), !secureInput(),
+              permitsKeyboardReplay(plan.invocation.id, in: plan.file, bundle: bundle),
+              permitsKeyboardReplay(workflow.id, in: plan.file, bundle: bundle)
+        else { throw .unsupportedWorkflow }
+
+        plan.replayRecipient = app
+      }
     }
     guard workflow.hasOnlyRepeatableCommands,
           origin == .manual || support.supportsKeyboardActivation else { throw .unsupportedWorkflow }

@@ -10,13 +10,15 @@ import ServiceIPC
 import Testing
 
 extension ReviewedRouteIntegrationTests {
-  @Test(arguments: ["success", "invalid count", "copy failed", "revoked", "focus lost", "restored copy ID"])
+  @Test(arguments: [
+    "success", "invalid count", "copy failed", "revoked", "focus lost", "restored copy ID", "secure input",
+  ])
   func `selection handoff requires one exact keyboard review and successful copy`(scenario: String) async throws {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
     try location.prepareForObservation()
     defer { try? FileManager.default.removeItem(at: home) }
-    let app = try #require(NSWorkspace.shared.frontmostApplication)
+    let app = RepeatTestApplication()
     let bundle = try #require(app.bundleIdentifier)
     let source = #"""
     [{"id":"c","name":"Config","groups":[{"id":"g","name":"Sites","rule":{"allowedBundleIdentifiers":["\#(bundle)",\#
@@ -115,22 +117,29 @@ extension ReviewedRouteIntegrationTests {
           calls.withLock { $0.append(args.last ?? "") }
           return scenario == "invalid count" ? "42;false" : "42"
         }
-      }, postKeyboardSequence: { sequence, _, target in
+      },
+      secureInput: { scenario == "secure input" },
+      postKeyboardSequence: { sequence, _, target in
         #expect(target == app && sequence.layoutPlayback?.keys.first?.label == "c")
         calls.withLock { $0.append("copy") }
         if scenario == "revoked" { try InlineShellApproval.revoke(review, at: location) }
         if scenario == "focus lost" { current = nil }
         return scenario != "copy failed"
       },
-      openEditor: {},
+      openEditor: { Issue.record("Unexpected Editor launch") },
     )
     defer { runner.stop() }
     runner.loadConfiguration(document)
-    let result = try? await runner.run(
-      "w",
-      origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
-      keyboardShell: (location, receipt),
-    )
+    let run = {
+      try await runner.run("w", origin: .keyboardTrigger(processIdentifier: app.processIdentifier),
+                           keyboardShell: (location, receipt))
+    }
+    if scenario == "secure input" {
+      await #expect(throws: ServiceIPC.Failure.staleConfiguration) { try await run() }
+      #expect(calls.withLock { $0 }.isEmpty)
+      return
+    }
+    let result = try? await run()
     #expect((result == .succeeded) == (scenario == "success"))
     let recorded = calls.withLock { $0 }
     #expect(recorded == (scenario == "success" ? ["count", "copy", "42"] : scenario == "invalid count" ? ["count"] : [
@@ -138,12 +147,18 @@ extension ReviewedRouteIntegrationTests {
       "copy",
     ]))
     if scenario == "success" {
-      var file = try #require(document.file)
-      file.configurations[0].groups[0].workflows[0].commands[2].inlineShellRevision = UUID()
-      let edited = try ConfigurationReader.parse(JSONEncoder().encode(file))
-      try edited.source.write(to: location.url)
-      #expect(InlineShellApproval.approvedKeyboardReviews(in: edited, at: location).isEmpty)
+      try verifyFinishRevisionChange(document, at: location)
     }
+  }
+
+  private func verifyFinishRevisionChange(
+    _ document: ConfigurationDocument, at location: ConfigurationLocation,
+  ) throws {
+    var file = try #require(document.file)
+    file.configurations[0].groups[0].workflows[0].commands[2].inlineShellRevision = UUID()
+    let edited = try ConfigurationReader.parse(JSONEncoder().encode(file))
+    try edited.source.write(to: location.url)
+    #expect(InlineShellApproval.approvedKeyboardReviews(in: edited, at: location).isEmpty)
   }
 
   @Test func `shell bindings survive metadata updates but not writes or replacements`() throws {

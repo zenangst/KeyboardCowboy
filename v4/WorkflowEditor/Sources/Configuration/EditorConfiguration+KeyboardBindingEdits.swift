@@ -23,10 +23,7 @@ extension EditorConfiguration {
 
   func clearKeyboardShortcut(_ draft: RenameDraft) async throws {
     if let workflow = try draft.snapshot.file?.workflow(at: draft.address), workflow.keyboardBinding != nil {
-      let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
-      try await saveWorkflow(draft) { file in
-        try file.clearBinding(at: draft.address, layout: layout)
-      }
+      try await clearTypedKeyboardBinding(draft)
       return
     }
     let layout = try? KeyCodeSystem.Layout.ShortcutLookup.current()
@@ -57,7 +54,8 @@ extension EditorConfiguration {
     if draft.bindingLength != nil {
       if try draft.snapshot.file?.workflow(at: draft.address).keyboardBinding?.shortcuts.last?.key == "any" {
         guard sequence.bundleIdentifier == nil, sequence.leaderKey != true, sequence.heldLeader != true,
-              sequence.minimumHoldMilliseconds == nil, sequence.allowRepeat != true else {
+              sequence.minimumHoldMilliseconds == nil, sequence.allowRepeat != true
+        else {
           throw ConfigurationWriter.SaveError.invalidKeyboardSequence
         }
 
@@ -78,15 +76,24 @@ extension EditorConfiguration {
 
   func clearKeyboardSequence(_ draft: RenameDraft) async throws {
     if let workflow = try draft.snapshot.file?.workflow(at: draft.address), workflow.keyboardBinding != nil {
-      let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
-      try await saveWorkflow(draft) { file in
-        try file.clearBinding(at: draft.address, layout: layout)
-      }
+      try await clearTypedKeyboardBinding(draft)
       return
     }
     try await saveWorkflow(draft) { file in
       try file.clearKeyboardSequence(at: draft.address)
     }
+  }
+
+  func clearTypedKeyboardBinding(
+    _ draft: RenameDraft,
+    isLayoutCurrent: @MainActor (KeyCodeSystem.Layout.ShortcutLookup) -> Bool = { $0.isCurrent },
+  ) async throws {
+    let layout = try KeyCodeSystem.Layout.ShortcutLookup.current()
+    try await saveRevision(
+      draft.snapshot,
+      while: { matches(draft) && isLayoutCurrent(layout) },
+      update: { try $0.clearBinding(at: draft.address, layout: layout) },
+    )
   }
 
   func keyboardSequenceIssue(

@@ -282,6 +282,7 @@ extension WindowFocusTarget {
   func focus(
     using accessibility: AccessibilitySystem.Client, landing: ApplicationSpaceOpen.LandedFocus? = nil,
     local: LocalWindow? = nil,
+    beforeFocus: (@Sendable () throws -> Void)? = nil,
     validateLanding: () -> Bool = { true },
   ) async throws -> Bool {
     func landingIsCurrent() -> Bool {
@@ -299,11 +300,18 @@ extension WindowFocusTarget {
     }
 
     let raised = try await accessibility.withApplication(processIdentifier: pid) { session in
-      try raiseForFocus(in: app, from: frontmost, session: session, landing: landing, local: local)
+      try raiseForFocus(in: app, from: frontmost, session: session, local: local) {
+        guard landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication, submittingRaise: true) ?? true
+        else { return false }
+
+        try beforeFocus?()
+        return true
+      }
     }
     guard raised, landingIsCurrent() else { return false }
 
     if NSWorkspace.shared.frontmostApplication != app {
+      try beforeFocus?()
       guard NSWorkspace.shared.frontmostApplication == frontmost,
             landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication) ?? true,
             app.activate(from: frontmost) else { return false }
@@ -320,7 +328,7 @@ extension WindowFocusTarget {
 
   private func raiseForFocus(
     in app: NSRunningApplication, from frontmost: NSRunningApplication, session: AccessibilitySystem.Session,
-    landing: ApplicationSpaceOpen.LandedFocus?, local: LocalWindow?,
+    local: LocalWindow?, validate: () throws -> Bool,
   ) throws -> Bool {
     let candidate = try Self.readCandidates { incomplete -> AccessibilitySystem.Element? in
       let matches = try session.windows().filter { try session.windowIDCandidate(for: $0, matching: id) != nil }
@@ -335,7 +343,7 @@ extension WindowFocusTarget {
     guard let window = candidate, matches(app), !app.isHidden,
           try local?.matches(id, window: window, in: session) ?? true,
           exists(onScreenOnly: true), NSWorkspace.shared.frontmostApplication == frontmost,
-          landing?.allowsFocus(from: NSWorkspace.shared.frontmostApplication, submittingRaise: true) ?? true
+          try validate()
     else { return false }
 
     try session.perform(.raise, on: window)

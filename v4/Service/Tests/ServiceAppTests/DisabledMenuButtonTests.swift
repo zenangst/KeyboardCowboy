@@ -1,5 +1,5 @@
-import AppKit
 @testable import Configuration
+import Foundation
 import KeyCodeSystem
 @testable import ServiceApp
 import ServiceIPC
@@ -47,7 +47,7 @@ extension MixedScriptTests {
     try Data(menuButtonSource.utf8).write(to: url)
     let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
     let plan = try ConfigurationWriter.NativePublication(importing: draft, layout: .current())
-    var file = try #require(plan.document.file)
+    let file = try #require(plan.document.file)
     let workflow = try #require(file.configurations[0].groups[0].workflows.first)
     #expect(file.requiresActivationReview && !workflow.hasExplicitActivation)
     #expect(workflow.commands.map(\.isEnabled) == [false, false, true, true])
@@ -64,18 +64,41 @@ extension MixedScriptTests {
 
     #expect(menu.meta.id == "new" && owner == "mixed" && id == "shell")
     #expect(script.source == .inline("printf 'test'\n"))
-    file.requiresActivationReview = false
-    let document = try ConfigurationReader.parse(file.encoded())
-    try document.source.write(to: location.url)
+    try await assertManualAdmissionThenShellApproval(plan.document, at: location)
+  }
+
+  private func assertManualAdmissionThenShellApproval(
+    _ pending: ConfigurationDocument, at location: ConfigurationLocation,
+  ) async throws {
+    try pending.source.write(to: location.url, options: .withoutOverwriting)
+    let activation = try await ConfigurationWriter.prepareActivationApproval(in: pending)
+    try ConfigurationWriter.save(activation, at: location)
+    let active = try ConfigurationReader.load(from: location.url)
+    let app = RepeatTestApplication()
+    var dispatched = [String]()
     let runner = ServiceRunner(
-      frontmostApplication: { NSRunningApplication.current }, hasAccessibility: { true },
+      frontmostApplication: { app }, hasAccessibility: { true },
       makeScriptDispatcher: { .init(routes: Self.fakeRoutes()) },
+      recordAction: { dispatched.append($0.diagnosticName) },
       openEditor: { Issue.record("Unexpected Editor launch") },
     )
     defer { runner.stop() }
-    runner.loadConfiguration(document)
+    runner.loadConfiguration(active, at: location.url)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("mixed", cliLocation: location)
+    }
+    #expect(dispatched.isEmpty)
+
+    let address = ConfigurationWriter.WorkflowAddress(configurationID: "c", groupID: "g", workflowID: "mixed")
+    let review = try await ConfigurationWriter.prepareManualInvocationOptIn(in: active, workflow: address)
+    try ConfigurationWriter.save(review, at: location)
+    let reviewed = try ConfigurationReader.load(from: location.url)
+    runner.loadConfiguration(reviewed, at: location.url)
     await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) {
       try await runner.run("mixed", cliLocation: location)
     }
+    #expect(dispatched.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: InlineShellApproval.manualApprovalURL(at: location).path))
+    #expect(!FileManager.default.fileExists(atPath: InlineShellApproval.keyboardApprovalURL(at: location).path))
   }
 }

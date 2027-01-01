@@ -115,7 +115,7 @@ extension EditorConfiguration {
     let manualFollows = review.binding == nil && InlineShellApproval.followsEditorEdits(review, at: location)
     let manualAvailable = revision.snapshot.file?.requiresActivationReview == false &&
       selectedGroup?.isEnabled == true && workflow.isEnabled && workflow.preventsManualExecution != true &&
-      row.isEnabled != false
+      (try? revision.snapshot.file?.workflowForRun(workflow.id)) != nil && row.isEnabled != false
     guard (try? ShellApprovalContext(at: location)) == context,
           (try? FileSystem.RevisionedFile.read(at: location.url)) == revision.snapshot.source else { return nil }
 

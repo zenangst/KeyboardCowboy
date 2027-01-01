@@ -9,8 +9,13 @@ extension InlineShellApproval {
     let manual: EditorStore
     let keyboard: EditorStore
     let layout: KeyCodeSystem.Layout.ShortcutLookup?
+    let isManualRevocation: Bool
 
     var hasDurableEntries: Bool { manual.hasDurableEntries || keyboard.hasDurableEntries }
+    var availableStores: [EditorStore] { [manual, keyboard].filter(\.isAvailable) }
+    var receiptTrustComplete: Bool {
+      manual.isAvailable && keyboard.isAvailable && (!keyboard.needsLayout(for: document) || layout != nil)
+    }
 
     func matches(_ location: ConfigurationLocation) -> Bool {
       self.location.url == location.url && self.location.isDefault == location.isDefault
@@ -21,9 +26,11 @@ extension InlineShellApproval {
         throw ConfigurationWriter.SaveError.conflict
       }
       guard location.isDefault else { return }
-      guard try FileSystem.RevisionedFile.read(at: manual.url) == manual.revision,
-            try FileSystem.RevisionedFile.read(at: keyboard.url) == keyboard.revision else {
-        throw ConfigurationWriter.SaveError.conflict
+
+      for store in availableStores {
+        guard try FileSystem.RevisionedFile.read(at: store.url) == store.revision else {
+          throw ConfigurationWriter.SaveError.conflict
+        }
       }
     }
   }
@@ -32,29 +39,70 @@ extension InlineShellApproval {
     let url: URL
     let revision: Data?
     let entries: [Grant]
+    let isAvailable: Bool
 
-    init(at url: URL, read: Bool) throws {
+    init(at url: URL, read: Bool, allowingUnavailable: Bool = false) throws {
       self.url = url
-      revision = read ? try FileSystem.RevisionedFile.read(at: url) : nil
-      entries = try grants(from: revision)
+      do {
+        let revision = read ? try FileSystem.RevisionedFile.read(at: url) : nil
+        entries = try grants(from: revision)
+        self.revision = revision
+        isAvailable = true
+      } catch {
+        guard allowingUnavailable else { throw error }
+
+        revision = nil
+        entries = []
+        isAvailable = false
+      }
     }
 
     var hasDurableEntries: Bool { entries.contains { $0.durableID != nil } }
+
+    func needsLayout(for document: ConfigurationDocument) -> Bool {
+      entries.contains { $0.durableID != nil && receiptMatchesSchema($0, of: document) }
+    }
   }
 
   @MainActor public static func editorTrust(
     in document: ConfigurationDocument, at location: ConfigurationLocation,
   ) throws -> EditorTrust {
+    try editorTrust(in: document, at: location, keyboardLayout: KeyCodeSystem.Layout.ShortcutLookup.current)
+  }
+
+  @MainActor public static func editorTrustForManualRevocation(
+    in document: ConfigurationDocument, at location: ConfigurationLocation,
+  ) throws -> EditorTrust {
+    try editorTrust(
+      in: document, at: location, forManualRevocation: true,
+      keyboardLayout: KeyCodeSystem.Layout.ShortcutLookup.current,
+    )
+  }
+
+  @MainActor static func editorTrust(
+    in document: ConfigurationDocument, at location: ConfigurationLocation, forManualRevocation: Bool = false,
+    keyboardLayout: () throws -> KeyCodeSystem.Layout.ShortcutLookup,
+  ) throws -> EditorTrust {
     guard try FileSystem.RevisionedFile.read(at: location.url) == document.source else {
       throw ConfigurationWriter.SaveError.conflict
     }
 
-    let manual = try EditorStore(at: manualApprovalURL(at: location), read: location.isDefault)
-    let keyboard = try EditorStore(at: keyboardApprovalURL(at: location), read: location.isDefault)
-    let layout = keyboard.hasDurableEntries ? try KeyCodeSystem.Layout.ShortcutLookup.current() : nil
+    let manual = try EditorStore(
+      at: manualApprovalURL(at: location), read: location.isDefault, allowingUnavailable: forManualRevocation,
+    )
+    let keyboard = try EditorStore(
+      at: keyboardApprovalURL(at: location), read: location.isDefault, allowingUnavailable: forManualRevocation,
+    )
+    let layout: KeyCodeSystem.Layout.ShortcutLookup? = if !keyboard.needsLayout(for: document) {
+      nil
+    } else if forManualRevocation {
+      try? keyboardLayout()
+    } else {
+      try keyboardLayout()
+    }
     return EditorTrust(
       location: location, document: document, manual: manual,
-      keyboard: keyboard, layout: layout,
+      keyboard: keyboard, layout: layout, isManualRevocation: forManualRevocation,
     )
   }
 
@@ -87,6 +135,7 @@ extension InlineShellApproval {
     let after: ConfigurationDocument
     let location: ConfigurationLocation
     let target: EditorShellTarget?
+    var retiresMissingIncarnations = true
 
     func update(
       _ store: EditorStore, layout: KeyCodeSystem.Layout.ShortcutLookup? = nil,
@@ -101,9 +150,10 @@ extension InlineShellApproval {
       var renewsTarget = false
       let entries = try store.entries.compactMap { entry -> Grant? in
         try Task.checkCancellation()
-        guard entry.durableID != nil else { return entry }
+        guard entry.durableID != nil, receiptMatchesSchema(entry, of: before), receiptMatchesSchema(entry, of: after)
+        else { return entry }
 
-        if retiresIncarnation(of: entry) {
+        if retiresMissingIncarnations, retiresIncarnation(of: entry) {
           changed = true
           return nil
         }

@@ -5,11 +5,14 @@ import KeyCodeSystem
 extension EditorConfiguration {
   func shortcutPresentation(
     layout: KeyCodeSystem.Layout.ShortcutLookup?,
+    publishInitial: (@MainActor @Sendable (ShortcutPresentation) -> Bool)? = nil,
   ) async -> ShortcutPresentation? {
     guard !Task.isCancelled, let workflow = selectedWorkflow else { return nil }
 
     let revision = detailRevision
-    let presentation = await ShortcutPresentation.resolve(workflow: workflow, draft: renameDraft(), layout: layout)
+    let presentation = await ShortcutPresentation.resolve(
+      workflow: workflow, draft: renameDraft(), layout: layout, publishInitial: publishInitial,
+    )
     guard !Task.isCancelled, detailRevision == revision else { return nil }
 
     return presentation
@@ -42,6 +45,7 @@ struct ShortcutPresentation: Sendable {
 
   @concurrent static func resolve(
     workflow: Workflow, draft: EditorConfiguration.RenameDraft?, layout: KeyCodeSystem.Layout.ShortcutLookup?,
+    publishInitial: (@MainActor @Sendable (Self) -> Bool)? = nil,
   ) async -> Self? {
     guard !Task.isCancelled else { return nil }
 
@@ -68,9 +72,14 @@ struct ShortcutPresentation: Sendable {
       result.canEditSequence = (try? file.checkKeyboardSequenceEligibility(at: address)) != nil
     }
     if let binding = target.keyboardBinding {
+      guard let layout else { return result }
+
+      let isCurrent = await publishInitial?(result) ?? true
+      guard isCurrent, !Task.isCancelled else { return nil }
+
       // Removal has independent ownership guards and need not resolve the saved keys.
       var copy = file
-      if let layout, !Task.isCancelled, (try? copy.clearBinding(at: address, layout: layout)) != nil {
+      if (try? copy.clearBinding(at: address, layout: layout)) != nil {
         result.canClearSequence = target.keyboardSequenceActivation?.heldLeader == true || binding.shortcuts.count > 1
         result.canClearShortcut = !result.canClearSequence
       }
@@ -78,7 +87,7 @@ struct ShortcutPresentation: Sendable {
       result.canClearShortcut = chord != nil || file.canClearKeyboardShortcut(at: address)
       result.canClearSequence = file.canClearKeyboardSequence(at: address)
     }
-    return result
+    return Task.isCancelled ? nil : result
   }
 
   private mutating func useUnresolvedBinding(

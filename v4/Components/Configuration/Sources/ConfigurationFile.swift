@@ -210,7 +210,8 @@ public struct ConfigurationFile: Codable, Sendable {
     let commands = try source.commands.map { try $0.duplicate(from: source.id, workflowIDs: ids) }
     return .init(
       id: id, name: source.name, isEnabled: source.isEnabled, commands: commands,
-      preventsManualExecution: source.preventsManualExecution, execution: source.execution,
+      preventsManualExecution: source.preventsManualExecution, requiresTriggerForRun: source.requiresTriggerForRun,
+      execution: source.execution,
     )
   }
 

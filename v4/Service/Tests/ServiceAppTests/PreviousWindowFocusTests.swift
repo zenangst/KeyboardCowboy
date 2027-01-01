@@ -235,6 +235,101 @@ extension ImportedExecutableDispatchTests {
   #expect(switched)
 }
 
+@Test(arguments: [true, false])
+@MainActor func `toggle rechecks its source while an observer read is pending`(validRecheck: Bool) async throws {
+  let previous = FocusApplication(pid: 43, launched: nil)
+  let current = FocusApplication(pid: 44, launched: .distantPast)
+  let reader = FocusReadFixture(previous)
+  let history = PreviousWindowFocus(frontmostApplication: { reader.foreground }, readFocused: reader.read)
+  try await history.captureOutgoingWindow(from: .init(application: previous), validate: {})
+  reader.foreground = current
+  reader.delayedApp = current
+  var attempts: [WindowFocusTarget] = []
+  let toggle = Task {
+    defer { reader.reads.continuation.finish() }
+    return try await history.switchToPrevious { window in
+      attempts.append(window)
+      return true
+    }
+  }
+
+  var iterator = reader.reads.stream.makeAsyncIterator()
+  let original = try #require(await iterator.next())
+  let observer = try #require(history.captureFocus(of: current))
+  let pending = try #require(await iterator.next())
+  let source = focusWindow(of: current)
+  original.resume(returning: source)
+  let switched: Bool
+  do {
+    defer {
+      observer.cancel()
+      pending.resume(returning: source)
+    }
+    if let recheck = await iterator.next() {
+      recheck.resume(returning: validRecheck ? source : focusWindow(of: previous))
+    }
+    switched = try await toggle.value
+  }
+  await observer.value
+  #expect(switched == validRecheck)
+  #expect(attempts == (validRecheck ? [focusWindow(of: previous)] : []))
+}
+
+private enum ToggleRecheck: CaseIterable {
+  case valid, wrongOwner, superseded
+}
+
+@Test(arguments: ToggleRecheck.allCases)
+@MainActor
+private func `toggle rechecks when its sample disagrees with the observer`(recheck: ToggleRecheck) async throws {
+  let app = FocusApplication(pid: 44, launched: .distantPast)
+  let reader = FocusReadFixture(app)
+  let history = PreviousWindowFocus(frontmostApplication: { reader.foreground }, readFocused: reader.read)
+  let first = focusWindow(of: app)
+  let second = first.replacingWindow(with: 90)
+  try await history.captureOutgoingWindow(from: .init(application: app), validate: {})
+  reader.delayedApp = app
+  var attempts: [WindowFocusTarget] = []
+  let toggle = Task {
+    defer { reader.reads.continuation.finish() }
+    return try await history.switchToPrevious { window in
+      attempts.append(window)
+      return true
+    }
+  }
+
+  var iterator = reader.reads.stream.makeAsyncIterator()
+  let original = try #require(await iterator.next())
+  let observer = try #require(history.captureFocus(of: app))
+  let observed = try #require(await iterator.next())
+  observed.resume(returning: second)
+  await observer.value
+  original.resume(returning: first)
+
+  let retry = await iterator.next()
+  #expect(retry != nil)
+  if let retry {
+    switch recheck {
+    case .valid:
+      retry.resume(returning: second)
+    case .wrongOwner:
+      retry.resume(returning: focusWindow(of: FocusApplication(pid: 45, launched: .distantPast)))
+    case .superseded:
+      let newerObserver = try #require(history.captureFocus(of: app))
+      let latest = try #require(await iterator.next())
+      latest.resume(returning: second.replacingWindow(with: 91))
+      await newerObserver.value
+      retry.resume(returning: second)
+    }
+    if let unexpectedRead = await iterator.next() {
+      unexpectedRead.resume(returning: nil)
+      Issue.record("Toggle reread the source more than once")
+    }
+  }
+  #expect(try await toggle.value == (recheck == .valid))
+  #expect(attempts == (recheck == .valid ? [first] : []))
+}
+
 @MainActor
 private final class FocusReadFixture {
   let reads = AsyncStream<CheckedContinuation<WindowFocusTarget?, Never>>.makeStream()

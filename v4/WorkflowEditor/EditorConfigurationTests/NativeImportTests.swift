@@ -1,6 +1,7 @@
 import Configuration
 import Foundation
 import KeyCodeSystem
+import ServiceIPC
 import Testing
 @testable import WorkflowEditor
 
@@ -31,21 +32,34 @@ struct NativeImportTests {
     let deadline = ContinuousClock.now + .seconds(3)
     while editor.location == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
     try #require(editor.location?.url == location.url)
+    try await checkReaderFailures(editor, draft: draft, at: location, home: home)
+    let digest = location.snapshotDigest(for: Data())
+    let reader = ServiceIPC.Status(serviceVersion: "4.0.61", configuration: .missing, hasSnapshot: false,
+                                   triggerOnlyImportLocationDigest: digest)
+    let endpoint = ServiceIPC.Endpoint(directory: home.appending(path: "ipc"))
+    let server = try ServiceIPC.Server(at: endpoint, status: { reader })
+    defer { server.stop() }
     try (bytes + Data([32])).write(to: source)
-    await #expect(throws: ConfigurationWriter.SaveError.conflict) { try await editor.importLegacy(draft) }
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.importLegacy(draft) { Issue.record("Source drift must stop before probing"); return reader }
+    }
     #expect(!FileManager.default.fileExists(atPath: location.url.path))
     try bytes.write(to: source)
-    let recovery = try await editor.importLegacy(draft)
+    let recovery = try await editor.importLegacy(draft) {
+      try EditorConfiguration.triggerOnlyImportStatus(at: endpoint)
+    }
     let saved = try ConfigurationReader.load(from: location.url)
     #expect(editor.document?.source == saved.source)
     #expect(editor.canReviewActivation)
     try check(saved)
+    #expect(saved.file?.configurations[0].groups[0].workflows.first?.requiresTriggerForRun == true)
     await #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
-      try await editor.importLegacy(draft)
+      try await editor.importLegacy(draft) { reader }
     }
     try await restore(recovery, in: home, expected: bytes)
     #expect(try Data(contentsOf: source) == bytes)
     #expect(try Data(contentsOf: location.url) == saved.source)
+    try await checkManualReview(editor, at: location)
   }
 
   @Test func `existing v4 exports only the reviewed revision and never imports over it`() async throws {
@@ -64,13 +78,16 @@ struct NativeImportTests {
       try await ConfigurationWriter.exportNative(draft.document, at: location)
     }
     await #expect(throws: ConfigurationWriter.SaveError.importDestinationExists) {
-      try await ConfigurationWriter.importNative(draft, at: location)
+      try await ConfigurationWriter.importNative(draft, at: location) { _ in
+        Issue.record("An existing destination should not require a reader probe")
+      }
     }
     let review = try await ConfigurationWriter.prepareNativeMigrationReview(edit.document, at: location)
     let recovery = try await ConfigurationWriter.exportNative(edit.document, at: location)
     let saved = try ConfigurationReader.load(from: recovery.appending(path: "workflows.json"))
     #expect(review.permissions.pendingSource == saved.source)
     try check(saved)
+    #expect(saved.file?.configurations[0].groups[0].workflows.first?.requiresTriggerForRun == nil)
     #expect(saved.configurations[0].groups[0].workflows.first?.name == "Daily edit")
     try await restore(recovery, in: home, expected: edit.document.source)
     #expect(try Data(contentsOf: location.url) == edit.document.source)
@@ -103,6 +120,50 @@ struct NativeImportTests {
       try await request.prepare()
     }
     #expect(try Data(contentsOf: location.url) == changed)
+  }
+
+  private func checkReaderFailures(
+    _ editor: EditorConfiguration, draft: ConfigurationWriter.LegacyImport, at location: ConfigurationLocation,
+    home: URL,
+  ) async throws {
+    let endpoint = ServiceIPC.Endpoint(directory: home.appending(path: "old"))
+    let old = ServiceIPC.Status(serviceVersion: "4.0.61", configuration: .missing, hasSnapshot: false)
+    let server = try ServiceIPC.Server(at: endpoint, status: { old })
+    defer { server.stop() }
+    await #expect(throws: ConfigurationWriter.SaveError.importReaderUnavailable) {
+      try await editor.importLegacy(draft) { try EditorConfiguration.triggerOnlyImportStatus(at: endpoint) }
+    }
+    let other = ServiceIPC.Status(serviceVersion: "4.0.61", configuration: .missing, hasSnapshot: false,
+                                  triggerOnlyImportLocationDigest: Data(repeating: 0, count: 32))
+    let loaded = ServiceIPC.Status(serviceVersion: "4.0.61", configuration: .loaded, hasSnapshot: true,
+                                   triggerOnlyImportLocationDigest: location.snapshotDigest(for: Data()))
+    for status in [nil, other, loaded] {
+      await #expect(throws: ConfigurationWriter.SaveError.importReaderUnavailable) {
+        try await editor.importLegacy(draft) { status }
+      }
+    }
+    await #expect(throws: ConfigurationWriter.SaveError.importReaderUnavailable) {
+      try await editor.importLegacy(draft) { throw ServiceIPC.Failure.protocolMismatch }
+    }
+    let parent = location.url.deletingLastPathComponent()
+    #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)
+  }
+
+  private func checkManualReview(_ editor: EditorConfiguration, at location: ConfigurationLocation) async throws {
+    editor.selectWorkflows(["peer"])
+    #expect(editor.manualInvocationDraft() == nil)
+    let activation = try #require(editor.activationDraft())
+    try await editor.approveActivation(activation)
+    let reviewed = try #require(editor.manualInvocationDraft())
+    #expect(throws: ConfigurationFile.RunBlocker.unsupported) {
+      try #require(editor.document?.file).workflowForRun("peer")
+    }
+    try await editor.approveManualInvocation(reviewed)
+    #expect(try ConfigurationReader.load(from: location.url).file?.workflowForRun("peer").id == "peer")
+    #expect(editor.manualInvocationDraft() == nil)
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.approveManualInvocation(reviewed)
+    }
   }
 
   private func check(_ saved: ConfigurationDocument) throws {

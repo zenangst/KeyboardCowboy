@@ -2,7 +2,6 @@ import AccessibilitySystem
 import AppKit
 import ApplicationServices
 import ScriptingFeature
-import Spaces
 
 @MainActor
 final class PreviousWindowFocus {
@@ -99,7 +98,7 @@ final class PreviousWindowFocus {
     }
   }
 
-  private let accessibility: AccessibilitySystem.Client
+  let accessibility: AccessibilitySystem.Client
   private let frontmostApplication: @MainActor () -> NSRunningApplication?
   private let readFocused: @MainActor (NSRunningApplication?) async throws -> Window?
   private let observation = AccessibilitySystem.WindowObservation()
@@ -268,9 +267,7 @@ final class PreviousWindowFocus {
     if observedPID == nil, let app, app.processIdentifier != getpid(), AXIsProcessTrusted(), (try? observation.start(
       processIdentifier: app.processIdentifier,
       events: [.focusChanged],
-      receive: { [weak self] _ in
-        self?.refresh()
-      },
+      receive: { [weak self] _ in self?.refresh() },
     )) != nil {
       observedPID = app.processIdentifier
     }
@@ -294,8 +291,9 @@ extension PreviousWindowFocus {
       for _ in 0 ..< 6 {
         guard !Task.isCancelled, frontmostApplication() == app else { return }
 
-        if let window = try? await readFocused(app), !Task.isCancelled, captureRevision == revision,
-           frontmostApplication() == app, window.matches(app) {
+        let window = try? await readFocused(app)
+        let isCurrent = captureRevision == revision && frontmostApplication() == app
+        if let window, !Task.isCancelled, isCurrent, window.matches(app) {
           verifiedRevision = revision
           record(window)
           return
@@ -313,17 +311,16 @@ extension PreviousWindowFocus {
   }
 
   func captureOutgoingWindow(from source: ServiceRunner.RunState.Target, validate: () throws -> Void) async throws {
+    typealias RunFailure = ServiceRunner.RunFailure
     try Task.checkCancellation()
-    guard !switching, source.matches(frontmostApplication())
-    else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+    guard !switching, source.matches(frontmostApplication()) else { throw RunFailure.keyboardTargetChanged }
 
     for _ in 0 ..< 2 {
       let revision = captureRevision
       let window = try await readOutgoingWindow(of: source.application)
       try Task.checkCancellation()
       try validate()
-      guard !switching, source.matches(frontmostApplication())
-      else { throw ServiceRunner.RunFailure.keyboardTargetChanged }
+      guard !switching, source.matches(frontmostApplication()) else { throw RunFailure.keyboardTargetChanged }
 
       if revision == captureRevision {
         finishOutgoingCapture(window?.matches(source.application) == true ? window : nil)
@@ -355,30 +352,26 @@ extension PreviousWindowFocus {
     }
   }
 
-  func run(using spaces: Spaces.Navigator, acrossSpaces: Bool) async throws -> Bool {
-    try await switchToPrevious { target in
-      guard let app = NSRunningApplication(processIdentifier: target.pid),
-            target.matches(app), !app.isHidden else { return false }
-
-      if !target.exists(onScreenOnly: true) {
-        guard acrossSpaces, target.exists(onScreenOnly: false), let start = Spaces.snapshot(),
-              let id = Spaces.destination(for: target.id, in: start), id != start.currentID,
-              try await spaces.reveal(id, from: start) else { return false }
-      }
-      return try await target.focus(using: accessibility)
-    }
-  }
-
-  func switchToPrevious(focus: (Window) async throws -> Bool) async throws -> Bool {
+  func switchToPrevious(
+    beforeFocus: (() throws -> Void)? = nil, focus: (Window) async throws -> Bool,
+  ) async throws -> Bool {
     let app = frontmostApplication()
-    let revision = captureRevision
-    guard let app, let source = try await readFocused(app), frontmostApplication() == app, source.matches(app),
-          revision == captureRevision || (verifiedRevision == captureRevision && history.current == source)
-    else { return false }
+    var revision = captureRevision
+    var sample: Window? = if let app { try await readFocused(app) } else { nil }
+    var isCurrent: Bool {
+      revision == captureRevision || (verifiedRevision == captureRevision && history.current == sample)
+    }
+    if let app, !isCurrent, frontmostApplication() == app {
+      try Task.checkCancellation()
+      revision = captureRevision
+      sample = try await readFocused(app)
+    }
+    guard isCurrent, let app, let sample, frontmostApplication() == app, sample.matches(app) else { return false }
 
     try Task.checkCancellation()
+    try beforeFocus?()
     invalidateCapture()
-    record(source)
+    record(sample)
     guard let target = history.previous else { return false }
 
     switching = true

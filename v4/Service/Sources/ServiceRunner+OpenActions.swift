@@ -225,6 +225,7 @@ extension ServiceRunner.Dispatcher {
       return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
         bundleID: target.bundleIdentifier, from: frontmost, using: spaces, history: previousWindowFocus,
         accessibility: accessibility, standaloneOpen: state.standaloneApplicationOpen,
+        beforeSubmitting: state.optedInSubmissionCheck,
         validate: { _ in
           (!state.standaloneApplicationOpen || (try? state.validateRun()) != nil) &&
             ServiceRunner.hasSavedApplication(command, requiresRegisteredURL: requiresRegisteredURL)
@@ -278,7 +279,8 @@ extension ServiceRunner.Dispatcher {
       return try await ApplicationSpaceOpen.focusExistingWindowOutcome(
         bundleID: id, from: input.frontmost, using: spaces,
         history: previousWindowFocus, accessibility: accessibility,
-        standaloneOpen: state.standaloneApplicationOpen, validate: { app in
+        standaloneOpen: state.standaloneApplicationOpen, beforeSubmitting: state.optedInSubmissionCheck,
+        validate: { app in
           (try? state.validateRun()) != nil &&
             modeHost.matchesSavedOpenFocus(app, expected: expected, command: command, pin: pin)
         },
@@ -350,6 +352,7 @@ extension ServiceRunner.Dispatcher {
         try await ApplicationSpaceOpen.focusExistingWindowOutcome(
           bundleID: bundleID, from: frontmost, using: spaces, history: previousWindowFocus,
           accessibility: accessibility, standaloneOpen: state.standaloneApplicationOpen,
+          beforeSubmitting: state.optedInSubmissionCheck,
           validate: { _ in (try? validateOpen()) != nil },
         )
       }, fallbackAuthorized: true, fallback: {

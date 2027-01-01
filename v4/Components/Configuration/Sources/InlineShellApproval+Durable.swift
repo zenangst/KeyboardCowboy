@@ -8,7 +8,8 @@ public extension InlineShellApproval {
           !review.isInlineJXA, !review.usesLegacyDirectShell,
           review.executableShellArguments == nil, review.copyHandoff == nil,
           review.compiledAppleScript == nil, review.shortcutID == nil, !review.requiresPinnedKeyboardTarget,
-          let file = review.document.file, let workflow = try? file.workflowForRun(review.workflowID),
+          let file = review.document.file,
+          let workflow = try? file.workflowForRun(review.workflowID, throughTrigger: review.binding != nil),
           hasUniqueShellRevision(nonce, in: file), Set(workflow.commands.map(\.id)).count == workflow.commands.count,
           let index = ConfigurationFile.uniqueIndex(review.commandID, in: workflow.commands),
           !workflow.hasPinnedUIChain else { return false }
@@ -50,6 +51,13 @@ public extension InlineShellApproval {
 extension InlineShellApproval {
   /// Old readers ignore unknown fields but still require an exact policy match.
   private static let durablePolicy = "follows-editor-edits/v1/"
+  private static let nativeSchemaPolicy = "schema-2/"
+
+  static func receiptMatchesSchema(_ grant: Grant, of document: ConfigurationDocument) -> Bool {
+    let policy = grant.policy.hasPrefix(durablePolicy) ? grant.policy.dropFirst(durablePolicy.count)
+      : grant.policy[...]
+    return policy.hasPrefix(nativeSchemaPolicy) == (document.file?.schemaVersion == ConfigurationFile.nativeVersion)
+  }
 
   static func manualApprovalURL(at location: ConfigurationLocation) -> URL {
     location.url.deletingLastPathComponent().appending(path: "inline-shell-approvals.json")
@@ -73,7 +81,7 @@ extension InlineShellApproval {
   static func durableGrant(for review: Review, id: UUID, documentDigest: Data) throws -> Grant {
     guard canFollowEditorEdits(review) else { throw Failure.ineligibleDurableApproval }
 
-    var grant = ordinaryGrant(for: review)
+    var grant = schemaBoundGrant(for: review)
     grant.policy = durablePolicy + grant.policy
     grant.documentDigest = documentDigest
     grant.durableID = id
@@ -89,6 +97,14 @@ extension InlineShellApproval {
       grant.durableID = nil
       grant.durableLayout = nil
     }
+    return grant
+  }
+
+  static func schemaBoundGrant(for review: Review) -> Grant {
+    var grant = ordinaryGrant(for: review)
+    // Old readers also compare the exact policy, so they cannot accept this tag.
+    let native = review.document.file?.schemaVersion == ConfigurationFile.nativeVersion
+    if native, !grant.policy.hasPrefix(nativeSchemaPolicy) { grant.policy = nativeSchemaPolicy + grant.policy }
     return grant
   }
 }

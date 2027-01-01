@@ -47,7 +47,7 @@ extension MigrationPermissionPreviewTests {
     #expect(changed.rows.first?.classification == .changed)
   }
 
-  @Test func `stored typed JXA receipt can still match the projected revision`() async throws {
+  @Test func `typed JXA behavior survives migration without the stored receipt`() async throws {
     let fixture = try InlineShellApprovalTests.Fixture()
     let script = Command.Script(
       kind: .appleScript(variant: .jxa), source: .inline("42"), meta: .init(id: "first", name: "Fixture"),
@@ -64,8 +64,14 @@ extension MigrationPermissionPreviewTests {
     let row = try #require(preview.rows.first)
     #expect(preview.rows.count == 1 && row.id.kind == .manual && row.classification == .equivalent)
     #expect(row.original.isInlineJXA && row.original.existingReceiptMatches)
-    #expect(row.pending?.existingReceiptMatches == true && row.projected?.existingReceiptMatches == true)
+    #expect(row.pending?.existingReceiptMatches == false && row.projected?.existingReceiptMatches == false)
     #expect(try Data(contentsOf: fixture.location.url) == original.source)
+    let projected = try ConfigurationReader.parse(preview.projectedSource)
+    try projected.source.write(to: fixture.location.url, options: .atomic)
+    let native = try #require(fixture.review(projected))
+    #expect(native.isInlineJXA && !InlineShellApproval.isApproved(native, at: fixture.location))
+    try InlineShellApproval.approve(native, at: fixture.location)
+    #expect(native.isInlineJXA && InlineShellApproval.isApproved(native, at: fixture.location))
   }
 
   private func saveManualFixture(

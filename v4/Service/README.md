@@ -17,6 +17,33 @@ Build the standalone Editor first with `v4/WorkflowEditor/Scripts/build-app.sh` 
 want that development Service to open it. See [debug signing](DEBUGGING.md#debug-signing)
 for a stable build identity.
 
+### First import from v3
+
+First import is preview-only by default. In a controlled rollout, start the
+updated Service with `--allow-fresh-v3-import` only after excluding older Editors
+from publishing to the default configuration, including standalone copies.
+Use the updated Editor from the same rollout. The installer only quits the
+Service and Editor at its installation path; it cannot exclude other copies.
+Do not enable this option where old publishers can still use the same profile.
+
+The Editor checks the running Service on the default local endpoint before
+publishing. The Service must be observing the same default location with no
+configuration. This checks capability at the time of the reply; it is not a
+lease across a Service restart, process-signing attestation, or proof that no
+old executable can run. A stale Editor can still produce a marker-free file;
+the Service preserves existing native files and cannot infer how they were
+published.
+
+Import writes a pending configuration and a recovery copy. Activation review
+can enable supported triggers; it does not enable direct workflow-ID runs,
+nested calls, or manual Repeat Last for imported workflows. **Allow Manual Runs…**
+in Workflow Actions is a separate, revision-bound decision. It does not approve
+scripts or other effects.
+Existing v4 files and the stored-v4 export path keep their existing invocation
+policy. Schema-2 effect receipts still require separate, schema-bound approval.
+The manual decision guards Editor saves; restoring exact old bytes or editing
+the configuration by hand is outside that revision check.
+
 ### Install alongside v3
 
 From the repository root, build and install the Release bundle with the

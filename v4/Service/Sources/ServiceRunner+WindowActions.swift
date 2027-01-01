@@ -68,7 +68,7 @@ extension ServiceRunner.Dispatcher {
     try Task.checkCancellation()
     try state.validateRun()
     // The last enabled application selects the display, even when it isn't protected.
-    return try file.workflowForRun(input.request.workflowID).commands.compactMap { row in
+    return try file.workflowForRun(input.request.workflowID, throughTrigger: true).commands.compactMap { row in
       guard row.isEffectivelyEnabled, case let .application(command) = row.content else { return nil }
 
       return command
@@ -115,29 +115,50 @@ extension ServiceRunner.Dispatcher {
     let step = input.step
     let frontmost = input.frontmost
     let state = input.context.snapshot
+    let validate: (@Sendable () throws -> Void)? = state.optedInRevision.map { revision in
+      { @Sendable in try revision.validate() }
+    }
     let changed: Bool
     switch step.payload {
     case let .space(navigation):
-      changed = try await spaces.move(navigation) {
+      changed = try await spaces.move(navigation, beforeSubmitting: validate) {
         RunDiagnostics.active?.record("space swipePosted")
       }
     case let .moveWindowToDesktop(number):
-      guard let target = try await WindowFocusTarget.focused(in: frontmost, using: accessibility),
-            try await spaces.moveWindow(target.id, toDesktop: number, dragPoint: { frame, mode in
-              try await target.dragPoint(in: frame, mode: mode, using: accessibility)
-            }) else { return complete(step, state: state, changed: false) }
-      guard try await target.focus(using: accessibility) else { throw ServiceRunner.RunFailure.movedWindowNotFocused }
-
-      changed = true
-    case let .lastFocusedWindow(acrossSpaces): changed = try await previousWindowFocus.run(
-        using: spaces,
-        acrossSpaces: acrossSpaces,
+      changed = try await Self.moveWindowToDesktop(
+        validate: validate,
+        focused: { try await WindowFocusTarget.focused(in: frontmost, using: accessibility) },
+        move: { target in
+          try await spaces.moveWindow(target.id, toDesktop: number, beforeSubmitting: validate) { frame, mode in
+            try await target.dragPoint(in: frame, mode: mode, using: accessibility)
+          }
+        },
+        focus: { try await $0.focus(using: accessibility, beforeFocus: validate) },
       )
+    case let .lastFocusedWindow(acrossSpaces):
+      changed = try await previousWindowFocus.run(using: spaces, acrossSpaces: acrossSpaces, beforeFocus: validate)
     case let .inputSource(command):
       changed = try await layouts.selectInputSource(command)
     default: throw ServiceIPC.Failure.unsupportedWorkflow
     }
     return complete(step, state: state, changed: changed)
+  }
+
+  static func moveWindowToDesktop(
+    validate: (() throws -> Void)?,
+    focused: () async throws -> WindowFocusTarget?,
+    move: (WindowFocusTarget) async throws -> Bool,
+    focus: (WindowFocusTarget) async throws -> Bool,
+  ) async throws -> Bool {
+    guard let target = try await focused() else { return false }
+
+    try validate?()
+    guard try await move(target) else { return false }
+
+    try validate?()
+    guard try await focus(target) else { throw ServiceRunner.RunFailure.movedWindowNotFocused }
+
+    return true
   }
 
   func keyboard(_ input: Input) async throws -> Result {
@@ -208,5 +229,23 @@ extension ServiceRunner.Dispatcher {
     default: throw ServiceIPC.Failure.unsupportedWorkflow
     }
     return complete(step, state: state, changed: changed)
+  }
+}
+
+extension PreviousWindowFocus {
+  func run(
+    using spaces: Spaces.Navigator, acrossSpaces: Bool, beforeFocus: (@Sendable () throws -> Void)?,
+  ) async throws -> Bool {
+    try await switchToPrevious(beforeFocus: beforeFocus, focus: { target in
+      guard let app = NSRunningApplication(processIdentifier: target.pid),
+            target.matches(app), !app.isHidden else { return false }
+
+      if !target.exists(onScreenOnly: true) {
+        guard acrossSpaces, target.exists(onScreenOnly: false), let start = Spaces.snapshot(),
+              let id = Spaces.destination(for: target.id, in: start), id != start.currentID,
+              try await spaces.reveal(id, from: start, beforeSubmitting: beforeFocus) else { return false }
+      }
+      return try await target.focus(using: accessibility, beforeFocus: beforeFocus)
+    })
   }
 }

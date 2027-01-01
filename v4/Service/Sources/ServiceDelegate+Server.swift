@@ -1,8 +1,19 @@
 import AppKit
+import Configuration
 import ServiceIPC
 import Spaces
 
 extension ServiceDelegate {
+  static let allowsFreshV3Import = CommandLine.arguments.contains("--allow-fresh-v3-import")
+
+  static func triggerOnlyImportDigest(
+    at location: ConfigurationLocation?, state: ServiceIPC.Status.Configuration, rolloutEnabled: Bool,
+  ) -> Data? {
+    guard rolloutEnabled, state == .missing, let location, location.isDefault else { return nil }
+
+    return location.snapshotDigest(for: Data())
+  }
+
   func makeServer() throws -> ServiceIPC.Server {
     try ServiceIPC.Server(
       at: .local(), workflowList: workflowListHandler,

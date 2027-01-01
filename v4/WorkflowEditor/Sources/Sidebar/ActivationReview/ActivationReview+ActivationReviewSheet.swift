@@ -75,6 +75,15 @@ extension SidebarSplit {
         } header: {
           Text("Available to run manually").accessibilityHeading(.h2)
         }
+        if !draft.review.triggerOnlyWorkflows.isEmpty {
+          Section("Imported workflows — direct run unavailable") {
+            ForEach(draft.review.triggerOnlyWorkflows, id: \.id) { workflow in
+              ActivationWorkflowRow(workflow: workflow, review: draft.review, layout: layout)
+                .accessibilityElement(children: .combine)
+                .tag(ReviewRow.workflow(workflow.id))
+            }
+          }
+        }
         if !peekRoutes.isEmpty {
           Section {
             ForEach(peekRoutes, id: \.routeID) { route in

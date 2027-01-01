@@ -44,7 +44,7 @@ extension ServiceRunner {
     expected: NSRunningApplication?,
   ) async -> KeyboardActivation.Peek.Pressed? {
     guard let session = workflowSession, !configurationReloadFailed, let file = configuration?.file,
-          let workflow = try? file.workflowForRun(id), let route = workflow.importedKeyboardRoute,
+          let workflow = try? file.workflowForRun(id, throughTrigger: true), let route = workflow.importedKeyboardRoute,
           route.peeksLastApplication, cachedOriginalRoute(id, in: file) == route,
           let bundle = (expected ?? source).bundleIdentifier, route.matchesScope(bundle) else { return nil }
 

@@ -129,9 +129,10 @@ private extension ConfigurationFile {
   }
 
   func checkWildcardExecutionBoundaries(in candidate: Self) throws {
-    let before = activationReview()
-    let after = candidate.activationReview()
+    let before = withoutManualInvocationReviews().activationReview()
+    let after = candidate.withoutManualInvocationReviews().activationReview()
     guard before.runnableWorkflows.map(\.id) == after.runnableWorkflows.map(\.id),
+          before.triggerOnlyWorkflows.map(\.id) == after.triggerOnlyWorkflows.map(\.id),
           before.keyboardOnlyWorkflows.map(\.id) == after.keyboardOnlyWorkflows.map(\.id),
           before.workflowsRequiringInlineShellApproval.map(\.id) ==
           after.workflowsRequiringInlineShellApproval.map(\.id),

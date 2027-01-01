@@ -5,6 +5,12 @@ import Testing
 
 @MainActor
 @Test func `Dock drag releases exactly once on success failure cancellation and quit`() async throws {
+  await #expect(throws: Denied.self) {
+    try await Spaces.Navigator.withDockDrag(
+      42, send: { _, _ in Issue.record("Unexpected Dock message") },
+      beforeSubmitting: { throw Denied() }, jump: { Issue.record("Unexpected jump") },
+    )
+  }
   for scenario in ["success", "failure", "cancel", "quit"] {
     var messages: [Int32] = []
     let task = Task {
@@ -33,6 +39,34 @@ import Testing
     }
     #expect(messages == [1, 2])
   }
+}
+
+private struct Denied: Error {}
+
+@MainActor
+@Test(arguments: [false, true])
+func `stale revision blocks pointer drag or releases an existing grab`(afterGrab: Bool) async {
+  let original = CGPoint(x: 15, y: 20)
+  var pointer = original
+  var events: [CGEventType] = []
+  await #expect(throws: Denied.self) {
+    try await Spaces.Navigator.dragWindow(
+      .init(point: CGPoint(x: 300, y: 50), dx: 6, gesture: false, signature: 123),
+      pointer: { pointer },
+      post: { event in
+        events.append(event.type)
+        pointer = event.location
+      },
+      grabbed: { _ in true },
+      beforeSubmitting: {
+        guard afterGrab, events.isEmpty else { throw Denied() }
+      },
+      jump: { Issue.record("Unexpected jump") },
+    )
+  }
+  let cleanup: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp, .mouseMoved]
+  #expect(events == (afterGrab ? cleanup : []))
+  #expect(pointer == original)
 }
 
 @MainActor

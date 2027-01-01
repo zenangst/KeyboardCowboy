@@ -45,11 +45,11 @@ public extension ConfigurationWriter {
     let trust = edit.trust
     guard trust.matches(location), trust.layout?.isCurrent != false else { throw SaveError.conflict }
 
-    let revisions: [URL: Data?] = location.isDefault
-      ? [editorCheckedURL(trust.manual.url): trust.manual.revision,
-         editorCheckedURL(trust.keyboard.url): trust.keyboard.revision] : [:]
+    let revisions = location.isDefault
+      ? Dictionary(uniqueKeysWithValues: trust.availableStores.map { (editorCheckedURL($0.url), $0.revision) }) : [:]
     try save(edit.edit, at: location, checking: revisions)
-    return publishEditorReceipts(edit, at: location)
+    let published = publishEditorReceipts(edit, at: location)
+    return published && trust.receiptTrustComplete
   }
 }
 
@@ -109,9 +109,10 @@ extension ConfigurationWriter {
 
     let renewal = InlineShellApproval.EditorRenewal(
       before: snapshot, after: document, location: location, target: target,
+      retiresMissingIncarnations: !trust.isManualRevocation,
     )
     let manual = try renewal.update(trust.manual)
-    let keyboard = try renewal.update(trust.keyboard, layout: trust.layout)
+    let keyboard = try trust.layout.flatMap { try renewal.update(trust.keyboard, layout: $0) }
     return EditorEdit(
       document: document, renewsManual: manual?.renewsTarget == true, renewsKeyboard: keyboard?.renewsTarget == true,
       edit: publication, trust: trust, updates: [manual, keyboard].compactMap(\.self),

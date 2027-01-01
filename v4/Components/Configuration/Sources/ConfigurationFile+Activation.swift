@@ -23,6 +23,7 @@ public extension ConfigurationFile {
     }
 
     public let runnableWorkflows: [Workflow]
+    public let triggerOnlyWorkflows: [Workflow]
     public let keyboardOnlyWorkflows: [Workflow]
     public let workflowsRequiringInlineShellApproval: [Workflow]
     public let legacyTriggerWorkflows: [Workflow]
@@ -83,7 +84,8 @@ public extension ConfigurationFile {
     case pendingReview, notFound, ambiguousID, disabled, unsupported, requiresExternalContext
   }
 
-  func workflowForRun(_ id: String) throws(RunBlocker) -> ConfigurationDocument.Workflow {
+  /// `throughTrigger` is for callers that separately enforce the saved trigger's delivery rules.
+  func workflowForRun(_ id: String, throughTrigger: Bool = false) throws(RunBlocker) -> ConfigurationDocument.Workflow {
     guard !requiresActivationReview else { throw .pendingReview }
 
     let matches = configurations.flatMap(\.groups).flatMap { group in
@@ -92,7 +94,8 @@ public extension ConfigurationFile {
     guard let (groupEnabled, workflow) = matches.first else { throw .notFound }
     guard matches.count == 1 else { throw .ambiguousID }
     guard groupEnabled, workflow.isEnabled else { throw .disabled }
-    guard !workflow.commands.contains(where: \.hasConflictingIdentity) else { throw .unsupported }
+    guard throughTrigger || allowsDirectInvocation(workflow),
+          !workflow.commands.contains(where: \.hasConflictingIdentity) else { throw .unsupported }
 
     return workflow
   }
@@ -147,7 +150,8 @@ public extension ConfigurationFile {
         variables: &variables, allowsLiteralInlineShell: ancestors.isEmpty, legacyUserModeOwner: modeOwner,
       ) { id, variables in
         guard remainingCalls > 0, let matches = byID[id], matches.count == 1, let target = matches.first,
-              target.groupEnabled, target.workflow.isEnabled else { return nil }
+              target.groupEnabled, target.workflow.isEnabled, allowsDirectInvocation(target.workflow)
+        else { return nil }
 
         remainingCalls -= 1
         guard case let .steps(steps) = plan(target.workflow, ancestors: path, variables: &variables),
@@ -167,7 +171,9 @@ public extension ConfigurationFile {
     let entries = activationReviewWorkflows()
     let activation = applicationActivation()
     return ActivationReview(
-      runnableWorkflows: entries.runnable, keyboardOnlyWorkflows: entries.keyboardOnly,
+      runnableWorkflows: entries.runnable.filter { allowsDirectInvocation($0.source) },
+      triggerOnlyWorkflows: entries.runnable.filter { !allowsDirectInvocation($0.source) },
+      keyboardOnlyWorkflows: entries.keyboardOnly,
       workflowsRequiringInlineShellApproval: entries.requiresShellApproval,
       legacyTriggerWorkflows: entries.legacy,
       applicationActivation: activation.flatMap { candidate in

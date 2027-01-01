@@ -130,6 +130,33 @@ enum TypedBindingFixture: CaseIterable {
   }
 }
 
+@Test(arguments: [TypedBindingFixture.resolved, .resolvedChain])
+@MainActor func `typed binding removal conflicts when layout changes before commit`(
+  fixture: TypedBindingFixture,
+) async throws {
+  try await withTypedBinding(fixture) { editor, location, draft, layout in
+    let manual = EditorConfiguration.ShellApprovalContext.manualURL(at: location)
+    let keyboard = InlineShellApproval.keyboardApprovalURL(at: location)
+    let manualBytes = Data("{\"entries\":[]}\n".utf8)
+    let keyboardBytes = Data("{\n  \"entries\": []\n}\n".utf8)
+    try manualBytes.write(to: manual)
+    try keyboardBytes.write(to: keyboard)
+
+    var checks = 0
+    await #expect(throws: ConfigurationWriter.SaveError.conflict) {
+      try await editor.clearTypedKeyboardBinding(draft) { checkedLayout in
+        #expect(checkedLayout.fingerprint == layout.fingerprint)
+        checks += 1
+        return checks == 1
+      }
+    }
+    #expect(checks == 2)
+    #expect(try ConfigurationReader.read(from: location.url) == draft.snapshot.source)
+    #expect(try Data(contentsOf: manual) == manualBytes)
+    #expect(try Data(contentsOf: keyboard) == keyboardBytes)
+  }
+}
+
 @MainActor private func withTypedBinding(
   _ fixture: TypedBindingFixture, multipleConfigurations: Bool = false,
   check: (

@@ -46,17 +46,20 @@ public enum ServiceIPC {
     public let hasSnapshot: Bool
     public let keyboardModeID: String?
     public var remapping: Remapping?
+    /// Advertises paired rollout for trigger-only first publication at this default location.
+    public let triggerOnlyImportLocationDigest: Data?
 
     public init(
       serviceVersion: String,
       configuration: Configuration,
       hasSnapshot: Bool,
-      keyboardModeID: String? = nil,
+      keyboardModeID: String? = nil, triggerOnlyImportLocationDigest: Data? = nil,
     ) {
       self.serviceVersion = serviceVersion
       self.configuration = configuration
       self.hasSnapshot = hasSnapshot
       self.keyboardModeID = keyboardModeID
+      self.triggerOnlyImportLocationDigest = triggerOnlyImportLocationDigest
     }
   }
 

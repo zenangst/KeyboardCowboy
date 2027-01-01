@@ -40,7 +40,17 @@ extension ConfigurationWriter {
     }
 
     init(importing draft: LegacyImport, layout: KeyCodeSystem.Layout.ShortcutLookup) throws {
-      try self.init(url: draft.sourceURL, source: draft.originalSource, upgraded: draft.document.source, layout: layout)
+      guard var file = draft.document.file else { throw SaveError.importRequired }
+
+      // Import preserves trigger authority; it does not authorize a new workflow-ID entry point.
+      for configuration in file.configurations.indices {
+        for group in file.configurations[configuration].groups.indices {
+          for workflow in file.configurations[configuration].groups[group].workflows.indices {
+            file.configurations[configuration].groups[group].workflows[workflow].requiresTriggerForRun = true
+          }
+        }
+      }
+      try self.init(url: draft.sourceURL, source: draft.originalSource, upgraded: file.encoded(), layout: layout)
     }
 
     fileprivate init(
@@ -87,7 +97,9 @@ extension ConfigurationWriter {
       ledger = try encoder.encode(report)
     }
 
-    func publish(at destination: URL, firstImport: URL? = nil) throws {
+    func publish(
+      at destination: URL, firstImport: URL? = nil, verifyReader: (@Sendable () throws -> Void)? = nil,
+    ) throws {
       let parent = destination.deletingLastPathComponent()
       let staging = parent.appending(path: ".migration-\(UUID().uuidString)")
       guard mkdir(staging.path, 0o700) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
@@ -105,6 +117,7 @@ extension ConfigurationWriter {
         result = Result {
           guard try FileSystem.RevisionedFile.read(at: url) == source else { throw SaveError.conflict }
 
+          try verifyReader?()
           try Task.checkCancellation()
           try Self.commit(staging, to: destination)
           if let firstImport {
@@ -165,13 +178,15 @@ extension ConfigurationWriter {
       try commit(staging, to: destination)
     }
 
-    func saveRecovery(at location: ConfigurationLocation, importing: Bool) throws -> URL {
+    func saveRecovery(
+      at location: ConfigurationLocation, importing: Bool, verifyReader: (@Sendable () throws -> Void)? = nil,
+    ) throws -> URL {
       let parent = location.url.deletingLastPathComponent()
       let directory = parent.appending(path: "Recovery-\(UUID().uuidString)")
       let proof = directory.appendingPathExtension("receipt")
       try Self.writeNew(receipt, to: proof)
       do {
-        try publish(at: directory, firstImport: importing ? location.url : nil)
+        try publish(at: directory, firstImport: importing ? location.url : nil, verifyReader: verifyReader)
       } catch {
         // A destination conflict can happen after the recovery bundle has already committed.
         if !FileManager.default.fileExists(atPath: directory.path) { try? FileManager.default.removeItem(at: proof) }
@@ -213,6 +228,7 @@ public extension ConfigurationWriter {
 
   @concurrent static func importNative(
     _ draft: LegacyImport, at location: ConfigurationLocation,
+    verifyReader: @escaping @Sendable (ConfigurationLocation) throws -> Void,
   ) async throws -> (document: ConfigurationDocument, recovery: URL) {
     guard location.isDefault else { throw SaveError.readOnlyLocation }
     guard try FileSystem.RevisionedFile.read(at: location.url) == nil else { throw SaveError.importDestinationExists }
@@ -221,7 +237,8 @@ public extension ConfigurationWriter {
     defer { if scoped { draft.sourceURL.stopAccessingSecurityScopedResource() } }
     let layout = try await KeyCodeSystem.Layout.ShortcutLookup.current()
     let plan = try NativePublication(importing: draft, layout: layout)
-    return try (plan.document, plan.saveRecovery(at: location, importing: true))
+    try Task.checkCancellation()
+    return try (plan.document, plan.saveRecovery(at: location, importing: true) { try verifyReader(location) })
   }
 
   /// Existing v4 is authoritative. Export a pending copy only, never replace it from an import.

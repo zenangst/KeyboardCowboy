@@ -17,7 +17,6 @@ extension SidebarSplit.ImportLegacyConfiguration {
     let groupCount: Int
     let workflowCount: Int
     let incompleteWorkflowCount: Int
-    let runnableWorkflows: [ConfigurationFile.ActivationReview.Workflow]
     let issues: [Issue]
     let conflicts: [ConfigurationWriter.MigrationConflict]
     let isReimport: Bool
@@ -60,7 +59,6 @@ extension SidebarSplit.ImportLegacyConfiguration {
       commandReviews = Self.reviews(file, registrations: registrations)
       configurationCount = file.configurations.count
       let incomplete = file.incompleteMigrationWorkflowIDs
-      runnableWorkflows = file.activationReview().runnableWorkflows.filter { !incomplete.contains($0.id) }
 
       let groups = file.configurations.flatMap(\.groups)
       groupCount = groups.count

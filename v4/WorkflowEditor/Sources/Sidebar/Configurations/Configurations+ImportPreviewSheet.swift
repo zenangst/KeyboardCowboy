@@ -12,6 +12,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
     @State private var saving = false
+    @State private var canPublish = false
     @State private var draft: ConfigurationWriter.LegacyImport
     @State private var commandReviews: [Preview.CommandReview]
     @State private var comparison: (id: UUID, projection: String)?
@@ -48,10 +49,10 @@ extension SidebarSplit.ImportLegacyConfiguration {
           """,
         )
         .foregroundStyle(.secondary)
-        Text(
-          "\(preview.runnableWorkflows.count) of \(preview.workflowCount) workflows can run manually after approval.",
-        )
-        .font(.subheadline.bold())
+        if !preview.isReimport {
+          Text("Import does not enable direct workflow runs. Review supported triggers separately.")
+            .font(.subheadline.bold())
+        }
         if preview.incompleteWorkflowCount > 0 {
           Text("Incomplete workflows excluded from native import: \(preview.incompleteWorkflowCount)")
             .font(.subheadline)
@@ -136,20 +137,6 @@ extension SidebarSplit.ImportLegacyConfiguration {
               }
               .accessibilityElement(children: .combine)
             }
-            if !preview.runnableWorkflows.isEmpty {
-              Text("Workflows available after approval")
-                .font(.subheadline.bold())
-                .accessibilityAddTraits(.isHeader)
-              ForEach(preview.runnableWorkflows, id: \.id) { workflow in
-                VStack(alignment: .leading) {
-                  Text(workflow.name)
-                  Text("\(workflow.configurationName) › \(workflow.groupName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-              }
-            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -163,6 +150,10 @@ extension SidebarSplit.ImportLegacyConfiguration {
             """,
           )
           .foregroundStyle(.secondary)
+          if !canPublish {
+            Text("Preview only. First import requires a compatible running Service with first import enabled.")
+              .foregroundStyle(.secondary)
+          }
         }
         if let error {
           Text(error).font(.caption).foregroundStyle(.red)
@@ -172,10 +163,14 @@ extension SidebarSplit.ImportLegacyConfiguration {
           Button("Cancel", role: .cancel) { dismiss() }
             .keyboardShortcut(.cancelAction)
           if !preview.isReimport {
+            if !canPublish {
+              Button("Check Service") { Task { await checkService() } }
+            }
             Button("Import for Review") {
               saving = true
               Task { await save() }
             }
+            .disabled(!canPublish)
             .keyboardShortcut(.defaultAction)
           } else {
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -186,6 +181,13 @@ extension SidebarSplit.ImportLegacyConfiguration {
       .frame(width: 550)
       .disabled(saving)
       .interactiveDismissDisabled(saving)
+      .task { await checkService() }
+    }
+
+    private func checkService() async {
+      guard !preview.isReimport, let location = configuration.location else { return }
+
+      canPublish = await EditorConfiguration.canPublishFreshImport(at: location)
     }
 
     private func compare(_ item: Preview.CommandReview) {
@@ -206,6 +208,7 @@ extension SidebarSplit.ImportLegacyConfiguration {
         dismiss()
       } catch {
         self.error = error.localizedDescription
+        if error as? ConfigurationWriter.SaveError == .importReaderUnavailable { canPublish = false }
       }
     }
 

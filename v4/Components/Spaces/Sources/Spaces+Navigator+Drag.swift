@@ -24,6 +24,7 @@ extension Spaces.Navigator {
     _ window: CGWindowID,
     from start: Spaces.Snapshot,
     to destination: UInt64,
+    beforeSubmitting: (() throws -> Void)?,
     dragPoint: @MainActor (CGRect, DragMode) async throws -> CGPoint?,
   ) async throws -> Bool {
     moving = true
@@ -48,7 +49,8 @@ extension Spaces.Navigator {
     try validateDragSource(window, from: start)
 
     if let dock {
-      try await Self.withDockDrag(window, send: dock) {
+      try await Self.withDockDrag(window, send: dock, beforeSubmitting: beforeSubmitting) {
+        try beforeSubmitting?()
         _ = try await postDragShortcut(keys, on: start.displayID, to: destination)
         try await waitForMembership(window, on: destination)
       }
@@ -60,7 +62,7 @@ extension Spaces.Navigator {
         at: point,
         frame: frame,
         gesture: gesture,
-        route: .init(keys: keys, start: start, destination: destination),
+        route: .init(keys: keys, start: start, destination: destination, beforeSubmitting: beforeSubmitting),
       )
       try await waitForMembership(window, on: destination)
     }
@@ -85,6 +87,7 @@ extension Spaces.Navigator {
     let keys: [CGEvent]
     let start: Spaces.Snapshot
     let destination: UInt64
+    let beforeSubmitting: (() throws -> Void)?
   }
 
   private func moveByPointer(
@@ -114,7 +117,7 @@ extension Spaces.Navigator {
                 Self.confirmsDrag(from: frame, to: moved, dx: dx) else { return false }
 
           return Spaces.windowSpaceIDs(window) == [start.currentID]
-        }, jump: {
+        }, beforeSubmitting: route.beforeSubmitting, jump: {
           guard try dragSource(matching: start).spaceGroups?.count == 1, Spaces.canPostSwipe,
                 !IsSecureEventInputEnabled() else { throw Failure.dragSourceChanged }
 
@@ -146,13 +149,16 @@ extension Spaces.Navigator {
     CGEventSource.buttonState(.combinedSessionState, button: .left)
   }
 
-  func jumpDuringDrag(from start: Spaces.Snapshot, to destination: UInt64) async throws -> Spaces.Snapshot {
+  func jumpDuringDrag(
+    from start: Spaces.Snapshot, to destination: UInt64, beforeSubmitting: (() throws -> Void)?,
+  ) async throws -> Spaces.Snapshot {
     guard let steps = start.distance(toSpace: destination), steps != 0 else { throw Failure.unavailable }
 
     let inventory = try dragSource(matching: start)
     // macOS numbers these shortcuts globally; our desktop numbers are per display.
     let index = inventory.spaceGroups?.count == 1 ? start.desktopIDs.firstIndex(of: destination) : nil
     if let index, index < 16, let keys = dragShortcut(118 + Int32(index)) {
+      try beforeSubmitting?()
       return try await postDragShortcut(keys, on: start.displayID, to: destination)
     }
     guard let keys = dragShortcut(steps > 0 ? 81 : 79) else { throw Failure.dragShortcutUnavailable }
@@ -161,6 +167,7 @@ extension Spaces.Navigator {
     var current = start
     for index in stride(from: start.currentIndex + step, through: start.currentIndex + steps, by: step) {
       _ = try dragSource(matching: current)
+      try beforeSubmitting?()
       current = try await postDragShortcut(keys, on: start.displayID, to: start.orderedIDs[index])
     }
     return current

@@ -24,6 +24,8 @@ extension ServiceRunner {
     guard !runGate.isStopped else { throw .unavailable }
     guard run.session == workflowSession else { throw .workflowsPaused }
     guard run.revision == configurationRevision, !configurationReloadFailed else { throw .staleConfiguration }
+
+    try run.optedInRevision?.validate()
   }
 
   private struct ExecutionPlan {
@@ -144,6 +146,7 @@ extension ServiceRunner {
 
   private func attachGuards(_ plan: ExecutionPlan, savedRun: SavedRun, state: inout RunState) -> Bool {
     state.savedFile = configuration?.file
+    state.optedInRevision = savedRun.optedInRevision
     state.validateRun = { [weak self] in
       guard let self else { throw RunFailure.serviceStopped }
 
@@ -161,12 +164,11 @@ extension ServiceRunner {
     if guarded || pinned || review?.requiresPinnedKeyboardTarget == true {
       state.handoffIsCurrent = handoffCheck(plan, savedRun: savedRun, webApp: pinnedWebApp)
     }
-    state.applyLegacyUserMode = { [weak self, revision = savedRun.revision, session = savedRun.session] action, key in
+    state.applyLegacyUserMode = { [weak self] action, key in
       try Task.checkCancellation()
-      guard let self, !runGate.isStopped else { throw RunFailure.serviceStopped }
-      guard workflowSession == session else { throw ServiceIPC.Failure.workflowsPaused }
-      guard configurationRevision == revision, !configurationReloadFailed else { throw RunFailure.staleConfiguration }
+      guard let self else { throw RunFailure.serviceStopped }
 
+      try validate(savedRun)
       let changed = try legacyUserModes.apply(action, to: key)
       return (changed, legacyUserModes.enabledModes.contains(key))
     }
@@ -199,8 +201,6 @@ extension ServiceRunner {
     let modeEnabled = plan.modeEnabled
     let activation = plan.activation
     let guardedPlayback = plan.guardedPlayback
-    let revision = savedRun.revision
-    let session = savedRun.session
     return { [weak self] in
       guard let self else { return false }
 
@@ -210,8 +210,7 @@ extension ServiceRunner {
               webApp.matchesWebAppScope(route, registrations: modeHost.registrations, running: modeHost.running)
         else { return false }
       }
-      return workflowSession == session && configurationRevision == revision && !configurationReloadFailed &&
-        !runGate.isStopped &&
+      return (try? validate(savedRun)) != nil &&
         (requiredMode.map { legacyUserModes.generation($0, enabled: modeEnabled) == activation } ?? true) &&
         (!guardedPlayback || originalRoutes?.layout.isCurrent == true)
     }

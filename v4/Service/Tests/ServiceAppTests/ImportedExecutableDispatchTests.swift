@@ -16,9 +16,9 @@ struct ImportedExecutableDispatchTests {
 }
 
 extension ImportedExecutableDispatchTests {
-  @Test(arguments: [false, true])
-  func `rapid physical Fn taps are consumed and dispatched serially in order`(native: Bool) async throws {
-    let fixture = try await Fixture(chords: Self.chords, scenario: .plain, native: native)
+  @Test(arguments: [(false, false), (true, false), (true, true)])
+  func `rapid Fn matcher taps dispatch exact approved executables`(native: Bool, protected: Bool) async throws {
+    let fixture = try await Fixture(chords: Self.chords, scenario: .plain, native: native, protected: protected)
     defer { fixture.remove() }
     let reviews = try fixture.approve()
     #expect(reviews["l"]?.executableShellArguments == [fixture.path("l")])
@@ -238,7 +238,9 @@ extension ImportedExecutableDispatchTests {
     let app = RepeatTestApplication()
     let recorder = MixedScriptTests.Recorder()
 
-    init(chords: [(String, Int)], scenario: Scenario, native: Bool = false) async throws {
+    init(
+      chords: [(String, Int)], scenario: Scenario, native: Bool = false, protected: Bool = false,
+    ) async throws {
       home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       location = try ConfigurationLocation.resolve(in: [], homeDirectory: home)
       try location.prepareForObservation()
@@ -257,6 +259,15 @@ extension ImportedExecutableDispatchTests {
         let layout = try KeyCodeSystem.Layout.LegacyShortcutLookup.current()
         let pending = try await ConfigurationWriter.NativePublication(upgrading: location.url, layout: layout).document
         document = try await ConfigurationWriter.prepareActivationApproval(in: pending).document
+        if protected {
+          document = try await ConfigurationWriter.prepareEdit(in: document) { edited in
+            for (letter, _) in chords {
+              try edited.editWorkflow(at: .init(configurationID: "c", groupID: "focus", workflowID: letter)) {
+                $0.requiresTriggerForRun = true
+              }
+            }
+          }.document
+        }
         try document.source.write(to: location.url, options: .atomic)
       }
       try #require(document.file?.schemaVersion ==

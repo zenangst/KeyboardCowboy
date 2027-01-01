@@ -143,10 +143,11 @@ public extension ConfigurationFile {
       if !row.hasOnlyRepeatableCommands, $0.hasOnlyRepeatableCommands { $0.preventsReplay = true }
     }
     edited.requiresActivationReview = true
-    let before = activationReview()
-    let after = edited.activationReview()
+    let before = withoutManualInvocationReviews().activationReview()
+    let after = edited.withoutManualInvocationReviews().activationReview()
     let heldPeers = originalHeldRoutes(0, layout: layout).filter { $0.key != row.id }
     guard before.runnableWorkflows.map(\.id) == after.runnableWorkflows.map(\.id),
+          before.triggerOnlyWorkflows.map(\.id) == after.triggerOnlyWorkflows.map(\.id),
           before.keyboardOnlyWorkflows.map(\.id) == after.keyboardOnlyWorkflows.map(\.id),
           before.workflowsRequiringInlineShellApproval.map(\.id) ==
           after.workflowsRequiringInlineShellApproval.map(\.id),

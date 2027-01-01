@@ -67,8 +67,8 @@ extension ServiceRunner {
     macros = NavigationMacros()
   }
 
-  func loadConfiguration(_ document: ConfigurationDocument) {
-    if configuration?.source != document.source {
+  func loadConfiguration(_ document: ConfigurationDocument, at url: URL? = nil) {
+    if configuration?.source != document.source || configurationURL != url {
       legacyUserModes.endMenuSession()
       resetMacros()
       windowSwitcher?.dismiss()
@@ -83,6 +83,7 @@ extension ServiceRunner {
       )
     }
     configuration = document
+    configurationURL = url
     configurationReloadFailed = false
   }
 

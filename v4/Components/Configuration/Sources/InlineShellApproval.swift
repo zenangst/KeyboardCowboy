@@ -334,7 +334,7 @@ public extension InlineShellApproval {
     } else if followsEditorEdits {
       try durableGrant(for: review, id: UUID())
     } else {
-      ordinaryGrant(for: review)
+      schemaBoundGrant(for: review)
     }
     try FileSystem.RevisionedFile.update(
       at: sidecar(for: location, review: review),

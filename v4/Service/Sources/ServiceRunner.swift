@@ -44,6 +44,7 @@ final class ServiceRunner {
 
   let presentSwitcher: @MainActor (NSRunningApplication, @escaping () -> Bool) -> WindowSwitcherPicker?
   var configuration: ConfigurationDocument?
+  var configurationURL: URL?
   var configurationRevision = 0 {
     didSet {
       runGate.cancelPending(with: .staleConfiguration)

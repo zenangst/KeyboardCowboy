@@ -156,15 +156,6 @@ extension EditorConfiguration {
     try commitRevision(edit, carrying: guardedEdit, at: location)
   }
 
-  func importLegacy(_ preview: ConfigurationWriter.LegacyImport) async throws -> URL {
-    guard canImportLegacy, let location else { throw ConfigurationWriter.SaveError.readOnlyLocation }
-    guard !hasUserSnapshot else { throw ConfigurationWriter.SaveError.importDestinationExists }
-
-    let result = try await ConfigurationWriter.importNative(preview, at: location)
-    acceptSave(result.document)
-    return result.recovery
-  }
-
   func renameDraft() -> RenameDraft? {
     guard canRenameWorkflow, let address = workflowAddress, let workflow = selectedWorkflow,
           case let .loaded(snapshot) = state else { return nil }

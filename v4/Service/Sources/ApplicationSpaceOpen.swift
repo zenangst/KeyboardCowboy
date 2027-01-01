@@ -13,6 +13,8 @@ enum ApplicationSpaceOpen {
     case unconfirmed
   }
 
+  typealias SubmissionCheck = @Sendable () throws -> Void
+
   struct PinnedApplication: Sendable {
     let application: NSRunningApplication
     let bundleIdentifier: String
@@ -93,6 +95,8 @@ enum ApplicationSpaceOpen {
     private let counts = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].map { (type: CGEventType) in
       CGEventSource.counterForEventType(.hidSystemState, eventType: type)
     }
+
+    func isCurrent() -> Bool { self == PhysicalDowns() }
   }
 
   private struct WindowSelection {
@@ -134,6 +138,7 @@ enum ApplicationSpaceOpen {
     bundleID: String, from source: NSRunningApplication?, using spaces: Spaces.Navigator,
     history: PreviousWindowFocus, accessibility: AccessibilitySystem.Client,
     standaloneOpen: Bool = false,
+    beforeSubmitting: SubmissionCheck? = nil,
     validate: (NSRunningApplication) -> Bool = { _ in true },
   ) async throws -> FocusOutcome {
     guard Spaces.canPostSwipe else { return .notAttempted }
@@ -149,38 +154,39 @@ enum ApplicationSpaceOpen {
     let selection = try await selectWindow(
       in: app, history: history, accessibility: accessibility, preferCurrentSpace: standaloneOpen,
     )
-    let target = selection.target
     try Task.checkCancellation()
     guard pinned.isCurrent(), NSWorkspace.shared.frontmostApplication == source, !app.isHidden,
           validate(app), selection.spaceIsCurrent() else { return .unconfirmed }
 
     if let local = selection.local {
       return try await focus(
-        local.target, in: pinned, using: accessibility, validate: validate,
+        local.target, in: pinned, using: accessibility, validate: validate, beforeSubmitting: beforeSubmitting,
         landing: watchFocus(from: source, in: pinned, input: input), local: local, validateLanding: {
           selection.spaceIsCurrent() && pinned.isCurrent() && validate(app)
         },
       )
     }
-    if target?.exists(onScreenOnly: true) != true {
+    if selection.target?.exists(onScreenOnly: true) != true {
       guard let start = selection.space ?? Spaces.snapshot(),
-            let destination = destination(for: target, app: pinned, on: start),
+            let destination = destination(for: selection.target, app: pinned, on: start),
             destination != start.currentID else { return .notAttempted }
       guard pinned.isCurrent(), validate(app), input.map({ $0 == PhysicalDowns() }) ?? true,
-            try await spaces.reveal(destination, from: start, allowDrag: input == nil),
+            try await spaces.reveal(
+              destination, from: start, allowDrag: input == nil, beforeSubmitting: beforeSubmitting,
+            ),
             pinned.isCurrent(), validate(app) else { return .unconfirmed }
 
       return try await focusAfterReveal(
         from: source, target: app, frontmost: { NSWorkspace.shared.frontmostApplication },
-        restoreIsCurrent: target == nil ? nil : input.map { startInput in
-          { startInput == PhysicalDowns() }
-        },
+        restoreIsCurrent: selection.target == nil ? nil : input?.isCurrent,
         focus: { frontmost in
           let landing = watchFocus(from: frontmost, in: pinned, input: input)
           log.info("Reached application window's Space before activation.")
           return try await focus(
-            target, in: pinned, using: accessibility, validate: validate, landing: landing, validateLanding: {
-              guard let target, let current = Spaces.snapshot(displayID: start.displayID) else { return false }
+            selection.target, in: pinned, using: accessibility, validate: validate, beforeSubmitting: beforeSubmitting,
+            landing: landing, validateLanding: {
+              guard let target = selection.target, let current = Spaces.snapshot(displayID: start.displayID)
+              else { return false }
 
               return current.currentID == destination && current.orderedIDs == start.orderedIDs
                 && Spaces.destination(for: target.id, in: current) == destination && validate(app)
@@ -190,7 +196,8 @@ enum ApplicationSpaceOpen {
       )
     }
 
-    return try await focus(target, in: pinned, using: accessibility, validate: validate)
+    return try await focus(selection.target, in: pinned, using: accessibility,
+                           validate: validate, beforeSubmitting: beforeSubmitting)
   }
 
   private static func selectWindow(
@@ -239,7 +246,7 @@ enum ApplicationSpaceOpen {
 
   private static func focus(
     _ target: WindowFocusTarget?, in pinned: PinnedApplication, using accessibility: AccessibilitySystem.Client,
-    validate: (NSRunningApplication) -> Bool,
+    validate: (NSRunningApplication) -> Bool, beforeSubmitting: SubmissionCheck?,
     landing: LandedFocus? = nil, local: WindowFocusTarget.LocalWindow? = nil, validateLanding: () -> Bool = { true },
   ) async throws -> FocusOutcome {
     // With no trusted AX window ID, let the app choose its window after landing.
@@ -255,11 +262,17 @@ enum ApplicationSpaceOpen {
     defer {
       if let observation { NSWorkspace.shared.notificationCenter.removeObserver(observation) }
     }
-    guard try await target.focus(
-            using: accessibility, landing: landing, local: local, validateLanding: validateLanding,
-          ),
-          pinned.isCurrent(),
-          validate(pinned.application) else { return .unconfirmed }
+    return try await finishFocus(beforeSubmitting: beforeSubmitting, submit: { check in
+      try await target.focus(
+        using: accessibility, landing: landing, local: local, beforeFocus: check, validateLanding: validateLanding,
+      )
+    }, isCurrent: { pinned.isCurrent() && validate(pinned.application) })
+  }
+
+  static func finishFocus(
+    beforeSubmitting: SubmissionCheck?, submit: (SubmissionCheck?) async throws -> Bool, isCurrent: () -> Bool,
+  ) async throws -> FocusOutcome {
+    guard try await submit(beforeSubmitting), isCurrent() else { return .unconfirmed }
 
     return .confirmed
   }

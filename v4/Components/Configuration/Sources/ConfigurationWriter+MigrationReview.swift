@@ -150,7 +150,10 @@ public extension ConfigurationWriter {
     }
 
     let oldWorkflow = oldWorkflows.first
-    let changes = oldWorkflow.map { parentDifferences($0, workflow, children: \.commands, order: "commandOrder") } ?? []
+    let changes = oldWorkflow.map {
+      parentDifferences($0, workflow, children: \.commands, order: "commandOrder",
+                        ignoring: ["requiresTriggerForRun", "manualInvocationReviewDigest"])
+    } ?? []
     if oldWorkflow == nil || !changes.isEmpty {
       conflicts.append(.init(
         id: "\(configuration.id)/\(group.id)/\(workflow.id)/\(conflicts.count)",
@@ -228,6 +231,7 @@ public extension ConfigurationWriter {
 
   private static func parentDifferences<Parent: Encodable, Child: Identifiable>(
     _ native: Parent, _ incoming: Parent, children: WritableKeyPath<Parent, [Child]>, order: String,
+    ignoring fields: Set<String> = [],
   ) -> [MigrationConflict.FieldDifference] where Child.ID == String {
     // Compare children separately by identity, but retain the order that governs execution and ownership.
     var before = native
@@ -236,7 +240,7 @@ public extension ConfigurationWriter {
     let newIDs = after[keyPath: children].map(\.id)
     before[keyPath: children] = []
     after[keyPath: children] = []
-    var changes = fieldDifferences(before, after, ignoring: ["name", "symbol", "color"])
+    var changes = fieldDifferences(before, after, ignoring: fields.union(["name", "symbol", "color"]))
     if oldIDs != newIDs {
       changes.append(.init(field: order, native: displayValue(oldIDs), incoming: displayValue(newIDs)))
     }

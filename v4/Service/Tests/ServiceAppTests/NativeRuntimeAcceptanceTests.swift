@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Carbon
 import Commands
 @testable import Configuration
 import CryptoKit
@@ -119,15 +120,7 @@ struct NativeRuntimeAcceptanceTests {
     var file = try #require(ConfigurationReader.load(from: URL(filePath: path)).file)
     try #require(file.schemaVersion == ConfigurationFile.nativeVersion && file.requiresActivationReview)
     let held = file.keyboardSequenceActivations().filter { $0.sequence.heldLeader == true }.map(\.workflowID)
-    let rows = isolateManualWorkflows(in: &file) { row in
-      row.commands.contains(where: \.isEffectivelyEnabled) && row.commands.allSatisfy {
-        switch $0.content {
-        case .application, .menuBar, .keyboardSequence, .text, .windowManagement, .windowTiling, .script: true
-        default: false
-        }
-      }
-    }
-    try #require(rows.count == 247 && Set(rows.map(\.id)).count == rows.count)
+    let rows = try dailyManualActions(in: &file)
     let target = RepeatTestApplication()
     var recorded: [ServiceRunner.Action] = []
     let runner = ServiceRunner(
@@ -155,6 +148,58 @@ struct NativeRuntimeAcceptanceTests {
       }
     }
     print("Daily manual sample:", rows.count, "held overlap:", Set(rows.map(\.id)).intersection(held).count, totals)
+    try await verifyKeyboardReceiptCannotRunManually()
+  }
+}
+
+extension NativeRuntimeAcceptanceTests {
+  private func dailyManualActions(in file: inout ConfigurationFile) throws -> [ConfigurationDocument.Workflow] {
+    var focusFile = file
+    let focus = isolateManualWorkflows(in: &focusFile) { focusInventoryEntry($0) != nil }
+    try #require(matchesFocusInventory(focus.compactMap(focusInventoryEntry)), "Unexpected directional inventory")
+    let substitutions = focus.filter { $0.commands.first?.editableWindowFocus == nil }
+    for row in substitutions {
+      let route = try #require(row.importedKeyboardRoute)
+      try #require(route.allowedBundles.isEmpty && route.excludedBundleIdentifiers == nil)
+      try #require(route.matchesPlainClaim(of: route) && row.commands.first?.pinnedShell?.shellExecution == .executable)
+    }
+
+    let rows = isolateManualWorkflows(in: &file) { row in
+      row.commands.contains(where: \.isEffectivelyEnabled) && row.commands.allSatisfy {
+        switch $0.content {
+        case .application, .menuBar, .keyboardSequence, .text, .windowManagement, .windowTiling, .script: true
+        default: false
+        }
+      }
+    }
+    try #require(Set(rows.map(\.id)).count == rows.count && rows.count == 247 + substitutions.count)
+    let entries = rows.map { row in
+      let commands = row.commands.map { "\($0.id):\($0.isEffectivelyEnabled ? 1 : 0)" }.joined(separator: ",")
+      return "\(row.id)\t\(commands)"
+    }
+    let expected = substitutions.isEmpty
+      ? "b758525b238230781f73a28f2cd7dce6cfe18c2db19239b3698cc9ca2d17a030"
+      : "e444aa30d417755e022fae0cd2b78cb09927e6b950caddc69f24da7822a8d136"
+    try #require(inventoryFingerprint(entries) == expected, "Unexpected manual action inventory: \(rows.count) rows")
+    return rows
+  }
+
+  private func verifyKeyboardReceiptCannotRunManually() async throws {
+    let fixture = try await ImportedExecutableDispatchTests.Fixture(
+      chords: [("l", kVK_ANSI_L)], scenario: .plain, native: true,
+    )
+    defer { fixture.remove() }
+    let receipt = try #require(fixture.approve()["l"])
+    try #require(InlineShellApproval.isApproved(receipt, at: fixture.location))
+    let runner = fixture.runner()
+    defer { runner.stop() }
+    await #expect(throws: ServiceIPC.Failure.inlineShellApprovalRequired) {
+      try await runner.run("l", cliLocation: fixture.location)
+    }
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run("l", keyboardShell: (fixture.location, receipt))
+    }
+    #expect(fixture.recorder.effects.isEmpty)
   }
 
   private func expectedBlocker(
@@ -282,10 +327,13 @@ private func matchesFocusInventory(_ entries: [String]) -> Bool {
     "b3722061a895d98a15e7f4acc8889f799e4980dd0b4110242fe433f9f0a8a376", // 23 native
     "e37f7b5534fb54afef65536e8fa021badbe1ef26b29bedfcf10b51834c415856", // 19 native and four substitutions
   ]
-  let fingerprint = SHA256.hash(data: Data(entries.sorted().joined(separator: "\n").utf8))
+  return expected.contains(inventoryFingerprint(entries))
+}
+
+private func inventoryFingerprint(_ entries: [String]) -> String {
+  SHA256.hash(data: Data(entries.sorted().joined(separator: "\n").utf8))
     .map { String(format: "%02x", $0) }
     .joined()
-  return expected.contains(fingerprint)
 }
 
 private func focusInventoryEntry(_ row: ConfigurationDocument.Workflow) -> String? {

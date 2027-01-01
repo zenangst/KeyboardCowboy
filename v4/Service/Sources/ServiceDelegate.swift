@@ -103,7 +103,7 @@ final class ServiceDelegate: NSObject, NSApplicationDelegate {
       if location.isDefault { observeShellApprovals(at: location) }
       watch = Task { [weak self] in
         await ConfigurationReader.observe(from: location.url) { update in
-          self?.apply(update, usingDefault: location.isDefault)
+          self?.apply(update, at: location)
         }
       }
     } catch {
@@ -322,10 +322,10 @@ extension ServiceDelegate {
     )
   }
 
-  private func apply(_ update: ConfigurationReader.Update, usingDefault: Bool) {
+  private func apply(_ update: ConfigurationReader.Update, at location: ConfigurationLocation) {
     switch update {
     case let .snapshot(document):
-      runner.loadConfiguration(document)
+      runner.loadConfiguration(document, at: location.url)
       keyboardModeID = nil
       refreshActivation()
       publishStatus(.loaded, workflows: Self.workflowRows(in: document))
@@ -342,7 +342,7 @@ extension ServiceDelegate {
       \(unsupported, privacy: .public) unsupported commands, \(invalid, privacy: .public) invalid commands
       """)
     case let .failure(.missingFile(url)) where configuration == nil:
-      if usingDefault {
+      if location.isDefault {
         runner.configurationReloadFailed = false
         publishStatus(.missing)
       } else {
@@ -387,12 +387,12 @@ extension ServiceDelegate {
   private func publishStatus(
     _ configurationState: ServiceIPC.Status.Configuration, workflows: [ServiceIPC.WorkflowList.Row]? = nil,
   ) {
-    let hasSnapshot = configuration != nil
-    let keyboardModeID = keyboardModeID
-    ipcState.withLock {
+    let reader = Self.triggerOnlyImportDigest(at: configurationLocation, state: configurationState,
+                                              rolloutEnabled: Self.allowsFreshV3Import && !isQuitting)
+    ipcState.withLock { [hasSnapshot = configuration != nil, keyboardModeID] in
       $0.status = ServiceIPC.Status(
         serviceVersion: $0.status.serviceVersion, configuration: configurationState, hasSnapshot: hasSnapshot,
-        keyboardModeID: keyboardModeID,
+        keyboardModeID: keyboardModeID, triggerOnlyImportLocationDigest: reader,
       )
       if let workflows { $0.workflows = workflows }
     }

@@ -45,8 +45,18 @@ extension ServiceRunner {
   struct SavedRun: Sendable {
     let session: UUID
     let revision: Int
+    var optedInRevision: SavedFileRevision?
     var activationIsCurrent: ApplicationActivation.TargetCheck?
     var shouldRecord = false
+  }
+
+  struct SavedFileRevision: Sendable {
+    let url: URL
+    let source: Data
+
+    func validate() throws(ServiceIPC.Failure) {
+      guard url.isFileURL, (try? ConfigurationReader.read(from: url)) == source else { throw .staleConfiguration }
+    }
   }
 
   struct RunState: Sendable {
@@ -68,6 +78,13 @@ extension ServiceRunner {
     var invokedSystemAction = false
     var savedFile: ConfigurationFile?
     var validateRun: @MainActor @Sendable () throws -> Void = {}
+    var optedInRevision: SavedFileRevision?
+    var optedInSubmissionCheck: (@Sendable () throws -> Void)? {
+      optedInRevision.map { revision in
+        { @Sendable in try revision.validate() }
+      }
+    }
+
     var lastStepChanged = false
     var concurrentHandoff = false
     var keyboardTarget: Target?

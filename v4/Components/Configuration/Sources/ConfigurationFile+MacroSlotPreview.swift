@@ -45,7 +45,7 @@ public extension ConfigurationFile {
     func fingerprint(_ id: String, ancestors: Set<String>) -> Data? {
       guard ancestors.count < 16, !ancestors.contains(id), let row = macroWorkflow(id, in: bundle),
             row.execution == nil || row.execution == "serial" || row.execution == "concurrent",
-            let data = try? encoder.encode(row) else { return nil }
+            let data = try? Self.macroFingerprintData(row, encoder: encoder) else { return nil }
 
       // Validate the whole call tree once; a macro grant cannot resolve a missing mode or opaque command.
       if ancestors.isEmpty {
@@ -89,6 +89,16 @@ public extension ConfigurationFile {
     guard let digest = fingerprint(id, ancestors: []) else { return nil }
 
     return MacroWorkflowReview(fingerprint: digest, commands: commands, steps: steps)
+  }
+
+  private static func macroFingerprintData(
+    _ row: ConfigurationDocument.Workflow, encoder: JSONEncoder,
+  ) throws -> Data {
+    // Direct invocation policy does not change the reviewed macro's effects.
+    var recorded = row
+    recorded.requiresTriggerForRun = nil
+    recorded.manualInvocationReviewDigest = nil
+    return try encoder.encode(recorded)
   }
 
   private static func append(

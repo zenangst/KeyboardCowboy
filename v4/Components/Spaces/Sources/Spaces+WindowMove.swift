@@ -25,11 +25,13 @@ extension Spaces.Navigator {
   static func withDockDrag(
     _ window: CGWindowID,
     send: @escaping (Int32, CGWindowID) -> Void,
+    beforeSubmitting: (() throws -> Void)? = nil,
     jump: () async throws -> Void,
   ) async throws {
     try Task.checkCancellation()
     guard releaseDockDrag == nil else { throw Failure.busy }
 
+    try beforeSubmitting?()
     releaseDockDrag = { send(2, window) }
     defer { endDockDrag() }
     send(1, window)
@@ -70,10 +72,10 @@ extension Spaces.Navigator {
     pointer: () -> CGPoint?,
     post: (CGEvent) -> Void,
     grabbed: (CGFloat) -> Bool,
+    beforeSubmitting: (() throws -> Void)? = nil,
     jump: () async throws -> Void,
   ) async throws {
     let point = request.point
-    let dx = request.dx
     func mouse(_ type: CGEventType, _ position: CGPoint) throws -> CGEvent {
       guard let event = CGEvent(
         mouseEventSource: nil,
@@ -90,16 +92,17 @@ extension Spaces.Navigator {
     }
     guard let original = pointer() else { throw Failure.unavailable }
 
-    let displaced = CGPoint(x: point.x + dx, y: point.y)
+    let displaced = CGPoint(x: point.x + request.dx, y: point.y)
     let down = try mouse(.leftMouseDown, point)
     let drag = try mouse(.leftMouseDragged, displaced)
     let back = try mouse(.leftMouseDragged, point)
-    drag.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx))
-    back.setIntegerValueField(.mouseEventDeltaX, value: -Int64(dx))
+    drag.setIntegerValueField(.mouseEventDeltaX, value: Int64(request.dx))
+    back.setIntegerValueField(.mouseEventDeltaX, value: -Int64(request.dx))
     let up = try mouse(.leftMouseUp, point)
     let restore = try mouse(.mouseMoved, original)
     var arrived = false
     try Task.checkCancellation()
+    try beforeSubmitting?()
     post(down)
     defer {
       let current = pointer()
@@ -119,7 +122,8 @@ extension Spaces.Navigator {
       try await Task.sleep(for: .milliseconds(15))
       guard pointer() == displaced else { throw Failure.dragPointerMoved }
 
-      if grabbed(dx) {
+      if grabbed(request.dx) {
+        try beforeSubmitting?()
         try await jump()
         arrived = true
         return
@@ -132,7 +136,9 @@ extension Spaces.Navigator {
 @MainActor
 public extension Spaces {
   /// Requests a move using the macOS 27 window-management bridge. Verify membership after submission.
-  static func submitWindowMove(_ window: CGWindowID, to destination: UInt64) -> Bool {
+  static func submitWindowMove(
+    _ window: CGWindowID, to destination: UInt64, beforeSubmitting: () throws -> Void = {},
+  ) rethrows -> Bool {
     guard compatibility.windowMove == .bridgeThenDrag, window != 0, destination != 0,
           let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY | RTLD_LOCAL)
     else { return false }
@@ -143,6 +149,7 @@ public extension Spaces {
           let operation = WindowMoveBridge.makeOperation(window: window, destination: destination) else { return false }
 
     typealias Submit = @convention(c) (AnyObject) -> Void
+    try beforeSubmitting()
     unsafeBitCast(bridge, to: Submit.self)(operation)
     return true
   }

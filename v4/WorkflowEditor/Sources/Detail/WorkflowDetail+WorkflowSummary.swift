@@ -59,12 +59,19 @@ extension DetailSplit {
         guard key.detail == configuration.detailRevision, key.layout == layoutRevision else { return }
 
         let lookup = try? KeyCodeSystem.Layout.ShortcutLookup.current()
-        guard let result = await configuration.shortcutPresentation(layout: lookup),
-              !Task.isCancelled, key.detail == configuration.detailRevision,
-              key.layout == layoutRevision, result.isCurrentLayout else { return }
-
-        shortcutResult = (key, result)
+        let result = await configuration.shortcutPresentation(layout: lookup) { initial in
+          publish(initial, for: key)
+        }
+        if let result { _ = publish(result, for: key) }
       }
+    }
+
+    private func publish(_ presentation: ShortcutPresentation, for key: ShortcutKey) -> Bool {
+      guard !Task.isCancelled, key.detail == configuration.detailRevision,
+            key.layout == layoutRevision, presentation.isCurrentLayout else { return false }
+
+      shortcutResult = (key, presentation)
+      return true
     }
   }
 }

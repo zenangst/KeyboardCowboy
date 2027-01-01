@@ -166,7 +166,8 @@ extension KeyboardActivation {
     _ id: String, review: InlineShellApproval.Review, file: ConfigurationFile,
   ) -> Bool {
     guard review.executableShellArguments != nil,
-          let workflow = try? file.workflowForRun(id), case let .steps(steps) = file.executionSupport(for: workflow),
+          let workflow = try? file.workflowForRun(id, throughTrigger: true),
+          case let .steps(steps) = file.executionSupport(for: workflow),
           steps.count == 1 else { return false }
 
     return ServiceRunner.matchesImportedExecutable(workflow, step: steps[0], review: review, schema: file.schemaVersion)

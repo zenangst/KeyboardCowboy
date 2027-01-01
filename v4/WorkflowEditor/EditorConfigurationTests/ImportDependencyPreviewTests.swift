@@ -22,7 +22,6 @@ import Testing
   let draft = try await ConfigurationWriter.prepareLegacyImport(from: url)
   let preview = try SidebarSplit.ImportLegacyConfiguration.Preview(draft, native: nil)
   #expect(preview.incompleteWorkflowCount == 1)
-  #expect(preview.runnableWorkflows.map(\.id) == ["complete"])
   #expect(preview.issues.contains { $0.location.hasSuffix("› partial") })
   #expect(preview.issues.contains { $0.location.hasSuffix("› retired") && $0.reason.contains("App Focus") })
   #expect(try Data(contentsOf: url) == source)

@@ -10,8 +10,8 @@ public extension ServiceIPC {
       self.directory = directory.standardizedFileURL
     }
 
-    public static func local() throws -> Self {
-      if let override = ProcessInfo.processInfo.environment["KC_SOCKET_DIRECTORY"], !override.isEmpty {
+    public static func local(allowOverride: Bool = true) throws -> Self {
+      if allowOverride, let override = ProcessInfo.processInfo.environment["KC_SOCKET_DIRECTORY"], !override.isEmpty {
         guard override.hasPrefix("/") else { throw Failure.accessDenied }
 
         return Self(directory: URL(fileURLWithPath: override, isDirectory: true))

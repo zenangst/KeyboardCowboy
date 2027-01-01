@@ -54,8 +54,13 @@ extension LegacyKeyboardMigrationTests {
       row("repeat", #"{"key":".","modifiers":["fn"]}"#, command: repeatCommand, options: options),
     ])
     var file = try #require(draft.document.file)
-    file.configurations[0].groups[0].rule = nil
-    file.configurations[0].preferredImportedKeyboardGroupIDs = ["g"]
+    let repeatRow = file.configurations[0].groups[0].workflows.removeLast()
+    let manual = ConfigurationDocument.Workflow(id: "manual-repeat", name: "Repeat", isEnabled: true,
+                                                commands: repeatRow.commands)
+    file.configurations[0].groups.append(.init(
+      id: "global", name: "Global", symbol: "", color: "", isEnabled: true, workflows: [repeatRow, manual],
+    ))
+    file.configurations[0].preferredImportedKeyboardGroupIDs = ["g", "global"]
     let commands: [ConfigurationDocument.CommandRow.Content] = [
       .navigation(.previousSpace(wrap: true), metadata: .init(id: "space")),
       .navigation(.lastFocusedWindow(acrossSpaces: true), metadata: .init(id: "last")),
@@ -64,6 +69,7 @@ extension LegacyKeyboardMigrationTests {
     ]
     for (index, content) in commands.enumerated() {
       let id = file.configurations[0].groups[0].workflows[index].id
+      file.configurations[0].groups[0].workflows[index].requiresTriggerForRun = true
       file.configurations[0].groups[0].workflows[index].commands = [.init(
         id: id,
         name: id,
@@ -82,9 +88,9 @@ extension LegacyKeyboardMigrationTests {
   }
 
   func checkNativePreviousReplay(_ document: ConfigurationDocument, ids: [String], repeatID: String) async throws {
-    let file = try #require(document.file)
-    let routes = try file.approvedImportedKeyboardRoutes(layout: .current())
+    let routes = try #require(document.file).approvedImportedKeyboardRoutes(layout: .current())
     let app = RepeatTestApplication()
+    app.bundle = scope
     let (keyboard, tap) = try playbackKeyboard(app)
     var effects = [String](), calls = [String]()
     let runner = ServiceRunner(
@@ -125,8 +131,26 @@ extension LegacyKeyboardMigrationTests {
         let deadline = ContinuousClock.now + .seconds(1)
         while calls.count == before, ContinuousClock.now < deadline { await Task.yield() }
         try #require(calls.count == before + 1 && calls.last == press)
+        if press == id { await assertManualReplayDenied(runner, target: id) }
       }
       #expect(effects == [expected, expected, expected])
+    }
+    let before = effects
+    try await assertWrongReplayScope(runner, repeatID: repeatID, app: app)
+    #expect(effects == before)
+  }
+
+  private func assertManualReplayDenied(_ runner: ServiceRunner, target: String) async {
+    #expect(runner.repeatHistory.workflowID == target)
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) { try await runner.run("manual-repeat") }
+  }
+
+  private func assertWrongReplayScope(
+    _ runner: ServiceRunner, repeatID: String, app: RepeatTestApplication,
+  ) async throws {
+    app.bundle = "org.example.Other"
+    await #expect(throws: ServiceIPC.Failure.unsupportedWorkflow) {
+      try await runner.run(repeatID, origin: .keyboardTrigger(processIdentifier: app.processIdentifier))
     }
   }
 

@@ -97,7 +97,7 @@ extension InlineShellApproval {
   }
 
   static func storedGrantMatches(_ stored: Grant?, review: Review, documentDigest: @autoclosure () -> Data) -> Bool {
-    guard let stored else { return false }
+    guard let stored, receiptMatchesSchema(stored, of: review.document) else { return false }
 
     if let id = stored.durableID {
       let digest = documentDigest()
@@ -107,10 +107,11 @@ extension InlineShellApproval {
     }
     guard review.grant.durableID == nil else { return false }
 
-    if stored == review.grant { return true }
+    if stored == schemaBoundGrant(for: review) { return true }
 
     // The editor reconstructs a fresh review even for a document-bound legacy grant.
-    guard review.permitsLegacyReceiptFallback else { return false }
+    guard review.document.file?.schemaVersion == ConfigurationFile.currentVersion,
+          review.permitsLegacyReceiptFallback else { return false }
 
     var legacy = review.grant
     legacy.fingerprint = nil

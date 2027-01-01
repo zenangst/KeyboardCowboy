@@ -102,6 +102,24 @@ struct BindingEditingTests {
     #expect(try file.encoded() == original)
   }
 
+  @Test func `clearing a protected typed shortcut does not preserve or require its manual review`() async throws {
+    var file = try await fixture(chain: false)
+    try file.editWorkflow(at: address) { $0.requiresTriggerForRun = true }
+    let document = try ConfigurationReader.parse(file.encoded())
+    let review = try await ConfigurationWriter.prepareManualInvocationOptIn(in: document, workflow: address)
+    let current = try #require(review.document.file)
+    #expect(try current.workflowForRun(address.workflowID).id == address.workflowID)
+    let address = address
+    let layout = layout
+    let edited = try await ConfigurationWriter.prepareEdit(in: review.document) {
+      try $0.clearBinding(at: address, layout: layout)
+    }
+    let cleared = try #require(edited.document.file)
+    let row = try cleared.workflow(at: address)
+    #expect(cleared.requiresActivationReview)
+    #expect(!row.hasTrigger && row.requiresTriggerForRun == true && row.manualInvocationReviewDigest == nil)
+  }
+
   @Test(arguments: [false, true])
   func `reviewed rekey persists only the selected path pending review`(chain: Bool) async throws {
     var file = try await fixture(chain: chain)

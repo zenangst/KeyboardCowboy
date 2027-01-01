@@ -267,7 +267,7 @@ extension ServiceRunner {
     let id = plan.invocation.id
     let origin = plan.invocation.origin
     let keyboardShell = plan.invocation.keyboardShell
-    let matchedApplication = plan.invocation.matchedApplication
+    let matchedApplication = plan.replayRecipient ?? plan.invocation.matchedApplication
     let matchedWindowID = plan.invocation.matchedWindowID
     let inactiveGeneration = plan.invocation.inactiveGeneration
     let workflow = plan.workflow

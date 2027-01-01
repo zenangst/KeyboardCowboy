@@ -56,7 +56,9 @@ public extension Spaces {
     }
 
     /// Reads a fresh starting point and updates Back history only on confirmed arrival.
-    public func move(_ navigation: Navigation, onSwipePosted: () -> Void = {}) async throws -> Bool {
+    public func move(
+      _ navigation: Navigation, beforeSubmitting: (() throws -> Void)? = nil, onSwipePosted: () -> Void = {},
+    ) async throws -> Bool {
       guard !moving else { throw Failure.busy }
       guard supportedEffect(), let start = snapshotEffect() else { throw Failure.unavailable }
 
@@ -71,16 +73,23 @@ public extension Spaces {
       }
       guard let destination, destination != start.currentID else { return false }
 
-      return try await jump(from: start, to: destination, recordsHistory: true, onSwipePosted: onSwipePosted)
+      return try await jump(
+        from: start, to: destination, recordsHistory: true, beforeSubmitting: beforeSubmitting,
+        onSwipePosted: onSwipePosted,
+      )
     }
 
     /// Reveals a specific Space without changing the independent Space Back history.
-    public func reveal(_ destination: UInt64, from start: Snapshot, allowDrag: Bool = true) async throws -> Bool {
+    public func reveal(
+      _ destination: UInt64, from start: Snapshot, allowDrag: Bool = true, beforeSubmitting: (() throws -> Void)? = nil,
+    ) async throws -> Bool {
       guard !moving else { throw Failure.busy }
       guard let fresh = freshSnapshot(matching: start) else { return false }
       guard destination != fresh.currentID else { return true }
 
-      return try await jump(from: fresh, to: destination, recordsHistory: false, allowDrag: allowDrag)
+      return try await jump(
+        from: fresh, to: destination, recordsHistory: false, allowDrag: allowDrag, beforeSubmitting: beforeSubmitting,
+      )
     }
 
     public enum DragMode: Sendable { case dock, titleBar, gesture }
@@ -89,6 +98,7 @@ public extension Spaces {
     public func moveWindow(
       _ window: CGWindowID,
       toDesktop number: Int,
+      beforeSubmitting: (() throws -> Void)? = nil,
       dragPoint: (@MainActor (CGRect, DragMode) async throws -> CGPoint?)? = nil,
     ) async throws -> Bool {
       guard !moving else { throw Failure.busy }
@@ -101,10 +111,12 @@ public extension Spaces {
 
       let wasVisible = Self.visibleFrame(window) != nil
       try Task.checkCancellation()
-      guard Spaces.submitWindowMove(window, to: destination) else {
+      guard try Spaces.submitWindowMove(window, to: destination, beforeSubmitting: { try beforeSubmitting?() }) else {
         guard let dragPoint, wasVisible else { throw Failure.unavailable }
 
-        return try await moveByDragging(window, from: start, to: destination, dragPoint: dragPoint)
+        return try await moveByDragging(
+          window, from: start, to: destination, beforeSubmitting: beforeSubmitting, dragPoint: dragPoint,
+        )
       }
 
       // A timeout after submission is not permission to drag the window again.
@@ -113,7 +125,7 @@ public extension Spaces {
       try await waitForMembership(window, on: destination)
       guard let fresh = freshSnapshot(matching: start) else { throw Failure.sourceChangedAfterWindowMove }
 
-      return try await jump(from: fresh, to: destination, recordsHistory: true)
+      return try await jump(from: fresh, to: destination, recordsHistory: true, beforeSubmitting: beforeSubmitting)
     }
 
     func waitForMembership(_ window: CGWindowID, on destination: UInt64) async throws {
@@ -136,6 +148,7 @@ public extension Spaces {
 
     private func jump(
       from start: Snapshot, to destination: UInt64, recordsHistory: Bool, allowDrag: Bool = true,
+      beforeSubmitting: (() throws -> Void)? = nil,
       onSwipePosted: () -> Void = {},
     ) async throws -> Bool {
       guard permissionEffect() else { throw Failure.permissionRequired }
@@ -145,16 +158,19 @@ public extension Spaces {
       defer { moving = false }
       let end: Snapshot
       if let jumpEffect {
+        try beforeSubmitting?()
         onSwipePosted()
         end = try await jumpEffect(start, destination)
       } else if Self.isDragging {
         guard allowDrag else { throw Failure.dragMouseBusy }
 
-        end = try await jumpDuringDrag(from: start, to: destination)
+        end = try await jumpDuringDrag(from: start, to: destination, beforeSubmitting: beforeSubmitting)
       } else {
         guard let swipe = Spaces.prepareJump(from: start, toSpace: destination, travel: .commit) else {
           throw Failure.unavailable
         }
+
+        try beforeSubmitting?()
         guard swipe.post() else { throw Failure.permissionRequired }
 
         onSwipePosted()
